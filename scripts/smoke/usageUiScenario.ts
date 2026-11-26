@@ -134,6 +134,9 @@ export class UsageUiScenario {
       await ui.capture(join(screenshotRoot, 'usage-pool-hover-1440x900.png'))
       // The token statistics live on the Consumption tab since the Usage tabs were split.
       await ui.evaluate('Array.from(document.querySelectorAll(".jamat-usage__tabs [role=tab]")).find(tab => tab.innerText.trim() === "Consumption").click()')
+      // Token usage scans only when a person asks (docs/architecture/token-usage.md, 2026-11-25).
+      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>('(() => { const reload = Array.from(document.querySelectorAll(".jamat-usage__tokens button")).find(button => button.innerText.trim() === "Reload"); if (!reload || reload.disabled) return false; reload.click(); return true })()'),
+        'Usage Consumption Reload')
       await RemoteUiScenarios.until(async () => await ui.evaluate<number>('document.querySelectorAll(".jamat-usage__tokens .jamat-usage__graph svg").length') >= 2,
         'Usage Consumption tab with the two token charts')
       assert((await ui.evaluate<string>('document.body.innerText')).includes('JamatProof'))

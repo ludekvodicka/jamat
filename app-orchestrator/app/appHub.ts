@@ -621,6 +621,9 @@ export class OrchestratorHub {
         this.broadcast('versioning:commit-changed')
         this.tabControlBroker.commitsChanged()
         this.remoteControl.activity.publish('commits.changed')
+        // A paired viewer re-reads a shared review only on this event, so every draft change sends it,
+        // the person's message edits included; open-session changes alone would leave its text stale.
+        this.remoteInbound?.publishEvent('sessions.changed')
       },
       onOpenSessionsChanged: () => {
         this.broadcast('versioning:commit-open-sessions-changed')
