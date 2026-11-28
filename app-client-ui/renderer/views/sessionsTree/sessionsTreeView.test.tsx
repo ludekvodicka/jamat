@@ -2857,7 +2857,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.contextMenu(row)
     onFocusTerminal.mockClear()
 
-    clickMenuItem('Fork session')
+    clickMenuItem('Fork session (Claude)')
 
     expect(onFocusTerminal).not.toHaveBeenCalled()
   })
@@ -3405,7 +3405,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.contextMenu(row)
     expect(document.querySelector('.jamat-tab-menu')).toBeTruthy()
 
-    fireEvent.click(new ContextMenuReading('.jamat-tab-menu', ['Session Appearance', 'Groups']).itemTitled('Fork session'))
+    fireEvent.click(new ContextMenuReading('.jamat-tab-menu', ['Session Appearance', 'Groups']).itemTitled('Fork session (Claude)'))
 
     expect(execute.mock.calls).toEqual([['session.fork', { sessionId: 's-working' }]])
     expect(document.querySelector('.jamat-tab-menu')).toBeNull()

@@ -55,11 +55,11 @@ function fixture(): string {
     'app-client-ui/scripts/restartPredecessor.ts',
     'lib-orchestrator/index.ts', 'lib-orchestrator/pnpm-lock.yaml',
     'mdext-renderer/renderer/index.ts', 'mdext-renderer/USAGE.md', 'mdext-renderer/reference.md',
-    'mdext-renderer/svg-style.md', 'mdext-renderer/examples/example.md',
+    'mdext-renderer/svg-style.md', 'mdext-renderer/validate.mjs', 'mdext-renderer/examples/example.md',
     'skills/codex/session-automation-groups/SKILL.md', 'app-client-cli/start.ts', 'configs/remarkable-sidecar/package-lock.json',
     'configs/remarkable-sidecar/manifest.json',
     'scripts/release/prepare-host-bundle.ts', 'scripts/release/prepare-launcher.ts',
-    'scripts/release/start-packaged-client.ts', 'scripts/smoke/finishUiScenario.ts', 'scripts/setup/prepare-remarkable-sidecar.ts',
+    'scripts/release/start-packaged-client.ts', 'scripts/dev/validate-mdext.ts', 'scripts/smoke/finishUiScenario.ts', 'scripts/setup/prepare-remarkable-sidecar.ts',
     'scripts/setup/install-launcher.ps1'])
     write(join(root, path), path)
   for (const directory of ['', 'app-client-ui', 'app-host', 'app-orchestrator', 'lib-orchestrator'])

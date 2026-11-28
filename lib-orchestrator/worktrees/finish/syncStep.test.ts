@@ -460,7 +460,7 @@ describe('SyncStep', () => {
       return { ok: true as const, output: cwd === h.path ? 'Summary of conflicts:\n  Text conflicts: 1\n' : 'Updated to revision 301.\n', exitCode: 0, runId: 'run' }
     }) as unknown as typeof h.deps.runner.run
     h.deps.handoffs = { conflicts: vi.fn(async () => { order.push('handoff') }) }
-    h.deps.conflicts.remember = async () => ({ ok: true, value: { set: { ...h.set, entries: [{ path: 'app.ts', kind: 'text', shape: 'unrecognized', state: 'agent', options: [], facts: {} }] },
+    h.deps.conflicts.remember = async () => ({ ok: true, value: { set: { ...h.set, entries: [{ path: 'app.ts', kind: 'text', shape: 'text-overlap', state: 'agent', options: ['merged', 'take-incoming', 'keep-mine'], facts: {} }] },
       memory: { actionId: 'sync', readAt: 2, paths: [] } } })
     expect(await new SyncStep({ ...h.deps, svn: { ...h.deps.svn, updateTargets } }).run('worker', 'finish')).toMatchObject({ ok: true, value: { conflicts: [{ path: 'app.ts' }] } })
     expect(order).toEqual([h.path, mount.path, 'handoff'])

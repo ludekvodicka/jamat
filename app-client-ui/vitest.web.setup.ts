@@ -15,7 +15,7 @@ afterEach(cleanup)
 // dockview asks jsdom for things jsdom does not implement. Stubbing them keeps the panel tests
 // runnable without a canvas implementation; nothing under test reads what these return.
 if (!window.matchMedia)
-  window.matchMedia = ((query: string) => ({
+  window.matchMedia = (query: string) => ({
     matches: false,
     media: query,
     onchange: null,
@@ -24,7 +24,7 @@ if (!window.matchMedia)
     addEventListener: () => undefined,
     removeEventListener: () => undefined,
     dispatchEvent: () => false,
-  })) as typeof window.matchMedia
+  })
 
 // jsdom implements neither PointerEvent nor the capture calls a pointer-driven widget makes on the
 // element it drags. Without the event class testing-library falls back to a plain Event, clientX
