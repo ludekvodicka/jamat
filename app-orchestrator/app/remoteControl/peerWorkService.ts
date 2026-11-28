@@ -16,7 +16,7 @@ export interface PeerWorkServiceDeps {
   views: Pick<RemoteSessionViews, 'request' | 'releaseConnection'>
   snapshots: Pick<RemoteSessionSnapshots, 'page'>
   files: Pick<PastedFileStore, 'saveImage' | 'receive'>
-  audit: Pick<RemoteControlAudit, 'append' | 'flush'>
+  audit: Pick<RemoteControlAudit, 'append' | 'flushAsync'>
   unknownPeer(claimant: RemoteControlPeerIdentity, remoteAddress: string): void
   bound(host: string, port: number): string | null
 }
@@ -95,13 +95,13 @@ export class PeerWorkService implements PeerForwardPort {
   }
 
   releaseConnection(peer: PeerAuthority): void { this.deps.views.releaseConnection(peer) }
-  flush(): void { this.deps.audit.flush() }
+  flush(): Promise<void> { return this.deps.audit.flushAsync() }
   beginStop(): void { this.stopping = true }
 
   async stop(): Promise<void> {
     this.beginStop()
     await Promise.allSettled([...this.work])
-    this.flush()
+    await this.flush()
   }
 
   private track<T>(work: Promise<T>): Promise<T> {

@@ -184,8 +184,10 @@ export class SvnConflictFlow {
       if (problem === null) continue
       paths.push(entry)
       reasons.push(problem)
+      const previous = action.conflictSet?.entries.find((candidate) => SvnConflictIdentity.same(candidate, entry)
+        && (entry.occurrenceId === undefined || candidate.occurrenceId === entry.occurrenceId))
       entries.push({ ...(current ?? { path: entry.path, kind: entry.kind ?? 'text', shape: 'unrecognized', options: [], facts: {} }),
-        state: 'person', saved: entry.saved })
+        state: 'person', saved: entry.saved, ...previous?.agentAuthorized === true ? { agentAuthorized: true as const } : {} })
     }
     return { ok: true, value: { memory: { ...memory, paths }, set: { ...read.value, entries, waited: true }, reasons } }
   }
@@ -466,6 +468,7 @@ export class SvnConflictFlow {
         delete open.settledWith
         delete open.journal
         delete open.confirmedLoss
+        delete open.agentAuthorized
         const drops = found.find((finding) => finding.kind === 'drops-incoming')
         return drops === undefined ? open : {
           ...open,
@@ -522,12 +525,14 @@ export class SvnConflictFlow {
       return { ok: false, code: 'invalid-spec', detail: `${request.path} is settled already` }
     if (!entry.options.includes(request.option))
       return { ok: false, code: 'invalid-spec', detail: `${request.path} admits ${entry.options.join(', ') || 'no option'}, not ${request.option}` }
+    const delegated = entry.agentAuthorized === true && (request.by === 'agent' || request.by === 'merger')
     if ((request.by === 'agent' || request.by === 'merger' || request.requestedBy !== 'window')
+      && !delegated
       && !SvnConflictShapes.agentOption(entry.shape, entry.kind, request.option, entry.facts.properties))
       return { ok: false, code: 'person-only', detail: `${request.option} on ${request.path} requires the person to inspect and resolve this ${SvnConflictWords.conflictWordOf(entry)}` }
     const loses = SvnConflictShapes.lossOf(request.option) === 'incoming'
       || request.option === 'merged' && (entry.kind === 'property' || entry.kind === 'tree')
-    if (loses && !(request.requestedBy === 'window' && request.confirm))
+    if (loses && !(request.requestedBy === 'window' && request.confirm) && !delegated)
       return { ok: false, code: 'person-only', detail: `${request.option} on ${request.path} drops what the other commit brought in; only you can choose it, in the window, with a confirmation` }
     const settled = await this.settle(action, set, entry, request.option, request.by, loses, (journal) => noteJournal(entry.path, journal, entry.kind))
     // A locked working copy is no step to resume: its detail says what the person does first.

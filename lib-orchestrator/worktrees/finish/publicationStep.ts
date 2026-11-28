@@ -40,7 +40,7 @@ export class PublicationStep {
       return this.migratedCommit(sessionId, action)
     const pending = WorktreeRecovery.pending(this.deps.records.get(sessionId)!).find((entry) => entry.kind === 'commit')
     if (pending !== undefined) return this.recover(sessionId, pending)
-    if (await this.preparation.refuseStale(sessionId) !== null) return false
+    if (await this.preparation.refuseStale(sessionId, 'declarations') !== null) return false
     const record = this.deps.records.get(sessionId)!
     const owner = await this.deps.svn.ownerCheck(SvnWorktreeRemoval.locationOf(record.worktree!))
     if (!owner.ok) { await this.state.wait(sessionId, 'svn-failed', owner.detail); return false }
@@ -121,8 +121,8 @@ export class PublicationStep {
     try {
       // Verification proves the selected nodes itself, so what a killed commit left on them does not stop it.
       await this.deps.commands.acceptInterrupted(root.path, root.selection!)
-      await this.verify.advance(root.path, receipt.revision, review)
-      verified = await this.verify.run(sessionId, root.path, receipt.revision, review, more ? 'verifying' : 'disposing')
+      const read = await this.verify.advance(root.path, receipt.revision, review)
+      verified = await this.verify.run(sessionId, root.path, receipt.revision, review, more ? 'verifying' : 'disposing', read)
     }
     finally { if (this.deps.steps.clear(sessionId)) this.deps.changed() }
     if (!verified.verified) return

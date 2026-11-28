@@ -4,6 +4,9 @@ import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRe
 import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
 import { SvnCommitGate } from '../../svn/svnCommitGate'
 
+/** What shows the worker idle: its activity reading, or a `WorkerReady` proof that it proposed and changed no file since (D7). */
+export type WorkerEvidence = 'activity' | 'ready'
+
 export class WorkerIdle {
   private static readonly freshMillisecondsConst = 10_000
 
@@ -14,6 +17,11 @@ export class WorkerIdle {
   /** Whether a reading of the worker's activity is recent enough to call it idle. */
   static fresh(polledAt: number | null, now = Date.now()): boolean {
     return polledAt !== null && now >= polledAt && now - polledAt < WorkerIdle.freshMillisecondsConst
+  }
+
+  /** With a ready proof, only input that has not reached the worker still holds it. */
+  static readyBusyOf(pendingDeliveries: number): string | null {
+    return pendingDeliveries !== 0 ? 'input typed for the worker has not reached it yet' : null
   }
 
   /** Why the worker does not count as idle, as a person reads it; null when it does. */

@@ -43,7 +43,7 @@ describe('app-client-ui/app/shell/serviceWindowsIpc', () => {
     appearanceChanges = 0
     iconOfMock.mockImplementation((color: string | null) => {
       order.push(`icon:${color ?? 'default'}`)
-      return { isEmpty: () => false } as unknown as NativeImage
+      return { isEmpty: () => false }
     })
     const workspaceWindow = {
       setAppearance: (info: WindowInfo, icon: NativeImage) => {

@@ -10,6 +10,7 @@ import { ScreenTail } from './screenTail'
 export interface AgentComposerReading {
   composer: TerminalComposerState
   queuedRow: boolean
+  queuedCount: number
   echoHead: string | null
   pastePlaceholders: number
   onlyPlaceholders: boolean
@@ -96,6 +97,15 @@ export class AgentComposerReader {
    */
   private static readonly antigravityModeHintConst = /^[a-z-]+mode:.*\(shift\+tabtocycle\)$/
   /**
+   * `antigravity-live-queued-while-working.json` (agy 1.5.18): queued follow-up messages sit as
+   * contiguous `▸ <text>` rows directly above the box's top rule, the last one ending with
+   * `(alt+m to send immediately)`, while the footer directly beneath the bottom rule reads
+   * `Press up to edit queued messages`.
+   */
+  private static readonly antigravityQueuedLastConst = /^▸.*\(alt\+mtosendimmediately\)$/
+  private static readonly antigravityQueuedRowConst = /^▸\s/
+  private static readonly antigravityQueuedFooterConst = /^pressuptoeditqueuedmessages/
+  /**
    * `codex-live-booting.json`: the update prompt Codex shows before its box draws its options with
    * the same `›`, as `› 1. Update now`. A numbered row under the marker is a menu, not a draft.
    */
@@ -133,6 +143,7 @@ export class AgentComposerReader {
   private static readonly absentConst: AgentComposerReading = {
     composer: { state: 'absent' },
     queuedRow: false,
+    queuedCount: 0,
     echoHead: null,
     pastePlaceholders: 0,
     onlyPlaceholders: false,
@@ -268,13 +279,38 @@ export class AgentComposerReader {
     const box = AgentComposerReader.claudeBox(rows)
     if (box === null) return AgentComposerReader.absentConst
     const composer = AgentComposerReader.composerIn('antigravity', rows, box)
+    const queuedCount = AgentComposerReader.antigravityQueuedCount(rows, box)
     return {
       composer,
-      queuedRow: false,
+      queuedRow: queuedCount > 0,
+      queuedCount,
       echoHead: AgentComposerReader.claudeEcho(rows, box.top),
       pastePlaceholders: 0,
       onlyPlaceholders: false,
     }
+  }
+
+  /**
+   * Counts Antigravity's contiguous `▸ <message>` rows directly above the box's top rule when the
+   * last one carries `(alt+m to send immediately)`, falling back to 1 when only the queued footer
+   * beneath the bottom rule is visible. Bounded to `wideScreenRowsConst` rows above the box so
+   * historical lines never match.
+   */
+  private static antigravityQueuedCount(rows: readonly ComposerRow[], box: ComposerBox): number {
+    if (box.top > 0
+      && AgentComposerReader.antigravityQueuedLastConst.test(ScreenTail.normalizeTty(rows[box.top - 1].plain))) {
+      const floor = Math.max(0, box.top - ScreenTail.wideScreenRowsConst)
+      let count = 1
+      for (let index = box.top - 2; index >= floor; index -= 1) {
+        if (!AgentComposerReader.antigravityQueuedRowConst.test(rows[index].plain)) break
+        count += 1
+      }
+      return count
+    }
+    if (box.end + 1 < rows.length
+      && AgentComposerReader.antigravityQueuedFooterConst.test(ScreenTail.normalizeTty(rows[box.end + 1].plain)))
+      return 1
+    return 0
   }
 
   private static claude(rows: readonly ComposerRow[]): AgentComposerReading {
@@ -282,10 +318,12 @@ export class AgentComposerReader {
     if (box === null) return AgentComposerReader.absentConst
     const composer = AgentComposerReader.composerIn('claude', rows, box)
     const queueAbove = rows.slice(Math.max(0, box.at - ScreenTail.wideScreenRowsConst), box.at)
+    const queuedRow = AgentComposerReader.claudeQueuedConst.test(
+      ScreenTail.normalizeTty(queueAbove.map((row) => row.plain).join('\n')))
     return {
       composer,
-      queuedRow: AgentComposerReader.claudeQueuedConst.test(
-        ScreenTail.normalizeTty(queueAbove.map((row) => row.plain).join('\n'))),
+      queuedRow,
+      queuedCount: queuedRow ? 1 : 0,
       echoHead: AgentComposerReader.claudeEcho(rows, box.top),
       pastePlaceholders: AgentComposerReader.placeholders(
         composer, AgentComposerReader.claudePastedConst),
@@ -367,10 +405,12 @@ export class AgentComposerReader {
     if (box === null) return AgentComposerReader.absentConst
     const composer = AgentComposerReader.composerIn('codex', rows, box)
     const queueAbove = rows.slice(Math.max(0, box.at - ScreenTail.wideScreenRowsConst), box.at)
+    const queuedRow = queueAbove.some((row) =>
+      AgentComposerReader.codexQueuedConst.test(ScreenTail.normalizeTty(row.plain)))
     return {
       composer,
-      queuedRow: queueAbove.some((row) =>
-        AgentComposerReader.codexQueuedConst.test(ScreenTail.normalizeTty(row.plain))),
+      queuedRow,
+      queuedCount: queuedRow ? 1 : 0,
       echoHead: null,
       pastePlaceholders: AgentComposerReader.placeholders(
         composer, AgentComposerReader.codexPastedConst),

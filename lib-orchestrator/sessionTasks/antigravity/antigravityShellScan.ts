@@ -48,8 +48,10 @@ interface ScanState {
  * parent `transcript.jsonl`.
  *
  * Antigravity records backgrounded `run_command` steps as `GENERIC` rows with
- * `Tool is running as a background task with task id: <conversationId>/<task-N>` and delivers their
- * completion as `SYSTEM_MESSAGE` rows naming `Task id "<conversationId>/<task-N>" finished with result:`.
+ * `Tool is running as a background task with task id: <conversationId>/<task-N>`, cancels them
+ * with `GENERIC` rows naming `Task "<conversationId>/<task-N>" cancelled.`, and delivers their
+ * completion or cancellation as `SYSTEM_MESSAGE` rows naming
+ * `Task id "<conversationId>/<task-N>" finished with result:` or `was canceled with result:`.
  */
 export class AntigravityShellScan {
   static readonly maxBytesPerCallConst = 4 * 1024 * 1024
@@ -62,8 +64,9 @@ export class AntigravityShellScan {
   private static readonly newlineConst = 0x0a
   private static readonly stepCharactersConst = 160
   private static readonly launchPatternConst = /Tool is running as a background task with task id:\s*[A-Za-z0-9_-]+\/(task-\d+)/
+  private static readonly cancelledPatternConst = /^Task "([A-Za-z0-9_-]+)\/(task-\d+)" cancel(?:led|ed)\./m
   private static readonly taskDescPatternConst = /^Task Description:\s*(.+)$/m
-  private static readonly finishedPatternConst = /Task id "([A-Za-z0-9_-]+)\/(task-\d+)" finished with result:\s*\r?\n([\s\S]*)/
+  private static readonly finishedPatternConst = /Task id "([A-Za-z0-9_-]+)\/(task-\d+)" (finished|was cancel(?:ed|led)) with result:\s*\r?\n([\s\S]*)/
   private static readonly exitCodePatternConst = /^Command exited with code (\d+)\./m
 
   private readonly states = new Map<string, ScanState>()
@@ -188,6 +191,10 @@ export class AntigravityShellScan {
     return line.includes('"run_command"')
       || line.includes('background task with task id:')
       || line.includes('finished with result:')
+      || line.includes('was canceled with result:')
+      || line.includes('was cancelled with result:')
+      || line.includes('cancelled.')
+      || line.includes('canceled.')
   }
 
   private static apply(state: ScanState, record: Record<string, unknown>): void {
@@ -229,25 +236,36 @@ export class AntigravityShellScan {
           })
         }
         state.earlyEnds.delete(shellId)
+        return
       }
+      const cancelled = AntigravityShellScan.cancelledPatternConst.exec(content)
+      if (cancelled !== null)
+        AntigravityShellScan.recordEnd(state, cancelled[2]!, 'killed', at)
       return
     }
     if (record['type'] === 'SYSTEM_MESSAGE') {
       const finished = AntigravityShellScan.finishedPatternConst.exec(content)
       if (finished === null) return
       const shellId = finished[2]!
-      const resultBody = finished[3] ?? ''
-      const status = AntigravityShellScan.statusOf(resultBody)
-      const shell = state.shells.get(shellId)
-      if (shell !== undefined)
-        shell.end = { status, at }
-      else {
-        state.earlyEnds.delete(shellId)
-        state.earlyEnds.set(shellId, { status, at })
-        while (state.earlyEnds.size > AntigravityShellScan.earlyEndsMaxConst)
-          state.earlyEnds.delete(state.earlyEnds.keys().next().value!)
-      }
+      const verb = finished[3]!
+      const resultBody = finished[4] ?? ''
+      const status = verb === 'finished' ? AntigravityShellScan.statusOf(resultBody) : 'killed'
+      AntigravityShellScan.recordEnd(state, shellId, status, at)
     }
+  }
+
+  private static recordEnd(state: ScanState, shellId: string, status: AntigravityTaskEndStatus, at: number): void {
+    const shell = state.shells.get(shellId)
+    if (shell !== undefined) {
+      // Keep the earlier cancellation timestamp when the follow-up SYSTEM_MESSAGE arrives after GENERIC cancel.
+      if (shell.end === null || shell.end.status !== 'killed' || status !== 'killed')
+        shell.end = { status, at }
+      return
+    }
+    state.earlyEnds.delete(shellId)
+    state.earlyEnds.set(shellId, { status, at })
+    while (state.earlyEnds.size > AntigravityShellScan.earlyEndsMaxConst)
+      state.earlyEnds.delete(state.earlyEnds.keys().next().value!)
   }
 
   private static statusOf(body: string): AntigravityTaskEndStatus {
@@ -258,7 +276,7 @@ export class AntigravityShellScan {
     if (exitMatch !== null) return exitMatch[1] === '0' ? 'completed' : 'failed'
     const lower = header.trim().toLowerCase()
     if (lower.includes('exited with code 0')) return 'completed'
-    if (lower.includes('killed') || lower.includes('terminated') || lower.includes('cancelled')) return 'killed'
+    if (lower.includes('killed') || lower.includes('terminated') || lower.includes('canceled') || lower.includes('cancelled')) return 'killed'
     return 'failed'
   }
 

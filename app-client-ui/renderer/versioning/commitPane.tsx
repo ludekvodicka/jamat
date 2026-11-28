@@ -9,6 +9,7 @@ import type { FileViewerChangedOpen } from '../fileViewer/fileViewerPanel.types'
 import { FileChangesOpen } from '../fileViewer/fileChangesOpen'
 import { useWorkingTreeChanges } from '../fileViewer/useWorkingTreeChanges'
 import { IpcFailure } from '../ipc/ipcFailure'
+import type { SplitPrimaryAction } from '../shell/splitPrimaryActionRegistry'
 import type { PanelSplitCommitItem } from '../widgets/tabs/panelSplit'
 import { CommitEditorLayout } from './commitEditorLayout'
 import { CommitMessageBox } from './commitMessageBox'
@@ -22,9 +23,13 @@ import './commitPane.css'
 export interface CommitPaneDraftState {
   repositories?: VersioningCommitDraftDto['repositories']
   saveRepositoryMessage?(root: string, message: string): Promise<VersioningCommitDraftDto | null>
+  /** Sends every edit still waiting for its typing pause; answers the draft the source accepted last (D9). */
+  flush(): Promise<VersioningCommitDraftDto | null>
   /** The proof an approval sends, `lost` when the channel to the source refused the save before it, or null when the review changed. */
   review?: () => Promise<import('../workflow/workflowPane').WorkflowReviewProof | { lost: import('./commitPanePorts').CommitPaneChannelLoss } | null>
   checked: readonly string[]
+  /** How many files the person could check (D14). */
+  selectable: number
   message: string
   messageSource?: VersioningCommitDraftDto['messageSource']
   messageFindings?: VersioningCommitDraftDto['messageFindings']
@@ -48,7 +53,11 @@ export function CommitPane(props: {
   footer?(state: CommitPaneDraftState): React.ReactNode
   /** Per-repository inline message editors rendered inside each repository group card. */
   repositoryMessages?: readonly CommitRepositoryMessageItem[]
+  /** Absolute paths the selection equals; the person cannot change it (D12). */
+  fixedSelection?: readonly string[]
   onDraftState?(state: CommitPaneDraftState): void
+  /** Reports the standalone Commit files primary action while this pane is open. */
+  onPrimaryAction?(action: SplitPrimaryAction | null): void
   /** The host holds unsent text of its own, such as repository messages edited inline. */
   unsentText?: boolean
   onReloadEdits?(): void
@@ -101,18 +110,22 @@ export function CommitPane(props: {
     setSelection((held) => draft?.selection !== undefined ? { draftId, paths: new Set(draft.selection.paths) } : held?.draftId === draftId ? held
       : { draftId, paths: new Set(eligible.filter((entry) => entry.origin !== 'setup' && (named === null || named.has(entry.path))).map((entry) => entry.path)) })
   }, [draftId, draft?.selection, eligible, model.conflict, namedTargets, snapshot, working.loading, working.requiredLoading, working.error, working.requiredError])
+  const fixed = useMemo(() => props.fixedSelection === undefined ? null
+    : new Set(props.fixedSelection.map((path) => path.replace(/\\/g, '/'))), [props.fixedSelection])
   const heldPaths = useMemo(() => selection !== null && selection.draftId === draftId ? selection.paths
     : draft?.selection ? new Set(draft.selection.paths) : null, [selection, draftId, draft?.selection])
-  const checked = useMemo(() => new Set(snapshot === null || (namedTargets && heldPaths === null) ? [] : eligible
-    .filter((entry) => heldPaths === null ? entry.origin !== 'setup' : heldPaths.has(entry.path)).map((entry) => entry.fileId)),
-  [snapshot, namedTargets, heldPaths, eligible])
+  const checked = useMemo(() => new Set(snapshot === null ? []
+    : fixed !== null ? eligible.filter((entry) => fixed.has(entry.path.replace(/\\/g, '/'))).map((entry) => entry.fileId)
+    : (namedTargets && heldPaths === null) ? []
+    : eligible.filter((entry) => heldPaths === null ? entry.origin !== 'setup' : heldPaths.has(entry.path)).map((entry) => entry.fileId)),
+  [snapshot, fixed, namedTargets, heldPaths, eligible])
   const selectedEntries = useMemo(() => snapshot === null ? [] : CommitTargets.selected(eligible, checked), [snapshot, eligible, checked])
   const selectedCount = selectedEntries.length
   const revertible = useMemo(() => snapshot === null ? [] : eligible
     .filter((entry) => checked.has(entry.fileId) && VersioningRevert.allows(entry) && !externalFileIds.has(entry.fileId)),
   [snapshot, eligible, checked, externalFileIds])
   const setChecked = (ids: ReadonlySet<string>): void => {
-    if (snapshot === null || draftId === undefined) return
+    if (fixed !== null || snapshot === null || draftId === undefined) return
     void model.saveSelection(snapshot.snapshotId, [...ids])
     setSelection({ draftId, paths: new Set(snapshot.entries.filter((entry) => ids.has(entry.fileId)).map((entry) => entry.path)) })
   }
@@ -324,17 +337,37 @@ export function CommitPane(props: {
     return saved?.epoch ? { draftId: saved.draftId, epoch: saved.epoch, expectedRevision: saved.revision,
       snapshotId: snapshot.snapshotId, fileIds, message: saved.message } : null
   }, [snapshot?.snapshotId, selectedIds, model.reviewSelection])
-  const footerState = useMemo<CommitPaneDraftState>(() => ({ repositories: draft?.repositories, saveRepositoryMessage: model.saveRepositoryMessage, checked: JSON.parse(checkedPaths) as string[], message: draft?.message ?? '', messageSource: draft?.messageSource ?? 'unknown', messageFindings: draft?.messageFindings,
+  const footerState = useMemo<CommitPaneDraftState>(() => ({ repositories: draft?.repositories, saveRepositoryMessage: model.saveRepositoryMessage, flush: model.flush, checked: JSON.parse(checkedPaths) as string[], selectable: eligible.length, message: draft?.message ?? '', messageSource: draft?.messageSource ?? 'unknown', messageFindings: draft?.messageFindings,
     ...(ports.versioning.decideCommit && draft?.epoch ? { review } : {}),
     phase: phase ?? null, canCommit, hasChanges: (snapshot?.entries.length ?? 0) > 0, ready: draft !== null && snapshot !== null && !busy && !done && !working.loading
       && !working.requiredLoading && working.error === null && working.requiredError === null && model.error === null }),
-  [checkedPaths, draft?.repositories, model.saveRepositoryMessage, draft?.message, draft?.messageSource, draft?.messageFindings, draft?.epoch, ports.versioning.decideCommit, review, phase, canCommit, draft !== null, snapshot !== null, snapshot?.entries.length, busy, done, working.loading,
+  [checkedPaths, eligible.length, draft?.repositories, model.saveRepositoryMessage, model.flush, draft?.message, draft?.messageSource, draft?.messageFindings, draft?.epoch, ports.versioning.decideCommit, review, phase, canCommit, draft !== null, snapshot !== null, snapshot?.entries.length, busy, done, working.loading,
     working.requiredLoading, working.error, working.requiredError, model.error])
   useEffect(() => { props.onDraftState?.(footerState) }, [footerState, props.onDraftState])
   const changedMessages = model.conflict === null ? [] : CommitPaneConflict.changedRepositories(model.conflict, model.conflictHeld)
   const separateMessages = props.repositoryMessages !== undefined
   const scopeRoot = draft?.scopeRoot ?? props.item.scopeRoot
   const scopeTooltip = draft?.scopeTooltip ?? props.item.scopeRoot
+  const hasFooter = props.footer !== undefined
+  const onPrimaryActionRef = useRef(props.onPrimaryAction)
+  onPrimaryActionRef.current = props.onPrimaryAction
+  const runCommitRef = useRef(run)
+  runCommitRef.current = run
+  const hasDraft = draft !== null
+  useEffect(() => {
+    if (hasFooter || done || !hasDraft) {
+      onPrimaryActionRef.current?.(null)
+      return
+    }
+    onPrimaryActionRef.current?.({
+      key: `commit:${props.item.key}`,
+      label: 'Commit files',
+      title: scopeTooltip,
+      disabled: !canCommit,
+      run: () => { void runCommitRef.current() },
+    })
+  }, [hasFooter, done, hasDraft, props.item.key, scopeTooltip, canCommit])
+  useEffect(() => () => { onPrimaryActionRef.current?.(null) }, [])
   const singleMessageOpen = messageOpen ?? true
   // Keep file-list callbacks referentially stable so typing in CommitMessageBox skips re-rendering CommitTargetsList.
   const listActions = useRef({ refreshDiffSettings, openExternal, setChecked, open, revert, openSeparate })
@@ -345,13 +378,14 @@ export function CommitPane(props: {
   const handleOpenEntry = useCallback((entry: FileChangeEntry) => { void listActions.current.open(entry) }, [])
   const handleRevertEntry = useCallback((entry: FileChangeEntry) => { void listActions.current.revert([entry.fileId]) }, [])
   const handleOpenSeparate = useCallback((root: string) => { void listActions.current.openSeparate(root) }, [])
+  const selectionLocked = fixed !== null
   const filesNode = useMemo(() => done ? null : snapshot !== null
-    ? <CommitTargetsList snapshot={snapshot} checked={checked} disabled={busy} separateMessages={separateMessages}
+    ? <CommitTargetsList snapshot={snapshot} checked={checked} disabled={busy} selectionLocked={selectionLocked} separateMessages={separateMessages}
       repositoryMessages={props.repositoryMessages} scopeRoot={scopeRoot} scopeTooltip={scopeTooltip}
       onMenuOpen={handleMenuOpen} onOpenExternal={externalConfigured ? handleOpenExternal : null}
       onChange={handleCheckedChange} onOpen={handleOpenEntry} onRevert={handleRevertEntry} onOpenSeparately={handleOpenSeparate} />
     : <div className="commit-targets commit-targets--loading" aria-busy="true" />,
-  [done, snapshot, checked, busy, separateMessages, props.repositoryMessages, scopeRoot, scopeTooltip, externalConfigured,
+  [done, snapshot, checked, busy, selectionLocked, separateMessages, props.repositoryMessages, scopeRoot, scopeTooltip, externalConfigured,
     handleMenuOpen, handleOpenExternal, handleCheckedChange, handleOpenEntry, handleRevertEntry, handleOpenSeparate])
   return <section className="commit-pane" tabIndex={-1} aria-label={`${props.item.vcs.toUpperCase()} commit dialog`}
     onKeyDownCapture={(event) => {

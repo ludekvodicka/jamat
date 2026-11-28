@@ -36,6 +36,7 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
       expect(AgentComposerReader.read(fixture.agent, fixture.frame)).toEqual({
         composer: fixture.expected.composer,
         queuedRow: fixture.expected.queuedRow,
+        queuedCount: fixture.expected.queuedRow ? 1 : 0,
         echoHead: fixture.expected.echoHead,
         pastePlaceholders: fixture.expected.pastePlaceholders,
         onlyPlaceholders: (fixture.expected.pastePlaceholders ?? 0) > 0,
@@ -183,17 +184,65 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
 
   it('sees the queued row and the newest echo only where the recorded screen shows them', () => {
     expect(read('claude-live-queued-while-working.json')).toMatchObject({
-      queuedRow: true, echoHead: 'afterwardsalsoreplywiththewordqueued-probe.',
+      queuedRow: true, queuedCount: 1, echoHead: 'afterwardsalsoreplywiththewordqueued-probe.',
     })
     expect(read('claude-live-after-enter.json')).toMatchObject({
-      queuedRow: false, echoHead: 'writea600-wordstoryaboutalighthousekeeper.',
+      queuedRow: false, queuedCount: 0, echoHead: 'writea600-wordstoryaboutalighthousekeeper.',
     })
-    expect(read('codex-live-queued-while-working.json')).toMatchObject({ queuedRow: true, echoHead: null })
-    const queued = ['claude-live-queued-while-working.json', 'codex-live-queued-while-working.json']
+    expect(read('codex-live-queued-while-working.json')).toMatchObject({ queuedRow: true, queuedCount: 1, echoHead: null })
+    expect(read('antigravity-live-queued-while-working.json')).toMatchObject({
+      queuedRow: true, queuedCount: 1, echoHead: 'thinkcarefully,thenwritea1200-wordessayaboutthehistoryoflighthouses.',
+    })
+    const queued = [
+      'claude-live-queued-while-working.json',
+      'codex-live-queued-while-working.json',
+      'antigravity-live-queued-while-working.json',
+    ]
     for (const fixture of readerFixtures.filter((candidate) => !queued.includes(candidate.file)))
       expect(AgentComposerReader.read(fixture.agent, fixture.frame).queuedRow, fixture.file).toBe(false)
     for (const fixture of readerFixtures.filter((candidate) => candidate.agent === 'codex'))
       expect(AgentComposerReader.read(fixture.agent, fixture.frame).echoHead, fixture.file).toBeNull()
+  })
+
+  it('counts Antigravity queued rows directly above the box and ignores collapsed thoughts or stale rows', () => {
+    const rule = '─'.repeat(120)
+    const twoQueued = [
+      '> Write a long essay.',
+      '⣯  Generating...',
+      '└ Tip: Use /cs to search in your codebase.',
+      '▸ /commit-svn',
+      '▸ /commit-svn (alt+m to send immediately)',
+      rule,
+      '>',
+      rule,
+      '  Press up to edit queued messages                                                           auto · Gemini 4 Neon · high',
+    ]
+    expect(AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+      screen: '', cols: 120, screenLines: twoQueued, screenLinesStyled: true,
+    }))).toMatchObject({ composer: { state: 'empty' }, queuedRow: true, queuedCount: 2 })
+
+    const collapsedThought = [
+      '▸ Thought for 3s, 111 tokens',
+      rule,
+      '>',
+      rule,
+      '? for shortcuts                                                                              auto · Gemini 4 Neon · high',
+    ]
+    expect(AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+      screen: '', cols: 120, screenLines: collapsedThought, screenLinesStyled: true,
+    }))).toMatchObject({ composer: { state: 'empty' }, queuedRow: false, queuedCount: 0 })
+
+    const historicalQueued = [
+      '▸ old queued line (alt+m to send immediately)',
+      '  reply line',
+      rule,
+      '>',
+      rule,
+      '? for shortcuts                                                                              auto · Gemini 4 Neon · high',
+    ]
+    expect(AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+      screen: '', cols: 120, screenLines: historicalQueued, screenLinesStyled: true,
+    }))).toMatchObject({ composer: { state: 'empty' }, queuedRow: false, queuedCount: 0 })
   })
 
   it('throws for an agent it does not know', () => {

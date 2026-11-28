@@ -32,6 +32,11 @@ describe('WorkerIdle', () => {
     expect(WorkerIdle.busyOf('idle', 999, 2, 1000)).toBe('input typed for the worker has not reached it yet')
   })
 
+  it('ready evidence holds only when input typed for the worker has not reached it yet', () => {
+    expect(WorkerIdle.readyBusyOf(0)).toBeNull()
+    expect(WorkerIdle.readyBusyOf(1)).toBe('input typed for the worker has not reached it yet')
+  })
+
   it('records ready after proposal and clears it after any changed-path hash changes', async () => {
     const root = await mkdtemp(join(tmpdir(), 'jamat-ready-'))
     try {

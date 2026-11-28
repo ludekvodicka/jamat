@@ -114,6 +114,7 @@ import type {
 } from './appShell.types'
 import { LateBoundCommand } from './lateBoundCommand'
 import { PanelFocusRegistry } from './panelFocusRegistry'
+import { SplitPrimaryActionRegistry } from './splitPrimaryActionRegistry'
 import { SessionRefreshRegistry } from './sessionRefreshRegistry'
 import type { OpenTerminalPort } from './sessionTabOpener'
 import { TerminalDraftRegistry } from './terminalDraftRegistry'
@@ -607,6 +608,10 @@ class AppShellComposition {
         read: () => WorkspacePanels.openTaskKeys(common.controller),
         subscribe: (listener: () => void) => common.controller.subscribePanels(listener),
       }
+      const openWorkflows = {
+        read: () => WorkspacePanels.openWorkflowSessionIds(common.controller),
+        subscribe: (listener: () => void) => common.controller.subscribePanels(listener),
+      }
       sidebars.register({
         key: 'sessionsTree',
         side: 'left',
@@ -630,6 +635,8 @@ class AppShellComposition {
               remoteTasks={remoteTasks}
               onOpenTask={(target, task, title) => void WorkspacePanels.openTask(common.controller, target, task, title)}
               openTasks={openTasks}
+              openWorkflows={openWorkflows}
+              splitPrimaryActions={common.splitPrimaryActions}
               activeTerminal={common.activeTerminal}
               onLaunch={(intent) =>
                 AppShellComposition.launch(common.intents, common.launcherCommands, intent)}
@@ -685,6 +692,7 @@ class AppShellComposition {
     const fileTools = new PanelFileToolsRegistry()
     const panelHistory = new PanelHistoryRegistry()
     const panelFocus = new PanelFocusRegistry()
+    const splitPrimaryActions = new SplitPrimaryActionRegistry()
     const sessionPorts = AppShellComposition.sessionPorts()
     const sessionsSnapshot = new SnapshotStore<SessionsSnapshot>(
       'The sessions snapshot',
@@ -789,6 +797,7 @@ class AppShellComposition {
             inputs={terminalInputs}
             drafts={terminalDrafts}
             panelFocus={panelFocus}
+            splitPrimaryActions={splitPrimaryActions}
             sessions={sessionsSnapshot}
             openTerminal={openPanelTerminal}
             remoteSessions={remoteSnapshot}
@@ -925,6 +934,7 @@ class AppShellComposition {
       refresh,
       terminalInputs,
       panelFocus,
+      splitPrimaryActions,
       contextCompact,
       contextCompaction,
       launcherCommands,
@@ -984,6 +994,9 @@ class AppShellComposition {
       loadNesting: () => SessionsTreeModel.nestingOf(UiSettingsStore.current()),
       subscribeNesting: (onChanged) =>
         UiSettingsStore.subscribe((value) => onChanged(SessionsTreeModel.nestingOf(value))),
+      loadShowHelperProcesses: () => SessionsTreeModel.showHelperProcessesOf(UiSettingsStore.current()),
+      subscribeShowHelperProcesses: (onChanged) =>
+        UiSettingsStore.subscribe((value) => onChanged(SessionsTreeModel.showHelperProcessesOf(value))),
       loadFilters: () => window.appClient.state.loadSessionFilters(),
       saveFilters: (filters) => window.appClient.state.saveSessionFilters(filters),
       loadGroupDefinitions: () => AppControl.value('sessionGroups.list', {}),
@@ -1084,7 +1097,8 @@ class AppShellComposition {
 
   /**
    * Creation commands collect the new session's settings. A fork pins the source conversation
-   * as the selected row in Continue/Fork.
+   * as the selected row in Continue/Fork; a reference attaches the clicked session so the new
+   * session starts with an initial prompt pointing at it.
    */
   private static launchBeside(
     sessions: SnapshotStore<SessionsSnapshot>,
@@ -1092,7 +1106,7 @@ class AppShellComposition {
     intents: LauncherIntentStore,
     launcherCommands: LateBoundCommandPort<void>,
     arg: { sessionId?: string } | undefined,
-    options: { agentId: SessionAgentId | null; act: 'fork' | null },
+    options: { agentId: SessionAgentId | null; act: 'fork' | 'reference' | null },
   ): void {
     const info = SessionOperations.sessionInfoOf(
       sessions, WorkspacePanels.commandTargetOf(controller, arg))
@@ -1107,11 +1121,10 @@ class AppShellComposition {
         binding,
         name: info.titleParts.name,
         ...(agentId === null ? {} : { agentId }),
-        ...(options.act === null
-          ? {}
-          : {
+        ...(options.act === 'fork'
+          ? {
               session: {
-                mode: options.act,
+                mode: 'fork',
                 sessionId: info.sessionId,
                 agentId: info.agent?.agentId ?? null,
                 nativeSessionId: info.agent?.nativeSessionId ?? null,
@@ -1119,7 +1132,15 @@ class AppShellComposition {
                 title: info.title,
                 tabTitle: info.tabTitle,
               },
-            }),
+            }
+          : options.act === 'reference'
+            ? {
+                reference: {
+                  sessionId: info.sessionId,
+                  title: info.title,
+                },
+              }
+            : {}),
       },
     })
   }
@@ -1311,6 +1332,18 @@ class AppShellComposition {
     commands.register('session.newInAntigravity', (arg) =>
       AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
         { agentId: 'antigravity', act: null }))
+    commands.register('session.newReferenceBeside', (arg) =>
+      AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
+        { agentId: null, act: 'reference' }))
+    commands.register('session.newReferenceInClaude', (arg) =>
+      AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
+        { agentId: 'claude', act: 'reference' }))
+    commands.register('session.newReferenceInCodex', (arg) =>
+      AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
+        { agentId: 'codex', act: 'reference' }))
+    commands.register('session.newReferenceInAntigravity', (arg) =>
+      AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
+        { agentId: 'antigravity', act: 'reference' }))
     commands.register('session.fork', (arg) =>
       AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
         { agentId: null, act: 'fork' }))

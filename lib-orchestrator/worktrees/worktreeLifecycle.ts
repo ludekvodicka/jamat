@@ -6,7 +6,7 @@ import { WorktreeDue } from './worktreeDue'
 import { WorktreeTransitions } from './worktreeTransitions'
 import { PathCompare } from '../shared/pathCompare'
 import type { SessionRecord, SessionRecordWorktree, SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
-import type { SessionConflictList, SessionConflictResolved, SessionConflictsResolved, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionsOpResult, SessionSvnConflictInfo, SessionWorktreeInfo, SessionWorktreePlace, SessionWorktreeState, SvnConflictResolveRequest, SvnConflictsResolveRequest } from '../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionConflictList, SessionConflictResolved, SessionConflictsResolved, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionsOpResult, SessionSvnConflictInfo, SessionWorktreeInfo, SessionWorktreePlace, SessionWorktreeState, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictsResolveRequest } from '../sessionManager/sessionManagerApi.types'
 import { SessionScriptDefinitions } from '../sessionManager/worktreeSessionScripts'
 import { SvnActionStages } from './finish/svnActionStages'
 import { SvnConflictWords } from './conflicts/svnConflictWords'
@@ -182,6 +182,17 @@ export class WorktreeLifecycle {
     return resolved
   }
 
+  async delegateConflict(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>> {
+    const refusal = this.unreadable(sessionId)
+    if (refusal !== undefined) return refusal
+    const actions = await this.actionsPort()
+    if (actions.delegateConflict === undefined)
+      return { ok: false, code: 'invalid-spec', detail: 'Delegating conflicts to the agent is unavailable' }
+    const delegated = await actions.delegateConflict(sessionId, request)
+    this.changedPort()
+    return delegated
+  }
+
   /**
    * One option for several paths, settled one after another as `resolveConflict` settles each, so an
    * agent does not pay one CLI round trip per path (Mirabia 133: 12 calls, 47 s of gaps). Every path
@@ -216,7 +227,7 @@ export class WorktreeLifecycle {
     let left = open.length
     for (const target of targets) {
       const resolved = await this.resolveConflict(sessionId, { path: target.path, ...target.kind === undefined ? {} : { kind: target.kind },
-        option: request.option, confirm: false, requestedBy: request.requestedBy })
+        option: request.option, confirm: request.confirm === true, requestedBy: request.requestedBy })
       if (!resolved.ok) return settled.length === 0 ? resolved : { ...resolved,
         detail: `Settled ${settled.map((entry) => JSON.stringify(entry.path)).join(', ')}, then stopped at ${JSON.stringify(target.path)}: ${resolved.detail}` }
       settled.push({ path: resolved.value.path, kind: target.kind ?? open.find((entry) => entry.path === target.path)!.kind, state: resolved.value.state })

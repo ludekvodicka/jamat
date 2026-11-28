@@ -44,12 +44,15 @@ export class WorkerHandoffs implements NotifySource {
     })) throw new Error('The worker handoff could not be saved')
   }
 
-  async conflicts(sessionId: string): Promise<void> {
+  async conflicts(sessionId: string, keySuffix?: string): Promise<void> {
     const record = this.records()?.get(sessionId)
     const state = record?.worktreeLifecycle
     const entries = state?.syncConflictSet?.entries.filter((entry) => entry.state !== 'settled') ?? []
     if (record == null || state?.step !== 'worker-resolving' || entries.length === 0) return
-    await this.enqueue(sessionId, `conflicts:${state.actionId}:${state.syncConflictSet!.readAt}`, this.conflictBrief(record))
+    const key = keySuffix === undefined
+      ? `conflicts:${state.actionId}:${state.syncConflictSet!.readAt}`
+      : `conflicts:${state.actionId}:${state.syncConflictSet!.readAt}:${keySuffix}`
+    await this.enqueue(sessionId, key, this.conflictBrief(record))
   }
 
   /** The first line stays a sentence: the idle gate quotes it as the reason the worker is not idle. */
@@ -137,20 +140,27 @@ export class WorkerHandoffs implements NotifySource {
     const set = state?.syncConflictSet
     const entries = set?.entries.filter((entry) => entry.state !== 'settled') ?? []
     const listing = this.cli(record, WorkerHandoffs.commandsConst.conflicts)
+    const optionsOf = (entry: (typeof entries)[number]) => entry.agentAuthorized === true
+      ? entry.options
+      : entry.options.filter((option) => SvnConflictShapes.agentOption(entry.shape, entry.kind, option, entry.facts.properties))
+    const delegated = entries.some((entry) => entry.agentAuthorized === true)
     return [
       `${entries.length + (set?.more ?? 0)} conflicts wait for the worker in ${record.worktree?.worktreePath}.`,
-      'Preserve both sides, edit the working files, then settle each path using the Jamat CLI. Do not run svn writes.',
+      delegated
+        ? 'The person asked you to decide and settle the delegated conflict(s) below. Edit working files as needed, then settle each path with any listed Jamat CLI option (including keep-mine when you already preserved or ported the incoming changes). Do not run svn writes.'
+        : 'Preserve both sides, edit the working files, then settle each path using the Jamat CLI. Do not run svn writes.',
       ...entries.flatMap((entry) => {
         const saved = entry.saved ?? state?.conflictMemory?.paths.find((path) => path.path === entry.path)?.saved
-        return [`Path: ${JSON.stringify(entry.path)}; saved copies: ${saved ?? `see ${listing}`}`,
-          ...entry.options.filter((option) => SvnConflictShapes.agentOption(entry.shape, entry.kind, option, entry.facts.properties)).map((option) =>
+        const admitted = optionsOf(entry)
+        return [`Path: ${JSON.stringify(entry.path)}${entry.agentAuthorized === true ? ' (delegated by person)' : ''}; saved copies: ${saved ?? `see ${listing}`}`,
+          ...admitted.map((option) =>
             this.cli(record, WorkerHandoffs.settlementArgsOf(entry.path, option,
               set?.entries.some((other) => other !== entry && other.path === entry.path) ? entry.kind : undefined)))]
       }),
       ...(set?.more ? [`The retained list is incomplete; read it before proceeding: ${listing}`] : []),
       // One call for the whole set: 12 calls cost Mirabia 133 47 s of gaps (F13).
       ...entries.length > 1 && entries.every((entry) => entry.options.includes('merged')
-        && SvnConflictShapes.agentOption(entry.shape, entry.kind, 'merged', entry.facts.properties))
+        && (entry.agentAuthorized === true || SvnConflictShapes.agentOption(entry.shape, entry.kind, 'merged', entry.facts.properties)))
         ? [`Once every file holds both sides, settle them all in one call: ${this.cli(record, [...WorkerHandoffs.commandsConst.settle, '--all', '--option', 'merged'])}`]
         : [],
     ].join('\n')

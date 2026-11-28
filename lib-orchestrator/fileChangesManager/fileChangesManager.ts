@@ -18,6 +18,7 @@ import type {
   FileChangeEntry,
   FileChangeGroup,
   FileChangeNodeKind,
+  FileChangeStatus,
   FileChangesAgentId,
   FileChangesContext,
   FileChangesHistoryResult,
@@ -397,6 +398,7 @@ export class FileChangesManager {
     this.observed(selected.adapter.id, selected.detection.root, status.value.entries)
     const bases = [context.cwd, selected.detection.root]
     const owned = await Promise.all(status.value.entries.map(async (entry) => {
+      if (entry.nodeKind === 'directory' && !FileChangesManager.isNewDirectoryStatus(entry.status)) return false
       if (touched.has(PathCompare.comparable(entry.absolutePath))
         || entry.previousAbsolutePath !== null && touched.has(PathCompare.comparable(entry.previousAbsolutePath))
         || entry.nodeKind === 'directory' && [...touched].some((path) => PathCompare.isInside(entry.absolutePath, path)))
@@ -413,8 +415,35 @@ export class FileChangesManager {
 
   private observed(vcs: FileChangesVcsId, root: string, entries: readonly FileChangesVcsEntry[]): void {
     if (vcs !== 'svn' || this.statusObserved === undefined) return
-    try { this.statusObserved(root, entries.map(({ absolutePath, nodeKind }) => ({ absolutePath, nodeKind }))) }
+    const observable = entries
+      .filter((entry) => entry.nodeKind !== 'directory' || FileChangesManager.isNewDirectoryStatus(entry.status))
+      .map(({ absolutePath, nodeKind }) => ({ absolutePath, nodeKind }))
+    try { this.statusObserved(root, observable) }
     catch { /* an observer never breaks the read it watches */ }
+  }
+
+  /**
+   * Only newly created/unexpanded directories can be attributed from a child edit or directory mtime;
+   * a `modified` directory carries SVN property edits, which never move its filesystem mtime while
+   * any build or temp write inside it does.
+   */
+  private static isNewDirectoryStatus(status: FileChangeStatus): boolean {
+    switch (status) {
+      case 'added':
+      case 'copied':
+      case 'renamed':
+      case 'replaced':
+      case 'untracked':
+        return true
+      case 'modified':
+      case 'deleted':
+      case 'conflicted':
+      case 'missing':
+      case 'obstructed':
+        return false
+      default:
+        throw new Error(`Unknown file change status: ${status satisfies never}`)
+    }
   }
 
   history(snapshotId: string, cursor: string): FileChangesHistoryResult {

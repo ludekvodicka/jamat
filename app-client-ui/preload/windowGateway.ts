@@ -25,7 +25,7 @@ export class WindowGateway {
     ipcRenderer.on('jamat:power', (_event, message: ProcessPowerMessage) => this.power(message))
     ipcRenderer.on('jamat:gateway-port', event => {
       if (event.ports.length !== 1) throw new Error('Gateway requires one window endpoint')
-      this.connect(event.ports[0]!)
+      this.connect(event.ports[0])
     })
   }
 

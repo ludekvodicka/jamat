@@ -24,6 +24,10 @@ export class SessionCommandRun {
     'session.newInClaude',
     'session.newInCodex',
     'session.newInAntigravity',
+    'session.newReferenceBeside',
+    'session.newReferenceInClaude',
+    'session.newReferenceInCodex',
+    'session.newReferenceInAntigravity',
     'session.fork',
     'session.resume',
     'session.restart',
@@ -52,6 +56,10 @@ export class SessionCommandRun {
       case 'session.newInClaude':
       case 'session.newInCodex':
       case 'session.newInAntigravity':
+      case 'session.newReferenceBeside':
+      case 'session.newReferenceInClaude':
+      case 'session.newReferenceInCodex':
+      case 'session.newReferenceInAntigravity':
       case 'session.fork':
       case 'session.resume':
       case 'session.restart':

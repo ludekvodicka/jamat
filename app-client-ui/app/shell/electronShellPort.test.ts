@@ -130,8 +130,8 @@ describe('ElectronShellPort', () => {
         + `<image placement="appLogoOverride" src="${pathToFileURL('Q:/logo.png').href}"/>`
         + '<text>Work · 001 &#60;a&#38;b&#62;</text><text>Body</text><text placement="attribution">Applications/Tools</text>'
         + '</binding></visual><audio silent="true"/></toast>' })
-    native.notices[0]!.emit('click')
-    native.notices[0]!.emit('close')
+    native.notices[0].emit('click')
+    native.notices[0].emit('close')
     expect(events).toHaveBeenCalledExactlyOnceWith('one', 'clicked')
     native.supported = false
     shell.notify({ id: 'unsupported', title: 'Title', body: 'Body', attribution: null, silent: false })

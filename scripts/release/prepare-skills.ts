@@ -15,7 +15,14 @@ export async function prepareSkills(root: string, output = resolve(root, 'out/sk
   for (const agent of ['claude', 'codex', 'antigravity'])
     cpSync(resolve(root, 'skills', agent), resolve(output, 'skills', agent), { recursive: true })
   mkdirSync(resolve(output, 'mdext-renderer'), { recursive: true })
-  for (const name of ['USAGE.md', 'reference.md', 'svg-style.md', 'examples'])
+  const validatorResult = await build({
+    entryPoints: [resolve(root, 'scripts/dev/validate-mdext.ts')],
+    outfile: resolve(output, 'mdext-renderer/validate.cjs'),
+    bundle: true, platform: 'node', target: 'node22', format: 'cjs', logLevel: 'warning',
+  })
+  if (validatorResult.warnings.length)
+    throw new Error(`mdext validator bundle warnings: ${validatorResult.warnings.map(warning => warning.text).join('; ')}`)
+  for (const name of ['USAGE.md', 'reference.md', 'svg-style.md', 'validate.mjs', 'examples'])
     cpSync(resolve(root, 'mdext-renderer', name), resolve(output, 'mdext-renderer', name), { recursive: true })
 }
 

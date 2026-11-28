@@ -57,7 +57,7 @@ export class FileViewerSourceShape {
       'git-head', 'svn-base', 'git-commit', 'svn-revision', 'chat-message',
     ]
     if (typeof candidate.kind !== 'string'
-      || !kinds.includes(candidate.kind as FileChangeBaselineKind))
+      || !kinds.includes(candidate.kind))
       return undefined
     if (candidate.revision !== null && typeof candidate.revision !== 'string')
       return undefined

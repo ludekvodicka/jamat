@@ -726,4 +726,50 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
     expect(parsed?.sessions[1]?.svnAction?.summary).toBe('3 conflicts need you')
     expect(parsed?.sessions[3]?.svnAction?.summary).toBeUndefined()
   })
+
+  it('accepts a commit body with and without messageRequest and drops one whose at is not a number (D8)', () => {
+    const plain = { kind: 'commit', vcs: 'svn', scopeRoot: 'Q:/work' }
+    const withRequest = { ...plain, messageRequest: { at: 1_700_000_000_000, text: 'Jamat asked the worker for the commit message.' } }
+    const badAt = { ...plain, messageRequest: { at: '1700000000000', text: 'Jamat asked the worker for the commit message.' } }
+    const badText = { ...plain, messageRequest: { at: 1_700_000_000_000, text: '' } }
+    const section = { kind: 'finish', workflowId: 'a1', title: 'Finish', badge: 'waits', summary: '', open: true, actions: [],
+      rounds: [{ title: 'Finish', steps: [plain, withRequest, badAt, badText].map((body, index) => ({
+        key: String(index), title: 'Changes', detail: '', state: 'waits', startedAt: null, endedAt: null, target: { kind: 'none' }, body,
+      })) }] }
+    const value = snapshot([session({ actions: { sections: [section] } })])
+    expect(SessionsSnapshotValidation310.parse(value)).not.toBeNull()
+    const steps = SessionsSnapshotValidation.parse(value)?.sessions[0].actions?.sections[0]?.rounds[0].steps
+    expect(steps?.map((step) => step.body)).toEqual([plain, withRequest, undefined, undefined])
+  })
+
+  it('accepts a commit body with and without partial and drops one whose label or note is invalid (D14)', () => {
+    const plain = { kind: 'commit', vcs: 'git', scopeRoot: 'Q:/work' }
+    const withPartial = { ...plain, partial: { label: 'Commit selected', note: 'Unchecked files stay in the worktree.' } }
+    const badLabel = { ...plain, partial: { label: 42, note: 'Unchecked files stay in the worktree.' } }
+    const emptyNote = { ...plain, partial: { label: 'Commit selected', note: '' } }
+    const section = { kind: 'git-finish', workflowId: 'g1', title: 'Finish', badge: 'changes need you', summary: '', open: true, actions: [],
+      rounds: [{ title: 'Finish', steps: [plain, withPartial, badLabel, emptyNote].map((body, index) => ({
+        key: String(index), title: 'Changes', detail: '', state: 'waits', startedAt: null, endedAt: null, target: { kind: 'none' }, body,
+      })) }] }
+    const value = snapshot([session({ actions: { sections: [section] } })])
+    expect(SessionsSnapshotValidation310.parse(value)).not.toBeNull()
+    const steps = SessionsSnapshotValidation.parse(value)?.sessions[0].actions?.sections[0]?.rounds[0].steps
+    expect(steps?.map((step) => step.body)).toEqual([plain, withPartial, undefined, undefined])
+  })
+
+  it('accepts a conflicts body with and without owner and drops one with another value (D18)', () => {
+    const plain = { kind: 'conflicts', summary: '1 conflict needs you' }
+    const person = { ...plain, owner: 'person' }
+    const worker = { kind: 'conflicts', summary: '1 conflict: the worker resolves 1', owner: 'worker' }
+    const badString = { ...plain, owner: 'merger' }
+    const badType = { ...plain, owner: 42 }
+    const section = { kind: 'finish', workflowId: 'a1', title: 'Finish', badge: 'waits', summary: '', open: true, actions: [],
+      rounds: [{ title: 'Finish', steps: [plain, person, worker, badString, badType].map((body, index) => ({
+        key: String(index), title: 'Conflicts', detail: '', state: 'waits', startedAt: null, endedAt: null, target: { kind: 'conflicts' }, body,
+      })) }] }
+    const value = snapshot([session({ actions: { sections: [section] } })])
+    expect(SessionsSnapshotValidation310.parse(value)).not.toBeNull()
+    const steps = SessionsSnapshotValidation.parse(value)?.sessions[0].actions?.sections[0]?.rounds[0].steps
+    expect(steps?.map((step) => step.body)).toEqual([plain, person, worker, undefined, undefined])
+  })
 })

@@ -1344,8 +1344,8 @@ export class AppClientCli {
     if (!SessionTitle.isCustomNumber(value))
       throw new AppClientCliError(
         'invalid-request',
-        '--number on a create must be one to three letters then up to six digits, such as i34. '
-        + "A session's own number is given by the computer that keeps the project's count",
+        '--number on a create must be a reference id of one to three letters then up to six digits, such as i34. '
+        + "In a catalog project it pairs with the project's session number as NNN-i34",
       )
     return value
   }

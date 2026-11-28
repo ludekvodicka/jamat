@@ -248,4 +248,16 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/ui/uiSettingsModel'
     expect(state.saving).toBeNull()
     expect(state.problem).toBe('The main process did not answer: gone')
   })
+
+  it('tracks the helper processes toggle against absent false and resets it to hidden', () => {
+    const enabled = run(loaded(), { input: 'sessions-show-helper-processes', value: true }).state
+    expect(enabled.buffer?.sessionsShowHelperProcesses).toBe(true)
+    expect(UiSettingsModel.isModified(enabled)).toBe(true)
+
+    const disabledAgain = run(enabled, { input: 'sessions-show-helper-processes', value: false }).state
+    expect(UiSettingsModel.isModified(disabledAgain)).toBe(false)
+
+    const reset = run(enabled, { input: 'reset' }).state
+    expect(reset.buffer?.sessionsShowHelperProcesses).toBe(false)
+  })
 })

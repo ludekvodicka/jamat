@@ -185,8 +185,8 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
       .filter((node): node is HTMLButtonElement => node.textContent?.includes('.ts') === true)
 
     // The slow one first, then the quick one.
-    fireEvent.click(rows()[0]!)
-    fireEvent.click(rows()[1]!)
+    fireEvent.click(rows()[0])
+    fireEvent.click(rows()[1])
     answers.get('b.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-b' } } })
     await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1))
 
@@ -210,8 +210,8 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
     const rows = (): HTMLElement[] => [...view.container.querySelectorAll('button')]
       .filter((node): node is HTMLButtonElement => node.textContent?.includes('.ts') === true)
 
-    fireEvent.click(rows()[0]!)
-    fireEvent.click(rows()[1]!)
+    fireEvent.click(rows()[0])
+    fireEvent.click(rows()[1])
     await act(async () => { answers.get('b.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-b' } } }) })
     await waitFor(() => expect(view.container.textContent).not.toContain('not-found'))
     await act(async () => { answers.get('a.ts')?.({ ok: true, value: { ok: false, code: 'not-found', detail: 'it moved' } }) })

@@ -1489,6 +1489,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
         hint: 'idle',
         composer: { state: 'text', text: 'Reply with the single word pong and nothing else.' },
         queuedRow: false,
+        queuedCount: 0,
         echoHead: null,
         pastePlaceholders: 0,
         onlyPlaceholders: false,
@@ -1549,6 +1550,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
         hint: 'unknown',
         composer: { state: 'text', text: draftLines.join('\n') },
         queuedRow: false,
+        queuedCount: 0,
         echoHead: null,
         pastePlaceholders: 0,
         onlyPlaceholders: false,
@@ -1891,14 +1893,17 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(created).toMatchObject({ sessionId: expect.any(String), number: '001', tabTitle: `${projectName} - 001 - Fix the parser` })
     expect(storedRecord(context, created.sessionId)?.directory)
       .toEqual({ mode: 'project', categoryId: 'code', projectPath })
-    expect(sessionOf(client, created.sessionId)?.titleParts).toEqual({ number: '001', name: 'Fix the parser' })
+    expect(sessionOf(client, created.sessionId)?.titleParts)
+      .toEqual({ number: '001', sessionNumber: '001', reference: null, name: 'Fix the parser' })
     expect(await client.manager.workingContext(created.sessionId)).toMatchObject({ ok: true, value: { cwd: projectPath } })
     expect(directory.mode).toBe('adHoc')
 
     const refused = await client.manager.createSession({ kind: 'shell', directory, title: '2026 plan' })
     expect(refused).toMatchObject({ ok: false, code: 'invalid-spec' })
     const custom = valueOf(await client.manager.createSession({ kind: 'shell', directory, number: 'i76', title: 'Ticket' }))
-    expect(custom.number).toBe('i76')
+    expect(custom.number).toBe('002-i76')
+    expect(sessionOf(client, custom.sessionId)?.titleParts)
+      .toEqual({ number: '002-i76', sessionNumber: '002', reference: 'i76', name: 'Ticket' })
 
     await client.stop()
     rmSync(OrchestratorPaths.sessionNumbersFile(context.configIdentity, 'development'))
@@ -1906,7 +1911,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     await restarted.start()
     await writable(restarted)
     const next = valueOf(await restarted.manager.createSession({ kind: 'shell', directory, title: 'Next task' }))
-    expect(next.number).toBe('002')
+    expect(next.number).toBe('003')
   }, 20_000)
 
   it('measures how long a create waited in the session queue and in its closing reconcile', async () => {
@@ -2153,9 +2158,11 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const client = clientOf(context)
     await client.start()
 
-    expect(sessionOf(client, 's1')?.titleParts).toEqual({ number: '014', name: 'alpha' })
+    expect(sessionOf(client, 's1')?.titleParts)
+      .toEqual({ number: '014', sessionNumber: '014', reference: null, name: 'alpha' })
     expect(sessionOf(client, 's1')?.note).toBe('why this one exists')
-    expect(sessionOf(client, 's2')?.titleParts).toEqual({ number: null, name: 'plain shell' })
+    expect(sessionOf(client, 's2')?.titleParts)
+      .toEqual({ number: null, sessionNumber: null, reference: null, name: 'plain shell' })
     expect(sessionOf(client, 's2')).not.toHaveProperty('note')
   }, 20_000)
 
@@ -2262,6 +2269,12 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
         life: 'live',
         binding: { hostInstanceId: 'fake-host-1', generation: 1 },
       }),
+      recordOf(context, 'antigravity-live', {
+        kind: 'agent',
+        agent: { agentId: 'antigravity', launchMode: 'new', nativeSessionId: 'agy-1' },
+        life: 'live',
+        binding: { hostInstanceId: 'fake-host-1', generation: 1 },
+      }),
       recordOf(context, 'codex-nameless', {
         kind: 'agent',
         agent: { agentId: 'codex', launchMode: 'new' },
@@ -2310,6 +2323,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     // Without a runtime behind it the reconciler relabels that record `lost`, and the compact this
     // row is here to show would go with it.
     context.runtimes.set('claude-live', runtime('claude-live'))
+    context.runtimes.set('antigravity-live', runtime('antigravity-live'))
     // A runtime for the installer too, or the reconciler relabels it mid-assertion and its
     // admits depend on which pass won.
     context.runtimes.set('shell-installing', runtime('shell-installing'))
@@ -2328,6 +2342,9 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     // screen still gets Reconnect because the terminal panel branches on `life` before `admits`.
     expect(sessionOf(client, 'claude-live')?.admits)
       .toEqual(['newBeside', 'fork', 'compact', 'restart', 'finalize', 'erase'])
+    // Antigravity CLI has no fork switch, so a live agy session with a conversation id still admits no fork.
+    expect(sessionOf(client, 'antigravity-live')?.admits)
+      .toEqual(['newBeside', 'compact', 'restart', 'finalize', 'erase'])
     // Codex reports its id afterwards or not at all, and resuming "the most recent session on this
     // machine" would land on an unrelated one, so neither fork nor restart is offered.
     expect(sessionOf(client, 'codex-nameless')?.admits).toEqual(['newBeside', 'remove', 'erase'])
@@ -5444,4 +5461,53 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       expect(await client.manager.scriptLastLinesOf('nobody')).toMatchObject({ ok: false, code: 'not-found' })
     }, 20_000)
   })
+
+  it('workerBusy with ready evidence ignores working activity while still naming an undelivered handoff or working child (D6, D7)', async () => {
+    const context = await world()
+    const worktreePath = join(context.root, '.worktrees', 'ready-busy')
+    seedRecords(context, [
+      recordOf(context, 'w-working', {
+        kind: 'agent', life: 'live', title: 'Working worker',
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'w-working-conv' },
+        worktree: { kind: 'svn', repositoryRoot: context.root, worktreePath, branch: 'url', baseCommit: 'r1' },
+        worktreeLifecycle: { version: 1, actionId: null, phase: 'active', outOfDate: 0, journal: [],
+          facts: { worker: { liveness: 'alive', resumeFailures: 0 } } },
+      }),
+      recordOf(context, 'w-handoff', {
+        kind: 'agent', life: 'live', title: 'Handoff worker',
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'w-handoff-conv' },
+        worktree: { kind: 'svn', repositoryRoot: context.root, worktreePath: join(context.root, '.worktrees', 'handoff-busy'), branch: 'url', baseCommit: 'r1' },
+        worktreeLifecycle: { version: 1, actionId: 'a1', phase: 'active', outOfDate: 0, journal: [],
+          checks: { at: 50, passed: false, logPath: 'checks.log', overridden: false },
+          handoff: { id: 'h1', key: 'checks:50', text: 'Checks failed. Repair the worktree.', at: 51, attempts: 0, state: 'pending' },
+          facts: { worker: { liveness: 'alive', resumeFailures: 0 } } },
+      }),
+      recordOf(context, 'w-parent', {
+        kind: 'agent', life: 'live', title: 'Parent worker',
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'w-parent-conv' },
+      }),
+      recordOf(context, 'w-child', {
+        kind: 'agent', life: 'live', title: 'Busy child',
+        parent: { sessionId: 'w-parent', kind: 'ticket' },
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'w-child-conv' },
+      }),
+    ])
+    for (const id of ['w-working', 'w-handoff', 'w-parent', 'w-child']) {
+      context.runtimes.set(id, { ...runtime(id), outputSeq: 5, lastOutputAt: Date.now() })
+      context.screens.set(id, screenOf('claude-working-spinner.json'))
+    }
+    context.publishDescriptor()
+    const client = clientOf(context)
+    await client.start()
+    await writable(client)
+    await vi.waitFor(() => {
+      expect(sessionOf(client, 'w-working')?.activity).toBe('working')
+      expect(sessionOf(client, 'w-child')?.activity).toBe('working')
+    }, { timeout: 10_000 })
+
+    expect(client.manager.workerBusy('w-working', 'activity')).toBe('the worker is working')
+    expect(client.manager.workerBusy('w-working', 'ready')).toBeNull()
+    expect(client.manager.workerBusy('w-handoff', 'ready')).toBe('a message to the worker is not delivered yet: Checks failed. Repair the worktree.')
+    expect(client.manager.workerBusy('w-parent', 'ready')).toBe('its child session Busy child is still working')
+  }, 20_000)
 })

@@ -89,6 +89,20 @@ describe('app-client-ui/renderer/shell/workspacePanels', () => {
     expect([...WorkspacePanels.openTaskKeys(controller)]).toEqual([active.key, inactive.key, background.key])
   })
 
+  it('collects only local sessions whose Session actions split item is active in a terminal panel', () => {
+    const activeWorkflow = PanelSplitParams.workflowItemOf('s-active')
+    const inactiveWorkflow = PanelSplitParams.workflowItemOf('s-inactive')
+    const remoteWorkflow = PanelSplitParams.workflowItemOf('s-remote', { kind: 'remote', remoteEndpointId: 'ep-1', sessionId: 's-remote' })
+    const file = WorkspacePanelsTest.item('one')
+    const controller = { openPanels: () => [
+      { key: PanelKeysConst.terminal, params: { split: { ...PanelSplitParams.default(), items: [activeWorkflow, file], active: activeWorkflow.key } } },
+      { key: PanelKeysConst.terminal, params: { split: { ...PanelSplitParams.default(), items: [inactiveWorkflow, file], active: file.key } } },
+      { key: PanelKeysConst.terminal, params: { split: { ...PanelSplitParams.default(), items: [remoteWorkflow], active: remoteWorkflow.key } } },
+      { key: PanelKeysConst.fileViewer, params: { split: { ...PanelSplitParams.default(), items: [PanelSplitParams.workflowItemOf('s-other')], active: 'workflow:s-other' } } },
+    ] } as unknown as TabsController
+    expect([...WorkspacePanels.openWorkflowSessionIds(controller)]).toEqual(['s-active'])
+  })
+
   it('offers Escape only for a full file viewer or the active file, task or todo view in a terminal split', () => {
     const controller = new WorkspacePanelsTestController()
     const file = WorkspacePanelsTest.item('one')

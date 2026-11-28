@@ -1,0 +1,34 @@
+{
+  "agent": "antigravity",
+  "expected": {
+    "hint": "working",
+    "composer": {
+      "state": "empty"
+    },
+    "queuedRow": true,
+    "echoHead": "thinkcarefully,thenwritea1200-wordessayaboutthehistoryoflighthouses.",
+    "pastePlaceholders": 0,
+    "content": {
+      "kind": "empty"
+    }
+  },
+  "provenance": {
+    "origin": "captured from this tree's live Host against Antigravity CLI 1.5.18",
+    "case": "a message submitted while an Antigravity turn was running, held as queued",
+    "capture": "a long turn was started, and a follow-up message was sent with Enter one second later; Antigravity draws `▸ <text> (alt+m to send immediately)` directly above the top rule (below the spinner and optional `└ Tip:` row) and replaces `esc to cancel` in the footer with `  Press up to edit queued messages`; account e-mail and scratch directory replaced with neutral values, layout and ANSI left intact",
+    "ported": "nothing - recorded in this tree",
+    "identical": "not present in the V1 or V2 corpus"
+  },
+  "recorded": {
+    "build": "agy CLI 1.5.18 (2026-11-26)",
+    "capturedAt": "2026-11-26T14:15:10.000Z",
+    "cols": 120,
+    "rows": 30
+  },
+  "frame": {
+    "rawTail": "\u001b[15;1H? for shortcuts\u001b[13;3H\u001b[?25h\u001b[?25l\u001b[8;1H────────────────────────────────────────────────────────────\r\n> Think carefully, then write a 1200-word essay about the history of lighthouses.\r\n⣷  Generating...\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n>\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\nesc to cancel                                                                                auto · Gemini 4 Neon · high                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣯ \u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣟ \u001b[12;3H\u001b[?25h\u001b[?25l\u001b[3;43H (Google AI Pro)\u001b[10;1H⡿ \u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;3H Ge\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⢿  Ge\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣻  Gen\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣽  Gene\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣾  Gener\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣷  Generat\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣯  Generati\u001b[12;3H\u001b[?25h\u001b[?25l\u001b[10;7Heratin\u001b[12;3HAfterwards also reply with the word queued-probe.\u001b[?25h\u001b[?25l\u001b[10;1H⣟ \u001b[12;52H\u001b[?25h\u001b[?25l\u001b[10;1H⡿  Generating\u001b[12;52H\u001b[?25h\u001b[?25l\u001b[10;1H⢿  Generating..\u001b[12;52H\u001b[?25h\u001b[?25l\u001b[10;11Hing...\r\n└ Tip: In request-review mode, file edits are shown for approval before being applied.\u001b[K\r\n▸ Afterwards also reply with the word queued-probe. (alt+m to send immediately)\u001b[14;1H>\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n  Press up to edit queued messages                                                           auto · Gemini 4 Neon · high\u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣻ \u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣽  Generatin\u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣾  Generating\u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣷  Generating..\u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣯  Generating...\u001b[14;3H\u001b[?25h\u001b[?25l\u001b[10;1H⣟ \u001b[14;3H\u001b[?25h",
+    "screenTail": "> Think carefully, then write a 1200-word essay about the history of lighthouses.\n⣟  Generating...\n└ Tip: In request-review mode, file edits are shown for approval before being applied.\n▸ Afterwards also reply with the word queued-probe. (alt+m to send immediately)\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  Press up to edit queued messages                                                           auto · Gemini 4 Neon · high",
+    "wideScreenTail": "\n      ▄▀▀▄        Antigravity CLI 1.5.18\n     ▀▀▀▀▀▀       user@example.com (Google AI Pro)\n    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n   ▄▀▀    ▀▀▄     C:/work/project\n  ▄▀▀      ▀▀▄\n\n────────────────────────────────────────────────────────────\n> Think carefully, then write a 1200-word essay about the history of lighthouses.\n⣟  Generating...\n└ Tip: In request-review mode, file edits are shown for approval before being applied.\n▸ Afterwards also reply with the word queued-probe. (alt+m to send immediately)\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n>\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n  Press up to edit queued messages                                                           auto · Gemini 4 Neon · high",
+    "screenStyled": true
+  }
+}

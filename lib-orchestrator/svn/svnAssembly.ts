@@ -15,6 +15,7 @@ export interface SvnAssemblyNode {
   path: string
   content: string
   metadata: string
+  copied?: true
 }
 
 export interface SvnAssembly {
@@ -329,7 +330,8 @@ export class SvnAssemblyReader implements SvnAssemblyExecutor {
     const translated = properties?.some(([name]) => name === 'svn:keywords' || name === 'svn:eol-style')
     const content = node.isDirectory() ? 'directory' : translated
       ? await SvnNodeContent.exported(scope.svn, root, `${relative(root, path).replace(/\\/g, '/')}@`) : await SvnNodeContent.hash(path)
-    const nodes: SvnAssemblyNode[] = [{ path: name, content: SvnAssemblyReader.hash([content, properties ?? []]), metadata }]
+    const nodes: SvnAssemblyNode[] = [{ path: name, content: SvnAssemblyReader.hash([content, properties ?? []]), metadata,
+      ...status['@_copied'] === 'true' ? { copied: true as const } : {} }]
     if (status['@_item'] === 'unversioned' && node.isDirectory()) await this.untracked(root, path, nodes)
     return found(nodes)
   }

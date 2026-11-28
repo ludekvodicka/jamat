@@ -61,18 +61,38 @@ export class RemoteSessionCommands {
       case 'session.newBeside':
       case 'session.newInClaude':
       case 'session.newInCodex':
-      case 'session.newInAntigravity': {
+      case 'session.newInAntigravity':
+      case 'session.newReferenceBeside':
+      case 'session.newReferenceInClaude':
+      case 'session.newReferenceInCodex':
+      case 'session.newReferenceInAntigravity': {
         const path = SessionFolder.ofSession(info)
         if (!path) throw new Error('This source session has no project directory')
         const project = info.project
         const binding = project.kind === 'project' ? { mode: 'project' as const, categoryId: project.categoryId, projectName: project.projectName, projectPath: project.projectPath }
           : { mode: 'adHoc' as const, path }
-        const agentId = id === 'session.newInClaude' ? 'claude'
-          : id === 'session.newInCodex' ? 'codex'
-          : id === 'session.newInAntigravity' ? 'antigravity'
+        const agentId = id === 'session.newInClaude' || id === 'session.newReferenceInClaude' ? 'claude'
+          : id === 'session.newInCodex' || id === 'session.newReferenceInCodex' ? 'codex'
+          : id === 'session.newInAntigravity' || id === 'session.newReferenceInAntigravity' ? 'antigravity'
           : info.agent?.agentId
-        this.ports.launch({ purpose: 'remote', remote: { remoteEndpointId: target.remoteEndpointId, displayName: endpoint.displayName },
-          prefill: { binding, name: info.titleParts.name, ...(agentId ? { agentId } : {}) } }); return
+        const isReference = id === 'session.newReferenceBeside' || id === 'session.newReferenceInClaude'
+          || id === 'session.newReferenceInCodex' || id === 'session.newReferenceInAntigravity'
+        this.ports.launch({
+          purpose: 'remote',
+          remote: { remoteEndpointId: target.remoteEndpointId, displayName: endpoint.displayName },
+          prefill: {
+            binding,
+            name: info.titleParts.name,
+            ...(agentId ? { agentId } : {}),
+            ...(isReference ? {
+              reference: {
+                sessionId: info.sessionId,
+                title: info.title,
+                referenceText: RemoteSessionCommands.targetReferenceTextOf(info, endpoint.displayName),
+              },
+            } : {}),
+          },
+        }); return
       }
       case 'session.fork': {
         const value = await this.command(target, { operation: 'sessions.fork', operationId: '', body: { session } })
@@ -117,6 +137,31 @@ export class RemoteSessionCommands {
       case 'session.openInVsCode': throw new Error(`Open VS Code on ${endpoint.displayName}; native editor windows are local to that computer`)
       default: throw new Error(`Unsupported source session command: ${id}`)
     }
+  }
+
+  /** Target-local session reference lines for a new session started ON that same paired computer. */
+  private static targetReferenceTextOf(info: SessionInfo, computer: string): string {
+    const lines: string[] = [
+      'AppJamatV3 session',
+      `computer: ${JSON.stringify(computer)}`,
+      `session: ${JSON.stringify(info.title)}`,
+    ]
+    if (info.agent === undefined) lines.push('agent: none (plain terminal)')
+    else {
+      lines.push(`agent: ${info.agent.agentId}`)
+      if (info.agent.nativeSessionId !== undefined)
+        lines.push(`agent session id: ${JSON.stringify(info.agent.nativeSessionId)}`)
+    }
+    const workingDirectory = info.worktree?.worktreePath ?? SessionFolder.ofSession(info)
+    if (workingDirectory !== null)
+      lines.push(`working directory: ${JSON.stringify(workingDirectory)}`)
+    const repository = info.worktree === undefined ? null : SessionFolder.ofSession(info)
+    if (repository !== null)
+      lines.push(`repository: ${JSON.stringify(repository)}`)
+    if (info.worktree?.branch !== undefined)
+      lines.push(`branch: ${JSON.stringify(info.worktree.branch)}`)
+    lines.push(`jamat session id: ${JSON.stringify(info.sessionId)}`)
+    return lines.join('\n')
   }
 
   private async command(target: RemoteTarget, command: RemoteSessionCommand) {

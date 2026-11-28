@@ -246,7 +246,14 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
             }} />
             {row.label}</label>
         ))}
-        <p className="jamat-configuration-ui__note">Display only, applied at once. A cleared box draws those rows beside their session instead of under it; sub-agent and shell rows then carry the session's number.</p>
+        <label><input type="checkbox" checked={buffer?.sessionsShowHelperProcesses === true}
+          disabled={buffer === null || saving}
+          onChange={(event) => {
+            ports.dispatch({ input: 'sessions-show-helper-processes', value: event.currentTarget.checked })
+            UiSettingsPreview.of(stateRef.current)
+          }} />
+          Show background shells and script runs in tree</label>
+        <p className="jamat-configuration-ui__note">Display only, applied at once. Clearing a nesting box draws those rows beside their session with its number. Background shells (other than those running an agent) and requested script runs stay hidden by default and remain available in Show › Processes.</p>
       </ConfigurationSection>
       <div className="jamat-configuration__actions">
         <button

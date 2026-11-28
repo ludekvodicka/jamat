@@ -174,13 +174,14 @@ export class AppCommands {
       terminalSafe: true,
     },
     /*
-     * `New session` holds the three that start work BESIDE the clicked session and the fork. None
-     * starts it outright: each opens the create card with what the clicked session already answers -
-     * its project, its name, and an agent - so what arrives is a session of the tree with a number.
+     * `New session` holds three blocks: fresh sessions beside the clicked session, fresh reference
+     * sessions that pass the clicked session's reference as an initial prompt, and native fork (for
+     * Claude and Codex only; Antigravity CLI has no fork). None starts work outright: each opens
+     * the create card with what the clicked session already answers.
      *
-     * The session's own agent comes first: `session.newBeside` keeps the clicked session's agent, and
-     * the menus label it with that agent's name. The other agents follow, the filter showing only
-     * those the session does not already run, and the fork sits below a line.
+     * The session's own agent comes first in both agent blocks: `session.newBeside` and
+     * `session.newReferenceBeside` keep the clicked session's agent, and the menus label them with
+     * that agent's name. The other agents follow, filtered to those the session does not run.
      */
     {
       id: 'session.newBeside',
@@ -223,13 +224,53 @@ export class AppCommands {
       terminalSafe: true,
     },
     {
+      id: 'session.newReferenceBeside',
+      title: 'New reference session',
+      target: 'renderer',
+      windowScope: 'any',
+      surfaces: ['contextMenu', 'sessionsTree'],
+      contextMenuGroup: 1,
+      contextSubmenu: { id: 'new', group: 1 },
+      terminalSafe: true,
+    },
+    {
+      id: 'session.newReferenceInClaude',
+      title: 'New Claude reference session',
+      target: 'renderer',
+      windowScope: 'any',
+      surfaces: ['contextMenu', 'sessionsTree'],
+      contextMenuGroup: 1,
+      contextSubmenu: { id: 'new', group: 1 },
+      terminalSafe: true,
+    },
+    {
+      id: 'session.newReferenceInCodex',
+      title: 'New Codex reference session',
+      target: 'renderer',
+      windowScope: 'any',
+      surfaces: ['contextMenu', 'sessionsTree'],
+      contextMenuGroup: 1,
+      contextSubmenu: { id: 'new', group: 1 },
+      terminalSafe: true,
+    },
+    {
+      id: 'session.newReferenceInAntigravity',
+      title: 'New Antigravity reference session',
+      target: 'renderer',
+      windowScope: 'any',
+      surfaces: ['contextMenu', 'sessionsTree'],
+      contextMenuGroup: 1,
+      contextSubmenu: { id: 'new', group: 1 },
+      terminalSafe: true,
+    },
+    {
       id: 'session.fork',
       title: 'Fork session',
       target: 'renderer',
       windowScope: 'any',
       surfaces: ['contextMenu', 'sessionsTree'],
       contextMenuGroup: 1,
-      contextSubmenu: { id: 'new', group: 1 },
+      contextSubmenu: { id: 'new', group: 2 },
       terminalSafe: true,
     },
     /*

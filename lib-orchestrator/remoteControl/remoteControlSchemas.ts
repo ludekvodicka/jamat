@@ -77,7 +77,7 @@ export class RemoteControlZod {
     z.strictObject({
       kind: z.literal('number'),
       number: RemoteControlZod.text(SessionTitle.numberCharactersConst).refine(SessionTitle.isSelectorNumber, {
-        error: 'must be a session number, a custom number such as "i34", or two such parts separated by a hyphen',
+        error: 'must be a session number, a reference id such as "i34", or their hyphenated combination (e.g. "218-i34", "014-015", "218-219-i34")',
       }),
     }),
   ], { error: 'session selector kind must be sessionId or number' })
@@ -369,6 +369,12 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     kind: z.enum(['text', 'property', 'tree', 'diverged'], { error: 'kind must be text, property, tree or diverged' }).optional(),
     option: z.enum(['merged', 'take-incoming', 'keep-mine', 'keep-both', 'union'],
       { error: 'option must be merged, take-incoming, keep-mine, keep-both or union' }),
+    confirm: z.literal(true, { error: 'confirm must be true' }).optional(),
+  }),
+  'sessions.delegateConflict': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    path: RemoteControlZod.text(4096),
+    kind: z.enum(['text', 'property', 'tree', 'diverged'], { error: 'kind must be text, property, tree or diverged' }).optional(),
   }),
   'sessions.solveWithAgent': RemoteControlZod.sessionBody(),
   'sessions.backToWork': z.strictObject({ session: RemoteControlZod.sessionSelector, confirmStoppedRunId: RemoteControlZod.text().optional() }),

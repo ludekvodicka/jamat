@@ -276,6 +276,7 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
           target: LauncherOverlayTarget.of(stateRef.current.remote),
           ...(prefill?.name === undefined ? {} : { name: prefill.name }),
           ...(prefill?.session === undefined ? {} : { source: prefill.session }),
+          ...(prefill?.reference === undefined ? {} : { reference: prefill.reference }),
         })
         screenRef.current = { kind: 'create', state: step.state }
         setScreen(screenRef.current)
@@ -681,12 +682,11 @@ class LauncherScreens {
    * for - so the only thing unproven is the correlation, and the map is keyed BY that correlation.
    */
   private static of(screen: LauncherScreen): LauncherScreenDescriptor<LauncherScreenKind> {
-    return LauncherScreens.catalogConst[screen.kind] as
-      LauncherScreenDescriptor<LauncherScreenKind>
+    return LauncherScreens.catalogConst[screen.kind]
   }
 
   static titleOf(screen: LauncherScreen, state: LauncherState): string {
-    return LauncherScreens.of(screen).titleOf(screen as never, state)
+    return LauncherScreens.of(screen).titleOf(screen, state)
   }
 
   static footKeysOf(
@@ -694,7 +694,7 @@ class LauncherScreens {
     state: LauncherState,
     manage: ManageState,
   ): readonly FootHint[] {
-    return LauncherScreens.of(screen).footKeysOf(screen as never, state, manage)
+    return LauncherScreens.of(screen).footKeysOf(screen, state, manage)
   }
 
   static render(
@@ -703,7 +703,7 @@ class LauncherScreens {
     ports: LauncherPorts,
     computers: ComputersScreenState,
   ): React.JSX.Element {
-    return LauncherScreens.of(screen).render(screen as never, state, ports, computers)
+    return LauncherScreens.of(screen).render(screen, state, ports, computers)
   }
 
   static tabOf(screen: LauncherScreen): LauncherScreenTab {
@@ -724,7 +724,7 @@ class LauncherScreens {
     ports: LauncherPorts,
     context: { state: LauncherState; manage: ManageState; card: HTMLElement | null },
   ): void {
-    LauncherScreens.of(screen).press(event, screen as never, ports, context)
+    LauncherScreens.of(screen).press(event, screen, ports, context)
   }
 }
 

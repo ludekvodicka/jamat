@@ -37,7 +37,7 @@ export class UiSettingsOperations {
       description: 'The font scales, terminal theme and scroll speeds of every window.',
       input: z.strictObject({}),
       run: async () => {
-        const value = this.configStore.readSection(UiSettingsSection.spec)
+        const value = this.configStore.readSection(UiSettingsSection.spec, { fresh: true })
         this.onRead(value)
         return { ok: true, value }
       },

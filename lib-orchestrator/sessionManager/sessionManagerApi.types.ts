@@ -122,22 +122,18 @@ export interface SessionCreateSpec {
   parent?: { sessionId: string; kind: SessionParentKind }
   title?: string
   /**
-   * The number this session is to carry INSTEAD of one from the project's counter: `i34` for issue
-   * 34. `SessionTitle.customNumberConst` is the shape, one to three letters then up to six digits,
-   * and the letters are the whole of the mechanism - they make the token unreadable as a count, so
-   * nothing the project counts moves and no session is numbered twice because of one.
+   * A reference id this session carries beside the project's allocated session number: `i34` for
+   * issue 34, `U9` for a plan unit, `pr1200` for a pull request. `SessionTitle.customNumberConst`
+   * is the shape: one to three letters then up to six digits.
+   *
+   * Inside a counted catalog project (or its worktree), Jamat still allocates the next project
+   * session number and places the reference id in the fork slot after it (`218-i34 - title`,
+   * worktree `218-i34-slug`). Outside a catalog project (no counter), the reference id stands
+   * alone (`i34 - title`).
    *
    * **Digits alone are refused here.** An allocated number is the answering computer's to hand out,
    * and a title claiming one is still judged against what that project has already issued; this
-   * field is for the token the counter will never produce.
-   *
-   * It is the caller for whom the number MEANS something that wants this - a skill opening a
-   * session per ticket - so unlike the counter's number it applies to a plain tab and to an ad-hoc
-   * directory too: neither of those has a count for it to disturb.
-   *
-   * The create body is validated with exact keys, so a target that predates this field refuses the
-   * whole request as `invalid-request` rather than dropping the number. A caller that may be
-   * talking to an older computer therefore omits it, exactly as it does for `color`.
+   * field is for the external reference token the counter will never produce.
    */
   number?: string
   /**
@@ -466,6 +462,23 @@ export interface SessionConflictResolved {
 }
 
 /**
+ * Person's delegation of one conflicted path to the session's agent (Let agent decide). Only a local
+ * window press may grant it; once granted, the worker or merger may settle the path with any admitted option.
+ */
+export interface SvnConflictDelegateRequest {
+  path: string
+  kind?: SvnConflictKind
+  requestedBy: 'window' | 'cli' | 'peer'
+}
+
+/** Which agent received a delegated conflict after `sessions.delegateConflict`. */
+export interface SessionConflictDelegated {
+  sessionId: string
+  path: string
+  delegatedTo: 'worker' | 'merger'
+}
+
+/**
  * One option for several conflicted paths in one call (`sessions.resolveConflicts`): the listed
  * paths, or `all` open paths no Jamat rule covers. Every path is checked before the first is settled.
  */
@@ -474,6 +487,8 @@ export interface SvnConflictsResolveRequest {
   /** Applies to every listed path; `all` takes each entry's own kind. */
   kind?: SvnConflictKind
   option: SvnConflictOption
+  /** The person's confirmation of losing incoming work, for every listed path; only a window press carries it (D15). */
+  confirm?: boolean
   requestedBy: 'window' | 'cli' | 'peer'
 }
 
@@ -560,12 +575,18 @@ export type SessionWorkflowBody =
   | { kind: 'sessions'; sessions: readonly SessionLiveBrief[]; liveUnknown?: true }
   | { kind: 'commit'; vcs: 'svn' | 'git'; scopeRoot: string; repositories?: import('../worktrees/worktreeState').WorktreeRepositoryReview[]
     /** Each repository takes its own labelled message, even a lone one: a mount, or the rest after another repository published. */
-    separateMessages?: true; marked?: string[]; messageCheck?: { message: string; source: CommitMessageSource; findings: CommitMessageFindingInfo[] } }
+    separateMessages?: true; marked?: string[]; messageCheck?: { message: string; source: CommitMessageSource; findings: CommitMessageFindingInfo[] }
+    /** Jamat asked the live worker for this review's commit message (`message:<actionId>` handoff). Absent from older sources. */
+    messageRequest?: { at: number; text: string }
+    /** Words for a selection that leaves files unchecked: the label of the commit press and the note under the list (D14). */
+    partial?: { label: string; note: string } }
   | { kind: 'commands'; commands: readonly string[] }
   /** The changed files a main-copy Finish asks about; `more` were found beyond the list. */
   | { kind: 'files'; paths: readonly string[]; more: number }
   | { kind: 'log'; runId: string }
-  | { kind: 'conflicts'; summary?: string; conflicts?: { entries: SessionSvnConflictInfo[]; more: number }; mergeBrief?: string | null; readOnly?: true }
+  | { kind: 'conflicts'; summary?: string; conflicts?: { entries: SessionSvnConflictInfo[]; more: number }; mergeBrief?: string | null;
+    /** Who settles the open conflicts; absent from older sources, which meant the person. */
+    owner?: 'person' | 'worker'; readOnly?: true }
 
 export interface SessionWorkflowRound {
   /** "Finish", then "Update 2", "Update 3" for each update after one that ran through; the targets of one sync share a round. */
@@ -1098,8 +1119,12 @@ export interface SessionScriptOutput {
 
 /** The library's split of a session's title; `SessionTitle` is the one thing that computes it. */
 export interface SessionTitleParts {
-  /** `'014'` or `'014-015'` out of the corresponding title; null without a prefix. */
+  /** Full prefix (`'014'`, `'014-015'`, `'218-i8'`, `'218-219-i8'`, `'i34'`, `'i34-015'`); null without one. */
   number: string | null
+  /** Project-allocated session number (`'014'`, `'014-015'`, `'218'`, `'218-219'`, `'015'`), or null. */
+  sessionNumber?: string | null
+  /** Caller-supplied reference id (`'i8'`, `'U9'`, `'pr1200'`), or null. */
+  reference?: string | null
   name: string
 }
 
@@ -1585,6 +1610,8 @@ export interface TerminalComposerReading {
   composer: TerminalComposerState
   /** A fixture-proven "queued" row is on screen: a busy agent took an Enter and holds the message. */
   queuedRow: boolean
+  /** Number of visible queued messages above the composer when the TUI lists each one (`antigravity`). */
+  queuedCount: number
   /**
    * Claude: `normalizeTty` of the first row of the newest user message echoed above the input box,
    * marker removed. A prefix of the message when the echo wraps. Null for Codex and without a box.

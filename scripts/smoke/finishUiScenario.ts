@@ -284,15 +284,11 @@ export class FinishUiScenario {
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(commitEnabled), 'A proposed message with findings leaves Publish enabled')
       assert.equal(await ui.evaluate(`Array.from(document.querySelectorAll('.session-actions__review label')).some(e => e.textContent.trim().startsWith('I checked this'))`), false,
         'No message acknowledgement is asked')
-      await click(remote, '.commit-pane button', 'Select none')
-      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.commit-target input')).every(e => !e.checked)`), 'Source receives cleared remote selection')
-      await click(remote, '.commit-target input', 'Include new-dir/nested/file.txt')
-      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.commit-target input')).some(e => e.checked && e.getAttribute('aria-label') === 'Include new-dir/nested/file.txt')`), 'Source receives remote nested-file selection')
+      for (const client of clients) {
+        await RemoteUiScenarios.until(async () => client.evaluate<boolean>(`(() => { const boxes = Array.from(document.querySelectorAll('.session-actions__review .commit-target input')); const buttons = Array.from(document.querySelectorAll('.session-actions__review .commit-pane button')).map(e => e.textContent.trim()); return boxes.length > 0 && boxes.every(e => e.checked && e.disabled) && !buttons.includes('Select none') && !buttons.includes('Select all') })()`), 'SVN Finish selection is locked in both windows')
+      }
       await message(ui, 'Shrnutí: U 043 zatím necommituj')
       await RemoteUiScenarios.until(async () => remote.evaluate<boolean>(messageIs('Shrnutí: U 043 zatím necommituj')), 'Shared person-written message')
-      for (const client of clients) {
-        await RemoteUiScenarios.until(async () => client.evaluate<boolean>(`!(${commitEnabled}) && document.body.innerText.includes('Include the whole verified change set')`), 'Incomplete selection blocks publication in both windows')
-      }
       await message(ui, '[repository]  ')
       await RemoteUiScenarios.until(async () => remote.evaluate<boolean>(messageIs('[repository]  ')), 'Shared prefix-only message')
       for (const client of clients)
@@ -300,12 +296,10 @@ export class FinishUiScenario {
       await capture(ui, 'message-blocked')
       assert.equal((await run('svn', owner, ['log', '--xml', '-r', '1:HEAD'])).match(/<logentry/g)?.length, 1, 'Invalid messages publish nothing')
       console.log('[smoke:ui] message findings are hints for every source; a prefix-only message blocks selected nested file in both windows')
-      await click(remote, '.commit-target input', 'Include worker.txt')
       await message(remote, '[repository] Publish reviewed Finish UI change')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(messageIs('[repository] Publish reviewed Finish UI change')), 'Source receives good remote message')
       if (!externals) await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-message')).some(e => e.textContent.includes('Source: person-remote'))`), 'Source draft retains remote message provenance before approval')
-      await click(remote, '.commit-pane button', 'Select all')
-      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-target input')).filter(e => e.getBoundingClientRect().height > 0).every(e => e.checked) && (${commitEnabled})`), 'Source receives the full selection before the final edit')
+      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-target input')).filter(e => e.getBoundingClientRect().height > 0).every(e => e.checked && e.disabled) && (${commitEnabled})`), 'Source keeps the locked full selection before the final edit')
       await writeFile(join(proof.cwd, externals ? 'clean.txt' : 'worker.txt'), 'manually validated application change\n')
       await click(ui, '.session-actions__review button', 'Publish verified changes')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`document.body.innerText.includes('changed after preparation') || document.body.innerText.includes('shared review changed') || document.body.innerText.includes('Changed since this review was read')`), 'The edited application refuses old publication approval')
@@ -318,7 +312,7 @@ export class FinishUiScenario {
         .find((row: any) => row.sessionId === id)?.worktreeView?.title === 'Ready for validation', 'Recheck finishes before editing the new review')
       for (const client of clients) await RemoteUiScenarios.until(async () => client.evaluate<boolean>(reviewVisible), 'Newly validated review after peer recheck')
       assert.deepEqual(await updateCommands(), beforeRecheck, 'Local recheck must not update SVN')
-      await click(remote, '.commit-pane button', 'Select all')
+      await RemoteUiScenarios.until(async () => remote.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-target input')).filter(e => e.getBoundingClientRect().height > 0).every(e => e.checked && e.disabled)`), 'Rechecked SVN Finish selection remains locked')
       // Changed text proves the source read all queued peer edits before approval. An already enabled button does not.
       await message(remote, '[repository] Publish reviewed Finish UI change after validation')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(messageIs('[repository] Publish reviewed Finish UI change after validation')), 'Source receives the final repository message')

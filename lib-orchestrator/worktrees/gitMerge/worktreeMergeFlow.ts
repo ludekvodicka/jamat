@@ -81,6 +81,7 @@ export interface WorktreeMergeFlowDeps {
  * project's own repository whichever mode created it, so it lands there the same way.
  */
 export class WorktreeMergeFlow implements WorktreeFinisher {
+  static readonly hashLanesConst = 8
   /** The Finish checks gate of `SessionManager` runs `scripts.after` before a merge. */
   readonly ownsChecks = false
   /**
@@ -146,9 +147,11 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
       catch (error) { return { ok: false, code: 'invalid-spec', detail: ErrorText.of(error) } }
       if (press.reviewed !== undefined) {
         try {
-          for (const path of press.selection)
-            if (press.reviewed[path] === undefined || await FileChangesFingerprint.of(path) !== press.reviewed[path])
-              return { ok: false, code: 'review-unavailable', detail: `${path} changed after review; review the selected files again` }
+          const now = await WorktreeMergeFlow.inLanes(press.selection, WorktreeMergeFlow.hashLanesConst,
+            (path) => press.reviewed![path] === undefined ? Promise.resolve(null) : FileChangesFingerprint.of(path))
+          const changed = press.selection.find((path, index) => press.reviewed![path] === undefined || now[index] !== press.reviewed![path])
+          if (changed !== undefined)
+            return { ok: false, code: 'review-unavailable', detail: `${changed} changed after review; review the selected files again` }
         } catch (error) { return { ok: false, code: 'review-unavailable', detail: ErrorText.of(error) } }
       }
       const written = await this.records.update(sessionId, (current) => ({ ...current,
@@ -252,23 +255,42 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     return written
   }
 
-  private static async hashesOf(selection: readonly string[]): Promise<Record<string, string>> {
-    const hashes: Record<string, string> = {}
-    for (const path of selection) {
-      const stat = await lstat(path).catch((error: unknown) => {
-        if (ErrnoCode.of(error) === 'ENOENT') return null
-        throw error
-      })
-      if (stat === null) hashes[path] = 'missing'
-      else if (stat.isSymbolicLink()) hashes[path] = `link:${await readlink(path)}`
-      else if (stat.isFile()) {
-        const hash = createHash('sha256')
-        for await (const chunk of createReadStream(path)) hash.update(chunk)
-        hashes[path] = `${stat.mode}:${hash.digest('hex')}`
+  /** `work` over `items`, at most `lanes` at once, answers in item order; the first failure in item order rejects (D4). */
+  static async inLanes<T, R>(items: readonly T[], lanes: number, work: (item: T) => Promise<R>): Promise<R[]> {
+    if (items.length === 0) return []
+    const results = new Array<R>(items.length)
+    const failures = new Map<number, unknown>()
+    let next = 0
+    const worker = async (): Promise<void> => {
+      while (failures.size === 0 && next < items.length) {
+        const index = next++
+        try { results[index] = await work(items[index]) }
+        catch (error: unknown) { failures.set(index, error) }
       }
-      else throw new Error(`Select individual files inside the worktree: ${path}`)
     }
-    return hashes
+    await Promise.all(Array.from({ length: Math.min(Math.max(1, lanes), items.length) }, worker))
+    if (failures.size > 0) throw failures.get(Math.min(...failures.keys()))
+    return results
+  }
+
+  private static async hashOf(path: string): Promise<string> {
+    const stat = await lstat(path).catch((error: unknown) => {
+      if (ErrnoCode.of(error) === 'ENOENT') return null
+      throw error
+    })
+    if (stat === null) return 'missing'
+    if (stat.isSymbolicLink()) return `link:${await readlink(path)}`
+    if (stat.isFile()) {
+      const hash = createHash('sha256')
+      for await (const chunk of createReadStream(path)) hash.update(chunk)
+      return `${stat.mode}:${hash.digest('hex')}`
+    }
+    throw new Error(`Select individual files inside the worktree: ${path}`)
+  }
+
+  private static async hashesOf(selection: readonly string[]): Promise<Record<string, string>> {
+    const hashes = await WorktreeMergeFlow.inLanes(selection, WorktreeMergeFlow.hashLanesConst, (path) => WorktreeMergeFlow.hashOf(path))
+    return Object.fromEntries(selection.map((path, index) => [path, hashes[index]]))
   }
 
   private async logged<T>(record: SessionRecord, phase: 'commit' | SessionMergePhase,
@@ -536,7 +558,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
       const launched = await this.launchResolver(record, baseBranch)
       if (launched !== null) return launched
       const detail = `${baseBranch} conflicts with this session's work. Resolve it in ${where}, commit, and press Try again.`
-      // Without a failure the step read "Claude resolves the conflicts", running, with no button (a shell or Codex session).
+      // Without a failure the step read "The session's agent resolves the conflicts", running, with no button (a shell or Codex session).
       await this.noteFailure(record, detail)
       return { ok: false, code: 'merge-conflict', detail }
     }

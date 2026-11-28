@@ -1,6 +1,8 @@
 import type { AccountCapacity, AccountState } from '../agentAccounts/agentAccountsApi.types'
 import type { RateAccountState, RatePool } from './rateMonitorApi.types'
 
+export type PoolBurnWindow = '1h' | '3h' | '6h' | 'reset' | '7d' | '28d'
+
 export interface PoolPoint { at: number; remaining: number }
 
 /** One account's own share of the pool, read and projected the same way as the pool. */

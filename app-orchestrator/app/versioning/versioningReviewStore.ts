@@ -53,7 +53,7 @@ interface ReviewDocument { version: 1; reviews: VersioningReviewRecord[] }
  */
 export class VersioningReviewStore extends JsonDocumentStore<ReviewDocument> {
   private document: ReviewDocument
-  private validated: Map<string, { text: string; record: VersioningReviewRecord }>
+  private validated: Map<string, { source: VersioningReviewRecord; text: string; record: VersioningReviewRecord }>
   private lastOrder: string[] | null
 
   constructor(file: string, report: (message: string) => void) {
@@ -74,18 +74,28 @@ export class VersioningReviewStore extends JsonDocumentStore<ReviewDocument> {
   }
 
   save(reviews: readonly VersioningReviewRecord[]): boolean {
-    const validated = new Map<string, { text: string; record: VersioningReviewRecord }>()
+    const validated = new Map<string, { source: VersioningReviewRecord; text: string; record: VersioningReviewRecord }>()
     const order: string[] = []
     let unchanged = this.lastOrder !== null && reviews.length === this.lastOrder.length
     const records = reviews.map((review, index) => {
-      const input = { ...review, dto: Object.fromEntries(Object.entries(review.dto).filter(([key]) => key !== 'epoch')) }
+      const id = review.dto.draftId
+      const known = this.validated.get(id)
+      // Unchanged completed reviews arrive as the exact cached record reference from
+      // `VersioningCommitManager.saved`, so skipping `JSON.stringify` avoids re-serializing megabytes.
+      if (known !== undefined && known.source === review) {
+        if (this.lastOrder?.[index] !== id) unchanged = false
+        validated.set(id, known)
+        order.push(id)
+        return known.record
+      }
+      const { epoch: _epoch, ...dto } = review.dto
+      const input = { ...review, dto }
       const text = JSON.stringify(input)
-      const known = this.validated.get(review.dto.draftId)
       const same = known?.text === text
-      if (!same || this.lastOrder?.[index] !== review.dto.draftId) unchanged = false
+      if (!same || this.lastOrder?.[index] !== id) unchanged = false
       const record = same ? known.record : recordSchema.parse(input) as VersioningReviewRecord
-      validated.set(review.dto.draftId, { text, record })
-      order.push(review.dto.draftId)
+      validated.set(id, { source: review, text, record })
+      order.push(id)
       return record
     })
     if (unchanged) return true

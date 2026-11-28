@@ -30,7 +30,7 @@ describe('app-client-ui/renderer/overlays/launcher/create/existingSessions', () 
 
   it('draws the same title, activity time, live state and provider identity as the history row', () => {
     const active = {
-      ...LauncherFixtures.history()[0]!,
+      ...LauncherFixtures.history()[0],
       active: true,
       localTitle: '014 - Rewrite the launcher',
       createdAt: Date.UTC(2026, 7, 5, 8, 22),
@@ -60,8 +60,8 @@ describe('app-client-ui/renderer/overlays/launcher/create/existingSessions', () 
     const view = render(<ExistingSessions state={state()} now={Date.now()} dispatch={dispatch} />)
     const rows = view.container.querySelectorAll('[role="option"]')
 
-    fireEvent.click(rows[1]!)
-    fireEvent.doubleClick(rows[1]!)
+    fireEvent.click(rows[1])
+    fireEvent.doubleClick(rows[1])
 
     expect(dispatch).toHaveBeenCalledWith({ input: 'setExistingCursor', index: 1 })
     expect(dispatch).toHaveBeenCalledWith({ input: 'activate' })

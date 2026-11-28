@@ -38,7 +38,8 @@ interface ClaudeContextSnapshot {
 }
 
 export class SessionModelSourceClaude extends SessionModelSource {
-  private static readonly firstPassBytesConst = 262_144
+  private static readonly firstPassBytesConst = 65_536
+  private static readonly midPassBytesConst = 262_144
   private static readonly secondPassBytesConst = 1_048_576
   /**
    * Claude Code writes a `model:"<synthetic>"` assistant turn for local-only interactions - a fresh
@@ -82,13 +83,24 @@ export class SessionModelSourceClaude extends SessionModelSource {
     ref: ProviderTranscriptRef,
     context: SessionModelContext,
   ): Promise<SessionModelReading> {
+    const snapshotPromise = this.snapshotOf(context.nativeSessionId)
     let turn: ClaudeTurn | null
+    let snapshot: ClaudeContextSnapshot | null
     try {
       turn = SessionModelSourceClaude.scan(
         await FileTail.read(ref.file, ref.size, SessionModelSourceClaude.firstPassBytesConst),
       )
-      if ((turn === null || turn.switchedToMillion === null)
-        && ref.size > SessionModelSourceClaude.firstPassBytesConst)
+      if (turn === null && ref.size > SessionModelSourceClaude.firstPassBytesConst)
+        turn = SessionModelSourceClaude.scan(
+          await FileTail.read(ref.file, ref.size, SessionModelSourceClaude.midPassBytesConst),
+        )
+      snapshot = await snapshotPromise
+      // A matching status-line snapshot owns the context window, so widening to 1 MB solely to look
+      // for a `/model` tier switch would be discarded anyway.
+      const snapshotAuthoritative = turn !== null && snapshot !== null
+        && ClaudeContextWindows.names(turn.model, snapshot.model)
+      if ((turn === null || (turn.switchedToMillion === null && !snapshotAuthoritative))
+        && ref.size > SessionModelSourceClaude.midPassBytesConst)
         turn = SessionModelSourceClaude.scan(
           await FileTail.read(ref.file, ref.size, SessionModelSourceClaude.secondPassBytesConst),
         )
@@ -98,7 +110,6 @@ export class SessionModelSourceClaude extends SessionModelSource {
     }
     if (turn === null) return { kind: 'none', reason: 'no real assistant turn in the transcript tail' }
     const settings = await ClaudeSettingsCascade.readingOf(context.cwd, this.claudeHome)
-    const snapshot = await this.snapshotOf(context.nativeSessionId)
     return { kind: 'ok', info: {
       model: turn.model,
       modelLabel: ClaudeContextWindows.labelOf(turn.model),

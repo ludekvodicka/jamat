@@ -1,5 +1,4 @@
 import { bindService } from '../shared/serviceIpcTestHarness'
-import type { IpcMainInvokeEvent } from 'electron'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AppClientUiIpcInvokeMap } from '../../shared/appClientUiIpc'
@@ -39,7 +38,7 @@ describe('app-client-ui/app/debug/serviceDebugIpc', () => {
   ): Promise<unknown> {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({} as IpcMainInvokeEvent, ...args)
+    return handler({}, ...args)
   }
 
   it('registers a handler for every channel it declares', () => {

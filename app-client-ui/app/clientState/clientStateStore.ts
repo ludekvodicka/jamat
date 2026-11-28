@@ -640,7 +640,7 @@ export class ClientStateStore {
     let parsed: unknown
     try { parsed = JSON.parse(layout) }
     catch (error) {
-      throw new Error(`Refusing to store a layout that is not JSON: ${ErrorText.of(error)}`)
+      throw new Error(`Refusing to store a layout that is not JSON: ${ErrorText.of(error)}`, { cause: error })
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
       throw new Error(`Refusing to store a layout that is not an object: ${layout.slice(0, 40)}`)

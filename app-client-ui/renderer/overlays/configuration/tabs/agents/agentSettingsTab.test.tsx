@@ -59,7 +59,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     const tabs = view.getAllByRole('tab')
     expect(tabs.map((tab) => tab.textContent)).toEqual(['Claude', 'Codex', 'Antigravity'])
     expect(tabs.map((tab) => tab.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false'])
-    expect(view.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tabs[0]!.id)
+    expect(view.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tabs[0].id)
     expect(view.queryByLabelText('Codex - run in yolo mode')).toBeNull()
 
     fireEvent.click(yoloOf(view, 'Claude'))
@@ -183,8 +183,8 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       })
       const percentages = percentagesOf(view)
 
-      fireEvent.change(percentages[0]!, { target: { value: '70' } })
-      fireEvent.change(percentages[1]!, { target: { value: '90' } })
+      fireEvent.change(percentages[0], { target: { value: '70' } })
+      fireEvent.change(percentages[1], { target: { value: '90' } })
       fireEvent.click(automaticOf(view, 'Claude'))
       await act(async () => { fireEvent.click(view.getByText('Save')) })
 

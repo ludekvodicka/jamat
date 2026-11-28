@@ -51,6 +51,12 @@ export interface UiSettingsValue {
   sessionsNestWorktrees?: boolean
   /** Ticket pass children under the session that started them. */
   sessionsNestTickets?: boolean
+  /**
+   * Show helper processes (plain background shell commands and requested script runs) directly in
+   * the sessions tree. Absent reads as false: only sub-agents, agent-running shells and services
+   * appear in the tree; every process remains in Show › Processes.
+   */
+  sessionsShowHelperProcesses?: boolean
   /** A Windows notice when an agent turn settles while no Jamat window has the focus. Absent reads as true. */
   sessionCompletedNotice?: boolean
   /** That notice plays the system sound. Absent reads as false: silent. */
@@ -124,6 +130,7 @@ export class UiSettings {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     }
@@ -167,6 +174,9 @@ export class UiSettings {
     if (document.activateSessionOnDocument !== undefined && typeof document.activateSessionOnDocument !== 'boolean')
       report('The document activation setting is unusable; reading it as disabled')
     const nesting = UiSettings.coerceNesting(document, report)
+    const sessionsShowHelperProcesses = document.sessionsShowHelperProcesses === true
+    if (document.sessionsShowHelperProcesses !== undefined && typeof document.sessionsShowHelperProcesses !== 'boolean')
+      report('The sessions helper processes setting is unusable; reading it as hidden')
     const sessionCompletedNotice = document.sessionCompletedNotice !== false
     if (document.sessionCompletedNotice !== undefined && typeof document.sessionCompletedNotice !== 'boolean')
       report('The session completed notice setting is unusable; reading it as enabled')
@@ -178,6 +188,7 @@ export class UiSettings {
       ...document,
       activateSessionOnDocument,
       ...nesting,
+      sessionsShowHelperProcesses,
       sessionCompletedNotice,
       sessionCompletedNoticeSound,
       fontScalePercent:
@@ -241,6 +252,7 @@ export class UiSettings {
       && UiSettings.isValidPercent(document.terminalScrollSpeedPercent, scroll)
       && (document.activateSessionOnDocument === undefined || typeof document.activateSessionOnDocument === 'boolean')
       && UiSettings.nestingKeysConst.every((key) => document[key] === undefined || typeof document[key] === 'boolean')
+      && (document.sessionsShowHelperProcesses === undefined || typeof document.sessionsShowHelperProcesses === 'boolean')
       && (document.sessionCompletedNotice === undefined || typeof document.sessionCompletedNotice === 'boolean')
       && (document.sessionCompletedNoticeSound === undefined || typeof document.sessionCompletedNoticeSound === 'boolean')
   }

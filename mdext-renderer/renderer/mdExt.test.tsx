@@ -345,6 +345,175 @@ describe('mdext-renderer/renderer', () => {
     }
   })
 
+  it('centers un-offset labels on straight vertical archify connections without breaking explicit labelDy', () => {
+    const downSvg = renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Vertical pipeline', viewBox: [940, 260] },
+      components: [
+        { id: 'dto', type: 'frontend', label: '31 *.dto.ts (*Schemas + z.infer)', pos: [30, 50], size: [230, 64] },
+        { id: 'routes', type: 'backend', label: 'app/llmRoutes/*.ts (159 routes)', pos: [350, 50], size: [230, 64] },
+        { id: 'schemas', type: 'cloud', label: 'AdminAgentChatSchemas (startup cache)', pos: [670, 50], size: [240, 64] },
+        { id: 'webs', type: 'frontend', label: 'WebMirabiaAdmin + WebMirabiaApp', pos: [30, 165], size: [230, 64] },
+        { id: 'agent', type: 'database', label: 'routes.describe + operation_describe', pos: [670, 165], size: [240, 64] },
+      ],
+      connections: [
+        { from: 'dto', to: 'routes', label: 'z.ZodType', variant: 'emphasis' },
+        { from: 'routes', to: 'schemas', label: 'configLlm', variant: 'emphasis' },
+        { from: 'schemas', to: 'agent', label: 'JSON Schema', variant: 'emphasis' },
+        { from: 'dto', to: 'webs', label: 'exportTypes.ts', variant: 'default' },
+      ],
+    })
+    expect(downSvg).toContain('>JSON Schema</text>')
+    expect(downSvg).toContain('>exportTypes.ts</text>')
+    expect(downSvg).toContain('x="790" y="142.5"')
+    expect(downSvg).toContain('x="145" y="142.5"')
+
+    const upAndOffsetSvg = renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Upward and explicit offset', viewBox: [640, 420] },
+      components: [
+        { id: 'top', type: 'cloud', label: 'Top', pos: [40, 60], size: [140, 60] },
+        { id: 'bottom', type: 'backend', label: 'Bottom', pos: [40, 200], size: [140, 60] },
+        { id: 'cdn', type: 'cloud', label: 'CDN', pos: [280, 60], size: [140, 60] },
+        { id: 's3', type: 'cloud', label: 'S3', pos: [280, 200], size: [140, 60] },
+      ],
+      connections: [
+        { from: 'bottom', to: 'top', label: 'upward' },
+        { from: 'cdn', to: 's3', label: 'static', fromSide: 'bottom', toSide: 'top', labelDy: 58 },
+      ],
+    })
+    expect(upAndOffsetSvg).toContain('>upward</text>')
+    expect(upAndOffsetSvg).toContain('x="110" y="163"')
+    expect(upAndOffsetSvg).toContain('>static</text>')
+    expect(upAndOffsetSvg).toContain('x="350" y="168"')
+  })
+
+  it('wraps long multi-word archify labels into tspan lines, clears the legend, and still rejects overflowing boxes', () => {
+    const planSvg = renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: {
+        title: 'Třívrstvý model projektů a role AtomixTools',
+        viewBox: [980, 310],
+      },
+      components: [
+        { id: 'tools', type: 'cloud', label: 'AtomixTools (axtoolsv2)', pos: [360, 18], size: [260, 58] },
+        { id: 'v2', type: 'backend', label: 'Atomix v2 (app-v2, web-v2, electron-v2): plný runtime + generovaný toolchain', pos: [20, 145], size: [290, 74] },
+        { id: 'lite', type: 'frontend', label: 'Atomix Lite (lite-ts, lite-electron, lite-python-qt): jednotný dev toolchain + volné runtime knihovny', pos: [340, 145], size: [300, 74] },
+        { id: 'scratch', type: 'external', label: 'Scratch / Research (Personal, research*): bez platformy a bez deploye', pos: [670, 145], size: [290, 74] },
+        { id: 'gh', type: 'security', label: 'Public GitHub / npm: 100% samostatné bez Atomixu', pos: [340, 248], size: [300, 48] },
+      ],
+      connections: [
+        { from: 'tools', to: 'v2', label: 'generuje', variant: 'emphasis' },
+        { from: 'tools', to: 'lite', label: 'audituje', variant: 'security' },
+        { from: 'lite', to: 'gh', label: 'public-safe', variant: 'dashed' },
+      ],
+    })
+    const safePlanSvg = MdExtSecurity.svg(planSvg)
+    expect(safePlanSvg).toMatch(/^<svg\b/)
+    expect(safePlanSvg).toContain('viewBox="0 0 980 344"')
+    expect(safePlanSvg).toContain('>AtomixTools (axtoolsv2)</text>')
+    expect(safePlanSvg).toContain('<tspan x="165" dy="0">Atomix v2 (app-v2, web-v2, electron-v2):</tspan><tspan x="165" dy="14">plný runtime + generovaný toolchain</tspan>')
+    expect(safePlanSvg).toContain('<tspan x="490" dy="0">Public GitHub / npm: 100%</tspan><tspan x="490" dy="14">samostatné bez Atomixu</tspan>')
+    expect(safePlanSvg).toContain('y="315"')
+
+    const contractsSvg = MdExtSecurity.svg(renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Shared contracts', viewBox: [940, 260] },
+      components: [
+        { id: 'comp', type: 'cloud', label: '<Group>/components/contracts/ (zod@4 *Schemas + z.infer, *ApiRoutes, *Const)', pos: [265, 20], size: [410, 62] },
+        { id: 'srv', type: 'backend', label: 'Srv<Product>Backend (@components/contracts/*)', pos: [30, 155], size: [270, 64] },
+      ],
+      connections: [{ from: 'comp', to: 'srv', label: 'tsx + hook', variant: 'emphasis' }],
+    }))
+    expect(contractsSvg).toContain('&lt;Group&gt;/components/contracts/')
+    expect(contractsSvg).toContain('<tspan x="165" dy="0">Srv&lt;Product&gt;Backend</tspan><tspan x="165" dy="14">(@components/contracts/*)</tspan>')
+
+    const workflowSvg = renderArchify({
+      schema_version: 1,
+      diagram_type: 'workflow',
+      meta: { title: 'Wrapped workflow' },
+      lanes: [{ id: 'main', label: 'Main' }],
+      nodes: [
+        { id: 'a', lane: 'main', col: 0, type: 'frontend', label: 'Approval pipeline' },
+        { id: 'b', lane: 'main', col: 3, type: 'backend', label: 'Deploy build' },
+      ],
+      edges: [{ from: 'a', to: 'b' }],
+    })
+    expect(workflowSvg).toContain('<tspan x="88" dy="0">Approval</tspan><tspan x="88" dy="13">pipeline</tspan>')
+
+    expect(() => renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Too tall', viewBox: [400, 200] },
+      components: [
+        { id: 'tiny', type: 'backend', label: 'One two three four five six seven eight nine ten', pos: [40, 40], size: [120, 40] },
+      ],
+      connections: [],
+    })).toThrow(/does not fit component "tiny"/)
+
+    expect(() => renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Too wide token', viewBox: [400, 200] },
+      components: [
+        { id: 'narrow', type: 'backend', label: 'supercalifragilisticexpialidocioustoken', pos: [40, 40], size: [120, 80] },
+      ],
+      connections: [],
+    })).toThrow(/does not fit component "narrow"/)
+  })
+
+  it('auto-fits sequence participant widths/timelines, resolves edge label collisions, and still rejects overlapping boxes', () => {
+    const seqSvg = MdExtSecurity.svg(renderArchify({
+      schema_version: 1,
+      diagram_type: 'sequence',
+      meta: { title: 'Zpráva v AI asistentovi', viewBox: [1000, 560] },
+      participants: [
+        { id: 'ui', type: 'frontend', label: 'AgentChatPanel' },
+        { id: 'chat', type: 'backend', label: 'ModuleAgentChat' },
+        { id: 'mgr', type: 'backend', label: 'ModuleAgentManager' },
+        { id: 'llm', type: 'external', label: 'Claude' },
+      ],
+      messages: [
+        { y: 150, from: 'ui', to: 'chat', label: 'chat.send' },
+        { y: 188, from: 'chat', to: 'mgr', label: 'run(session)' },
+        { y: 492, from: 'mgr', to: 'llm', label: 'pokyny+historie' },
+      ],
+    }))
+    expect(seqSvg).toMatch(/^<svg\b/)
+    expect(seqSvg).toContain('>ModuleAgentManager</text>')
+    expect(seqSvg).toContain('>chat.send</text>')
+
+    // Long label on a short horizontal gap would collide with the boxes at its midpoint, so the
+    // solver moves it clear instead of failing the diagram.
+    const dodgedSvg = renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Dodged label', viewBox: [320, 140] },
+      components: [
+        { id: 'a', type: 'frontend', label: 'Client', pos: [20, 40], size: [110, 60] },
+        { id: 'b', type: 'backend', label: 'Server', pos: [170, 40], size: [110, 60] },
+      ],
+      connections: [{ from: 'a', to: 'b', label: 'authenticated HTTPS' }],
+    })
+    expect(dodgedSvg).toContain('>authenticated HTTPS</text>')
+
+    // Truly overlapping boxes still fail validation (matching configs/testbed/tree/docs/broken.mdext).
+    expect(() => renderArchify({
+      schema_version: 1,
+      diagram_type: 'architecture',
+      meta: { title: 'Overlap' },
+      components: [
+        { id: 'a', type: 'backend', label: 'A', pos: [40, 40], size: [200, 80] },
+        { id: 'b', type: 'backend', label: 'B', pos: [60, 60], size: [200, 80] },
+      ],
+      connections: [],
+    })).toThrow(/less than 8px apart/)
+  })
+
   /*
    * The image half of the pair the link half already had. Both mdExt tests passed
    * `resolveImage: () => null` and neither source held an image, so reducing the guard to

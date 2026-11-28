@@ -22,7 +22,7 @@ it('waits for gateway revocation and flushes only after ordered final events and
       else throw new Error(`Unknown fixture target: ${target}`)
     }, report: () => {} })
   ports.push(gateway, main)
-  client = new GatewayPeerClient(main, () => order.push('changed'), () => order.push('flush'))
+  client = new GatewayPeerClient(main, () => order.push('changed'), () => { order.push('flush') })
   await client.initialize({ identity: {} as never, privateKey: 'private', trust: [], bundleText: null })
   gateway.emit('peers', 'state', { listener: { status: 'disabled' }, inbound: [] })
   expect(client.snapshot()).toEqual([])

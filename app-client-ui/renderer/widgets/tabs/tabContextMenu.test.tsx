@@ -251,13 +251,17 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
       // The catalog's order, so the colour opens this menu exactly as it opens the tree's.
       'Session Appearance',
       'Session properties…',
-      // This tab's own agent first, then the others, and the fork below a line.
+      // This tab's own agent first, then the others, then reference sessions, then fork.
       'New session ›',
       '  Claude',
       '  Codex',
       '  Antigravity',
       '  ---',
-      '  Fork session',
+      '  New Claude reference session',
+      '  New Codex reference session',
+      '  New Antigravity reference session',
+      '  ---',
+      '  Fork session (Claude)',
       'Restart session',
       'Compact session',
       'Show ›',
@@ -281,8 +285,8 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
     expect(MenuView.all()).not.toContain(titleOf('tab.resetLayout'))
   })
 
-  it('offers the other agent, whichever this one is', () => {
-    render(
+  it('offers the other agent, whichever this one is, and omits fork for Antigravity', () => {
+    const codex = render(
       <MenuHost
         commands={new CommandRegistry()}
         panelKey="terminal"
@@ -291,8 +295,37 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
       />,
     )
 
-    // `New session` keeps this tab's agent and reads as it; the other agents follow.
-    expect(MenuView.childrenOf('New session')).toEqual(['Codex', 'Claude', 'Antigravity', '---', 'Fork session'])
+    // `New session` keeps this tab's agent first in both blocks; fork names the same agent.
+    expect(MenuView.childrenOf('New session')).toEqual([
+      'Codex',
+      'Claude',
+      'Antigravity',
+      '---',
+      'New Codex reference session',
+      'New Claude reference session',
+      'New Antigravity reference session',
+      '---',
+      'Fork session (Codex)',
+    ])
+    codex.unmount()
+
+    render(
+      <MenuHost
+        commands={new CommandRegistry()}
+        panelKey="terminal"
+        params={{ sessionId: 's2' }}
+        facts={factsOf({ agentId: 'antigravity' })}
+      />,
+    )
+    expect(MenuView.childrenOf('New session')).toEqual([
+      'Antigravity',
+      'Claude',
+      'Codex',
+      '---',
+      'New Antigravity reference session',
+      'New Claude reference session',
+      'New Codex reference session',
+    ])
   })
 
   /**
@@ -328,7 +361,8 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
     )
 
     expect(MenuView.all()).toContain(titleOf('session.newBeside'))
-    expect(MenuView.all()).not.toContain(titleOf('session.fork'))
+    expect(MenuView.all()).toContain('New Claude reference session')
+    expect(MenuView.all()).not.toContain('Fork session (Claude)')
     expect(MenuView.all()).not.toContain(titleOf('session.restart'))
     expect(MenuView.all()).not.toContain(titleOf('session.compact'))
   })
@@ -661,12 +695,19 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
     const ids: CommandId[] = [
       'session.details',
       'session.restart',
+      'session.newReferenceBeside',
+      'session.newReferenceInCodex',
       'session.fork',
       'session.compact',
       'session.showActions',
       'tab.copyProjectFolder',
       'session.openInVsCode',
     ]
+    const labelOf = (id: CommandId): string => id === 'session.fork'
+      ? 'Fork session (Claude)'
+      : id === 'session.newReferenceBeside'
+        ? 'New Claude reference session'
+        : titleOf(id)
     for (const id of ids) {
       execute.mockClear()
       const view = render(
@@ -677,7 +718,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabContextMenu', () => {
           facts={factsOf()}
         />,
       )
-      fireEvent.click(MenuView.itemTitled(titleOf(id)))
+      fireEvent.click(MenuView.itemTitled(labelOf(id)))
 
       expect(execute.mock.calls, id).toEqual([[id, { sessionId: 's1' }]])
       view.unmount()

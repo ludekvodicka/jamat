@@ -35,6 +35,7 @@ import { SessionDrag } from '../../sessions/sessionDrag'
 import { SessionsMarksStore } from '../../sessions/sessionsMarksStore'
 import { SessionTasksStore } from '../../sessions/sessionTasksStore'
 import { ActiveTerminalStore } from '../../shell/activeTerminalStore'
+import { SplitPrimaryActionRegistry } from '../../shell/splitPrimaryActionRegistry'
 import { ContextMenuReading } from '../../widgets/fixtures/contextMenuReading'
 import type { TabSessionFacts } from '../../widgets/tabs/tabContextMenu'
 import { SessionsFixtures } from '../../sessions/fixtures/sessionsFixtures'
@@ -304,26 +305,31 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     expect(marker).toHaveTextContent('!')
   })
 
-  it('draws a grey star with the file count and paths for a session with uncommitted changes', async () => {
+  it('marks the agent glyph as uncommitted with the file count and paths for a session with uncommitted changes', async () => {
     const snapshot = SessionsFixtures.mixed()
     const sessionId = snapshot.sessions[0].sessionId
-    await mount(snapshot, null, { revision: 1, outbound: [], inbound: [] }, [], [], [], undefined, {}, undefined,
+    const { container } = await mount(snapshot, null, { revision: 1, outbound: [], inbound: [] }, [], [], [], undefined, {}, undefined,
       { [sessionId]: { files: 2, sample: ['app/a.ts', 'docs/b.md'] } })
-    const star = await screen.findByLabelText('Uncommitted session changes')
-    expect(star).not.toHaveClass('is-commit-open')
-    expect(star).toHaveTextContent('*')
-    expect(star).toHaveAttribute('title', 'Uncommitted session changes: 2 files\napp/a.ts\ndocs/b.md')
+    const agent = await screen.findByLabelText('Uncommitted session changes')
+    expect(agent).toHaveClass('jamat-sessions__agent', 'jamat-sessions__agent--uncommitted')
+    expect(agent).toHaveAttribute('data-uncommitted', '')
+    expect(agent).toHaveTextContent('C')
+    expect(agent).toHaveAttribute('title', 'claude\nUncommitted session changes: 2 files\napp/a.ts\ndocs/b.md')
+    expect(rowOf(container, sessionId).querySelector('.jamat-sessions__vcs')).toBeNull()
     expect(screen.queryByLabelText('Commit review pending')).toBeNull()
   })
 
   it('draws only the red star when the session with uncommitted changes has a commit review open', async () => {
     const snapshot = SessionsFixtures.mixed()
     const sessionId = snapshot.sessions[0].sessionId
-    await mount(snapshot, null, { revision: 1, outbound: [], inbound: [] }, [], [sessionId], [], undefined, {}, undefined,
+    const { container } = await mount(snapshot, null, { revision: 1, outbound: [], inbound: [] }, [], [sessionId], [], undefined, {}, undefined,
       { [sessionId]: { files: 1, sample: ['a.ts'] } })
     const star = await screen.findByLabelText('Commit review pending')
     expect(star).toHaveClass('is-commit-open')
     expect(screen.queryByLabelText('Uncommitted session changes')).toBeNull()
+    const agent = rowOf(container, sessionId).querySelector('.jamat-sessions__agent')
+    expect(agent).not.toHaveClass('jamat-sessions__agent--uncommitted')
+    expect(agent?.hasAttribute('data-uncommitted')).toBe(false)
   })
 
   it('redraws only the row whose uncommitted entry changed', async () => {
@@ -337,7 +343,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const drawn = vi.spyOn(SessionNodeState, 'characterOf')
     pushUncommitted({ [first.sessionId]: { files: 2, sample: ['a.ts', 'b.ts'] } })
     await waitFor(() => expect(rowOf(container, first.sessionId).querySelector('[data-uncommitted]'))
-      .toHaveAttribute('title', 'Uncommitted session changes: 2 files\na.ts\nb.ts'))
+      .toHaveAttribute('title', 'claude\nUncommitted session changes: 2 files\na.ts\nb.ts'))
     expect(rowOf(container, second.sessionId).querySelector('[data-uncommitted]')).toBeNull()
     expect(drawn.mock.calls.length).toBeLessThanOrEqual(1)
     drawn.mockRestore()
@@ -418,6 +424,25 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
 
     subscribeNesting(): () => void {
       return () => {}
+    }
+
+    showHelperProcesses = false
+    private showHelperProcessesListener: ((show: boolean) => void) | null = null
+
+    loadShowHelperProcesses(): boolean {
+      return this.showHelperProcesses
+    }
+
+    subscribeShowHelperProcesses(onChanged: (show: boolean) => void): () => void {
+      this.showHelperProcessesListener = onChanged
+      return () => {
+        if (this.showHelperProcessesListener === onChanged) this.showHelperProcessesListener = null
+      }
+    }
+
+    pushShowHelperProcesses(show: boolean): void {
+      this.showHelperProcesses = show
+      this.showHelperProcessesListener?.(show)
     }
 
     read(): Promise<IpcResult<SessionsSnapshot>> {
@@ -642,6 +667,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
         return () => { taskKeyListeners.delete(listener) }
       },
     }
+    let workflowIds: ReadonlySet<string> = new Set()
+    const workflowIdListeners = new Set<() => void>()
+    const openWorkflows = {
+      read: () => workflowIds,
+      subscribe: (listener: () => void) => {
+        workflowIdListeners.add(listener)
+        return () => { workflowIdListeners.delete(listener) }
+      },
+    }
+    const splitPrimaryActions = new SplitPrimaryActionRegistry()
     const tree = (
       <SessionsTreeView
         side="left"
@@ -662,6 +697,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
           void AppControl.call('sessionTasks.open', { sessionId: target.sessionId, task, title })
         })}
         openTasks={openTasks}
+        openWorkflows={openWorkflows}
+        splitPrimaryActions={splitPrimaryActions}
         activeTerminal={activeTerminal}
         onLaunch={onLaunch}
         onOpenSettings={onOpenSettings}
@@ -694,6 +731,11 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
         taskKeys = new Set(keys)
         for (const listener of taskKeyListeners) listener()
       }),
+      setOpenWorkflows: (sessionIds: readonly string[]) => act(() => {
+        workflowIds = new Set(sessionIds)
+        for (const listener of workflowIdListeners) listener()
+      }),
+      splitPrimaryActions,
       container: view.container,
       lookAt: (activeSessionId: string | null) => act(() => activeTerminal.set(
         activeSessionId === null
@@ -1300,7 +1342,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     for (const [group, choice] of [
       ['Filter by color', 'Red'], ['Filter by state', 'Question'], ['Filter by type', 'Claude'],
     ]) {
-      filterBy(container, group!, choice!)
+      filterBy(container, group, choice)
       expect(buttonNamed(container, 'Filter').getAttribute('data-active')).toBe('true')
       fireEvent.contextMenu(buttonNamed(container, 'Filter'))
       expect(buttonNamed(container, 'Filter').getAttribute('data-active')).toBe('false')
@@ -1607,20 +1649,20 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     expect(ports.savedViews).toEqual(['states'])
     const groups = [...container.querySelectorAll('.jamat-sessions__default-group > section')]
     expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Needs attention', 'Idle unread', 'Running', 'Read'])
-    expect(groups[0]!.querySelectorAll('[data-glyph="waiting"]')).toHaveLength(2)
-    expect(groups[0]!.textContent).toContain('Office PC')
-    expect(groups[1]!.textContent).not.toContain('Office PC')
-    expect(groups[2]!.querySelector('[data-session="s-working"]')).toBeTruthy()
-    expect(groups[3]!.querySelector('[data-session="s-tab"]')).toBeTruthy()
+    expect(groups[0].querySelectorAll('[data-glyph="waiting"]')).toHaveLength(2)
+    expect(groups[0].textContent).toContain('Office PC')
+    expect(groups[1].textContent).not.toContain('Office PC')
+    expect(groups[2].querySelector('[data-session="s-working"]')).toBeTruthy()
+    expect(groups[3].querySelector('[data-session="s-tab"]')).toBeTruthy()
     expect(container.querySelector('[data-session="s-done"]')).toBeNull()
 
     ports.push({ ...source, revision: source.revision + 1, sessions: source.sessions.map((session) =>
       session.sessionId === 's-working' ? { ...session, activity: 'idle' } : session) })
-    await waitFor(() => expect(groups[2]!.querySelector('[data-session="s-working"]')).toBeNull())
-    expect(groups[1]!.querySelector('[data-session="s-working"]')).toBeTruthy()
+    await waitFor(() => expect(groups[2].querySelector('[data-session="s-working"]')).toBeNull())
+    expect(groups[1].querySelector('[data-session="s-working"]')).toBeTruthy()
     filterBy(container, 'Filter by type', 'Codex')
     expect(container.querySelector('[data-session="s-working"]')).toBeNull()
-    expect(groups[0]!.querySelectorAll('[data-glyph="waiting"]')).toHaveLength(2)
+    expect(groups[0].querySelectorAll('[data-glyph="waiting"]')).toHaveLength(2)
     fireEvent.click(buttonNamed(container, 'Grouping'))
     fireEvent.contextMenu(buttonNamed(container, 'Grouping'))
     expect(screen.queryByRole('menu', { name: 'Session grouping' })).toBeNull()
@@ -1647,18 +1689,18 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const idle = { ...initial, revision: source.revision + 1, sessions: [{ ...working, activity: 'idle' as const }] }
     ports.push(idle)
     pushRemote(remoteSnapshot([outboundEndpoint(idle, 'office')], [], 2))
-    await waitFor(() => expect(groups[1]!.querySelectorAll('[data-glyph="idle"]')).toHaveLength(2))
-    expect(groups[2]!.querySelectorAll('[data-session]')).toHaveLength(0)
-    expect(groups[3]!.querySelectorAll('[data-session]')).toHaveLength(0)
+    await waitFor(() => expect(groups[1].querySelectorAll('[data-glyph="idle"]')).toHaveLength(2))
+    expect(groups[2].querySelectorAll('[data-session]')).toHaveLength(0)
+    expect(groups[3].querySelectorAll('[data-session]')).toHaveLength(0)
 
     setVisibleTargets(['s-working'])
-    expect(groups[1]!.querySelectorAll('[data-glyph="idle"]')).toHaveLength(1)
-    expect(groups[1]!.textContent).toContain('Office PC')
-    expect(groups[3]!.querySelector('[data-session="s-working"]')).toBeTruthy()
+    expect(groups[1].querySelectorAll('[data-glyph="idle"]')).toHaveLength(1)
+    expect(groups[1].textContent).toContain('Office PC')
+    expect(groups[3].querySelector('[data-session="s-working"]')).toBeTruthy()
 
     setVisibleTargets([TerminalTargetCodec.key({ kind: 'remote', remoteEndpointId: 'office', sessionId: 's-working' })])
-    expect(groups[1]!.querySelectorAll('[data-session]')).toHaveLength(0)
-    expect(groups[3]!.querySelectorAll('[data-glyph="idle"]')).toHaveLength(2)
+    expect(groups[1].querySelectorAll('[data-session]')).toHaveLength(0)
+    expect(groups[3].querySelectorAll('[data-glyph="idle"]')).toHaveLength(2)
   })
 
   /**
@@ -2018,7 +2060,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.click(actionNamed(container, 's-svn', 'Finish…'))
 
     await waitFor(() => expect(onFinalizeAsk).toHaveBeenCalledOnce())
-    expect(onFinalizeAsk.mock.calls[0]![0].questions[0].question.choices.map((choice: { id: string }) => choice.id))
+    expect(onFinalizeAsk.mock.calls[0][0].questions[0].question.choices.map((choice: { id: string }) => choice.id))
       .toEqual(['keep', 'discard'])
     expect(sent).not.toHaveBeenCalled()
     expect(opened).not.toHaveBeenCalled()
@@ -3584,23 +3626,26 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
         .toBe('Waiting for the SVN review.')
     })
 
-    it('puts the chip, the agent slot and the worktree slot last before the actions, and keeps empty slots', async () => {
+    it('puts the chip, the worktree mark and the agent mark last before the actions, without empty slots', async () => {
       const mixed = SessionsFixtures.mixed()
       const base = sessionOf(mixed, 's-working')
       const ended = { ...base, sessionId: 'ended', title: 'ended', life: 'ended' as const, exitCode: 3,
         outcome: 'failed' as const, automationState: 'blocked' as const,
         agent: { agentId: 'claude' as const, accountId: 'work', accountLabel: 'Work' } }
       const plain = { ...base, sessionId: 'plain', title: 'plain', worktree: undefined }
-      const { container } = await mount({ ...mixed, sessions: [ended, plain] }, null, undefined, [], ['ended'])
+      const shell = { ...base, sessionId: 'shell', title: 'shell', kind: 'shell' as const, agent: undefined, worktree: undefined }
+      const { container } = await mount({ ...mixed, sessions: [ended, plain, shell] }, null, undefined, [], ['ended'])
       showAll(container)
       expect(lastThree(rowOf(container, 'ended')))
-        .toEqual(['jamat-sessions__automation', 'jamat-sessions__agent-slot', 'jamat-sessions__worktree-slot'])
+        .toEqual(['jamat-sessions__automation', 'jamat-sessions__worktree', 'jamat-sessions__agent'])
       expect(rowOf(container, 'ended').querySelector('[data-account-badge]')).not.toBeNull()
       expect(rowOf(container, 'ended').querySelector('.jamat-sessions__exit')).not.toBeNull()
       expect(rowOf(container, 'plain').querySelector('.jamat-sessions__automation')).toBeNull()
+      expect(rowOf(container, 'plain').querySelector('.jamat-sessions__worktree')).toBeNull()
       expect(lastThree(rowOf(container, 'plain')).slice(1))
-        .toEqual(['jamat-sessions__agent-slot', 'jamat-sessions__worktree-slot'])
-      expect(rowOf(container, 'plain').querySelector('.jamat-sessions__worktree-slot')?.childElementCount).toBe(0)
+        .toEqual(['jamat-sessions__title', 'jamat-sessions__agent'])
+      expect(rowOf(container, 'shell').querySelector('.jamat-sessions__agent')).toBeNull()
+      expect(rowOf(container, 'shell').querySelector('.jamat-sessions__worktree')).toBeNull()
     })
 
     it('draws the completed pill and the done chip side by side with their own classes', async () => {
@@ -3722,7 +3767,13 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     }
     const { container, ports } = await mount({ ...source, sessions: [parent, runningReq, failedReq, service] })
 
+    // By default, services appear while requested runs stay hidden until helper processes are enabled.
     expect(rowOf(container, 'p-1').querySelector('.jamat-sessions__actions-chip')).toBeNull()
+    expect(container.querySelector('[data-session="req-run"]')).toBeNull()
+    expect(container.querySelector('[data-session="req-fail"]')).toBeNull()
+    expect(labelsOf(container, 'svc-1')).toEqual(['Stop'])
+
+    act(() => ports.pushShowHelperProcesses(true))
     expect(labelsOf(container, 'req-run')).toEqual(['Stop'])
     expect(labelsOf(container, 'svc-1')).toEqual(['Stop'])
     expect(labelsOf(container, 'req-fail')).toEqual(['Remove'])
@@ -3775,8 +3826,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
       olderFinished: 0,
       catchingUp: false,
       rows: [
-        { kind: 'shell', shellId: 'sh-1', command: 'sleep 120', description: null, state: 'running', startedAt: 2_000, endedAt: null },
-        { kind: 'shell', shellId: 'sh-2', command: 'sleep 240', description: null, state: 'running', startedAt: 3_000, endedAt: null },
+        { kind: 'shell', shellId: 'sh-1', command: 'codex exec a', description: null, state: 'running', startedAt: 2_000, endedAt: null, runs: 'agent' },
+        { kind: 'shell', shellId: 'sh-2', command: 'codex exec b', description: null, state: 'running', startedAt: 3_000, endedAt: null, runs: 'agent' },
+        { kind: 'shell', shellId: 'sh-cmd', command: 'Get-ChildItem', description: null, state: 'running', startedAt: 6_000, endedAt: null, runs: 'command' },
       ],
     }
     const remoteParent: SessionInfo = {
@@ -3824,5 +3876,212 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     expect(remoteMore.textContent).toBe('and 2 more…')
     expect(remoteMore.getAttribute('role')).toBeNull()
     expect(remoteMore.querySelector('.jamat-sessions__task-more-link')).toBeNull()
+  })
+
+  it('replaces the row button with the primary workflow action and confirms it once Session actions is open', async () => {
+    const snapshot = SessionsFixtures.mixed()
+    const working = sessionOf(snapshot, 's-working')
+    delete working.worktree
+    working.actions = { sections: [{
+      kind: 'main-finish',
+      workflowId: 'main-finish:s-working:1',
+      title: 'Finish of s-working',
+      badge: 'changes to commit',
+      summary: '2 changed files (SVN)',
+      open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'changes', title: 'Changes of this session', detail: '2 changed files', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+      actions: [
+        { id: 'commit-close', label: 'Commit & close', primary: true, place: 'step',
+          command: { operation: 'sessions.finishMain', body: { mainChoice: 'commit-close' } } },
+        { id: 'cancel-finish', label: 'Back to work', primary: false },
+      ],
+    }] }
+    const { container, control, setOpenWorkflows } = await mount(snapshot)
+    control.on('sessionTasks.openWorkflow', ControlBridgeFixture.done())
+    control.on('sessions.finishMain', ControlBridgeFixture.done())
+
+    // Before Session actions is active in split view, the row only offers Open actions.
+    expect(labelsOf(container, 's-working')).toEqual(['Open actions'])
+
+    setOpenWorkflows(['s-working'])
+    expect(labelsOf(container, 's-working')).toEqual(['Commit & close'])
+
+    // First click arms confirmation and keeps Session actions focused without executing yet.
+    fireEvent.click(actionNamed(container, 's-working', 'Commit & close'))
+    expect(labelsOf(container, 's-working')).toEqual(['Commit & close?'])
+    expect(rowOf(container, 's-working').className).toContain('jamat-sessions__row--confirming')
+    expect(control.bodiesOf('sessions.finishMain')).toEqual([])
+    await waitFor(() => expect(control.bodiesOf('sessionTasks.openWorkflow')).toEqual([{ sessionId: 's-working' }]))
+
+    // Second click executes the same operation as the primary button in Session actions.
+    fireEvent.click(actionNamed(container, 's-working', 'Commit & close?'))
+    await waitFor(() => expect(control.bodiesOf('sessions.finishMain')).toEqual([
+      { session: AppControl.sessionOf('s-working'), mainChoice: 'commit-close' },
+    ]))
+    expect(labelsOf(container, 's-working')).toEqual(['Commit & close'])
+  })
+
+  it('switches a live SVN worktree row from Finish… to Commit & merge once Session actions is open, and executes prepare on confirm', async () => {
+    const snapshot = SessionsFixtures.svnWorktrees()
+    const svn = sessionOf(snapshot, 's-svn')
+    svn.life = 'live'
+    svn.admits = ['finalize']
+    svn.worktree = { ...svn.worktree!, liveFinish: true }
+    svn.actions = { sections: [{
+      kind: 'finish',
+      workflowId: 'choose:s-svn',
+      title: 'Finish of s-svn',
+      badge: 'not started',
+      summary: 'Commit & merge updates the worktree.',
+      open: false,
+      rounds: [],
+      actions: [
+        { id: 'prepare-worktree', label: 'Commit & merge', primary: true,
+          command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } },
+        { id: 'discard', label: 'Discard', primary: false, confirm: 'Discard this worktree?' },
+      ],
+    }] }
+    const { container, control, setOpenWorkflows } = await mount(snapshot)
+    control.on('sessionTasks.openWorkflow', ControlBridgeFixture.done())
+    control.on('sessions.finishWorktree', ControlBridgeFixture.done())
+
+    expect(labelsOf(container, 's-svn')).toEqual(['Finish…'])
+    fireEvent.click(actionNamed(container, 's-svn', 'Finish…'))
+    await waitFor(() => expect(control.bodiesOf('sessionTasks.openWorkflow')).toEqual([{ sessionId: 's-svn' }]))
+
+    setOpenWorkflows(['s-svn'])
+    expect(labelsOf(container, 's-svn')).toEqual(['Commit & merge'])
+
+    fireEvent.click(actionNamed(container, 's-svn', 'Commit & merge'))
+    expect(labelsOf(container, 's-svn')).toEqual(['Commit & merge?'])
+    expect(control.bodiesOf('sessions.finishWorktree')).toEqual([])
+
+    fireEvent.click(actionNamed(container, 's-svn', 'Commit & merge?'))
+    await waitFor(() => expect(control.bodiesOf('sessions.finishWorktree')).toEqual([
+      { session: AppControl.sessionOf('s-svn'), choice: 'commit' },
+    ]))
+  })
+
+  it('keeps Open actions for requiresCommit reviews, disarms when the workflow split closes, and handles working confirmations', async () => {
+    const snapshot = SessionsFixtures.svnWorktrees()
+    const svn = sessionOf(snapshot, 's-svn')
+    svn.actions = { sections: [{
+      kind: 'finish',
+      workflowId: 'finish-1',
+      title: 'Finish',
+      badge: 'Ready for validation',
+      summary: 'Review and publish',
+      open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'review', title: 'Review', detail: '', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+      actions: [{ id: 'finish-again', label: 'Publish verified changes', primary: true, place: 'step', requiresCommit: true,
+        command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } }],
+    }] }
+    const landed = sessionOf(snapshot, 's-landed')
+    landed.actions = { sections: [{
+      kind: 'finish',
+      workflowId: 'finish-2',
+      title: 'Finish',
+      badge: 'Checks failed',
+      summary: 'Tests failed',
+      open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'checks', title: 'Check test', detail: 'failed', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+      actions: [{ id: 'finish-again', label: 'Retry checks', primary: true, place: 'step',
+        command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } }],
+    }] }
+    const { container, control, setOpenWorkflows } = await mount(snapshot)
+    control.on('sessionTasks.openWorkflow', ControlBridgeFixture.done())
+    setOpenWorkflows(['s-svn', 's-landed'])
+
+    // requiresCommit stays Open actions even while Session actions is open.
+    expect(labelsOf(container, 's-svn')).toEqual(['Open actions'])
+    expect(labelsOf(container, 's-landed')).toEqual(['Retry checks'])
+
+    // Arming disarms automatically if Session actions is closed in the split view.
+    fireEvent.click(actionNamed(container, 's-landed', 'Retry checks'))
+    expect(labelsOf(container, 's-landed')).toEqual(['Retry checks?'])
+    setOpenWorkflows(['s-svn'])
+    expect(labelsOf(container, 's-landed')).toEqual(['Open actions'])
+
+    // Reopen and verify a session-working refusal surfaces Finish anyway.
+    setOpenWorkflows(['s-svn', 's-landed'])
+    let calls = 0
+    control.on('sessions.finishWorktree', () => {
+      calls += 1
+      return calls === 1
+        ? ControlBridgeFixture.library({ ok: false, code: 'session-working', detail: 'Still working' })
+        : ControlBridgeFixture.done()
+    })
+    fireEvent.click(actionNamed(container, 's-landed', 'Retry checks'))
+    fireEvent.click(actionNamed(container, 's-landed', 'Retry checks?'))
+    await waitFor(() => expect(container.querySelector('[aria-label="Session still works"]')).toBeTruthy())
+    const anyway = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Finish anyway')!
+    fireEvent.click(anyway)
+    await waitFor(() => expect(control.bodiesOf('sessions.finishWorktree')).toEqual([
+      { session: AppControl.sessionOf('s-landed'), choice: 'commit' },
+      { session: AppControl.sessionOf('s-landed'), choice: 'commit', confirmWorking: true },
+    ]))
+  })
+
+  it('exposes an active split pane primary button such as Commit files with two-click confirmation and disarms when disabled or cleared', async () => {
+    const snapshot = SessionsFixtures.mixed()
+    const working = sessionOf(snapshot, 's-working')
+    delete working.worktree
+    // Even while main-finish is running in committing phase, an active CommitPane exposes Commit files.
+    working.actions = { sections: [{
+      kind: 'main-finish',
+      workflowId: 'main-finish:s-working:1',
+      title: 'Finish of s-working',
+      badge: 'committing',
+      summary: 'The session commits its changes.',
+      open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'commit', title: 'Commit in the session', detail: '/commit-svn', state: 'running', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+      actions: [{ id: 'cancel-finish', label: 'Keep the session', primary: false }],
+    }] }
+    const { container, onOpenTerminal, splitPrimaryActions } = await mount(snapshot)
+    expect(labelsOf(container, 's-working')).toEqual([])
+
+    const run = vi.fn()
+    act(() => splitPrimaryActions.set('s-working', {
+      key: 'commit:commit:svn:Q:/app',
+      label: 'Commit files',
+      title: 'Q:/app',
+      disabled: false,
+      run,
+    }))
+    expect(labelsOf(container, 's-working')).toEqual(['Commit files'])
+
+    // First click opens/focuses the terminal tab without switching split tabs, and arms Commit files?.
+    fireEvent.click(actionNamed(container, 's-working', 'Commit files'))
+    expect(labelsOf(container, 's-working')).toEqual(['Commit files?'])
+    expect(rowOf(container, 's-working').className).toContain('jamat-sessions__row--confirming')
+    expect(onOpenTerminal).toHaveBeenCalledWith({ kind: 'local', sessionId: 's-working' }, working.tabTitle, 'preview')
+    expect(run).not.toHaveBeenCalled()
+
+    // Becoming disabled disarms automatically.
+    act(() => splitPrimaryActions.set('s-working', {
+      key: 'commit:commit:svn:Q:/app',
+      label: 'Commit files',
+      title: 'Q:/app',
+      disabled: true,
+      run,
+    }))
+    expect(labelsOf(container, 's-working')).toEqual(['Commit files'])
+    expect((actionNamed(container, 's-working', 'Commit files') as HTMLButtonElement).disabled).toBe(true)
+
+    // Re-enabling lets two-click confirm invoke the pane's commit callback directly.
+    act(() => splitPrimaryActions.set('s-working', {
+      key: 'commit:commit:svn:Q:/app',
+      label: 'Commit files',
+      title: 'Q:/app',
+      disabled: false,
+      run,
+    }))
+    fireEvent.click(actionNamed(container, 's-working', 'Commit files'))
+    fireEvent.click(actionNamed(container, 's-working', 'Commit files?'))
+    expect(run).toHaveBeenCalledTimes(1)
+
+    // Clearing removes the row button again.
+    act(() => splitPrimaryActions.set('s-working', null))
+    expect(labelsOf(container, 's-working')).toEqual([])
   })
 })

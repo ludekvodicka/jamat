@@ -47,6 +47,88 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
     delete (window as unknown as { appClient?: unknown }).appClient
   })
 
+  it('fetches the session reference and passes it as initialPrompt on a local reference create, without burning a number on failure', async () => {
+    const referenceText = 'AppJamatV3 session\nreference version: 2\njamat session id: "s-src"'
+    const control = new ControlBridgeFixture()
+      .on('sessions.reference', { ok: true, value: { text: referenceText } })
+      .on('sessions.allocateNumber', { ok: true, value: { token: '015' } })
+    installControl(control)
+    const createSession = vi.spyOn(AppControl, 'createSession')
+      .mockResolvedValue({ ok: true, value: { ok: true, value: { sessionId: 's-new', tabTitle: 'AppJamatV3 - wire' } } })
+    const ports = { openTerminal: vi.fn(async () => ({ kind: 'opened', panelId: 'terminal:s-new' })), create: vi.fn(),
+      markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
+    const state = {
+      ...CreateScreenModel.opened(
+        { mode: 'project', categoryId: 'nodejs', projectName: 'AppJamatV3', projectPath: 'C:/Projects/AppJamatV3' },
+        { agentId: 'antigravity', name: 'wire', reference: { sessionId: 's-src', title: '014 - wire' } },
+      ).state,
+      token: '015',
+    }
+    await LauncherEffects.runCreate({ effect: 'submit' }, state, ports)
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({
+      kind: 'agent',
+      title: '015 - wire',
+      agent: expect.objectContaining({
+        agentId: 'antigravity',
+        mode: 'new',
+        initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
+      }),
+    }))
+
+    const refusing = new ControlBridgeFixture()
+      .on('sessions.reference', ControlBridgeFixture.library({ ok: false, code: 'not-found', detail: 'Session s-src does not exist' }))
+      .on('sessions.allocateNumber', { ok: true, value: { token: '016' } })
+    installControl(refusing)
+    createSession.mockClear()
+    const failed = vi.fn()
+    await LauncherEffects.runCreate({ effect: 'submit' }, state, { ...ports, create: failed })
+    expect(refusing.bodiesOf('sessions.allocateNumber')).toEqual([])
+    expect(createSession).not.toHaveBeenCalled()
+    expect(failed).toHaveBeenCalledWith({
+      input: 'submitFailed',
+      code: 'reference',
+      detail: 'Reading session reference failed: not-found: Session s-src does not exist',
+    })
+  })
+
+  it('passes target-local reference text as initialPrompt on a remote reference create', async () => {
+    const calls: unknown[][] = []
+    ;(window as unknown as { appClient: unknown }).appClient = {
+      remote: {
+        selectSession: () => Promise.resolve({ ok: true, value: { ok: true, value: undefined } }),
+        createSession: (...args: unknown[]) => {
+          calls.push(args)
+          return Promise.resolve({ ok: true, value: { ok: true, value: { session: { sessionId: 'r-new', tabTitle: 'Studio - wire' } } } })
+        },
+      },
+    }
+    const referenceText = 'AppJamatV3 session\nsession: "014 - wire"\njamat session id: "r-src"'
+    const ports = { openTerminal: vi.fn(async () => ({ kind: 'opened', panelId: 'terminal:r-new' })), create: vi.fn(),
+      markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
+    const state = CreateScreenModel.opened(
+      { mode: 'project', categoryId: 'nodejs', projectName: 'AppJamatV3', projectPath: 'C:/Projects/AppJamatV3' },
+      {
+        target: { kind: 'remote', remoteEndpointId: 'endpoint-a', displayName: 'Studio' },
+        agentId: 'codex',
+        name: 'wire',
+        reference: { sessionId: 'r-src', title: '014 - wire', referenceText },
+      },
+    ).state
+    await LauncherEffects.runCreate({ effect: 'submit' }, state, ports)
+    expect(calls).toEqual([[
+      'endpoint-a',
+      expect.objectContaining({
+        kind: 'agent',
+        agent: expect.objectContaining({
+          agentId: 'codex',
+          mode: 'new',
+          initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
+        }),
+      }),
+      expect.any(String),
+    ]])
+  })
+
   it('opens Session actions after a local worktree create and leaves ordinary creates alone', async () => {
     vi.spyOn(AppControl, 'createSession').mockResolvedValue({ ok: true, value: { ok: true, value: { sessionId: 's1', tabTitle: 'Work' } } })
     const open = vi.spyOn(WorkflowPortsOf, 'openWorkflow').mockImplementation(() => {})

@@ -2206,26 +2206,22 @@ export class SessionLifecycle {
   }
 
   /**
-   * The number a create takes, and the one thing that used to be the caller's to supply. The create
-   * card still composes its own title, because the worktree slug is built from the same token and
-   * the counter is asked once; every OTHER caller of `create` - the CLI, a paired computer, the
-   * skill - said nothing about a number and got the one session in the project that the tree could
-   * not order and `--number` could not reach.
+   * The number prefix a create takes: a project-allocated session number (`218`), optionally paired
+   * with a caller-supplied reference id (`i34`) in the fork slot (`218-i34`).
    *
    * Asked after every refusal that reads the spec and the project alone, and before the worktree is
-   * cut, whose folder carries it. Null is every case that is not counted: a title that already
-   * carries one, a directory no catalog project counts for (`countedProjectOf`), and a counter that
-   * could not answer, which is never a reason to refuse a session.
-   *
-   * A custom number short-circuits every one of those, because none of them is about it: they all
-   * ask whether this session should SPEND a number, and `i34` spends nothing. It is taken for an
-   * ad-hoc directory too, and `specProblem` has already proved its shape.
+   * cut, whose folder carries it. Inside a catalog project, a reference id still allocates the
+   * project's next session number so the session keeps both identities (`218-i34`); outside one
+   * (`counted === null`, or when the counter cannot answer), the reference id stands alone (`i34`).
+   * Without a reference id, a title that already carries a prefix is left alone so the launcher's
+   * pre-allocated number is not spent twice.
    */
   private async numberFor(spec: SessionCreateSpec, counted: string | null): Promise<string | null> {
-    if (spec.number !== undefined) return spec.number
-    if (counted === null) return null
-    if (SessionTitle.partsOf(spec.title?.trim() ?? '').number !== null) return null
-    return this.numbers.allocate(counted, this.records.list())
+    const reference = spec.number ?? null
+    if (counted === null) return reference
+    if (reference === null && SessionTitle.partsOf(spec.title?.trim() ?? '').number !== null) return null
+    const allocated = await this.numbers.allocate(counted, this.records.list())
+    return SessionTitle.composeNumber(allocated, reference)
   }
 
   /**

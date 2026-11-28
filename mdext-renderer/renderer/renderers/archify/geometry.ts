@@ -97,15 +97,92 @@ export function roundedPath(points: Point[], radius: number): string {
 export function labelPoint(item: any, points: Point[]): Point {
   if (item.labelAt) return item.labelAt
   if (points.length === 2) {
-    return [
-      (points[0][0] + points[1][0]) / 2 + (item.labelDx || 0),
-      points[0][1] - 10 + (item.labelDy || 0),
-    ]
+    const [start, end] = points
+    const midX = (start[0] + end[0]) / 2
+    const dx = item.labelDx || 0
+    const vertical = Math.abs(end[1] - start[1]) > Math.abs(end[0] - start[0])
+    // Upstream anchors two-point routes at start[1] - 10, which puts un-offset vertical labels
+    // inside the source box on downward edges. Center un-offset vertical labels in the corridor
+    // (+3 centers the 14-16px mask pill on the segment midpoint); keep the start-relative anchor
+    // when labelDy is explicitly authored so existing specs with labelDy workarounds stay valid.
+    if (vertical && item.labelDy === undefined) return [midX + dx, (start[1] + end[1]) / 2 + 3]
+    const baseY = vertical ? start[1] : (start[1] + end[1]) / 2
+    return [midX + dx, baseY - 10 + (item.labelDy || 0)]
   }
   const segmentIndex = Math.min(points.length - 2, Math.max(0, item.labelSegment ?? 1))
   const a = points[segmentIndex]
   const b = points[segmentIndex + 1]
   return [(a[0] + b[0]) / 2 + (item.labelDx || 0), (a[1] + b[1]) / 2 - 10 + (item.labelDy || 0)]
+}
+
+/** Pick the default `labelPoint` when clear, or search deterministic nearby points along the edge's
+ *  segments to avoid colliding with boxes and earlier edge labels. Explicit `labelAt` is respected. */
+export function resolveLabelPoint(
+  item: any,
+  points: Point[],
+  width: number,
+  height: number,
+  obstacles: readonly RectLike[],
+  placedLabels: readonly RectLike[],
+  rectTopOffset = 10,
+): Point {
+  const defaultPt = labelPoint(item, points)
+  const rectOf = (pt: Point): RectLike => ({ x: pt[0] - width / 2, y: pt[1] - rectTopOffset, width, height })
+  const isClear = (pt: Point): boolean => {
+    const rect = rectOf(pt)
+    if (rect.x < 4 || rect.y < 4) return false
+    for (const box of obstacles) if (rectsOverlap(rect, box, -2)) return false
+    for (const placed of placedLabels) if (rectsOverlap(rect, placed, -2)) return false
+    return true
+  }
+  if (item.labelAt || isClear(defaultPt)) return defaultPt
+
+  const segOrder: number[] = []
+  const preferred = points.length === 2 ? 0 : Math.min(points.length - 2, Math.max(0, item.labelSegment ?? 1))
+  segOrder.push(preferred)
+  for (let i = 0; i < points.length - 1; i += 1) if (i !== preferred) segOrder.push(i)
+
+  const candidates: Point[] = []
+  for (const idx of segOrder) {
+    const a = points[idx]
+    const b = points[idx + 1]
+    const dx = b[0] - a[0]
+    const dy = b[1] - a[1]
+    const mx = (a[0] + b[0]) / 2
+    const my = (a[1] + b[1]) / 2
+    if (Math.abs(dy) >= Math.abs(dx)) {
+      const sideX = width / 2 + 10
+      candidates.push(
+        [mx, my + 3],
+        [mx, my - 12],
+        [mx, my + 18],
+        [mx + sideX, my + 3],
+        [mx - sideX, my + 3],
+        [a[0] + dx * 0.35, a[1] + dy * 0.35 + 3],
+        [a[0] + dx * 0.65, a[1] + dy * 0.65 + 3],
+        [mx + sideX, a[1] + dy * 0.35 + 3],
+        [mx - sideX, a[1] + dy * 0.35 + 3],
+      )
+    }
+    else {
+      candidates.push(
+        [mx, my - 10],
+        [mx, my + 16],
+        [mx, my - 22],
+        [mx, my + 28],
+        [a[0] + dx * 0.35, my - 10],
+        [a[0] + dx * 0.65, my - 10],
+        [a[0] + dx * 0.35, my + 16],
+        [a[0] + dx * 0.65, my + 16],
+        [mx, my - 36],
+        [mx, my + 44],
+        [mx, my - 48],
+        [mx, my + 56],
+      )
+    }
+  }
+  for (const candidate of candidates) if (isClear(candidate)) return candidate
+  return defaultPt
 }
 
 export const componentFill: Record<string, string> = {

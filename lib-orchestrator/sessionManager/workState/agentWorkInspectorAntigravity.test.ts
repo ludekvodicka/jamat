@@ -49,6 +49,58 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorAntigravit
     })).toEqual({ hint: 'unknown', evidence: [] })
   })
 
+  it('classifies Antigravity queued-while-working screens with tips and queued rows as working, never prose alone', () => {
+    const rule = '─'.repeat(80)
+    const queuedOnlyFooter = [
+      '  Output line',
+      rule,
+      '>',
+      rule,
+      '  Press up to edit queued messages   auto · Gemini 4 Neon · high',
+    ].join('\n')
+    expect(AgentWorkInspectorAntigravity.inspect({
+      rawTail: '',
+      screenTail: queuedOnlyFooter,
+      wideScreenTail: queuedOnlyFooter,
+      screenStyled: true,
+    })).toMatchObject({
+      hint: 'working',
+      evidence: expect.arrayContaining([
+        expect.objectContaining({ signal: 'composerQueuedWorkingFooter' }),
+      ]),
+    })
+
+    const spinnerWithTip = [
+      '⣯  Generating...',
+      '└ Tip: Use /cs to search in your codebase.',
+      '▸ /commit-svn',
+      '▸ /commit-svn (alt+m to send immediately)',
+      rule,
+      '>',
+      rule,
+      'auto · Gemini 4 Neon · high',
+    ].join('\n')
+    expect(AgentWorkInspectorAntigravity.inspect({
+      rawTail: '',
+      screenTail: spinnerWithTip,
+      wideScreenTail: spinnerWithTip,
+      screenStyled: true,
+    })).toMatchObject({
+      hint: 'working',
+      evidence: expect.arrayContaining([
+        expect.objectContaining({ signal: 'spinnerAboveRule' }),
+      ]),
+    })
+
+    const quotedFooter = 'Antigravity shows Press up to edit queued messages below the box.'
+    expect(AgentWorkInspectorAntigravity.inspect({
+      rawTail: '',
+      screenTail: quotedFooter,
+      wideScreenTail: quotedFooter,
+      screenStyled: true,
+    })).toEqual({ hint: 'unknown', evidence: [] })
+  })
+
   it('classifies command permission prompts as blocked even when cursor moves or options wrap', () => {
     const permission = fixtures.find((fixture) => fixture.file === 'antigravity-live-permission-prompt.json')!
     const movedCursor = permission.frame.screenTail

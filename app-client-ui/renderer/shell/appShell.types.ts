@@ -41,6 +41,7 @@ import type { LauncherIntentStore } from '../overlays/launcher/launcherIntentSto
 import type { ConfigurationTabId } from '../overlays/configuration/configurationTab.types'
 import type { ActiveTerminalStore } from './activeTerminalStore'
 import type { PanelFocusRegistry } from './panelFocusRegistry'
+import type { SplitPrimaryActionRegistry } from './splitPrimaryActionRegistry'
 import type { SessionRefreshRegistry } from './sessionRefreshRegistry'
 import type { SessionRestartChain } from './sessionRestartChain'
 import type { TerminalInputRegistry } from './terminalInputRegistry'
@@ -93,6 +94,7 @@ export interface WorkspaceShellWiring {
    * clicked is in this window, and so is the panel whose terminal the click is asking for.
    */
   panelFocus: PanelFocusRegistry
+  splitPrimaryActions: SplitPrimaryActionRegistry
   contextCompact: SessionCompact
   agentSettings: AgentSettingsStore
   contextCompaction: ContextCompactionController

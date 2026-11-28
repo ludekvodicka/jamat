@@ -465,4 +465,112 @@ describe('SyncStep', () => {
     expect(await new SyncStep({ ...h.deps, svn: { ...h.deps.svn, updateTargets } }).run('worker', 'finish')).toMatchObject({ ok: true, value: { conflicts: [{ path: 'app.ts' }] } })
     expect(order).toEqual([h.path, mount.path, 'handoff'])
   })
+
+  it('starts revisionOf and headRevisionOf together and fails when HEAD read fails (D3)', async () => {
+    const h = await harness()
+    const started: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>((done) => { release = done })
+    h.deps.svn.revisionOf = async () => {
+      started.push('base')
+      if (started.length === 2) release()
+      await gate
+      return { ok: true as const, value: 1 }
+    }
+    h.deps.svn.headRevisionOf = async () => {
+      started.push('head')
+      if (started.length === 2) release()
+      await gate
+      return { ok: false as const, code: 'svn-failed' as const, detail: 'HEAD unreachable' }
+    }
+    expect(await h.step.run('worker', 'finish')).toMatchObject({ ok: false, code: 'svn-failed', detail: 'HEAD unreachable' })
+    expect(started).toEqual(['base', 'head'])
+  })
+
+  it('succeeds on remembered conflicts even when the parallel HEAD read failed (D3)', async () => {
+    const h = await harness()
+    const memory = { actionId: 'old', readAt: 1, paths: [{ path: 'a.txt', saved: '/saved', sidecars: [], kind: 'text' as const }] }
+    await h.records.update('worker', (record) => ({ ...record, worktree: { ...record.worktree!, conflictMemory: memory } }))
+    h.deps.svn.headRevisionOf = async () => ({ ok: false as const, code: 'svn-failed' as const, detail: 'HEAD unreachable' })
+    h.deps.conflicts.remembered = async (_action, current) => ({
+      ok: true as const,
+      value: {
+        memory: current,
+        reasons: ['conflict markers still present'],
+        set: { ...h.set, entries: [{ path: 'a.txt', kind: 'text' as const, shape: 'text-overlap' as const, state: 'person' as const, options: ['merged' as const], facts: {} }] },
+      },
+    })
+    expect(await h.step.run('worker', 'finish')).toEqual({ ok: true, value: { revision: 1, conflicts: [{ path: 'a.txt', kind: 'text' }] } })
+    expect(h.runner.run).not.toHaveBeenCalled()
+  })
+
+  it.each(['person', 'remote-person'] as const)('skips the activity tail on a %s-owned Finish sync when ready proof is current (D6, D7)', async (owner) => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner } }))
+    const readyCurrent = vi.fn(async () => true)
+    h.deps.ready = { current: readyCurrent }
+    h.deps.busyReason = (_id, evidence) => evidence === 'ready' ? null : 'the worker is working'
+    expect(await h.step.run('worker', 'finish')).toMatchObject({ ok: true, value: { revision: 2, conflicts: [] } })
+    expect(readyCurrent).toHaveBeenCalledOnce()
+    expect(h.runner.run).toHaveBeenCalledOnce()
+  })
+
+  it('refuses a person-owned Finish sync with syncBusyOf when ready proof is not current (D7)', async () => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner: 'person' } }))
+    const readyCurrent = vi.fn(async () => false)
+    h.deps.ready = { current: readyCurrent }
+    h.deps.busyReason = (_id, evidence) => evidence === 'ready' ? null : 'the worker is working'
+    expect(await h.step.run('worker', 'finish')).toEqual({ ok: false, code: 'session-working',
+      detail: WorktreeWords.syncBusyOf('the worker is working') })
+    expect(readyCurrent).toHaveBeenCalledOnce()
+    expect(h.runner.run).not.toHaveBeenCalled()
+  })
+
+  it('refuses a person-owned Finish sync without hashing when ready evidence names a working child (D6)', async () => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner: 'person' } }))
+    const readyCurrent = vi.fn(async () => true)
+    h.deps.ready = { current: readyCurrent }
+    h.deps.busyReason = () => 'its child session Helper is still working'
+    expect(await h.step.run('worker', 'finish')).toEqual({ ok: false, code: 'session-working',
+      detail: WorktreeWords.syncBusyOf('its child session Helper is still working') })
+    expect(readyCurrent).not.toHaveBeenCalled()
+    expect(h.runner.run).not.toHaveBeenCalled()
+  })
+
+  it('keeps the activity gate on an agent-owned Finish sync even when ready proof is current (D7)', async () => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner: 'agent' } }))
+    const readyCurrent = vi.fn(async () => true)
+    h.deps.ready = { current: readyCurrent }
+    h.deps.busyReason = (_id, evidence) => evidence === 'ready' ? null : 'the worker is working'
+    expect(await h.step.run('worker', 'finish')).toEqual({ ok: false, code: 'session-working',
+      detail: WorktreeWords.syncBusyOf('the worker is working') })
+    expect(readyCurrent).not.toHaveBeenCalled()
+    expect(h.runner.run).not.toHaveBeenCalled()
+  })
+
+  it('refuses a person-owned Finish sync without hashing when terminal input is pending (D6)', async () => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner: 'person' } }))
+    const readyCurrent = vi.fn(async () => true)
+    h.deps.ready = { current: readyCurrent }
+    h.deps.terminals.pendingInput = async () => 1
+    h.deps.busyReason = (_id, evidence) => evidence === 'ready' ? null : 'the worker is working'
+    expect(await h.step.run('worker', 'finish')).toEqual({ ok: false, code: 'session-working',
+      detail: WorktreeWords.syncBusyOf('input typed for the worker has not reached it yet') })
+    expect(readyCurrent).not.toHaveBeenCalled()
+    expect(h.runner.run).not.toHaveBeenCalled()
+  })
+
+  it('never hashes ready proof on Finish sync when the worker is already idle', async () => {
+    const h = await harness()
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, owner: 'person' } }))
+    const readyCurrent = vi.fn(async () => true)
+    h.deps.ready = { current: readyCurrent }
+    h.idle(true)
+    expect(await h.step.run('worker', 'finish')).toMatchObject({ ok: true })
+    expect(readyCurrent).not.toHaveBeenCalled()
+  })
 })

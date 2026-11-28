@@ -6,6 +6,7 @@ import type {
   SessionScriptRunState,
   SessionScriptsBadge,
   SessionSvnActionInfo,
+  SessionWorkflowAction,
   SessionWorkflowKind,
   SessionWorktreeCleanupPhase,
   SessionWorktreeInfo,
@@ -332,6 +333,28 @@ export class SessionNodeState {
     if (section === undefined) return null
     if (waiting === undefined) return { text: 'actions', title: section.summary, waiting: false }
     return { text: 'ready', title: [section.badge, section.summary].filter((part) => part !== '').join(': '), waiting: true }
+  }
+
+  /**
+   * The primary directly executable action of the session's active Session actions section, or null.
+   * Actions with `requiresCommit` need the review screen's file selection and message, so they stay
+   * inside Session actions instead of executing directly from a tree row.
+   */
+  static primaryWorkflowActionOf(actions: SessionInfo['actions']): { workflowId: string; action: SessionWorkflowAction } | null {
+    if (actions === undefined) return null
+    const open = actions.sections.filter((section) => section.open && SessionNodeState.holdsAction(section.kind))
+    const waiting = open.findLast((section) =>
+      section.rounds.some((round) => round.steps.some((step) => step.state === 'waits' || step.state === 'failed')))
+    const active = waiting ?? open.at(-1)
+    if (active !== undefined) {
+      const primary = active.actions.find((action) => action.primary && !action.requiresCommit)
+      return primary === undefined ? null : { workflowId: active.workflowId, action: primary }
+    }
+    const withActions = actions.sections.findLast((section) =>
+      SessionNodeState.holdsAction(section.kind) && section.actions.length > 0)
+    if (withActions === undefined) return null
+    const primary = withActions.actions.find((action) => action.primary && !action.requiresCommit)
+    return primary === undefined ? null : { workflowId: withActions.workflowId, action: primary }
   }
 
   /**

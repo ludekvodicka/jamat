@@ -59,6 +59,7 @@ import { useWorkingTreeChanges } from '../../fileViewer/useWorkingTreeChanges'
 import type { SnapshotStore } from '../../ipc/snapshotStore'
 import type { SessionModelStore } from '../../sessionModel/sessionModelStore'
 import type { PanelFocusRegistry, PanelFocusTarget } from '../../shell/panelFocusRegistry'
+import type { SplitPrimaryAction, SplitPrimaryActionRegistry } from '../../shell/splitPrimaryActionRegistry'
 import type { PanelOpenOutcome } from '../../shell/appShell.types'
 import type { SessionRefreshRegistry } from '../../shell/sessionRefreshRegistry'
 import type { TerminalDraftRegistry } from '../../shell/terminalDraftRegistry'
@@ -112,6 +113,8 @@ export type TerminalPanelProps = IDockviewPanelProps & {
   drafts: TerminalDraftRegistry
   /** And where it offers the caret, for the clicks dockview reports no activation for. */
   panelFocus: PanelFocusRegistry
+  /** Reports the active split pane's primary button (Commit files, Publish verified changes) to the sessions tree. */
+  splitPrimaryActions?: SplitPrimaryActionRegistry
   /** Read for the tab's mark alone. What is on the screen still comes from the attach. */
   sessions: SnapshotStore<SessionsSnapshot>
   openTerminal?(target: TerminalTarget, title: string): Promise<string | null>
@@ -402,6 +405,20 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   })
   const activeItem = split.state.items.find((item) => item.key === split.state.active) ?? null
   const activeItemKey = activeItem?.key ?? null
+  const splitPrimaryByItem = useRef(new Map<string, SplitPrimaryAction>())
+  const activeItemKeyRef = useRef(activeItemKey)
+  activeItemKeyRef.current = activeItemKey
+  const splitPrimaryActions = props.splitPrimaryActions
+  const reportSplitPrimary = useCallback((itemKey: string, action: SplitPrimaryAction | null): void => {
+    if (action === null) splitPrimaryByItem.current.delete(itemKey)
+    else splitPrimaryByItem.current.set(itemKey, action)
+    if (itemKey === activeItemKeyRef.current)
+      splitPrimaryActions?.set(targetKey, action)
+  }, [splitPrimaryActions, targetKey])
+  useEffect(() => {
+    splitPrimaryActions?.set(targetKey, activeItemKey === null ? null : splitPrimaryByItem.current.get(activeItemKey) ?? null)
+  }, [splitPrimaryActions, targetKey, activeItemKey])
+  useEffect(() => () => { splitPrimaryActions?.delete(targetKey) }, [splitPrimaryActions, targetKey])
   const [splitDiffItemKey, setSplitDiffItemKey] = useState<string | null>(null)
   const handleSplitDiffModeChange = useCallback((active: boolean) => {
     setSplitDiffItemKey(active ? activeItemKey : null)
@@ -905,6 +922,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
             <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <SessionActionsPane ref={item.key === activeItem.key ? attachFilePane : undefined}
                 session={item.sessionId === sessionId ? actionInfo : null} sessions={actionSessions} unavailable={workspace.status() ?? actionState.error ?? (actionInfo === null ? 'Reading Session actions…' : null)} visible={panelVisible && item.key === activeItem.key} ports={workflowPorts}
+                onPrimaryAction={(action) => reportSplitPrimary(item.key, action)}
                 onOpenChanged={(value) => openInSplit(value.document, value.baselineHint ?? undefined)} onOpenSeparately={openCommitItem} />
             </div>)}
           {/* Kept mounted behind other inner tabs, so the filter and an open task survive a switch. */}
@@ -924,6 +942,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
             if (item.kind === 'file' || item.kind === 'task' || item.kind === 'workflow' || item.kind === 'todos' || item.kind === 'processes') return null
             else if (item.kind === 'commit') return workspace.reviews === null ? null : <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <CommitPane ports={workspace.reviews} sessionId={sessionId} item={item} visible={panelVisible && item.key === activeItem.key} onClose={() => closeCommitItem(item.key)}
+                onPrimaryAction={(action) => reportSplitPrimary(item.key, action)}
                 onOpenChanged={(value) => openInSplit(value.document, value.baselineHint ?? undefined)}
                 onOpenReview={(review) => { setMenuNote(split.open({ kind: 'commit', key: SessionWorkspaceKeys.of(target, review.draftId),
                   target, reviewId: review.draftId, vcs: item.vcs, scopeRoot: review.scopeRoot, title: review.title }, true)) }}

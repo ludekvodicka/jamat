@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type {
   CatalogCategoryDto,
 } from '../../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../../../shared/appClientUiIpc'
+import type { IpcResult } from '../../../../../shared/appClientUiIpc'
 import { ProjectsSettingsTab } from './projectsSettingsTab'
 import { ControlBridgeFixture } from '../../../../ipc/fixtures/controlBridgeFixture'
 
@@ -42,8 +42,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/projects/projectsSe
         }),
         dialog: { pickDirectory: () => Promise.resolve(this.pickAnswer) },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-        Pick<AppClientUiBridge, 'control' | 'dialog'>
+      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
     }
 
     refusesSaveWith(code: string, detail: string): this {

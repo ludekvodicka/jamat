@@ -85,6 +85,27 @@ describe('source session commands', () => {
     expect(f.local).not.toHaveBeenCalled()
   })
 
+  it('launches a remote reference session with the requested agent and target-local reference metadata', async () => {
+    const f = fixture()
+    f.commands.register('session.newReferenceInCodex', f.local)
+    f.commands.execute('session.newReferenceInCodex', { sessionId: f.info.sessionId, remoteEndpointId: 'source' })
+    await vi.waitFor(() => expect(f.ports.launch).toHaveBeenCalledOnce())
+    expect(f.ports.launch).toHaveBeenCalledWith(expect.objectContaining({
+      purpose: 'remote',
+      remote: { remoteEndpointId: 'source', displayName: 'Source PC' },
+      prefill: expect.objectContaining({
+        agentId: 'codex',
+        name: f.info.titleParts.name,
+        reference: expect.objectContaining({
+          sessionId: f.info.sessionId,
+          title: f.info.title,
+          referenceText: expect.stringContaining(`jamat session id: ${JSON.stringify(f.info.sessionId)}`),
+        }),
+      }),
+    }))
+    expect(f.local).not.toHaveBeenCalled()
+  })
+
   it('reports a readable local-only error for session.showProcesses on a remote session', async () => {
     const f = fixture()
     f.commands.register('session.showProcesses', f.local)

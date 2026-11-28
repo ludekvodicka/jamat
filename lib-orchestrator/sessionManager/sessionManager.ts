@@ -8,7 +8,7 @@ import { FinishProjection } from '../worktrees/worktreeFinish'
 import { SyncStep } from '../worktrees/worktreeFinish'
 import { WorkerHandoffs } from './notifies/workerHandoffs'
 import { WorkerLiveness } from '../worktrees/worktreeFinish'
-import { WorkerIdle, WorkerReady } from '../worktrees/worktreeFinish'
+import { WorkerIdle, WorkerReady, type WorkerEvidence } from '../worktrees/worktreeFinish'
 import type { MainCopyUpdated } from '../worktrees/worktreeFinish'
 import { HostGate } from './hostGate'
 import { SessionProcessPriority } from './launch/sessionProcessPriority'
@@ -161,9 +161,11 @@ import type {
   SessionWorktreePreview,
   SessionWorkflowInfo,
   SessionWorktreeState,
+  SessionConflictDelegated,
   SessionConflictList,
   SessionConflictResolved,
   SessionConflictsResolved,
+  SvnConflictDelegateRequest,
   SvnConflictResolveRequest,
   SvnConflictsResolveRequest,
   SvnLabelledRevision,
@@ -1249,6 +1251,12 @@ export class SessionManager {
   async resolveConflicts(sessionId: string, request: SvnConflictsResolveRequest): Promise<SessionsOpResult<SessionConflictsResolved>> {
     await this.lifecycle()
     return this.worktreeLifecycle.resolveConflicts(sessionId, request)
+  }
+
+  /** Person delegates one open conflict occurrence to the session agent (Let agent decide). */
+  async delegateConflict(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>> {
+    await this.lifecycle()
+    return this.worktreeLifecycle.delegateConflict(sessionId, request)
   }
 
   /**
@@ -2617,7 +2625,7 @@ export class SessionManager {
     const operations = new WorktreeOperations({ records, scripts, perf: this.deps.perf, svn: this.svnWorktrees, commands: this.svnCommands,
       seed: new SvnWorktreeSeed(new SvnInvoker({ perf: this.deps.perf }), undefined, this.deps.removeTree),
       results: this.results, handoffs: this.handoffs, resolver, now: () => Date.now(), newId: () => randomUUID(),
-      busyReason: (id) => this.workerBusy(id), reading: (id) => this.workerReading(id), terminals: this.terminals, changed: () => this.changed() })
+      busyReason: (id, evidence) => this.workerBusy(id, evidence), reading: (id) => this.workerReading(id), terminals: this.terminals, changed: () => this.changed() })
     this.ready = operations.ready
     this.syncStep = operations.sync
     const lifecycle = new SessionLifecycle({
@@ -2667,7 +2675,7 @@ export class SessionManager {
       }),
       scripts,
       finish: { perf: this.deps.perf, commands: this.svnCommands, sync: this.syncStep, handoffs: this.handoffs,
-        idle: (id) => this.workerIdle(id), busyReason: (id) => this.workerBusy(id), reading: (id) => this.workerReading(id), terminals: this.terminals,
+        idle: (id) => this.workerIdle(id), busyReason: (id, evidence) => this.workerBusy(id, evidence), reading: (id) => this.workerReading(id), terminals: this.terminals,
         awaitExit: (id) => this.awaitRuntimeExit(id), liveness: (id, step) => this.workerLiveness?.run(id, step) ?? Promise.resolve() },
       activityOf: (sessionId) => { const record = records.get(sessionId); return record === null ? null : this.activityOf(record) },
       svnActions: {
@@ -3164,9 +3172,9 @@ export class SessionManager {
       // opens the create card rather than calling a create of its own.
       admits.push('newBeside')
       // No id, nothing to fork from. A Claude session is told its id at launch, a Codex one earns
-      // this the moment its id is found, and a fork of either now has one of its own. Not a run:
-      // a resolver's worktree goes when the merge it is settling is done.
-      if (record.agent?.nativeSessionId !== undefined && record.scriptOf === undefined && !retired)
+      // this the moment its id is found, and a fork of either now has one of its own. Antigravity
+      // CLI has no fork switch, and a resolver's worktree goes when the merge it is settling is done.
+      if (record.agent?.nativeSessionId !== undefined && record.agent.agentId !== 'antigravity' && record.scriptOf === undefined && !retired)
         admits.push('fork')
       if (record.life === 'live') admits.push('compact')
     }
@@ -3380,7 +3388,7 @@ export class SessionManager {
   }
 
   /** Why the worker does not count as idle, as a person reads it; null when it does. */
-  workerBusy(sessionId: string): string | null {
+  workerBusy(sessionId: string, evidence: WorkerEvidence = 'activity'): string | null {
     const record = this.records?.get(sessionId)
     if (!record || record.life !== 'live') return 'the worker is not running'
     // A line still due to the worker may start new work in it; the person sees which one it is.
@@ -3389,8 +3397,13 @@ export class SessionManager {
       const line = message.text.split('\n')[0]
       return `a message to the worker is not delivered yet: ${line.length > 160 ? `${line.slice(0, 159)}…` : line}`
     }
-    const busy = WorkerIdle.busyOf(this.activityOf(record), this.monitor.polledAt(sessionId),
-      (this.pendingInputHints.get(sessionId) ?? 0) + (this.pendingDeliveries.get(sessionId) ?? 0))
+    const deliveries = (this.pendingInputHints.get(sessionId) ?? 0) + (this.pendingDeliveries.get(sessionId) ?? 0)
+    let busy: string | null
+    switch (evidence) {
+      case 'activity': busy = WorkerIdle.busyOf(this.activityOf(record), this.monitor.polledAt(sessionId), deliveries); break
+      case 'ready': busy = WorkerIdle.readyBusyOf(deliveries); break
+      default: throw new Error(`Unknown worker evidence: ${JSON.stringify(evidence satisfies never)}`)
+    }
     if (busy !== null) return busy
     const child = (this.records?.live() ?? []).find((child) => child.parent?.sessionId === sessionId && child.life === 'live'
       && (child.kind !== 'agent' || !WorkerIdle.of(this.activityOf(child), this.monitor.polledAt(child.sessionId), this.pendingDeliveries.get(child.sessionId) ?? 0)))

@@ -137,7 +137,8 @@ export function WorkflowPane(props: {
                     && <div className="workflow__step-actions" role="group" aria-label={`${step.title} actions`}>{stepActions.map(actionButton)}</div>}
                   {showsConflicts(step) && conflicts !== null && summary !== null
                     && <ConflictList ref={conflictsRef} summary={summary} conflicts={conflicts}
-                      mergeBrief={action?.mergeBrief ?? null} ports={ports.conflicts} />}
+                      mergeBrief={action?.mergeBrief ?? null}
+                      ports={workflow.kind === 'finish' ? ports.conflicts : { ...ports.conflicts, delegateToAgent: undefined }} />}
                 </li>
               ))}
             </ol>

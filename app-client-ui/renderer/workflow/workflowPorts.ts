@@ -5,7 +5,6 @@ import type {
   SessionWorkflowAction,
   SessionWorkflowTarget,
 } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppControlRequest } from '../../shared/appOperationMap'
 import type { IpcResult } from '../../shared/appClientUiIpc'
 import { AppClientUiReport } from '../../shared/appClientUiReport'
 import { ErrorText } from '../../shared/errorText'
@@ -50,10 +49,11 @@ export class WorkflowPortsOf {
   }
 
   /**
-   * What a conflict row does: one option through `sessions.resolveConflict` as a window press, which
-   * alone may carry the confirmation of a loss; the worktree file in a further inner tab; TortoiseSVN's
-   * conflict editor; the merger's brief, which main reads off the session. Main resolves a path inside
-   * the session's worktree; each answers the refusal its row shows, or null.
+   * What a conflict row does: one option through `sessions.resolveConflict` (and the batch bar
+   * through `sessions.resolveConflicts`) as a window press, which alone may carry the confirmation
+   * of a loss; the worktree file in a further inner tab; TortoiseSVN's conflict editor; the merger's
+   * brief, which main reads off the session. Main resolves a path inside the session's worktree;
+   * each answers the refusal its row or batch bar shows, or null.
    */
   static conflictsOf(sessionId: string, openInSplit: (document: FileViewerDocument) => string | null): ConflictListPorts {
     return {
@@ -64,6 +64,36 @@ export class WorkflowPortsOf {
           }), 'Settle')
         } catch (thrown: unknown) {
           return `Settle failed: ${ErrorText.of(thrown)}`
+        }
+      },
+      resolveAll: async (targets, option, confirm) => {
+        let settled = 0
+        for (const kind of [...new Set(targets.map((target) => target.kind))]) {
+          const paths = targets.filter((target) => target.kind === kind).map((target) => target.path)
+          let refusal: string | null
+          try {
+            refusal = IpcFailure.sentenceOf(await AppControl.sessions('sessions.resolveConflicts', {
+              session: AppControl.sessionOf(sessionId),
+              paths,
+              kind,
+              option,
+              ...confirm ? { confirm: true as const } : {},
+            }), 'Settle')
+          } catch (thrown: unknown) {
+            refusal = `Settle failed: ${ErrorText.of(thrown)}`
+          }
+          if (refusal !== null) return settled === 0 ? refusal : `${settled} settled before this. ${refusal}`
+          settled += paths.length
+        }
+        return null
+      },
+      delegateToAgent: async (path, kind) => {
+        try {
+          return IpcFailure.sentenceOf(await AppControl.sessions('sessions.delegateConflict', {
+            session: AppControl.sessionOf(sessionId), path, ...kind === undefined ? {} : { kind },
+          }), 'Let agent decide')
+        } catch (thrown: unknown) {
+          return `Let agent decide failed: ${ErrorText.of(thrown)}`
         }
       },
       openFile: async (path) => {
@@ -173,7 +203,7 @@ export class WorkflowPortsOf {
     if (command === undefined) throw new Error(`${action.label} has no source operation`)
     return AppControl.sessionsDone(command.operation, {
       session: AppControl.sessionOf(command.sessionId ?? sessionId), ...agreement, ...commit, ...command.body,
-    } as AppControlRequest<typeof command.operation>)
+    })
   }
 
   /** The merger's tab, where the person talks to it, as a click on its step opens it. */

@@ -220,11 +220,11 @@ describe('app-client-ui/app/clientState/clientStateStore', () => {
     store.saveSessionsView('states')
     expect(reopen().loadSessionsView()).toEqual({ sessionsView: 'states' })
     expect(reopen().loadSessionFilters()).toEqual(filters)
-    expect(() => store.saveSessionFilters([{ ...filters[0]!, filters: { ...filters[0]!.filters, states: ['invalid' as never] } }]))
+    expect(() => store.saveSessionFilters([{ ...filters[0], filters: { ...filters[0].filters, states: ['invalid' as never] } }]))
       .toThrow('invalid session filters')
     expect(reopen().loadSessionFilters()).toEqual(filters)
     const changed = store.loadSessionFilters()
-    changed[0]!.name = 'Changed outside the store'
+    changed[0].name = 'Changed outside the store'
     expect(store.loadSessionFilters()).toEqual(filters)
     expect(store.saveSessionFilters([])).toBe(true)
     expect(reopen().loadSessionFilters()).toEqual([])

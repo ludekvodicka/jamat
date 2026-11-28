@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url'
 import { FileDiffComputer } from '../../lib-orchestrator/fileChangesManager/diff/fileDiffComputer.js'
 import { FileChangesManager } from '../../lib-orchestrator/fileChangesManager/fileChangesManager.js'
 import type { FileChangeEntry } from '../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types.js'
+import { CommitTargets } from '../../lib-orchestrator/clientApi/commitTargets.js'
 import { LandedRows } from '../../lib-orchestrator/worktrees/worktreeLanding.js'
 import { Reconciler } from '../../lib-orchestrator/sessionManager/lifecycle/reconciler.js'
 import type { SessionInternalMarks, WorktreePlaceRequest } from '../../lib-orchestrator/worktrees/worktreeLifecycle.types.js'
@@ -150,6 +151,7 @@ class SmokeSvnActions {
   afterPublication: ((cwd: string) => Promise<void>) | null = null
   private readonly records: SessionRecordsStore
   private readonly manager: SvnWorktreeManager
+  readonly leasedManager: SvnWorktreeManager
   private readonly logs: ScriptLogStore
   private readonly svn: SvnInvoker
   /** Each detached continuation, handled when it is detached: a failure lands in `failures`, never unhandled. */
@@ -183,6 +185,7 @@ class SmokeSvnActions {
     })
     this.commands = commands
     manager = new SvnWorktreeManager(commands)
+    this.leasedManager = manager
     const deps: SvnActionFlowDeps = {
       runner: new SvnStepRunner({ records, scripts, lease, svn: { run: async (cwd, args, options) => { if (args[0] === 'commit') await this.beforePublication?.(cwd); const result = await commands.run(cwd, args, options); if (args[0] === 'commit' && result.code === 0) { this.opened.push(cwd); await this.afterPublication?.(cwd); if (this.lostPublicationResponse) { this.lostPublicationResponse = false; return { ...result, code: 1, stdout: '', stderr: 'SVN E170013: fixture lost response after server publication' } } } return result } }, now: () => Date.now(), newId: () => `smoke-${this.runPrefix}-${++this.minted}`, changed: () => {} }),
       logs: new ScriptLogStore(logs),
@@ -278,8 +281,8 @@ class SmokeSvnActions {
       if (this.decision.of(scope.path) === 'cancel') continue
       const view = await new FileChangesManager({ diffExecutor: new FileDiffComputer() }).workingTree({ sessionId, cwd: scope.path, agent: null, worktree: null }, 'svn', true)
       if (!view.ok) throw new Error(view.detail)
-      const rows = view.value.entries.filter((entry) => entry.status !== 'conflicted' && entry.status !== 'obstructed'
-        && !(changes?.value ?? []).some((other) => other.path.startsWith(scope.path + sep)
+      const rows = CommitTargets.eligible(view.value).filter((entry) =>
+        !(changes?.value ?? []).some((other) => other.path.startsWith(scope.path + sep)
           && (entry.path === other.path || entry.path.startsWith(other.path + sep))))
         .map((entry) => setup.has(entry.path) ? { ...entry, origin: 'setup' as const } : entry)
       selection.push(...(options.select?.(rows) ?? rows.filter((row) => !SvnCommitGate.sidecarPattern.test(row.displayPath)))
@@ -579,6 +582,89 @@ class SmokeSvnWorktree extends SmokeHarness {
     console.log(`  carrier outcome: ${JSON.stringify(result.outcome)}`)
   }
 
+  /**
+   * Directory `svn move` inside a floating external (with untouched copied children, nested file
+   * moves/deletes, and `svn move --parents` into a new directory) alongside main-repository moves
+   * lands in a single Finish pass (external first, main second) without invalidating preparation,
+   * then updates the main copy cleanly.
+   */
+  private async checkExternalMoves(): Promise<void> {
+    const id = 'external-moves', owner = join(this.root, id)
+    const repository = await SvnFixtureRepository.create(join(this.root, `${id}-repository`), this.svn)
+    const library = await SvnFixtureRepository.create(join(this.root, `${id}-library`), this.svn)
+    const seed = join(this.root, `${id}-seed`)
+    const put = async (base: string, rel: string, text: string) => {
+      const full = join(base, ...rel.split('/'))
+      await mkdir(dirname(full), { recursive: true })
+      await writeFile(full, text)
+    }
+    await library.run(this.root, ['checkout', library.url, seed])
+    await put(seed, 'jobs/common/job.dto.ts', 'export type DtoJob = {}\n')
+    await put(seed, 'jobs/common/untouched.ts', 'export const UNTOUCHED = 1\n')
+    await put(seed, 'jobs/core/obsolete.ts', 'export const OLD = true\n')
+    await put(seed, 'jobsInteraction/common/unchanged.ts', 'export const INTERACTION = 1\n')
+    await put(seed, 'flow/common/flowDraft.dto.ts', 'export type DtoFlowDraft = {}\n')
+    await put(seed, 'flow/core/drafts/flowDrafts.ts', 'export class FlowDrafts {}\n')
+    await put(seed, 'flow/core/drafts/helper.ts', 'export const helper = 1\n')
+    await library.run(seed, ['add', 'jobs', 'jobsInteraction', 'flow'])
+    await library.run(seed, ['commit', '-m', 'Seed external with movable directories'])
+
+    await repository.run(this.root, ['checkout', repository.url, owner])
+    await put(owner, 'app/renderer/jobs/jobList.tsx', 'export const JobList = 1\n')
+    await put(owner, 'app/renderer/jobs/unchanged.ts', 'export const UI = 1\n')
+    await put(owner, 'app/renderer/runFlow/runFlow.tsx', 'export const RunFlow = 1\n')
+    await repository.run(owner, ['add', 'app'])
+    await repository.run(owner, ['propset', 'svn:global-ignores', '.worktrees\n.checkpoints', '.'])
+    await repository.run(owner, ['propset', 'svn:externals', `${library.url} components`, '.'])
+    await repository.run(owner, ['commit', '-m', 'Seed application with components external'])
+    await repository.run(owner, ['update'])
+
+    const manager = new SvnWorktreeManager(this.svn)
+    const made = await manager.create({ ownerDir: owner, folder: id })
+    if (!made.ok) throw new Error(made.detail)
+    const tree = made.value.worktreePath, mount = join(tree, 'components')
+    await library.run(mount, ['move', 'jobs', 'flowRuns'])
+    await library.run(mount, ['move', 'flowRuns/common/job.dto.ts', 'flowRuns/common/flowRun.dto.ts'])
+    await put(mount, 'flowRuns/common/flowRun.dto.ts', 'export type DtoFlowRun = {}\n')
+    await library.run(mount, ['delete', 'flowRuns/core/obsolete.ts'])
+    await put(mount, 'flowRuns/core/legacy/cleanup.ts', 'export class Cleanup {}\n')
+    await library.run(mount, ['move', 'jobsInteraction', 'flowRunsInteraction'])
+    await library.run(mount, ['move', '--parents', 'flow/common/flowDraft.dto.ts', 'job/common/jobDraft.dto.ts'])
+    await put(mount, 'job/common/jobDraft.dto.ts', 'export type DtoJobDraft = {}\n')
+    await library.run(mount, ['move', '--parents', 'flow/core/drafts', 'job/core/drafts'])
+    await library.run(mount, ['move', 'job/core/drafts/flowDrafts.ts', 'job/core/drafts/jobDrafts.ts'])
+    await put(mount, 'job/core/drafts/jobDrafts.ts', 'export class JobDrafts {}\n')
+
+    await repository.run(tree, ['move', 'app/renderer/jobs', 'app/renderer/flowRuns'])
+    await repository.run(tree, ['move', 'app/renderer/flowRuns/jobList.tsx', 'app/renderer/flowRuns/flowRunList.tsx'])
+    await put(tree, 'app/renderer/flowRuns/flowRunList.tsx', 'export const FlowRunList = 1\n')
+    await repository.run(tree, ['delete', 'app/renderer/runFlow'])
+
+    const records = await SessionRecordsStore.load(join(this.root, `${id}-records.json`), { snapshotsDirectory: join(this.root, `${id}-snapshots`) })
+    await records.put({ sessionId: id, kind: 'agent', title: id, createdAt: Date.now(), life: 'ended', binding: null,
+      agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: id }, directory: { mode: 'adHoc', path: owner },
+      worktree: { kind: 'svn', worktreePath: tree, repositoryRoot: owner, branch: made.value.url, baseCommit: `r${made.value.baseRevision}`,
+        agentStartedAt: Date.now(), ...(made.value.directoryId === null ? {} : { directoryId: made.value.directoryId }) } })
+    const actions = new SmokeSvnActions(records, manager, this.svn, join(this.root, `${id}-logs`))
+    const result = await actions.finish(id)
+    if (actions.opened.length !== 2 || result.outcome?.result !== 'committed')
+      console.log(`  external-moves state: ${JSON.stringify({ opened: actions.opened, result, state: records.get(id)?.worktreeLifecycle })}`)
+    this.check('external-moves Finish publishes external then application in one pass without invalidating preparation',
+      actions.opened.length === 2 && actions.opened[0] === mount && actions.opened[1] === tree
+      && result.outcome?.result === 'committed' && !existsSync(tree))
+    const stored = (await actions.results.list({ sessionId: id }))[0]
+    this.check('external-moves main-copy UPDATE lands moved external and application trees cleanly',
+      stored?.main !== undefined && stored.mainUnproven === undefined
+      && !existsSync(join(owner, 'components/jobs')) && !existsSync(join(owner, 'components/jobsInteraction'))
+      && existsSync(join(owner, 'components/flowRuns/common/untouched.ts'))
+      && existsSync(join(owner, 'components/flowRuns/common/flowRun.dto.ts'))
+      && !existsSync(join(owner, 'components/flowRuns/core/obsolete.ts'))
+      && existsSync(join(owner, 'components/job/core/drafts/helper.ts'))
+      && existsSync(join(owner, 'components/job/core/drafts/jobDrafts.ts'))
+      && !existsSync(join(owner, 'app/renderer/jobs')) && !existsSync(join(owner, 'app/renderer/runFlow'))
+      && existsSync(join(owner, 'app/renderer/flowRuns/flowRunList.tsx')))
+  }
+
   private async checkPreparationFlow(): Promise<void> {
     const repository = await SvnFixtureRepository.create(join(this.root, 'two-phase-repo'), this.svn)
     const library = await SvnFixtureRepository.create(join(this.root, 'two-phase-lib'), this.svn)
@@ -751,6 +837,27 @@ class SmokeSvnWorktree extends SmokeHarness {
     // 66 on 2026-11-05, none of them per mount (184 before the batched assembly and lowerBounds reads):
     // any read that returns to one process per mount adds 30 and fails.
     this.check(`One press of an owner with ${mounts.length} mounts runs ${processes} svn processes (at most ${processBound})`, processes <= processBound)
+    let freshnessReads = 0
+    const assembly = actions.leasedManager.assembly.bind(actions.leasedManager)
+    actions.leasedManager.assembly = async (root, freshness, progress) => {
+      if (freshness === true) freshnessReads++
+      return assembly(root, freshness, progress)
+    }
+    this.counts.clear()
+    const publishing = performance.now()
+    const publish = await actions.flow.start(id, {
+      choice: 'commit',
+      requestedBy: 'window',
+      reviewVersion: state!.version,
+      selection: state!.review!.selection.map((path) => resolve(tree, path)),
+      message: '[timing-repo] Publish timed changes',
+      messageSource: 'person-local',
+    })
+    assert(publish.ok, JSON.stringify(publish))
+    await actions.settled()
+    console.log(`  timing publish: press to landed ${Math.round(performance.now() - publishing)} ms; freshness reads ${freshnessReads}; SVN calls ${JSON.stringify(Object.fromEntries(this.counts))}`)
+    this.check(`006e D1 a Publish reads the assembly with repository freshness ${freshnessReads} times (target 2: the press and the commit)`,
+      freshnessReads === 2 && records.get(id)?.worktreeLifecycle?.phase === 'landed')
   }
 
   private async execute(): Promise<void> {
@@ -759,7 +866,7 @@ class SmokeSvnWorktree extends SmokeHarness {
     if (process.argv.includes('--matrix-update')) { await SvnUpdateScenarios.run(this.root); return }
     if (process.argv.includes('--matrix-branches')) { await SvnBranchConflicts.run(this.root, this.svn); return }
     if (process.argv.includes('--matrix-changes')) { await this.checkChangeMatrix(); return }
-    if (process.argv.includes('--matrix-externals')) { await this.checkExternalCarrier(); await this.checkNestedPins(); return }
+    if (process.argv.includes('--matrix-externals')) { await this.checkExternalCarrier(); await this.checkExternalMoves(); await this.checkNestedPins(); return }
     if (process.argv.includes('--external-carrier')) { await this.checkExternalCarrier(); return }
     if (process.argv.includes('--matrix-conflicts')) { await this.checkTextAndProperty(); await this.checkNewFlow(['NF02'], 60); await this.checkIncidentSameName(); return }
     if (process.argv.includes('--matrix-moves')) {

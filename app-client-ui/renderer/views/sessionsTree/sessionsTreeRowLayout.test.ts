@@ -32,18 +32,19 @@ describe('app-client-ui/renderer/views/sessionsTree/row layout', () => {
     expect(RowCss.declarationsOf('.jamat-sessions__actions')).toMatch(/flex:\s*none;/)
   })
 
-  it('keeps the actions and bot chips and the agent and worktree slots whole beside a long name', () => {
+  it('keeps the actions and bot chips and the worktree and agent marks whole beside a long name without fixed slots', () => {
     const marks = RowCss.declarationsOf(
-      '.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__automation, .jamat-sessions__agent-slot, .jamat-sessions__worktree-slot)')
+      '.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent)')
     expect(marks).toMatch(/flex:\s*none;/)
     expect(marks).toMatch(/overflow:\s*visible;/)
-    expect(RowCss.declarationsOf('.jamat-sessions__agent-slot')).toMatch(/width:\s*[\d.]+em;/)
-    expect(RowCss.declarationsOf('.jamat-sessions__worktree-slot')).toMatch(/width:\s*[\d.]+em;/)
+    expect(cssConst).not.toContain('.jamat-sessions__agent-slot')
+    expect(cssConst).not.toContain('.jamat-sessions__worktree-slot')
+    expect(RowCss.declarationsOf('.jamat-sessions__agent--uncommitted')).toMatch(/color:\s*var\(--color-uncommitted\);/)
   })
 
-  it('gives the row buttons the room of the chips and slots while they show', () => {
+  it('gives the row buttons the room of the chips and right-edge marks while they show', () => {
     expect(RowCss.declarationsOf('.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > '
-      + ':is(.jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__agent-slot, .jamat-sessions__worktree-slot)'))
+      + ':is(.jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__agent)'))
       .toMatch(/display:\s*none;/)
   })
 

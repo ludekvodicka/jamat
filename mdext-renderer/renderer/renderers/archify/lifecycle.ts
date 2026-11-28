@@ -1,7 +1,7 @@
 /* Vendored from archify — github.com/tt-a1i/archify, MIT (renderers/lifecycle/render-lifecycle.mjs).
  * Ported to a pure `renderLifecycle(diagram) → svg` (no fs / HTML template / theme JS / cards). See ./LICENSE. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { esc, renderDefinitions, textUnits } from './utils'
+import { esc, fitBoxLabel, renderDefinitions, renderTextLines, textUnits } from './utils'
 import {
   asArray,
   isFinitePoint,
@@ -11,14 +11,14 @@ import {
   defaultToSide,
   chosenSide,
   roundedPath,
-  labelPoint,
+  resolveLabelPoint,
   arrowClassMap,
   variantAccent,
   type Point,
 } from './geometry'
 
 export function renderLifecycle(lifecycle: any): string {
-  const viewBox = lifecycle.meta?.viewBox || [980, 660]
+  const rawViewBox = lifecycle.meta?.viewBox || [980, 660]
   const layout = {
     phaseY: 126,
     eventY: 278,
@@ -77,6 +77,32 @@ export function renderLifecycle(lifecycle: any): string {
   }
 
   const states = new Map<string, any>(asArray(lifecycle.states).map((state: any) => [state.id, measureState(state)]))
+  let maxStateRight = 0
+  let maxStateBottom = 0
+  for (const state of states.values()) {
+    if (Number.isFinite(state.x + state.width)) maxStateRight = Math.max(maxStateRight, state.x + state.width)
+    if (Number.isFinite(state.y + state.height)) maxStateBottom = Math.max(maxStateBottom, state.y + state.height)
+  }
+  const viewBox = [
+    Math.max(rawViewBox[0], Math.ceil(maxStateRight + 32)),
+    Math.max(rawViewBox[1], 566, Math.ceil(maxStateBottom + 124)),
+  ]
+  const resolvedLabels = new Map<any, Point>()
+
+  function labelFitOf(state: any) {
+    const hasSub = state.sublabel != null && state.sublabel !== ''
+    return fitBoxLabel(state.label, {
+      width: state.width,
+      height: state.height,
+      fontSize: 10,
+      charWidth: 6.2,
+      lineHeight: 12,
+      singleLineTolerance: 6,
+      padTop: state.step ? 16 : 6,
+      padBottom: state.tag ? 17 : 6,
+      subHeight: hasSub ? 12 : 0,
+    })
+  }
 
   function routeVia(transition: any, from: any, to: any, start: Point, end: Point): Point[] {
     if (transition.via) return transition.via
@@ -136,10 +162,6 @@ export function renderLifecycle(lifecycle: any): string {
     if (lifecycle.cards !== undefined && !Array.isArray(lifecycle.cards)) problems.push('Lifecycle "cards" must be an array.')
     if (states.size !== asArray(lifecycle.states).length) problems.push('State ids must be unique.')
 
-    if (legendY() - 20 < 448) {
-      problems.push(`viewBox height ${viewBox[1]} is too short for the fixed band layout — set meta.viewBox[1] to at least 566.`)
-    }
-
     const laneIds = new Set(asArray(lifecycle.lanes).map((lane: any) => lane.id))
     if (laneIds.size !== asArray(lifecycle.lanes).length) problems.push('Lane ids must be unique.')
     if (!laneIds.has('main')) {
@@ -161,15 +183,15 @@ export function renderLifecycle(lifecycle: any): string {
         problems.push(`State "${state.id}" produced non-finite coordinates — check col, width, height, and yOffset are numbers.`)
         continue
       }
-      if (state.x < 32 || state.x + state.width > viewBox[0] - 32) {
-        problems.push(`State "${state.id}" exceeds the horizontal bounds of the diagram — reduce state.width or increase meta.viewBox[0].`)
+      if (state.x < 32) {
+        problems.push(`State "${state.id}" exceeds the left bound of the diagram — reduce state.width.`)
       }
-      if (state.y < 64 || state.y + state.height > legendY() - 24) {
-        problems.push(`State "${state.id}" exceeds the vertical lifecycle area — keep y between 64 and ${legendY() - 24} (adjust yOffset or increase meta.viewBox[1]).`)
+      if (state.y < 64) {
+        problems.push(`State "${state.id}" overlaps the top header — increase yOffset.`)
       }
-      const estLabelW = textUnits(state.label) * 6.2
-      if (estLabelW > state.width + 6) {
-        problems.push(`Label "${state.label}" (~${Math.round(estLabelW)}px) is wider than state "${state.id}" (${state.width}px) — shorten the label, move detail to sublabel, or increase state.width.`)
+      if (labelFitOf(state) === null) {
+        const estLabelW = textUnits(state.label) * 6.2
+        problems.push(`Label "${state.label}" (~${Math.round(estLabelW)}px) does not fit state "${state.id}" (${state.width}x${state.height}px) — shorten the label, move detail to sublabel, or increase state size.`)
       }
     }
 
@@ -189,17 +211,18 @@ export function renderLifecycle(lifecycle: any): string {
         const routed = pathFor(transition)
         const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]]
         const distance = Math.hypot(end[0] - start[0], end[1] - start[1])
-        if (distance < 32) problems.push(`Transition "${transition.label || `${transition.from}->${transition.to}`}" is too short (${Math.round(distance)}px; minimum 32px) — route it through a channel or drop its label.`)
+        if (distance < 12) problems.push(`Transition "${transition.label || `${transition.from}->${transition.to}`}" is too short (${Math.round(distance)}px; minimum 12px) — route it through a channel or drop its label.`)
       }
     }
 
     const labelRects: any[] = []
     for (const transition of asArray(lifecycle.transitions)) {
       if (!transition.label || !states.has(transition.from) || !states.has(transition.to)) continue
-      const [lx, ly] = labelPoint(transition, pathFor(transition).points)
       const longestLine = Math.max(textUnits(transition.label), textUnits(transition.note || ''))
       const width = Math.max(32, longestLine * 4.9 + 12)
       const height = transition.note ? 27 : 16
+      const [lx, ly] = resolveLabelPoint(transition, pathFor(transition).points, width, height, allStates, labelRects, 11)
+      resolvedLabels.set(transition, [lx, ly])
       labelRects.push({ label: transition.label, x: lx - width / 2, y: ly - 11, width, height })
     }
     for (const rect of labelRects) {
@@ -246,6 +269,19 @@ export function renderLifecycle(lifecycle: any): string {
   function renderState(state: any) {
     const fill = typeClass[state.type] || typeClass.neutral
     const accent = textClass[state.type] || 't-muted'
+    const hasSub = state.sublabel != null && state.sublabel !== ''
+    const fit = labelFitOf(state) ?? { lines: [String(state.label ?? '')], fontSize: 10, lineHeight: 12 }
+    let labelY = state.y + 21
+    let subY = state.y + 37
+    if (fit.lines.length > 1) {
+      const availTop = state.step ? state.y + 12 : state.y
+      const availBottom = state.tag ? state.y + state.height - 15 : state.y + state.height
+      const contentCenter = (availTop + availBottom) / 2
+      const totalH = (fit.lines.length - 1) * fit.lineHeight + fit.fontSize + (hasSub ? 12 : 0)
+      labelY = contentCenter - totalH / 2 + fit.fontSize * 0.85
+      subY = labelY + (fit.lines.length - 1) * fit.lineHeight + 12
+    }
+    const labelText = renderTextLines(fit.lines, state.cx, labelY, fit.lineHeight, `class="t-primary" font-size="${fit.fontSize}" font-weight="600" text-anchor="middle"`)
     const tag = state.tag
       ? `\n        <text x="${state.cx}" y="${state.y + state.height - 11}" class="${accent}" font-size="7" text-anchor="middle">${esc(state.tag)}</text>`
       : ''
@@ -254,8 +290,8 @@ export function renderLifecycle(lifecycle: any): string {
       : ''
     return `        <rect x="${state.x}" y="${state.y}" width="${state.width}" height="${state.height}" rx="7" class="c-mask"/>
         <rect x="${state.x}" y="${state.y}" width="${state.width}" height="${state.height}" rx="7" class="${fill}" stroke-width="1.5"/>${step}
-        <text x="${state.cx}" y="${state.y + 21}" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">${esc(state.label)}</text>
-        <text x="${state.cx}" y="${state.y + 37}" class="t-muted" font-size="7" text-anchor="middle">${esc(state.sublabel || '')}</text>${tag}`
+        ${labelText}
+        <text x="${state.cx}" y="${subY}" class="t-muted" font-size="7" text-anchor="middle">${esc(state.sublabel || '')}</text>${tag}`
   }
 
   function renderTransitionPath(transition: any) {
@@ -268,10 +304,10 @@ export function renderLifecycle(lifecycle: any): string {
   function renderTransitionLabel(transition: any) {
     if (!transition.label) return ''
     const routed = pathFor(transition)
-    const [lx, ly] = labelPoint(transition, routed.points)
     const longestLine = Math.max(textUnits(transition.label), textUnits(transition.note || ''))
     const labelW = Math.max(32, longestLine * 4.9 + 12)
     const labelH = transition.note ? 27 : 16
+    const [lx, ly] = resolvedLabels.get(transition) ?? resolveLabelPoint(transition, routed.points, labelW, labelH, [], [], 11)
     const note = transition.note
       ? `\n        <text x="${lx}" y="${ly + 11}" class="t-dim" font-size="7" text-anchor="middle">${esc(transition.note)}</text>`
       : ''

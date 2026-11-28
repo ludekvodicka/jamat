@@ -23,13 +23,13 @@ export class RateMonitorOperations {
     op('usage.history', {
       kind: 'read', description: 'Recorded weekly pool and its reset-aware projection.',
       input: z.strictObject({ agentId: z.enum(['claude', 'codex', 'antigravity']), from: z.number().finite(), to: z.number().finite(),
-        burnHours: z.union([z.literal(1), z.literal(3), z.literal(6)]) }).refine(value => value.to > value.from && value.to - value.from <= 90 * 86_400_000),
+        burnWindow: z.enum(['1h', '3h', '6h', 'reset', '7d', '28d']) }).refine(value => value.to > value.from && value.to - value.from <= 90 * 86_400_000),
       run: async request => {
         const now = Date.now()
         const accounts = (await this.accounts.list()).filter(account => account.agentId === request.agentId && account.state !== 'disabled')
         const samples = await this.rateMonitor.readHistory({ from: Math.min(request.from, now - 90 * 86_400_000), to: now })
         const series = projectPool(samples, accounts.map(account => ({ agentId: account.agentId, accountId: account.accountId,
-          weight: PlanWeight.of(account) })), now, Math.min(request.to, now + 31 * 86_400_000), request.burnHours,
+          weight: PlanWeight.of(account) })), now, Math.min(request.to, now + 31 * 86_400_000), request.burnWindow,
           { from: request.from, to: request.to })
         return { ok: true, value: series }
       },

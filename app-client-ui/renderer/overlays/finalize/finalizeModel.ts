@@ -143,7 +143,7 @@ export class FinalizeAgreements {
     if (!('commands' in value) || !Array.isArray(value.commands)) return null
     if (!value.commands.every((command) => typeof command === 'string')) return null
     if (!('hash' in value) || typeof value.hash !== 'string') return null
-    return { commands: value.commands as string[], hash: value.hash }
+    return { commands: value.commands, hash: value.hash }
   }
 }
 

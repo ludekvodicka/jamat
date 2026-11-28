@@ -140,15 +140,33 @@ class GenerateThirdParty {
   private static readonly nodeRuntimeLicenseConst = 'MIT'
 
   static run(): void {
-    if (process.argv.slice(2).includes('--self-test')) {
+    const argv = process.argv.slice(2)
+    if (argv.includes('--self-test')) {
       GenerateThirdParty.selfTest()
       return
     }
+    const checkOnly = argv.includes('--check')
 
     const components = GenerateThirdParty.components()
     const runtimes = GenerateThirdParty.runtimes()
     const document = GenerateThirdParty.render(components, runtimes)
     const output = join(GenerateThirdParty.repoRootConst, GenerateThirdParty.outputFileConst)
+    if (checkOnly) {
+      const current = readFileSync(output, 'utf-8').replaceAll('\r\n', '\n')
+      if (current !== document) {
+        console.error(
+          `${GenerateThirdParty.labelConst} ${GenerateThirdParty.outputFileConst} is stale; `
+            + 'regenerate it with `pnpm release:third-party`',
+        )
+        process.exitCode = 1
+        return
+      }
+      console.log(
+        `${GenerateThirdParty.labelConst} ${GenerateThirdParty.outputFileConst} OK: `
+          + `${String(components.length)} components, ${String(runtimes.length)} runtimes`,
+      )
+      return
+    }
     writeFileSync(output, document, 'utf-8')
 
     const derived = components.filter((row) => row.fromLicenseFile).length

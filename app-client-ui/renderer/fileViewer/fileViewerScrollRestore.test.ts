@@ -28,7 +28,7 @@ class FileViewerDisclosuresHarness {
 describe('app-client-ui/renderer/fileViewer/fileViewerScrollRestore', () => {
   it('reopens sections by summary and occurrence after an edit inserts one above them', () => {
     const before = FileViewerDisclosuresHarness.body(['Guide', 'Step', 'Step'])
-    before.querySelectorAll('details')[2]!.open = true
+    before.querySelectorAll('details')[2].open = true
     const open = FileViewerDisclosures.of(before)
 
     const after = FileViewerDisclosuresHarness.body(['New', 'Guide', 'Step', 'Step'])

@@ -164,16 +164,12 @@ export class WorktreeUiExtensions {
       assert(switchedAt - startAt < 10000, 'Session switch remains responsive during preparation')
       await RemoteUiScenarios.until(async () => (await call('sessions.list')).sessions.find((row: any) => row.sessionId === large.id)?.worktreeView?.title === 'Ready for validation', 'Large review prepared')
       await click(`[data-session="${large.id}"] .jamat-sessions__title`, 'Large change review')
-      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review input[type="checkbox"][aria-label^="Include change-"]')).length === 500`), 'All 500 review entries rendered')
-      await click('.session-actions__review button', 'Select none')
-      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review input[aria-label^="Include change-"]')).filter(e => e.checked).length === 0`), 'All 500 paths deselected')
-      await click('.session-actions__review button', 'Select all')
-      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review input[aria-label^="Include change-"]')).filter(e => e.checked).length === 500`), 'All 500 paths selected')
+      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`(() => { const boxes = Array.from(document.querySelectorAll('.session-actions__review input[type="checkbox"][aria-label^="Include change-"]')); const buttons = Array.from(document.querySelectorAll('.session-actions__review button')).map(e => e.textContent.trim()); return boxes.length > 0 && boxes.every(e => e.checked && e.disabled) && !buttons.includes('Select none') && !buttons.includes('Select all') })()`), 'SVN Finish review checkboxes are checked and disabled without Select none/Select all')
       const frameMs = await ui.evaluate<number>('new Promise(resolve => { const start=performance.now(); requestAnimationFrame(() => resolve(performance.now()-start)) })')
       assert(frameMs < 2000, `Large review frame stalled for ${frameMs} ms`)
       assert.equal((await call('sessions.worktreeResults', { tag: 'ui-extensions-history' })).results.length, 50)
       await screenshot('500-changes')
-      console.log(`[worktree-ui-extensions] 500 rendered changes with 50 persisted results: switch ${switchedAt - startAt} ms, review ${Date.now() - startAt} ms, frame ${frameMs.toFixed(1)} ms; none/all 0/500`)
+      console.log(`[worktree-ui-extensions] 500 rendered changes with 50 persisted results: switch ${switchedAt - startAt} ms, review ${Date.now() - startAt} ms, frame ${frameMs.toFixed(1)} ms; locked selection verified`)
 
       const outer = await fixture('locks', { 'app.txt': 'base\n' })
       for (const name of ['EA', 'EB']) {

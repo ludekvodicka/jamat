@@ -30,7 +30,7 @@ export class WindowOrchestrator {
     ipcRenderer.on('jamat:power', (_event, message: ProcessPowerMessage) => this.power(message))
     ipcRenderer.on('jamat:orchestrator-port', event => {
       if (event.ports.length !== 1) throw new Error('Orchestrator requires exactly one window endpoint')
-      this.connect(event.ports[0]!)
+      this.connect(event.ports[0])
     })
   }
   async invoke(channel: string, ...args: readonly unknown[]): Promise<IpcResult<unknown>> {

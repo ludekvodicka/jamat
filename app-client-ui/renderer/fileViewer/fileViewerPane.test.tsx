@@ -70,7 +70,7 @@ class FileViewerPaneHarness {
     const fileViewer = {
       restore: vi.fn(async () => ({
         ok: true as const,
-        value: { ok: true as const, value: queue.shift() ?? documents[0]! },
+        value: { ok: true as const, value: queue.shift() ?? documents[0] },
       })),
       text: vi.fn(async () => ({
         ok: true as const,
@@ -480,7 +480,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     await screen.findByText('Guide')
     const sections = () => [...view.container.querySelectorAll<HTMLDetailsElement>('details.mdext-details')]
     const before = sections()
-    before[0]!.open = true
+    before[0].open = true
     const bodyOf = () => view.container.querySelector<HTMLElement>('.file-viewer-body')!
     bodyOf().scrollTop = 320
 

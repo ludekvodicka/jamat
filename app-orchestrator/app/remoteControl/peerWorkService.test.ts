@@ -26,7 +26,7 @@ function fixture(overrides?: Partial<PeerWorkServiceDeps>) {
     views: { request: async () => ({ ok: true, value: null }), releaseConnection },
     snapshots: { page: () => ({ ok: false, error: { code: 'unavailable', detail: 'fixture' } }) },
     files: { saveImage: async () => ({ ok: true, path: '/image' }), receive: async () => ({ ok: true, kind: 'partial', received: 0 }) },
-    audit: { append: vi.fn(), flush: vi.fn() }, unknownPeer: vi.fn(), bound: () => null,
+    audit: { append: vi.fn(), flushAsync: vi.fn(async () => {}) }, unknownPeer: vi.fn(), bound: () => null,
     ...overrides,
   }
   return { service: new PeerWorkService(deps), contexts, releaseConnection, deps }
@@ -67,7 +67,7 @@ describe('main peer work ownership', () => {
     expect(h.contexts).toEqual([])
   })
 
-  it('persists the gateway-captured redacted audit row and flushes the final batch', () => {
+  it('persists the gateway-captured redacted audit row and flushes the final batch', async () => {
     const root = mkdtempSync(join(tmpdir(), 'jamat-peer-work-'))
     roots.push(root)
     const path = join(root, 'audit.jsonl'), audit = new RemoteControlAudit(path, message => { throw new Error(message) })
@@ -78,7 +78,7 @@ describe('main peer work ownership', () => {
       { protocol: RemoteControlConst.protocol, type: 'response', requestId: 'input', operation: 'terminal.input', operationId: 'operation', ok: true, value: {} },
       { callerId: 'peer', callerKind: 'remote-peer' })
     h.service.event('audit', row)
-    h.service.flush()
+    await h.service.flush()
     const saved = readFileSync(path, 'utf8')
     expect(JSON.parse(saved).at).toBe(123)
     expect(saved).toContain('peer-socket')
@@ -92,7 +92,7 @@ describe('main peer work ownership', () => {
     const order: string[] = []
     const h = fixture({
       control: { execute: async () => { await accepted; return { ...request, operationId: null, ok: true, value: {} } as RemoteControlResponse } },
-      audit: { append: row => { expect(row.transport).toBe('peer-control'); order.push('audit') }, flush: () => { order.push('flush') } },
+      audit: { append: row => { expect(row.transport).toBe('peer-control'); order.push('audit') }, flushAsync: async () => { order.push('flush') } },
     })
     const abort = new AbortController(), running = h.service.execute(peer, request, abort.signal)
     abort.abort()

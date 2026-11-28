@@ -116,6 +116,8 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   onOpenSeparately(scopeRoot: string): void
   separateMessages?: boolean
   repositoryMessages?: readonly CommitRepositoryMessageItem[]
+  /** The selection is the verified change set: rows show it and take no click; no bulk or group toggle, no Commit separately. */
+  selectionLocked?: boolean
 }): React.JSX.Element {
   const element = useRef<HTMLDivElement>(null)
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
@@ -194,7 +196,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
       }}>
       <span role="gridcell"><input type="checkbox" aria-label={`Include ${entry.displayPath || '.'}`}
         checked={requiredParent || props.checked.has(carrier?.fileId ?? entry.fileId)}
-        disabled={props.disabled || CommitTargets.blocked(entry) || requiredParent || carrier !== null || removedBy !== null}
+        disabled={props.disabled || props.selectionLocked === true || CommitTargets.blocked(entry) || requiredParent || carrier !== null || removedBy !== null}
         onChange={(event) => change(entry, event.target.checked)} /></span>
       <span role="gridcell" className={`file-tools-status file-tools-status--${entry.status}`} title={entry.status} aria-label={entry.status}>{FileChangesStatusMark.of(entry.status, conventions)}</span>
       <span role="gridcell" className={`commit-target-path commit-target-path--${entry.status}`}>{name}
@@ -299,12 +301,14 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
 
   return <div className="commit-targets">
     <div className="commit-selection">
-      {groupedView && <input type="checkbox" aria-label="Include all" checked={allChecked}
-        ref={(input) => { if (input) input.indeterminate = someChecked && !allChecked }}
-        disabled={props.disabled || eligible.length === 0}
-        onChange={() => allChecked ? selectNone() : selectAll()} />}
-      <button type="button" disabled={props.disabled} onClick={selectAll}>Select all</button>
-      <button type="button" disabled={props.disabled} onClick={selectNone}>Select none</button>
+      {props.selectionLocked !== true && <>
+        {groupedView && <input type="checkbox" aria-label="Include all" checked={allChecked}
+          ref={(input) => { if (input) input.indeterminate = someChecked && !allChecked }}
+          disabled={props.disabled || eligible.length === 0}
+          onChange={() => allChecked ? selectNone() : selectAll()} />}
+        <button type="button" disabled={props.disabled} onClick={selectAll}>Select all</button>
+        <button type="button" disabled={props.disabled} onClick={selectNone}>Select none</button>
+      </>}
       <span className="commit-selection-count">{selectedTotal} selected</span>
       {props.scopeRoot !== undefined && <span className="commit-scope" title={props.scopeTooltip ?? props.scopeRoot}>{props.scopeRoot}</span>}
       {hasExternals && <span className="commit-groups-note" title={groupNote}>
@@ -324,7 +328,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         const preview = repo === undefined ? '' : firstLineOf(repo.value)
         return <div key={group.key} role="rowgroup" className={`commit-group${group.isExternal ? ' commit-external' : ''}${repo !== undefined ? ' session-actions__repository' : ''}`}>
           <div className="commit-group-header">
-            {group.entries.length > 0 && <input type="checkbox" aria-label={`Include all in ${repo?.repositoryName ?? mountLabel}`}
+            {props.selectionLocked !== true && group.entries.length > 0 && <input type="checkbox" aria-label={`Include all in ${repo?.repositoryName ?? mountLabel}`}
               checked={groupAllChecked}
               ref={(input) => { if (input) input.indeterminate = groupSomeChecked && !groupAllChecked }}
               disabled={props.disabled || groupEligible.length === 0}
@@ -334,7 +338,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
               <span className="commit-group-mount" title={repo.root}>{mountLabel}</span>
             </> : <strong className="commit-group-name">{mountLabel}</strong>}
             {group.entries.length > 0 && <span className="commit-group-count">{groupSelected} / {group.entries.length} selected</span>}
-            {group.isExternal && !props.separateMessages && group.rootPath !== undefined && group.externalFileIdSet !== undefined && <button type="button"
+            {props.selectionLocked !== true && group.isExternal && !props.separateMessages && group.rootPath !== undefined && group.externalFileIdSet !== undefined && <button type="button"
               disabled={props.disabled} title="Move this group to a separate tab for a different commit message"
               onClick={() => {
                 props.onChange(new Set([...props.checked].filter((id) => !group.externalFileIdSet!.has(id))))
@@ -372,10 +376,10 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
       })}
     </div> : <div className="commit-files" ref={element} role="grid" aria-label="Commit files" aria-rowcount={mainEntries.length}>
       <div role="row" className="commit-files-heading"><span role="columnheader" aria-label="Include">
-        <input type="checkbox" aria-label="Include all" checked={allChecked}
+        {props.selectionLocked !== true && <input type="checkbox" aria-label="Include all" checked={allChecked}
           ref={(input) => { if (input) input.indeterminate = someChecked && !allChecked }}
           disabled={props.disabled || eligible.length === 0}
-          onChange={() => allChecked ? selectNone() : selectAll()} /></span><span role="columnheader" aria-label="Status" /><span role="columnheader">Path</span></div>
+          onChange={() => allChecked ? selectNone() : selectAll()} />}</span><span role="columnheader" aria-label="Status" /><span role="columnheader">Path</span></div>
       <div role="rowgroup"><VirtualizedTargetRows entries={mainEntries} scrollContainerRef={element} renderRow={row} /></div>
     </div>}
     {propertiesEntry?.properties !== undefined && <FilePropertyChanges properties={propertiesEntry.properties}

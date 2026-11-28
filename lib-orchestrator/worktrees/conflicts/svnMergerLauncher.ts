@@ -116,9 +116,11 @@ export class SvnMergerLauncher {
       + 'and settle every path it gives you, each with the one resolve-conflict call it names. Never run svn.'
   }
 
-  /** Whether an agent may settle the entry: its shape lets one, and it admits an option that drops nothing incoming. */
+  /** Whether an agent may settle the entry: delegated by the person, or its shape admits a lossless agent option. */
   static forAgent(entry: SvnActionConflictEntry): boolean {
-    return entry.state !== 'settled' && SvnConflictShapes.agentOf(entry.shape) && SvnMergerLauncher.agentOptionsOf(entry).length > 0
+    return entry.state !== 'settled'
+      && (entry.agentAuthorized === true && entry.options.length > 0
+        || SvnConflictShapes.agentOf(entry.shape) && SvnMergerLauncher.agentOptionsOf(entry).length > 0)
   }
 
   /**
@@ -164,7 +166,7 @@ export class SvnMergerLauncher {
       '- Edit only the files listed under "What is left for you". Create, delete or rename no other file.',
       '- Settle each path with exactly one `resolve-conflict` call once its file is as it should be. Each call answers how many are left;',
       '  after the last one Jamat stops you and goes on with the Finish.',
-      '- Keep mine drops what the other commit brought in; only the person chooses it, in the window.',
+      '- Keep mine drops what the other commit brought in; only the person chooses it, in the window, unless the person delegated that path above (where keep-mine is listed).',
       `- \`${input.cli} sessions conflicts --self\` lists the conflicts as they stand now.`,
       '',
     ]
@@ -248,9 +250,10 @@ export class SvnMergerLauncher {
     ]
   }
 
-  /** The options an agent may choose: the entry's own, without one that drops what the other commit brought in. */
+  /** The options an agent may choose: every admitted option when delegated by the person, else those that drop nothing incoming. */
   private static agentOptionsOf(entry: SvnActionConflictEntry): SvnConflictOption[] {
-    return entry.options.filter((option) => SvnConflictShapes.agentOption(entry.shape, entry.kind, option, entry.facts.properties))
+    return entry.agentAuthorized === true ? [...entry.options]
+      : entry.options.filter((option) => SvnConflictShapes.agentOption(entry.shape, entry.kind, option, entry.facts.properties))
   }
 
   /** The exact line the merger runs; a path outside plain characters is quoted for Claude's shell. */

@@ -18,6 +18,6 @@ export class UiSettingsSection {
         + `scroll speeds multiples of ${UiSettings.scrollRangeConst.stepPercent} between `
         + `${UiSettings.scrollRangeConst.minPercent} and ${UiSettings.scrollRangeConst.maxPercent}, `
         + `terminalTheme one of ${UiSettings.terminalThemesConst.join(', ')}, `
-        + 'and activateSessionOnDocument, sessions nesting and session completed notice settings booleans'),
+        + 'and activateSessionOnDocument, sessions tree and session completed notice settings booleans'),
   }
 }

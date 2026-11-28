@@ -43,7 +43,8 @@ export class GitFinishWorkflow {
     const changes: SessionWorkflowStep[] = merge?.changes === true && record.worktree !== undefined ? [{
       key: 'changes', title: 'Changes', detail: 'Review the selected files and enter a commit message', state: 'waits',
       startedAt: null, endedAt: null, target: { kind: 'none' },
-      body: { kind: 'commit', vcs: 'git', scopeRoot: record.worktree.worktreePath },
+      body: { kind: 'commit', vcs: 'git', scopeRoot: record.worktree.worktreePath,
+        partial: { label: 'Commit selected', note: 'Unchecked files stay in the worktree. Jamat merges after a commit leaves no change.' } },
     }] : []
     const failure = checks?.result?.kind === 'failed' ? checks.result.reason : merge?.failure
     const resolver = merge?.phase === 'resolving' && failure === undefined && merge.resolveSessionId !== undefined ? runs(merge.resolveSessionId) : null
@@ -54,7 +55,9 @@ export class GitFinishWorkflow {
       workflowId: `git-${merge?.discard === true ? 'discard' : 'finish'}:${record.sessionId}:${merge?.startedAt ?? checks?.startedAt ?? 0}`,
       title: `${merge?.discard === true ? 'Discard' : 'Finish'} of ${record.title}`,
       badge: changes.length > 0 ? 'changes need you' : merge?.endedAt !== undefined ? 'finished' : failure === undefined ? GitFinishWorkflow.runningBadgeOf(checks, merge) : merge === undefined ? 'check failed' : 'merge failed',
-      summary: changes.length > 0 ? 'Review the changes and press Commit & merge' : merge?.endedAt !== undefined ? 'The worktree was removed' : failure === undefined ? GitFinishWorkflow.runningSummaryOf(checks, merge)
+      summary: changes.length > 0
+        ? 'Review the changes and press Commit & merge. Unchecked files stay in the worktree, and the merge waits until none is left'
+        : merge?.endedAt !== undefined ? 'The worktree was removed' : failure === undefined ? GitFinishWorkflow.runningSummaryOf(checks, merge)
         // A merge failure already says what to do; a check failure names only the check.
         : checks?.result?.kind === 'failed' ? `${failure}; fix it, then press Try again` : failure,
       open: merge?.endedAt === undefined,
@@ -125,7 +128,7 @@ export class GitFinishWorkflow {
   private static titleOf(phase: SessionMergePhase): string {
     switch (phase) {
       case 'base-merging': return 'Merge the base into the branch'
-      case 'resolving': return 'Claude resolves the conflicts'
+      case 'resolving': return "The session's agent resolves the conflicts"
       case 'main-merging': return 'Merge into the base'
       case 'tearing-down': return 'Remove the worktree'
       default: throw new Error(`Unknown merge phase: ${JSON.stringify(phase satisfies never)}`)
@@ -153,7 +156,7 @@ export class GitFinishWorkflow {
     const phase = merge.phase
     switch (phase) {
       case 'base-merging': return 'Merging the base into the branch'
-      case 'resolving': return 'Claude resolves the conflicts; Jamat stops it after 20 minutes'
+      case 'resolving': return "The session's agent resolves the conflicts; Jamat stops it after 20 minutes"
       case 'main-merging': return 'Merging into the base'
       case 'tearing-down': return 'Removing the worktree'
       default: throw new Error(`Unknown merge phase: ${JSON.stringify(phase satisfies never)}`)

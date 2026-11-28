@@ -16,7 +16,14 @@ import { WorktreeWords } from '../view/worktreeWords'
 import { SetupOutputs } from './setupOutputs'
 
 const manifestSchema = z.object({ format: z.literal(1), content: z.string(), metadata: z.string(), incoming: z.array(z.string()),
-  nodes: z.array(z.object({ path: z.string(), content: z.string(), metadata: z.string() })) })
+  nodes: z.array(z.object({ path: z.string(), content: z.string(), metadata: z.string(), copied: z.literal(true).optional() })) })
+
+/**
+ * What a staleness check reads (D1): `assembly` the whole tree, with repository freshness when asked;
+ * `declarations` only the known incoming paths, the manifest and the declared checks, which the
+ * commit's own assembly read does not prove.
+ */
+export type StaleScope = 'assembly' | 'declarations'
 
 export class PreparationStep {
   private readonly deps: Pick<FinishDriverDeps, 'svn' | 'records' | 'results' | 'now' | 'commands' | 'checks' | 'steps' | 'resolutions'>
@@ -145,12 +152,12 @@ export class PreparationStep {
   }
 
   /**
-   * Revokes approval when the prepared assembly is no longer current, reading repository freshness.
+   * Revokes approval when the prepared assembly is no longer current, reading repository freshness when `scope` is `'assembly'`.
    * A refused incoming change stays known until an update takes it: Recheck reads no freshness.
    */
-  async refuseStale(sessionId: string): Promise<string | null> {
+  async refuseStale(sessionId: string, scope: StaleScope): Promise<string | null> {
     const known = this.deps.records.get(sessionId)!.worktreeLifecycle!.knownIncoming
-    const problem = known === undefined ? await this.inspect(sessionId, true) : { kind: 'incoming' as const, reason: PreparationStep.incomingReason(known.paths), paths: known.paths }
+    const problem = known === undefined ? await this.inspect(sessionId, true, scope) : { kind: 'incoming' as const, reason: PreparationStep.incomingReason(known.paths), paths: known.paths }
     if (problem === null) return null
     await this.invalidate(sessionId, problem.reason, problem.kind === 'incoming' ? problem.paths : [])
     return problem.reason
@@ -173,7 +180,7 @@ export class PreparationStep {
     return SvnAssemblyReader.hash(main) === SvnAssemblyReader.hash(tree) ? undefined : SvnAssemblyReader.hash([main, tree])
   }
 
-  private async inspect(sessionId: string, freshness = false): Promise<{ kind: 'manifest' | 'declarations' | 'changed'; reason: string }
+  private async inspect(sessionId: string, freshness: boolean, scope: StaleScope): Promise<{ kind: 'manifest' | 'declarations' | 'changed'; reason: string }
     | { kind: 'incoming'; reason: string; paths: string[] } | null> {
     const state = this.deps.records.get(sessionId)!.worktreeLifecycle!
     // A refused or interrupted preparation waits in review with its own reason; repeating it names what to fix.
@@ -186,6 +193,11 @@ export class PreparationStep {
     const commands = declared.steps.map((step) => ({ ...step, scriptId: 'checks' as const }))
     if (SvnAssemblyReader.hash(commands) !== state.preparation.commands || declared.environment !== state.preparation.environment)
       return { kind: 'declarations', reason: 'Declared checks or setup commands changed; prepare and test the worktree again' }
+    switch (scope) {
+      case 'declarations': return null
+      case 'assembly': break
+      default: throw new Error(`Unknown stale scope: ${JSON.stringify(scope satisfies never)}`)
+    }
     const assembly = await this.read(sessionId, freshness)
     if (assembly.content !== previous.content || assembly.metadata !== previous.metadata) {
       const before = new Map(previous.nodes.map((node) => [node.path, node]))
@@ -232,7 +244,7 @@ export class PreparationStep {
   }
 
   async checked(sessionId: string, overridden = false): Promise<boolean> {
-    const problem = await this.inspect(sessionId)
+    const problem = await this.inspect(sessionId, false, 'assembly')
     if (problem !== null) {
       const state = this.deps.records.get(sessionId)!.worktreeLifecycle!
       if (!overridden && problem.kind === 'changed' && (state.preparation?.attempt ?? 0) < 2)
@@ -271,16 +283,23 @@ export class PreparationStep {
     const changed = [...new Set([...old.keys(), ...current.keys()])].filter((path) => old.get(path)?.metadata !== current.get(path)?.metadata)
     const expected = paths.map((path) => resolve(root, path))
     const deleted = deletions.map((path) => resolve(root, path)).filter((path) => PathCompare.comparable(path) !== PathCompare.comparable(root))
+    const oldByComparable = new Map(previous.nodes.filter((node) => !node.path.startsWith('@mount/'))
+      .map((node) => [PathCompare.comparable(resolve(state.execution!.root, node.path)), node]))
+    const copied = expected.filter((path) => PathCompare.comparable(path) !== PathCompare.comparable(root)
+      && oldByComparable.get(PathCompare.comparable(path))?.copied === true)
     const mounts = previous.nodes.flatMap((node) => node.path.startsWith('@mount/') ? [resolve(state.execution!.root, node.path.slice(7))] : [])
     const allowed = changed.every((path) => {
       if (path.startsWith('@mount/')) return PathCompare.comparable(resolve(state.execution!.root, path.slice(7))) === PathCompare.comparable(root)
       const absolute = resolve(state.execution!.root, path)
       if (expected.some((selection) => PathCompare.comparable(selection) === PathCompare.comparable(absolute))) return true
+      const underRoot = (ancestors: readonly string[]): boolean => ancestors.some((ancestor) => PathCompare.isInside(ancestor, absolute)
+        && !mounts.some((mount) => PathCompare.comparable(mount) !== PathCompare.comparable(root)
+          && PathCompare.isInside(ancestor, mount) && PathCompare.isInside(mount, absolute)))
       // Committing a scheduled directory deletion also removes its deleted descendants from the working copy.
-      return old.get(path)?.content === '' && !current.has(path)
-        && deleted.some((ancestor) => PathCompare.isInside(ancestor, absolute)
-          && !mounts.some((mount) => PathCompare.comparable(mount) !== PathCompare.comparable(root)
-            && PathCompare.isInside(ancestor, mount) && PathCompare.isInside(mount, absolute)))
+      if (old.get(path)?.content === '' && !current.has(path) && underRoot(deleted)) return true
+      // Committing a copied/moved directory recursively publishes its untouched copied descendants even under `--depth empty`.
+      return old.get(path)?.copied === true && current.has(path) && current.get(path)?.copied !== true
+        && old.get(path)?.content === current.get(path)?.content && underRoot(copied)
     })
     if (previous.content !== next.content || !allowed) {
       await this.invalidate(sessionId, 'Published revision retained, but the assembly changed during publication; prepare the remaining repositories again')

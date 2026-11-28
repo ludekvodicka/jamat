@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppControl } from '../ipc/appControl'
 
@@ -201,7 +201,7 @@ class AppClientStub {
         ok: true as const,
         value: {
           appVersion: '0.0.0',
-          platform: 'win32' as NodeJS.Platform,
+          platform: 'win32',
           configDir: 'C:/config',
           configIdentity: 'identity',
           runtimeChannel: 'development' as const,
@@ -1194,7 +1194,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     await waitFor(() => expect(restoredViewer).toHaveFocus())
     expect(fireEvent.keyDown(restoredViewer.ownerDocument.activeElement!, { key: 'Escape' })).toBe(false)
     await waitFor(() => expect(restored.queryByLabelText('Split file')).toBeNull())
-    expect(restored.getByRole('button', { name: 'Commit files' })).toBeVisible()
+    expect(within(restored.getByRole('region', { name: `${vcs.toUpperCase()} commit dialog` })).getByRole('button', { name: 'Commit files' })).toBeVisible()
     expect(restored.getByRole('textbox', { name: 'Commit message' })).toHaveValue('Review this change')
     expect(restored.getByLabelText('Terminal for session s-working')).toBe(terminal)
     expect(run).not.toHaveBeenCalled()
@@ -1340,7 +1340,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
 
   it('retains an old script row for inactive split items in this window and removes it after Escape or closing the parent', async () => {
     const source = SessionsFixtures.mixed()
-    const run = SessionsFixtures.setupCollapsed().sessions.find((info) => info.sessionId === 's-installed')!.scripts!.runs[0]!
+    const run = SessionsFixtures.setupCollapsed().sessions.find((info) => info.sessionId === 's-installed')!.scripts!.runs[0]
     const snapshot = { ...source, sessions: source.sessions.map((info) => info.sessionId !== 's-working' ? info : {
       ...info, scripts: { runs: [{ ...run, runId: 'old-run', endedAt: Date.now() - 40_000 }] },
     }) }
@@ -2102,8 +2102,126 @@ describe('app-client-ui/renderer/shell/appShell', () => {
 
     expect((await view.findByRole('list', { name: 'Live sessions in the main copy' })).textContent).toBe('020 - Coordinator')
     expect(view.container.querySelector('[role="dialog"]')).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: 'Update' }))
+    // Once Session actions is open, the row button also switches to the section's primary action.
+    expect([...row.querySelectorAll('button.jamat-sessions__action')].map((button) => button.textContent)).toEqual(['Update'])
+    fireEvent.click(within(view.getByRole('region', { name: 'Session actions' })).getByRole('button', { name: 'Update' }))
     await waitFor(() => expect(client.updates).toEqual([{ sessionId: 's-landed', confirmLive: ['s-coordinator'] }]))
+  })
+
+  it('executes the open Session actions primary button from the sessions row after two-click confirmation', async () => {
+    const snapshot = SessionsFixtures.svnWorktrees()
+    const landed = snapshot.sessions.find((session) => session.sessionId === 's-landed')!
+    landed.actions = { sections: [{ kind: 'update-main', workflowId: 'update-1', title: 'Update main copy', badge: 'waits', summary: '', open: true,
+      rounds: [{ title: 'Update', steps: [{ key: 'main-update', title: 'Update main copy', detail: '', state: 'waits', startedAt: null, endedAt: null,
+        target: { kind: 'none' }, body: { kind: 'sessions', sessions: [{ sessionId: 's-coordinator', title: '020 - Coordinator', number: '020' }] } }] }],
+      actions: [{ id: 'update-main', label: 'Update', primary: true, place: 'step', confirmLive: ['s-coordinator'] },
+        { id: 'later', label: 'Later', primary: false, place: 'step' }],
+    }] }
+    const client = new AppClientStub({ sidebars: null, failed: false }, false, snapshot)
+    client.install()
+    vi.spyOn(window.appClient.fileChanges, 'list').mockResolvedValue({
+      ok: true, value: { ok: false, code: 'invalid-context', detail: 'The worktree was removed' },
+    })
+    const original = window.appClient.control.call
+    vi.spyOn(window.appClient.control, 'call').mockImplementation(async (operation, body) => {
+      if (operation === 'sessionTasks.openWorkflow') {
+        client.controlTabs({ kind: 'open-session', requestId: 'update-tab', sessionId: 's-landed', tabTitle: 'Landed' })
+        await waitFor(() => expect(client.tabControlAcks).toContainEqual({ requestId: 'update-tab', result: {
+          kind: 'opened', panelId: 'terminal:{"sessionId":"s-landed"}',
+        } }))
+        client.controlTabs({ kind: 'open-workflow', requestId: 'update-step', panelId: 'terminal:{"sessionId":"s-landed"}', sessionId: 's-landed' })
+        return ControlBridgeFixture.valueOf(operation, { ok: true, value: { panelId: 'terminal:{"sessionId":"s-landed"}' } })
+      }
+      if (operation === 'sessionTasks.list') return ControlBridgeFixture.valueOf(operation, { ok: true, value: {} })
+      return original(operation, body)
+    })
+    const view = render(<MainShell />)
+    const tree = await waitFor(() => Sidebars.of(view.container, 'Sessions'))
+    const row = await waitFor(() => {
+      const found = tree.querySelector('[data-session="s-landed"]')
+      if (!(found instanceof HTMLElement)) throw new Error('The tree drew no landed row')
+      return found
+    })
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Open actions' }))
+    await waitFor(() => expect([...row.querySelectorAll('button.jamat-sessions__action')].map((button) => button.textContent)).toEqual(['Update']))
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Update' }))
+    expect([...row.querySelectorAll('button.jamat-sessions__action')].map((button) => button.textContent)).toEqual(['Update?'])
+    expect(client.updates).toEqual([])
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Update?' }))
+    await waitFor(() => expect(client.updates).toEqual([{ sessionId: 's-landed', confirmLive: ['s-coordinator'] }]))
+  })
+
+  it('projects Commit files from an active CommitPane split onto the sessions row and commits on confirm', async () => {
+    const { client, view } = await mount({ sidebars: null, failed: false })
+    const draft: VersioningCommitDraftDto = {
+      draftId: 'draft-commit-row', sessionId: 's-working', vcs: 'svn', source: 'svn',
+      scopeRoot: 'C:/work', scopeTooltip: 'C:/work', message: '[App] Ship row commit',
+      messageSource: 'agent-proposal', proposedByAgent: true, editedByPerson: false,
+      phase: { kind: 'editing' }, revision: 1,
+    }
+    const commitFiles: FileChangesWorkingTreeSnapshot = {
+      snapshotId: 'snap-commit-row', sessionId: 's-working', createdAt: 1,
+      source: { requested: 'svn', selected: 'svn', available: ['svn'], fallbackReason: null },
+      defaultBaseline: { baselineId: 'base', kind: 'svn-base', revision: 'HEAD', label: 'Base', createdAt: null },
+      entries: [{
+        fileId: 'file:a.ts', path: 'C:/work/a.ts', displayPath: 'a.ts', nodeKind: 'file', status: 'modified',
+        location: 'workspace', previousPath: null, previousDisplayPath: null, modifiedAt: 1, sources: ['vcs'], gitState: null,
+      }],
+      externalRoots: [], warnings: [],
+    }
+    vi.spyOn(window.appClient.versioning, 'openDraft').mockResolvedValue({
+      ok: true, value: { ok: true, value: { draftId: draft.draftId, scopeRoot: draft.scopeRoot, title: 'Commit SVN' }, messageApplied: true },
+    })
+    vi.spyOn(window.appClient.versioning, 'readCommit').mockResolvedValue({ ok: true, value: draft })
+    vi.spyOn(window.appClient.versioning, 'commitFiles').mockResolvedValue({
+      ok: true, value: { ok: true, value: commitFiles, checkedPaths: ['C:/work/a.ts'] },
+    })
+    vi.spyOn(window.appClient.versioning, 'editCommit').mockResolvedValue({ ok: true, value: { ok: true, value: draft } })
+    const runCommit = vi.spyOn(window.appClient.versioning, 'runCommit').mockResolvedValue({
+      ok: true, value: { ok: true, revision: 'r99' },
+    })
+
+    client.controlTabs({ kind: 'open-session', requestId: 'open-s', sessionId: 's-working', tabTitle: 'Working' })
+    await waitFor(() => expect(client.tabControlAcks).toContainEqual({
+      requestId: 'open-s', result: { kind: 'opened', panelId: 'terminal:{"sessionId":"s-working"}' },
+    }))
+    client.controlTabs({
+      kind: 'open-commit',
+      requestId: 'open-c',
+      panelId: 'terminal:{"sessionId":"s-working"}',
+      vcs: 'svn',
+      scopeRoot: 'C:/work',
+      title: 'Commit SVN',
+      messageApplied: true,
+    })
+
+    const tree = await waitFor(() => Sidebars.of(view.container, 'Sessions'))
+    const row = await waitFor(() => {
+      const found = tree.querySelector('[data-session="s-working"]')
+      if (!(found instanceof HTMLElement)) throw new Error('The tree drew no working row')
+      return found
+    })
+    await waitFor(() => {
+      const button = within(row).queryByRole('button', { name: 'Commit files' })
+      expect(button).not.toBeNull()
+      expect(button).toBeEnabled()
+    })
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Commit files' }))
+    expect([...row.querySelectorAll('button.jamat-sessions__action')].map((button) => button.textContent)).toEqual(['Commit files?'])
+    expect(runCommit).not.toHaveBeenCalled()
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Commit files?' }))
+    await waitFor(() => expect(runCommit).toHaveBeenCalledWith(expect.objectContaining({
+      draftId: 'draft-commit-row',
+      snapshotId: 'snap-commit-row',
+      fileIds: ['file:a.ts'],
+      message: '[App] Ship row commit',
+      includeExternals: true,
+    })))
   })
 
   it('draws a running Finish as its mark, which opens the actions, and offers no Open actions press (Finish 072)', async () => {
@@ -2784,7 +2902,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
 
     await waitFor(() => expect(reopened).toHaveBeenCalledWith('s-ended'))
     await waitFor(() => expect(published).toHaveBeenCalledWith('s-ended'))
-    expect(reopened.mock.invocationCallOrder[0]).toBeLessThan(published.mock.invocationCallOrder[0]!)
+    expect(reopened.mock.invocationCallOrder[0]).toBeLessThan(published.mock.invocationCallOrder[0])
     expect(view.container.querySelector('.jamat-launcher')).toBeNull()
     expect(client.asked).toEqual([])
     expect(view.getAllByLabelText('Terminal for session s-ended')).toHaveLength(1)
@@ -2828,6 +2946,22 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     // A fresh session in the same place: nothing is being acted on, so no row stands for one.
     expect(AppShellTest.launcherRow(view.container)).toBeNull()
     expect(AppShellTest.launcherName(view.container)).toBe('Alpha worktree')
+  })
+
+  it('opens the create card prefilled with the referenced session and chosen agent on a reference command', async () => {
+    const commandsOf = AppShellTest.captureCommands()
+    const { view } = await mount({ sidebars: null, failed: false })
+    await waitFor(() => expect(view.container.textContent).toContain('Alpha worktree'))
+
+    act(() => void commandsOf().execute('session.newReferenceInAntigravity', { sessionId: 's-working' }))
+
+    await waitFor(() =>
+      expect(view.container.querySelector('.jamat-launcher-create')).toBeTruthy())
+    expect(AppShellTest.launcherRow(view.container)).toBeNull()
+    expect(AppShellTest.launcherName(view.container)).toBe('Alpha worktree')
+    expect(view.container.textContent).toContain('Reference')
+    expect(view.container.textContent).toContain('Alpha worktree')
+    expect(view.getByRole('button', { name: /Antigravity/ }).getAttribute('aria-pressed')).toBe('true')
   })
 
   it.each([false, true])('opens a document without switching sessions when the target tab already exists: %s', async (existing) => {

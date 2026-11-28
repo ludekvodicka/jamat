@@ -3,18 +3,18 @@ import { ConflictJournals } from '../conflicts/conflictJournals'
 import { WorktreeLeaseHeld } from '../worktreeLease'
 import { randomUUID } from 'node:crypto'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
-import type { SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
-import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
+import type { SessionRecord, SessionRecordSvnAction, SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionsOpResult, SessionWorktreeSyncResult } from '../../sessionManager/sessionManagerApi.types'
 import type { SvnConflictActor } from '../worktreeContracts'
 import type { SvnConflictFlow } from '../conflicts/svnConflictFlow'
 import type { SvnStepRunner } from '../svnStepRunner'
 import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
-import type { WorkerReady } from './workerIdle'
+import type { WorkerEvidence, WorkerReady } from './workerIdle'
 import { ErrorText } from '../../shared/errorText'
 import { WorktreeUpdate } from '../worktreeUpdate'
 import { SvnConflictWords } from '../conflicts/svnConflictWords'
 import { SvnConflictIdentity } from '../conflicts/svnConflictIdentity'
+import { SvnMergerLauncher } from '../conflicts/svnMergerLauncher'
 import { WorktreeWords } from '../view/worktreeWords'
 
 export type WorktreeSyncResult = SessionWorktreeSyncResult
@@ -31,7 +31,7 @@ export class SyncStep {
     handoffs?: Pick<import('../../sessionManager/worktreeSessionRuntime').WorkerHandoffs, 'conflicts'>
     ready: Pick<WorkerReady, 'current'>
     /** Why the worker does not count as idle, as a person reads it; null when it does. */
-    busyReason: (sessionId: string) => string | null
+    busyReason: (sessionId: string, evidence?: WorkerEvidence) => string | null
     reading: (sessionId: string) => Promise<void>
     terminals: TerminalInputControl
     changed: () => void
@@ -109,7 +109,7 @@ export class SyncStep {
             return { ok: false, code: 'session-working', detail: 'Automatic sync waits for current ready and fresh idle evidence' }
         }
         else if (trigger === 'finish') {
-          const busy = locked.life === 'live' && !confirmed ? busyReason : null
+          const busy = locked.life === 'live' && !confirmed ? await this.finishBusy(sessionId, locked, pending, busyReason) : null
           if (busy !== null) return { ok: false, code: 'session-working', detail: WorktreeWords.syncBusyOf(busy) }
         }
         else if (trigger !== 'worker') throw new Error(`Unknown sync trigger: ${JSON.stringify(trigger satisfies never)}`)
@@ -119,7 +119,7 @@ export class SyncStep {
           && latest.worktreeLifecycle.facts.syncedAt === undefined && latest.worktreeLifecycle.wait?.kind !== 'changed-outside')
           await this.deps.commands.accept(root)
         else await this.deps.commands.verify(root)
-        const base = await this.deps.svn.revisionOf(root)
+        const [base, head] = await Promise.all([this.deps.svn.revisionOf(root), this.deps.svn.headRevisionOf(root)])
         if (!base.ok) throw new Error(base.detail)
         const actionId = latest.worktreeLifecycle.actionId ?? randomUUID()
         if (latest.worktreeLifecycle.actionId === null)
@@ -139,7 +139,6 @@ export class SyncStep {
             return { ok: true, value }
           }
         }
-        const head = await this.deps.svn.headRevisionOf(root)
         if (!head.ok) throw new Error(head.detail)
         const native = await this.deps.svn.conflictSet(root, base.value)
         if (!native.ok) throw new Error(native.detail)
@@ -210,6 +209,20 @@ export class SyncStep {
     })
   }
 
+  /** A person's Prepare after the worker proposed, with no file changed since, needs no 15 s activity tail (D6, D7). */
+  private async finishBusy(sessionId: string, record: SessionRecord, pending: number, busy: string | null): Promise<string | null> {
+    if (busy === null || pending > 0) return busy
+    const owner = record.worktreeLifecycle?.owner
+    switch (owner) {
+      case 'person': case 'remote-person': break
+      case 'worker': case 'agent': case 'jamat': case undefined: return busy
+      default: throw new Error(`Unknown worktree actor: ${JSON.stringify(owner satisfies never)}`)
+    }
+    // Only the activity reading holds the sync when the ready evidence names no other reason.
+    if (this.deps.busyReason(sessionId, 'ready') !== null) return busy
+    return await this.deps.ready.current(sessionId) ? null : busy
+  }
+
   /**
    * What a fresh read of svn cannot restate: a settlement, and a same-name file a keep-both left
    * diverged, which is no svn conflict and stays open until an option settles it.
@@ -219,13 +232,23 @@ export class SyncStep {
   }
 
   private async settled(sessionId: string, result: WorktreeSyncResult, headMovedBy?: number): Promise<void> {
-    await this.write(sessionId, (state) => ({ ...state, phase: 'finishing', wait: undefined, awaitingIdleAt: undefined, awaitingIdleReason: undefined,
-      step: result.conflicts.length === 0 ? 'checking' : 'worker-resolving',
-      // A new sync may meet new dependency inputs, so the Finish may run the install once more.
-      ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined } },
-      facts: { ...state.facts, syncedAt: headMovedBy === undefined ? state.facts.syncedAt : { revision: result.revision, at: Date.now(), headMovedBy },
-        worker: { ...state.facts.worker, ready: undefined } } }))
-    if (result.conflicts.length > 0) await this.deps.handoffs?.conflicts(sessionId)
+    let handoff = false
+    await this.write(sessionId, (state) => {
+      const set = state.syncConflictSet
+      const hasConflicts = result.conflicts.length > 0
+      const anyForAgent = hasConflicts && (set === undefined || set.more > 0 || set.entries.some(SvnMergerLauncher.forAgent))
+      handoff = anyForAgent
+      const wait = hasConflicts && !anyForAgent && set !== undefined
+        ? { kind: 'conflict-person' as const, at: Date.now(), reason: SvnConflictWords.reasonOf(set, `press ${SvnConflictWords.checkAgainConst}`) }
+        : undefined
+      return { ...state, phase: wait === undefined ? 'finishing' : 'waiting', wait, awaitingIdleAt: undefined, awaitingIdleReason: undefined,
+        step: hasConflicts ? 'worker-resolving' : 'checking',
+        // A new sync may meet new dependency inputs, so the Finish may run the install once more.
+        ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined } },
+        facts: { ...state.facts, syncedAt: headMovedBy === undefined ? state.facts.syncedAt : { revision: result.revision, at: Date.now(), headMovedBy },
+          worker: { ...state.facts.worker, ready: undefined } } }
+    })
+    if (handoff) await this.deps.handoffs?.conflicts(sessionId)
   }
 
   async resolve(sessionId: string, request: import('../../sessionManager/sessionManagerApi.types').SvnConflictResolveRequest & { by?: SvnConflictActor })
@@ -259,11 +282,19 @@ export class SyncStep {
       const reason = left === 0 ? SvnConflictWords.settledOf(merged, WorktreeWords.tryAgainConst)
         : SvnConflictWords.reasonOf(merged, `press ${SvnConflictWords.checkAgainConst}`)
       const step = left === 0 ? this.updates.reached(sessionId, action.actionId) ? 'checking' : 'syncing' : 'worker-resolving'
+      const anyForAgent = left > 0 && (merged.more > 0 || merged.entries.some(SvnMergerLauncher.forAgent))
       // The worker settled the conflicts Jamat handed it and still ends that turn: the sync waits for it
       // without a wait for the person, who had pressed Finish again in 2 of 4 such Finishes (worker-agent 031, 032).
-      await this.write(sessionId, (latest) => ({ ...latest, step, conflictMemory: memory, syncConflictSet: merged,
-        ...step === 'syncing' ? { awaitingIdleAt: Date.now(), awaitingIdleReason: undefined } : {},
-        ...latest.wait?.kind === 'conflict-person' ? { wait: { ...latest.wait, reason } } : {} }))
+      // When only person-only conflicts remain and no live merger runs, switch straight to conflict-person wait.
+      await this.write(sessionId, (latest) => {
+        const liveMerger = latest.execution?.merger !== undefined && latest.execution.merger.endedAt === undefined
+        const needsPerson = left > 0 && !liveMerger && !anyForAgent
+        const wait = needsPerson
+          ? { kind: 'conflict-person' as const, at: latest.wait?.kind === 'conflict-person' ? latest.wait.at : Date.now(), reason }
+          : latest.wait?.kind === 'conflict-person' ? { ...latest.wait, reason } : latest.wait
+        return { ...latest, phase: wait === undefined ? latest.phase : 'waiting', step, wait, conflictMemory: memory, syncConflictSet: merged,
+          ...step === 'syncing' ? { awaitingIdleAt: Date.now(), awaitingIdleReason: undefined } : {} }
+      })
       if (memory !== undefined) await this.saveConflicts(sessionId, memory, { ...set, entries })
       this.deps.changed()
       return { ok: true, value: { sessionId, path: request.path,

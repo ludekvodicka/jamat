@@ -70,6 +70,17 @@ export function LauncherCreateScreen(props: {
         </span>
       </ChoiceRow>
 
+      {state.reference !== null && CreateScreenModel.typeOf(state).kind === 'raw' && (
+        <ChoiceRow label="Reference" current={false}>
+          <span className="jamat-launcher-create__path">
+            {state.reference.title}
+          </span>
+          <p className="jamat-launcher-create__note">
+            Starts with an initial prompt referencing this session so the agent loads its context and waits for instructions.
+          </p>
+        </ChoiceRow>
+      )}
+
       {/* No name row for anything opened out of the Continue list but a fork: a resume brings back
           the very session, which is already named, and a continue takes the conversation's own
           name. The card that renames one is the details dialog. */}

@@ -340,6 +340,7 @@ export class OrchestratorHub {
       // Whose the key-less snapshots are is the consumer's to say, and on this machine they are the
       // catalog's: it was the only writer of config.json until `ui` arrived.
       legacySnapshotSection: CatalogSection.spec.key,
+      statTtlMilliseconds: 1_000,
     })
     this.projects = new ProjectManager({
       claudeHomes: () => accounts.homesOf('claude'),

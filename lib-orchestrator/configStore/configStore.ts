@@ -25,6 +25,11 @@ export interface ConfigStoreOptions {
    * own, which is what a fresh machine sees anyway.
    */
   legacySnapshotSection?: string
+  /**
+   * Minimum interval between `statSync` checks on routine `readSection` calls. Writes, damage checks
+   * and `{ fresh: true }` reads always stat disk. Default `0` checks every read.
+   */
+  statTtlMilliseconds?: number
 }
 
 /**
@@ -56,18 +61,31 @@ export class ConfigStore {
   /** The section key is optional in the name: see `snapshotSectionOf` for the ones written without it. */
   private static readonly snapshotPatternConst =
     /^config-\d+-(?:([A-Za-z0-9_-]+)-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.json$/
+  private readonly configFile: string
+  private readonly snapshotsDirectory: string | null
+  private readonly report: (message: string) => void
+  private readonly legacySnapshotSection: string | null
+  private readonly statTtlMilliseconds: number
   private raw: RawDocument | null = null
   private readonly coerced = new Map<string, unknown>()
   private loadedMtimeMs = -1
+  private checkedAt = -Infinity
   private readFailed = false
   private refusalReported = false
 
   private constructor(
-    private readonly configFile: string,
-    private readonly snapshotsDirectory: string | null,
-    private readonly report: (message: string) => void,
-    private readonly legacySnapshotSection: string | null,
-  ) {}
+    configFile: string,
+    snapshotsDirectory: string | null,
+    report: (message: string) => void,
+    legacySnapshotSection: string | null,
+    statTtlMilliseconds: number,
+  ) {
+    this.configFile = configFile
+    this.snapshotsDirectory = snapshotsDirectory
+    this.report = report
+    this.legacySnapshotSection = legacySnapshotSection
+    this.statTtlMilliseconds = statTtlMilliseconds
+  }
 
   /** A missing file is an empty document, never an error: a fresh machine has no config.json at all. */
   static load(configDir: string, options?: ConfigStoreOptions): ConfigStore {
@@ -76,6 +94,7 @@ export class ConfigStore {
       options?.snapshotsDirectory ?? null,
       options?.report ?? ((message) => console.warn(message)),
       options?.legacySnapshotSection ?? null,
+      options?.statTtlMilliseconds ?? 0,
     )
   }
 
@@ -88,8 +107,8 @@ export class ConfigStore {
    * sits in the file. Callers share the value and must not mutate it - hand out `structuredClone` if
    * the caller edits.
    */
-  readSection<T>(spec: ConfigSectionSpec<T>): T {
-    const raw = this.currentRaw()
+  readSection<T>(spec: ConfigSectionSpec<T>, options?: { fresh?: true }): T {
+    const raw = this.currentRaw(options?.fresh === true)
     if (this.coerced.has(spec.key)) return this.coerced.get(spec.key) as T
     const value = spec.coerce(raw[spec.key], this.report)
     this.coerced.set(spec.key, value)
@@ -103,7 +122,7 @@ export class ConfigStore {
    * holds, and the same words have to come back out of the save it then refuses.
    */
   sectionDamage<T>(spec: ConfigSectionSpec<T>): ConfigOpRefusal | null {
-    const raw = this.currentRaw()
+    const raw = this.currentRaw(true)
     if (this.readFailed) return this.latchedRefusal()
     if (spec.damaged?.(raw[spec.key]) !== true) return null
     return {
@@ -134,13 +153,14 @@ export class ConfigStore {
       this.report(`The ${spec.key} of ${this.configFile} was not written: ${invalid}`)
       return { ok: false, code: 'invalid-section', detail: invalid }
     }
-    const next: RawDocument = { ...this.currentRaw(), schemaVersion: 1, [spec.key]: value }
+    const next: RawDocument = { ...this.currentRaw(true), schemaVersion: 1, [spec.key]: value }
     AtomicJsonFile.ensureDirectory(dirname(this.configFile))
     this.snapshotCurrent(spec.key)
     AtomicJsonFile.write(this.configFile, next)
     this.raw = structuredClone(next)
     this.coerced.clear()
     this.loadedMtimeMs = ConfigStore.mtimeOf(this.configFile)
+    this.checkedAt = Date.now()
     return { ok: true }
   }
 
@@ -148,8 +168,12 @@ export class ConfigStore {
    * Reading is synchronous because `readSection` is, and a config file is small. The rule against
    * synchronous I/O in this process is about the provider stores, which are gigabytes.
    */
-  private currentRaw(): RawDocument {
+  private currentRaw(fresh = false): RawDocument {
+    const now = Date.now()
+    if (!fresh && this.raw && this.statTtlMilliseconds > 0 && now - this.checkedAt < this.statTtlMilliseconds)
+      return this.raw
     const mtimeMs = ConfigStore.mtimeOf(this.configFile)
+    this.checkedAt = now
     if (this.raw && mtimeMs === this.loadedMtimeMs)
       return this.raw
     this.raw = this.readRaw()

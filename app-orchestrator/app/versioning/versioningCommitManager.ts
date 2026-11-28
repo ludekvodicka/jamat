@@ -130,9 +130,14 @@ export class VersioningCommitManager {
         dto.phase = { kind: 'failed', detail: 'The source restarted during publication. Its outcome is uncertain; verify the repository before continuing.', failedAt: this.now() }
       const draft: Draft = { ...record, dto, owners: new Set(), fileReviews: new Map(),
         ...(record.externalReview === 'running' ? { externalReview: 'closed' as const } : {}) }
+      const completed = draft.dto.phase.kind === 'done' || draft.dto.phase.kind === 'cancelled'
+      if (completed) {
+        delete draft.targets
+        draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
+      }
       if (record.closedAt !== undefined) this.closed.set(dto.draftId, { draft, closedAt: record.closedAt })
       else this.drafts.set(dto.draftId, draft)
-      this.saved.set(dto.draftId, structuredClone(record))
+      this.saved.set(dto.draftId, structuredClone(completed ? this.toRecord(draft) : record))
     }
   }
 
@@ -927,13 +932,13 @@ export class VersioningCommitManager {
           this.running.add(lock)
         }
         if (workflow) continue
-        const stale = await this.staleOf(scope, entries, draft.dto.vcs === 'svn')
+        const stale = await this.staleOf(scope, entries, draft.dto.vcs, true)
         if (stale !== null) return { ok: false, code: 'stale', detail: stale }
       }
       if (workflow) {
         const changed: string[] = []
         for (const [scope, entries] of groups) {
-          const stale = await this.staleEach(scope, entries, draft.dto.vcs === 'svn')
+          const stale = await this.staleEach(scope, entries, draft.dto.vcs, draft.dto.vcs === 'svn')
           entries.forEach((target, index) => { if (stale[index] !== null) changed.push(target.entry.displayPath) })
         }
         if (changed.length > 0) return { ok: false, code: 'stale', detail: this.deps.workflow!.changed(changed) }
@@ -979,7 +984,7 @@ export class VersioningCommitManager {
       for (const [scope, entries] of groups) {
         if (!PathCompare.isInside(actualScope, await realpath(scope)))
           return fail(`${scope} points outside the commit scope; reload the list`, true)
-        const stale = await this.staleOf(scope, entries, draft.dto.vcs === 'svn')
+        const stale = await this.staleOf(scope, entries, draft.dto.vcs, true)
         if (stale !== null) return fail(stale, true)
         let publishedAt = 0
         const onProgress = (progress: CommitProgress): void => {
@@ -1017,7 +1022,7 @@ export class VersioningCommitManager {
             const updated = await this.updateOutdated(draft, scope, entries, outdated)
             if (!updated.ok) return fail(`${updated.detail}\n\nOriginal commit error:\n${outdated}`, updated.wrote || updates.length > 0)
             updates.push(updated.output)
-            const stale = await this.staleOf(scope, entries, true)
+            const stale = await this.staleOf(scope, entries, 'svn', true)
             if (stale !== null)
               return fail(`${stale}\nThe update changed a file this commit holds. Review it, then click Commit files again.\n\n${updates.join('\n')}\n\nOriginal commit error:\n${outdated}`, true)
             onProgress({ stage: 'preparing', completed: 0, total: null })
@@ -1037,7 +1042,10 @@ export class VersioningCommitManager {
         }
         else if (draft.dto.vcs === 'git') {
           const paths = entries.flatMap(({ entry }) => entry.status === 'renamed' && entry.previousPath !== null ? [entry.path, entry.previousPath] : [entry.path])
-          const result = await this.deps.git.commit(scope, paths, messageFile, onProgress)
+          const keptLocalDeletions = entries.filter((target) => VersioningCommitManager.keptLocalDeletion('git', target)).map(({ entry }) => entry.path)
+          const result = keptLocalDeletions.length === 0
+            ? await this.deps.git.commit(scope, paths, messageFile, onProgress)
+            : await this.deps.git.commit(scope, paths, messageFile, onProgress, { keptLocalDeletions })
           if (!result.ok) return fail(result.detail)
           draft.dto.published = [...(draft.dto.published ?? []), { scopeRoot: scope, revision: result.value.hash }]
           this.bump(draft)
@@ -1088,12 +1096,12 @@ export class VersioningCommitManager {
     let reverted = 0
     const progress = (detail: string): string => `Reverted ${reverted} of ${targets.value.length} files. ${detail}`
     try {
-      const stale = await this.staleOf(draft.dto.scopeRoot, targets.value, false)
+      const stale = await this.staleOf(draft.dto.scopeRoot, targets.value, draft.dto.vcs, false)
       if (stale !== null) return { ok: false, code: 'stale', detail: stale }
       if (!await confirm(targets.value.map(({ entry }) => entry.path), draft.dto.vcs)) return { ok: true, reverted: false }
       if (this.owned(ownerId, request.draftId) !== draft)
         return { ok: false, code: 'unknown-draft', detail: 'The commit dialog closed before reverting' }
-      const changed = await this.staleOf(draft.dto.scopeRoot, targets.value, false)
+      const changed = await this.staleOf(draft.dto.scopeRoot, targets.value, draft.dto.vcs, false)
       if (changed !== null) return { ok: false, code: 'stale', detail: changed }
       for (const { entry } of targets.value) {
         const current = await lstat(entry.path).catch(() => null)
@@ -1106,7 +1114,7 @@ export class VersioningCommitManager {
       for (const target of targets.value) {
         if (!claim && this.owned(ownerId, request.draftId) !== draft)
           return { ok: false, code: 'unknown-draft', detail: progress('The commit dialog closed while reverting') }
-        const changed = await this.staleOf(draft.dto.scopeRoot, [target], false)
+        const changed = await this.staleOf(draft.dto.scopeRoot, [target], draft.dto.vcs, false)
         if (changed !== null) return { ok: false, code: 'stale', detail: progress(changed) }
         attempted = true
         let result: Awaited<ReturnType<SvnCommitManager['revertFile']>> | Awaited<ReturnType<GitCommitManager['revertFile']>>
@@ -1173,7 +1181,7 @@ export class VersioningCommitManager {
     let temporary: string | null = null
     try {
       if (selected) {
-        const stale = await this.staleOf(draft.dto.scopeRoot, selected, false)
+        const stale = await this.staleOf(draft.dto.scopeRoot, selected, draft.dto.vcs, true)
         if (stale !== null) return { ok: false, code: 'stale', detail: stale }
       }
       const refusal = claim?.()
@@ -1298,29 +1306,43 @@ export class VersioningCommitManager {
   }
 
   /**
-   * `keptLocalDeletions` belongs to an operation that ignores what the file holds: an SVN commit
-   * sends the removal alone. Revert writes the file back, so it passes false and keeps refusing.
+   * Whether `target` is a deletion whose working-tree file stayed on disk on purpose (`svn delete
+   * --keep-local`, or `git rm --cached` where the path is absent from the index and still present
+   * when reviewed). Committing or handing it to Tortoise sends only the removal and leaves the
+   * disk file in place; an unstaged or absent-when-reviewed deletion that reappeared still fails.
    */
-  private async staleOf(scope: string, targets: readonly CommitTarget[], keptLocalDeletions: boolean): Promise<string | null> {
-    return (await this.staleEach(scope, targets, keptLocalDeletions)).find((stale) => stale !== null) ?? null
+  private static keptLocalDeletion(vcs: FileChangesVcsId, target: CommitTarget): boolean {
+    if (target.entry.status !== 'deleted') return false
+    if (vcs === 'svn') return true
+    if (vcs === 'git')
+      return target.entry.gitState?.index === 'D' && target.entry.gitState.worktree === ' ' && target.modifiedAt !== null
+    throw new Error(`Unknown commit VCS: ${JSON.stringify(vcs)}`)
+  }
+
+  /**
+   * `keptLocalDeletions` belongs to an operation that ignores what the file holds: a commit sends
+   * the removal alone (and Tortoise receives the selection for review). Revert writes the file
+   * back, so it passes false and keeps refusing.
+   */
+  private async staleOf(scope: string, targets: readonly CommitTarget[], vcs: FileChangesVcsId, keptLocalDeletions: boolean): Promise<string | null> {
+    return (await this.staleEach(scope, targets, vcs, keptLocalDeletions)).find((stale) => stale !== null) ?? null
   }
 
   /**
    * `staleOf` per target, in their order. Bounded rather than one at a time: every target is hashed
    * again before each write, and a commit of 2,851 files hashed them in sequence (2026-11-25).
    */
-  private async staleEach(scope: string, targets: readonly CommitTarget[], keptLocalDeletions: boolean): Promise<(string | null)[]> {
+  private async staleEach(scope: string, targets: readonly CommitTarget[], vcs: FileChangesVcsId, keptLocalDeletions: boolean): Promise<(string | null)[]> {
     const actualScope = await realpath(scope)
     return BoundedMap.run(targets, FileChangesLimits.listingConcurrency, async (target): Promise<string | null> => {
       const path = target.entry.path
       if (target.entry.status === 'renamed' && target.entry.previousPath !== null
         && await lstat(target.entry.previousPath).catch(() => null) !== null)
         return `${target.entry.previousDisplayPath ?? target.entry.previousPath} exists at the rename source; review the rename before committing`
-      // An SVN deletion commits the removal and nothing of the file: `svn delete --keep-local`
-      // leaves it on disk on purpose, and a regenerated one (next-env.d.ts) moves its mtime under a
-      // list that is still correct. The commit leaves that file in place, unversioned. Git is the
-      // opposite: its staging adds a present file back, so a deletion there still needs it gone.
-      if (target.entry.status !== 'deleted' || !keptLocalDeletions) {
+      // Both `svn delete --keep-local` and `git rm --cached` commit the removal and nothing of the
+      // file, leaving it in place on disk even if its mtime moved under a list that is still right.
+      // An unstaged Git deletion or a deletion that was gone when reviewed still needs it absent.
+      if (!keptLocalDeletions || !VersioningCommitManager.keptLocalDeletion(vcs, target)) {
         if (target.fingerprint !== undefined && await FileChangesFingerprint.of(path) !== target.fingerprint)
           return `${target.entry.displayPath} changed since you looked; reload the list`
         const current = await lstat(path).catch(() => null)
@@ -1472,7 +1494,7 @@ export class VersioningCommitManager {
           const existing = this.saved.get(id)
           if (existing !== undefined) return existing
         }
-        const record = this.toRecord(draft)
+        const record = structuredClone(this.toRecord(draft))
         built.set(id, record)
         return record
       })
@@ -1480,7 +1502,7 @@ export class VersioningCommitManager {
     for (const id of [...this.saved.keys()])
       if (!activeIds.has(id)) this.saved.delete(id)
     for (const [id, record] of built)
-      this.saved.set(id, structuredClone(record))
+      this.saved.set(id, record)
   }
   private dtoOf(draft: Draft): VersioningCommitDraftDto {
     this.refreshWorkflow(draft)

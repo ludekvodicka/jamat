@@ -44,11 +44,20 @@ export interface TabSessionFacts {
 /** Labels that name the session's own agent, shared by the tab menu and the sessions tree's menu. */
 export class SessionMenuLabels {
   /**
-   * `session.newBeside` keeps the session's agent, so inside `New session` it reads as that agent; a
-   * shell session has none, and the create card then asks for one.
+   * `session.newBeside` and `session.newReferenceBeside` keep the session's agent, so inside
+   * `New session` they read with that agent's name; `session.fork` names the agent it forks in.
    */
   static of(agentId: SessionAgentId | null): (id: CommandId) => string | undefined {
-    return (id) => id !== 'session.newBeside' ? undefined : agentId === null ? 'Choose agent…' : LauncherLabels.agentLabelOf(agentId)
+    return (id) => {
+      if (id === 'session.newBeside')
+        return agentId === null ? 'Choose agent…' : LauncherLabels.agentLabelOf(agentId)
+      else if (id === 'session.newReferenceBeside')
+        return agentId === null ? undefined : `New ${LauncherLabels.agentLabelOf(agentId)} reference session`
+      else if (id === 'session.fork')
+        return agentId === null ? undefined : `Fork session (${LauncherLabels.agentLabelOf(agentId)})`
+      else
+        return undefined
+    }
   }
 }
 
@@ -150,8 +159,16 @@ class TabContextMenuItems {
         || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'codex')
       .filter((descriptor) => descriptor.id !== 'session.newInAntigravity'
         || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'antigravity')
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceBeside'
+        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined)
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInClaude'
+        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'claude')
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInCodex'
+        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'codex')
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInAntigravity'
+        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'antigravity')
       .filter((descriptor) => descriptor.id !== 'session.fork'
-        || onSession && placed && admits('fork'))
+        || onSession && placed && admits('fork') && facts?.agentId !== 'antigravity')
       // Resume uses the selected record directly; only creation commands need a launcher binding.
       .filter((descriptor) => descriptor.id !== 'session.resume'
         || onSession && admits('restart') && facts?.ended === true)

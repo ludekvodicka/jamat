@@ -62,7 +62,7 @@ describe('app-client-ui/renderer/processes/processesPane', () => {
       .mockResolvedValueOnce({ ok: false, error: 'Bridge unavailable' })
     const report = vi.spyOn(AppClientUiReport, 'error').mockImplementation(() => {})
     ;(window as unknown as { appClient: Partial<AppClientUiBridge> }).appClient = {
-      control: { call } as unknown as AppClientUiBridge['control'],
+      control: { call },
     }
 
     ProcessesPorts.open('s1')

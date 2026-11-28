@@ -57,7 +57,7 @@ describe('native orchestration client', () => {
       expect(f.event).toHaveBeenCalledExactlyOnceWith({ kind: 'config', value: { ui: UiSettings.defaultValue() } })
       const clicked = vi.fn(); f.bridge.onNotice(clicked); f.notice('id')
       expect(clicked).toHaveBeenCalledExactlyOnceWith('id', 'clicked')
-      f.snapshot.groups = [{ key: 'session', group: 'working' } as never]
+      f.snapshot.groups = [{ key: 'session', group: 'working' }]
       f.groups()
       expect(f.bridge.sessionGroups.assignments()).toEqual(f.snapshot.groups)
     } finally { f.close() }
@@ -136,8 +136,8 @@ describe('native orchestration client', () => {
       controller.abort(); await Promise.resolve(); await Promise.resolve()
       release(); await rejected
       expect(publicRead).toHaveBeenCalledTimes(1)
-      expect(publicRead.mock.calls[0]![3]).toBe(65536)
-      expect(publicRead.mock.calls[0]![4].aborted).toBe(true)
+      expect(publicRead.mock.calls[0][3]).toBe(65536)
+      expect(publicRead.mock.calls[0][4].aborted).toBe(true)
       expect(f.notices).toHaveBeenCalledTimes(1)
       expect(f.invoked).toHaveBeenCalledTimes(1)
     } finally { release(); publicRead.mockRestore(); media.stop(); f.close(); await rm(root, { recursive: true, force: true }) }

@@ -38,7 +38,7 @@ describe('app-client-ui/renderer/uiSettings/wheelSpeed', () => {
     Object.defineProperty(element, 'clientHeight', { value: 200 })
     Object.defineProperty(element, 'scrollTop', { value: options?.offset ?? 0, writable: true })
     const scrollBy = vi.fn()
-    element.scrollBy = scrollBy as unknown as HTMLElement['scrollBy'];
+    element.scrollBy = scrollBy;
     (options?.parent ?? document.body).append(element)
     return { element, scrollBy }
   }

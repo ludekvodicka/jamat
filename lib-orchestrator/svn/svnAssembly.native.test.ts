@@ -87,4 +87,17 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('SvnAssem
       expect(running).toBe(0)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
+
+  it('marks a moved directory and its untouched copied descendants with copied: true, and leaves ordinary files unmarked', async () => {
+    const { root, wc, svn } = await fixture('native-assembly-copied')
+    try {
+      const moved = await svn.run(wc, ['move', 'app/deep', 'app/moved'])
+      expect(moved.code, moved.stderr).toBe(0)
+      const assembly = await new SvnAssemblyReader(svn).read(wc)
+      expect(assembly.nodes.find((node) => node.path === 'app/moved')?.copied).toBe(true)
+      expect(assembly.nodes.find((node) => node.path === 'app/moved/file0.txt')?.copied).toBe(true)
+      expect(assembly.nodes.find((node) => node.path === 'app/file1.txt')?.copied).toBeUndefined()
+      expect(assembly.nodes.find((node) => node.path === 'app/new.txt')?.copied).toBeUndefined()
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
 })

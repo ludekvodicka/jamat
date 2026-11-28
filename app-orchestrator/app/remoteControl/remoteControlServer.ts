@@ -156,7 +156,7 @@ export class RemoteControlServer {
     if (this.startPromise)
       try { await this.startPromise } catch {}
     await this.closeTransport()
-    this.audit.flush()
+    await this.audit.flushAsync()
     this.descriptorValue = null
   }
 

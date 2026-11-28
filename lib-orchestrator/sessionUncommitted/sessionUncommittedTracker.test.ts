@@ -286,4 +286,55 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('lib-orch
       await cache.flush()
     } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
   })
+
+  it('ignores foreign svn:ignore edits on a directory touched by a build and settles stale cached directory shell claims', async () => {
+    const { root, wc, transcripts, run } = await fixture('tracker-dir-props')
+    try {
+      await run(wc, ['mkdir', 'app'])
+      await run(wc, ['commit', '-m', 'App directory'])
+      // Foreign property edit on the versioned directory, like another task editing svn:ignore.
+      await run(wc, ['propset', 'svn:ignore', 'dist\nDockerfile.dockerignore\n', 'app'])
+      const appDir = join(wc, 'app')
+      const startedAt = Date.now() - 2_000
+      writeFileSync(join(transcripts, 'native-1.jsonl'), `${prompt('build')}\n${[
+        JSON.stringify({ type: 'assistant', timestamp: new Date(startedAt).toISOString(), message: { content: [
+          { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: `cd "${appDir}" && pnpm build` } }] } }),
+        JSON.stringify({ type: 'user', timestamp: new Date(startedAt + 10_000).toISOString(), message: { content: [
+          { type: 'tool_result', tool_use_id: 'b1', content: 'ok' }] } }),
+      ].join('\n')}\n`)
+      // Creating an ignored child moves `app`'s directory mtime inside the shell run window.
+      mkdirSync(join(appDir, 'dist'))
+      const candidates = [candidate('s1', 'native-1', wc)]
+      const fresh = trackerOf(root, transcriptsOf(transcripts))
+      expect(await fresh.tracker.scan(candidates)).toEqual({})
+      expect(await fresh.tracker.claims('s1')).toEqual({ touched: [], shellRuns: expect.any(Array) })
+      await fresh.cache.flush()
+
+      // A cache saved by an older build may already hold a stale `shell` claim on `app`; the scan settles it.
+      const cacheFile = join(root, 'orchestrator-stale', 'session-claims.json')
+      const staleCache = new ClaimCache(cacheFile, () => Date.now())
+      staleCache.scheduleWrite(() => ({
+        schema: 2,
+        sessions: {
+          s1: {
+            nativeIds: ['native-1'],
+            cursors: {},
+            claims: [{ path: appDir, source: 'shell', lastWriteAt: startedAt + 500, settledAt: null }],
+            shellRuns: [],
+            seenAt: Date.now(),
+          },
+        },
+      }))
+      await staleCache.flush()
+      const reloaded = new SessionUncommittedTracker({
+        transcripts: transcriptsOf(transcripts),
+        appData: process.env.APPDATA ?? '',
+        cache: new ClaimCache(cacheFile, () => Date.now()),
+        now: () => Date.now(),
+      })
+      expect(await reloaded.scan(candidates)).toEqual({})
+      expect((await reloaded.claims('s1'))?.touched).toEqual([])
+      await reloaded.flush()
+    } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
+  })
 })

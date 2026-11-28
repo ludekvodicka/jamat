@@ -44,12 +44,12 @@ describe('TerminalOutput', () => {
     await output.setVisible(false)
     await output.frame({ type: 'terminal.snapshot-start', streamId: 's', index: 0, reset: true, projection: header })
     const chunks = ['A'.repeat(500_000), 'B'.repeat(500_000)]
-    await output.frame({ type: 'terminal.snapshot-chunk', streamId: 's', index: 1, data: chunks[0]! })
+    await output.frame({ type: 'terminal.snapshot-chunk', streamId: 's', index: 1, data: chunks[0] })
     let fits = 0
     const fit = { fit: () => { fits++; terminal.resize(120, 40) }, proposeDimensions: () => ({ cols: 120, rows: 40 }) }
     expect(output.measure(fit)).toBeNull()
     await output.setVisible(true)
-    await output.frame({ type: 'terminal.snapshot-chunk', streamId: 's', index: 2, data: chunks[1]! })
+    await output.frame({ type: 'terminal.snapshot-chunk', streamId: 's', index: 2, data: chunks[1] })
     await output.frame({ type: 'terminal.snapshot-end', streamId: 's', index: 3 })
     expect(output.measure(fit)).toEqual({ cols: 120, rows: 40 })
     expect(fits).toBe(0)

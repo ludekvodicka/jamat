@@ -17,6 +17,7 @@ const conflictSet: z.ZodType<SvnActionConflictSet> = z.strictObject({ readAt: ti
     kind: z.enum(['text', 'property', 'tree', 'diverged']), shape: z.custom<SvnActionConflictSet['entries'][number]['shape']>(SvnConflictShapes.isShape),
     state: z.enum(['rule', 'agent', 'person', 'settled']), options: z.array(option), rule: option.optional(),
     by: z.enum(['jamat', 'agent', 'merger', 'person']).optional(), settledWith: option.optional(), saved: z.string().optional(), confirmedLoss: z.literal(true).optional(),
+    agentAuthorized: z.literal(true).optional(),
     journal: z.strictObject({ option, done: count }).optional(),
     facts: z.strictObject({ reason: z.enum(['edited', 'obstructed', 'deleted', 'missing', 'unversioned', 'added', 'replaced', 'moved-away', 'moved-here', 'unrecognized']).optional(),
       action: z.enum(['edited', 'added', 'deleted', 'replaced', 'unrecognized']).optional(), localKind: nodeKind.optional(), incomingKind: nodeKind.optional(),

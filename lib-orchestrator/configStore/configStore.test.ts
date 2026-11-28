@@ -365,4 +365,24 @@ describe('lib-orchestrator/configStore/configStore', () => {
     const store = ConfigStore.load(configDir)
     expect(() => store.saveSection(uiSpec, { fontScalePercent: 100 })).toThrow(/read-only/)
   })
+
+  it('reuses cached raw within statTtlMilliseconds while fresh reads and saves observe external edits immediately', () => {
+    const configDir = mkdtempSync(join(tmpdir(), 'jamat-v3-config-ttl-'))
+    created.push(configDir)
+    const configFile = join(configDir, 'config.json')
+    writeFileSync(configFile, JSON.stringify({ schemaVersion: 1, ui: { fontScalePercent: 100 } }), 'utf8')
+    const store = ConfigStore.load(configDir, {
+      snapshotsDirectory: join(configDir, 'snapshots'),
+      statTtlMilliseconds: 60_000,
+    })
+
+    expect(store.readSection(uiSpec)).toEqual({ fontScalePercent: 100 })
+    writeFileSync(configFile, JSON.stringify({ schemaVersion: 1, ui: { fontScalePercent: 140 } }), 'utf8')
+    const future = new Date(Date.now() + 5_000)
+    utimesSync(configFile, future, future)
+
+    expect(store.readSection(uiSpec)).toEqual({ fontScalePercent: 100 })
+    expect(store.readSection(uiSpec, { fresh: true })).toEqual({ fontScalePercent: 140 })
+    expect(store.readSection(uiSpec)).toEqual({ fontScalePercent: 140 })
+  })
 })

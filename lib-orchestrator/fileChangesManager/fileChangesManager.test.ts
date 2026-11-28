@@ -157,6 +157,52 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
     expect(await instance.sessionChanges(context, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['src/scripted.ts', 'abs.ts'] } })
   })
 
+  it('does not claim a versioned modified directory from a build mtime, child edit or stale claim, while still claiming untracked directories', async () => {
+    const root = cwd()
+    const startedAt = 1_700_000_000_000
+    const appDir = join(root, 'AppDevelopmentUi')
+    const freshDir = join(root, 'fresh')
+    mkdirSync(appDir, { recursive: true })
+    mkdirSync(freshDir, { recursive: true })
+    utimesSync(appDir, (startedAt + 2_000) / 1_000, (startedAt + 2_000) / 1_000)
+    utimesSync(freshDir, (startedAt + 2_000) / 1_000, (startedAt + 2_000) / 1_000)
+    const observed: { root: string; entries: readonly { absolutePath: string; nodeKind: string }[] }[] = []
+    const adapter: FileChangesVcs = { ...vcs(root), id: 'svn', async status() {
+      return {
+        ok: true,
+        value: {
+          externalRoots: [],
+          entries: [
+            { absolutePath: appDir, repositoryPath: 'AppDevelopmentUi', nodeKind: 'directory' as const,
+              status: 'modified' as const, previousAbsolutePath: null, previousRepositoryPath: null, gitState: null },
+            { absolutePath: freshDir, repositoryPath: 'fresh', nodeKind: 'directory' as const,
+              status: 'untracked' as const, previousAbsolutePath: null, previousRepositoryPath: null, gitState: null },
+          ],
+        },
+      }
+    } }
+    const instance = new FileChangesManager({
+      diffExecutor: new FileDiffComputer(),
+      vcsAdapters: [adapter],
+      statusObserved: (observedRoot, entries) => observed.push({ root: observedRoot, entries }),
+      transcriptResolver: { async resolve(input) { return { agentId: input.agentId, nativeSessionId: input.nativeSessionId, file: 'x', mtimeMs: 0, size: 0 } },
+        async subagentFiles() { return [] } },
+      logReaders: [{ agentId: 'claude', subagentsSince: () => null, async load() { return [] }, async shellRuns() {
+        return [{ command: `cd "${appDir}" && mkdir "${freshDir}" && pnpm build`, startedAt, endedAt: startedAt + 5_000 }]
+      } }],
+    })
+    const context = { sessionId: 'session', cwd: root, agent: { agentId: 'claude' as const, nativeSessionId: 'native' } }
+    const staleClaims = {
+      claims: async () => ({
+        touched: [appDir, join(appDir, 'src', 'a.ts')],
+        shellRuns: [{ command: `cd "${appDir}" && mkdir "${freshDir}" && pnpm build`, startedAt, endedAt: startedAt + 5_000 }],
+      }),
+    }
+
+    expect(await instance.sessionChanges(context, 'svn', staleClaims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['fresh'] } })
+    expect(observed).toEqual([{ root, entries: [{ absolutePath: freshDir, nodeKind: 'directory' }] }])
+  })
+
   describe('sessionChanges with a claims port', () => {
     const entryOf = (root: string, name: string) => ({ absolutePath: join(root, name), repositoryPath: name, nodeKind: 'file' as const,
       status: 'modified' as const, previousAbsolutePath: null, previousRepositoryPath: null, gitState: null })

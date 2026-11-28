@@ -214,7 +214,10 @@ class ClaudeMutationRules extends SessionMutationRules {
     if (!JsonShape.isRecord(raw)) return
     const record = raw as ClaudeRecord
     const createdAt = this.time(record.timestamp)
-    if (this.role === 'session') {
+    // Only conversation turns carry live tool calls/results; auxiliary records such as
+    // `api-request-blob` echo earlier `tool_use` blocks after their `tool_result` and would leak forever.
+    if (record.type !== 'assistant' && record.type !== 'user') return
+    if (this.role === 'session' && record.type === 'user') {
       const message = ClaudeMutationRules.userMessage(record)
       if (message !== null) {
         const groupId = typeof record.uuid === 'string' ? record.uuid : `claude-message-${this.sequence}`
@@ -224,17 +227,18 @@ class ClaudeMutationRules extends SessionMutationRules {
     }
     for (const block of ClaudeMutationRules.blocks(record.message?.content)) {
       if (this.role === 'session'
+        && record.type === 'assistant'
         && block.type === 'tool_use'
         && block.name === ClaudeMutationRules.spawnToolNameConst
         && typeof block.id === 'string'
         && this.groups > 0)
         events.spawn(block.id, this.groups - 1)
-      this.collect(block, events, createdAt)
+      this.collect(record.type, block, events, createdAt)
     }
   }
 
-  private collect(block: ClaudeContentBlock, events: SessionMutationEvents, createdAt: number): void {
-    if (block.type === 'tool_use' && typeof block.id === 'string') {
+  private collect(recordType: 'assistant' | 'user', block: ClaudeContentBlock, events: SessionMutationEvents, createdAt: number): void {
+    if (recordType === 'assistant' && block.type === 'tool_use' && typeof block.id === 'string') {
       const command = ClaudeMutationRules.inputOf(block.input).command
       if (ClaudeMutationRules.shellToolNamesConst.includes(block.name) && typeof command === 'string')
         this.shells.set(block.id, { command, startedAt: createdAt })
@@ -244,7 +248,7 @@ class ClaudeMutationRules extends SessionMutationRules {
         : ClaudeMutationRules.mutationOf(block, createdAt, this.sequence)
       if (mutation !== null) this.pending.set(block.id, { group, mutation })
     }
-    else if (block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
+    else if (recordType === 'user' && block.type === 'tool_result' && typeof block.tool_use_id === 'string') {
       const shell = this.shells.get(block.tool_use_id)
       this.shells.delete(block.tool_use_id)
       if (shell !== undefined) events.shellRun({ ...shell, endedAt: createdAt })

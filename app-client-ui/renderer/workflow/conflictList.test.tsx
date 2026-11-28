@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionSvnConflictInfo, SvnConflictState } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { ConflictGroups, ConflictList, type ConflictListPorts } from './conflictList'
+import { ConflictBatch, ConflictGroups, ConflictList, type ConflictListPorts } from './conflictList'
 
 describe('app-client-ui/renderer/workflow/conflictList', () => {
   afterEach(() => cleanup())
@@ -15,7 +15,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
     path, kind: 'text', state, description: `${path} changed on both sides.`, by: null, saved: null, options: [], ...extra,
   })
 
-  it('draws three groups from a mixed list, in the order fixed, the merger\'s, the person\'s, with the library\'s words', () => {
+  it('draws three groups from a mixed list, open items first then merger then fixed, with the library\'s words', () => {
     render(<ConflictList summary="4 conflicts: Jamat fixed 1, merger on 1, 2 need you" conflicts={{ more: 0, entries: [
       entry('.aidocs/engines', 'person', { kind: 'tree', description: 'Your session added this folder with 2 files; r421 added it with 3 files.' }),
       entry('src/a.ts', 'agent'),
@@ -24,7 +24,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
     ] }} ports={portsOf()} />)
 
     const list = screen.getByRole('region', { name: '4 conflicts: Jamat fixed 1, merger on 1, 2 need you' })
-    expect(within(list).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Fixed', 'Merger works on', 'Needs you'])
+    expect(within(list).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs you', 'Merger works on', 'Fixed'])
     const person = within(list).getByRole('region', { name: 'Needs you' })
     expect(within(person).getAllByRole('listitem').map((row) => row.querySelector('.workflow__conflict-path')?.textContent))
       .toEqual(['.aidocs/engines', 'src/b.ts'])
@@ -202,5 +202,167 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   it('offers no brief while the set has none', () => {
     render(<ConflictList summary="1 conflict needs you" conflicts={{ more: 0, entries: [entry('a.ts', 'person')] }} ports={portsOf()} />)
     expect(screen.queryByRole('button', { name: 'Open brief' })).toBeNull()
+  })
+
+  const textBatchOptions = [
+    { id: 'merged' as const, label: 'Merge', note: 'edit the file to the merged text; then it is marked resolved', loses: 'nothing' as const },
+    { id: 'take-incoming' as const, label: 'Take incoming', note: 'takes the version of r2 and drops the session\'s own changes', loses: 'mine' as const },
+    { id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s version; what r2 brought is dropped', loses: 'incoming' as const },
+  ]
+
+  it('offers Take incoming for eligible open rows, warns with settle and open counts, and calls resolveAll with confirm false (D16)', async () => {
+    const resolveAll = vi.fn(async () => null)
+    const ports: ConflictListPorts = { ...portsOf(), resolveAll }
+    const treeOnlyKeepMine = [{ id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s folder', loses: 'incoming' as const }]
+    render(<ConflictList summary="4 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('src/a.ts', 'person', { options: textBatchOptions }),
+      entry('src/b.ts', 'person', { options: textBatchOptions }),
+      entry('src/c.ts', 'agent', { options: textBatchOptions }),
+      entry('docs/tree', 'person', { kind: 'tree', options: treeOnlyKeepMine }),
+      entry('src/done.ts', 'settled', { options: textBatchOptions }),
+      entry('src/rule.ts', 'rule', { options: textBatchOptions }),
+    ] }} ports={ports} />)
+
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    const takeIncoming = (): HTMLElement => within(bar).getByRole('button', { name: /^Take incoming \(3\)/ })
+    expect(takeIncoming().textContent).toBe('Take incoming (3)')
+    expect(within(bar).getByRole('button', { name: 'Keep mine (4)' })).toBeTruthy()
+
+    fireEvent.click(takeIncoming())
+    expect(takeIncoming().textContent).toBe('Take incoming (3)?')
+    const warning = screen.getByRole('alert').textContent
+    expect(warning).toContain('3 paths')
+    expect(warning).toContain('1 stays open')
+    expect(warning).toContain('takes the version of r2 and drops the session\'s own changes')
+    expect(resolveAll).not.toHaveBeenCalled()
+
+    fireEvent.click(takeIncoming())
+    await waitFor(() => expect(resolveAll).toHaveBeenCalledExactlyOnceWith([
+      { path: 'src/a.ts', kind: 'text' },
+      { path: 'src/b.ts', kind: 'text' },
+      { path: 'src/c.ts', kind: 'text' },
+    ], 'take-incoming', false))
+  })
+
+  it('sends confirm true for Keep mine whenever any eligible open row loses incoming work (D16, V4)', async () => {
+    const resolveAll = vi.fn(async () => null)
+    const ports: ConflictListPorts = { ...portsOf(), resolveAll }
+    const losslessKeep = { id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s file without dropping incoming work', loses: 'nothing' as const }
+    const incomingKeep = { id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s version; what r2 brought is dropped', loses: 'incoming' as const }
+    render(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('src/first.ts', 'person', { options: [losslessKeep] }),
+      entry('src/second.ts', 'person', { options: [incomingKeep] }),
+    ] }} ports={ports} />)
+
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    const keepMine = (): HTMLElement => within(bar).getByRole('button', { name: /^Keep mine \(2\)/ })
+    fireEvent.click(keepMine())
+    expect(screen.getByRole('alert').textContent).toContain('what r2 brought is dropped')
+    fireEvent.click(keepMine())
+    await waitFor(() => expect(resolveAll).toHaveBeenCalledExactlyOnceWith([
+      { path: 'src/first.ts', kind: 'text' },
+      { path: 'src/second.ts', kind: 'text' },
+    ], 'keep-mine', true))
+  })
+
+  it('names unlisted conflicts in the batch warning when more is above 0 (D16)', () => {
+    const ports: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(async () => null) }
+    render(<ConflictList summary="55 conflicts need you" conflicts={{ more: 5, entries: [
+      entry('src/a.ts', 'person', { options: textBatchOptions }),
+      entry('src/b.ts', 'person', { options: textBatchOptions }),
+    ] }} ports={ports} />)
+
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Take incoming (2)' }))
+    expect(screen.getByRole('alert').textContent).toContain('5 more conflicts are not listed and stay open')
+  })
+
+  it('draws no batch bar for one open row or a port without resolveAll, and disables an unadmitted batch option (D16, V18)', () => {
+    const withBatch: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(async () => null) }
+    const { rerender } = render(<ConflictList summary="1 conflict needs you" conflicts={{ more: 0, entries: [
+      entry('src/a.ts', 'person', { options: textBatchOptions }),
+      entry('src/settled.ts', 'settled', { options: textBatchOptions }),
+      entry('src/rule.ts', 'rule', { options: textBatchOptions }),
+    ] }} ports={withBatch} />)
+    expect(screen.queryByRole('group', { name: 'Settle open conflicts' })).toBeNull()
+
+    rerender(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('src/a.ts', 'person', { options: textBatchOptions }),
+      entry('src/b.ts', 'person', { options: textBatchOptions }),
+    ] }} ports={portsOf()} />)
+    expect(screen.queryByRole('group', { name: 'Settle open conflicts' })).toBeNull()
+
+    const mergeOnly = [{ id: 'merged' as const, label: 'Merge', note: 'mark resolved', loses: 'nothing' as const }]
+    rerender(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('src/a.ts', 'person', { options: mergeOnly }),
+      entry('src/b.ts', 'person', { options: [textBatchOptions[1]] }),
+    ] }} ports={withBatch} />)
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    expect((within(bar).getByRole('button', { name: 'Take incoming (1)' }) as HTMLButtonElement).disabled).toBe(false)
+    expect((within(bar).getByRole('button', { name: 'Keep mine (0)' }) as HTMLButtonElement).disabled).toBe(true)
+    expect(ConflictBatch.of([entry('src/rule.ts', 'rule', { options: textBatchOptions }), entry('src/settled.ts', 'settled', { options: textBatchOptions })], 'take-incoming'))
+      .toEqual({ eligible: [], skipped: 0, confirm: false, choice: null })
+  })
+
+  it('shows a batch refusal as an alert and disables row options while the batch runs (D16, V18)', async () => {
+    let finishBatch!: (answer: string | null) => void
+    const resolveAll = vi.fn(() => new Promise<string | null>((resolve) => { finishBatch = resolve }))
+    const ports: ConflictListPorts = { ...portsOf(), resolveAll }
+    render(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('src/a.ts', 'person', { options: textBatchOptions }),
+      entry('src/b.ts', 'person', { options: textBatchOptions }),
+    ] }} ports={ports} />)
+
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    const takeIncoming = (): HTMLElement => within(bar).getByRole('button', { name: /^Take incoming \(2\)/ })
+    fireEvent.click(takeIncoming())
+    fireEvent.click(takeIncoming())
+
+    const rowOptions = screen.getByRole('group', { name: 'Options for src/a.ts' })
+    for (const button of within(rowOptions).getAllByRole('button'))
+      expect((button as HTMLButtonElement).disabled).toBe(true)
+
+    finishBatch('1 settled before this. Settle failed: file is locked')
+    expect((await screen.findByRole('alert')).textContent).toBe('1 settled before this. Settle failed: file is locked')
+    for (const button of within(rowOptions).getAllByRole('button'))
+      expect((button as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('titles the open group by owner, keeping Merger works on and rejecting an unknown owner (D18)', () => {
+    const mixed = { more: 0, entries: [
+      entry('docs/x.md', 'rule', { by: 'jamat' }),
+      entry('src/a.ts', 'agent'),
+      entry('src/b.ts', 'person'),
+    ] }
+    const { rerender } = render(<ConflictList summary="3 conflicts: Jamat fixed 1, merger on 1, the worker resolves 1" conflicts={mixed} owner="worker" ports={portsOf()} />)
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['The worker resolves', 'Merger works on', 'Fixed'])
+    expect(within(screen.getByRole('region', { name: 'The worker resolves' })).getByText('src/b.ts')).toBeTruthy()
+
+    rerender(<ConflictList summary="3 conflicts: Jamat fixed 1, merger on 1, 1 needs you" conflicts={mixed} owner="person" ports={portsOf()} />)
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs you', 'Merger works on', 'Fixed'])
+
+    rerender(<ConflictList summary="3 conflicts: Jamat fixed 1, merger on 1, 1 needs you" conflicts={mixed} ports={portsOf()} />)
+    expect(screen.getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs you', 'Merger works on', 'Fixed'])
+
+    expect(() => ConflictGroups.of([entry('src/b.ts', 'person')], 'merger' as 'person')).toThrow(/Unknown conflict owner/)
+  })
+
+  it('offers Let agent decide on open person rows and batch bar when delegateToAgent is provided, and shows a refusal on failure', async () => {
+    const delegateToAgent = vi.fn(async () => null as string | null)
+    const ports: ConflictListPorts = { ...portsOf(), delegateToAgent }
+    render(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
+      entry('AppWorkerAgentUi/renderer/flows', 'person', { kind: 'tree', options: folderOptions }),
+      entry('src/other.ts', 'person', { options: folderOptions.slice(1) }),
+      entry('src/done.ts', 'settled', { by: 'agent', options: folderOptions }),
+    ] }} ports={ports} />)
+
+    const treeRow = screen.getByRole('group', { name: 'Options for AppWorkerAgentUi/renderer/flows' })
+    fireEvent.click(within(treeRow).getByRole('button', { name: 'Let agent decide' }))
+    await waitFor(() => expect(delegateToAgent).toHaveBeenCalledWith('AppWorkerAgentUi/renderer/flows'))
+
+    delegateToAgent.mockResolvedValueOnce('Let agent decide failed: worker unavailable')
+    const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
+    fireEvent.click(within(bar).getByRole('button', { name: 'Let agent decide (2)' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Let agent decide failed: worker unavailable')
   })
 })

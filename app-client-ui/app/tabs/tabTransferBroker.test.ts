@@ -245,7 +245,7 @@ describe('app-client-ui/app/tabs/tabTransferBroker', () => {
     broker.start('token', payload, 'source')
 
     params.serial = 2
-    ;(params.sidebar as { width: number }).width = 999
+    ;(params.sidebar).width = 999
 
     const lease = await broker.prepare('token', 'target')
     expect(lease?.panel.params).toEqual({ serial: 1, sidebar: { width: 280 } })

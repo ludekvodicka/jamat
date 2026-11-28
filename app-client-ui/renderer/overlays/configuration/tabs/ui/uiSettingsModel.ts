@@ -24,6 +24,7 @@ export type UiSettingsInput =
   | { input: 'terminal-scroll-speed'; percent: number }
   | { input: 'activate-session-on-document'; value: boolean }
   | { input: 'sessions-nest'; key: UiSettingsNestingKey; value: boolean }
+  | { input: 'sessions-show-helper-processes'; value: boolean }
   | { input: 'session-completed-notice'; value: boolean }
   | { input: 'session-completed-notice-sound'; value: boolean }
 
@@ -66,6 +67,7 @@ export class UiSettingsModel {
       && buffer.terminalScrollSpeedPercent === loaded.terminalScrollSpeedPercent
       && (buffer.activateSessionOnDocument === true) === (loaded.activateSessionOnDocument === true)
       && UiSettings.nestingKeysConst.every((key) => (buffer[key] !== false) === (loaded[key] !== false))
+      && (buffer.sessionsShowHelperProcesses === true) === (loaded.sessionsShowHelperProcesses === true)
       && (buffer.sessionCompletedNotice !== false) === (loaded.sessionCompletedNotice !== false)
       && (buffer.sessionCompletedNoticeSound === true) === (loaded.sessionCompletedNoticeSound === true))
   }
@@ -114,6 +116,8 @@ export class UiSettingsModel {
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, activateSessionOnDocument: input.value }))
     else if (input.input === 'sessions-nest')
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, [input.key]: input.value }))
+    else if (input.input === 'sessions-show-helper-processes')
+      return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, sessionsShowHelperProcesses: input.value }))
     else if (input.input === 'session-completed-notice')
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, sessionCompletedNotice: input.value }))
     else if (input.input === 'session-completed-notice-sound')

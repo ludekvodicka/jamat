@@ -7,7 +7,7 @@ describe('app-client-ui/app/fileViewer/fileHtmlPreviewStore', () => {
     const store = new FileHtmlPreviewStore()
     const id = store.register('window-1', '<!doctype html><script>1</script>')
     expect(id).toMatch(/^[0-9a-f-]+$/)
-    expect(new TextDecoder().decode(store.read(id)!)).toBe('<!doctype html><script>1</script>')
+    expect(new TextDecoder().decode(store.read(id))).toBe('<!doctype html><script>1</script>')
 
     store.release('window-2', id)
     expect(store.read(id)).not.toBeNull()
@@ -35,7 +35,7 @@ describe('app-client-ui/app/fileViewer/fileHtmlPreviewStore', () => {
     for (let index = 0; index <= FileHtmlPreviewStore.maxEntriesConst; index += 1)
       ids.push(store.register('window-1', `<p>${index}</p>`))
 
-    expect(store.read(ids[0]!)).toBeNull()
+    expect(store.read(ids[0])).toBeNull()
     expect(store.read(ids.at(-1)!)).not.toBeNull()
     expect(() => store.register('window-1', 123 as unknown as string)).toThrow(/must be a string/)
     expect(() => store.register('window-1', 'a'.repeat(FileHtmlPreviewStore.maxBytesConst + 1)))

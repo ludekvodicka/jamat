@@ -62,6 +62,36 @@ describe('lib-orchestrator/sessionUncommitted/claims/sessionClaims', () => {
     expect(claims.all()).toEqual([{ path, source: 'shell', lastWriteAt: t0 + 500, settledAt: null }])
   })
 
+  it('takes no shell claim on a directory whose mtime moved during a build command', () => {
+    const dir = join(cwd, 'app')
+    utimesSync(dir, new Date(t0 + 500), new Date(t0 + 500))
+    const claims = new SessionClaims({ cwd, root })
+    claims.addShellRuns([{ command: `cd "${dir}" && pnpm build`, startedAt: t0, endedAt: t0 + 1_000 }])
+    expect(claims.all()).toEqual([])
+  })
+
+  it('settles a stale directory claim whose only dirty reason is props, while keeping added directories and file props dirty', () => {
+    const dirProps = join(cwd, 'app')
+    const dirAdded = join(cwd, 'fresh')
+    const fileProps = join(cwd, 'a.ts')
+    const claims = new SessionClaims({
+      cwd,
+      root,
+      claims: [
+        { path: dirProps, source: 'shell', lastWriteAt: t0, settledAt: null },
+        { path: dirAdded, source: 'status', lastWriteAt: t0, settledAt: null },
+        { path: fileProps, source: 'shell', lastWriteAt: t0, settledAt: null },
+      ],
+    })
+    const dirty = claims.settle(new Map<string, SvnPathFacts>([
+      [dirProps, { state: { kind: 'dirty', reason: 'props' }, changedAtMs: t0 - minute, directory: true }],
+      [dirAdded, { state: { kind: 'dirty', reason: 'added' }, changedAtMs: null, directory: true }],
+      [fileProps, { state: { kind: 'dirty', reason: 'props' }, changedAtMs: t0 - minute }],
+    ]), t0 + minute)
+    expect(dirty.map((claim) => claim.path)).toEqual([dirAdded, fileProps])
+    expect(claims.open().map((claim) => claim.path)).toEqual([dirAdded, fileProps])
+  })
+
   it('takes a status claim only for the session whose run names the directory of the written file', () => {
     const path = file('gen/out.ts', t0 + 500)
     const builder = new SessionClaims({ cwd, root })
@@ -118,12 +148,20 @@ describe('lib-orchestrator/sessionUncommitted/claims/sessionClaims', () => {
     expect(claims.open()).toHaveLength(1)
   })
 
-  it('keeps each shell run once and only the newest 2,000', () => {
+  it('keeps each shell run once, compacts long commands and retains only the newest maxShellRunsConst', () => {
     const claims = new SessionClaims({ cwd, root })
-    const runs = Array.from({ length: 2_100 }, (_, index) => ({ command: 'true', startedAt: index, endedAt: index + 1 }))
+    const total = SessionClaims.maxShellRunsConst + 50
+    const runs = Array.from({ length: total }, (_, index) => ({ command: 'true', startedAt: index, endedAt: index + 1 }))
     claims.addShellRuns(runs)
     claims.addShellRuns(runs.slice(-10))
     expect(claims.shellRuns()).toHaveLength(SessionClaims.maxShellRunsConst)
-    expect(claims.shellRuns()[0]!.startedAt).toBe(100)
+    expect(claims.shellRuns()[0]!.startedAt).toBe(50)
+
+    const path = file('gen/out.ts', t0 + 500)
+    const longCommand = `node -e "${'/* pad */ '.repeat(60)}write('gen/out.ts')"`
+    claims.addShellRuns([{ command: longCommand, startedAt: t0, endedAt: t0 + 1_000 }])
+    expect(claims.all()).toEqual([{ path, source: 'shell', lastWriteAt: t0 + 500, settledAt: null }])
+    expect(claims.shellRuns().at(-1)!.command.length).toBeLessThanOrEqual(512)
+    expect(claims.shellRuns().at(-1)!.command).toContain('gen/out.ts')
   })
 })

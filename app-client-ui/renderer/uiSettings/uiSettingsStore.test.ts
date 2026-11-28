@@ -36,6 +36,7 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     }
@@ -242,6 +243,16 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
 
     const { sessionsNestTickets: _absent, ...legacy } = value(100)
     UiSettingsStore.preview(legacy)
+    UiSettingsStore.committed(value(100))
+    expect(UiSettingsStore.current()).toEqual(value(100))
+
+    const helpersOn = { ...value(100), sessionsShowHelperProcesses: true }
+    UiSettingsStore.preview(helpersOn)
+    UiSettingsStore.committed(value(100))
+    expect(UiSettingsStore.current()).toEqual(helpersOn)
+
+    const { sessionsShowHelperProcesses: _absentHelpers, ...legacyHelpers } = value(100)
+    UiSettingsStore.preview(legacyHelpers)
     UiSettingsStore.committed(value(100))
     expect(UiSettingsStore.current()).toEqual(value(100))
   })

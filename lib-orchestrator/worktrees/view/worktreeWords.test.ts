@@ -225,17 +225,29 @@ describe('WorktreeWords', () => {
       ['Publish verified changes', true, undefined],
       [WorktreeWords.recheckConst, false, 'Only after you edit files in the worktree'],
       [WorktreeWords.prepareAgainConst, false, 'Only to take newer repository changes first'],
+      ['Back to work', false, undefined],
+      ['Open in VS Code', false, undefined],
     ])
     const needsPrep: WorktreeLifecycle = { ...ready, preparation: { ...prepared, checks: 'pending', checkedAt: undefined } }
     expect(WorktreeWords.reviewReady(needsPrep)).toBe(false)
     expect(step(needsPrep)).toEqual([
       [WorktreeWords.recheckConst, true, undefined],
       [WorktreeWords.prepareAgainConst, false, 'Only to take newer repository changes first'],
+      ['Back to work', false, undefined],
+      ['Open in VS Code', false, undefined],
     ])
     expect(step({ ...needsPrep, knownIncoming: { paths: ['a.txt'], at: 1 } })).toEqual([
       [WorktreeWords.recheckConst, false, 'Only after you edit files in the worktree'],
       [WorktreeWords.prepareAgainConst, true, undefined],
+      ['Back to work', false, undefined],
+      ['Open in VS Code', false, undefined],
     ])
+    // Back to work keeps its command and confirm-stopped keeps its footer place.
+    const withRefusedStop: WorktreeLifecycle = { ...ready, execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0,
+      evidence: [], requestedBy: 'window', startedAt: 1, runId: 'r1', stopRefusedRunId: 'r1', stopRefusedPress: 'back-to-work' } }
+    const reviewActions = WorktreeWords.actions(withRefusedStop)
+    expect(WorktreeWords.command(reviewActions.find((action) => action.id === 'back-to-work')!)).toEqual({ operation: 'sessions.backToWork', body: {} })
+    expect(reviewActions.find((action) => action.id === 'confirm-stopped')?.place).toBeUndefined()
   })
 
   it('removes an ended requested run as the CLI does, by the run id, and removes a landed row by its own session', () => {

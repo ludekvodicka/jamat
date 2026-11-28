@@ -21,6 +21,8 @@ import type {
   SessionSetupAgreement,
   SessionsOpResult,
   SessionsSnapshot,
+  SessionWorkflowAction,
+  SessionWorkflowActionId,
   SessionWorktreeCleanupPhase,
   SvnFinishPhase,
   SvnFinishResult,
@@ -52,10 +54,12 @@ import type { SnapshotStore } from '../../ipc/snapshotStore'
 import type {
   ConfigurationTabId,
 } from '../../overlays/configuration/configurationTab.types'
+import type { FinalizeAgreement } from '../../overlays/finalize/finalizeCatalog'
 import { type FinalizeAsk, FinalizeAsks } from '../../overlays/finalize/finalizeModel'
 import { WorkflowPortsOf } from '../../workflow/workflowPorts'
 import type { LauncherIntent } from '../../overlays/launcher/launcherIntentStore'
 import type { ActiveTerminalStore } from '../../shell/activeTerminalStore'
+import type { SplitPrimaryActionRegistry, SplitPrimaryActionView } from '../../shell/splitPrimaryActionRegistry'
 import { AgentGlyph } from '../../sessions/agentGlyph'
 import { SessionDrag } from '../../sessions/sessionDrag'
 import type { SessionFinishRequests } from '../../sessions/sessionFinishRequests'
@@ -105,6 +109,7 @@ import {
   type SessionBadges,
   type SessionsNesting,
   SessionsTreeModel,
+  type SessionWorkflowPrimaryAction,
   type TreeNode,
   type TreeResult,
   type TreeStateGroup,
@@ -147,6 +152,9 @@ export interface SessionsTreePorts extends SavedSessionsFiltersPorts, SessionsGr
   /** The three nesting toggles of Settings, a preview included, so a cleared box redraws at once. */
   loadNesting(): SessionsNesting
   subscribeNesting(onChanged: (nesting: SessionsNesting) => void): () => void
+  /** Whether plain background shells and requested script runs appear in the tree, preview included. */
+  loadShowHelperProcesses(): boolean
+  subscribeShowHelperProcesses(onChanged: (show: boolean) => void): () => void
 }
 
 export interface SessionsTreeRemotePorts {
@@ -189,6 +197,13 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
     read(): ReadonlySet<string>
     subscribe(listener: () => void): () => void
   }
+  /** Local sessions whose Session actions item is currently active in a split view. */
+  openWorkflows?: {
+    read(): ReadonlySet<string>
+    subscribe(listener: () => void): () => void
+  }
+  /** Active split-pane primary actions (Commit files, Publish verified changes) for mounted tabs. */
+  splitPrimaryActions?: SplitPrimaryActionRegistry
   /** The terminal panel THIS workspace window has in front. */
   activeTerminal: ActiveTerminalStore
   /** Writes the intent and opens the launcher; what the launcher then does is its own business. */
@@ -260,13 +275,30 @@ type SessionsTrees = {
       remote: RemoteSessionsSections | null
     }[] })
 
-interface PendingConfirm {
-  targetKey: string
-  target: TerminalTarget
-  action: SessionAction
-  live: boolean
-  endedAt: number | null
-}
+type PendingConfirm =
+  | {
+      kind: 'session'
+      targetKey: string
+      target: TerminalTarget
+      action: SessionAction
+      live: boolean
+      endedAt: number | null
+    }
+  | {
+      kind: 'workflow'
+      targetKey: string
+      target: Extract<TerminalTarget, { kind: 'local' }>
+      workflowId: string
+      actionId: SessionWorkflowActionId
+      label: string
+    }
+  | {
+      kind: 'split'
+      targetKey: string
+      target: TerminalTarget
+      key: string
+      label: string
+    }
 
 /**
  * The row menu's whole world, captured when it opens: a short-lived menu does not follow the
@@ -328,6 +360,8 @@ interface SessionsTreeChrome {
   toggle(nodeId: string): void
   /** `chosen`: picked from a menu, which is deliberate already, so a Finish acts without arming first. */
   request(node: SessionTreeNode, action: SessionAction, chosen?: boolean): void
+  requestWorkflow(node: SessionTreeNode): void
+  requestSplitPrimary(node: SessionTreeNode): void
   launch(intent: LauncherIntent): void
   openTask(target: TerminalTarget, task: TabControlTaskRef, title: string): void
   openProcesses(sessionId: string): void
@@ -351,6 +385,8 @@ interface SessionsTreeChrome {
  * waiting for its second click, and which failures are worth a line of text.
  */
 const emptyRemoteTasks: ReadonlyMap<string, RemoteTaskListing> = new Map()
+const emptyWorkflows: ReadonlySet<string> = new Set()
+const emptySplitPrimaryActions: ReadonlyMap<string, SplitPrimaryActionView> = new Map()
 
 export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Element {
   const {
@@ -405,6 +441,29 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     changed()
     return stop
   }, [props.openTasks])
+  const [openWorkflowSessionIds, setOpenWorkflowSessionIds] = useState<ReadonlySet<string>>(
+    () => props.openWorkflows?.read() ?? emptyWorkflows,
+  )
+  useEffect(() => {
+    const workflows = props.openWorkflows
+    if (workflows === undefined) {
+      setOpenWorkflowSessionIds(emptyWorkflows)
+      return
+    }
+    const changed = (): void => {
+      const next = workflows.read()
+      setOpenWorkflowSessionIds((current) => current.size === next.size && [...current].every((id) => next.has(id))
+        ? current : next)
+    }
+    const stop = workflows.subscribe(changed)
+    changed()
+    return stop
+  }, [props.openWorkflows])
+  const splitPrimaryMap = useSyncExternalStore(
+    useCallback((listener) => props.splitPrimaryActions?.subscribe(listener) ?? (() => {}), [props.splitPrimaryActions]),
+    useCallback(() => props.splitPrimaryActions?.current() ?? emptySplitPrimaryActions, [props.splitPrimaryActions]),
+    useCallback(() => props.splitPrimaryActions?.current() ?? emptySplitPrimaryActions, [props.splitPrimaryActions]),
+  )
   const [expiryRevision, expireTasks] = useReducer((value: number) => value + 1, 0)
   const visibleTargetKeys = marksView.activeTargetKeys
   // Every session with a tab open in any workspace window, not only the one in front. The tree keeps
@@ -428,6 +487,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const [groupingMenu, setGroupingMenu] = useState<ContextMenuPosition | null>(null)
   const [view, setView] = useState<SessionsTabsView>(SessionsViewState.defaultConst)
   const [nesting, setNesting] = useState(() => ports.loadNesting())
+  const [showHelperProcesses, setShowHelperProcesses] = useState(() => ports.loadShowHelperProcesses())
   const [filterText, setFilterText] = useState('')
   // ONE set for both trees. A project node keeps its id wherever it is drawn, because it is the same
   // project: folding it away is a statement about that project, not about the section it happens to
@@ -451,8 +511,17 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
    * library hands back the commands to show and the hash to answer with.
    */
   const [setupAsk, setSetupAsk] = useState<
-    ({ sessionId: string; key: string } & SessionSetupAgreement) | null
+    ({ sessionId: string; key: string; workflow?: { targetKey: string; workflowId: string; action: SessionWorkflowAction } }
+      & SessionSetupAgreement) | null
   >(null)
+  const [workingAsk, setWorkingAsk] = useState<{
+    sessionId: string
+    key: string
+    targetKey: string
+    workflowId: string
+    action: SessionWorkflowAction
+    sentence: string
+  } | null>(null)
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set())
   const [awaitingAsk, changeAwaitingAsk] = useReducer(
     FinalizeAwait.reduce,
@@ -477,7 +546,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     const build = (stateGroup?: TreeStateGroup, group: SessionGroup = 'none'): TreeResult => SessionsTreeModel.build(
       local,
       { filters, filterText, now, inFront: visibleTargetKeys, tabbed: tabbedTargetKeys, stateGroup,
-        assignments, group, nesting, openTaskKeys },
+        assignments, group, nesting, showHelperProcesses, openTaskKeys, openWorkflows: openWorkflowSessionIds, splitPrimaryActions: splitPrimaryMap },
       marks,
       cursors.current.localOf(cursorOf(stateGroup, group)),
       undefined,
@@ -490,7 +559,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       : RemoteSessionsTreeModel.build(
           remoteSnapshot, snapshot,
           { filters, filterText, now, inFront: visibleTargetKeys, tabbed: tabbedTargetKeys, stateGroup,
-            assignments, group, nesting, openTaskKeys },
+            assignments, group, nesting, showHelperProcesses, openTaskKeys, splitPrimaryActions: splitPrimaryMap },
           marks, cursors.current.remoteOf(cursorOf(stateGroup, group)), remoteTaskListings, commitOpen, uncommitted,
         )
     /*
@@ -513,7 +582,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       })) }
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(view)}`)
-  }, [snapshot, remoteSnapshot, filters, filterText, marks, view, visibleTargetKeys, tabbedTargetKeys, commitOpen, uncommitted, assignments, groupState.shownWhenRemote, sections, taskListings, remoteTaskListings, nesting, openTaskKeys, expiryRevision])
+  }, [snapshot, remoteSnapshot, filters, filterText, marks, view, visibleTargetKeys, tabbedTargetKeys, commitOpen, uncommitted, assignments, groupState.shownWhenRemote, sections, taskListings, remoteTaskListings, nesting, showHelperProcesses, openTaskKeys, openWorkflowSessionIds, splitPrimaryMap, expiryRevision])
 
   useEffect(() => {
     if (trees === null) return
@@ -592,12 +661,27 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     if (found.state === 'unknown-yet') return
     else if (found.state === 'gone') setPending(null)
     else if (found.state === 'found') {
-      const live = SessionNodeState.isLive(found.info.life)
-      if (live !== pending.live || (found.info.endedAt ?? null) !== pending.endedAt)
-        setPending(null)
+      if (pending.kind === 'session') {
+        const live = SessionNodeState.isLive(found.info.life)
+        if (live !== pending.live || (found.info.endedAt ?? null) !== pending.endedAt)
+          setPending(null)
+      } else if (pending.kind === 'workflow') {
+        const primary = openWorkflowSessionIds.has(pending.target.sessionId)
+          ? SessionNodeState.primaryWorkflowActionOf(found.info.actions)
+          : null
+        if (primary === null || primary.workflowId !== pending.workflowId
+          || primary.action.id !== pending.actionId || primary.action.label !== pending.label)
+          setPending(null)
+      } else if (pending.kind === 'split') {
+        const primary = splitPrimaryMap.get(pending.targetKey)
+        if (primary === undefined || primary.key !== pending.key
+          || primary.label !== pending.label || primary.disabled)
+          setPending(null)
+      } else
+        throw new Error(`Unknown pending confirmation kind: ${JSON.stringify(pending satisfies never)}`)
     } else
       throw new Error(`Unknown pending confirmation state: ${JSON.stringify(found)}`)
-  }, [pending, snapshot, remoteSnapshot])
+  }, [pending, snapshot, remoteSnapshot, openWorkflowSessionIds, splitPrimaryMap])
 
   useEffect(() => {
     if (awaitingAsk.size === 0) return
@@ -659,6 +743,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     current.subagents === next.subagents && current.worktrees === next.worktrees && current.tickets === next.tickets
       ? current
       : next)), [ports])
+  useEffect(() => ports.subscribeShowHelperProcesses((next) => setShowHelperProcesses((current) =>
+    current === next ? current : next)), [ports])
 
   // `onDone` runs only when the library accepted: a stop that was refused leaves a session running,
   // and closing what shows it would hide the one thing still worth looking at. A call that answers
@@ -849,6 +935,106 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       throw new Error(`Unknown operation scope: ${JSON.stringify(node.operationScope)}`)
   }, [ports, remotePorts, run, retrySetup, updateMain, onCloseTerminal, onRerunTerminal, sectionLabelOf])
 
+  const pressWorkflow = useCallback((
+    targetKey: string,
+    sessionId: string,
+    workflowId: string,
+    action: SessionWorkflowAction,
+    agreement: FinalizeAgreement = {},
+  ): void => {
+    const key = SessionsTreeActions.workflowKeyOf(targetKey, action.id)
+    setSetupAsk((current) => (current?.key === key ? null : current))
+    setWorkingAsk((current) => (current?.key === key ? null : current))
+    setInFlight((current) => new Set(current).add(key))
+    const settle = (failure: string | null): void => {
+      setInFlight((current) => {
+        const next = new Set(current)
+        next.delete(key)
+        return next
+      })
+      setOpError((current) => {
+        if (failure !== null) return { key, text: failure }
+        return current?.key === key ? null : current
+      })
+    }
+    void WorkflowPortsOf.press(sessionId, action, agreement)
+      .then((answer) => {
+        const kind = answer.kind
+        switch (kind) {
+          case 'done':
+            settle(null)
+            return
+          case 'refused':
+            settle(answer.sentence)
+            return
+          case 'agreement':
+            settle(null)
+            setSetupAsk({
+              sessionId,
+              key,
+              commands: answer.setup.commands,
+              hash: answer.setup.hash,
+              workflow: { targetKey, workflowId, action },
+            })
+            return
+          case 'working':
+            settle(null)
+            setWorkingAsk({ sessionId, key, targetKey, workflowId, action, sentence: answer.sentence })
+            return
+          default:
+            throw new Error(`Unknown workflow press answer: ${JSON.stringify(kind satisfies never)}`)
+        }
+      })
+      .catch((thrown: unknown) => settle(`${action.label} failed: ${ErrorText.of(thrown)}`))
+  }, [])
+
+  const requestWorkflow = useCallback((node: SessionTreeNode): void => {
+    if (!node.interactive || node.target.kind !== 'local' || node.workflowPrimary === null) return
+    const primary = node.workflowPrimary
+    const targetKey = TerminalTargetCodec.key(node.target)
+    const key = SessionsTreeActions.workflowKeyOf(targetKey, primary.actionId)
+    if (inFlight.has(key)) return
+    if (awaitingAsk.has(targetKey)) return
+    if (!SessionsTreeActions.isWorkflowArmed(node, primary, pending)) {
+      WorkflowPortsOf.openWorkflow(node.target.sessionId)
+      setPending({
+        kind: 'workflow',
+        targetKey,
+        target: node.target,
+        workflowId: primary.workflowId,
+        actionId: primary.actionId,
+        label: primary.label,
+      })
+      return
+    }
+    setPending(null)
+    const found = FinalizeAwait.findOf(node.target, currentSnapshots.current.snapshot, currentSnapshots.current.remoteSnapshot)
+    if (found.state !== 'found') return
+    const current = SessionNodeState.primaryWorkflowActionOf(found.info.actions)
+    if (current === null || current.workflowId !== primary.workflowId
+      || current.action.id !== primary.actionId || current.action.label !== primary.label) return
+    pressWorkflow(targetKey, node.target.sessionId, current.workflowId, current.action)
+  }, [pending, inFlight, awaitingAsk, pressWorkflow])
+
+  const requestSplitPrimary = useCallback((node: SessionTreeNode): void => {
+    if (!node.interactive || node.splitPrimary === null || node.splitPrimary.disabled) return
+    const primary = node.splitPrimary
+    const targetKey = TerminalTargetCodec.key(node.target)
+    if (!SessionsTreeActions.isSplitArmed(node, primary, pending)) {
+      onOpenTerminal(node.target, node.tabTitle, 'preview')
+      setPending({
+        kind: 'split',
+        targetKey,
+        target: node.target,
+        key: primary.key,
+        label: primary.label,
+      })
+      return
+    }
+    setPending(null)
+    props.splitPrimaryActions?.run(targetKey, primary.key)
+  }, [pending, onOpenTerminal, props.splitPrimaryActions])
+
   // A confirmed action acts on the second click of the same button. Ended Finish returns through
   // the dialog path before confirmation; live Finish, worktree Finish and Remove remain armed.
   const request = useCallback((
@@ -863,8 +1049,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     const targetKey = TerminalTargetCodec.key(node.target)
     if (inFlight.has(SessionsTreeActions.keyOf(targetKey, action))) return
     if (awaitingAsk.has(targetKey)) return
-    const armedFor = (live: boolean, endedAt: number | null): boolean => pending?.targetKey === targetKey
-      && pending.action === action && pending.live === live && pending.endedAt === endedAt
+    const armedFor = (live: boolean, endedAt: number | null): boolean => pending?.kind === 'session'
+      && pending.targetKey === targetKey && pending.action === action && pending.live === live && pending.endedAt === endedAt
     let currentNode = node
     if (action === 'finalize') {
       const current = currentSnapshots.current
@@ -897,7 +1083,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           // No dialog asks first and Finish starts the commit at once, so a stray click only arms it.
           const endedAt = found.info.endedAt ?? null
           if (!chosen && !armedFor(live, endedAt)) {
-            setPending({ targetKey, target: node.target, action, live, endedAt })
+            setPending({ kind: 'session', targetKey, target: node.target, action, live, endedAt })
             return
           }
           setPending(null)
@@ -958,6 +1144,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       return
     }
     setPending({
+      kind: 'session',
       targetKey,
       target: currentNode.target,
       action,
@@ -1058,6 +1245,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     awaitingAsk,
     toggle,
     request,
+    requestWorkflow,
+    requestSplitPrimary,
     launch: onLaunch,
     openTask: props.onOpenTask,
     openProcesses: (sessionId) => SessionCommandRun.at(props.commands, 'session.showProcesses', sessionId),
@@ -1099,7 +1288,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     },
   }), [
     pending, collapsed, activeTargetKey, inFlight, awaitingAsk,
-    toggle, request, onLaunch, onOpenTerminal, props.onOpenTask, props.commands, props.onOpenSessionActions, openMenu, openGroupMenu, openRemoteMenu,
+    toggle, request, requestWorkflow, requestSplitPrimary, onLaunch, onOpenTerminal, props.onOpenTask, props.commands, props.onOpenSessionActions, openMenu, openGroupMenu, openRemoteMenu,
     onOpenSettings, remotePorts, remoteSnapshot, onCloseTerminal,
     groupState.ready, groupState.saving, groupState.assign, groupState.showWhenRemote, groupState.shownWhenRemote, sections,
   ])
@@ -1194,9 +1383,24 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           <p className="jamat-sessions__setup-ask-actions">
             <button
               type="button"
-              onClick={() => retrySetup(setupAsk.key, setupAsk.sessionId, setupAsk.hash)}
+              onClick={() => {
+                if (setupAsk.workflow === undefined) retrySetup(setupAsk.key, setupAsk.sessionId, setupAsk.hash)
+                else pressWorkflow(setupAsk.workflow.targetKey, setupAsk.sessionId, setupAsk.workflow.workflowId, setupAsk.workflow.action, { acknowledgeSetup: setupAsk.hash })
+              }}
             >Run these commands</button>
             <button type="button" onClick={() => setSetupAsk(null)}>Cancel</button>
+          </p>
+        </div>
+      )}
+      {workingAsk !== null && (
+        <div className="jamat-sessions__setup-ask" role="group" aria-label="Session still works">
+          <p role="alert">{workingAsk.sentence}</p>
+          <p className="jamat-sessions__setup-ask-actions">
+            <button
+              type="button"
+              onClick={() => pressWorkflow(workingAsk.targetKey, workingAsk.sessionId, workingAsk.workflowId, workingAsk.action, { confirmWorking: true })}
+            >Finish anyway</button>
+            <button type="button" onClick={() => setWorkingAsk(null)}>Cancel</button>
           </p>
         </div>
       )}
@@ -1765,8 +1969,11 @@ function SessionRow(props: {
   const inFront = chrome.inFront === targetKey
   const marked = node.badges.attention
   const inlineActions = SessionsTreeActions.inlineOf(node, chrome.pending)
-  const confirming = inlineActions.some((action) =>
-    SessionsTreeActions.isArmed(node, action, chrome.pending))
+  const splitPrimary = SessionsTreeActions.splitPrimaryOf(node, chrome.pending)
+  const workflowPrimary = splitPrimary === null ? SessionsTreeActions.workflowPrimaryOf(node, chrome.pending) : null
+  const confirming = (splitPrimary !== null && SessionsTreeActions.isSplitArmed(node, splitPrimary, chrome.pending))
+    || (workflowPrimary !== null && SessionsTreeActions.isWorkflowArmed(node, workflowPrimary, chrome.pending))
+    || inlineActions.some((action) => SessionsTreeActions.isArmed(node, action, chrome.pending))
   const flash = useSessionStateFlash(node.glyph)
   const tooltip = useSessionRowTooltip()
   const finishedRuns = node.scriptHistoryRows
@@ -1906,13 +2113,25 @@ function SessionRow(props: {
         {node.badges.landing !== null && node.badges.mainUpdate === null && node.actionsMark === undefined && <LandingMark landing={node.badges.landing}
           onOpen={node.target.kind === 'local' ? () => chrome.request(node, 'updateMain') : null} />}
         {node.badges.automationState !== null && <AutomationChip state={node.badges.automationState} note={node.note} />}
-        <AgentSlot badges={node.badges} />
-        <span className="jamat-sessions__worktree-slot">
-          {node.badges.worktree !== null && <WorktreeMark worktree={node.badges.worktree} />}
-        </span>
+        {node.badges.worktree !== null && <WorktreeMark worktree={node.badges.worktree} />}
+        {node.badges.agentId !== null && (
+          <AgentMark
+            agentId={node.badges.agentId}
+            accountLabel={node.badges.accountLabel}
+            uncommitted={node.badges.commitOpen ? null : node.badges.uncommitted}
+          />
+        )}
         <span className="jamat-sessions__actions">
-          {SessionsTreeActions.opensActions(node) && <SessionsTreeActionButton label="Open actions" title={node.actionsMark?.title}
-            onClick={() => WorkflowPortsOf.openWorkflow(node.sessionId)} />}
+          {splitPrimary !== null && (
+            <SplitPrimaryButton node={node} primary={splitPrimary} chrome={chrome} />
+          )}
+          {splitPrimary === null && workflowPrimary !== null && (
+            <WorkflowPrimaryButton node={node} primary={workflowPrimary} chrome={chrome} />
+          )}
+          {splitPrimary === null && workflowPrimary === null && SessionsTreeActions.opensActions(node, chrome.pending) && (
+            <SessionsTreeActionButton label="Open actions" title={node.actionsMark?.title}
+              onClick={() => WorkflowPortsOf.openWorkflow(node.sessionId)} />
+          )}
           {inlineActions.map((action) => (
             <ActionButton
               key={action}
@@ -2038,26 +2257,33 @@ function ScriptsBadge(props: {
 }
 
 /**
- * The agent mark in a slot of fixed width at the right end of every session row, so `A` and `WT` stand
- * in the same columns whatever marks a row carries before them (D4). An empty slot keeps the column.
+ * The agent mark at the right edge of an agent row, after `WT` when present, with no empty slot
+ * reserved when absent. Uncommitted changes tint it with the modified color and append the file list
+ * to its tooltip.
  */
-function AgentSlot(props: { badges: SessionBadges }): React.JSX.Element {
-  const { badges } = props
+function AgentMark(props: {
+  agentId: NonNullable<SessionBadges['agentId']>
+  accountLabel: string | undefined
+  uncommitted: SessionBadges['uncommitted']
+}): React.JSX.Element {
+  const { agentId, accountLabel, uncommitted } = props
+  const baseTitle = accountLabel === undefined ? agentId : `${agentId} · ${accountLabel}`
+  const title = uncommitted === null ? baseTitle : `${baseTitle}\n${UncommittedStore.titleOf(uncommitted)}`
   return (
-    <span className="jamat-sessions__agent-slot">
-      {badges.agentId !== null && (
-        <span className="jamat-sessions__agent"
-          title={badges.accountLabel === undefined ? badges.agentId : `${badges.agentId} · ${badges.accountLabel}`}>
-          {AgentGlyph.markOf(badges.agentId)}
-        </span>
-      )}
+    <span
+      className={uncommitted === null ? 'jamat-sessions__agent' : 'jamat-sessions__agent jamat-sessions__agent--uncommitted'}
+      title={title}
+      aria-label={uncommitted === null ? undefined : 'Uncommitted session changes'}
+      data-uncommitted={uncommitted === null ? undefined : ''}
+    >
+      {AgentGlyph.markOf(agentId)}
     </span>
   )
 }
 
 /**
  * A bot's state of the session, outlined and text only so it reads as automation's mark rather than
- * one of the row's own filled pills. Third from the right, before the agent and worktree slots.
+ * one of the row's own filled pills. Placed left of the worktree and agent marks.
  */
 function AutomationChip(props: { state: AutomationState; note: string | null }): React.JSX.Element {
   const text = SessionsTreeGlyphs.automationTextOf(props.state)
@@ -2082,26 +2308,15 @@ function Badges(props: { badges: SessionBadges }): React.JSX.Element {
           {badges.accountLabel}
         </span>
       )}
-      {badges.commitOpen
-        ? (
-          <span
-            className="jamat-sessions__vcs is-commit-open"
-            title="Commit review pending"
-            aria-label="Commit review pending"
-          >
-            *
-          </span>
-        )
-        : badges.uncommitted !== null && (
-          <span
-            className="jamat-sessions__vcs"
-            title={UncommittedStore.titleOf(badges.uncommitted)}
-            aria-label="Uncommitted session changes"
-            data-uncommitted
-          >
-            *
-          </span>
-        )}
+      {badges.commitOpen && (
+        <span
+          className="jamat-sessions__vcs is-commit-open"
+          title="Commit review pending"
+          aria-label="Commit review pending"
+        >
+          *
+        </span>
+      )}
     </>
   )
 }
@@ -2352,6 +2567,49 @@ function ActionButton(props: {
   )
 }
 
+/** The primary button of the session's active split pane (Commit files, Publish verified changes), armed on first click. */
+function SplitPrimaryButton(props: {
+  node: SessionTreeNode
+  primary: SplitPrimaryActionView
+  chrome: SessionsTreeChrome
+}): React.JSX.Element {
+  const { node, primary, chrome } = props
+  const armed = SessionsTreeActions.isSplitArmed(node, primary, chrome.pending)
+  return (
+    <SessionsTreeActionButton
+      label={armed ? SessionsTreeActions.workflowConfirmLabelOf(primary.label) : primary.label}
+      title={primary.title ?? undefined}
+      armed={armed}
+      disabled={primary.disabled}
+      confirm={`split:${primary.key}`}
+      onClick={() => chrome.requestSplitPrimary(node)}
+    />
+  )
+}
+
+/** The primary action of the session's active Session actions split view, armed on first click. */
+function WorkflowPrimaryButton(props: {
+  node: SessionTreeNode
+  primary: SessionWorkflowPrimaryAction
+  chrome: SessionsTreeChrome
+}): React.JSX.Element {
+  const { node, primary, chrome } = props
+  const targetKey = TerminalTargetCodec.key(node.target)
+  const armed = SessionsTreeActions.isWorkflowArmed(node, primary, chrome.pending)
+  const busy = chrome.inFlight.has(SessionsTreeActions.workflowKeyOf(targetKey, primary.actionId))
+    || chrome.awaitingAsk.has(targetKey)
+  return (
+    <SessionsTreeActionButton
+      label={armed ? SessionsTreeActions.workflowConfirmLabelOf(primary.label) : primary.label}
+      title={primary.title ?? undefined}
+      armed={armed}
+      disabled={busy}
+      confirm={`workflow:${primary.actionId}`}
+      onClick={() => chrome.requestWorkflow(node)}
+    />
+  )
+}
+
 function Orphans(props: {
   orphans: readonly OrphanInfo[]
   open: boolean
@@ -2486,11 +2744,36 @@ class SessionsTreeActions {
     action: SessionAction,
     pending: PendingConfirm | null,
   ): boolean {
-    return SessionsTreeActions.confirms(node, action)
-      && pending?.targetKey === TerminalTargetCodec.key(node.target)
+    return pending?.kind === 'session'
+      && SessionsTreeActions.confirms(node, action)
+      && pending.targetKey === TerminalTargetCodec.key(node.target)
       && pending.action === action
       && pending.live === node.live
       && pending.endedAt === node.endedAt
+  }
+
+  static isWorkflowArmed(
+    node: SessionTreeNode,
+    primary: SessionWorkflowPrimaryAction,
+    pending: PendingConfirm | null,
+  ): boolean {
+    return pending?.kind === 'workflow'
+      && pending.targetKey === TerminalTargetCodec.key(node.target)
+      && pending.workflowId === primary.workflowId
+      && pending.actionId === primary.actionId
+      && pending.label === primary.label
+  }
+
+  static isSplitArmed(
+    node: SessionTreeNode,
+    primary: SplitPrimaryActionView,
+    pending: PendingConfirm | null,
+  ): boolean {
+    return pending?.kind === 'split'
+      && !primary.disabled
+      && pending.targetKey === TerminalTargetCodec.key(node.target)
+      && pending.key === primary.key
+      && pending.label === primary.label
   }
 
   /** One operation, named the same way wherever it is tracked: in flight, and on its error line. */
@@ -2498,13 +2781,39 @@ class SessionsTreeActions {
     return `${targetKey}:${action}`
   }
 
+  static workflowKeyOf(targetKey: string, actionId: SessionWorkflowActionId): string {
+    return `${targetKey}:workflow:${actionId}`
+  }
+
+  private static isDestructiveArmed(targetKey: string, pending: PendingConfirm | null): boolean {
+    return pending?.kind === 'session' && pending.targetKey === targetKey
+      && (pending.action === 'remove' || pending.action === 'erase')
+  }
+
+  static splitPrimaryOf(
+    node: SessionTreeNode,
+    pending: PendingConfirm | null,
+  ): SplitPrimaryActionView | null {
+    if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return null
+    return node.splitPrimary
+  }
+
+  static workflowPrimaryOf(
+    node: SessionTreeNode,
+    pending: PendingConfirm | null,
+  ): SessionWorkflowPrimaryAction | null {
+    if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return null
+    return node.workflowPrimary
+  }
+
   static inlineOf(
     node: SessionTreeNode,
     pending: PendingConfirm | null,
   ): readonly SessionAction[] {
     const targetKey = TerminalTargetCodec.key(node.target)
-    if (pending?.targetKey === targetKey && (pending.action === 'remove' || pending.action === 'erase')) return [pending.action]
-    // An open Session actions section runs the session's next steps itself; the row only opens it.
+    if (SessionsTreeActions.isDestructiveArmed(targetKey, pending) && pending?.kind === 'session') return [pending.action]
+    // An open Session actions section or active primary split button owns the row's action.
+    if (node.splitPrimary !== null || node.workflowPrimary !== null) return []
     if (node.actionsMark !== undefined && node.target.kind === 'local' && node.opensWorkflow) return []
     return node.actions.filter((action) => {
       if (action === 'finalize' || action === 'close' || action === 'updateMain') return true
@@ -2518,8 +2827,13 @@ class SessionsTreeActions {
   }
 
   /** Only a step that waits for the person offers the press; a running Finish says so and opens from its mark (Finish 072). */
-  static opensActions(node: SessionTreeNode): boolean {
+  static opensActions(node: SessionTreeNode, pending: PendingConfirm | null): boolean {
+    if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return false
     return node.actionsMark?.waiting === true && node.target.kind === 'local'
+  }
+
+  static workflowConfirmLabelOf(label: string): string {
+    return `${label.replace(/…$/, '')}?`
   }
 
   /** The Remove of an SVN worktree session takes the worktree too when nothing is left in it. */

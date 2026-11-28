@@ -87,4 +87,11 @@ describe('UsageModel', () => {
     expect(UsageModel.remainingShare(155, 2)).toBe(77.5)
     expect(UsageModel.remainingShare(0, 0)).toBeNull()
   })
+
+  it('describes every burn window option for the Burn rate tile', () => {
+    expect(UsageModel.burnWindowsConst.map(option => [option.value, UsageModel.burnDetail(option.value)])).toEqual([
+      ['1h', 'last 1h'], ['3h', 'last 3h'], ['6h', 'last 6h'],
+      ['reset', 'since last reset'], ['7d', 'last 7d'], ['28d', 'last 28d'],
+    ])
+  })
 })

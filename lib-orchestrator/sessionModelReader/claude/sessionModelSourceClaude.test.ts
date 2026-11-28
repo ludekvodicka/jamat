@@ -2,7 +2,9 @@ import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+import { FileTail } from '../../shared/fileTail'
 
 import type { ProviderTranscriptRef } from '../../projectManager/providerTranscriptView'
 import type { SessionModelContext } from '../sessionModelSource'
@@ -359,6 +361,22 @@ describe('lib-orchestrator/sessionModelReader/claude/sessionModelSourceClaude', 
       writeFileSync(join(directory, 'session.json'),
         JSON.stringify({ schemaVersion: 1, model: sonnet, contextWindowSize: 1_000_000 }), 'utf8')
       expect(await source.cacheSaltOf(context)).not.toBe(before)
+    })
+
+    it('stops at the 64 KB first pass when a matching status-line snapshot owns the context window', async () => {
+      const { ref, context, home } = world(
+        ClaudeTranscriptFixtures.padding(400 * 1_024)
+        + ClaudeTranscriptFixtures.assistantTurn(sonnet, { input_tokens: 12_345 }),
+      )
+      expect(ref.size).toBeGreaterThan(262_144)
+      const directory = snapshots({ schemaVersion: 1, model: `${sonnet}[1m]`, contextWindowSize: 1_000_000 })
+      const spy = vi.spyOn(FileTail, 'read')
+      try {
+        expect(await new SessionModelSourceClaude(home, directory).read(ref, context))
+          .toMatchObject({ kind: 'ok', info: { model: sonnet, contextTokens: 12_345, contextWindow: 1_000_000 } })
+        expect(spy).toHaveBeenCalledTimes(1)
+        expect(spy.mock.calls[0]?.[2]).toBe(65_536)
+      } finally { spy.mockRestore() }
     })
   })
 

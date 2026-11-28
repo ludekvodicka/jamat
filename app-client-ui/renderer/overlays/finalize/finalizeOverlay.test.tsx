@@ -76,8 +76,7 @@ class FinalizeClientStub {
         },
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-      Pick<AppClientUiBridge, 'control' | 'remote'>
+    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
   }
 
   holdFinalize(): void {

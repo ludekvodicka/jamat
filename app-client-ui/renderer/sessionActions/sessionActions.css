@@ -7,6 +7,9 @@
 .session-actions__toggle { border: 0; padding: 0; background: transparent; color: var(--color-text-3); font: inherit; font-size: var(--fs-secondary); margin-left: calc(var(--space-2) * 2 + 1ch); cursor: pointer; }
 .session-actions__toggle:hover { color: var(--color-text-1); }
 .session-actions__body { height: auto; max-height: 50vh; min-height: 0; overflow: auto; margin: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) * 2 + 1ch); }
+/* Open conflicts stay outside the inner 50vh scrollbox so their resolution buttons are immediately visible. */
+.session-actions__conflicts { margin: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) * 2 + 1ch); }
+.session-actions__conflicts .workflow__conflicts { margin: 0; }
 .session-actions__section > div > .workflow__summary { padding: var(--space-1) var(--space-2) 0; }
 .session-actions__body .workflow__conflicts { margin-left: 0; }
 .session-actions__body .task-view { max-height: 45vh; }

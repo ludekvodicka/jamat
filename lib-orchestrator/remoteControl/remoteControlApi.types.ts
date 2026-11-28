@@ -36,6 +36,7 @@ import type {
   SessionWorktreeDirectory,
   SessionWorktreePreview,
   SessionWorktreeState,
+  SessionConflictDelegated,
   SessionConflictList,
   SessionConflictResolved,
   SessionConflictsResolved,
@@ -806,8 +807,8 @@ export interface RemoteControlOperationMap {
    * unknown or settled path, a path holding two open conflicts without `kind`, or (with `all`) a path
    * that does not admit the option answers `operation-failed` (`invalid-spec`) and settles nothing.
    * Each path is then settled as `sessions.resolveConflict` settles it; the first refusal stops the
-   * call with that refusal, its detail naming the paths settled before it. No `confirm`: an option
-   * that loses incoming work stays the window's. Local only, mutating.
+   * call with that refusal, its detail naming the paths settled before it. An option that loses
+   * incoming work needs `confirm: true` from the window; the CLI has no confirm flag. Local only, mutating.
    */
   'sessions.resolveConflicts': {
     request: {
@@ -815,8 +816,21 @@ export interface RemoteControlOperationMap {
       paths: string[] | 'all'
       kind?: SvnConflictKind
       option: SvnConflictOption
+      confirm?: true
     }
     response: SessionConflictsResolved
+  }
+  /**
+   * Delegate one open conflict occurrence of an SVN Finish to the session's agent (Let agent decide),
+   * authorizing the worker or merger to choose any admitted option including keep-mine. Local window only, mutating.
+   */
+  'sessions.delegateConflict': {
+    request: {
+      session: RemoteControlSessionSelector
+      path: string
+      kind?: SvnConflictKind
+    }
+    response: SessionConflictDelegated
   }
   /**
    * An interactive agent session in the worktree of an SVN Finish or Discard that waits for the

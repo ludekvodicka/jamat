@@ -4,7 +4,6 @@ import type {
   RemarkableDependencyStatus,
   RemarkableSettingsSnapshot,
 } from '../../../../../shared/remarkableApi.types'
-import type { AppClientUiBridge } from '../../../../../shared/appClientUiIpc'
 import type { RemarkableSettingsValue } from '../../../../../shared/remarkableSettings'
 import {
   RemarkableSettingsEffects,
@@ -93,8 +92,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
           },
         },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-        Pick<AppClientUiBridge, 'remarkable'>
+      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
     }
 
     private response(method: string, value: unknown, detail = 'bridge rejected'): Promise<unknown> {

@@ -6,7 +6,6 @@ import type {
   RemarkableResult,
   RemarkableSettingsSnapshot,
 } from '../../../../../shared/remarkableApi.types'
-import type { AppClientUiBridge } from '../../../../../shared/appClientUiIpc'
 import type { RemarkableSettingsValue } from '../../../../../shared/remarkableSettings'
 import { RemarkableSettingsTab } from './remarkableSettingsTab'
 
@@ -83,8 +82,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
           }),
         },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-        Pick<AppClientUiBridge, 'remarkable'>
+      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
     }
   }
 

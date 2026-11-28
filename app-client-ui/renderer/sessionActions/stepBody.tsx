@@ -13,6 +13,7 @@ export function StepBody(props: {
   visible: boolean
   ports: Pick<WorkflowPorts, 'reviews' | 'tasks'>
   conflicts: ConflictListPorts
+  conflictFilter?: 'all' | 'open' | 'fixed'
   onClose?(): void
 }): React.JSX.Element | null {
   const body = props.body
@@ -32,7 +33,8 @@ export function StepBody(props: {
       : body.readOnly === true ? <><p>{body.summary}</p><ul>{body.conflicts.entries.map((entry) =>
         <li key={`${entry.kind}:${entry.path}`}>{entry.path}: {entry.description}</li>)}</ul>
         {body.conflicts.more > 0 && <p>{body.conflicts.more} more conflicts</p>}</>
-        : <ConflictList summary={body.summary} conflicts={body.conflicts} mergeBrief={body.mergeBrief ?? null} ports={props.conflicts} />
+        : <ConflictList summary={body.summary} conflicts={body.conflicts} mergeBrief={body.mergeBrief ?? null} owner={body.owner ?? 'person'}
+          filter={props.conflictFilter} ports={props.conflicts} />
     default: throw new Error(`Unknown step body: ${JSON.stringify(body satisfies never)}`)
   }
 }

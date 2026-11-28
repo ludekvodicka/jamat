@@ -114,7 +114,7 @@ describe('app-client-ui/app/remoteControl/remoteClipboardPaste', () => {
     })
     await expect(paste.paste('endpoint', 'private-claim', lifetime.signal)).rejects.toThrow('Claim replaced')
     expect(send).toHaveBeenCalledTimes(1)
-    expect(send.mock.calls[0]!.slice(0, 2)).toEqual(['endpoint', 'private-claim'])
+    expect(send.mock.calls[0].slice(0, 2)).toEqual(['endpoint', 'private-claim'])
     expect(outbound.chunks).toHaveLength(1)
   })
 

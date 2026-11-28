@@ -29,20 +29,21 @@ export type TerminalHeldFlush =
 
 export class TerminalHeldOutput {
   /**
-   * Two megabytes: large enough for a heavy agent turn (such as Antigravity TUI repaints) to finish
-   * in a hidden tab without re-attaching, while still capping hidden-tab memory before falling back
-   * to a clean Host snapshot on reveal.
+   * 256 KB: enough for normal hidden output to replay on reveal without re-attaching, while bounding
+   * synchronous `xterm.write` parse stalls on reveal before falling back to a clean Host snapshot.
    */
-  static readonly maxCharsConst = 2 * 1_024 * 1_024
+  static readonly maxCharsConst = 256 * 1_024
 
-  private data = ''
+  private chunks: string[] = []
+  private chars = 0
   private reset = false
   private size: { cols: number; rows: number } | null = null
   private overflowed = false
 
   /** Everything before a snapshot is superseded by it: that is what a snapshot means. */
   holdSnapshot(cols: number, rows: number, screen: string): void {
-    this.data = screen
+    this.chunks = screen.length > 0 ? [screen] : []
+    this.chars = screen.length
     this.reset = true
     this.size = { cols, rows }
     this.overflowed = false
@@ -50,13 +51,17 @@ export class TerminalHeldOutput {
   }
 
   holdData(data: string): void {
-    if (this.overflowed) return
-    this.data += data
-    this.checkBound()
+    if (this.overflowed || data.length === 0) return
+    this.chars += data.length
+    if (this.chars > TerminalHeldOutput.maxCharsConst) {
+      this.overflow()
+      return
+    }
+    this.chunks.push(data)
   }
 
   get empty(): boolean {
-    return !this.overflowed && this.data.length === 0 && !this.reset && this.size === null
+    return !this.overflowed && this.chars === 0 && !this.reset && this.size === null
   }
 
   get isOverflowed(): boolean {
@@ -70,21 +75,28 @@ export class TerminalHeldOutput {
       this.clear()
       return { kind: 'overflow' }
     }
-    const flush: TerminalHeldFlush = { kind: 'data', reset: this.reset, size: this.size, data: this.data }
+    const data = this.chunks.length === 0 ? '' : this.chunks.length === 1 ? this.chunks[0] : this.chunks.join('')
+    const flush: TerminalHeldFlush = { kind: 'data', reset: this.reset, size: this.size, data }
     this.clear()
     return flush
   }
 
   private clear(): void {
-    this.data = ''
+    this.chunks = []
+    this.chars = 0
     this.reset = false
     this.size = null
     this.overflowed = false
   }
 
   private checkBound(): void {
-    if (this.data.length <= TerminalHeldOutput.maxCharsConst) return
-    this.data = ''
+    if (this.chars <= TerminalHeldOutput.maxCharsConst) return
+    this.overflow()
+  }
+
+  private overflow(): void {
+    this.chunks = []
+    this.chars = 0
     this.reset = false
     this.size = null
     this.overflowed = true

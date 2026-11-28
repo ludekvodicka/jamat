@@ -95,7 +95,7 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
     let reads = 0
     const ports = {
       loadGroupDefinitions: async () => ({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
-      loadGroups: async () => ({ ok: true as const, value: loaded[Math.min(reads++, 1)]! }),
+      loadGroups: async () => ({ ok: true as const, value: loaded[Math.min(reads++, 1)] }),
       assignGroup: async () => ({ ok: true as const, value: true }),
       subscribeGroups: (onChanged: () => void) => {
         notify = onChanged

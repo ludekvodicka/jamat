@@ -141,13 +141,17 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
       // The colour first: it is the one row of this menu a person reaches for again and again.
       'Session Appearance',
       'Session properties…',
-      // This session's own agent first, then the others, and the fork below a line.
+      // This session's own agent first, then the others, then reference sessions, then fork.
       'New session ›',
       '  Claude',
       '  Codex',
       '  Antigravity',
       '  ---',
-      '  Fork session',
+      '  New Claude reference session',
+      '  New Codex reference session',
+      '  New Antigravity reference session',
+      '  ---',
+      '  Fork session (Claude)',
       'Restart session',
       'Compact session',
       'Show ›',
@@ -176,10 +180,32 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
     ])
   })
 
-  it('offers the other agent, whichever this one is', () => {
-    render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: 'codex' }} />)
+  it('offers the other agent, whichever this one is, and omits fork for Antigravity', () => {
+    const codex = render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: 'codex' }} />)
 
-    expect(MenuView.childrenOf('New session')).toEqual(['Codex', 'Claude', 'Antigravity', '---', 'Fork session'])
+    expect(MenuView.childrenOf('New session')).toEqual([
+      'Codex',
+      'Claude',
+      'Antigravity',
+      '---',
+      'New Codex reference session',
+      'New Claude reference session',
+      'New Antigravity reference session',
+      '---',
+      'Fork session (Codex)',
+    ])
+    codex.unmount()
+
+    render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: 'antigravity' }} />)
+    expect(MenuView.childrenOf('New session')).toEqual([
+      'Antigravity',
+      'Claude',
+      'Codex',
+      '---',
+      'New Antigravity reference session',
+      'New Claude reference session',
+      'New Codex reference session',
+    ])
   })
 
   /**
@@ -215,7 +241,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
 
     expect(MenuView.all()).toContain(titleOf('session.newBeside'))
     expect(MenuView.all()).toContain(titleOf('session.newInCodex'))
-    expect(MenuView.all()).not.toContain(titleOf('session.fork'))
+    expect(MenuView.all()).toContain('New Claude reference session')
+    expect(MenuView.all()).not.toContain('Fork session (Claude)')
     expect(MenuView.all()).not.toContain(titleOf('session.restart'))
     expect(MenuView.all()).not.toContain(titleOf('session.compact'))
   })
@@ -382,7 +409,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
     const execute = vi.spyOn(commands, 'execute')
     render(<MenuHost commands={commands} />)
 
-    fireEvent.click(MenuView.itemTitled(titleOf('session.fork')))
+    fireEvent.click(MenuView.itemTitled('Fork session (Claude)'))
 
     expect(execute.mock.calls).toEqual([['session.fork', { sessionId: 's1' }]])
     expect(MenuView.isOpen()).toBe(false)

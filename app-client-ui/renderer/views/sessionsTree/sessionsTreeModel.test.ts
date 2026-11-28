@@ -868,6 +868,57 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
     expect(primary.actionsMark).toEqual({ text: 'actions', title: 'Installing', waiting: false })
   })
 
+  it('exposes workflowPrimary only for local sessions whose Session actions split is active', () => {
+    const fixture = SessionsFixtures.mixed()
+    const base = fixture.sessions.find((session) => session.sessionId === 's-working')!
+    const snapshot: SessionsSnapshot = {
+      ...fixture,
+      sessions: [{
+        ...base,
+        actions: { sections: [{
+          kind: 'main-finish',
+          workflowId: 'main-finish:s-working:1',
+          title: 'Finish',
+          badge: 'changes to commit',
+          summary: '1 changed file',
+          open: true,
+          rounds: [{ title: 'Finish', steps: [{ key: 'changes', title: 'Changes', detail: '', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+          actions: [{ id: 'commit-close', label: 'Commit & close', primary: true, place: 'step',
+            command: { operation: 'sessions.finishMain', body: { mainChoice: 'commit-close' } } }],
+        }] },
+      }],
+    }
+    const closed = build(snapshot)
+    const closedNode = find(closed.nodes, 'session:s-working')
+    if (closedNode.kind !== 'session') throw new Error('no session node')
+    expect(closedNode.workflowPrimary).toBeNull()
+
+    const opened = build(snapshot, { ...all, openWorkflows: new Set(['s-working']) }, noMarks, closed)
+    const openedNode = find(opened.nodes, 'session:s-working')
+    if (openedNode.kind !== 'session') throw new Error('no session node')
+    expect(openedNode).not.toBe(closedNode)
+    expect(openedNode.workflowPrimary).toEqual({
+      workflowId: 'main-finish:s-working:1',
+      actionId: 'commit-close',
+      label: 'Commit & close',
+      title: 'changes to commit: 1 changed file',
+    })
+
+    const remoteOptions: SessionsTreeBuildOptions = {
+      namespace: 'remote:endpoint-a',
+      target: { kind: 'remote', remoteEndpointId: 'endpoint-a' },
+      operationScope: 'remote',
+      interactive: true,
+      allowLocalPaths: false,
+    }
+    const remoteNode = find(
+      build(snapshot, { ...all, openWorkflows: new Set(['s-working']) }, noMarks, null, remoteOptions).nodes,
+      'remote:endpoint-a/session:s-working',
+    )
+    if (remoteNode.kind !== 'session') throw new Error('no remote session node')
+    expect(remoteNode.workflowPrimary).toBeNull()
+  })
+
   it('gives a succeeded badge and the history no terminal to open, and the badge its saved log', () => {
     const installed = find(build(SessionsFixtures.setupCollapsed()).nodes, 'session:s-installed')
     if (installed.kind !== 'session') throw new Error('no session node')
@@ -1137,6 +1188,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
       expect(SessionsTreeModel.nestingOf({})).toEqual({ subagents: true, worktrees: true, tickets: true })
       expect(SessionsTreeModel.nestingOf({ sessionsNestSubagents: false, sessionsNestTickets: true }))
         .toEqual({ subagents: false, worktrees: true, tickets: true })
+      expect(SessionsTreeModel.showHelperProcessesOf({})).toBe(false)
+      expect(SessionsTreeModel.showHelperProcessesOf({ sessionsShowHelperProcesses: false })).toBe(false)
+      expect(SessionsTreeModel.showHelperProcessesOf({ sessionsShowHelperProcesses: true })).toBe(true)
     })
 
     describe('a run follows the filters that keep its parent', () => {
@@ -1150,7 +1204,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
       }
 
       function withFilters(filters: Partial<TreeViewState['filters']>, filterText = ''): ViewUnderTest {
-        return { ...all, filterText, filters: { ...all.filters, ...filters } }
+        return { ...all, showHelperProcesses: true, filterText, filters: { ...all.filters, ...filters } }
       }
 
       it('draws an uncoloured run under a blue parent, and neither under a red one', () => {
@@ -1327,12 +1381,12 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
       expect(sessionOf(beside, 'session:s-waiting')).toBe(sessionOf(nested, 'session:s-waiting'))
     })
 
-    it('draws a shell as `$ <command>` with its description, never under a sub-agent', () => {
+    it('draws a shell as `$ <command>` with its description when helper processes are enabled, never under a sub-agent', () => {
       const result = buildWith(new Map([['s-working', listing([
         subagent('a1'),
         shell('b1', { state: 'running' }),
         shell('b2', { state: 'killed', endedAt: nowConst - 2_000, description: null }),
-      ])]]))
+      ])]]), null, undefined, { ...all, showHelperProcesses: true })
 
       const rows = taskRowsOf(sessionOf(result, 'session:s-working'))
       expect(rows.map((row) => idOf(row.task))).toEqual(['a1', 'b1', 'b2'])
@@ -1372,18 +1426,18 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
         shell('open-unknown', { state: 'killed' }),
       ], 80)]])
       const openTaskKeys = new Set(['task:s-working:subagent:open', 'task:s-working:shell:open-unknown'])
-      const result = buildWith(tasks, null, undefined, { ...all, openTaskKeys })
+      const result = buildWith(tasks, null, undefined, { ...all, showHelperProcesses: true, openTaskKeys })
       // Four retained tasks show two plus `and 2 more…`, while expiry still tracks the recent row.
       expect(taskRowsOf(sessionOf(result, 'session:s-working')).map((row) => idOf(row.task)))
         .toEqual(['running', 'recent'])
       expect(sessionOf(result, 'session:s-working').processes?.more).toEqual({ count: 2, opens: true })
       expect(result.nextTaskExpiryAt).toBe(nowConst + 3_000)
-      const expired = buildWith(tasks, result, undefined, { ...all, openTaskKeys, now: nowConst + 3_000 })
+      const expired = buildWith(tasks, result, undefined, { ...all, showHelperProcesses: true, openTaskKeys, now: nowConst + 3_000 })
       expect(taskRowsOf(sessionOf(expired, 'session:s-working')).map((row) => idOf(row.task)))
         .toEqual(['running', 'open', 'open-unknown'])
       expect(sessionOf(expired, 'session:s-working').processes?.more).toBeNull()
       expect(expired.nextTaskExpiryAt).toBeNull()
-      const closed = buildWith(tasks, expired, undefined, { ...all, now: nowConst + 3_000 })
+      const closed = buildWith(tasks, expired, undefined, { ...all, showHelperProcesses: true, now: nowConst + 3_000 })
       expect(taskRowsOf(sessionOf(closed, 'session:s-working')).map((row) => idOf(row.task))).toEqual(['running'])
     })
 
@@ -1400,7 +1454,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
     it('retains recent or open script history without trimming the menu history or failed record rows', () => {
       const source = SessionsFixtures.setupCollapsed()
       const parent = source.sessions.find((info) => info.sessionId === 's-installed')!
-      const run = parent.scripts!.runs[0]!
+      const run = parent.scripts!.runs[0]
       const snapshot = { ...source, sessions: [{ ...parent, scripts: { ...parent.scripts!, runs: [
         { ...run, runId: 'recent', endedAt: nowConst - 2_000 },
         { ...run, runId: 'old', endedAt: nowConst - 7_000 },
@@ -1537,7 +1591,59 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
         }
       }
 
-      it('shows two running shells and a service as three rows without a more row', () => {
+      it('hides plain shells and requested runs by default without counting them in more, while keeping sub-agents, agent shells and services', () => {
+        const snapshot: SessionsSnapshot = {
+          ...source,
+          sessions: [
+            {
+              ...baseParent,
+              sessionId: 'p-1',
+              scripts: {
+                runs: [
+                  scriptRun('svc-1', 'service', { startedAt: 2_000 }),
+                  scriptRun('req-1', 'requested', { startedAt: 4_000 }),
+                ],
+              },
+            },
+            innerRunInfo('svc-1', 'service'),
+            innerRunInfo('req-1', 'requested'),
+          ],
+        }
+        const tasks = new Map([['p-1', listing([
+          subagent('ag-1', { startedAt: 5_000 }),
+          shell('sh-agent', { startedAt: 3_000, runs: 'agent', command: 'codex exec hi' }),
+          shell('sh-cmd-1', { startedAt: 6_000, runs: 'command', command: 'Get-ChildItem' }),
+          shell('sh-cmd-2', { startedAt: 7_000, command: 'pnpm test' }),
+          shell('sh-ended', { startedAt: 1_000, state: 'done', endedAt: nowConst - 2_000, runs: 'command' }),
+        ])]])
+        const hidden = buildWith(tasks, null, undefined, {
+          ...all,
+          openTaskKeys: new Set(['task:p-1:shell:sh-cmd-1']),
+        }, snapshot)
+        const parent = sessionOf(hidden, 'session:p-1')
+        expect(parent.processes?.more).toBeNull()
+        expect(parent.processes?.rows.map((row) =>
+          row.kind === 'run' ? `run:${row.sessionId}`
+            : row.kind === 'history' ? `history:${row.run.runId}`
+              : `task:${idOf(row.row.task)}`)).toEqual(['task:ag-1', 'task:sh-agent', 'run:svc-1'])
+        expect(parent.children.map((child) => child.kind === 'session' ? child.sessionId : child.id)).toEqual(['svc-1'])
+        expect(hidden.nextTaskExpiryAt).toBeNull()
+        const drawn = SessionsTreeModel.drawnSessionIdsOf([hidden], new Set())
+        expect(drawn.has('svc-1')).toBe(true)
+        expect(drawn.has('req-1')).toBe(false)
+
+        const shownAll = buildWith(tasks, hidden, undefined, { ...all, showHelperProcesses: true }, snapshot)
+        const parentShown = sessionOf(shownAll, 'session:p-1')
+        expect(parentShown).not.toBe(parent)
+        expect(parentShown.processes?.rows.map((row) =>
+          row.kind === 'run' ? `run:${row.sessionId}`
+            : row.kind === 'history' ? `history:${row.run.runId}`
+              : `task:${idOf(row.row.task)}`)).toEqual(['task:sh-cmd-2', 'task:sh-cmd-1'])
+        expect(parentShown.processes?.more).toEqual({ count: 5, opens: true })
+        expect(shownAll.nextTaskExpiryAt).toBe(nowConst + 3_000)
+      })
+
+      it('shows two running shells and a service as three rows without a more row when helper processes are enabled', () => {
         const snapshot: SessionsSnapshot = {
           ...source,
           sessions: [
@@ -1549,7 +1655,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
           shell('sh-1', { startedAt: 3_000 }),
           shell('sh-2', { startedAt: 1_000 }),
         ])]])
-        const result = buildWith(tasks, null, undefined, all, snapshot)
+        const result = buildWith(tasks, null, undefined, { ...all, showHelperProcesses: true }, snapshot)
         const parent = sessionOf(result, 'session:p-1')
         expect(parent.processes?.more).toBeNull()
         expect(parent.processes?.rows.map((row) =>
@@ -1579,8 +1685,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
           ],
         }
         const tasks = new Map([['p-1', listing([
-          shell('sh-1', { startedAt: 2_000 }),
-          shell('sh-2', { startedAt: 3_000 }),
+          shell('sh-1', { startedAt: 2_000, runs: 'agent' }),
+          shell('sh-2', { startedAt: 3_000, runs: 'agent' }),
         ])]])
         const result = buildWith(tasks, null, undefined, all, snapshot)
         const parent = sessionOf(result, 'session:p-1')
@@ -1598,7 +1704,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
         expect(drawn.has('svc-1')).toBe(false)
       })
 
-      it('sorts an ended requested run newer than a running shell after it', () => {
+      it('sorts an ended requested run newer than a running shell after it when helper processes are enabled', () => {
         const snapshot: SessionsSnapshot = {
           ...source,
           sessions: [
@@ -1614,7 +1720,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
           ],
         }
         const tasks = new Map([['p-1', listing([shell('sh-run', { startedAt: 1_000, state: 'running' })])]])
-        const result = buildWith(tasks, null, undefined, all, snapshot)
+        const result = buildWith(tasks, null, undefined, { ...all, showHelperProcesses: true }, snapshot)
         const parent = sessionOf(result, 'session:p-1')
         expect(parent.processes?.rows.map((row) =>
           row.kind === 'history' ? `history:${row.run.runId}`
@@ -1656,7 +1762,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
           .toMatchObject([{ kind: 'history', run: { runId: 'svc-ended' } }])
       })
 
-      it('keeps a failed requested run whose record exists past 5 s until Remove', () => {
+      it('keeps a failed requested run whose record exists past 5 s until Remove when helper processes are enabled', () => {
         const snapshot: SessionsSnapshot = {
           ...source,
           sessions: [
@@ -1674,7 +1780,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
             }),
           ],
         }
-        const result = buildWith(new Map(), null, undefined, all, snapshot)
+        const result = buildWith(new Map(), null, undefined, { ...all, showHelperProcesses: true }, snapshot)
         const parent = sessionOf(result, 'session:p-1')
         expect(parent.processes?.rows).toEqual([{ kind: 'run', sessionId: 'req-fail' }])
         expect(parent.children.map((child) => child.kind === 'session' ? child.sessionId : child.id)).toEqual(['req-fail'])
@@ -1691,7 +1797,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
             },
           }],
         }
-        const removed = buildWith(new Map(), result, undefined, all, afterRemove)
+        const removed = buildWith(new Map(), result, undefined, { ...all, showHelperProcesses: true }, afterRemove)
         expect(sessionOf(removed, 'session:p-1').processes).toBeNull()
       })
     })
@@ -1750,7 +1856,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
     }
 
     it('gives a live service run the service glyph and startedAt, and keeps requested as shell', () => {
-      const result = build(serviceSnapshot(true))
+      const result = build(serviceSnapshot(true), { ...all, showHelperProcesses: true })
       const service = find(result.nodes, 'session:svc-1')
       const requested = find(result.nodes, 'session:req-1')
       if (service.kind !== 'session' || requested.kind !== 'session') throw new Error('no session nodes')
@@ -1811,7 +1917,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeModel', () => {
               startedAt: 1, endedAt: null, target: { kind: 'run', runId: 'req-1' }, body: { kind: 'log', runId: 'req-1' } }] }] }] },
         }),
       }
-      const result = build(withLegacyAction)
+      const result = build(withLegacyAction, { ...all, showHelperProcesses: true })
       const parentNode = find(result.nodes, 'session:p-1')
       const service = find(result.nodes, 'session:svc-1')
       const requested = find(result.nodes, 'session:req-1')

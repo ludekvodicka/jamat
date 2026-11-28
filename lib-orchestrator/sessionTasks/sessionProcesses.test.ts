@@ -136,4 +136,38 @@ describe('lib-orchestrator/sessionTasks/sessionProcesses', () => {
       { kind: 'worker' } as unknown as SessionTaskRow,
     ])).toThrow('Unknown session task row')
   })
+
+  it('classifies sub-agents, services and agent-running shells as primary tree processes, and plain shells and requested runs as helpers', () => {
+    const list = SessionProcesses.listOf(
+      [
+        run({ runId: 'svc-1', scriptId: 'service', startedAt: 100 }),
+        run({ runId: 'req-1', scriptId: 'requested', startedAt: 200 }),
+      ],
+      [
+        shell({ shellId: 'sh-agent', startedAt: 300, runs: 'agent' }),
+        shell({ shellId: 'sh-cmd', startedAt: 400, runs: 'command' }),
+        shell({ shellId: 'sh-legacy', startedAt: 500 }),
+        subagent({ subagentId: 'ag-1', startedAt: 600 }),
+      ],
+    )
+
+    expect(list.filter((item) => SessionProcesses.isPrimaryInTree(item)).map((item) => item.task)).toEqual([
+      { kind: 'subagent', subagentId: 'ag-1' },
+      { kind: 'shell', shellId: 'sh-agent' },
+      { kind: 'script', runId: 'svc-1' },
+    ])
+    expect(list.filter((item) => !SessionProcesses.isPrimaryInTree(item)).map((item) => item.task)).toEqual([
+      { kind: 'shell', shellId: 'sh-legacy' },
+      { kind: 'shell', shellId: 'sh-cmd' },
+      { kind: 'script', runId: 'req-1' },
+    ])
+    expect(() => SessionProcesses.isPrimaryInTree({
+      task: { kind: 'shell', shellId: 'x' },
+      kind: 'other' as never,
+      running: true,
+      row: false,
+      startedAt: 1,
+      endedAt: null,
+    })).toThrow('Unknown process kind')
+  })
 })

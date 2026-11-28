@@ -1,7 +1,7 @@
 import { ElectronShellPort } from '../shell/electronShellPort'
 const shell = { clipboardForPaste: () => ElectronShellPort.prototype.clipboardForPaste() }
 import { bindService } from '../shared/serviceIpcTestHarness'
-import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { EventEmitter } from 'node:events'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -73,7 +73,7 @@ describe('app-client-ui/app/terminals/serviceTerminalIpc', () => {
   async function invoke(channel: keyof AppClientUiIpcInvokeMap, sender: FakeSender, ...args: unknown[]): Promise<unknown> {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({ sender: sender.asSender() } as IpcMainInvokeEvent, ...args)
+    return handler({ sender: sender.asSender() }, ...args)
   }
 
   it('registers a handler for every channel it declares', () => {

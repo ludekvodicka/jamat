@@ -91,3 +91,17 @@ it('reads only recent directories and open files between walks, and an old growi
   clock += 600_000
   expect((await reader.read()).map(reading => reading.windows[0].usedPercent)).toEqual([11])
 })
+
+it('skips files older than the 90-day cutoff and ignores non-rate lines without losing token_count samples', async () => {
+  const { home, file, reader } = world('known')
+  const noise = JSON.stringify({ type: 'response_item', payload: { text: 'x'.repeat(20_000) } }) + '\n'
+  appendFileSync(file, noise.repeat(3) + event(now, 55))
+
+  const ancient = join(home, 'sessions/2026/rollout-ancient.jsonl')
+  writeFileSync(ancient, event(now, 99))
+  const ancientTime = new Date(Date.now() - 95 * 24 * 60 * 60_000)
+  utimesSync(ancient, ancientTime, ancientTime)
+
+  const readings = await reader.read()
+  expect(readings.map(reading => reading.windows[0].usedPercent)).toEqual([55])
+})

@@ -43,13 +43,13 @@ export class GitInvoker implements GitCommandRunner {
    * `syscall: 'spawn git'`, byte for byte what a machine without git produces. Removing a worktree
    * somebody deleted by hand would otherwise be reported as git not being installed.
    */
-  async run(cwd: string, args: string[], onOutput?: (text: string) => void): Promise<GitCommandOutcome> {
+  async run(cwd: string, args: string[], onOutput?: (text: string) => void, env?: Readonly<Record<string, string>>): Promise<GitCommandOutcome> {
     const outcome = await this.invoker.run({
       command: 'git',
       perfName: `git:${GitInvoker.subcommand(args)}`,
       args,
       cwd,
-      env: GitInvoker.childEnv(),
+      env: env === undefined ? GitInvoker.childEnv() : { ...GitInvoker.childEnv(), ...env },
       onStdout: onOutput,
       onStderr: onOutput,
     })

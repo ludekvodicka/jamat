@@ -73,10 +73,19 @@ export class AtomicJsonFile {
     value: unknown,
     options: { mode?: number; compact?: boolean } = {},
   ): Promise<void> {
+    const text = options.compact === true ? JSON.stringify(value) : JSON.stringify(value, null, 2)
+    await AtomicJsonFile.writeTextAsync(file, text, options)
+  }
+
+  /** Atomic write for a caller that already serialized the JSON text (e.g. to hash-compare before writing). */
+  static async writeTextAsync(
+    file: string,
+    text: string,
+    options: { mode?: number } = {},
+  ): Promise<void> {
     const temporaryFile = `${file}.${process.pid}.${randomUUID()}.tmp`
     let committed = false
     try {
-      const text = options.compact === true ? JSON.stringify(value) : JSON.stringify(value, null, 2)
       await writeFile(temporaryFile, text, { encoding: 'utf-8', mode: options.mode ?? AtomicJsonFile.ownerOnlyFileConst, flush: true })
       await WindowsHeldFile.retried(() => rename(temporaryFile, file))
       if (process.platform !== 'win32') {

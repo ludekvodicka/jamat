@@ -94,11 +94,17 @@ A ` ```archify ` fence holds a JSON object. **Common fields (every type):**
 `database`, `cloud`, `security`, `messagebus`. **Connection `variant`**: `default`, `emphasis`,
 `security`, `dashed` (sequence also has `return` for replies).
 
-**Layout is explicit and validated.** Renderers compute nothing automatic for positions — you place
-nodes — and they `throw` (→ leaf shows error + source) when boxes overlap, a node falls off the
-canvas, or labels collide. Author coordinates deliberately; widen `meta.viewBox` if things are tight.
-Routing hints (`fromSide`/`toSide`, `route`, `via`, `labelAt`/`labelDx`/`labelDy`/`labelSegment`) let
-you steer edges and place labels precisely.
+**Layout is explicit and validated.** Renderers place nodes where you put them and `throw`
+(→ leaf shows error + source) on structural errors, overlapping boxes, negative coordinates, or
+labels that still overflow after wrapping. To avoid fragile one-shot failures, the local renderers
+wrap long multi-word or CamelCase box `label`s across lines (with one compact font-size step if
+needed), auto-resolve colliding edge labels along the edge's segments when `labelAt` is not pinned,
+auto-widen `sequence` participants and shift/grow timelines for long class names and `y` ranges,
+and grow the right/bottom `viewBox` edge so content and the legend are never clipped. Prefer a
+short `label` with `sublabel`/`tag`, and validate every file with diagrams using
+`node "<checkout>/mdext-renderer/validate.mjs" <file>` before opening it. Routing hints
+(`fromSide`/`toSide`, `route`, `via`, `labelAt`/`labelDx`/`labelDy`/`labelSegment`) let you steer
+edges and place labels precisely.
 
 > **Connection labels overlap nodes if they're too long.** A label's box is sized from its text
 > length (≈ `4.8 px × chars`) and centered on the edge midpoint — a long label next to a large node

@@ -2,6 +2,7 @@ import type {
   RemoteControlSessionSelector,
   RemoteControlStepResult,
 } from '../../lib-orchestrator/remoteControl/remoteControlApi.types'
+import { SessionTitle } from '../../lib-orchestrator/sessionManager/records/sessionTitle'
 import { SessionsSnapshotValidation } from '../../lib-orchestrator/sessionManager/sessionsSnapshotValidation'
 import { SessionWorkingDirectory } from '../../lib-orchestrator/sessionManager/sessionWorkingDirectory'
 import { PathCompare } from '../../lib-orchestrator/shared/pathCompare'
@@ -34,7 +35,7 @@ export class SessionSelectorResolver {
           'AppClientUI returned an invalid sessions snapshot',
         )
       let matches = snapshot.sessions.filter((session) =>
-        session.titleParts.number === selector.number)
+        SessionTitle.matchesSelector(session.titleParts, selector.number))
       if (workingDirectory !== undefined) {
         const expected = PathCompare.comparable(workingDirectory)
         matches = matches.filter((session) => {

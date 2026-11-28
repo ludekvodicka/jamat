@@ -45,6 +45,30 @@ describe('app-client-cli/app/sessionSelectorResolver', () => {
       .toEqual({ ok: true, value: { kind: 'sessionId', sessionId: 'session-2' } })
   })
 
+  it('resolves a dual-id session by full prefix, session number, or reference id', async () => {
+    const resolver = SessionSelectorResolverTest.resolver([
+      SessionSelectorResolverTest.session('session-1', '218-i8', 'Q:/Apps/One'),
+      SessionSelectorResolverTest.session('session-2', '219', 'Q:/Apps/One'),
+    ])
+
+    for (const number of ['218-i8', '218', 'i8'])
+      await expect(resolver.canonical({ kind: 'number', number })).resolves.toEqual({
+        ok: true,
+        value: { kind: 'sessionId', sessionId: 'session-1' },
+      })
+
+    const duplicateRef = SessionSelectorResolverTest.resolver([
+      SessionSelectorResolverTest.session('session-1', '218-i8', 'Q:/Apps/One'),
+      SessionSelectorResolverTest.session('session-2', '220-i8', 'Q:/Apps/One'),
+    ])
+    expect(await duplicateRef.canonical({ kind: 'number', number: 'i8' }))
+      .toMatchObject({ ok: false, error: { code: 'conflict' } })
+    await expect(duplicateRef.canonical({ kind: 'number', number: '220' })).resolves.toEqual({
+      ok: true,
+      value: { kind: 'sessionId', sessionId: 'session-2' },
+    })
+  })
+
   it('returns safe conflicts without choosing by life or list order', async () => {
     const resolver = SessionSelectorResolverTest.resolver(Array.from(
       { length: 26 },

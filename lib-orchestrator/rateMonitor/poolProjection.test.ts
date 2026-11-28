@@ -85,14 +85,14 @@ describe('projectPool', () => {
   })
   it('keeps a historical display range free of present-day projection and facts', () => {
     const range = { from: hour, to: 2 * hour }
-    const series = projectPool([sample(hour, 10), sample(2 * hour, 20), sample(3 * hour, 30)], account, 3 * hour, range.to, 3, range)
+    const series = projectPool([sample(hour, 10), sample(2 * hour, 20), sample(3 * hour, 30)], account, 3 * hour, range.to, '3h', range)
     expect(series.recorded).toEqual([{ at: hour, remaining: 90 }, { at: 2 * hour, remaining: 80 }])
     expect(series.projected).toEqual([])
     expect(series).toMatchObject({ displayRange: range, until: range.to, poolEmptyAt: null, firstEmpty: null, nextReset: null })
   })
   it('clips a future range at its boundary and reports exhaustion already present at that boundary', () => {
     const range = { from: 7 * hour, to: 9 * hour }
-    const series = projectPool([sample(0, 50, 8 * hour), sample(hour, 60, 8 * hour)], account, hour, range.to, 3, range)
+    const series = projectPool([sample(0, 50, 8 * hour), sample(hour, 60, 8 * hour)], account, hour, range.to, '3h', range)
     expect(series.recorded).toEqual([])
     expect(series.projected).toEqual([{ at: 7 * hour, remaining: 0 }, { at: 8 * hour, remaining: 0 },
       { at: 8 * hour, remaining: 100 }, { at: 9 * hour, remaining: 90 }])
@@ -102,8 +102,77 @@ describe('projectPool', () => {
   })
   it('keeps the projection from Now through the selected current range end', () => {
     const range = { from: 0, to: 2 * hour }
-    const series = projectPool([sample(0, 10), sample(hour, 20)], account, hour, range.to, 3, range)
+    const series = projectPool([sample(0, 10), sample(hour, 20)], account, hour, range.to, '3h', range)
     expect(series.projected).toEqual([{ at: hour, remaining: 80 }, { at: 2 * hour, remaining: 70 }])
     expect(series).toMatchObject({ displayRange: range, poolEmptyAt: null, firstEmpty: null, nextReset: null })
+  })
+  it('averages burn since the last weekly reset, including with a single reading after reset', () => {
+    const week = 168 * hour
+    const reset = 200 * hour, now = reset - week + 24 * hour
+    const single = projectPool([sample(now, 24, reset)], account, now, now + week, 'reset')
+    expect(single.burnPerHour).toBeCloseTo(1)
+    expect(single.poolEmptyAt).toBeCloseTo(now + 76 * hour)
+    // A sample captured on the exact reset boundary with the prior cycle's reset does not count prior-cycle spend.
+    const boundary = projectPool([sample(reset - week, 90, reset - week), sample(now, 24, reset)], account, now, now + week, 'reset')
+    expect(boundary.burnPerHour).toBeCloseTo(1)
+  })
+  it('falls back to the last 100% sample for last-reset burn when resetsAt is missing', () => {
+    const series = projectPool([sample(0, 40), sample(2 * hour, 0), sample(10 * hour, 40)], account, 10 * hour, 20 * hour, 'reset')
+    expect(series.burnPerHour).toBeCloseTo(5)
+  })
+  it('measures staggered accounts over one shared anchor since the earliest current reset', () => {
+    const week = 168 * hour, day = 24 * hour
+    const keys = [...account, { agentId: 'claude' as const, accountId: 'work', weight: 1 }]
+    const work = (at: number, used: number, reset: number): RateSample => ({ ...sample(at, used, reset), accountId: 'work' })
+    // Main reset 6d ago (spent 80% over days 0..5); Work reset 1d ago (spent 20% on day 6).
+    const start = 1000 * hour, now = start + 6 * day
+    const series = projectPool([
+      sample(start + 5 * day, 80, start + week),
+      work(start + 5 * day - hour, 100, start + 5 * day),
+      work(now, 20, start + 5 * day + week),
+    ], keys, now, now + week, 'reset')
+    // Pool spent (80 + 20) / 2 = 50% of pool capacity over 6 days = 50 / 144 %/h.
+    expect(series.burnPerHour).toBeCloseTo(50 / (6 * 24))
+  })
+  it('averages burn over 7d and 28d across multiple resets, including slight reset clock skew', () => {
+    const week = 168 * hour
+    const base = 10_000 * hour, now = base + 3 * week - hour
+    const samples = [
+      sample(base, 0, base + week),
+      sample(base + week - hour, 70, base + week),
+      // Post-reset reading lands 5s before the prior sample's resetsAt due to clock skew.
+      sample(base + week - 5_000, 10, base + 2 * week),
+      sample(base + 2 * week - hour, 84, base + 2 * week),
+      sample(base + 2 * week + hour, 14, base + 3 * week),
+      sample(now, 84, base + 3 * week),
+    ]
+    const weekSeries = projectPool(samples, account, now, now + week, '7d')
+    // Samples in [now - 7d, now]: (2w-1h, 84%), (2w+1h, 14%), (3w-1h, 84%) -> reset + 84% over 168h.
+    expect(weekSeries.burnPerHour).toBeCloseTo(84 / 168)
+    const monthSeries = projectPool(samples, account, now, now + week, '28d')
+    // Total spent across 3 weeks: 70 + 84 + 84 = 238% over (3 * 168 - 1)h.
+    expect(monthSeries.burnPerHour).toBeCloseTo(238 / (3 * 168 - 1))
+  })
+  it('ignores interleaved stale receipts from an earlier reset cycle in both last-reset and trailing burns', () => {
+    const week = 168 * hour
+    const cycleStart = 10_000 * hour, currentReset = cycleStart + week, olderReset = currentReset - 43 * hour
+    const now = cycleStart + 9 * hour
+    const samples = [
+      sample(cycleStart - hour, 48, olderReset),
+      sample(cycleStart + 0.1 * hour, 0, currentReset),
+      sample(cycleStart + 0.5 * hour, 48, olderReset),
+      sample(cycleStart + 0.6 * hour, 1, currentReset),
+      sample(cycleStart + 3 * hour, 48, olderReset),
+      sample(cycleStart + 3.1 * hour, 6, currentReset),
+      sample(cycleStart + 5 * hour, 48, olderReset),
+      sample(cycleStart + 5.1 * hour, 10, currentReset),
+      sample(now, 18, currentReset),
+    ]
+    // Last reset: straight 18% over 9h = 2%/h, unaffected by the repeated 48% older-reset spikes.
+    expect(projectPool(samples, account, now, now + week, 'reset').burnPerHour).toBeCloseTo(2)
+    // 6h trailing: [3h..9h] starts on a clean 6% -> 18% slope after skipping older-reset spikes.
+    expect(projectPool(samples, account, now, now + week, '6h').burnPerHour).toBeCloseTo(12 / 5.9)
+    // 7d trailing: 48% -> switch/reset at cycleStart -> 18% over 10h = 1.8%/h (from 48% already spent before first sample).
+    expect(projectPool(samples, account, now, now + week, '7d').burnPerHour).toBeCloseTo(18 / 10)
   })
 })

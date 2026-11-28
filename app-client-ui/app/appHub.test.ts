@@ -629,7 +629,7 @@ describe('app-client-ui/app/appHub', () => {
         if (item.label === label) {
           item.click?.(
             undefined as never,
-            undefined as never,
+            undefined,
             undefined as never,
           )
           return
@@ -921,7 +921,7 @@ children: { stopAll: async () => { await (orchestratorOf(hub) as OrchestratorHub
           const finish = (): void => { clearTimeout(timer); delays.delete(finish); resolve() }
           const timer = setTimeout(finish, 11_000)
           delays.add(finish)
-          arrivals[chunks.length - 1]!.ready()
+          arrivals[chunks.length - 1].ready()
         })
         return { ok: true, value: { path: chunk.offset + bytes === chunk.size ? 'D:/remote/clipboard-file.bin' : null } }
       },
@@ -956,7 +956,7 @@ workspaceWindows: { acceptsRenderer: () => true }})
       work = renderer.call('remote', 'remote:terminal-clipboard-paste', ['endpoint', 'attach'])
       settled = work.then(() => {}, () => {})
       for (let index = 0; index < 3; index++) {
-        await Promise.race([arrivals[index]!.promise,
+        await Promise.race([arrivals[index].promise,
           work.then(() => { throw new Error(`Clipboard transfer ended before chunk ${index + 1}`) })])
         expect(chunks).toHaveLength(index + 1)
         await vi.advanceTimersByTimeAsync(11_000)
@@ -1364,7 +1364,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
       sessionId: 's1', session: '093', sessionKind: 'agent', idle: true, minutes: 10 })
     expect(captured.notices).toHaveLength(1)
     expect(open).not.toHaveBeenCalled()
-    captured.notices[0]!.click()
+    captured.notices[0].click()
     await Promise.resolve()
     expect(open).toHaveBeenCalledExactlyOnceWith('s1', 'Session 093', 'person')
   })

@@ -189,6 +189,30 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/ui/uiSettingsTab', 
     expect(stub.saved).toEqual([])
   })
 
+  it('draws helper processes unchecked by default, previews a check at once, saves it and drops unsaved previews', async () => {
+    const { stub, view, onDirtyChange } = await mount()
+    const checkbox = view.getByRole('checkbox', { name: 'Show background shells and script runs in tree' })
+    expect(checkbox).not.toBeChecked()
+
+    fireEvent.click(checkbox)
+    expect(checkbox).toBeChecked()
+    expect(UiSettingsStore.current().sessionsShowHelperProcesses).toBe(true)
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+    expect(stub.saved).toEqual([])
+
+    fireEvent.click(buttonNamed(view.container, 'Save'))
+    await stub.answersSave()
+    expect(stub.saved).toEqual([{ ...storedConst, sessionsShowHelperProcesses: true }])
+    expect(UiSettingsStore.stored().sessionsShowHelperProcesses).toBe(true)
+
+    fireEvent.click(buttonNamed(view.container, 'Reset to defaults'))
+    expect(checkbox).not.toBeChecked()
+    expect(UiSettingsStore.current().sessionsShowHelperProcesses).toBe(false)
+
+    view.unmount()
+    expect(UiSettingsStore.current().sessionsShowHelperProcesses).toBe(true)
+  })
+
   /*
    * A speed is offered on its own grid, not the fonts': the two rows above it step by 5 inside
    * 70-150, and these step by 25 up to 400. A slider that offered a value the main process refuses

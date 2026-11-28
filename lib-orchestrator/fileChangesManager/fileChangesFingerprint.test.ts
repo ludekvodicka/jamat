@@ -47,4 +47,17 @@ describe('reviewed file content', () => {
     const third = await FileChangesFingerprint.of(file)
     expect(third).not.toBe(first)
   })
+
+  it('fingerprints both small direct-read files and large streamed files consistently', async () => {
+    FileChangesFingerprint.clearCache()
+    const root = await mkdtemp(join(tmpdir(), 'jamat-reviewed-large-'))
+    roots.push(root)
+    const large = join(root, 'large.bin')
+    await writeFile(large, Buffer.alloc(300_000, 0x41))
+    const first = await FileChangesFingerprint.of(large)
+    expect(first).toContain(':file:')
+    await writeFile(large, Buffer.alloc(300_000, 0x42))
+    const second = await FileChangesFingerprint.of(large)
+    expect(second).not.toBe(first)
+  })
 })

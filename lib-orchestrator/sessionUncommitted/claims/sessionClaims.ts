@@ -6,7 +6,7 @@ import {
   type FileChangesShellRun,
 } from '../../fileChangesManager/sessionMutationsView'
 import { PathCompare } from '../../shared/pathCompare'
-import type { SvnPathFacts } from '../../svn/svnPathStates'
+import type { SvnDirtyReason, SvnPathFacts } from '../../svn/svnPathStates'
 import { ShellPathNames } from './shellPathNames'
 
 export type ClaimSource = 'tool' | 'shell' | 'status'
@@ -30,7 +30,7 @@ export interface PathClaim {
  */
 export class SessionClaims {
   /** The newest runs are kept; the cache bounds them the same way. */
-  static readonly maxShellRunsConst = 2_000
+  static readonly maxShellRunsConst = 200
   /** `changed_date` is the server's clock, `lastWriteAt` this PC's: a commit must clear the write by this much. */
   static readonly commitSlackMillisecondsConst = FileChangesShellRuns.slackMillisecondsConst
 
@@ -43,7 +43,9 @@ export class SessionClaims {
     this.cwd = options.cwd
     this.root = options.root
     for (const claim of options.claims ?? []) this.claims.set(PathCompare.comparable(claim.path), { ...claim })
-    this.runs = [...(options.shellRuns ?? [])]
+    this.runs = (options.shellRuns ?? [])
+      .slice(-SessionClaims.maxShellRunsConst)
+      .map(SessionClaims.compactedRun)
   }
 
   all(): readonly PathClaim[] {
@@ -73,13 +75,19 @@ export class SessionClaims {
    */
   addShellRuns(runs: readonly FileChangesShellRun[]): void {
     const known = new Set(this.runs.map(SessionClaims.runKey))
-    const added = runs.filter((run) => !known.has(SessionClaims.runKey(run)))
-    if (added.length === 0) return
-    for (const run of added)
+    const added: FileChangesShellRun[] = []
+    for (const run of runs) {
+      const compact = SessionClaims.compactedRun(run)
+      const key = SessionClaims.runKey(compact)
+      if (known.has(key)) continue
+      known.add(key)
       for (const path of ShellPathNames.of(run.command, [this.cwd, this.root])) {
-        const modifiedAt = SessionClaims.modifiedAt(path)
+        const modifiedAt = SessionClaims.fileModifiedAt(path)
         if (modifiedAt !== null && FileChangesShellRuns.ranAt([run], modifiedAt)) this.claim(path, 'shell', modifiedAt)
       }
+      added.push(compact)
+    }
+    if (added.length === 0) return
     this.runs = [...this.runs, ...added]
       .sort((left, right) => left.endedAt - right.endedAt)
       .slice(-SessionClaims.maxShellRunsConst)
@@ -130,6 +138,11 @@ export class SessionClaims {
           if (now >= claim.lastWriteAt) claim.settledAt = claim.lastWriteAt
           break
         case 'dirty':
+          // Directory mtime moves on child build/temp writes, never on SVN property edits; settle stale directory claims.
+          if (fact.directory === true && !SessionClaims.isNewDirectoryReason(fact.state.reason)) {
+            if (now >= claim.lastWriteAt) claim.settledAt = claim.lastWriteAt
+            break
+          }
           dirty.push(claim)
           break
         case 'unknown':
@@ -157,12 +170,37 @@ export class SessionClaims {
     }
   }
 
+  private static compactedRun(run: FileChangesShellRun): FileChangesShellRun {
+    return { command: ShellPathNames.compact(run.command), startedAt: run.startedAt, endedAt: run.endedAt }
+  }
+
   private static runKey(run: FileChangesShellRun): string {
     return `${run.startedAt}\0${run.endedAt}\0${run.command}`
   }
 
-  private static modifiedAt(path: string): number | null {
-    try { return lstatSync(path, { throwIfNoEntry: false })?.mtimeMs ?? null }
+  private static isNewDirectoryReason(reason: SvnDirtyReason): boolean {
+    switch (reason) {
+      case 'added':
+      case 'moved':
+      case 'unversioned':
+        return true
+      case 'props':
+      case 'conflict':
+      case 'deleted':
+      case 'missing':
+      case 'modified':
+        return false
+      default:
+        throw new Error(`Unknown dirty reason: ${reason satisfies never}`)
+    }
+  }
+
+  /** Directory mtime moves whenever any child (including ignored build/temp output) is created or deleted. */
+  private static fileModifiedAt(path: string): number | null {
+    try {
+      const stats = lstatSync(path, { throwIfNoEntry: false })
+      return stats !== undefined && !stats.isDirectory() ? stats.mtimeMs : null
+    }
     catch { return null }
   }
 }

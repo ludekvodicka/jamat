@@ -22,6 +22,10 @@ export type CommandId =
   | 'session.newInClaude'
   | 'session.newInCodex'
   | 'session.newInAntigravity'
+  | 'session.newReferenceBeside'
+  | 'session.newReferenceInClaude'
+  | 'session.newReferenceInCodex'
+  | 'session.newReferenceInAntigravity'
   | 'session.fork'
   | 'session.resume'
   | 'session.restart'
@@ -105,6 +109,10 @@ export interface CommandArgById {
   'session.newInClaude': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.newInCodex': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.newInAntigravity': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.newReferenceBeside': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.newReferenceInClaude': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.newReferenceInCodex': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.newReferenceInAntigravity': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.fork': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.resume': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.restart': { sessionId?: string; remoteEndpointId?: string } | undefined

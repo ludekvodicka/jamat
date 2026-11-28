@@ -35,7 +35,7 @@ describe('app-client-ui/renderer/widgets/contextMenu', () => {
       x: left,
       y: top,
       toJSON: () => ({}),
-    } as DOMRect
+    }
   }
 
   function mockSubmenuLayout(row: DOMRect, flyout: DOMRect): void {
@@ -62,7 +62,7 @@ describe('app-client-ui/renderer/widgets/contextMenu', () => {
     ): DOMRect {
       const rows = this.querySelectorAll('[role="menuitem"]').length
       return { width: 200, height: rows * rowHeight, top: 0, left: 0, right: 0, bottom: 0, x: 0, y: 0,
-        toJSON: () => ({}) } as DOMRect
+        toJSON: () => ({}) }
     })
     window.innerHeight = 200
     const short: ContextMenuEntry[] = [

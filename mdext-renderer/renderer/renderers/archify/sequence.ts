@@ -1,22 +1,55 @@
 /* Vendored from archify — github.com/tt-a1i/archify, MIT (renderers/sequence/render-sequence.mjs).
  * Ported to a pure `renderSequence(diagram) → svg` (no fs / HTML template / theme JS / cards). See ./LICENSE. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { esc, renderDefinitions, textUnits } from './utils'
+import { esc, fitBoxLabel, renderDefinitions, renderTextLines, textUnits } from './utils'
 import { componentFill, arrowClassMap, rectsOverlap, asArray } from './geometry'
 
 export function renderSequence(sequence: any): string {
-  const viewBox = sequence.meta?.viewBox || [920, 760]
+  const rawParticipants = asArray(sequence.participants)
+  const rawMessages = asArray(sequence.messages)
+  const rawSegments = asArray(sequence.segments)
+  const rawActivations = asArray(sequence.activations)
+
+  // Keep upstream 86px/108px when every label already fits; widen cleanly for longer identifiers.
+  const maxLabelW = rawParticipants.reduce(
+    (max, p) => Math.max(max, Math.ceil(textUnits(p?.label) * 6.8 + 10)),
+    86,
+  )
+  const participantW = Math.min(168, Math.max(86, maxLabelW))
+  const colGap = Math.max(108, participantW + 22)
+  const leftX = Math.max(62, Math.ceil(participantW / 2 + 20))
+  const lifelineTop = 142
+  const numericYs = rawMessages
+    .map((m: any) => m?.y)
+    .filter((y: any): y is number => typeof y === 'number' && Number.isFinite(y))
+  const minMsgY = numericYs.length ? Math.min(...numericYs) : Infinity
+  const yShift = minMsgY < lifelineTop + 18 ? lifelineTop + 18 - minMsgY : 0
+  const maxMsgY = numericYs.length ? Math.max(...numericYs) + yShift : 0
+  const maxActY = rawActivations.reduce(
+    (max, a) => (typeof a?.to === 'number' && Number.isFinite(a.to) ? Math.max(max, a.to + yShift) : max),
+    0,
+  )
+  const maxSegY = rawSegments.reduce(
+    (max, s) => (typeof s?.to === 'number' && Number.isFinite(s.to) ? Math.max(max, s.to + yShift) : max),
+    0,
+  )
+  const lastIdx = Math.max(0, rawParticipants.length - 1)
+  const requiredW = Math.ceil(leftX + lastIdx * colGap + participantW / 2 + 40)
+  const requiredH = Math.max(lifelineTop + 120 + 65, Math.ceil(Math.max(maxMsgY + 24, maxActY + 12, maxSegY + 12) + 65))
+  const rawViewBox = sequence.meta?.viewBox || [920, 760]
+  const viewBox = [Math.max(rawViewBox[0], requiredW), Math.max(rawViewBox[1], requiredH)]
   const layout = {
     topY: 72,
-    participantW: 86,
+    participantW,
     participantH: 54,
-    lifelineTop: 142,
+    lifelineTop,
     lifelineBottom: viewBox[1] - 65,
     legendY: viewBox[1] - 54,
-    leftX: 62,
-    colGap: 108,
+    leftX,
+    colGap,
     labelH: 16,
   }
+  const shiftedY = (y: number): number => y + yShift
 
   const arrowClass: Record<string, [string, string]> = {
     ...arrowClassMap,
@@ -28,11 +61,26 @@ export function renderSequence(sequence: any): string {
   }
 
   const participants = new Map<string, any>(
-    asArray(sequence.participants).map((participant: any, index: number) => [
+    rawParticipants.map((participant: any, index: number) => [
       participant.id,
       { ...participant, index, cx: participantX(index), x: participantX(index) - layout.participantW / 2 },
     ]),
   )
+
+  function labelFitOf(participant: any) {
+    const hasSub = participant.sublabel != null && participant.sublabel !== ''
+    return fitBoxLabel(participant.label, {
+      width: layout.participantW,
+      height: layout.participantH,
+      fontSize: 11,
+      charWidth: 6.8,
+      lineHeight: 13,
+      singleLineTolerance: 6,
+      padTop: 6,
+      padBottom: 6,
+      subHeight: hasSub ? 12 : 0,
+    })
+  }
 
   function validateSequence() {
     const problems: string[] = []
@@ -42,7 +90,7 @@ export function renderSequence(sequence: any): string {
     if (!Array.isArray(sequence.participants) || sequence.participants.length < 2) {
       problems.push('Sequence diagrams need at least two participants.')
     }
-    if (participants.size !== asArray(sequence.participants).length) problems.push('Participant ids must be unique.')
+    if (participants.size !== rawParticipants.length) problems.push('Participant ids must be unique.')
     if (!Array.isArray(sequence.messages) || sequence.messages.length < 1) {
       problems.push('Sequence diagrams need at least one message.')
     }
@@ -51,54 +99,47 @@ export function renderSequence(sequence: any): string {
       if (sequence[arr] !== undefined && !Array.isArray(sequence[arr])) problems.push(`Sequence "${arr}" must be an array.`)
     }
 
-    if (layout.lifelineBottom - layout.lifelineTop < 120) {
-      problems.push(`viewBox height ${viewBox[1]} leaves under 120px of timeline — set meta.viewBox[1] to at least ${layout.lifelineTop + 120 + 65}.`)
-    }
-
     for (const participant of participants.values()) {
-      const estLabelW = textUnits(participant.label) * 6.8
-      if (estLabelW > layout.participantW + 6) {
-        problems.push(`Label "${participant.label}" (~${Math.round(estLabelW)}px) is wider than the ${layout.participantW}px participant box — shorten it or move detail to sublabel.`)
+      if (labelFitOf(participant) === null) {
+        const estLabelW = textUnits(participant.label) * 6.8
+        problems.push(`Label "${participant.label}" (~${Math.round(estLabelW)}px) does not fit the ${layout.participantW}x${layout.participantH}px participant box — shorten it or move detail to sublabel.`)
       }
     }
 
-    for (const message of asArray(sequence.messages)) {
+    for (const message of rawMessages) {
       if (!participants.has(message.from)) problems.push(`Message "${message.label}" references unknown source "${message.from}".`)
       if (!participants.has(message.to)) problems.push(`Message "${message.label}" references unknown target "${message.to}".`)
-      if (typeof message.y !== 'number') problems.push(`Message "${message.label}" must provide a numeric y.`)
-      if (message.y < layout.lifelineTop + 18 || message.y > layout.lifelineBottom - 18) {
-        problems.push(`Message "${message.label}" sits outside the readable timeline — keep y between ${layout.lifelineTop + 18} and ${layout.lifelineBottom - 18}.`)
-      }
+      if (typeof message.y !== 'number' || !Number.isFinite(message.y)) problems.push(`Message "${message.label}" must provide a numeric y.`)
       if (participants.has(message.from) && participants.has(message.to)) {
         const distance = Math.abs(participants.get(message.to).cx - participants.get(message.from).cx)
         if (distance < 60) problems.push(`Message "${message.label}" spans ${Math.round(distance)}px (minimum 60px) — give its participants more column distance.`)
       }
     }
 
-    const placed = asArray(sequence.messages)
-      .filter((m: any) => participants.has(m.from) && participants.has(m.to))
+    const placed = rawMessages
+      .filter((m: any) => participants.has(m.from) && participants.has(m.to) && typeof m.y === 'number')
       .map((m: any) => ({
         label: m.label,
-        y: m.y,
+        y: shiftedY(m.y),
         x1: Math.min(participants.get(m.from).cx, participants.get(m.to).cx),
         x2: Math.max(participants.get(m.from).cx, participants.get(m.to).cx),
       }))
       .sort((a: any, b: any) => a.y - b.y)
     for (let i = 0; i < placed.length; i += 1) {
-      for (let j = i + 1; j < placed.length && placed[j].y - placed[i].y < 28; j += 1) {
+      for (let j = i + 1; j < placed.length && placed[j].y - placed[i].y < 20; j += 1) {
         if (placed[i].x1 < placed[j].x2 && placed[j].x1 < placed[i].x2) {
-          problems.push(`Messages "${placed[i].label}" and "${placed[j].label}" are less than 28px apart and share horizontal space — spread their y values.`)
+          problems.push(`Messages "${placed[i].label}" and "${placed[j].label}" are less than 20px apart and share horizontal space — spread their y values.`)
         }
       }
     }
 
-    const labelRects = asArray(sequence.messages)
+    const labelRects = rawMessages
       .filter((m: any) => participants.has(m.from) && participants.has(m.to) && typeof m.y === 'number')
       .map((m: any) => {
         const x1 = participants.get(m.from).cx
         const x2 = participants.get(m.to).cx
         const width = Math.max(34, textUnits(m.label) * 5.2 + 12)
-        return { label: m.label, x: (x1 + x2) / 2 - width / 2, y: m.y - 20, width, height: layout.labelH }
+        return { label: m.label, x: (x1 + x2) / 2 - width / 2, y: shiftedY(m.y) - 20, width, height: layout.labelH }
       })
     for (let i = 0; i < labelRects.length; i += 1) {
       for (let j = i + 1; j < labelRects.length; j += 1) {
@@ -108,24 +149,18 @@ export function renderSequence(sequence: any): string {
       }
     }
 
-    for (const segment of asArray(sequence.segments)) {
+    for (const segment of rawSegments) {
       if (segment.to <= segment.from) {
         problems.push(`Segment "${segment.label}" has invalid y range (from ${segment.from} to ${segment.to}) — "to" must be greater than "from".`)
       }
-      if (segment.from < layout.topY || segment.to > layout.lifelineBottom + 20) {
-        problems.push(`Segment "${segment.label}" extends outside the canvas — keep its y range between ${layout.topY} and ${layout.lifelineBottom + 20}.`)
+      if (shiftedY(segment.from) < layout.topY) {
+        problems.push(`Segment "${segment.label}" extends above the timeline — increase segment.from.`)
       }
     }
 
-    for (const activation of asArray(sequence.activations)) {
+    for (const activation of rawActivations) {
       if (!participants.has(activation.participant)) problems.push(`Activation references unknown participant "${activation.participant}".`)
       if (activation.to <= activation.from) problems.push(`Activation for "${activation.participant}" has invalid time range — "to" must be greater than "from".`)
-    }
-
-    const lastParticipant = asArray(sequence.participants)[asArray(sequence.participants).length - 1]
-    if (lastParticipant && participants.get(lastParticipant.id).cx + layout.participantW / 2 > viewBox[0] - 40) {
-      const requiredWidth = Math.ceil(participants.get(lastParticipant.id).cx + layout.participantW / 2 + 40)
-      problems.push(`Participants exceed viewBox width — set meta.viewBox[0] to at least ${requiredWidth} or remove a participant.`)
     }
 
     if (problems.length) throw new Error(`Sequence layout validation failed:\n- ${problems.join('\n- ')}`)
@@ -133,10 +168,21 @@ export function renderSequence(sequence: any): string {
 
   function renderParticipant(participant: any) {
     const fill = componentFill[participant.type] || 'c-external'
+    const hasSub = participant.sublabel != null && participant.sublabel !== ''
+    const fit = labelFitOf(participant) ?? { lines: [String(participant.label ?? '')], fontSize: 11, lineHeight: 13 }
+    let labelY = layout.topY + 22
+    let subY = layout.topY + 39
+    if (fit.lines.length > 1) {
+      const contentCenter = layout.topY + layout.participantH / 2
+      const totalH = (fit.lines.length - 1) * fit.lineHeight + fit.fontSize + (hasSub ? 12 : 0)
+      labelY = contentCenter - totalH / 2 + fit.fontSize * 0.86
+      subY = labelY + (fit.lines.length - 1) * fit.lineHeight + 12
+    }
+    const labelText = renderTextLines(fit.lines, participant.cx, labelY, fit.lineHeight, `class="t-primary" font-size="${fit.fontSize}" font-weight="600" text-anchor="middle"`)
     return `        <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="c-mask"/>
         <rect x="${participant.x}" y="${layout.topY}" width="${layout.participantW}" height="${layout.participantH}" rx="6" class="${fill}" stroke-width="1.5"/>
-        <text x="${participant.cx}" y="${layout.topY + 22}" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">${esc(participant.label)}</text>
-        <text x="${participant.cx}" y="${layout.topY + 39}" class="t-muted" font-size="7" text-anchor="middle">${esc(participant.sublabel)}</text>`
+        ${labelText}
+        <text x="${participant.cx}" y="${subY}" class="t-muted" font-size="7" text-anchor="middle">${esc(participant.sublabel)}</text>`
   }
 
   function renderLifeline(participant: any) {
@@ -144,22 +190,25 @@ export function renderSequence(sequence: any): string {
   }
 
   function renderSegment(segment: any) {
-    return `        <rect x="48" y="${segment.from}" width="${viewBox[0] - 96}" height="${segment.to - segment.from}" rx="10" class="c-lane" stroke-width="1"/>
-        <text x="62" y="${segment.from + 18}" class="t-dim" font-size="9" font-weight="600">${esc(segment.label)}</text>`
+    const from = shiftedY(segment.from)
+    const to = shiftedY(segment.to)
+    return `        <rect x="48" y="${from}" width="${viewBox[0] - 96}" height="${to - from}" rx="10" class="c-lane" stroke-width="1"/>
+        <text x="62" y="${from + 18}" class="t-dim" font-size="9" font-weight="600">${esc(segment.label)}</text>`
   }
 
   function renderActivation(activation: any) {
     const participant = participants.get(activation.participant)
     const fill = componentFill[activation.type] || componentFill[participant.type] || 'c-external'
     const x = participant.cx - 5
+    const from = shiftedY(activation.from)
     const height = activation.to - activation.from
-    return `        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="c-mask"/>
-        <rect x="${x}" y="${activation.from}" width="10" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`
+    return `        <rect x="${x}" y="${from}" width="10" height="${height}" rx="3" class="c-mask"/>
+        <rect x="${x}" y="${from}" width="10" height="${height}" rx="3" class="${fill}" stroke-width="1"/>`
   }
 
-  function messageLabel(message: any, x1: number, x2: number) {
+  function messageLabel(message: any, x1: number, x2: number, yPos: number) {
     const center = (x1 + x2) / 2
-    const y = message.y - 10
+    const y = yPos - 10
     const labelW = Math.max(34, textUnits(message.label) * 5.2 + 12)
     const accent =
       message.variant === 'security'
@@ -176,6 +225,7 @@ export function renderSequence(sequence: any): string {
   function renderMessage(message: any) {
     const from = participants.get(message.from)
     const to = participants.get(message.to)
+    const yPos = shiftedY(message.y)
     const direction = to.cx > from.cx ? 1 : -1
     const start = from.cx + direction * 7
     const end = to.cx - direction * 7
@@ -183,10 +233,10 @@ export function renderSequence(sequence: any): string {
     const strokeWidth = message.variant === 'emphasis' ? 1.8 : 1.4
     const dash = message.variant === 'return' ? ' stroke-dasharray="3,5"' : ''
     const note = message.note
-      ? `\n        <text x="${Math.min(start, end) + 12}" y="${message.y + 18}" class="t-dim" font-size="7">${esc(message.note)}</text>`
+      ? `\n        <text x="${Math.min(start, end) + 12}" y="${yPos + 18}" class="t-dim" font-size="7">${esc(message.note)}</text>`
       : ''
-    return `        <path d="M ${start} ${message.y} L ${end} ${message.y}" class="${cls}" stroke-width="${strokeWidth}"${dash} marker-end="url(#${marker})"/>
-${messageLabel(message, start, end)}${note}`
+    return `        <path d="M ${start} ${yPos} L ${end} ${yPos}" class="${cls}" stroke-width="${strokeWidth}"${dash} marker-end="url(#${marker})"/>
+${messageLabel(message, start, end, yPos)}${note}`
   }
 
   function renderLegend() {

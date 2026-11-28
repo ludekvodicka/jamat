@@ -18,7 +18,26 @@ revision of `renderers/`". The next refresh records the commit it took, in the t
   export menu and info cards are dropped.
 - **Styling is ours.** Upstream ships `archify.css`; here the classes are styled from
   `renderer/mdExtRenderer.css`, which is what the comments in these files point at.
-- **The layout maths, the validation, the routing and the SVG markup are archify's, unchanged.**
+- **The layout maths, the validation, the routing and the SVG markup are archify's, unchanged**,
+  with four local patches:
+  - `geometry.ts` (`labelPoint`, `resolveLabelPoint`): for a two-point vertical segment with no
+    authored `labelDy`, the label is centered at `(start[1] + end[1]) / 2 + 3` instead of
+    `start[1] - 10`, which otherwise placed labels inside the source box on downward edges
+    (upstream `tt-a1i/archify#544` / `#545` patched only workflow v2 and left shared
+    `geometry.mjs` unchanged). Authored `labelDy` keeps the `start[1] - 10` anchor so existing
+    specs remain valid. When a non-pinned edge label still collides with a box or an earlier edge
+    label, `resolveLabelPoint` picks the first clear candidate along the edge's segments.
+  - `utils.ts` (`wrapLabel`, `fitBoxLabel`, `renderTextLines`) and all five renderers: box `label`
+    text that exceeds one line wraps into balanced `<tspan>` lines (splitting on whitespace,
+    `/`, `_`, `-`, and CamelCase) with one compact font-size step-down when needed; single-line
+    labels stay unchanged, and labels that still overflow fail validation.
+  - `sequence.ts`: widens `participantW`/`colGap` dynamically up to `168px` for longer participant
+    labels (keeping `86px`/`108px` when all fit), shifts message/activation/segment `y` down if
+    any message starts above `lifelineTop + 18`, and relaxes the same-span message gap floor from
+    `28px` to `20px`.
+  - All five renderers: grow right/bottom `viewBox` dimensions when an explicit `meta.viewBox` is
+    too tight for finite components, lanes, stages, participants, timelines, or the legend, while
+    still rejecting negative coordinates, overlapping boxes, and structural errors.
 
 ## What was deliberately NOT changed
 

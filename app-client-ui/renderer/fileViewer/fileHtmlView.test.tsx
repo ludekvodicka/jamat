@@ -196,7 +196,7 @@ describe('app-client-ui/renderer/fileViewer/fileHtmlView', () => {
       return found
     })
     expect(registerHtmlPreview).toHaveBeenCalledTimes(1)
-    expect(registerHtmlPreview.mock.calls[0]![0]).toContain('<script>render()</script>')
+    expect(registerHtmlPreview.mock.calls[0][0]).toContain('<script>render()</script>')
     expect(scriptedFrame.getAttribute('src')).toBe('jamat-v3-html://preview-1/')
     expect(scriptedFrame.getAttribute('sandbox')).toBe('allow-scripts allow-same-origin')
     expect(scriptedFrame.hasAttribute('srcdoc')).toBe(false)

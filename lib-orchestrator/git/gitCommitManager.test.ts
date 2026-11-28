@@ -12,27 +12,32 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
   const roots: string[] = []
   afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 
-  async function fixture(untracked: readonly string[] = []) {
+  async function fixture(untracked: readonly string[] = [], stagedDeleted: readonly string[] = []) {
     const root = await mkdtemp(join(tmpdir(), 'jamat-git-commit-test-'))
     roots.push(root)
     await mkdir(join(root, '.git'))
     const calls: string[][] = []
+    const envs: (Readonly<Record<string, string>> | undefined)[] = []
     const pathspecs: { file: string; content: string }[] = []
-    const runner: GitCommandRunner = { run: async (_cwd, args) => {
+    const runner: GitCommandRunner = { run: async (_cwd, args, _onOutput, env) => {
       calls.push(args)
+      envs.push(env)
       const pathspec = args.find((arg) => arg.startsWith('--pathspec-from-file='))
       if (pathspec) {
         const file = pathspec.slice('--pathspec-from-file='.length)
         pathspecs.push({ file, content: await readFile(file, 'utf8') })
       }
-      const stdout = args.includes('--show-toplevel') ? root : args[0] === 'ls-files' ? untracked.map((path) => `${path}\0`).join('')
-        : args.includes('HEAD') ? 'hash\n' : 'committed\n'
+      const stdout = args.includes('--show-toplevel') ? root
+        : args[0] === 'ls-files' ? untracked.map((path) => `${path}\0`).join('')
+        : args[0] === 'diff' ? stagedDeleted.map((path) => `${path}\0`).join('')
+        : args[0] === 'rev-parse' && args.includes('HEAD') ? 'hash\n' : 'committed\n'
       return { code: 0, failure: null, stderr: '', stdout }
     } }
-    return { root, calls, pathspecs, runner, manager: new GitCommitManager(runner) }
+    return { root, calls, envs, pathspecs, runner, manager: new GitCommitManager(runner) }
   }
 
   const listUntracked = ['ls-files', '-z', '--others', '--exclude-standard', '--full-name']
+  const listStagedDeleted = ['diff', '--cached', '--no-renames', '--diff-filter=D', '--name-only', '-z']
 
   it('commits tracked selected paths through a message file without staging them first', async () => {
     const { root, calls, pathspecs, manager } = await fixture()
@@ -40,6 +45,7 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
     expect(calls).toEqual([
       ['rev-parse', '--show-toplevel'],
       listUntracked,
+      listStagedDeleted,
       ['commit', '--only', '-F', 'message.txt', `--pathspec-from-file=${pathspecs[0]!.file}`, '--pathspec-file-nul'],
       ['rev-parse', '--verify', 'HEAD'],
     ])
@@ -51,8 +57,9 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
     const { root, calls, pathspecs, manager } = await fixture(['new.txt', 'foreign.txt'])
     expect(await manager.commit(root, [join(root, 'new.txt'), join(root, 'tracked.txt')], 'message.txt')).toMatchObject({ ok: true })
     const [added, selection] = pathspecs
-    expect(calls.slice(1, 4)).toEqual([
+    expect(calls.slice(1, 5)).toEqual([
       listUntracked,
+      listStagedDeleted,
       ['add', '--intent-to-add', `--pathspec-from-file=${added!.file}`, '--pathspec-file-nul'],
       ['commit', '--only', '-F', 'message.txt', `--pathspec-from-file=${selection!.file}`, '--pathspec-file-nul'],
     ])
@@ -77,7 +84,7 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
       return args[0] === 'add' ? { ...result, code: 1, stderr: 'The following paths are ignored' } : result
     } })
     expect(await manager.commit(root, [join(root, 'new.txt'), join(root, 'ignored.txt')], 'message.txt')).toMatchObject({ ok: false })
-    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'ls-files', 'add', 'rm'])
+    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'ls-files', 'diff', 'add', 'rm'])
   })
 
   it('keeps the announcement when the commit process did not run to completion', async () => {
@@ -197,5 +204,50 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
     } })
     expect(await manager.commit(root, [join(root, 'a')], 'message.txt')).toEqual({ ok: false, code: 'git-failed', detail: 'fatal: bad index' })
     expect(calls).toHaveLength(2)
+  })
+
+  it('commits staged keep-local deletions through a temporary index and syncs only other selected paths', async () => {
+    const { root, calls, envs, pathspecs, manager } = await fixture([], ['kept.md'])
+    await writeFile(join(root, 'kept.md'), 'still on disk\n')
+    expect(await manager.commit(root, [join(root, 'kept.md'), join(root, 'other.txt')], 'message.txt', undefined,
+      { keptLocalDeletions: [join(root, 'kept.md')] })).toEqual({ ok: true, value: { hash: 'hash', output: 'committed\n' } })
+    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'ls-files', 'diff', 'read-tree', 'rm', 'add', 'commit', 'rev-parse', 'reset'])
+    const tempIndex = envs[3]?.GIT_INDEX_FILE
+    expect(tempIndex).toBeTruthy()
+    expect(envs[4]?.GIT_INDEX_FILE).toBe(tempIndex)
+    expect(envs[5]?.GIT_INDEX_FILE).toBe(tempIndex)
+    expect(envs[6]?.GIT_INDEX_FILE).toBe(tempIndex)
+    expect(envs[7]).toBeUndefined()
+    expect(envs[8]).toBeUndefined()
+    expect(pathspecs.map((item) => item.content)).toEqual([':(literal)kept.md\0', ':(literal)other.txt\0', ':(literal)other.txt\0'])
+    await expect(stat(tempIndex!)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('commits only staged keep-local deletions without add or reset', async () => {
+    const { root, calls, manager } = await fixture([], ['kept.md'])
+    await writeFile(join(root, 'kept.md'), 'still on disk\n')
+    expect(await manager.commit(root, [join(root, 'kept.md')], 'message.txt', undefined,
+      { keptLocalDeletions: [join(root, 'kept.md')] })).toEqual({ ok: true, value: { hash: 'hash', output: 'committed\n' } })
+    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'ls-files', 'diff', 'read-tree', 'rm', 'commit', 'rev-parse'])
+  })
+
+  it('refuses before writing when a reviewed keep-local deletion is no longer staged for deletion', async () => {
+    const { root, calls, manager } = await fixture([], [])
+    await writeFile(join(root, 'kept.md'), 'still on disk\n')
+    expect(await manager.commit(root, [join(root, 'kept.md')], 'message.txt', undefined,
+      { keptLocalDeletions: [join(root, 'kept.md')] }))
+      .toEqual({ ok: false, code: 'git-failed', detail: 'kept.md is no longer staged for deletion; reload the list' })
+    expect(calls.map((args) => args[0])).toEqual(['rev-parse', 'ls-files', 'diff'])
+  })
+
+  it('reports the committed hash if syncing the real index fails after a temporary-index commit', async () => {
+    const { root, runner } = await fixture([], ['kept.md'])
+    await writeFile(join(root, 'kept.md'), 'still on disk\n')
+    const manager = new GitCommitManager({ run: async (cwd, args, onOutput, env) => {
+      const result = await runner.run(cwd, args, onOutput, env)
+      return args[0] === 'reset' ? { ...result, code: 128, stderr: 'fatal: index.lock exists' } : result
+    } })
+    expect(await manager.commit(root, [join(root, 'kept.md'), join(root, 'other.txt')], 'message.txt'))
+      .toEqual({ ok: false, code: 'git-failed', detail: 'Committed hash, but failed to update the Git index: fatal: index.lock exists' })
   })
 })

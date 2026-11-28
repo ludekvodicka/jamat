@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { SessionRecord, SvnActionConflictSet } from '../sessionManager/worktreeSessionRecords'
+import type { SessionRecord, SessionRecordSvnAction, SvnActionConflictSet } from '../sessionManager/worktreeSessionRecords'
+import { SvnTextResolution } from '../svn/svnTextResolution'
+import { SvnConflictFlow } from './conflicts/svnConflictFlow'
 import type { WorktreeFinisher } from './finish/worktreeFinish.types'
 import type { WorktreeLifecycleDeps } from './worktreeLifecycle.types'
 import { WorktreeLifecycle } from './worktreeLifecycle'
@@ -111,6 +113,80 @@ describe('WorktreeLifecycle', () => {
     expect(await facade.resolveConflicts('worker', { paths: 'all', option: 'merged', requestedBy: 'cli' })).toEqual({ ok: false, code: 'person-only',
       detail: 'Settled "a", then stopped at "c": only the person can choose it' })
     expect(resolveConflict.mock.calls.map(([, request]) => request.path)).toEqual(['a', 'c'])
+  })
+
+  it('forwards confirm to each resolveConflict and lets window Keep mine settle through SvnConflictFlow while refusing CLI (D15)', async () => {
+    const conflictEntry = (path: string) => ({ path, kind: 'text' as const, shape: 'text-overlap' as const, state: 'person' as const,
+      options: ['merged', 'take-incoming', 'keep-mine'] as ('merged' | 'take-incoming' | 'keep-mine')[], facts: {} })
+    const makeCurrent = () => record({
+      svnAction: { actionId: 'finish', kind: 'finish', stage: 'updating', root: 'C:/tree', baseRevision: 1, requestedBy: 'window', startedAt: 1,
+        needs: { kind: 'conflict', reason: '2 conflicts need you', at: 2 }, checks: [], checkCursor: 0, rootCursor: 0,
+        rounds: { incoming: 0, lock: 0, outOfDate: 0 }, evidence: [],
+        conflictSet: { readAt: 1, revision: 2, baseRevision: 1, more: 0, entries: [conflictEntry('a.ts'), conflictEntry('b.ts')] } },
+    })
+
+    const spyCurrent = makeCurrent()
+    const spyH = harness(spyCurrent)
+    const spyActions = await spyH.deps.actions()
+    let left = 2
+    const resolveConflict = vi.fn<typeof spyActions.resolveConflict>(async (_id, request) =>
+      ({ ok: true, value: { sessionId: 'worker', path: request.path, state: 'settled', left: --left } }))
+    spyH.deps.actions = async () => ({ ...spyActions, resolveConflict })
+    const spyFacade = new WorktreeLifecycle(spyH.deps)
+
+    await spyFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', confirm: true, requestedBy: 'window' })
+    expect(resolveConflict.mock.calls.map(([, request]) => [request.path, request.confirm])).toEqual([['a.ts', true], ['b.ts', true]])
+    resolveConflict.mockClear()
+    await spyFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'take-incoming', requestedBy: 'window' })
+    expect(resolveConflict.mock.calls.map(([, request]) => [request.path, request.confirm])).toEqual([['a.ts', false], ['b.ts', false]])
+
+    const flow = new SvnConflictFlow({
+      svn: {
+        conflictSet: async () => ({ ok: true, value: { revision: 2, facts: [], rows: [] } }),
+        logOf: async () => ({ ok: true, value: [] }),
+        changes: async () => ({ ok: true, value: [] }),
+        hashes: async () => ({ ok: true, value: {} }),
+        baseAbove: async () => ({ ok: true, value: null }),
+      },
+      handover: { writeHandover: async () => true, readHandover: async () => null },
+      briefs: { mergeBriefPathOf: () => 'L:/brief.md', writeMergeBrief: async () => ({ ok: true, bytes: 0 }) },
+      resolutions: {
+        recoveredChoice: SvnTextResolution.recoveredChoice,
+        recoverLocked: async () => ({ ok: true, value: undefined }),
+        apply: async (input) => { await input.onStep({ option: input.option, done: 1 }, []); return { ok: true, value: undefined } },
+      },
+      savedDirectoryOf: (actionId) => `R:/results/${actionId}/saved`,
+      withMarkers: async () => [],
+      unavailable: () => null,
+      cli: () => ({ ok: true, command: 'jamat-v3' }),
+      now: () => 10,
+    })
+    const wireFlow = (current: SessionRecord): WorktreeLifecycle => {
+      const h = harness(current)
+      const actionsPromise = h.deps.actions()
+      h.deps.actions = async () => ({
+        ...await actionsPromise,
+        resolveConflict: async (_id, request) => {
+          const action = current.svnAction as SessionRecordSvnAction
+          const result = await flow.resolve(action, request, async () => undefined)
+          if (!result.ok) return result
+          current.svnAction = result.value.action
+          return { ok: true, value: { sessionId: current.sessionId, path: request.path, state: result.value.state, left: result.value.left } }
+        },
+      })
+      return new WorktreeLifecycle(h.deps)
+    }
+
+    const cliFacade = wireFlow(makeCurrent())
+    expect(await cliFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', confirm: true, requestedBy: 'cli' }))
+      .toMatchObject({ ok: false, code: 'person-only' })
+
+    const windowFacade = wireFlow(makeCurrent())
+    expect(await windowFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', confirm: true, requestedBy: 'window' }))
+      .toEqual({ ok: true, value: { sessionId: 'worker', settled: [
+        { path: 'a.ts', kind: 'text', state: 'settled' },
+        { path: 'b.ts', kind: 'text', state: 'settled' },
+      ], left: 0 } })
   })
 
   it.each(['keep', 'discard'] as const)('routes migrated Git %s once without SVN control reads', async (choice) => {

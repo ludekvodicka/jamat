@@ -7,12 +7,12 @@ import type { RemotePeerListenerPort, RemoteInboundPort, RemoteControlListenerSe
 export class GatewayPeerClient implements RemotePeerListenerPort, RemoteInboundPort {
   private readonly calls: Pick<ProcessCalls, 'call' | 'emit'>
   private readonly onChanged: () => void
-  private readonly flush: () => void
+  private readonly flush: () => void | Promise<void>
   private state: PeerProcessState
   private initialized: boolean
   private stopped: Promise<void> | null
 
-  constructor(calls: Pick<ProcessCalls, 'call' | 'emit'>, onChanged: () => void, flush: () => void) {
+  constructor(calls: Pick<ProcessCalls, 'call' | 'emit'>, onChanged: () => void, flush: () => void | Promise<void>) {
     this.calls = calls
     this.onChanged = onChanged
     this.flush = flush

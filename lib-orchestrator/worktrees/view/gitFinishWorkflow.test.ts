@@ -28,13 +28,27 @@ describe('lib-orchestrator/sessionManager/lifecycle/gitFinishWorkflow', () => {
 
   it('shows the embedded Git review only on the current Changes step', () => {
     const waiting = SessionWorkflows.of(record({ worktreeMerge: { phase: 'base-merging', startedAt: 1, changes: true } }), runs({}))
+    expect(waiting?.summary).toBe('Review the changes and press Commit & merge. Unchecked files stay in the worktree, and the merge waits until none is left')
     expect(waiting?.rounds[0]?.steps[0]).toMatchObject({ title: 'Changes', state: 'waits',
-      body: { kind: 'commit', vcs: 'git', scopeRoot: worktreeConst } })
+      body: { kind: 'commit', vcs: 'git', scopeRoot: worktreeConst,
+        partial: { label: 'Commit selected', note: 'Unchecked files stay in the worktree. Jamat merges after a commit leaves no change.' } } })
     expect(waiting?.actions).toEqual([
       { id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step', requiresCommit: true },
       { id: 'discard', label: 'Discard', primary: false, place: 'step', confirm: expect.any(String) },
       { id: 'keep', label: 'Keep worktree', primary: false, place: 'step' },
     ])
+    const svnReviewing = SessionWorkflows.of(record({
+      worktree: { worktreePath: worktreeConst, branch: 'https://svn/app/trunk', baseCommit: 'r1', repositoryRoot: 'Q:/Work/App', kind: 'svn' },
+      worktreeLifecycle: { version: 1, actionId: 'a1', phase: 'waiting', step: 'reviewing',
+        wait: { kind: 'review', reason: 'Review changes', at: 1 }, outOfDate: 0, journal: [],
+        execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1 },
+        facts: { worker: { liveness: 'alive', resumeFailures: 0 } },
+        review: { version: 1, selection: ['a.txt'], hashes: { 'a.txt': 'h' }, message: '[App] Change', source: 'person-local', acknowledged: [], headMovedBy: 0 },
+        preparation: { format: 1, manifest: 'm', content: 'h', metadata: 'md', commands: 'c', checks: 'none', checkedAt: 1, attempt: 0 } },
+    }), runs({}))
+    const svnCommitBody = svnReviewing?.rounds.flatMap((round) => round.steps).find((step) => step.body?.kind === 'commit')?.body
+    expect(svnCommitBody).toMatchObject({ kind: 'commit', vcs: 'svn', scopeRoot: worktreeConst })
+    expect(svnCommitBody?.kind === 'commit' ? svnCommitBody.partial : undefined).toBeUndefined()
     const ended = SessionWorkflows.of(record({ worktree: undefined, worktreeMerge: { phase: 'tearing-down', startedAt: 1, endedAt: 9,
       runs: [{ phase: 'commit', runId: 'commit-1', startedAt: 1, endedAt: 2 },
         { phase: 'base-merging', runId: 'base-1', startedAt: 2, endedAt: 3 },
@@ -67,7 +81,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/gitFinishWorkflow', () => {
   it('offers Stop agent while the resolver runs, and names a manual resolution without one', () => {
     const resolving = SessionWorkflows.of(record({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'resolver-1', startedAt: 13 } }), runs({ 'resolver-1': { life: 'live' } }))
     expect(resolving?.actions).toEqual([{ id: 'stop-agent', label: 'Stop agent', primary: false, place: 'step', runId: 'resolver-1' }])
-    expect(resolving?.summary).toBe('Claude resolves the conflicts; Jamat stops it after 20 minutes')
+    expect(resolving?.summary).toBe("The session's agent resolves the conflicts; Jamat stops it after 20 minutes")
     const manual = SessionWorkflows.of(record({ worktreeMerge: { phase: 'resolving', startedAt: 13, failure: 'main conflicts with this session' } }), runs({}))
     expect(steps(manual)).toContain('Resolve the conflicts: failed')
     expect(manual?.actions.map((action) => action.id)).toEqual(['finish-again', 'keep', 'discard'])
@@ -75,7 +89,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/gitFinishWorkflow', () => {
 
   it('shows the resolver as an agent step that opens its tab', () => {
     const workflow = SessionWorkflows.of(record({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'resolver-1', startedAt: 13 } }), runs({}))
-    expect(steps(workflow)).toEqual(['Merge the base into the branch: done', 'Claude resolves the conflicts: running',
+    expect(steps(workflow)).toEqual(['Merge the base into the branch: done', "The session's agent resolves the conflicts: running",
       'Merge into the base: pending', 'Remove the worktree: pending'])
     expect(workflow?.rounds[0]?.steps[1]?.target).toEqual({ kind: 'agent', runId: 'resolver-1' })
     expect(workflow?.badge).toBe('resolving')

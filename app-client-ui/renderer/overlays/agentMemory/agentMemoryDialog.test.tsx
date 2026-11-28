@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { AgentMemoryListing } from '../../../../lib-orchestrator/agentMemory/agentMemoryApi.types'
-import type { AppClientUiBridge } from '../../../shared/appClientUiIpc'
 import { ControlBridgeFixture } from '../../ipc/fixtures/controlBridgeFixture'
 import { AgentMemoryDialog } from './agentMemoryDialog'
 
@@ -42,7 +41,7 @@ describe('app-client-ui/renderer/overlays/agentMemory/agentMemoryDialog', () => 
         },
       },
     }
-    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown as AppClientUiBridge })
+    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown })
     const onClose = vi.fn()
     const view = render(<AgentMemoryDialog initialSession="s1" onClose={onClose} sessions={[
       { key: 's0', label: 'Other - 001 (Codex)', target: { sessionId: 's0' } },

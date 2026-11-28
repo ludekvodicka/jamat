@@ -19,6 +19,8 @@ export interface SvnPathFacts {
   state: SvnPathState
   /** `NODES.changed_date` of the committed node in milliseconds, the server time of its last commit; null when it has none. */
   changedAtMs: number | null
+  /** True when the highest `NODES` layer is a directory; absent otherwise. */
+  directory?: true
 }
 
 /**
@@ -71,7 +73,8 @@ export class SvnPathStates {
     const top = layers[0]
     const base = layers.find((layer) => layer.opDepth === 0)
     const changedAtMs = base?.changedDate === null || base?.changedDate === undefined ? null : Math.floor(base.changedDate / 1000)
-    const facts = (state: SvnPathState): SvnPathFacts => ({ state, changedAtMs })
+    const directory = top?.kind === 'dir'
+    const facts = (state: SvnPathState): SvnPathFacts => ({ state, changedAtMs, ...directory ? { directory: true } : {} })
     if (top !== undefined && top.opDepth > 0) return facts({ kind: 'dirty', reason: SvnPathStates.workingReason(top) })
     const actual = db.actual(relpath)
     if (actual?.conflict === true) return facts({ kind: 'dirty', reason: 'conflict' })

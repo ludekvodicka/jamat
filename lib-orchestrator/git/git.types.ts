@@ -65,5 +65,5 @@ export interface GitCommandOutcome {
 
 /** All the worktree manager needs of a git process, so a test can hand it a scripted one instead. */
 export interface GitCommandRunner {
-  run(cwd: string, args: string[], onOutput?: (text: string) => void): Promise<GitCommandOutcome>
+  run(cwd: string, args: string[], onOutput?: (text: string) => void, env?: Readonly<Record<string, string>>): Promise<GitCommandOutcome>
 }

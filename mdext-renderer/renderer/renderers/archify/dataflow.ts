@@ -1,7 +1,7 @@
 /* Vendored from archify — github.com/tt-a1i/archify, MIT (renderers/dataflow/render-dataflow.mjs).
  * Ported to a pure `renderDataflow(diagram) → svg` (no fs / HTML template / theme JS / cards). See ./LICENSE. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { esc, renderDefinitions, textUnits } from './utils'
+import { esc, fitBoxLabel, renderDefinitions, renderTextLines, textUnits } from './utils'
 import {
   asArray,
   isFinitePoint,
@@ -11,7 +11,7 @@ import {
   defaultToSide,
   chosenSide,
   polylinePath,
-  labelPoint,
+  resolveLabelPoint,
   componentFill,
   componentText,
   arrowClassMap,
@@ -20,7 +20,7 @@ import {
 } from './geometry'
 
 export function renderDataflow(dataflow: any): string {
-  const viewBox = dataflow.meta?.viewBox || [940, 720]
+  const rawViewBox = dataflow.meta?.viewBox || [940, 720]
   const layout = {
     stageY: 46,
     stageH: 36,
@@ -47,6 +47,33 @@ export function renderDataflow(dataflow: any): string {
   }
 
   const nodes = new Map<string, any>(asArray(dataflow.nodes).map((node: any) => [node.id, measureNode(node)]))
+  const lastStageX = stageX(Math.max(0, asArray(dataflow.stages).length - 1))
+  let maxNodeRight = 0
+  let maxNodeBottom = 0
+  for (const node of nodes.values()) {
+    if (Number.isFinite(node.x + node.width)) maxNodeRight = Math.max(maxNodeRight, node.x + node.width)
+    if (Number.isFinite(node.y + node.height)) maxNodeBottom = Math.max(maxNodeBottom, node.y + node.height)
+  }
+  const viewBox = [
+    Math.max(rawViewBox[0], Math.ceil(Math.max(lastStageX + layout.stageW / 2, maxNodeRight) + 24)),
+    Math.max(rawViewBox[1], Math.ceil(maxNodeBottom + layout.stageBottomPad)),
+  ]
+  const resolvedLabels = new Map<any, Point>()
+
+  function labelFitOf(node: any) {
+    const hasSub = node.sublabel != null && node.sublabel !== ''
+    return fitBoxLabel(node.label, {
+      width: node.width,
+      height: node.height,
+      fontSize: 10,
+      charWidth: 6.2,
+      lineHeight: 12,
+      singleLineTolerance: 6,
+      padTop: 6,
+      padBottom: node.tag ? 17 : 6,
+      subHeight: hasSub ? 12 : 0,
+    })
+  }
 
   function routeVia(flow: any, from: any, to: any, start: Point, end: Point): Point[] {
     if (flow.via) return flow.via
@@ -110,15 +137,15 @@ export function renderDataflow(dataflow: any): string {
         problems.push(`Node "${node.id}" produced non-finite coordinates — check stage, row, width, height, and yOffset are numbers.`)
         continue
       }
-      if (node.x < 24 || node.x + node.width > viewBox[0] - 24) {
-        problems.push(`Node "${node.id}" exceeds the horizontal bounds of the viewBox — reduce node.width or increase meta.viewBox[0].`)
+      if (node.x < 24) {
+        problems.push(`Node "${node.id}" exceeds the left bound of the viewBox — reduce node.width.`)
       }
-      if (node.y < layout.stageY + layout.stageH + 22 || node.y + node.height > viewBox[1] - layout.stageBottomPad) {
-        problems.push(`Node "${node.id}" exceeds the readable diagram area — keep y between ${layout.stageY + layout.stageH + 22} and ${viewBox[1] - layout.stageBottomPad} (adjust row/yOffset or increase meta.viewBox[1]).`)
+      if (node.y < layout.stageY + layout.stageH + 22) {
+        problems.push(`Node "${node.id}" overlaps the stage header — increase row or yOffset.`)
       }
-      const estLabelW = textUnits(node.label) * 6.2
-      if (estLabelW > node.width + 6) {
-        problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than node "${node.id}" (${node.width}px) — shorten the label, move detail to sublabel, or increase node.width.`)
+      if (labelFitOf(node) === null) {
+        const estLabelW = textUnits(node.label) * 6.2
+        problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) does not fit node "${node.id}" (${node.width}x${node.height}px) — shorten the label, move detail to sublabel, or increase node size.`)
       }
     }
 
@@ -141,17 +168,19 @@ export function renderDataflow(dataflow: any): string {
         const routed = pathFor(flow)
         const [start, end] = [routed.points[0], routed.points[routed.points.length - 1]]
         const distance = Math.hypot(end[0] - start[0], end[1] - start[1])
-        if (distance < 34) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 34px) — route it through a channel or spread its nodes.`)
+        if (distance < 12) problems.push(`Flow "${flow.label}" is too short (${Math.round(distance)}px; minimum 12px) — route it through a channel or spread its nodes.`)
       }
     }
 
+    const nodeValues = [...nodes.values()]
     const labelRects: any[] = []
     for (const flow of asArray(dataflow.flows)) {
       if (!flow.label || !nodes.has(flow.from) || !nodes.has(flow.to)) continue
-      const [lx, ly] = labelPoint(flow, pathFor(flow).points)
       const longestLine = Math.max(textUnits(flow.label), textUnits(flow.classification || ''))
       const width = Math.max(34, longestLine * 4.9 + 12)
       const height = flow.classification ? 27 : layout.labelH
+      const [lx, ly] = resolveLabelPoint(flow, pathFor(flow).points, width, height, nodeValues, labelRects, 11)
+      resolvedLabels.set(flow, [lx, ly])
       labelRects.push({ label: flow.label, x: lx - width / 2, y: ly - 11, width, height })
     }
     for (const rect of labelRects) {
@@ -169,11 +198,6 @@ export function renderDataflow(dataflow: any): string {
       }
     }
 
-    const lastStageX = stageX(asArray(dataflow.stages).length - 1)
-    if (lastStageX + layout.stageW / 2 > viewBox[0] - 24) {
-      problems.push(`Stages exceed viewBox width — set meta.viewBox[0] to at least ${Math.ceil(lastStageX + layout.stageW / 2 + 24)}.`)
-    }
-
     if (problems.length) throw new Error(`Data-flow layout validation failed:\n- ${problems.join('\n- ')}`)
   }
 
@@ -188,13 +212,25 @@ export function renderDataflow(dataflow: any): string {
   function renderNode(node: any) {
     const fill = componentFill[node.type] || 'c-external'
     const accent = componentText[node.type] || 't-muted'
+    const hasSub = node.sublabel != null && node.sublabel !== ''
+    const fit = labelFitOf(node) ?? { lines: [String(node.label ?? '')], fontSize: 10, lineHeight: 12 }
+    let labelY = node.y + 21
+    let subY = node.y + 37
+    if (fit.lines.length > 1) {
+      const availBottom = node.tag ? node.y + node.height - 15 : node.y + node.height
+      const contentCenter = (node.y + availBottom) / 2
+      const totalH = (fit.lines.length - 1) * fit.lineHeight + fit.fontSize + (hasSub ? 12 : 0)
+      labelY = contentCenter - totalH / 2 + fit.fontSize * 0.85
+      subY = labelY + (fit.lines.length - 1) * fit.lineHeight + 12
+    }
+    const labelText = renderTextLines(fit.lines, node.cx, labelY, fit.lineHeight, `class="t-primary" font-size="${fit.fontSize}" font-weight="600" text-anchor="middle"`)
     const tag = node.tag
       ? `\n        <text x="${node.cx}" y="${node.y + node.height - 11}" class="${accent}" font-size="7" text-anchor="middle">${esc(node.tag)}</text>`
       : ''
     return `        <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="c-mask"/>
         <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="${fill}" stroke-width="1.5"/>
-        <text x="${node.cx}" y="${node.y + 21}" class="t-primary" font-size="10" font-weight="600" text-anchor="middle">${esc(node.label)}</text>
-        <text x="${node.cx}" y="${node.y + 37}" class="t-muted" font-size="7" text-anchor="middle">${esc(node.sublabel || '')}</text>${tag}`
+        ${labelText}
+        <text x="${node.cx}" y="${subY}" class="t-muted" font-size="7" text-anchor="middle">${esc(node.sublabel || '')}</text>${tag}`
   }
 
   function renderFlowPath(flow: any) {
@@ -206,13 +242,13 @@ export function renderDataflow(dataflow: any): string {
 
   function renderFlowLabel(flow: any) {
     const routed = pathFor(flow)
-    const [lx, ly] = labelPoint(flow, routed.points)
     const longestLine = Math.max(textUnits(flow.label), textUnits(flow.classification || ''))
     const labelW = Math.max(34, longestLine * 4.9 + 12)
+    const labelH = flow.classification ? 27 : layout.labelH
+    const [lx, ly] = resolvedLabels.get(flow) ?? resolveLabelPoint(flow, routed.points, labelW, labelH, [], [], 11)
     const classification = flow.classification
       ? `\n        <text x="${lx}" y="${ly + 11}" class="t-dim" font-size="7" text-anchor="middle">${esc(flow.classification)}</text>`
       : ''
-    const labelH = flow.classification ? 27 : layout.labelH
     return `        <rect x="${lx - labelW / 2}" y="${ly - 11}" width="${labelW}" height="${labelH}" rx="4" class="c-mask"/>
         <text x="${lx}" y="${ly}" class="${variantAccent(flow.variant)}" font-size="8" text-anchor="middle">${esc(flow.label)}</text>${classification}`
   }

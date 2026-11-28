@@ -20,7 +20,7 @@ import { PathCompare } from '../../shared/pathCompare'
 import { SvnCommitMessageCheck } from '../../svn/svnCommitMessageCheck'
 import { SvnWorktreeEvidence } from '../../svn/svnWorktreeEvidence'
 import type { SessionRecord, SessionRecordCommitReceipt, SvnActionVerdict } from '../../sessionManager/worktreeSessionRecords'
-import type { SessionCreateSpec, SessionFinishPress, SessionsOpResult, SvnFinishWorktreeResult } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionCreateSpec, SessionFinishPress, SessionsOpResult, SvnConflictDelegateRequest, SvnFinishWorktreeResult } from '../../sessionManager/sessionManagerApi.types'
 import { SvnConflictFlow } from '../conflicts/svnConflictFlow'
 import { SvnConflictWords } from '../conflicts/svnConflictWords'
 import { SvnWorktreeRemoval } from '../removal/svnWorktreeRemoval'
@@ -243,7 +243,7 @@ export class FinishDriver {
         if (press.selection !== undefined) {
           // Only a review takes a selection; the staleness read below would send a later step back to it.
           if (state.step !== 'reviewing') return { ok: false, code: 'review-stale', detail: 'This review is outdated' }
-          const invalid = await this.preparation.refuseStale(sessionId)
+          const invalid = await this.preparation.refuseStale(sessionId, 'assembly')
           if (invalid !== null) return { ok: false, code: 'review-stale', detail: invalid }
           if (state.preparation?.checkedAt === undefined) {
             const reason = 'Checks have not finished for this assembly'
@@ -679,6 +679,61 @@ export class FinishDriver {
     // The drive goes on after the answer: it stops a merger with nothing left to settle, which may be the caller itself.
     if (resolved.ok) this.due(sessionId)
     return resolved
+  }
+
+  /**
+   * Person delegates one open conflict occurrence to the agent (Let agent decide): marks the entry
+   * `agentAuthorized` so the worker or merger may choose any admitted option, including `keep-mine`,
+   * then wakes the live worker with a fresh handoff or starts a merger when the worker is not live.
+   */
+  async delegateConflict(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>> {
+    if (request.requestedBy !== 'window')
+      return { ok: false, code: 'person-only', detail: 'Only you can let the agent decide a conflict, in the window' }
+    const initial = this.deps.records.get(sessionId)
+    if (initial?.svnAction?.kind === 'update-main')
+      return { ok: false, code: 'invalid-spec', detail: 'Main-copy UPDATE conflicts cannot be delegated to a worktree worker' }
+    const root = initial?.worktree?.worktreePath
+    if (root === undefined) return { ok: false, code: 'not-found', detail: 'The session has no worktree' }
+    const result = await this.deps.commands.lease.within(root, 'resolve', async (): Promise<SessionsOpResult<SessionConflictDelegated>> => {
+      const record = this.deps.records.get(sessionId)
+      const state = record?.worktreeLifecycle
+      if (record === null || record === undefined || state?.step !== 'worker-resolving' || state.syncConflictSet === undefined || state.actionId === null)
+        return { ok: false, code: 'merge-pending', detail: 'No Finish conflict step is waiting for a choice' }
+      const set = state.syncConflictSet
+      const matching = set.entries.filter((candidate) => candidate.path === request.path && (request.kind === undefined || candidate.kind === request.kind))
+      const open = matching.filter((candidate) => candidate.state !== 'settled')
+      if (open.length > 1)
+        return { ok: false, code: 'invalid-spec', detail: `${request.path} has a ${open.map((candidate) => candidate.kind).join(' and a ')} conflict; name the kind` }
+      const entry = open[0] ?? matching[0]
+      if (entry === undefined) return { ok: false, code: 'invalid-spec', detail: `${request.path} is not a conflict of this Finish` }
+      if (entry.state === 'settled') return { ok: false, code: 'invalid-spec', detail: `${request.path} is settled already` }
+      if (entry.options.length === 0)
+        return { ok: false, code: 'invalid-spec', detail: `${request.path} has no option Jamat can run; resolve it in an SVN client, then press Check again` }
+      const liveMerger = state.execution?.merger !== undefined && state.execution.merger.endedAt === undefined
+      const liveWorker = record.life === 'live'
+      if (!liveWorker && !liveMerger && state.execution === undefined)
+        return { ok: false, code: 'invalid-spec', detail: 'The worker is not running; start Finish before letting an agent resolve conflicts' }
+      const delegatedTo: 'worker' | 'merger' = liveMerger ? 'merger' : liveWorker ? 'worker' : 'merger'
+      const nextEntries = set.entries.map((candidate) => candidate === entry
+        ? { ...candidate, agentAuthorized: true as const, ...(delegatedTo === 'merger' ? { state: 'agent' as const } : {}) }
+        : candidate)
+      const nextSet = { ...set, entries: nextEntries }
+      if (delegatedTo === 'worker') {
+        await this.state.write(sessionId, (current) => ({ ...current, phase: 'finishing', step: 'worker-resolving', wait: undefined, syncConflictSet: nextSet }))
+        await this.deps.handoffs.conflicts(sessionId, `delegated-${entry.occurrenceId ?? entry.path}-${this.deps.now()}`)
+        return { ok: true, value: { sessionId, path: entry.path, delegatedTo: 'worker' } }
+      }
+      await this.state.write(sessionId, (current) => ({ ...current, phase: 'finishing', step: 'worker-resolving', wait: undefined, syncConflictSet: nextSet }))
+      if (!liveMerger) {
+        await this.conflictStep.startMerger(sessionId, 'person')
+        const after = this.deps.records.get(sessionId)?.worktreeLifecycle
+        if (after?.execution?.merger === undefined || after.execution.merger.endedAt !== undefined)
+          return { ok: false, code: 'svn-failed', detail: after?.wait?.reason ?? 'No agent is available to decide this conflict' }
+      }
+      return { ok: true, value: { sessionId, path: entry.path, delegatedTo: 'merger' } }
+    })
+    if (result.ok) { this.deps.changed(); this.due(sessionId) }
+    return result
   }
 
   async helperOf(sessionId: string): Promise<SessionsOpResult<SessionCreateSpec>> {

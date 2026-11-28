@@ -32,6 +32,8 @@ type MainFinishAnswer = SessionsOpResult<{ outcome: SessionMainFinishOutcome }>
  * left stops the session and removes its row, because nothing is left to come back to and the
  * conversation stays in Historic sessions; any left asks the person again. The stop and the Remove
  * are the only automatic acts, and they happen only when nothing of the session is left to commit.
+ * Close session stops and removes the row too: the person chose to leave the changes in the working
+ * copy, and a stopped row would only stay behind for a manual Remove.
  * **Check again** reads the changes at once, both while a commit waits (without waiting for an idle
  * agent: a commit turn that hangs on a review nobody will finish kept the section waiting with no
  * way on, 058, 2026-11-18) and while choosing (e.g. after another session committed a shared file).
@@ -115,6 +117,8 @@ export class MainFinishFlow {
         const stopped = await this.sessions.stop(sessionId)
         if (!stopped.ok) return stopped
         await this.close(sessionId, 'closed')
+        const removed = await this.sessions.remove(sessionId)
+        if (!removed.ok) this.sessions.report(`Session ${sessionId} closed without a commit and stopped, but its row stays: ${removed.detail}`)
         return { ok: true, value: { outcome: 'stopped' } }
       }
       case 'commit-close':

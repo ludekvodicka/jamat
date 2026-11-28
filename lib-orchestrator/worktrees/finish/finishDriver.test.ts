@@ -445,6 +445,70 @@ describe('FinishDriver', () => {
     committed = true
     expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['oldDir'], ['oldDir'])).toBe(false)
   })
+  it('advances a receipt across untouched copied descendants committed recursively with a moved directory, and refuses non-copied or nested-mount changes', async () => {
+    const h = await harness()
+    const mount = join(h.root, 'components')
+    type Node = { path: string; content: string; metadata: string; copied?: true }
+    const makeAssembly = (nodes: Node[]) => ({
+      format: 1 as const, incoming: [], nodes,
+      content: SvnAssemblyReader.hash(nodes.filter((node) => node.content !== '').map(({ path, content }) => [path, content])),
+      metadata: SvnAssemblyReader.hash(nodes.map(({ path, metadata }) => [path, metadata])),
+    })
+    let phase: 'before' | 'committed' | 'still-copied' = 'before'
+    h.deps.svn.assembly = async () => ({
+      ok: true,
+      value: makeAssembly([
+        { path: '@mount/.', content: 'root-mount', metadata: '1' },
+        { path: '@mount/components', content: 'ext-mount', metadata: phase === 'before' ? '145' : '146' },
+        { path: 'app.ts', content: 'app-bytes', metadata: 'modified' },
+        { path: 'components/flowRuns', content: 'dir', metadata: phase === 'before' ? 'added-copied' : 'normal-146', ...phase === 'before' ? { copied: true as const } : {} },
+        { path: 'components/flowRuns/common', content: 'dir', metadata: phase === 'before' ? 'normal-copied' : 'normal-146', ...phase === 'before' || phase === 'still-copied' ? { copied: true as const } : {} },
+        { path: 'components/flowRuns/common/untouched.ts', content: 'same-bytes', metadata: phase === 'before' ? 'normal-copied' : 'normal-146', ...phase === 'before' ? { copied: true as const } : {} },
+      ]),
+    })
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    phase = 'committed'
+    expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['flowRuns'], [])).toBe(true)
+    expect(h.state().preparation?.checkedAt).toBeDefined()
+    expect(h.state().wait).toBeUndefined()
+
+    // A copied descendant that remained `copied: true` after commit is not accepted.
+    phase = 'before'
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })).toMatchObject({ ok: true })
+    phase = 'still-copied'
+    expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['flowRuns'], [])).toBe(false)
+
+    // A non-copied node under a copied directory whose metadata changed is refused.
+    let beforeExtra = true
+    h.deps.svn.assembly = async () => ({
+      ok: true,
+      value: makeAssembly([
+        { path: '@mount/.', content: 'root-mount', metadata: '1' },
+        { path: '@mount/components', content: 'ext-mount', metadata: beforeExtra ? '145' : '146' },
+        { path: 'components/flowRuns', content: 'dir', metadata: beforeExtra ? 'added-copied' : 'normal-146', ...beforeExtra ? { copied: true as const } : {} },
+        { path: 'components/flowRuns/extra.ts', content: 'extra-bytes', metadata: beforeExtra ? 'normal-145' : 'normal-146' },
+      ]),
+    })
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })).toMatchObject({ ok: true })
+    beforeExtra = false
+    expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['flowRuns'], [])).toBe(false)
+
+    // A copied node inside a nested external mount under a copied directory is refused.
+    let beforeNested = true
+    h.deps.svn.assembly = async () => ({
+      ok: true,
+      value: makeAssembly([
+        { path: '@mount/.', content: 'root-mount', metadata: '1' },
+        { path: '@mount/components', content: 'ext-mount', metadata: beforeNested ? '145' : '146' },
+        { path: '@mount/components/flowRuns/nestedExt', content: 'nested-mount', metadata: '5' },
+        { path: 'components/flowRuns', content: 'dir', metadata: beforeNested ? 'added-copied' : 'normal-146', ...beforeNested ? { copied: true as const } : {} },
+        { path: 'components/flowRuns/nestedExt/file.ts', content: 'nested-bytes', metadata: beforeNested ? 'copied-nested' : 'normal-nested', ...beforeNested ? { copied: true as const } : {} },
+      ]),
+    })
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })).toMatchObject({ ok: true })
+    beforeNested = false
+    expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['flowRuns'], [])).toBe(false)
+  })
   it('stops an overdue declared check before recording its failure and never publishes it', async () => {
     const h = await harness()
     h.setChecks([{ key: 'hang', scriptId: 'checks', name: 'Hanging check', commands: [{ cwd: h.root, command: 'hang' }] }])
@@ -980,6 +1044,56 @@ describe('FinishDriver', () => {
     expect(h.events).not.toContain('commit')
   })
 
+  it('reads the assembly with repository freshness exactly twice during Publish: at the press and at the commit (D1)', async () => {
+    const h = await harness()
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    let freshnessReads = 0
+    const assembly = h.deps.svn.assembly
+    h.deps.svn.assembly = async (root, freshness, progress) => {
+      if (freshness === true) freshnessReads++
+      return assembly(root, freshness, progress)
+    }
+    expect(await h.approve()).toMatchObject({ ok: true })
+    expect(h.events).toContain('commit')
+    expect(freshnessReads).toBe(2)
+  })
+
+  it('stops publish on knownIncoming written while awaiting-idle without reading the assembly', async () => {
+    const h = await harness()
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    let idle = false
+    h.deps.idle = () => idle
+    expect(await h.approve()).toMatchObject({ ok: true })
+    expect(h.state()).toMatchObject({ step: 'awaiting-idle', awaitingIdleReason: 'the worker is working' })
+    expect(h.events).not.toContain('commit')
+    const assembly = vi.fn(h.deps.svn.assembly)
+    h.deps.svn.assembly = assembly
+    await h.records.update('worker', (record) => ({
+      ...record,
+      worktreeLifecycle: { ...record.worktreeLifecycle!, knownIncoming: { paths: ['src/other.ts'], at: 100 } },
+    }))
+    idle = true
+    await h.driver.drive('worker')
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'reviewing', wait: { kind: 'review', reason: expect.stringContaining('src/other.ts') } })
+    expect(assembly).not.toHaveBeenCalled()
+    expect(h.events).not.toContain('commit')
+  })
+
+  it('refuses at the commit read when the assembly changes while waiting for a busy worker', async () => {
+    const h = await harness()
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    let idle = false
+    h.deps.idle = () => idle
+    expect(await h.approve()).toMatchObject({ ok: true })
+    expect(h.state()).toMatchObject({ step: 'awaiting-idle', awaitingIdleReason: 'the worker is working' })
+    h.deps.svn.assembly = async () => ({ ok: true, value: testAssembly('changed-during-wait', '1') })
+    idle = true
+    await h.driver.drive('worker')
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'reviewing',
+      wait: { kind: 'review', reason: expect.stringContaining('The tested assembly changed; prepare and verify again') } })
+    expect(h.events).not.toContain('commit')
+  })
+
   it('stops and awaits only this worktree own requested runs after publication', async () => {
     const h = await harness()
     for (const [sessionId, owner, cwd] of [['dev', 'worker', h.root], ['foreign', 'someone-else', h.root], ['outside', 'worker', h.root + '-outside']])
@@ -1169,6 +1283,60 @@ describe('FinishDriver', () => {
     expect(h.events.filter((event) => event === 'sync').length).toBeGreaterThan(syncs)
     expect(h.events).not.toContain('commit')
     expect(h.failures).toEqual([])
+  })
+
+  it('transitions to conflict-person wait when only person-only conflicts remain, and lets delegateConflict hand them to the live worker', async () => {
+    const h = await harness()
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    const treePath = 'AppWorkerAgentUi/renderer/flows'
+    const textPath = 'src/a.ts'
+    const moved = { path: treePath, occurrenceId: '11111111-1111-4111-8111-111111111111', kind: 'tree' as const, shape: 'delete-vs-edit' as const, state: 'person' as const,
+      options: ['keep-both' as const, 'keep-mine' as const],
+      facts: { reason: 'moved-away' as const, action: 'edited' as const, localKind: 'dir' as const, incomingKind: 'dir' as const, incomingRevision: 425, movedTo: 'AppWorkerAgentUi/renderer/job' } }
+    const textEntry = { path: textPath, occurrenceId: '22222222-2222-4222-8222-222222222222', kind: 'text' as const, shape: 'text-overlap' as const, state: 'person' as const,
+      options: ['merged' as const, 'take-incoming' as const, 'keep-mine' as const], facts: { incomingRevision: 425 } }
+    let treeStillMarked = true
+    h.deps.svn.conflictSet = async () => ({ ok: true, value: { revision: 425,
+      facts: treeStillMarked ? [{ path: treePath, kind: 'tree', takesArgument: true, sidecars: [], properties: [], content: null,
+        tree: { reason: 'moved-away', action: 'edited', localKind: 'dir', incomingKind: 'dir', incomingRevision: 425, localHistory: false, movedTo: 'AppWorkerAgentUi/renderer/job' } }] : [],
+      rows: treeStillMarked ? [{ path: treePath, item: 'deleted', conflict: true, base: 425 }] : [{ path: treePath, item: 'deleted', conflict: false, base: 425 }] } })
+    h.deps.resolutions = { recoverLocked: async () => ({ ok: true, value: undefined }),
+      apply: async (input) => { if (input.path === treePath) treeStillMarked = false; return { ok: true, value: undefined } } }
+    const { SvnConflictFlow } = await import('../conflicts/svnConflictFlow')
+    const { SyncStep } = await import('./syncStep')
+    const conflicts = new SvnConflictFlow({ svn: h.deps.svn, briefs: h.deps.resolver.briefs, handover: h.deps.results,
+      resolutions: h.deps.resolutions, savedDirectoryOf: (id) => h.deps.results.savedDirectoryOf(id),
+      withMarkers: h.deps.resolver.withMarkers, unavailable: h.deps.resolver.unavailable, cli: h.deps.resolver.cli, now: h.deps.now })
+    const realSync = new SyncStep({ records: h.records, svn: { ...h.deps.svn, unmoved: async () => ({ ok: true, value: false }), mountStates: async () => ({ ok: true, value: new Map() }) }, commands: h.deps.commands,
+      runner: { run: async () => ({ ok: true, output: '', exitCode: 0, runId: 'sync' }), note: async () => 'note' },
+      conflicts, handoffs: h.deps.handoffs, ready: { current: async () => true }, busyReason: () => null, reading: async () => {},
+      terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, changed: () => {} })
+    h.deps.sync.resolve = (id, req) => realSync.resolve(id, req)
+    await h.records.update('worker', (record) => ({ ...record, life: 'live', worktreeLifecycle: { ...record.worktreeLifecycle!,
+      phase: 'finishing', step: 'worker-resolving', wait: undefined, review: undefined,
+      syncConflictSet: { readAt: 1, baseRevision: 414, revision: 425, more: 0, entries: [textEntry, moved] } } }))
+
+    // Worker settles the last agent-resolvable text conflict -> Finish switches immediately to conflict-person wait for the remaining tree conflict.
+    const first = await h.driver.resolveConflict('worker', { path: textPath, option: 'merged', confirm: false, requestedBy: 'cli', by: 'agent' })
+    expect(first).toMatchObject({ ok: true, value: { path: textPath, left: 1 } })
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'worker-resolving', wait: { kind: 'conflict-person' } })
+
+    // Non-window caller cannot self-authorize delegation.
+    expect(await h.driver.delegateConflict('worker', { path: treePath, kind: 'tree', requestedBy: 'cli' }))
+      .toMatchObject({ ok: false, code: 'person-only' })
+
+    // Person clicks "Let agent decide" in the window -> authorizes entry, switches back to worker-resolving, and hands off to the live worker.
+    const delegated = await h.driver.delegateConflict('worker', { path: treePath, kind: 'tree', requestedBy: 'window' })
+    expect(delegated).toEqual({ ok: true, value: { sessionId: 'worker', path: treePath, delegatedTo: 'worker' } })
+    expect(h.state()).toMatchObject({ phase: 'finishing', step: 'worker-resolving', wait: undefined })
+    expect(h.state().syncConflictSet?.entries.find((entry) => entry.path === treePath)?.agentAuthorized).toBe(true)
+    expect(h.deps.handoffs.conflicts).toHaveBeenCalledWith('worker', expect.stringMatching(/^delegated-/))
+
+    // Worker now settles the delegated tree conflict with keep-mine and Finish moves past worker-resolving.
+    const second = await h.driver.resolveConflict('worker', { path: treePath, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' })
+    expect(second).toMatchObject({ ok: true, value: { path: treePath, state: 'settled', left: 0 } })
+    await h.driver.settled('worker')
+    expect(h.state().step).not.toBe('worker-resolving')
   })
 
   it.each([false, true])('restarts only the reopened conflict journal while merger live is %s', async (merging) => {
@@ -1938,6 +2106,16 @@ describe('FinishDriver', () => {
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     expect(h.state().phase).toBe('landed')
     expect(h.events.filter((event) => event === 'commit')).toHaveLength(1)
+  })
+
+  it('reads publicationRows once per published root when advance changes nothing (D2)', async () => {
+    const h = await harness()
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    const publicationRows = vi.fn(h.deps.svn.publicationRows)
+    h.deps.svn.publicationRows = publicationRows
+    expect(await h.approve()).toMatchObject({ ok: true })
+    expect(h.state().phase).toBe('landed')
+    expect(publicationRows).toHaveBeenCalledTimes(1)
   })
 
   it('awaits actual worker exit before removal and resumes the removal continuation', async () => {

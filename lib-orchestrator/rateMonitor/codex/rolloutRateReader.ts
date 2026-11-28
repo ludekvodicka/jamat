@@ -22,6 +22,8 @@ interface Cursor {
 export class RolloutRateReader {
   private static readonly walkMillisecondsConst = 600_000
   private static readonly openMillisecondsConst = 3_600_000
+  private static readonly sessionMetaNeedleConst = Buffer.from('"session_meta"')
+  private static readonly tokenCountNeedleConst = Buffer.from('"token_count"')
   private readonly home: string
   private readonly accounts: () => Promise<readonly AccountView[]>
   private readonly now: () => number
@@ -56,8 +58,21 @@ export class RolloutRateReader {
         next.delete(file)
         continue
       }
+      if (metadata.mtimeMs < cutoff) {
+        next.delete(file)
+        continue
+      }
       const identity = `${metadata.dev}:${metadata.ino}:${metadata.birthtimeMs}`
       let cursor = this.cursors.get(file)
+      const unchanged = cursor !== undefined && cursor.identity === identity
+        && metadata.size === cursor.offset && metadata.mtimeMs >= cursor.mtime
+      if (unchanged && !remap) {
+        cursor!.mtime = metadata.mtimeMs
+        if (cursor!.samples.length > 0 && cursor!.samples[0]!.at < cutoff)
+          cursor!.samples = cursor!.samples.filter(sample => sample.at >= cutoff)
+        next.set(file, cursor!)
+        continue
+      }
       if (!cursor || cursor.identity !== identity || metadata.size < cursor.offset || metadata.mtimeMs < cursor.mtime)
         cursor = { offset: 0, mtime: 0, identity, carry: Buffer.alloc(0), creator: null, samples: [], discarding: false }
       else cursor = { ...cursor, samples: [...cursor.samples] }
@@ -107,13 +122,16 @@ export class RolloutRateReader {
       while (cursor.offset < end) {
         const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, end - cursor.offset), cursor.offset)
         if (bytesRead === 0) break
-        const data = Buffer.concat([cursor.carry, chunk.subarray(0, bytesRead)])
+        const slice = chunk.subarray(0, bytesRead)
+        const data = cursor.carry.length === 0 ? slice : Buffer.concat([cursor.carry, slice])
         let start = 0
         for (let newline = data.indexOf(10); newline !== -1; newline = data.indexOf(10, start)) {
           const bytes = data.subarray(start, newline)
           start = newline + 1
           if (cursor.discarding) { cursor.discarding = false; continue }
           if (bytes.length > 1_048_576) continue
+          if (!bytes.includes(RolloutRateReader.tokenCountNeedleConst)
+            && !bytes.includes(RolloutRateReader.sessionMetaNeedleConst)) continue
           const line = bytes.toString('utf8')
           let row: Record<string, unknown> | null
           try { row = JsonShape.record(JSON.parse(line)) } catch { continue }

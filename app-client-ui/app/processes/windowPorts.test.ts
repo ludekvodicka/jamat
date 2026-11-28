@@ -31,16 +31,16 @@ describe('WindowPorts', () => {
     expect(sender.listenerCount('destroyed')).toBe(1)
     expect(sender.listenerCount('did-start-navigation')).toBe(1)
     sender.emit('did-finish-load')
-    const first = open.mock.calls[0]!
-    expect(first).toEqual(['41', expect.any(String), channels[0]!.port1, true])
-    expect(sender.postMessage).toHaveBeenCalledWith('jamat:gateway-port', { epoch: first[1] }, [channels[0]!.port2])
+    const first = open.mock.calls[0]
+    expect(first).toEqual(['41', expect.any(String), channels[0].port1, true])
+    expect(sender.postMessage).toHaveBeenCalledWith('jamat:gateway-port', { epoch: first[1] }, [channels[0].port2])
     sender.emit('did-start-navigation', {}, '', true, true)
     sender.emit('did-start-navigation', {}, '', false, false)
     expect(close).not.toHaveBeenCalled()
     sender.emit('did-start-navigation', {}, '', false, true)
     expect(close).toHaveBeenCalledWith('41', first[1])
     sender.emit('did-finish-load')
-    const second = open.mock.calls[1]!
+    const second = open.mock.calls[1]
     expect(second[1]).not.toBe(first[1])
     sender.destroyed = true; sender.emit('destroyed')
     expect(close.mock.calls).toEqual([['41', first[1]], ['41', second[1]]])
@@ -70,7 +70,7 @@ describe('WindowPorts', () => {
     const lifetime = broker.signal(identity)!
     expect(broker.sender(identity)).toBe(sender)
     expect(lifetime.aborted).toBe(false)
-    expect(authorize).toHaveBeenCalledWith('7', open.mock.calls[0]![1], 'attach')
+    expect(authorize).toHaveBeenCalledWith('7', open.mock.calls[0][1], 'attach')
     sender.emit('did-start-navigation', {}, '', false, true)
     sender.emit('did-finish-load')
     resolve('session')
@@ -88,8 +88,8 @@ describe('WindowPorts', () => {
     const broker = new WindowPorts({ open, close: vi.fn(), setAccepting, acceptsRenderer: () => false,
       authorize: async () => null, report: vi.fn() })
     broker.watch(sender.asContents()); sender.emit('did-finish-load')
-    expect(open.mock.calls[0]![3]).toBe(false)
-    const epoch = open.mock.calls[0]![1]
+    expect(open.mock.calls[0][3]).toBe(false)
+    const epoch = open.mock.calls[0][1]
     broker.setAccepting(sender.asContents(), true)
     broker.setAccepting(sender.asContents(), false)
     expect(setAccepting.mock.calls).toEqual([['7', epoch, true], ['7', epoch, false]])
@@ -107,13 +107,13 @@ describe('WindowPorts', () => {
     first.emit('did-finish-load')
     second.postMessage.mockImplementation(() => { throw new Error('destroyed during transfer') })
     second.emit('did-finish-load')
-    expect(channels[1]!.port1.close).toHaveBeenCalledOnce()
-    expect(channels[1]!.port2.close).toHaveBeenCalledOnce()
-    expect(close).toHaveBeenCalledWith('2', open.mock.calls[1]![1])
+    expect(channels[1].port1.close).toHaveBeenCalledOnce()
+    expect(channels[1].port2.close).toHaveBeenCalledOnce()
+    expect(close).toHaveBeenCalledWith('2', open.mock.calls[1][1])
     expect(report).toHaveBeenCalledWith('Error: destroyed during transfer')
     broker.stop(); first.emit('did-finish-load')
     expect(open).toHaveBeenCalledTimes(2)
-    expect(close).toHaveBeenCalledWith('1', open.mock.calls[0]![1])
+    expect(close).toHaveBeenCalledWith('1', open.mock.calls[0][1])
   })
   it('brokers trusted role/epoch identities to all windows and closes the final reload owner once', () => {
     const orchestration = { open: vi.fn(), close: vi.fn() }, gateway = vi.fn()
@@ -124,8 +124,8 @@ describe('WindowPorts', () => {
     broker.watch(main.asContents(), { windowId: 'main', role: 'main' })
     debug.emit('did-finish-load'); main.emit('did-finish-load')
     expect(gateway).toHaveBeenCalledTimes(2)
-    expect(orchestration.open.mock.calls[0]![0]).toMatchObject({ windowId: 'holder', role: 'workspace', id: gateway.mock.calls[0]![1] })
-    expect(orchestration.open.mock.calls[1]![0]).toMatchObject({ windowId: 'main', role: 'main', id: gateway.mock.calls[1]![1] })
+    expect(orchestration.open.mock.calls[0][0]).toMatchObject({ windowId: 'holder', role: 'workspace', id: gateway.mock.calls[0][1] })
+    expect(orchestration.open.mock.calls[1][0]).toMatchObject({ windowId: 'main', role: 'main', id: gateway.mock.calls[1][1] })
     for (let i = 0; i < 10; i++) { debug.emit('did-start-navigation', {}, '', false, true); debug.emit('did-finish-load') }
     const last = orchestration.open.mock.calls.at(-1)![0]
     debug.emit('render-process-gone'); debug.emit('destroyed')

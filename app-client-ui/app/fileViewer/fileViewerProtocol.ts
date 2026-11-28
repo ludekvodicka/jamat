@@ -79,7 +79,7 @@ export class FileViewerProtocol {
     const segments = url.pathname.split('/').filter(Boolean)
     if (segments.length !== 1) return new Response(null, { status: 404 })
     let resourceId: string
-    try { resourceId = decodeURIComponent(segments[0]!) }
+    try { resourceId = decodeURIComponent(segments[0]) }
     catch { return new Response(null, { status: 400 }) }
     const resource = await this.source.metadata(resourceId)
     if (resource.kind === 'missing') return new Response(null, { status: 404 })
@@ -138,8 +138,8 @@ export class FileViewerProtocol {
     if (size === 0 || !header.startsWith('bytes=') || header.includes(',')) return null
     const match = /^bytes=(\d*)-(\d*)$/.exec(header)
     if (!match) return null
-    const startText = match[1]!
-    const endText = match[2]!
+    const startText = match[1]
+    const endText = match[2]
     if (!startText && !endText) return null
     if (!startText) {
       const suffix = Number(endText)

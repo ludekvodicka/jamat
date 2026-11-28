@@ -31,4 +31,26 @@ describe('DispositionStep', () => {
     expect(h.svn.revertSetup).not.toHaveBeenCalled()
     expect(h.records.get('worker')?.worktreeLifecycle?.phase).toBe('kept')
   })
+
+  it('skips revertSetup and the second changes read when no setup path is among the changes (D3)', async () => {
+    const h = await fixture()
+    h.left([])
+    const changes = vi.fn(h.svn.changes)
+    h.svn.changes = changes
+    expect(await h.step.run('worker', '/saved')).toMatchObject({ kind: 'clean', allowed: [] })
+    expect(changes).toHaveBeenCalledTimes(1)
+    expect(h.svn.revertSetup).not.toHaveBeenCalled()
+    expect(h.records.get('worker')?.worktreeLifecycle?.step).toBe('stopping-worker')
+  })
+
+  it('waits removal-blocked after one changes read when only a non-setup preserved change exists (D3)', async () => {
+    const h = await fixture()
+    h.left(['user-edit.txt'])
+    const changes = vi.fn(h.svn.changes)
+    h.svn.changes = changes
+    expect(await h.step.run('worker', '/saved')).toBeNull()
+    expect(changes).toHaveBeenCalledTimes(1)
+    expect(h.svn.revertSetup).not.toHaveBeenCalled()
+    expect(h.records.get('worker')?.worktreeLifecycle?.wait).toMatchObject({ kind: 'removal-blocked', reason: expect.stringContaining('user-edit.txt') })
+  })
 })

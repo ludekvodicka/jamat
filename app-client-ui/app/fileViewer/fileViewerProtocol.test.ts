@@ -206,11 +206,11 @@ describe('app-client-ui/app/fileViewer/fileViewerProtocol', () => {
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
     await started
     controller.abort()
-    expect(cancel).toHaveBeenCalledExactlyOnceWith(open.mock.calls[0]![0].requestId)
+    expect(cancel).toHaveBeenCalledExactlyOnceWith(open.mock.calls[0][0].requestId)
     release()
     await rejected
     expect(open).toHaveBeenCalledTimes(1)
-    expect(open.mock.calls[0]![0].length).toBe(65536)
+    expect(open.mock.calls[0][0].length).toBe(65536)
   })
 
   it('ends the local stream when the content version changes between chunks', async () => {

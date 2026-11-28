@@ -250,6 +250,8 @@ export class SessionsSnapshotValidation {
       })
       case 'commit': return (body.vcs === 'svn' || body.vcs === 'git') && SessionsSnapshotValidation.filledText(body.scopeRoot)
         && (body.marked === undefined || Array.isArray(body.marked) && body.marked.every((path) => typeof path === 'string'))
+        && SessionsSnapshotValidation.messageRequest(body.messageRequest)
+        && SessionsSnapshotValidation.partial(body.partial)
       case 'commands': return Array.isArray(body.commands) && body.commands.every((command) => typeof command === 'string')
       case 'files': return Array.isArray(body.paths) && body.paths.every((path) => typeof path === 'string')
         && SessionsSnapshotValidation.nonNegativeInteger(body.more)
@@ -258,11 +260,26 @@ export class SessionsSnapshotValidation {
         const conflicts = body.conflicts === undefined ? undefined : JsonShape.record(body.conflicts)
         return (body.summary === undefined || typeof body.summary === 'string')
           && (body.mergeBrief === undefined || body.mergeBrief === null || typeof body.mergeBrief === 'string')
+          && (body.owner === undefined || body.owner === 'person' || body.owner === 'worker')
           && (conflicts === undefined || conflicts !== null && SessionsSnapshotValidation.nonNegativeInteger(conflicts.more)
             && SessionsSnapshotValidation.every(conflicts.entries, SessionsSnapshotValidation.conflict))
       }
       default: return false
     }
+  }
+
+  private static messageRequest(value: unknown): boolean {
+    if (value === undefined) return true
+    const request = JsonShape.record(value)
+    return request !== null && typeof request.at === 'number' && Number.isFinite(request.at)
+      && SessionsSnapshotValidation.filledText(request.text)
+  }
+
+  private static partial(value: unknown): boolean {
+    if (value === undefined) return true
+    const partial = JsonShape.record(value)
+    return partial !== null && SessionsSnapshotValidation.filledText(partial.label)
+      && SessionsSnapshotValidation.filledText(partial.note)
   }
 
   private static workflowRound(value: unknown): boolean {
@@ -468,6 +485,8 @@ export class SessionsSnapshotValidation {
     const parts = JsonShape.record(value)
     return parts !== null
       && SessionsSnapshotValidation.optionalText(parts.number)
+      && (parts.sessionNumber === undefined || SessionsSnapshotValidation.optionalText(parts.sessionNumber))
+      && (parts.reference === undefined || SessionsSnapshotValidation.optionalText(parts.reference))
       && typeof parts.name === 'string'
   }
 

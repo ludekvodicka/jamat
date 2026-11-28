@@ -1,7 +1,7 @@
 /* Vendored from archify — github.com/tt-a1i/archify, MIT (renderers/workflow/render-workflow.mjs).
  * Ported to a pure `renderWorkflow(diagram) → svg` (no fs / HTML template / theme JS / cards). See ./LICENSE. */
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { esc, renderDefinitions, textUnits } from './utils'
+import { esc, fitBoxLabel, renderDefinitions, renderTextLines, textUnits } from './utils'
 import {
   asArray,
   isFinitePoint,
@@ -11,7 +11,7 @@ import {
   defaultToSide,
   chosenSide,
   polylinePath,
-  labelPoint,
+  resolveLabelPoint,
   componentFill,
   componentText,
   arrowClassMap,
@@ -37,7 +37,7 @@ export function renderWorkflow(workflow: any): string {
     (workflow.lanes?.length || 1) * layout.laneH +
     ((workflow.lanes?.length || 1) - 1) * layout.laneGap +
     124
-  const viewBox = workflow.meta?.viewBox || [720, autoHeight]
+  const rawViewBox = workflow.meta?.viewBox || [720, autoHeight]
 
   const laneIndex = new Map<string, number>(asArray(workflow.lanes).map((lane: any, index: number) => [lane.id, index]))
 
@@ -45,10 +45,30 @@ export function renderWorkflow(workflow: any): string {
     return layout.laneY + (laneIndex.get(id) as number) * (layout.laneH + layout.laneGap)
   }
   function lastLaneBottom() {
-    return layout.laneY + workflow.lanes.length * layout.laneH + (workflow.lanes.length - 1) * layout.laneGap
+    return layout.laneY + (workflow.lanes?.length || 1) * layout.laneH + ((workflow.lanes?.length || 1) - 1) * layout.laneGap
   }
   function legendY() {
     return lastLaneBottom() + 44
+  }
+  const viewBox = [
+    Math.max(rawViewBox[0], layout.laneX + layout.laneW + 16),
+    Math.max(rawViewBox[1], legendY() + 18),
+  ]
+  const resolvedLabels = new Map<any, Point>()
+
+  function labelFitOf(node: any) {
+    const hasSub = node.sublabel != null && node.sublabel !== ''
+    return fitBoxLabel(node.label, {
+      width: node.width,
+      height: node.height,
+      fontSize: 11,
+      charWidth: 6.8,
+      lineHeight: 13,
+      singleLineTolerance: 6,
+      padTop: 6,
+      padBottom: node.tag ? 18 : 6,
+      subHeight: hasSub ? 13 : 0,
+    })
   }
 
   function measureNode(node: any) {
@@ -143,9 +163,9 @@ export function renderWorkflow(workflow: any): string {
         problems.push(`Node "${node.id}" produced non-finite coordinates — check col, width, height, and yOffset are numbers.`)
         continue
       }
-      const estLabelW = textUnits(node.label) * 6.8
-      if (estLabelW > node.width + 6) {
-        problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) is wider than node "${node.id}" (${node.width}px) — shorten the label, move detail to sublabel, or increase node.width.`)
+      if (labelFitOf(node) === null) {
+        const estLabelW = textUnits(node.label) * 6.8
+        problems.push(`Label "${node.label}" (~${Math.round(estLabelW)}px) does not fit node "${node.id}" (${node.width}x${node.height}px) — shorten the label, move detail to sublabel, or increase node size.`)
       }
       const top = laneTop(node.lane)
       const contentTop = top + layout.laneTitleH
@@ -180,18 +200,20 @@ export function renderWorkflow(workflow: any): string {
         if (routed.points.length === 2) {
           const [start, end] = routed.points
           const segmentLength = Math.hypot(end[0] - start[0], end[1] - start[1])
-          if (segmentLength < 28) {
-            problems.push(`Edge "${edge.from}" -> "${edge.to}" is too short (${Math.round(segmentLength)}px; minimum 28px) — drop its label or route it through a channel.`)
+          if (segmentLength < 12) {
+            problems.push(`Edge "${edge.from}" -> "${edge.to}" is too short (${Math.round(segmentLength)}px; minimum 12px) — drop its label or route it through a channel.`)
           }
         }
       }
     }
 
+    const nodeValues = [...nodes.values()]
     const labelRects: any[] = []
     for (const edge of workflow.edges) {
       if (!edge.label || !nodes.has(edge.from) || !nodes.has(edge.to)) continue
-      const [lx, ly] = labelPoint(edge, pathFor(edge).points)
       const width = Math.max(30, textUnits(edge.label) * 4.8 + 10)
+      const [lx, ly] = resolveLabelPoint(edge, pathFor(edge).points, width, 14, nodeValues, labelRects)
+      resolvedLabels.set(edge, [lx, ly])
       labelRects.push({ label: edge.label, x: lx - width / 2, y: ly - 10, width, height: 14 })
     }
     for (const rect of labelRects) {
@@ -209,13 +231,6 @@ export function renderWorkflow(workflow: any): string {
       }
     }
 
-    if (viewBox[0] < layout.laneX + layout.laneW + 16) {
-      problems.push(`viewBox width ${viewBox[0]} clips the ${layout.laneW}px lanes — set meta.viewBox[0] to at least ${layout.laneX + layout.laneW + 16}.`)
-    }
-    if (legendY() + 18 > viewBox[1]) {
-      problems.push(`Legend exceeds viewBox height ${viewBox[1]} — set meta.viewBox[1] to at least ${legendY() + 18}.`)
-    }
-
     if (problems.length) throw new Error(`Workflow layout validation failed:\n- ${problems.join('\n- ')}`)
   }
 
@@ -228,13 +243,25 @@ export function renderWorkflow(workflow: any): string {
   function renderNode(node: any) {
     const fill = componentFill[node.type] || 'c-external'
     const accent = componentText[node.type] || 't-muted'
+    const hasSub = node.sublabel != null && node.sublabel !== ''
+    const fit = labelFitOf(node) ?? { lines: [String(node.label ?? '')], fontSize: 11, lineHeight: 13 }
+    let labelY = node.y + 21
+    let subY = node.y + 38
+    if (fit.lines.length > 1) {
+      const availBottom = node.tag ? node.y + node.height - 16 : node.y + node.height
+      const contentCenter = (node.y + availBottom) / 2
+      const totalH = (fit.lines.length - 1) * fit.lineHeight + fit.fontSize + (hasSub ? 13 : 0)
+      labelY = contentCenter - totalH / 2 + fit.fontSize * 0.86
+      subY = labelY + (fit.lines.length - 1) * fit.lineHeight + 13
+    }
+    const labelText = renderTextLines(fit.lines, node.cx, labelY, fit.lineHeight, `class="t-primary" font-size="${fit.fontSize}" font-weight="600" text-anchor="middle"`)
     const tag = node.tag
       ? `\n        <text x="${node.cx}" y="${node.y + node.height - 12}" class="${accent}" font-size="7" text-anchor="middle">${esc(node.tag)}</text>`
       : ''
     return `        <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="c-mask"/>
         <rect x="${node.x}" y="${node.y}" width="${node.width}" height="${node.height}" rx="6" class="${fill}" stroke-width="1.5"/>
-        <text x="${node.cx}" y="${node.y + 21}" class="t-primary" font-size="11" font-weight="600" text-anchor="middle">${esc(node.label)}</text>
-        <text x="${node.cx}" y="${node.y + 38}" class="t-muted" font-size="8" text-anchor="middle">${esc(node.sublabel || '')}</text>${tag}`
+        ${labelText}
+        <text x="${node.cx}" y="${subY}" class="t-muted" font-size="8" text-anchor="middle">${esc(node.sublabel || '')}</text>${tag}`
   }
 
   function renderEdgePath(edge: any) {
@@ -247,8 +274,8 @@ export function renderWorkflow(workflow: any): string {
   function renderEdgeLabel(edge: any) {
     if (!edge.label) return ''
     const routed = pathFor(edge)
-    const [lx, ly] = labelPoint(edge, routed.points)
     const labelW = Math.max(30, textUnits(edge.label) * 4.8 + 10)
+    const [lx, ly] = resolvedLabels.get(edge) ?? resolveLabelPoint(edge, routed.points, labelW, 14, [], [])
     return `        <rect x="${lx - labelW / 2}" y="${ly - 10}" width="${labelW}" height="14" rx="3" class="c-mask"/>
         <text x="${lx}" y="${ly}" class="${variantAccent(edge.variant, { dashed: 't-database' })}" font-size="8" text-anchor="middle">${esc(edge.label)}</text>`
   }

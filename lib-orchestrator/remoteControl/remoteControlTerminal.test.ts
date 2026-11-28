@@ -516,6 +516,7 @@ class DeliverReadings {
         hint: 'idle',
         composer: { state: 'empty' },
         queuedRow: false,
+        queuedCount: overrides.queuedCount ?? (overrides.queuedRow ? 1 : 0),
         echoHead: null,
         pastePlaceholders: 0,
         onlyPlaceholders: false,
@@ -943,6 +944,35 @@ describe('lib-orchestrator/remoteControl/remoteControlTerminal deliver', () => {
       error: { code: 'operation-failed', data: { stage: 'submit', reason: 'unproven', typed: true, entered: 1, hint: 'working' } },
     })
     expect(unproven.written()).toEqual([pasted('hello'), '\r'])
+  })
+
+  it('proves Antigravity queued submits when queuedCount grows (0 -> 1 and 1 -> 2), and background -> working transitions', async () => {
+    const agy = { agentId: 'antigravity' as const, hint: 'working' as const }
+    const first = new DeliverHarness()
+    first.sessions.composer = (inputs) => {
+      if (inputs.length === 0) return DeliverReadings.reading(agy)
+      if (inputs.length === 1) return DeliverReadings.text('/commit-svn', agy)
+      return DeliverReadings.reading({ ...agy, queuedRow: true, queuedCount: 1 })
+    }
+    expect(await first.deliver('/commit-svn', { input: 'typed' })).toMatchObject({ ok: true, value: { proof: 'queued' } })
+
+    const second = new DeliverHarness()
+    second.sessions.composer = (inputs) => {
+      if (inputs.length === 0) return DeliverReadings.reading({ ...agy, queuedRow: true, queuedCount: 1 })
+      if (inputs.length === 1) return DeliverReadings.text('/commit-svn', { ...agy, queuedRow: true, queuedCount: 1 })
+      return DeliverReadings.reading({ ...agy, queuedRow: true, queuedCount: 2 })
+    }
+    expect(await second.deliver('/commit-svn', { input: 'typed' })).toMatchObject({ ok: true, value: { proof: 'queued' } })
+
+    // A session idle in the foreground with a running background task proves a repeated command
+    // when foreground work begins (`background` -> `working`).
+    const fromBackground = new DeliverHarness()
+    fromBackground.sessions.composer = (inputs) => {
+      if (inputs.length === 0) return DeliverReadings.reading({ agentId: 'antigravity', hint: 'background', echoHead: '/commit-svn' })
+      if (inputs.length === 1) return DeliverReadings.text('/commit-svn', { agentId: 'antigravity', hint: 'background', echoHead: '/commit-svn' })
+      return DeliverReadings.reading({ agentId: 'antigravity', hint: 'working', echoHead: '/commit-svn' })
+    }
+    expect(await fromBackground.deliver('/commit-svn', { input: 'typed' })).toMatchObject({ ok: true, value: { proof: 'working' } })
   })
 
   it('proves a Codex queue only by a queued row that was not on screen at ready time', async () => {

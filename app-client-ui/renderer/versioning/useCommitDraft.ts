@@ -7,6 +7,10 @@ import { ReviewActivationReceipts } from './reviewActivationReceipts'
 import { CommitDraftBuffer } from './commitDraftBuffer'
 import { CommitPaneChannel, type CommitPaneChannelLoss, type CommitPanePorts } from './commitPanePorts'
 
+const saveDelayMillisecondsConst = 250
+type QueuedEdit = { change: Pick<VersioningReviewEdit, 'message' | 'repositoryMessage'>; waiters: ((draft: VersioningCommitDraftDto | null) => void)[] }
+const hasMessageBody = (message: string): boolean => message.trim().replace(/^\[[^\]\s]+\](?:\s|$)/, '').trim() !== ''
+
 interface DraftLease {
   users: Set<object>
   opening: Promise<VersioningCommitOpenResult>
@@ -59,6 +63,8 @@ export function useCommitDraft(
   reloadEdits(): void
   keepEdits(): void
   saveRepositoryMessage(root: string, message: string): Promise<VersioningCommitDraftDto | null>
+  /** Sends every edit still waiting for its typing pause; answers null when blocked or any flushed edit failed. */
+  flush(): Promise<VersioningCommitDraftDto | null>
   saveSelection(snapshotId: string, fileIds: readonly string[]): Promise<VersioningCommitDraftDto | null>
   /** Saves the selection for an approval, and says when the channel, not the source, refused it. */
   reviewSelection(snapshotId: string, fileIds: readonly string[]): Promise<{ draft: VersioningCommitDraftDto | null; lost: CommitPaneChannelLoss | null }>
@@ -91,6 +97,68 @@ export function useCommitDraft(
   const heldIdentity = useRef(identity)
   const { vcs, scopeRoot } = item
   const pathsKey = JSON.stringify(item.paths)
+  const queued = useRef(new Map<string, QueuedEdit>())
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const attempt = useCallback(async (change: Pick<VersioningReviewEdit, 'message' | 'selection' | 'messageSource' | 'repositoryMessage'>)
+    : Promise<{ draft: VersioningCommitDraftDto | null; lost: CommitPaneChannelLoss | null }> => {
+    const savedGeneration = generation.current
+    const held = source.current
+    if (heldIdentity.current !== identity) return { draft: null, lost: null }
+    if (!held || blocked.current) return { draft: null, lost: null }
+    const edit = ports.versioning.editCommit
+    if (!edit || !held.epoch) {
+      if (change.message !== undefined) {
+        const answer = await ports.versioning.setCommitMessage(held.draftId, change.message)
+        if (!answer.ok || !answer.value) { setEditError(answer.ok ? 'The commit message could not be saved' : answer.error); return { draft: null, lost: null } }
+        if (change.message === localMessage.current) { localMessage.current = null; persistBuffer(null) }
+      }
+      return { draft: held, lost: null }
+    }
+    const answer = await edit({ draftId: held.draftId, epoch: held.epoch, expectedRevision: held.revision, ...change })
+    if (savedGeneration !== generation.current) return { draft: null, lost: null }
+    // The channel answered for the source (UA1-J12-3): nothing proves the review changed, so the
+    // next edit finds out; a real change arrives as the source's own refusal below.
+    const lost = CommitPaneChannel.lossOf(answer)
+    if (lost !== null) { setEditError(answer.ok ? null : answer.error); return { draft: null, lost } }
+    if (!answer.ok) { blocked.current = true; setConflict(source.current, held); setEditError(answer.error); return { draft: null, lost: null } }
+    if (!answer.value.ok) {
+      blocked.current = true
+      setConflict(answer.value.current ?? source.current, held)
+      setEditError(answer.value.detail)
+      return { draft: null, lost: null }
+    }
+    source.current = answer.value.value
+    if (change.message === localMessage.current) { localMessage.current = null; persistBuffer(null) }
+    setDraft({ ...answer.value.value, message: localMessage.current ?? answer.value.value.message, messageSource: localMessage.current === null ? answer.value.value.messageSource : localSource.current,
+      ...localMessage.current !== null && answer.value.value.messageFindings !== undefined && hasMessageBody(localMessage.current)
+        ? { messageFindings: answer.value.value.messageFindings.filter((finding) => finding.id !== 'empty') } : {} })
+    setEditError(null)
+    return { draft: answer.value.value, lost: null }
+  }, [ports, identity, persistBuffer, setConflict])
+  const save = useCallback(async (change: Parameters<typeof attempt>[0]) => (await attempt(change)).draft, [attempt])
+  const flush = useCallback((): Promise<VersioningCommitDraftDto | null> => {
+    if (timer.current !== null) { clearTimeout(timer.current); timer.current = null }
+    const due = [...queued.current]
+    queued.current.clear()
+    let failed = false
+    for (const [key, { change, waiters }] of due) {
+      const saved = edits.current.then(() => save(change))
+      edits.current = saved.then((savedDraft) => {
+        if (savedDraft === null) failed = true
+        else if (key === 'message') reader.current?.refresh()
+      }, (error: unknown) => {
+        failed = true
+        setError(String(error))
+      })
+      void saved.then((savedDraft) => { for (const wake of waiters) wake(savedDraft) }, () => { for (const wake of waiters) wake(null) })
+    }
+    return edits.current.then(() => blocked.current || failed ? null : source.current)
+  }, [save])
+  const queue = useCallback((key: string, change: QueuedEdit['change']): Promise<VersioningCommitDraftDto | null> => new Promise((wake) => {
+    queued.current.set(key, { change, waiters: [...queued.current.get(key)?.waiters ?? [], wake] })
+    if (timer.current !== null) clearTimeout(timer.current)
+    timer.current = setTimeout(() => { void flush() }, saveDelayMillisecondsConst)
+  }), [flush])
   useEffect(() => {
     generation.current++
     let disposed = false
@@ -116,7 +184,7 @@ export function useCommitDraft(
       return result.ok ? result.value : { ok: false, code: 'unknown-session', detail: result.error }
     }
     const lease = CommitDraftLeases.acquire(JSON.stringify([identity, ports.generation ?? 0, vcs, scopeRoot, pathsKey, reviewOnly === true]), open,
-      (id) => { void ports.versioning.closeCommit(id) })
+      (id) => { void edits.current.finally(() => { void ports.versioning.closeCommit(id) }) })
     void lease.opening.then((answer) => {
       if (disposed) return
       if (!answer.ok) { setError(answer.detail); return }
@@ -125,10 +193,11 @@ export function useCommitDraft(
     }).catch((error: unknown) => { if (!disposed) setError(String(error)) })
     return () => {
       disposed = true
+      void flush()
       setOpened(null)
       lease.release()
     }
-  }, [sessionId, identity, item.reviewId, item.openId, vcs, scopeRoot, pathsKey, ports, reviewOnly, persistBuffer, setConflict])
+  }, [sessionId, identity, item.reviewId, item.openId, vcs, scopeRoot, pathsKey, ports, reviewOnly, persistBuffer, setConflict, flush])
 
   useEffect(() => {
     if (!visible || opened === null) return
@@ -152,7 +221,9 @@ export function useCommitDraft(
       source.current = value
       if (value.message === localMessage.current) { localMessage.current = null; persistBuffer(null) }
       setDraft((held) => held !== null && held.draftId === value.draftId && held.epoch === value.epoch && held.revision > value.revision
-        ? held : { ...value, message: localMessage.current ?? value.message, messageSource: localMessage.current === null ? value.messageSource : localSource.current })
+        ? held : { ...value, message: localMessage.current ?? value.message, messageSource: localMessage.current === null ? value.messageSource : localSource.current,
+          ...localMessage.current !== null && value.messageFindings !== undefined && hasMessageBody(localMessage.current)
+            ? { messageFindings: value.messageFindings.filter((finding) => finding.id !== 'empty') } : {} })
     }
     acceptSnapshot.current = accept
     const next = new IpcSnapshotReader<VersioningCommitDraftDto | null>({
@@ -194,65 +265,39 @@ export function useCommitDraft(
     return pending
   }, [ports])
 
-  const attempt = useCallback(async (change: Pick<VersioningReviewEdit, 'message' | 'selection' | 'messageSource' | 'repositoryMessage'>)
-    : Promise<{ draft: VersioningCommitDraftDto | null; lost: CommitPaneChannelLoss | null }> => {
-    const savedGeneration = generation.current
-    const held = source.current
-    if (heldIdentity.current !== identity) return { draft: null, lost: null }
-    if (!held || blocked.current) return { draft: null, lost: null }
-    const edit = ports.versioning.editCommit
-    if (!edit || !held.epoch) {
-      if (change.message !== undefined) {
-        const answer = await ports.versioning.setCommitMessage(held.draftId, change.message)
-        if (!answer.ok || !answer.value) { setEditError(answer.ok ? 'The commit message could not be saved' : answer.error); return { draft: null, lost: null } }
-      }
-      return { draft: held, lost: null }
-    }
-    const answer = await edit({ draftId: held.draftId, epoch: held.epoch, expectedRevision: held.revision, ...change })
-    if (savedGeneration !== generation.current) return { draft: null, lost: null }
-    // The channel answered for the source (UA1-J12-3): nothing proves the review changed, so the
-    // next edit finds out; a real change arrives as the source's own refusal below.
-    const lost = CommitPaneChannel.lossOf(answer)
-    if (lost !== null) { setEditError(answer.ok ? null : answer.error); return { draft: null, lost } }
-    if (!answer.ok) { blocked.current = true; setConflict(source.current, held); setEditError(answer.error); return { draft: null, lost: null } }
-    if (!answer.value.ok) {
-      blocked.current = true
-      setConflict(answer.value.current ?? source.current, held)
-      setEditError(answer.value.detail)
-      return { draft: null, lost: null }
-    }
-    source.current = answer.value.value
-    if (change.message === localMessage.current) { localMessage.current = null; persistBuffer(null) }
-    setDraft({ ...answer.value.value, message: localMessage.current ?? answer.value.value.message, messageSource: localMessage.current === null ? answer.value.value.messageSource : localSource.current })
-    setEditError(null)
-    return { draft: answer.value.value, lost: null }
-  }, [ports, identity, persistBuffer])
-  const save = useCallback(async (change: Parameters<typeof attempt>[0]) => (await attempt(change)).draft, [attempt])
   const setMessage = useCallback((message: string) => {
     localMessage.current = message
     localSource.current = 'person-local'
     // An emptied field is nobody's message; the source's answer also drops a field left at its prefix.
-    setDraft((value) => value === null ? null : { ...value, message, messageSource: 'person-local', editedByPerson: message.trim() !== '', proposedByAgent: false })
+    setDraft((value) => value === null ? null : {
+      ...value, message, messageSource: 'person-local', editedByPerson: message.trim() !== '', proposedByAgent: false,
+      ...value.messageFindings !== undefined && hasMessageBody(message)
+        ? { messageFindings: value.messageFindings.filter((finding) => finding.id !== 'empty') } : {},
+    })
     persistBuffer(message)
-    edits.current = edits.current.then(async () => { await save({ message }); reader.current?.refresh() })
-      .catch((error: unknown) => { setError(String(error)) })
-  }, [save, persistBuffer])
-  const saveRepositoryMessage = useCallback(async (root: string, message: string) => {
-    const result = edits.current.then(() => save({ repositoryMessage: { root, message } }))
-    edits.current = result.then(() => undefined, (error: unknown) => { setError(String(error)) })
-    return result
-  }, [save])
-  const saveSelection = useCallback(async (snapshotId: string, fileIds: readonly string[]) => {
+    void queue('message', { message })
+  }, [queue, persistBuffer])
+  const saveRepositoryMessage = useCallback((root: string, message: string) =>
+    queue(`repository:${root}`, { repositoryMessage: { root, message } }), [queue])
+  const saveSelection = useCallback((snapshotId: string, fileIds: readonly string[]) => {
+    void flush()
     const result = edits.current.then(() => save({ selection: { snapshotId, fileIds } }))
     edits.current = result.then(() => undefined, (error: unknown) => { setError(String(error)) })
     return result
-  }, [save])
-  const reviewSelection = useCallback(async (snapshotId: string, fileIds: readonly string[]) => {
+  }, [flush, save])
+  const reviewSelection = useCallback((snapshotId: string, fileIds: readonly string[]) => {
+    void flush()
     const result = edits.current.then(() => attempt({ selection: { snapshotId, fileIds } }))
     edits.current = result.then(() => undefined, (error: unknown) => { setError(String(error)) })
     return result
-  }, [attempt])
+  }, [flush, attempt])
   const keepEdits = (): void => {
+    const dropped = queued.current.get('message')
+    if (dropped !== undefined) {
+      queued.current.delete('message')
+      for (const wake of dropped.waiters) wake(null)
+      if (queued.current.size === 0 && timer.current !== null) { clearTimeout(timer.current); timer.current = null }
+    }
     if (localMessage.current === null) return
     const message = localMessage.current
     blocked.current = false
@@ -264,6 +309,9 @@ export function useCommitDraft(
     }).catch((error: unknown) => { setError(String(error)) })
   }
   const reloadEdits = (): void => {
+    if (timer.current !== null) { clearTimeout(timer.current); timer.current = null }
+    for (const { waiters } of queued.current.values()) for (const wake of waiters) wake(null)
+    queued.current.clear()
     persistBuffer(null)
     localMessage.current = null
     blocked.current = false
@@ -274,5 +322,5 @@ export function useCommitDraft(
     reader.current?.refresh()
   }
   return { draft, error: storageError ?? editError ?? error, setMessage, conflict: conflict.current, conflictHeld: conflict.held, unsent: localMessage.current !== null,
-    reloadEdits, keepEdits, saveSelection, reviewSelection, saveRepositoryMessage, sync, refresh: () => reader.current?.refresh() }
+    reloadEdits, keepEdits, saveSelection, reviewSelection, saveRepositoryMessage, flush, sync, refresh: () => reader.current?.refresh() }
 }

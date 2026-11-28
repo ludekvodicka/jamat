@@ -85,9 +85,28 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     })
+  })
+
+  it('defaults helper processes hidden in the tree for old configs, preserves a stored choice, and refuses invalid writes', () => {
+    const { messages, report } = reported()
+    expect(UiSettings.coerce({}, report).sessionsShowHelperProcesses).toBe(false)
+    for (const value of [true, false]) {
+      const read = UiSettings.coerce({ sessionsShowHelperProcesses: value }, report)
+      expect(read.sessionsShowHelperProcesses).toBe(value)
+      expect(UiSettings.isValid(read)).toBe(true)
+    }
+    expect(messages).toEqual([])
+    const invalid = reported()
+    expect(UiSettings.coerce({ sessionsShowHelperProcesses: 'yes' }, invalid.report).sessionsShowHelperProcesses).toBe(false)
+    expect(invalid.messages).toHaveLength(1)
+    expect(UiSettings.isValid({ ...UiSettings.defaultValue(), sessionsShowHelperProcesses: 'yes' })).toBe(false)
+    const legacy = { ...UiSettings.defaultValue() }
+    delete legacy.sessionsShowHelperProcesses
+    expect(UiSettings.isValid(legacy)).toBe(true)
   })
 
   // The key being absent is the first run of every machine, not damage worth a message.
@@ -122,6 +141,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     })
@@ -153,6 +173,7 @@ describe('app-client-ui/shared/uiSettings', () => {
         sessionsNestSubagents: true,
         sessionsNestWorktrees: true,
         sessionsNestTickets: true,
+        sessionsShowHelperProcesses: false,
         sessionCompletedNotice: true,
         sessionCompletedNoticeSound: false,
       })
@@ -189,6 +210,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     }
@@ -303,6 +325,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
       _note: 'hand written',
@@ -336,6 +359,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
       _note: 'hand written',
@@ -355,6 +379,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
     }
@@ -385,6 +410,7 @@ describe('app-client-ui/shared/uiSettings', () => {
       sessionsNestSubagents: true,
       sessionsNestWorktrees: true,
       sessionsNestTickets: true,
+      sessionsShowHelperProcesses: false,
       sessionCompletedNotice: true,
       sessionCompletedNoticeSound: false,
       scrollSpeedPercent: 100,

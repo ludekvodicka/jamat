@@ -4,7 +4,6 @@ import type {
   DockviewApi,
   DockviewDidDropEvent,
   DockviewIDisposable,
-  IDockviewPanelProps,
 } from 'dockview'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -518,7 +517,7 @@ class TabsControllerHarness {
       registry.register({
         key,
         title: key === PanelKeysConst.welcome ? 'Home' : 'Lifecycle Probe',
-        component: (() => null) as unknown as React.FunctionComponent<IDockviewPanelProps>,
+        component: () => null,
       })
     this.controller = new TabsController({
       registry,

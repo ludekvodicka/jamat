@@ -136,6 +136,8 @@ export interface SvnActionConflictEntry {
   saved?: string
   /** Keep mine of incoming work, confirmed by the person in the window. */
   confirmedLoss?: true
+  /** Person delegated this conflict occurrence to the agent (Let agent decide), permitting any admitted option. */
+  agentAuthorized?: true
 }
 
 /** Every conflict one update left, read together; the next update reads it again. */

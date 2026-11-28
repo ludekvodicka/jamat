@@ -114,6 +114,22 @@ describe('Session actions', () => {
     expect(ports.press).not.toHaveBeenCalled()
   })
 
+  it('reports the active review submit button via onPrimaryAction and clears it when dismissed', async () => {
+    const { workflow } = reviewFixture()
+    const reported: Array<{ key: string; label: string; disabled: boolean; run(): void } | null> = []
+    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports}
+      onPrimaryAction={(action) => { reported.push(action) }} />)
+    await waitFor(() => expect(reported.at(-1)).toMatchObject({
+      key: `workflow-review:${workflow.workflowId}:finish-again`,
+      label: 'Commit & merge',
+      disabled: false,
+    }))
+
+    reported.at(-1)!.run()
+    await waitFor(() => expect(ports.press).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(reported.at(-1)).toBeNull())
+  })
+
   it('retires an acknowledged repository edit so a later remote source message appears', async () => {
     const f = repositoryFixture()
     f.edit.mockImplementation(async (request) => ({ ok: true, value: { ok: true, value:
@@ -144,7 +160,7 @@ describe('Session actions', () => {
     await act(async () => { replies[0]() })
     await waitFor(() => expect(replies).toHaveLength(2))
     expect(editor).toHaveValue('[front] AB')
-    expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
     await act(async () => { replies[1]() })
     await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
   })
@@ -173,7 +189,7 @@ describe('Session actions', () => {
     expect(screen.queryByDisplayValue('[front] Private unsent draft')).toBeNull()
   })
 
-  afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals() })
+  afterEach(async () => { cleanup(); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); await act(async () => { await Promise.resolve() }) })
 
   it('shows an empty log for a plain session and restores ended sections with their time after reopening', () => {
     const view = render(<SessionActionsPane session={session([])} sessions={store} visible ports={ports} />)
@@ -310,22 +326,38 @@ describe('Session actions', () => {
     expect(screen.queryByText('Include the whole verified change set. Missing:')).toBeNull()
   })
 
-  it('blocks an incomplete required selection and names the omitted file', async () => {
+  it('locks required SVN selection, still blocks when a required path is absent from the list, and leaves empty or absent requiredSelection editable (D12)', async () => {
     const { workflow } = reviewFixture()
-    workflow.validation = { cwd: 'Q:/work', checks: 'passed', canRun: false, requiredSelection: ['Q:/work/a.txt', 'Q:/work/b.txt'] }
-    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
-    fireEvent.click(screen.getByLabelText('Include b.txt'))
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled())
+    workflow.validation = { cwd: 'Q:/work', checks: 'passed', canRun: false, requiredSelection: ['Q:/work/a.txt', 'Q:/work/b.txt', 'Q:/work/missing.txt'] }
+    const view = render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
+    await waitFor(() => expect(screen.getByText('Include the whole verified change set. Missing:')).toBeTruthy())
+    expect(screen.getByLabelText('Include a.txt')).toBeChecked()
+    expect(screen.getByLabelText('Include a.txt')).toBeDisabled()
+    expect(screen.getByLabelText('Include b.txt')).toBeChecked()
+    expect(screen.getByLabelText('Include b.txt')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'Select all' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select none' })).toBeNull()
     const missing = screen.getByRole('list', { name: 'Missing from the selection' })
-    expect(screen.getByText('Include the whole verified change set. Missing:')).toBeTruthy()
-    expect(within(missing).getByText('b.txt').getAttribute('title')).toBe('Q:/work/b.txt')
+    expect(within(missing).getByText('missing.txt').getAttribute('title')).toBe('Q:/work/missing.txt')
     // A long list scrolls inside its own bound instead of squeezing the message editor above it.
     expect(missing.closest('.session-actions__missing')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
     expect(ports.press).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByLabelText('Include b.txt'))
+
+    // With all required paths present, Publish is enabled while checkboxes stay locked.
+    const complete = { ...workflow, validation: { cwd: 'Q:/work', checks: 'passed' as const, canRun: false, requiredSelection: ['Q:/work/a.txt', 'Q:/work/b.txt'] } }
+    view.rerender(<SessionActionsPane session={session([complete])} sessions={store} visible ports={ports} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+    expect(screen.getByLabelText('Include b.txt')).toBeDisabled()
+
+    // A review with empty requiredSelection (or none) still allows unchecking.
+    const unlocked = { ...workflow, validation: { cwd: 'Q:/work', checks: 'passed' as const, canRun: false, requiredSelection: [] } }
+    view.rerender(<SessionActionsPane session={session([unlocked])} sessions={store} visible ports={ports} />)
+    await waitFor(() => expect(screen.getByLabelText('Include b.txt')).toBeEnabled())
+    fireEvent.click(screen.getByLabelText('Include b.txt'))
+    expect(screen.getByLabelText('Include b.txt')).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Select none' })).toBeEnabled()
   })
 
   it('sends the reviewed selection to Finish, returns to its history, and requires a second press for Discard', async () => {
@@ -545,19 +577,40 @@ describe('Session actions', () => {
     expect(ports.press).not.toHaveBeenCalled()
   })
 
-  it('returns immediately while Finish is pending and preserves review after a refusal', async () => {
+  it('keeps the review open while Finish is pending and shows a refusal inline without losing the message (D10)', async () => {
     const { workflow } = reviewFixture()
     let settle!: (answer: Awaited<ReturnType<WorkflowPorts['press']>>) => void
     const press = vi.fn<WorkflowPorts['press']>(() => new Promise((resolve) => { settle = resolve }))
     render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
-    expect(screen.queryByRole('textbox')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Review changes' })).toBeDisabled()
-    await act(async () => settle({ kind: 'refused', sentence: 'The selected content changed. Review again.' }))
-    expect(screen.getByRole('alert')).toHaveTextContent('The selected content changed')
-    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
+    const review = screen.getByRole('region', { name: 'Review changes' })
+    expect(within(review).getByText('Commit & merge: sent, Jamat works on it')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
     expect(screen.getByRole('textbox')).toHaveValue('Fix selection')
+    await act(async () => settle({ kind: 'refused', sentence: 'The selected content changed. Review again.' }))
+    expect(screen.getByRole('region', { name: 'Review changes' })).toBeVisible()
+    expect(within(review).getByRole('alert')).toHaveTextContent('The selected content changed. Review again.')
+    expect(screen.getByRole('textbox')).toHaveValue('Fix selection')
+  })
+
+  it('closes the review on done or agreement answers and shows the agreement note in the history footer (D10)', async () => {
+    const { workflow } = reviewFixture()
+    const press = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'agreement' as const, setup: { commands: ['pnpm install'], hash: 'h1' } }))
+    const view = render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Review changes' })).toBeNull())
+    expect(screen.getByRole('group', { name: 'Command agreement' })).toHaveTextContent('pnpm install')
+
+    view.unmount()
+    const second = reviewFixture()
+    const donePress = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'done' as const }))
+    render(<SessionActionsPane session={session([second.workflow])} sessions={store} visible ports={{ ...ports, press: donePress }} />)
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Review changes' })).toBeNull())
   })
 
   it('draws Review changes in one row with the presses of its step', async () => {
@@ -570,7 +623,7 @@ describe('Session actions', () => {
   })
 
   // Worker-agent 033: after Publish the step still asked for validation with its warning glyph until the record moved.
-  it('draws the waiting review step as running while its Publish press is answered', async () => {
+  it('closes the review when the snapshot leaves the review step before the press answers, and draws Escape-dismissed press as running (D10)', async () => {
     const { workflow } = reviewFixture()
     workflow.actions.push({ id: 'refresh-preparation', label: 'Recheck local changes', primary: false, place: 'step' })
     let settle!: (answer: Awaited<ReturnType<WorkflowPorts['press']>>) => void
@@ -578,14 +631,13 @@ describe('Session actions', () => {
     const { container, rerender } = render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
     await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
     fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
-    const step = container.querySelector('.workflow__step')!
-    expect(step.getAttribute('data-state')).toBe('running')
-    expect(step).toHaveTextContent('Commit & merge: sent, Jamat works on it')
-    expect(screen.queryByRole('group', { name: 'Changes actions' })).toBeNull()
-    // The press answers only after the whole drive: a later step draws its own progress meanwhile.
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
+    expect(screen.getByRole('region', { name: 'Review changes' })).toBeVisible()
+    // The press answers only after the whole drive: a snapshot leaving the review step closes it immediately.
     const removing = { ...workflow, rounds: [{ ...workflow.rounds[0], steps: [{ ...workflow.rounds[0].steps[0], state: 'done' as const, body: undefined },
       { key: '1:remove', title: 'Remove the worktree', detail: 'Counting the files to delete', state: 'running' as const, startedAt: null, endedAt: null, target: { kind: 'none' as const } }] }] }
     rerender(<SessionActionsPane session={session([removing])} sessions={store} visible ports={{ ...ports, press }} />)
+    expect(screen.queryByRole('region', { name: 'Review changes' })).toBeNull()
     const steps = container.querySelectorAll('.workflow__step')
     expect(steps[1]).toHaveTextContent('Counting the files to delete')
     expect(container.textContent).not.toContain('sent, Jamat works on it')
@@ -593,6 +645,19 @@ describe('Session actions', () => {
     rerender(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
     expect(container.querySelector('.workflow__step')!.getAttribute('data-state')).toBe('waits')
     expect(screen.getByRole('button', { name: 'Recheck local changes' })).toBeEnabled()
+
+    // Dismissing with Escape while a Publish press is still running draws the waiting step as running in history.
+    fireEvent.click(screen.getByRole('button', { name: 'Review changes' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(2))
+    fireEvent.keyDown(screen.getByRole('region', { name: 'Session actions' }), { key: 'Escape' })
+    const step = container.querySelector('.workflow__step')!
+    expect(step.getAttribute('data-state')).toBe('running')
+    expect(step).toHaveTextContent('Commit & merge: sent, Jamat works on it')
+    expect(screen.queryByRole('group', { name: 'Changes actions' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Review changes' })).toBeDisabled()
+    await act(async () => settle({ kind: 'done' }))
   })
 
   it('opens a new review after changed content and removes its executable controls when the section closes', async () => {
@@ -761,7 +826,7 @@ it('says which repository a disabled Publish waits for (UA1-J12-7)', async () =>
 it('labels each repository editor with its mount and lists the editors in the file list order', async () => {
   // Publication order puts externals first; two of them reuse the owner's repository name.
   const repositories = [['Q:/work/zeta', 'zlib'], ['Q:/work/shared', 'unit_test_files'], ['Q:/work', 'unit_test_files']].map(([root, repositoryName]) => ({
-    root: root!, repositoryName: repositoryName!, repository: `https://svn/${repositoryName}`, expectedPrefix: `[${repositoryName}]`, paths: ['a.txt'],
+    root: root, repositoryName: repositoryName, repository: `https://svn/${repositoryName}`, expectedPrefix: `[${repositoryName}]`, paths: ['a.txt'],
     message: `[${repositoryName}] ${root}`, source: 'person-local' as const, acknowledged: [] }))
   const entry = (displayPath: string) => ({ fileId: displayPath, path: `Q:/work/${displayPath}`, displayPath, nodeKind: 'file' as const, status: 'modified' as const,
     location: 'workspace' as const, previousPath: null, previousDisplayPath: null, modifiedAt: 1, sources: ['vcs' as const], gitState: null })
@@ -831,6 +896,251 @@ it('places each repository message open inside its group above its files, allows
   expect(view.container.querySelector('.session-actions__review .workflow__action-notes')).toBeNull()
 })
 
+it('shows messageRequest in the review footer while a repository message is empty, hides it once proposed, and locks nothing (D8)', async () => {
+  const f = twinRepositories({ message: '', source: 'unknown', findings: [{ id: 'empty', text: 'Enter a commit message' }] })
+  const body = f.workflow.rounds[0].steps[0].body!
+  if (body.kind !== 'commit') throw new Error('Expected review')
+  const requestedAt = Date.UTC(2026, 10, 26, 15, 30, 0)
+  body.messageRequest = { at: requestedAt, text: 'Jamat asked the worker for the commit message. Its proposal fills each empty message; your text wins.' }
+  render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={ports} />)
+
+  const editor = await screen.findByLabelText('Commit message j12 (.)')
+  expect(editor).toBeEnabled()
+  await waitFor(() => expect(screen.getByText(/Jamat asked the worker for the commit message/)).toBeTruthy())
+  const time = screen.getByText(/Jamat asked the worker for the commit message/).querySelector('time')
+  expect(time).toHaveAttribute('dateTime', new Date(requestedAt).toISOString())
+
+  await act(async () => {
+    f.changeDraft({
+      repositories: [
+        { root: 'Q:/work/lib/ea', repository: 'https://svn/ea/j12', repositoryName: 'j12', expectedPrefix: '[j12]', paths: ['a.txt'],
+          message: '[j12] EA change', source: 'person-local', findings: [], acknowledged: [] },
+        { root: 'Q:/work', repository: 'https://svn/app/j12', repositoryName: 'j12', expectedPrefix: '[j12]', paths: ['a.txt'],
+          message: '[j12] Worker proposal', source: 'agent-proposal', findings: [], acknowledged: [] },
+      ],
+    })
+  })
+  await waitFor(() => expect(screen.queryByText(/Jamat asked the worker for the commit message/)).toBeNull())
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+  expect(screen.getByLabelText('Commit message j12 (.)')).toBeEnabled()
+})
+
+it('shows messageRequest on a single-repository empty review without locking the message field or Publish (D8)', async () => {
+  const f = reviewFixture({ message: '', messageSource: 'unknown', proposedByAgent: false,
+    messageFindings: [{ id: 'empty', text: 'Enter a commit message' }] })
+  const body = f.workflow.rounds[0].steps[0].body!
+  if (body.kind !== 'commit') throw new Error('Expected review')
+  const requestedAt = Date.UTC(2026, 10, 26, 15, 35, 0)
+  body.messageRequest = { at: requestedAt, text: 'Jamat asks the worker for the commit message when the worker is idle.' }
+  render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={ports} />)
+
+  await waitFor(() => expect(screen.getByText(/Jamat asks the worker for the commit message when the worker is idle/)).toBeTruthy())
+  expect(screen.getByRole('textbox')).toBeEnabled()
+  await act(async () => {
+    f.changeDraft({ message: '[app] Ready proposal', messageSource: 'agent-proposal', proposedByAgent: true, messageFindings: [] })
+  })
+  await waitFor(() => expect(screen.queryByText(/Jamat asks the worker for the commit message/)).toBeNull())
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+})
+
+it('coalesces two repository keystrokes, keeps Publish enabled while queued, and flushes before pressing (D9)', async () => {
+  const f = repositoryFixture()
+  const order: string[] = []
+  f.edit.mockImplementation(async (request) => {
+    if (request.repositoryMessage !== undefined) order.push(`repo:${request.repositoryMessage.message}`)
+    if (request.selection !== undefined) order.push('selection')
+    const repositories = request.repositoryMessage === undefined ? f.repositories
+      : f.repositories.map((row) => row.root === request.repositoryMessage?.root ? { ...row, message: request.repositoryMessage.message } : row)
+    return { ok: true, value: { ok: true, value: f.changeDraft({ repositories }) } }
+  })
+  f.bridge.versioning = { ...f.bridge.versioning, decideCommit: vi.fn() }
+  const press = vi.fn<WorkflowPorts['press']>(async (_action, _agreement, commit) => {
+    order.push(`press:${commit?.repositories?.find((row) => row.repositoryName === 'front')?.message}`)
+    return { kind: 'done' as const }
+  })
+  const revised = { current: () => ({ snapshot: { sessions: [], revision: 7 } as unknown as SessionsSnapshot, error: null }), subscribe: () => () => {} }
+  render(<SessionActionsPane session={session([f.workflow])} sessions={revised} visible ports={{ ...ports, press }} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  const editor = screen.getByLabelText('Commit message front (front)')
+  fireEvent.change(editor, { target: { value: '[front] First' } })
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+  fireEvent.change(editor, { target: { value: '[front] Second' } })
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+  expect(f.edit).not.toHaveBeenCalled()
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+  expect(f.edit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
+  await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
+  expect(order).toEqual(['repo:[front] Second', 'selection', 'press:[front] Second'])
+  expect(press).toHaveBeenCalledWith(expect.anything(), {}, expect.objectContaining({
+    repositories: expect.arrayContaining([expect.objectContaining({ repositoryName: 'front', message: '[front] Second' })]),
+  }))
+})
+
+it('shows the conflict and refuses Publish when a queued repository edit is refused during flush (D9)', async () => {
+  const f = repositoryFixture()
+  f.bridge.versioning = { ...f.bridge.versioning, decideCommit: vi.fn() }
+  f.edit.mockImplementation(async () => ({ ok: true, value: { ok: false, code: 'stale', detail: 'Review changed elsewhere',
+    current: f.changeDraft({ repositories: f.repositories.map((row) => row.repositoryName === 'front' ? { ...row, message: '[front] Peer edit' } : row) }) } }))
+  const press = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'done' as const }))
+  const revised = { current: () => ({ snapshot: { sessions: [], revision: 7 } as unknown as SessionsSnapshot, error: null }), subscribe: () => () => {} }
+  render(<SessionActionsPane session={session([f.workflow])} sessions={revised} visible ports={{ ...ports, press }} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  fireEvent.change(screen.getByLabelText('Commit message front (front)'), { target: { value: '[front] Local edit' } })
+  expect(f.edit).not.toHaveBeenCalled()
+  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' })))
+  expect(await within(screen.getByRole('region', { name: 'Review changes' })).findByText('The shared review changed. Read the source selection and message again.')).toBeTruthy()
+  expect(screen.getByText('Compare source message')).toBeTruthy()
+  expect(press).not.toHaveBeenCalled()
+})
+
+it('enables Publish within the typing pause when typing into an initially empty repository message (V3)', async () => {
+  const f = twinRepositories({ message: '', source: 'unknown', findings: [{ id: 'empty', text: 'Enter a commit message' }] })
+  f.changeDraft({ epoch: 'source' })
+  const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => ({ ok: true, value: { ok: true, value:
+    f.changeDraft({ repositories: [
+      { root: 'Q:/work/lib/ea', repository: 'https://svn/ea/j12', repositoryName: 'j12', expectedPrefix: '[j12]', paths: ['a.txt'],
+        message: '[j12] EA change', source: 'person-local', findings: [], acknowledged: [] },
+      { root: 'Q:/work', repository: 'https://svn/app/j12', repositoryName: 'j12', expectedPrefix: '[j12]', paths: ['a.txt'],
+        message: request.repositoryMessage?.message ?? '', source: 'person-local', findings: [], acknowledged: [] },
+    ] }) } }))
+  f.bridge.versioning = { ...f.bridge.versioning, editCommit: edit, decideCommit: vi.fn() }
+  const press = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'done' as const }))
+  const revised = { current: () => ({ snapshot: { sessions: [], revision: 7 } as unknown as SessionsSnapshot, error: null }), subscribe: () => () => {} }
+  render(<SessionActionsPane session={session([f.workflow])} sessions={revised} visible ports={{ ...ports, press }} />)
+  const editor = await screen.findByLabelText('Commit message j12 (.)')
+  await waitFor(() => expect(screen.getByText('Enter a commit message for j12 (.).')).toBeTruthy())
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
+  fireEvent.change(editor, { target: { value: '[j12]  ' } })
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
+  fireEvent.change(editor, { target: { value: '[j12] Ready now' } })
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+  expect(edit).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Commit & merge' }))
+  await waitFor(() => expect(press).toHaveBeenCalledWith(expect.anything(), {}, expect.objectContaining({
+    repositories: expect.arrayContaining([expect.objectContaining({ root: 'Q:/work', message: '[j12] Ready now' })]),
+  })))
+})
+
+it('submits the review with Ctrl+Enter and Meta+Enter using flushed text, and ignores blocked or guarded keystrokes (D11)', async () => {
+  const f = reviewFixture({ epoch: 'source' })
+  const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => ({ ok: true, value: { ok: true, value:
+    f.changeDraft(request.message === undefined ? {} : { message: request.message }) } }))
+  f.bridge.versioning = { ...f.bridge.versioning, editCommit: edit, decideCommit: vi.fn() }
+  let settle!: (answer: Awaited<ReturnType<WorkflowPorts['press']>>) => void
+  const press = vi.fn<WorkflowPorts['press']>(() => new Promise((resolve) => { settle = resolve }))
+  const revised = { current: () => ({ snapshot: { sessions: [], revision: 7 } as unknown as SessionsSnapshot, error: null }), subscribe: () => () => {} }
+  const view = render(<SessionActionsPane session={session([f.workflow])} sessions={revised} visible ports={{ ...ports, press }} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  const editor = screen.getByRole('textbox', { name: 'Commit message' })
+
+  // Ignored variants: plain Enter, Shift+Ctrl+Enter, repeat, IME composing.
+  fireEvent.keyDown(editor, { key: 'Enter' })
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true, shiftKey: true })
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true, repeat: true })
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true, isComposing: true })
+  expect(press).not.toHaveBeenCalled()
+
+  // Ignored when a row context menu is focused.
+  fireEvent.contextMenu(screen.getByText('a.txt'))
+  const menu = await screen.findByRole('menu')
+  fireEvent.keyDown(menu, { key: 'Enter', ctrlKey: true })
+  expect(press).not.toHaveBeenCalled()
+  fireEvent.keyDown(menu, { key: 'Escape' })
+
+  // Ignored when the message is empty (Publish disabled).
+  fireEvent.change(editor, { target: { value: '' } })
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+  expect(press).not.toHaveBeenCalled()
+
+  // Ctrl+Enter flushes typed text and submits once; a second Ctrl+Enter while pending is ignored.
+  fireEvent.change(editor, { target: { value: '[app] Flushed via Ctrl+Enter' } })
+  expect(edit).not.toHaveBeenCalled()
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+  await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
+  expect(press).toHaveBeenCalledWith(f.workflow.actions[0], {}, expect.objectContaining({ message: '[app] Flushed via Ctrl+Enter' }))
+  fireEvent.keyDown(editor, { key: 'Enter', ctrlKey: true })
+  expect(press).toHaveBeenCalledTimes(1)
+  await act(async () => settle({ kind: 'done' }))
+
+  // Meta+Enter also submits, and an open Discard confirmation blocks Ctrl+Enter.
+  view.unmount()
+  const second = reviewFixture()
+  second.workflow.validation = { cwd: 'Q:/work', checks: 'none', canRun: false }
+  const secondPress = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'done' as const }))
+  render(<SessionActionsPane session={session([second.workflow])} sessions={store} visible ports={{ ...ports, press: secondPress }} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+  expect(screen.getByRole('alert')).toHaveTextContent('Discard the changes?')
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Commit message' }), { key: 'Enter', ctrlKey: true })
+  expect(secondPress).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+  fireEvent.keyDown(screen.getByRole('textbox', { name: 'Commit message' }), { key: 'Enter', metaKey: true })
+  await waitFor(() => expect(secondPress).toHaveBeenCalledTimes(1))
+})
+
+it('shows Back to work and Open in VS Code in the review tools row, presses them, and shows a refusal inline (D13)', async () => {
+  const f = reviewFixture()
+  f.workflow.validation = { cwd: 'Q:/work', checks: 'passed', canRun: false }
+  const backAction = { id: 'back-to-work' as const, label: 'Back to work', primary: false, place: 'step' as const }
+  const vscodeAction = { id: 'open-in-vscode' as const, label: 'Open in VS Code', primary: false, place: 'step' as const }
+  f.workflow.actions = [
+    { id: 'finish-again', label: 'Publish verified changes', primary: true, place: 'step', requiresCommit: true },
+    { id: 'refresh-preparation', label: 'Recheck local changes', primary: false, place: 'step' },
+    { id: 'prepare-worktree', label: 'Update and prepare again', primary: false, place: 'step' },
+    backAction,
+    vscodeAction,
+  ]
+  const press = vi.fn<WorkflowPorts['press']>(async (action) => action.id === 'open-in-vscode'
+    ? { kind: 'refused' as const, sentence: 'VS Code is not installed on this computer.' }
+    : { kind: 'done' as const })
+  const view = render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={{ ...ports, press }} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Publish verified changes' })).toBeEnabled())
+  const tools = view.container.querySelector('.session-actions__review-tools') as HTMLElement
+  expect(within(tools).getByRole('button', { name: 'Back to work' })).toBeEnabled()
+  expect(within(tools).getByRole('button', { name: 'Open in VS Code' })).toBeEnabled()
+  await act(async () => fireEvent.click(within(tools).getByRole('button', { name: 'Open in VS Code' })))
+  expect(press).toHaveBeenCalledWith(expect.objectContaining({ id: 'open-in-vscode', label: 'Open in VS Code' }), {}, undefined)
+  expect(within(screen.getByRole('region', { name: 'Review changes' })).getByRole('alert'))
+    .toHaveTextContent('VS Code is not installed on this computer.')
+  await act(async () => fireEvent.click(within(tools).getByRole('button', { name: 'Back to work' })))
+  expect(press).toHaveBeenCalledWith(expect.objectContaining({ id: 'back-to-work', label: 'Back to work',
+    command: { operation: 'sessions.backToWork', body: {} } }), {}, undefined)
+})
+
+it('shows the partial commit note and label when some files are unchecked in a review with partial, and hides them at all or none (D14)', async () => {
+  const entries = ['a.txt', 'b.txt', 'c.txt'].map((name) => ({ fileId: name, path: `Q:/work/${name}`, displayPath: name, nodeKind: 'file' as const,
+    status: 'modified' as const, location: 'workspace' as const, previousPath: null, previousDisplayPath: null, modifiedAt: 1, sources: ['vcs' as const], gitState: null }))
+  const f = reviewFixture({ vcs: 'git', source: 'git' }, { entries, source: { requested: 'git', selected: 'git', available: ['git'], fallbackReason: null } })
+  const note = 'Unchecked files stay in the worktree. Jamat merges after a commit leaves no change.'
+  f.workflow.rounds[0].steps[0].body = { kind: 'commit', vcs: 'git', scopeRoot: 'Q:/work', partial: { label: 'Commit selected', note } }
+  const view = render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={ports} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  expect(screen.queryByText(/files checked/)).toBeNull()
+
+  fireEvent.click(screen.getByLabelText('Include c.txt'))
+  expect(screen.getByRole('button', { name: 'Commit selected' })).toBeEnabled()
+  expect(screen.getByText(`2 of 3 files checked. ${note}`)).toBeTruthy()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Select none' }))
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeDisabled()
+  expect(screen.queryByText(/files checked/)).toBeNull()
+
+  fireEvent.click(screen.getByRole('button', { name: 'Select all' }))
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+  expect(screen.queryByText(/files checked/)).toBeNull()
+
+  // A review without partial on its commit body never draws the partial note or changes its press label.
+  view.unmount()
+  const plain = reviewFixture()
+  render(<SessionActionsPane session={session([plain.workflow])} sessions={store} visible ports={ports} />)
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled())
+  fireEvent.click(screen.getByLabelText('Include b.txt'))
+  expect(screen.queryByText(/files checked/)).toBeNull()
+  expect(screen.getByRole('button', { name: 'Commit & merge' })).toBeEnabled()
+})
+
 describe('Session actions follow the end', () => {
   afterEach(cleanup)
 
@@ -862,5 +1172,53 @@ describe('Session actions follow the end', () => {
       expect(focus.mock.calls.every(([options]) => options?.preventScroll === true)).toBe(true)
     }
     finally { focus.mockRestore() }
+  })
+
+  it('draws open conflicts immediately outside the inner scrollbox, collapses fixed ones behind a toggle, and offers Let agent decide only for Finish', async () => {
+    const delegateToAgent = vi.fn(async () => null)
+    const conflictPorts = { ...ports, conflicts: { ...ports.conflicts, delegateToAgent } }
+    const conflictsBody: SessionWorkflowBody = {
+      kind: 'conflicts',
+      summary: '2 conflicts: worker fixed 1, 1 needs you',
+      owner: 'person',
+      conflicts: {
+        more: 0,
+        entries: [
+          { path: 'AppWorkerAgentUi/renderer/flows', kind: 'tree', state: 'person',
+            description: 'Your session moved this folder to AppWorkerAgentUi/renderer/job; r425 changed it.', by: null, saved: null,
+            options: [
+              { id: 'keep-both', label: 'Apply to AppWorkerAgentUi/renderer/job', note: 'applies change', loses: 'nothing' },
+              { id: 'keep-mine', label: 'Keep mine', note: 'drops incoming', loses: 'incoming' },
+            ] },
+          { path: 'AppDevelopmentUi/app/appHub.ts', kind: 'text', state: 'settled',
+            description: 'Your session and r425 changed the same lines of this file.', by: 'agent', settled: 'fixed by the worker: Merge', saved: 'C:/saved/appHub.ts', options: [] },
+        ],
+      },
+    }
+    const workflow = (kind: SessionWorkflowInfo['kind']): SessionWorkflowInfo => ({
+      ...section('Finish', true), kind,
+      rounds: [{ title: 'Finish', steps: [{ key: '1:fixing', title: 'Check the conflicts', detail: '2 conflicts: worker fixed 1, 1 needs you',
+        state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'conflicts' }, body: conflictsBody }] }],
+    })
+
+    const view = render(<SessionActionsPane session={session([workflow('finish')])} sessions={store} visible ports={conflictPorts} />)
+    // Open conflict and its action buttons render directly outside .session-actions__body without clicking any toggle.
+    const keepMine = screen.getByRole('button', { name: 'Keep mine' })
+    const letAgent = screen.getByRole('button', { name: 'Let agent decide' })
+    expect(keepMine.closest('.session-actions__body')).toBeNull()
+    expect(letAgent.closest('.session-actions__body')).toBeNull()
+    expect(keepMine.closest('.session-actions__conflicts')).not.toBeNull()
+    // Settled row stays collapsed until toggled.
+    expect(screen.queryByText('AppDevelopmentUi/app/appHub.ts')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show 1 fixed: Check the conflicts' }))
+    expect(screen.getByText('AppDevelopmentUi/app/appHub.ts').closest('.session-actions__body')).not.toBeNull()
+
+    fireEvent.click(letAgent)
+    await waitFor(() => expect(delegateToAgent).toHaveBeenCalledWith('AppWorkerAgentUi/renderer/flows'))
+
+    // Main-copy UPDATE never offers Let agent decide.
+    view.rerender(<SessionActionsPane session={session([workflow('update-main')])} sessions={store} visible ports={conflictPorts} />)
+    expect(screen.queryByRole('button', { name: 'Let agent decide' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Keep mine' })).toBeTruthy()
   })
 })

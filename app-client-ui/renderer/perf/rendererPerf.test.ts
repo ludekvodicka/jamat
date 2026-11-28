@@ -39,4 +39,19 @@ describe('renderer performance', () => {
     expect(batches[0].at(-1)).toMatchObject({ kind: 'sample', elu: null, heapMb: null, loopP99: 150 })
     perf.stop()
   })
+
+  it('discards stale inputToFrame pairings past 5 seconds so non-echoing keys do not skew p99', () => {
+    vi.useFakeTimers()
+    let now = 0
+    const perf = new RendererPerf(() => now, () => now)
+    const batches: RendererPerfEvent[][] = []
+    perf.start(batch => batches.push(batch))
+    perf.input('one')
+    now = 25_000
+    perf.frame('one', { type: 'terminal.data', runtimeSessionId: 'runtime', generation: 1, outputEpoch: 1, delta: 'late', outputSeq: 1, lastOutputAt: 25_000 })
+    perf.sample()
+    vi.advanceTimersByTime(10_000)
+    expect(batches.flat().filter(row => row.kind === 'inputToFrame')).toEqual([])
+    perf.stop()
+  })
 })

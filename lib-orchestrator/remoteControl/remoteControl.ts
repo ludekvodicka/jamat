@@ -39,14 +39,17 @@ import type {
   SessionWorktreeDirectory,
   SessionWorktreePreview,
   SessionWorktreeState,
+  SessionConflictDelegated,
   SessionConflictList,
   SessionConflictResolved,
   SessionConflictsResolved,
+  SvnConflictDelegateRequest,
   SvnConflictResolveRequest,
   SvnConflictsResolveRequest,
   WorktreeResultDto,
   WorktreeResultsFilter,
 } from '../sessionManager/sessionManagerApi.types'
+import { SessionTitle } from '../sessionManager/records/sessionTitle'
 import { RemoteControlActivityLog } from './remoteControlActivityLog'
 import type { RemoteControlOperationStore } from './remoteControlOperationStore'
 import { type RemoteControlCallContext, RemoteControlRegistry, type RemoteControlRunContext } from './remoteControlRegistry'
@@ -143,6 +146,8 @@ export interface RemoteControlSessionsPort {
   resolveConflict(sessionId: string, request: SvnConflictResolveRequest): Promise<SessionsOpResult<SessionConflictResolved>>
   /** One option for several paths; absent where the composition predates it. */
   resolveConflicts?(sessionId: string, request: SvnConflictsResolveRequest): Promise<SessionsOpResult<SessionConflictsResolved>>
+  /** Person delegates one conflict occurrence to the session agent (Let agent decide). */
+  delegateConflict?(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>>
   /** An agent session in the worktree of a waiting SVN action, briefed on why it waits. */
   solveWithAgent(sessionId: string): Promise<SessionsOpResult<SessionCreated>>
   /** The window's Finish of a main-copy agent session, or a press in its Session actions section. */
@@ -490,6 +495,20 @@ export class RemoteControl {
         paths: body.paths,
         ...body.kind === undefined ? {} : { kind: body.kind },
         option: body.option,
+        ...body.confirm === true ? { confirm: true } : {},
+        requestedBy: RemoteControl.requestedByOf(context),
+      })
+      if (!result.ok) return RemoteControl.worktreeRefusal(result)
+      return RemoteControl.success(result.value)
+    })
+    bySession('sessions.delegateConflict', 'Delegate one open conflict of an SVN Finish to the session agent (Let agent decide), authorizing any admitted option including keep-mine. Local window only.', async (session, body, context) => {
+      if (context.callerKind !== 'window')
+        return RemoteControl.error('forbidden', 'Only the person in the Jamat window can delegate a conflict to the agent')
+      if (this.deps.sessions.delegateConflict === undefined)
+        return RemoteControl.error('unavailable', 'Delegating conflicts to the agent is unavailable')
+      const result = await this.deps.sessions.delegateConflict(session.sessionId, {
+        path: body.path,
+        ...body.kind === undefined ? {} : { kind: body.kind },
         requestedBy: RemoteControl.requestedByOf(context),
       })
       if (!result.ok) return RemoteControl.worktreeRefusal(result)
@@ -909,7 +928,7 @@ export class RemoteControl {
         ? RemoteControl.success(found)
         : RemoteControl.error('not-found', `No session ${JSON.stringify(selector.sessionId)}`)
     } else if (selector.kind === 'number') {
-      const found = sessions.filter((session) => session.titleParts.number === selector.number)
+      const found = sessions.filter((session) => SessionTitle.matchesSelector(session.titleParts, selector.number))
       if (found.length === 1) return RemoteControl.success(found[0])
       if (found.length === 0)
         return RemoteControl.error('not-found', `No session numbered ${selector.number}`)

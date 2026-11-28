@@ -27,7 +27,7 @@ describe('LocalFileMediaSource', () => {
     const controller = new AbortController()
     const remove = vi.spyOn(controller.signal, 'removeEventListener')
     expect(await source.read('resource', 'v1', 2, 2, controller.signal)).toEqual(new Uint8Array([1, 2]))
-    const request = vi.mocked(api.mediaOpen).mock.calls[0]![0]
+    const request = vi.mocked(api.mediaOpen).mock.calls[0][0]
     expect(structuredClone(request)).toEqual(request)
     expect(Object.keys(request).sort()).toEqual(['length', 'offset', 'requestId', 'resourceId', 'version'])
     expect(request).toMatchObject({ resourceId: 'resource', version: 'v1', offset: 2, length: 2 })
@@ -44,7 +44,7 @@ describe('LocalFileMediaSource', () => {
     const remove = vi.spyOn(controller.signal, 'removeEventListener')
     const pending = source.read('resource', 'v1', 0, 2, controller.signal)
     const rejected = expect(pending).rejects.toMatchObject({ name: 'AbortError' })
-    const id = vi.mocked(api.mediaOpen).mock.calls[0]![0].requestId
+    const id = vi.mocked(api.mediaOpen).mock.calls[0][0].requestId
     controller.abort()
     expect(api.mediaCancel).toHaveBeenCalledExactlyOnceWith(id)
     reply({ ok: true, value: { bytes: new Uint8Array([1, 2]), offset: 0, length: 2, totalSize: 10, contentVersion: 'v1', eof: false } })

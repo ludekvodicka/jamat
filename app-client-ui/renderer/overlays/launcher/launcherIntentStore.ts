@@ -26,6 +26,18 @@ export interface LauncherPrefill {
    * rather than a spec.
    */
   session?: LauncherSessionPrefill
+  /**
+   * A session the new session's initial prompt will reference so the agent starts with a clean
+   * context and reads what was done there.
+   */
+  reference?: LauncherReferencePrefill
+}
+
+export interface LauncherReferencePrefill {
+  sessionId: string
+  title: string
+  /** Target-local reference text for a remote create; local creates fetch `sessions.reference` on submit. */
+  referenceText?: string
 }
 
 export interface LauncherSessionPrefill {

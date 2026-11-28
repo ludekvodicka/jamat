@@ -46,7 +46,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionNodeState', () => {
     const held = SessionNodeState.heldByActionsOf(actions, 'local')
     expect([...held.runs].sort()).toEqual(['r-agent', 'r-check', 'r-install'])
     expect(held.step).toBe(true)
-    expect(SessionNodeState.heldByActionsOf({ sections: [actions.sections[0]!] }, 'local').step).toBe(false)
+    expect(SessionNodeState.heldByActionsOf({ sections: [actions.sections[0]] }, 'local').step).toBe(false)
     expect(SessionNodeState.heldByActionsOf(undefined, 'local')).toEqual({ runs: new Set(), step: false })
     expect(SessionNodeState.heldByActionsOf(actions, 'remote')).toEqual({ runs: new Set(), step: false })
   })
@@ -64,6 +64,45 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionNodeState', () => {
     expect(SessionNodeState.actionsMarkOf({ sections: [{ ...review, open: false }, run] }))
       .toEqual({ text: 'actions', title: 'Dev server', waiting: false })
     expect(SessionNodeState.actionsMarkOf({ sections: [{ ...review, open: false }] })).toBeNull()
+  })
+
+  it('selects the directly executable primary workflow action of the active section and skips requiresCommit', () => {
+    const commitClose = { id: 'commit-close' as const, label: 'Commit & close', primary: true, place: 'step' as const,
+      command: { operation: 'sessions.finishMain' as const, body: { mainChoice: 'commit-close' as const } } }
+    const mainChoosing: SessionWorkflowInfo = { kind: 'main-finish', workflowId: 'main-finish:s1:1', title: 'Finish', badge: 'changes to commit',
+      summary: '1 changed file', open: true, actions: [commitClose, { id: 'cancel-finish', label: 'Back to work', primary: false }],
+      rounds: [{ title: 'Finish', steps: [{ key: 'changes', title: 'Changes', detail: '', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }] }
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [mainChoosing] }))
+      .toEqual({ workflowId: 'main-finish:s1:1', action: commitClose })
+
+    // A running open section without a primary action does not fall through to an earlier section's choice.
+    const choice: SessionWorkflowInfo = { kind: 'finish', workflowId: 'choose:s1', title: 'Finish', badge: 'not started', summary: '', open: false,
+      rounds: [], actions: [{ id: 'prepare-worktree', label: 'Commit & merge', primary: true }] }
+    const committing: SessionWorkflowInfo = { ...mainChoosing, badge: 'committing',
+      actions: [{ id: 'cancel-finish', label: 'Keep the session', primary: false }],
+      rounds: [{ title: 'Finish', steps: [{ key: 'commit', title: 'Commit', detail: '', state: 'running', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }] }
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [committing, choice] })).toBeNull()
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [choice] }))
+      .toEqual({ workflowId: 'choose:s1', action: choice.actions[0] })
+
+    // A review primary action with requiresCommit stays inside Session actions.
+    const review: SessionWorkflowInfo = { kind: 'finish', workflowId: 'finish-1', title: 'Finish', badge: 'Ready', summary: '', open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'review', title: 'Review', detail: '', state: 'waits', startedAt: 1, endedAt: null, target: { kind: 'none' } }] }],
+      actions: [{ id: 'finish-again', label: 'Publish verified changes', primary: true, requiresCommit: true }] }
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [review] })).toBeNull()
+
+    // A failed Git finish step exposes its primary Try again action.
+    const gitFailed: SessionWorkflowInfo = { kind: 'git-finish', workflowId: 'git-finish:s1:1', title: 'Finish', badge: 'merge failed', summary: 'conflict', open: true,
+      rounds: [{ title: 'Finish', steps: [{ key: 'merge:main-merging', title: 'Merge', detail: 'conflict', state: 'failed', startedAt: 1, endedAt: 2, target: { kind: 'none' } }] }],
+      actions: [{ id: 'finish-again', label: 'Try again', primary: true }] }
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [gitFailed] }))
+      .toEqual({ workflowId: 'git-finish:s1:1', action: gitFailed.actions[0] })
+
+    // Legacy script sections never supply a row primary action.
+    const script: SessionWorkflowInfo = { kind: 'script', workflowId: 'script:r1', title: 'Run', badge: 'running', summary: '', open: true,
+      rounds: [], actions: [{ id: 'stop-run', label: 'Stop', primary: true, runId: 'r1' }] }
+    expect(SessionNodeState.primaryWorkflowActionOf({ sections: [script] })).toBeNull()
+    expect(SessionNodeState.primaryWorkflowActionOf(undefined)).toBeNull()
   })
   type Life = SessionInfo['life']
   type Kind = SessionInfo['kind']

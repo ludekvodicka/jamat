@@ -2,7 +2,6 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { CatalogCategoryDto } from '../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { AppClientUiBridge } from '../../../shared/appClientUiIpc'
 import { WindowInfoStore } from '../../shell/windowInfoStore'
 import { ConfigurationLastTab } from './configurationLastTab'
 import { ConfigurationOverlay } from './configurationOverlay'
@@ -41,8 +40,7 @@ describe('app-client-ui/renderer/overlays/configuration/configurationOverlay', (
         },
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-      Pick<AppClientUiBridge, 'control' | 'dialog'>
+    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
   }
 
   afterEach(() => {

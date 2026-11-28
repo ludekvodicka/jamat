@@ -28,6 +28,7 @@ import { AppClientUiReport } from '../../../shared/appClientUiReport'
 import { ErrorText } from '../../../shared/errorText'
 import type { TerminalTarget } from '../../../shared/terminalTarget'
 import type { PanelOpenOutcome } from '../../shell/appShell.types'
+import { SessionOperations } from '../../shell/sessionOperations'
 import { SessionTabOpener } from '../../shell/sessionTabOpener'
 import { WorkflowPortsOf } from '../../workflow/workflowPorts'
 import type {
@@ -287,9 +288,23 @@ export class LauncherEffects {
     state: CreateScreenState,
     ports: LauncherPorts,
   ): Promise<void> {
+    let initialPrompt: string | undefined
+    if (state.reference !== null && CreateScreenModel.typeOf(state).kind === 'raw') {
+      const reference = await SessionOperations.sessionReferenceText(
+        state.reference.sessionId,
+        null,
+        'Reading session reference',
+      )
+      if (reference.kind === 'refused')
+        return ports.create({ input: 'submitFailed', code: 'reference', detail: reference.detail })
+      else if (reference.kind === 'text')
+        initialPrompt = CreateScreenModel.referencePromptOf(reference.text)
+      else
+        throw new Error(`Unknown session reference answer: ${JSON.stringify(reference)}`)
+    }
     const token = await LauncherEffects.allocateNumber(state)
     return LauncherEffects.startSession(
-      CreateScreenModel.specOf(state, token),
+      CreateScreenModel.specOf(state, token, initialPrompt),
       (code, detail, setup) => ports.create({ input: 'submitFailed', code, detail, setup }),
       ports,
     )
@@ -311,9 +326,21 @@ export class LauncherEffects {
     // The whole request comes back unchanged from an uncertain attempt: the far side refuses the
     // same id with a different body, so the spec cannot be rebuilt from a form somebody has since
     // typed into.
-    const spec = CreateScreenModel.specOf(state, null)
-    const pending = state.pendingCreate
-      ?? { operationId: crypto.randomUUID(), spec: { ...spec, ...(spec.worktree === undefined ? {} : { deferSetupAgreement: true as const }) } }
+    let pending = state.pendingCreate
+    if (pending === null) {
+      let initialPrompt: string | undefined
+      if (state.reference !== null && CreateScreenModel.typeOf(state).kind === 'raw') {
+        if (state.reference.referenceText === undefined)
+          return ports.create({
+            input: 'submitFailed',
+            code: 'reference',
+            detail: 'The referenced session metadata is unavailable for this remote session.',
+          })
+        initialPrompt = CreateScreenModel.referencePromptOf(state.reference.referenceText)
+      }
+      const spec = CreateScreenModel.specOf(state, null, initialPrompt)
+      pending = { operationId: crypto.randomUUID(), spec: { ...spec, ...(spec.worktree === undefined ? {} : { deferSetupAgreement: true as const }) } }
+    }
     const answer = await window.appClient.remote
       .createSession(remoteEndpointId, pending.spec, pending.operationId)
     // The channel itself failing says nothing about whether the request reached that computer, so

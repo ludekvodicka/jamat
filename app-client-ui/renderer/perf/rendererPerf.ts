@@ -5,6 +5,8 @@ export type RendererPerfEvent = Extract<PerfEvent, { kind: 'sample' | 'stall' | 
 
 export class RendererPerf {
   static readonly current = new RendererPerf()
+  /** Non-echoing keys (Esc, arrows, idle focus keys) otherwise pair with unrelated output tens of seconds later. */
+  private static readonly maxInputToFrameMillisecondsConst = 5_000
   private readonly clock: () => number
   private readonly wall: () => number
   private readonly pending: Map<string, number>
@@ -77,7 +79,11 @@ export class RendererPerf {
       case 'terminal.data': case 'terminal.delta': {
         const started = this.pending.get(attachId)
         this.pending.delete(attachId)
-        if (started !== undefined && this.inputs.length < 4096) this.inputs.push(Math.max(0, this.clock() - started))
+        if (started !== undefined) {
+          const elapsed = Math.max(0, this.clock() - started)
+          if (elapsed <= RendererPerf.maxInputToFrameMillisecondsConst && this.inputs.length < 4096)
+            this.inputs.push(elapsed)
+        }
         break
       }
       case 'terminal.snapshot-start': case 'terminal.snapshot-chunk': case 'terminal.snapshot-end': case 'terminal.snapshot-complete':
@@ -105,7 +111,7 @@ export class RendererPerf {
     this.delays = []
     this.minute = this.clock()
     for (const [id, started] of this.pending)
-      if (this.minute - started > 60_000) this.pending.delete(id)
+      if (this.minute - started > RendererPerf.maxInputToFrameMillisecondsConst) this.pending.delete(id)
   }
 
   private slept(): boolean {

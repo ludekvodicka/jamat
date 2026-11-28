@@ -18,5 +18,5 @@
     "@types/ws": "8.18.1",
     "vitest": "5.1.1"
   },
-  "packageManager": "pnpm@11.15.1"
+  "packageManager": "pnpm@12.8.1"
 }

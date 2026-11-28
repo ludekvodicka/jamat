@@ -193,7 +193,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishFlow', () => {
     expect(world.calls).toEqual(['read', 'deliver:/commit-svn', 'read', 'stop', 'remove'])
   })
 
-  it('Close session stops first and closes the Finish only once the stop was taken', async () => {
+  it('Close session stops first, closes the Finish only once the stop was taken, then removes the row', async () => {
     const world = new World()
     const flow = flowOf(world)
     await flow.press('s1')
@@ -204,8 +204,17 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishFlow', () => {
     expect(await flow.press('s1', 'close')).toEqual({ ok: true, value: { outcome: 'stopped' } })
     expect(world.finish).toMatchObject({ phase: 'closed', result: 'closed' })
     expect(world.finish?.sentAt).toBeUndefined()
-    // Its changes stay in the working copy, so its row stays too.
-    expect(world.calls).not.toContain('remove')
+    expect(world.calls).toEqual(['read', 'stop', 'stop', 'remove'])
+  })
+
+  it('Close session reports a row that could not be removed', async () => {
+    const world = new World()
+    const flow = flowOf(world)
+    await flow.press('s1')
+    world.removeAnswer = { ok: false, code: 'live-refused', detail: 'still running' }
+    expect(await flow.press('s1', 'close')).toEqual({ ok: true, value: { outcome: 'stopped' } })
+    expect(world.calls).toEqual(['read', 'stop', 'remove',
+      'report:Session s1 closed without a commit and stopped, but its row stays: still running'])
   })
 
   it('Keep the session ends the watch without stopping anything', async () => {

@@ -1,7 +1,5 @@
 import { expect, it, vi } from 'vitest'
 
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-
 import { WorkflowPortsOf } from './workflowPorts'
 
 // UA1-J12-3: an approval whose answer the channel lost kept "Committing" beside a bare timeout.
@@ -20,7 +18,7 @@ it('names an approval the channel left unanswered by what the source proved befo
 it('resumes the worker as the Resume session of the row does, and names a refused reopen', async () => {
   const call = vi.fn(async (operation: string, body: unknown) => ({ ok: true as const, value: { ok: true as const, value: { operation, body } } }))
   const publishTerminalRestarted = vi.fn(async () => ({ ok: true as const, value: undefined }))
-  Object.defineProperty(window, 'appClient', { configurable: true, value: { control: { call }, tabs: { publishTerminalRestarted } } as unknown as AppClientUiBridge })
+  Object.defineProperty(window, 'appClient', { configurable: true, value: { control: { call }, tabs: { publishTerminalRestarted } } as unknown })
   const action = { id: 'resume-worker' as const, label: 'Resume worker', primary: true, command: { operation: 'sessions.reopen' as const, body: {} } }
   expect(await WorkflowPortsOf.press('w1', action, {})).toEqual({ kind: 'done' })
   expect(call).toHaveBeenCalledWith('sessions.reopen', { session: { kind: 'sessionId', sessionId: 'w1' } })
@@ -30,4 +28,67 @@ it('resumes the worker as the Resume session of the row does, and names a refuse
   publishTerminalRestarted.mockClear()
   expect(await WorkflowPortsOf.press('w1', action, {})).toMatchObject({ kind: 'refused', sentence: expect.stringContaining('cannot be reopened') })
   expect(publishTerminalRestarted).not.toHaveBeenCalled()
+})
+
+it('settles targets per kind through sessions.resolveConflicts, forwards confirm only when asked, and prefixes later refusals and throws (D16, V4)', async () => {
+  const call = vi.fn(async (_operation: string, _body: unknown) => ({ ok: true as const, value: { ok: true as const, value: { sessionId: 'w1', settled: [], left: 0 } } }))
+  Object.defineProperty(window, 'appClient', { configurable: true, value: { control: { call } } as unknown })
+  const ports = WorkflowPortsOf.conflictsOf('w1', () => null)
+
+  expect(await ports.resolveAll!([
+    { path: 'src/a.ts', kind: 'text' },
+    { path: 'src/p.ts', kind: 'property' },
+    { path: 'src/b.ts', kind: 'text' },
+  ], 'take-incoming', false)).toBeNull()
+  expect(call.mock.calls).toEqual([
+    ['sessions.resolveConflicts', { session: { kind: 'sessionId', sessionId: 'w1' }, paths: ['src/a.ts', 'src/b.ts'], kind: 'text', option: 'take-incoming' }],
+    ['sessions.resolveConflicts', { session: { kind: 'sessionId', sessionId: 'w1' }, paths: ['src/p.ts'], kind: 'property', option: 'take-incoming' }],
+  ])
+
+  call.mockClear()
+  call.mockResolvedValueOnce({ ok: true as const, value: { ok: true as const, value: { sessionId: 'w1', settled: [], left: 1 } } })
+    .mockResolvedValueOnce({ ok: true as const, value: { ok: false as const, error: { code: 'conflict', detail: 'file locked', data: { sourceCode: 'locked' } } } } as never)
+  expect(await ports.resolveAll!([
+    { path: 'src/a.ts', kind: 'text' },
+    { path: 'src/b.ts', kind: 'text' },
+    { path: 'src/p.ts', kind: 'property' },
+    { path: 'docs', kind: 'tree' },
+  ], 'keep-mine', true)).toBe('2 settled before this. Settle failed: file locked')
+  expect(call.mock.calls).toEqual([
+    ['sessions.resolveConflicts', { session: { kind: 'sessionId', sessionId: 'w1' }, paths: ['src/a.ts', 'src/b.ts'], kind: 'text', option: 'keep-mine', confirm: true }],
+    ['sessions.resolveConflicts', { session: { kind: 'sessionId', sessionId: 'w1' }, paths: ['src/p.ts'], kind: 'property', option: 'keep-mine', confirm: true }],
+  ])
+
+  call.mockClear()
+  call.mockResolvedValueOnce({ ok: true as const, value: { ok: true as const, value: { sessionId: 'w1', settled: [], left: 1 } } })
+    .mockRejectedValueOnce(new Error('IPC down'))
+  expect(await ports.resolveAll!([
+    { path: 'src/a.ts', kind: 'text' },
+    { path: 'src/p.ts', kind: 'property' },
+  ], 'take-incoming', false)).toBe('1 settled before this. Settle failed: IPC down')
+
+  call.mockClear()
+  call.mockRejectedValueOnce(new Error('IPC down'))
+  expect(await ports.resolveAll!([
+    { path: 'src/a.ts', kind: 'text' },
+  ], 'take-incoming', false)).toBe('Settle failed: IPC down')
+})
+
+it('delegates one conflict through sessions.delegateConflict and formats refusals and errors', async () => {
+  const call = vi.fn(async (_operation: string, _body: unknown) => ({ ok: true as const, value: { ok: true as const, value: { sessionId: 'w1', path: 'flows', delegatedTo: 'worker' } } }))
+  Object.defineProperty(window, 'appClient', { configurable: true, value: { control: { call } } as unknown })
+  const ports = WorkflowPortsOf.conflictsOf('w1', () => null)
+
+  expect(await ports.delegateToAgent!('AppWorkerAgentUi/renderer/flows')).toBeNull()
+  expect(call).toHaveBeenLastCalledWith('sessions.delegateConflict', {
+    session: { kind: 'sessionId', sessionId: 'w1' }, path: 'AppWorkerAgentUi/renderer/flows',
+  })
+
+  expect(await ports.delegateToAgent!('src/both.txt', 'property')).toBeNull()
+  expect(call).toHaveBeenLastCalledWith('sessions.delegateConflict', {
+    session: { kind: 'sessionId', sessionId: 'w1' }, path: 'src/both.txt', kind: 'property',
+  })
+
+  call.mockRejectedValueOnce(new Error('IPC down'))
+  expect(await ports.delegateToAgent!('flows')).toBe('Let agent decide failed: IPC down')
 })

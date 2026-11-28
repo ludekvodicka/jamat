@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 
 import type { HostPingResult } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../../shared/appClientUiIpc'
+import type { IpcResult } from '../../../../shared/appClientUiIpc'
 import { ControlBridgeFixture } from '../../../ipc/fixtures/controlBridgeFixture'
 import { HostDebugEffects } from './hostDebugEffects'
 import type { HostDebugEffect, HostDebugInput } from './hostDebugModel'
@@ -40,8 +40,7 @@ describe('app-client-ui/renderer/debug/sections/host/hostDebugEffects', () => {
     else control.on('host.start', start.value.ok
       ? ControlBridgeFixture.done()
       : ControlBridgeFixture.library({ ok: false, code: start.value.code ?? '', detail: start.value.detail ?? '' }))
-    ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() } as unknown as
-      Pick<AppClientUiBridge, 'control'>
+    ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() } as unknown
     return []
   }
 

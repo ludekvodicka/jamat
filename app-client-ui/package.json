@@ -10,10 +10,14 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "dist:dir": "electron-vite build && electron-builder --win --x64 --dir",
+    "lint": "node scripts/run-oxlint.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
     "test": "pnpm run test:node && pnpm run test:web",
     "test:node": "vitest run --config vitest.workspace.ts --project node",
-    "test:web": "vitest run --config vitest.workspace.ts --project web"
+    "test:web": "vitest run --config vitest.workspace.ts --project web",
+    "release:check": "node scripts/check-release-version.mjs",
+    "third-party:check": "pnpm -C .. exec tsx scripts/release/generate-third-party.ts --check",
+    "check": "pnpm run release:check && pnpm run third-party:check && pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build"
   },
   "dependencies": {
     "@resvg/resvg-js": "2.6.2",
@@ -56,6 +60,8 @@
     "electron-builder": "26.8.1",
     "electron-vite": "5.0.0",
     "jsdom": "25.0.1",
+    "oxlint": "1.95.0",
+    "oxlint-tsgolint": "7.0.2008",
     "scheduler": "0.27.0",
     "typescript": "5.9.3",
     "vite": "7.3.6",
@@ -174,5 +180,5 @@
       "category": "Development"
     }
   },
-  "packageManager": "pnpm@11.15.1"
+  "packageManager": "pnpm@12.8.1"
 }

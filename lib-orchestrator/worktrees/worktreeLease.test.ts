@@ -447,4 +447,31 @@ describe('WorktreeLease', () => {
       expect(h.outside.mock.calls[0][1]).not.toContain('version.txt')
     })
   })
+
+  it('starts info and status together in WorktreeFingerprint.state, matches the sequential hash, and throws on status failure (D3)', async () => {
+    const path = await root()
+    const infoXml = '<info><entry revision="5" path="."/></info>'
+    const statusXml = '<status><target path="."><entry path="a"><wc-status item="modified" props="normal" revision="5"/></entry></target></status>'
+    const started: string[] = []
+    let release!: () => void
+    const gate = new Promise<void>((done) => { release = done })
+    const parallel = {
+      run: async (_cwd: string, args: string[]) => {
+        started.push(args[0])
+        if (started.length === 2) release()
+        await gate
+        return { code: 0, failure: null, stderr: '', stdout: args[0] === 'info' ? infoXml : statusXml }
+      },
+    }
+    const state = await WorktreeFingerprint.state(parallel, path)
+    expect(started).toEqual(['info', 'status'])
+    expect(state.hash).toBe(WorktreeFingerprint.of(infoXml, statusXml))
+
+    const failingStatus = {
+      run: async (_cwd: string, args: string[]) => args[0] === 'info'
+        ? { code: 0, failure: null, stderr: '', stdout: infoXml }
+        : { code: 1, failure: null, stderr: 'status failed', stdout: '' },
+    }
+    await expect(WorktreeFingerprint.state(failingStatus, path)).rejects.toThrow('Cannot read SVN state')
+  })
 })

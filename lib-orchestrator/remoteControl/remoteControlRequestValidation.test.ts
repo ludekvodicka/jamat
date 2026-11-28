@@ -297,7 +297,9 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
       { kind: 'number', number: 'abc' },
       { kind: 'number', number: 'abcd12' },
       { kind: 'number', number: 'i1234567' },
-      { kind: 'number', number: '014-x15' },
+      { kind: 'number', number: '014-i1234567' },
+      { kind: 'number', number: '218-i8-i9' },
+      { kind: 'number', number: '218-i8-219' },
       { kind: 'number', number: 'i34-i35' },
       { kind: 'title', title: 'One' },
       { kind: 'sessionId', sessionId: '' },
@@ -305,10 +307,8 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
     for (const answer of refused)
       expect(answer).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
 
-    // The allocated shapes, the custom ones, and the fork pair of each. `0012` and `014-0015` are
-    // here because a title holds `\d{3,}` on both sides: a project past its 999th session draws a
-    // number this selector refused to name until the two rules became one.
-    for (const number of ['014', '0012', '014-015', '014-0015', 'i34', 'pr1200', 'i34-015'])
+    // Allocated numbers, reference ids, dual-id pairs, and fork forms.
+    for (const number of ['014', '0012', '014-015', '014-0015', '218-i8', '218-219-i8', 'i34', 'pr1200', 'i34-015'])
       expect(selector({ kind: 'number', number }).ok).toBe(true)
   })
 
@@ -643,6 +643,18 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
       .toBe(RemoteControlRequestValidation.fingerprint(first.request))
     expect(RemoteControlRequestValidation.fingerprint(other.request))
       .not.toBe(RemoteControlRequestValidation.fingerprint(first.request))
+  })
+
+  it('accepts confirm: true on sessions.resolveConflicts and refuses confirm: false', () => {
+    const session = { kind: 'sessionId', sessionId: 'session-1' }
+    const confirmed = RemoteControlRequestValidationTest.of('sessions.resolveConflicts', { session, paths: ['src/a.ts'], option: 'keep-mine', confirm: true })
+    expect(RemoteControlRequestValidation.parse(confirmed)).toEqual({ ok: true, request: confirmed })
+    const plain = RemoteControlRequestValidationTest.of('sessions.resolveConflicts', { session, paths: ['src/a.ts'], option: 'take-incoming' })
+    expect(RemoteControlRequestValidation.parse(plain)).toEqual({ ok: true, request: plain })
+    const refused = RemoteControlRequestValidation.parse(
+      RemoteControlRequestValidationTest.of('sessions.resolveConflicts', { session, paths: ['src/a.ts'], option: 'keep-mine', confirm: false }),
+    )
+    expect(refused).toMatchObject({ ok: false, error: { code: 'invalid-request', detail: expect.stringContaining('confirm must be true') } })
   })
 
   it('names the operation it could not find and reports the request id it did read', () => {

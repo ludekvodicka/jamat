@@ -223,4 +223,18 @@ describe('WorkerHandoffs', () => {
     await source.note([source.pending()[0].id], 'delivered', 20)
     expect(source.pending()).toEqual([])
   })
+
+  it('lists all admitted options including keep-mine when a conflict is delegated by the person with a fresh handoff key', async () => {
+    const h = await finishTestRecords({ syncConflictSet: { readAt: 5, baseRevision: 414, revision: 425, more: 0,
+      entries: [{ path: 'AppWorkerAgentUi/renderer/flows', kind: 'tree', shape: 'delete-vs-edit', state: 'person',
+        options: ['keep-both', 'keep-mine'], agentAuthorized: true,
+        facts: { reason: 'moved-away', action: 'edited', localKind: 'dir', incomingKind: 'dir', movedTo: 'AppWorkerAgentUi/renderer/job' } }] } })
+    const source = new WorkerHandoffs(() => h.records, call)
+    await source.conflicts('worker', 'delegated-1')
+    const pending = source.pending()
+    expect(pending).toHaveLength(1)
+    expect(pending[0].text).toContain('delegated by person')
+    expect(pending[0].text).toContain("'--option' 'keep-both'")
+    expect(pending[0].text).toContain("'--option' 'keep-mine'")
+  })
 })

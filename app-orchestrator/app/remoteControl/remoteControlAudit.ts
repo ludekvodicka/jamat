@@ -22,8 +22,10 @@ export class RemoteControlAudit {
     'tabs.list',
     'system.hello',
     'sessions.list',
+    'sessions.worktree',
+    'sessions.worktreeResults',
   ])
-  private readonly pending: string[] = []
+  private readonly pending: RemoteControlAuditEntry[] = []
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private inflight: Promise<void> | null = null
   private bytes: number | null = null
@@ -102,8 +104,8 @@ export class RemoteControlAudit {
   }
 
   /**
-   * Everything queued, on disk before this returns. For a stop, where there is no next tick left to
-   * carry the batch.
+   * Everything queued, on disk before this returns. For synchronous callers when no async flush is
+   * in flight; async shutdowns should await `flushAsync()` so an in-flight batch also settles.
    */
   flush(): void {
     if (this.flushTimer !== null) {
@@ -114,17 +116,59 @@ export class RemoteControlAudit {
   }
 
   /**
-   * Queued, not written. `terminal.input` audits one row per KEYSTROKE, and routine batches flush
+   * Awaits any in-flight async flush and writes remaining queued rows before resolving, so shutdown
+   * cannot return while `drainAsync()` still holds a spliced batch before `appendFile` completes.
+   */
+  async flushAsync(): Promise<void> {
+    if (this.flushTimer !== null) {
+      clearTimeout(this.flushTimer)
+      this.flushTimer = null
+    }
+    while (this.inflight !== null || this.pending.length > 0) {
+      if (this.inflight !== null) await this.inflight
+      if (this.pending.length > 0 && this.inflight === null) this.appendPendingSync()
+    }
+  }
+
+  /**
+   * Queued, not written. Consecutive successful `terminal.input` rows for the same attach in one
+   * pending batch coalesce into one row summing `characterCount`, and routine batches flush
    * asynchronously off the event loop; `flush()` remains synchronous for shutdown.
    */
   append(record: RemoteControlAuditEntry): void {
-    this.pending.push(JSON.stringify(record) + '\n')
+    const previous = this.pending.at(-1)
+    if (previous !== undefined && RemoteControlAudit.canCoalesceTerminalInput(previous, record)) {
+      const previousCount = previous.target!.characterCount as number
+      const nextCount = record.target!.characterCount as number
+      const priorCoalesced = typeof previous.target!.coalescedCount === 'number' ? previous.target!.coalescedCount : 1
+      this.pending[this.pending.length - 1] = {
+        ...previous,
+        at: record.at,
+        operationId: record.operationId,
+        target: { ...previous.target, characterCount: previousCount + nextCount, coalescedCount: priorCoalesced + 1 },
+      }
+    } else this.pending.push(record)
     if (this.flushTimer !== null) return
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
       this.startAsyncFlush()
     }, RemoteControlAudit.flushDelayMillisecondsConst)
     this.flushTimer.unref?.()
+  }
+
+  private static canCoalesceTerminalInput(previous: RemoteControlAuditEntry, next: RemoteControlAuditEntry): boolean {
+    return previous.operation === 'terminal.input'
+      && next.operation === 'terminal.input'
+      && previous.ok
+      && next.ok
+      && !(previous.operationId !== null && previous.operationId === next.operationId)
+      && previous.transport === next.transport
+      && previous.callerId === next.callerId
+      && previous.callerKind === next.callerKind
+      && typeof previous.target?.attachId === 'string'
+      && previous.target.attachId === next.target?.attachId
+      && typeof previous.target.characterCount === 'number'
+      && typeof next.target?.characterCount === 'number'
   }
 
   private startAsyncFlush(): void {
@@ -138,7 +182,7 @@ export class RemoteControlAudit {
 
   private async drainAsync(): Promise<void> {
     while (this.pending.length > 0) {
-      const batch = this.pending.splice(0).join('')
+      const batch = this.pending.splice(0).map((entry) => JSON.stringify(entry) + '\n').join('')
       const size = Buffer.byteLength(batch)
       try {
         await mkdir(dirname(this.file), { recursive: true })
@@ -155,7 +199,7 @@ export class RemoteControlAudit {
 
   private appendPendingSync(): void {
     if (this.pending.length === 0) return
-    const batch = this.pending.splice(0).join('')
+    const batch = this.pending.splice(0).map((entry) => JSON.stringify(entry) + '\n').join('')
     const size = Buffer.byteLength(batch)
     try {
       AtomicJsonFile.ensureDirectory(dirname(this.file))

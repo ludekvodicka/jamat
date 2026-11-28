@@ -1,6 +1,6 @@
 import type { RateWindow } from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
 import type { AccountCapacity } from '../../../lib-orchestrator/agentAccounts/agentAccountsApi.types'
-import type { PoolSeries, UsageAccount } from '../../../lib-orchestrator/rateMonitor/usageApi.types'
+import type { PoolBurnWindow, PoolSeries, UsageAccount } from '../../../lib-orchestrator/rateMonitor/usageApi.types'
 
 export type PoolRangePreset = 'forecast' | 'day' | 'week' | 'month' | 'custom'
 export type TokenPeriodPreset = 'today' | 'week' | 'month' | 'custom'
@@ -14,6 +14,10 @@ export class UsageModel {
   static readonly poolRangesConst: readonly { value: PoolRangePreset; label: string }[] = [
     { value: 'forecast', label: 'Forecast' }, { value: 'day', label: '24 hours' }, { value: 'week', label: '7 days' },
     { value: 'month', label: '30 days' }, { value: 'custom', label: 'Custom' },
+  ]
+  static readonly burnWindowsConst: readonly { value: PoolBurnWindow; label: string }[] = [
+    { value: '1h', label: '1h' }, { value: '3h', label: '3h' }, { value: '6h', label: '6h' },
+    { value: 'reset', label: 'Last reset' }, { value: '7d', label: '7d' }, { value: '28d', label: '28d' },
   ]
   static readonly tokenPeriodsConst: readonly { value: TokenPeriodPreset; label: string }[] = [
     { value: 'today', label: 'Today' }, { value: 'week', label: '7 days' },
@@ -172,6 +176,18 @@ export class UsageModel {
   /** What an account's weight in the weekly pool stands for. */
   static planTitle(capacity: AccountCapacity): string {
     return `${capacity.tier ?? 'Plan unknown'}: weight ${capacity.weight} in the weekly pool and the account choice`
+  }
+
+  static burnDetail(window: PoolBurnWindow): string {
+    switch (window) {
+      case '1h': return 'last 1h'
+      case '3h': return 'last 3h'
+      case '6h': return 'last 6h'
+      case 'reset': return 'since last reset'
+      case '7d': return 'last 7d'
+      case '28d': return 'last 28d'
+      default: throw new Error(`Unknown burn window: ${JSON.stringify(window)}`)
+    }
   }
 
   /** `ok` above half, `warn` above a fifth, `danger` below: the colour of a remaining quota. */

@@ -485,11 +485,10 @@
   text-overflow: ellipsis;
 }
 
-/* The actions and bot chips and the agent and worktree slots never give way: a long name once hid
-   both marks, and the slots are what keeps `A` and `WT` in one column across rows (D4). The actions
-   chip is one short word (`actions`, `ready`), so it never pushes the others out of line. The
-   title's 8em floor still keeps the name from vanishing beside them. */
-.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__automation, .jamat-sessions__agent-slot, .jamat-sessions__worktree-slot) {
+/* The actions and bot chips and the worktree and agent marks never give way: a long name once hid
+   them, and the actions chip is one short word (`actions`, `ready`), so it never crowds them out.
+   The title's 8em floor still keeps the name from vanishing beside them. */
+.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent) {
   flex: none;
   overflow: visible;
 }
@@ -579,18 +578,8 @@
   font-weight: 700;
   color: var(--color-text-4);
 }
-/* Fixed widths, sized for the widest mark at the chip font size, so an absent mark keeps its column. */
-.jamat-sessions__agent-slot {
-  display: inline-flex;
-  justify-content: center;
-  width: 1.4em;
-  font-size: var(--fs-chip);
-}
-.jamat-sessions__worktree-slot {
-  display: inline-flex;
-  justify-content: center;
-  width: 2.2em;
-  font-size: var(--fs-chip);
+.jamat-sessions__agent--uncommitted {
+  color: var(--color-uncommitted);
 }
 /* Outlined and text only: the bot state and the actions chip, never confused with the row's own filled pills. */
 :is(.jamat-sessions__automation, .jamat-sessions__actions-chip) {
@@ -735,8 +724,7 @@ button.jamat-sessions__script:hover {
 .jamat-sessions__cleanup--kept {
   color: var(--color-attention);
 }
-/* Uncommitted work, in the slot the two dots used to sit in. As quiet as the agent mark beside it:
-   it is worth noticing while reading a row, never worth looking at first. */
+/* Pending commit review mark (`*`). */
 .jamat-sessions__vcs {
   font-size: var(--fs-chip);
   color: var(--color-text-4);
@@ -775,9 +763,9 @@ button.jamat-sessions__script:hover {
 .jamat-sessions__row--confirming .jamat-sessions__exit {
   display: none;
 }
-/* The fixed chips and slots go too, or a narrow tree clips the last button ("Fini"). A waiting
-   actions chip has Open actions among the buttons; a running one is the only way in, so it stays. */
-.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__agent-slot, .jamat-sessions__worktree-slot) {
+/* The fixed chips and right-edge marks go too, or a narrow tree clips the last button ("Fini"). A
+   waiting actions chip has Open actions among the buttons; a running one is the only way in, so it stays. */
+.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__agent) {
   display: none;
 }
 .jamat-sessions__action {

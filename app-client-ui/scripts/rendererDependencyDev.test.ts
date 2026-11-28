@@ -1,6 +1,8 @@
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { lstat, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative } from 'node:path'
-import { createServer, normalizePath, type ViteDevServer } from 'vite'
+import { createServer, normalizePath, optimizeDeps, resolveConfig, type UserConfig, type ViteDevServer } from 'vite'
 import { expect, it } from 'vitest'
 import config from '../electron.vite.config'
 
@@ -51,3 +53,25 @@ it('serves optimized React DOM and JSX dependencies with CommonJS import interop
     }
   }
 }, 30_000)
+
+it('optimizes vega and vega-lite with one shared vega-dataflow transform registry', async () => {
+  const cacheDir = mkdtempSync(join(tmpdir(), 'jamat-optimizer-'))
+  try {
+    const renderer = (config as { renderer: UserConfig }).renderer
+    const resolved = await resolveConfig({
+      ...renderer,
+      configFile: false,
+      cacheDir,
+      logLevel: 'silent',
+      optimizeDeps: { ...renderer.optimizeDeps, include: ['vega', 'vega-lite'], noDiscovery: true },
+    }, 'serve')
+    await optimizeDeps(resolved, true)
+    const bundled = readdirSync(join(cacheDir, 'deps'))
+      .filter((file) => file.endsWith('.js'))
+      .map((file) => readFileSync(join(cacheDir, 'deps', file), 'utf8'))
+      .join('\n')
+    expect(bundled.match(/^var transforms\d* = \{\};$/gm)).toHaveLength(1)
+  } finally {
+    rmSync(cacheDir, { recursive: true, force: true })
+  }
+}, 120_000)

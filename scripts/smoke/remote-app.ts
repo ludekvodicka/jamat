@@ -1161,7 +1161,7 @@ class SmokeTargetApp {
     this.listener.beginStop()
     await this.listener.stop()
     await this.inbound.stop()
-    this.peerWork.flush()
+    await this.peerWork.flush()
     await this.sessions.stop()
     await this.peerWork.stop()
     await this.terminalOwner.stop()

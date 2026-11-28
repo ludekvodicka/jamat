@@ -58,5 +58,6 @@
 .workflow__conflict-options, .workflow__conflict-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .workflow__conflict-refusal { color: var(--color-danger); font-size: var(--fs-secondary); overflow-wrap: anywhere; }
 .workflow__conflict-option[data-loses="incoming"] { color: var(--color-warn); }
+.workflow__conflict-option--agent { border-color: var(--color-accent); color: var(--color-text-1); }
 .workflow__conflict-option--armed { border-color: var(--color-danger); color: var(--color-danger); }
 .workflow__conflict-warning { color: var(--color-danger); font-size: var(--fs-secondary); overflow-wrap: anywhere; }

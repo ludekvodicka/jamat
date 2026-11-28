@@ -6,11 +6,14 @@ allowed-tools:
   - Read
   - Write
   - Edit
+  - Bash
 ---
 
 # mdext-renderer
 
 This skill directory is `<checkout>/skills/claude/mdext-renderer` in an AppJamatV3 checkout; when
 it is installed through a junction, resolve the real directory first. Read
-`<checkout>/mdext-renderer/USAGE.md` completely before authoring, then follow it. Read its linked
-reference or examples only when needed. This adapter owns Claude discovery only.
+`<checkout>/mdext-renderer/USAGE.md` completely before authoring, then follow it. Before handing
+back any document that contains a diagram fence, run `node "<checkout>/mdext-renderer/validate.mjs" <file>`
+and fix every reported error. Read its linked reference or examples only when needed. This adapter
+owns Claude discovery only.

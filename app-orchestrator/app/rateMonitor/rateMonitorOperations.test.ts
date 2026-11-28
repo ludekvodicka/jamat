@@ -129,10 +129,16 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
         accountId: 'main', source: 'poll' as const, windows: [{ durationMinutes: 10080, usedPercent: at * 10, resetsAt: null }] })) } as unknown as RateMonitor
       new RateMonitorOperations(monitor, { list: async () => [{ accountId: 'main', agentId: 'claude', label: 'Main',
         state: 'active', isMain: true, identity: null, profileProblem: null }] }).register(registry.registry)
-      expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 3 * hour, burnHours: 3 })).toMatchObject({
+      expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 3 * hour, burnWindow: '3h' })).toMatchObject({
         ok: true, value: { displayRange: { from: 2 * hour, to: 3 * hour }, until: 3 * hour,
           recorded: [{ at: 2 * hour, remaining: 80 }, { at: 3 * hour, remaining: 70 }], projected: [],
           poolEmptyAt: null, firstEmpty: null, nextReset: null },
+      })
+      expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 12 * hour, burnWindow: '7d' })).toMatchObject({
+        ok: true, value: { burnPerHour: 10 },
+      })
+      expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 12 * hour, burnWindow: 'reset' })).toMatchObject({
+        ok: true, value: { burnPerHour: 0 },
       })
     } finally { clock.mockRestore() }
   })

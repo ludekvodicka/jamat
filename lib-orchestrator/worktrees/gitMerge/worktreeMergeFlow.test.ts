@@ -1129,4 +1129,65 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       expect(it_.ended).toEqual([])
     })
   })
+
+  describe('inLanes and bounded parallel selection hashing (D4)', () => {
+    it('runs at most 8 lanes over 30 items and preserves item order', async () => {
+      let open = 0
+      let peak = 0
+      const items = Array.from({ length: 30 }, (_, index) => index)
+      const results = await WorktreeMergeFlow.inLanes(items, WorktreeMergeFlow.hashLanesConst, async (item) => {
+        open++
+        if (open > peak) peak = open
+        await new Promise((done) => setTimeout(done, (30 - item) % 7))
+        open--
+        return `item-${item}`
+      })
+      expect(peak).toBeLessThanOrEqual(8)
+      expect(peak).toBeGreaterThan(1)
+      expect(results).toEqual(items.map((item) => `item-${item}`))
+    })
+
+    it('rejects with the first failure in item order even when a later item fails first', async () => {
+      const items = [0, 1, 2, 3, 4, 5]
+      await expect(WorktreeMergeFlow.inLanes(items, 8, async (item) => {
+        if (item === 1) {
+          await new Promise((done) => setTimeout(done, 25))
+          throw new Error('fail-1')
+        }
+        if (item === 4) throw new Error('fail-4')
+        return item
+      })).rejects.toThrow('fail-1')
+    })
+
+    it('hashes 30 selected files in selection order, refuses directories, and names the first changed reviewed file', async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'jamat-lanes-'))
+      created.push(dir)
+      const tree = join(dir, '.worktrees', '015-wizard')
+      mkdirSync(tree, { recursive: true })
+      const files = Array.from({ length: 30 }, (_, index) => {
+        const file = join(tree, `file-${String(index).padStart(2, '0')}.txt`)
+        writeFileSync(file, `content-${index}\n`)
+        return file
+      })
+      const h = await harness({
+        worktree: { worktreePath: tree, branch: 'jamat/015-wizard', baseCommit: 'abc1234', repositoryRoot: dir },
+      })
+      const reviewed = Object.fromEntries(await Promise.all(files.map(async (file) => [file, await FileChangesFingerprint.of(file)])))
+      expect(await h.flow.prepare('s1', { choice: 'commit', requestedBy: 'window', selection: files, message: 'Batch 30', reviewed }))
+        .toEqual({ ok: true, value: { ready: true } })
+      const stored = h.record()?.worktreeMerge?.approval?.hashes ?? {}
+      expect(Object.keys(stored)).toEqual(files)
+      expect(Object.values(stored).every((value) => /^\d+:[0-9a-f]{64}$/.test(value))).toBe(true)
+
+      const nestedDir = join(tree, 'subdir')
+      mkdirSync(nestedDir)
+      expect(refusalOf(await h.flow.prepare('s1', { choice: 'commit', requestedBy: 'window', selection: [files[0], nestedDir], message: 'Dir' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('Select individual files inside the worktree') })
+
+      writeFileSync(files[1], 'changed-2nd\n')
+      writeFileSync(files[4], 'changed-5th\n')
+      expect(refusalOf(await h.flow.prepare('s1', { choice: 'commit', requestedBy: 'window', selection: files, message: 'Stale', reviewed })))
+        .toEqual({ code: 'review-unavailable', detail: `${files[1]} changed after review; review the selected files again` })
+    })
+  })
 })

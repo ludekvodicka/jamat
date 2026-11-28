@@ -78,7 +78,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     ;(window as unknown as { appClient: unknown }).appClient = {
       remarkable: calls,
       clipboard: { writeText },
-    } as unknown as Pick<AppClientUiBridge, 'remarkable' | 'clipboard'>
+    } as unknown
     return { ...calls, writeText }
   }
 

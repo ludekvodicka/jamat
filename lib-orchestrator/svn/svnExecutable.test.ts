@@ -51,7 +51,22 @@ describe('lib-orchestrator/svn/svnExecutable', () => {
     expect(SvnExecutable.dllPathOverride({ PATH: 'C:\\Windows' }, null)).toEqual({})
   })
 
-  it.runIf(process.platform === 'win32')('prepares a UTF-8 svn.exe that commits, reads and reverts Czech paths without touching ASCII twins', async () => {
+  it.runIf(process.platform === 'win32')('falls back to utf8 false when a .cmd wrapper precedes svn.exe on PATH', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'jamat-v3-svn-shim-path-'))
+    roots.push(root)
+    await writeFile(join(root, 'svn.cmd'), '@echo off\r\n', 'utf8')
+    expect(SvnExecutable.resolve({ PATH: root, PATHEXT: '.COM;.EXE;.BAT;.CMD' })).toEqual({
+      command: 'svn',
+      dllDirectory: null,
+      utf8: false,
+    })
+  })
+
+  // Jamat worktree shells prepend a .cmd svn-shim on PATH; SvnExecutable intentionally declines to
+  // copy/strip a .cmd wrapper, so the live process.env UTF-8 manifest check runs outside a worktree.
+  it.runIf(process.platform === 'win32' && !process.env.JAMAT_V3_SVN_SHIM_WORKTREE)(
+    'prepares a UTF-8 svn.exe that commits, reads and reverts Czech paths without touching ASCII twins',
+    async () => {
     const root = await mkdtemp(join(tmpdir(), 'jamat-v3-svn-utf8-'))
     roots.push(root)
     const cacheDir = join(root, 'cache')

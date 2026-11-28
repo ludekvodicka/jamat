@@ -98,7 +98,7 @@ describe('AccountsTab', () => {
   })
 
   it('offers enabled active accounts a fresh login while disabled accounts have no login action', async () => {
-    views = [main, { ...views[1]!, state: 'active' }, { ...views[1]!, accountId: 'disabled', label: 'Disabled', state: 'disabled' }]
+    views = [main, { ...views[1], state: 'active' }, { ...views[1], accountId: 'disabled', label: 'Disabled', state: 'disabled' }]
     await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
     expect(screen.getAllByRole('button', { name: 'Log in again' })).toHaveLength(1)
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log in again' })) })
@@ -135,7 +135,7 @@ describe('AccountsTab', () => {
   it('refreshes completion pushes and unsubscribes on navigation', async () => {
     vi.useFakeTimers()
     const view = await act(async () => render(<AccountsTab onDirtyChange={() => {}} />))
-    views = [main, { ...views[1]!, state: 'active', identity: { key: 'org/second', label: 'second@test' }, profileProblem: null }]
+    views = [main, { ...views[1], state: 'active', identity: { key: 'org/second', label: 'second@test' }, profileProblem: null }]
     await act(async () => { changed(); await vi.advanceTimersByTimeAsync(100) })
     expect(screen.getByText(/second@test/)).toBeTruthy()
     view.unmount()
@@ -169,7 +169,7 @@ describe('AccountsTab', () => {
     const writeText = vi.fn<AppClientUiBridge['clipboard']['writeText']>().mockResolvedValueOnce({ ok: true, value: undefined })
       .mockResolvedValueOnce({ ok: false, error: 'clipboard busy' })
     vi.stubGlobal('appClient', { control: bridge.bridge(), onAgentSettingsChanged: () => unsubscribe, onUsageChanged: () => () => {}, clipboard: { writeText } })
-    views = [main, { ...views[1]!, profileProblem: null, loginLink: 'https://claude.com/cai/oauth/authorize?state=s' }]
+    views = [main, { ...views[1], profileProblem: null, loginLink: 'https://claude.com/cai/oauth/authorize?state=s' }]
     await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
     expect(within(screen.getByText('claude: Main').closest('section')!).queryByRole('button', { name: 'Copy sign-in link' })).toBeNull()
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' })) })
@@ -195,13 +195,13 @@ describe('AccountsTab', () => {
     const switchButtons = within(section).getAllByRole('button', { name: 'Switch login' })
     expect((switchButtons[0] as HTMLButtonElement).disabled).toBe(true)
     expect((switchButtons[1] as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => { fireEvent.click(switchButtons[1]!) })
+    await act(async () => { fireEvent.click(switchButtons[1]) })
     expect(bridge.bodiesOf('accounts.antigravity.switch')).toEqual([{ slotId: 'bob-5678' }])
 
     const switchReopenButtons = within(section).getAllByRole('button', { name: 'Switch & reopen' })
     expect((switchReopenButtons[0] as HTMLButtonElement).disabled).toBe(true)
     expect((switchReopenButtons[1] as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => { fireEvent.click(switchReopenButtons[1]!) })
+    await act(async () => { fireEvent.click(switchReopenButtons[1]) })
     expect(bridge.bodiesOf('accounts.antigravity.switch')).toEqual([
       { slotId: 'bob-5678' },
       { slotId: 'bob-5678', reopenRunning: true },
@@ -222,7 +222,7 @@ describe('AccountsTab', () => {
     expect(bridge.bodiesOf('accounts.antigravity.login')).toEqual([{}])
 
     const removeButtons = within(section).getAllByRole('button', { name: 'Remove' })
-    fireEvent.click(removeButtons[0]!)
+    fireEvent.click(removeButtons[0])
     await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Confirm remove' })) })
     expect(bridge.bodiesOf('accounts.antigravity.remove')).toEqual([{ slotId: 'alice-1234' }])
   })

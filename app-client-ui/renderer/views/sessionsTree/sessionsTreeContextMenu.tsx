@@ -196,7 +196,16 @@ export class SessionsTreeMenuItems {
         || placed && admits('newBeside') && facts.agentId !== null && facts.agentId !== 'codex')
       .filter((descriptor) => descriptor.id !== 'session.newInAntigravity'
         || placed && admits('newBeside') && facts.agentId !== null && facts.agentId !== 'antigravity')
-      .filter((descriptor) => descriptor.id !== 'session.fork' || placed && admits('fork'))
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceBeside'
+        || placed && admits('newBeside') && facts.agentId !== null)
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInClaude'
+        || placed && admits('newBeside') && facts.agentId !== null && facts.agentId !== 'claude')
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInCodex'
+        || placed && admits('newBeside') && facts.agentId !== null && facts.agentId !== 'codex')
+      .filter((descriptor) => descriptor.id !== 'session.newReferenceInAntigravity'
+        || placed && admits('newBeside') && facts.agentId !== null && facts.agentId !== 'antigravity')
+      .filter((descriptor) => descriptor.id !== 'session.fork'
+        || placed && admits('fork') && facts.agentId !== 'antigravity')
       // Resume uses the selected record directly; only creation commands need a launcher binding.
       .filter((descriptor) => descriptor.id !== 'session.resume'
         || admits('restart') && facts.ended)

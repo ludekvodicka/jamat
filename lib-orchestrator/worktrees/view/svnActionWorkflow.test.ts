@@ -260,6 +260,36 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(JSON.stringify(waiting)).not.toContain('the worker resolves')
   })
 
+  it('sets owner on the conflicts body to worker when handed to the worker and person otherwise (D18)', () => {
+    const lifecycle = {
+      version: 9, actionId: 'a1', phase: 'finishing' as const, step: 'worker-resolving' as const, outOfDate: 0,
+      facts: { worker: { liveness: 'alive' as const, resumeFailures: 0 } },
+      execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window' as const, startedAt: 100 },
+      journal: [{ stepId: 'a1-sync', kind: 'update' as const, attempt: 1, startedAt: 110, endedAt: 120, outcome: 'ok' as const, runId: 'sync' }],
+      handoff: { id: 'h1', key: 'conflicts:a1:130', text: '1 conflict waits for the worker', at: 131, attempts: 1, state: 'delivered' as const },
+      syncConflictSet: { readAt: 130, baseRevision: 2, revision: 3, more: 0, entries: [
+        { path: 'b.ts', kind: 'text' as const, shape: 'text-overlap' as const, state: 'person' as const, options: ['merged' as const], facts: {} }] },
+    }
+    const handed = record(undefined, { worktreeLifecycle: lifecycle })
+    const handedBody = SvnActionWorkflow.of(handed, FinishProjection.action(handed)!, runs({})).rounds
+      .flatMap((round) => round.steps).find((step) => step.body?.kind === 'conflicts')?.body
+    expect(handedBody).toMatchObject({ kind: 'conflicts', owner: 'worker' })
+
+    const waiting = record(undefined, { worktreeLifecycle: { ...lifecycle, phase: 'waiting' as const,
+      wait: { kind: 'conflict-person' as const, reason: '1 conflict needs you', at: 140 } } })
+    const waitingBody = SvnActionWorkflow.of(waiting, FinishProjection.action(waiting)!, runs({})).rounds
+      .flatMap((round) => round.steps).find((step) => step.body?.kind === 'conflicts')?.body
+    expect(waitingBody).toMatchObject({ kind: 'conflicts', owner: 'person' })
+
+    const update = action({ kind: 'update-main', root: 'Q:/Work/App', stage: 'updating',
+      conflictSet: { readAt: 340, baseRevision: 3, revision: 4, more: 0, waited: true, entries: [
+        { path: 'b.ts', kind: 'text', shape: 'text-overlap', state: 'person', options: ['merged'], facts: {} }] },
+      needs: { kind: 'conflict', reason: '1 conflict needs you', at: 345 } })
+    const updateBody = SvnActionWorkflow.of(record(update), update, runs({})).rounds
+      .flatMap((round) => round.steps).find((step) => step.body?.kind === 'conflicts')?.body
+    expect(updateBody).toMatchObject({ kind: 'conflicts', owner: 'person' })
+  })
+
   it('starts the current lifecycle step when the last done step ended, not when the Finish started', () => {
     const removing = record(undefined, {
       worktreeLifecycle: {
@@ -839,5 +869,49 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(workflow.rounds[0].steps[0]).toMatchObject({ detail: `2 of your changes overlap what lands; saved before the update in ${saved}`, startedAt: null, endedAt: null })
     const unprotected = action({ kind: 'update-main', root: 'Q:/Work/App', stage: 'updating', runId: 'u1', updateProtection: { before: [], overlaps: [], saved: [] } })
     expect(steps(SvnActionWorkflow.of(record(unprotected), unprotected, runs({})))).toEqual([['UPDATE', 'svn update: running']])
+  })
+
+  it('composes messageRequest on a live reviewing Finish only for a pending or delivered message handoff of that action (D8)', () => {
+    const baseLifecycle = {
+      version: 3, actionId: 'a1', phase: 'waiting' as const, step: 'reviewing' as const, outOfDate: 0, journal: [],
+      wait: { kind: 'review' as const, reason: 'Validate', at: 200 },
+      preparation: { format: 1 as const, manifest: 'm', content: 'c', metadata: 'd', commands: 'x', checks: 'none' as const, checkedAt: 200, attempt: 1 },
+      execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window' as const, startedAt: 100 },
+      review: { version: 3, selection: ['a.txt'], hashes: { 'a.txt': 'h1' }, message: '', source: 'unknown' as const, acknowledged: [], headMovedBy: 0 },
+      facts: { worker: { liveness: 'alive' as const, resumeFailures: 0 } },
+    }
+    const reviewStepBody = (rec: SessionRecord) => {
+      const projected = FinishProjection.action(rec)!
+      return SvnActionWorkflow.of(rec, projected, runs({})).rounds.flatMap((round) => round.steps).find((step) => step.body?.kind === 'commit')?.body
+    }
+
+    const delivered = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
+      handoff: { id: 'h1', key: 'message:a1', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } } })
+    expect(reviewStepBody(delivered)).toMatchObject({ kind: 'commit', messageRequest: { at: 350,
+      text: 'Jamat asked the worker for the commit message. Its proposal fills each empty message; your text wins.' } })
+
+    const pending = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
+      handoff: { id: 'h2', key: 'message:a1', text: 'Write message', at: 310, attempts: 0, state: 'pending' } } })
+    expect(reviewStepBody(pending)).toMatchObject({ kind: 'commit', messageRequest: { at: 310,
+      text: 'Jamat asks the worker for the commit message when the worker is idle.' } })
+
+    const expired = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
+      handoff: { id: 'h3', key: 'message:a1', text: 'Write message', at: 310, settledAt: 360, attempts: 1, state: 'expired' } } })
+    expect(reviewStepBody(expired)).not.toHaveProperty('messageRequest')
+
+    const ended = record(undefined, { life: 'ended', worktreeLifecycle: { ...baseLifecycle,
+      handoff: { id: 'h1', key: 'message:a1', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } } })
+    expect(reviewStepBody(ended)).not.toHaveProperty('messageRequest')
+
+    const olderAction = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
+      handoff: { id: 'h4', key: 'message:a0', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } } })
+    expect(reviewStepBody(olderAction)).not.toHaveProperty('messageRequest')
+
+    const otherStep = record(action({ stage: 'changes', runId: undefined }), {
+      life: 'live', worktreeLifecycle: { ...baseLifecycle, execution: undefined, step: 'checking',
+        handoff: { id: 'h5', key: 'message:a1', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } },
+    })
+    expect(SvnActionWorkflow.of(otherStep, otherStep.svnAction!, runs({})).rounds.flatMap((round) => round.steps).find((step) => step.body?.kind === 'commit')?.body)
+      .not.toHaveProperty('messageRequest')
   })
 })

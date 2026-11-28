@@ -53,10 +53,14 @@ export class SvnExecutable {
   private static readonly activeCodePageElementConst = '<activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>'
   private static readonly applicationBlockConst = '<application xmlns="urn:schemas-microsoft-com:asm.v3">'
     + `<windowsSettings>${SvnExecutable.activeCodePageElementConst}</windowsSettings></application>`
+  private static readonly imageCacheTtlMillisecondsConst = 30_000
+  private static readonly imageCacheMaxEntriesConst = 32
   private static readonly windowsCache = new Map<string, CacheEntry>()
+  private static readonly imageCache = new Map<string, { at: number; image: string | null }>()
 
   static clearCache(): void {
     SvnExecutable.windowsCache.clear()
+    SvnExecutable.imageCache.clear()
   }
 
   static resolve(environment: NodeJS.ProcessEnv = process.env, options?: SvnExecutableOptions): SvnExecutableResolution {
@@ -314,15 +318,28 @@ export class SvnExecutable {
   private static findWindowsImage(environment: NodeJS.ProcessEnv): string | null {
     const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path')
     const rawPath = pathKey === undefined ? '' : (environment[pathKey] ?? '')
+    const rawPathext = environment.PATHEXT ?? SvnExecutable.defaultPathextConst
+    const cacheKey = `${rawPath}\0${rawPathext}`
+    const now = Date.now()
+    const cached = SvnExecutable.imageCache.get(cacheKey)
+    if (cached !== undefined && now - cached.at < SvnExecutable.imageCacheTtlMillisecondsConst)
+      return cached.image
     const directories = rawPath.split(';').map((entry) => entry.trim().replace(/^"(.*)"$/, '$1')).filter((entry) => entry.length > 0)
-    const extensions = (environment.PATHEXT ?? SvnExecutable.defaultPathextConst)
+    const extensions = rawPathext
       .split(';').map((entry) => entry.trim().toLowerCase()).filter((entry) => entry.startsWith('.'))
-    for (const directory of directories)
+    let image: string | null = null
+    outer: for (const directory of directories)
       for (const extension of extensions) {
         const candidate = join(directory, `svn${extension}`)
-        if (existsSync(candidate))
-          return SvnExecutable.imageExtensionsConst.has(extname(candidate).toLowerCase()) ? candidate : null
+        if (existsSync(candidate)) {
+          image = SvnExecutable.imageExtensionsConst.has(extname(candidate).toLowerCase()) ? candidate : null
+          break outer
+        }
       }
-    return null
+    SvnExecutable.imageCache.delete(cacheKey)
+    SvnExecutable.imageCache.set(cacheKey, { at: now, image })
+    while (SvnExecutable.imageCache.size > SvnExecutable.imageCacheMaxEntriesConst)
+      SvnExecutable.imageCache.delete(SvnExecutable.imageCache.keys().next().value!)
+    return image
   }
 }

@@ -140,6 +140,23 @@ describe('app-client-ui/renderer/overlays/launcher/create/launcherCreateScreen',
     expect(view.container.querySelector('.jamat-launcher-create__sessions-field')).toBeTruthy()
   })
 
+  it('draws the Reference row for a Raw reference session and hides it on Shell or Continue/Fork', () => {
+    const raw = CreateScreenModel.opened(projectConst, {
+      agentId: 'antigravity',
+      name: 'the wire',
+      reference: { sessionId: 's-parent', title: '014 - the wire' },
+    }).state
+    const view = draw(raw)
+    expect(view.container.textContent).toContain('Reference')
+    expect(view.container.textContent).toContain('014 - the wire')
+    expect(view.container.textContent).toContain('initial prompt referencing this session')
+
+    const shellIndex = CreateScreenModel.typesOf(raw).findIndex((type) => type.kind === 'shell')
+    const shell = CreateScreenModel.transition(raw, { input: 'chooseType', index: shellIndex }).state
+    view.rerender(<LauncherCreateScreen state={shell} dispatch={vi.fn()} />)
+    expect(view.container.textContent).not.toContain('014 - the wire')
+  })
+
   /*
    * The card `Fork session` opens: Continue/Fork, standing on the session it was opened on, with
    * the number drawn as the PAIR the title will carry. The isolation row is not drawn at all - a

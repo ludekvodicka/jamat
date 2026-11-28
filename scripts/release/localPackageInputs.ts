@@ -15,8 +15,9 @@ export class LocalPackageInputs {
     'app-client-ui/scripts/restartPredecessor.ts',
     'app-host', 'app-launcher', 'app-codex', 'app-gateway', 'app-orchestrator', 'lib-orchestrator',
     'mdext-renderer/renderer', 'mdext-renderer/USAGE.md', 'mdext-renderer/reference.md',
-    'mdext-renderer/svg-style.md', 'mdext-renderer/examples',
+    'mdext-renderer/svg-style.md', 'mdext-renderer/validate.mjs', 'mdext-renderer/examples',
     'skills', 'app-client-cli', 'configs/remarkable-sidecar', 'scripts/release',
+    'scripts/dev/validate-mdext.ts',
     'scripts/smoke/finishUiScenario.ts',
     'scripts/setup/prepare-remarkable-sidecar.ts', 'scripts/setup/install-launcher.ps1',
   ]

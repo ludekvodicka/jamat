@@ -30,7 +30,7 @@ export class RemoteContentClient {
         throw new Error('Invalid content page continuity')
       part.copy(bytes, offset); offset += part.length
       if (offset === bytes.length) break
-      answer = await this.send(endpointId, { ...view, requestId: randomUUID(), operation: 'files.page', body: { transferId, version: version!, offset } })
+      answer = await this.send(endpointId, { ...view, requestId: randomUUID(), operation: 'files.page', body: { transferId, version: version, offset } })
     }
     const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes))
     if (!RemoteFileResults.valid(body, value)) throw new Error('Malformed remote file response')

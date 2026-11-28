@@ -86,4 +86,40 @@ describe('VerifyStep', () => {
     await h.step.advance(h.root, 487, h.review)
     expect(advancePublished).toHaveBeenCalledTimes(2)
   })
+
+  it('reuses rows returned by advance when nothing is behind and still catches a post-read edit (D2)', async () => {
+    const h = await fixture()
+    const rows = { items: [{ path: 'a', item: 'normal' as const, props: 'normal' as const, base: 487, changed: 487 }],
+      changed: [{ path: 'a', revision: 487, action: 'R' as const }, { path: 'deleted', revision: 487, action: 'D' as const }] }
+    const publicationRows = vi.fn(async () => ({ ok: true as const, value: rows }))
+    const step = new VerifyStep(h.records, { advancePublished: async () => ({ ok: true, value: undefined }),
+      commitHashes: async () => ({ ok: true, value: { a: h.hashOf() } }),
+      publicationHashes: async () => ({ ok: true, value: { a: h.review.hashes.a } }), publicationRows })
+    const read = await step.advance(h.root, 487, h.review)
+    expect(read).toBe(rows)
+    expect(await step.run('worker', h.root, 487, h.review, 'disposing', read)).toEqual({ verified: true, differences: [] })
+    expect(publicationRows).toHaveBeenCalledTimes(1)
+    h.edit()
+    expect(await step.run('worker', h.root, 487, h.review, 'disposing', read)).toEqual({ verified: false, differences: ['a'] })
+    expect(publicationRows).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns null from advance after advancing a node so run reads fresh rows (D2)', async () => {
+    const h = await fixture()
+    const behind = { items: [{ path: 'a', item: 'modified' as const, props: 'normal' as const, base: 486, changed: 486 },
+      { path: 'deleted', item: 'deleted' as const, props: 'none' as const, base: 486, changed: 486 }],
+    changed: [{ path: 'a', revision: 487, action: 'M' as const }, { path: 'deleted', revision: 487, action: 'D' as const }] }
+    const current = { items: [{ path: 'a', item: 'normal' as const, props: 'normal' as const, base: 487, changed: 487 }],
+      changed: [{ path: 'a', revision: 487, action: 'M' as const }, { path: 'deleted', revision: 487, action: 'D' as const }] }
+    const publicationRows = vi.fn()
+      .mockResolvedValueOnce({ ok: true as const, value: behind })
+      .mockResolvedValueOnce({ ok: true as const, value: current })
+    const step = new VerifyStep(h.records, { advancePublished: async () => ({ ok: true, value: undefined }),
+      commitHashes: async () => ({ ok: true, value: { a: h.hashOf() } }),
+      publicationHashes: async () => ({ ok: true, value: { a: h.review.hashes.a } }), publicationRows })
+    const read = await step.advance(h.root, 487, h.review)
+    expect(read).toBeNull()
+    expect(await step.run('worker', h.root, 487, h.review, 'disposing', read)).toEqual({ verified: true, differences: [] })
+    expect(publicationRows).toHaveBeenCalledTimes(2)
+  })
 })

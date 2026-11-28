@@ -84,7 +84,7 @@ describe('app-client-ui/renderer/overlays/finalize/worktreeQuestion', () => {
     expect(question?.chosenDefault).toBe('commit')
     expect(question?.choices[0]).toMatchObject({ title: 'Prepare for completion', submitLabel: 'Prepare' })
     expect(question?.choices.find((choice) => choice.id === 'discard')).toMatchObject({
-      note: 'saves a copy of the changes and removes the worktree',
+      note: 'removes the worktree and its uncommitted changes; nothing is saved',
       danger: true,
     })
   })

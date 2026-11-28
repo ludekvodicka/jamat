@@ -67,11 +67,12 @@ Prefer the one decoded `jamat session id`, which is AppJamatV3's canonical sessi
   `route` line. Use remote control only after separate explicit remote-route evidence.
 
 If no copied reference exists, start with `sessions list` through auto-discovery. A number selector
-accepts `NNN`, a custom number such as `i34`, and fork pairs such as `NNN-NNN` or `i34-NNN`. Before a number-based operation the CLI fetches the
-session list and sends the operation with the one matching canonical session ID. If several sessions
-share the number, add `--working-directory PATH` only when the exact comparable working directory
-identifies one candidate. Never use containment, active tab, lifecycle, list order, or current
-directory as a tie-breaker.
+accepts a session number (`NNN`), a reference id (`i34`), a dual-id prefix (`NNN-i34`), or fork
+forms (`NNN-NNN`, `NNN-NNN-i34`, `i34-NNN`). Selecting by `NNN` or `i34` also matches `NNN-i34`.
+Before a number-based operation the CLI fetches the session list and sends the operation with the
+one matching canonical session ID. If several sessions share the number, add `--working-directory
+PATH` only when the exact comparable working directory identifies one candidate. Never use
+containment, active tab, lifecycle, list order, or current directory as a tie-breaker.
 
 ## Transcript and terminal state
 
@@ -169,13 +170,22 @@ repeated blind Enters, submit somebody else's draft, or treat truncated/ambiguou
 
 ## Commands
 
-`<session selector>` means exactly one of `--session-id ID` or `--number NNN|i34|NNN-NNN|i34-NNN`.
+`<session selector>` means exactly one of `--session-id ID` or `--number NNN|i34|NNN-i34|NNN-NNN|NNN-NNN-i34|i34-NNN`.
 A lone session UUID after the command words counts as `--session-id` (`tabs open-file <UUID> --path
 PATH`); beside another selector it is refused. Commands with a number may also take
-`--working-directory PATH` for exact disambiguation. A custom number is not unique by itself, so two
-sessions may carry `i34`; that answers `conflict` with the candidates listed, exactly as a shared
-allocated number does. `--help` or `-h` answers, without discovery, the options and flags of every
+`--working-directory PATH` for exact disambiguation. Selecting by `NNN` or `i34` matches a dual-id
+session `NNN-i34` as well; when several sessions share a reference id (`218-i34` and `225-i34`),
+`--number i34` answers `conflict` with the candidates listed. `--help` or `-h` answers, without discovery, the options and flags of every
 command that starts with the words before it (`sessions --help`).
+
+**Session numbers and reference IDs on `sessions create`:** Every session in a catalog project gets
+a sequential project number (`218`). Whenever a session belongs to an external item (ticket `i8`,
+plan unit `U9`, PR `pr1200`, review todo `r42`), **pass `--number <ref>`** (1-3 letters + 1-6
+digits, e.g. `--number i8`). Jamat places both IDs in the fork slot as `218-i8 - <title>` (worktree
+`218-i8-<slug>`), separates them in `titleParts` (`{ number: "218-i8", sessionNumber: "218",
+reference: "i8", name }`), and preserves `-i8` on forks (`218-219-i8`). Outside a catalog project
+(no counter), `--number i8` stands alone as `i8 - <title>`. Digits alone (`--number 218`) are
+refused; omit `--number` when no external reference applies.
 
 | Intent | Arguments after the wrapper |
 |---|---|
@@ -262,7 +272,7 @@ session runs then.
 ```powershell
 node "<skill directory>/scripts/jamat-v3.mjs" sessions create --agent antigravity --category-id apps `
   --project-path C:/Work/Projects/Example --model gemini-4-neon-high --effort high `
-  --prompt "Read C:/Work/Projects/Example/brief.md completely and follow it." --title "coop peer" --open-tab
+  --number i34 --prompt "Read C:/Work/Projects/Example/brief.md completely and follow it." --title "coop peer" --open-tab
 ```
 
 An Antigravity session works with `sessions transcript` (the user and assistant messages of its
@@ -324,7 +334,7 @@ and `sameProject`. This read takes no operation id. Parent linkage and `sessions
 
 `--worktree SLUG` runs the session in its own worktree in `<owner>/.worktrees/<NNN>-<slug>`. The
 session's number is given before the worktree is made, so the folder carries it; a create with
-`--number i34` gets `i34-<slug>`. What kind of worktree it is depends on the target's versioning mode
+`--number i34` in a catalog project gets `<NNN>-i34-<slug>` (outside a catalog project: `i34-<slug>`). What kind of worktree it is depends on the target's versioning mode
 and on the directory, never on an option:
 
 - **`checkpoints` mode, a directory in an SVN working copy** (`--project-path` or `--directory`): a
@@ -809,25 +819,26 @@ reading the record would count it as a number the project spent. `--title "2026 
 that fails: three or more leading digits are a number to every reader, and such a title left the
 project counting on from 2026.
 
-`--number LABEL` on a create gives the session a number of your own INSTEAD of the counter's: use it
-when the number means something outside Jamat, such as `--number i34` for issue 34. The shape is one
-to three letters then up to six digits, and the letters are the whole mechanism - they make the token
-unreadable as a count, so the project's own numbering is untouched and the next session there is
-still the number it would have been. Because nothing is spent, it applies to `--directory` too, and
-a fork of such a session becomes `i34-NNN`, where only the right half is a number the project gave
-out.
+`--number LABEL` on a create attaches an external reference id to the session (one to three letters
+then up to six digits, such as `--number i34` for issue 34 or `--number U9` for unit 9). Inside a
+catalog project (or its worktree), Jamat still allocates the project's next session number and pairs
+both IDs in the fork slot as `NNN-i34 - <title>` (and `NNN-i34-<slug>` for a worktree). `titleParts`
+exposes them separately as `{ number: "NNN-i34", sessionNumber: "NNN", reference: "i34", name }`,
+and a fork becomes `NNN-MMM-i34`. Outside a catalog project (`--directory` with no counter), the
+reference id stands alone (`i34 - <title>`, fork `i34-NNN`).
 
 Digits alone are refused: `--number 014` answers `invalid-request` before any discovery, because an
 allocated number is the answering computer's to hand out. Claim one through `--title "014 - name"`
 instead, and only when that project has already reached it. `--number` and a `--title` that already
-begins with a number are refused together - one create, one number.
+begins with a number are refused together - one create, one prefix.
 
 A name that would read back as a number is refused for the same reason it always was, and the custom
 shape widens what that catches: `--title "x64 build"` is now refused because `x64` reads as a number.
-Put a word in front of it, or make it the number: `--number x64 --title "build"`.
+Put a word in front of it, or make it the reference id: `--number x64 --title "build"`.
 
-Two sessions may carry the same custom number - nothing hands a ticket out once - so a selector that
-matches both answers `conflict` with the candidates. Add `--working-directory PATH` to pick one.
+Two sessions may carry the same reference id (for example `218-i34` and `225-i34`), so `--number
+i34` answers `conflict` with the candidates; select by `218-i34`, `218`, or add `--working-directory
+PATH`.
 
 `--group ID` files the session in a section of the sessions tree at birth, as if a person had chosen
 it in the Groups submenu.

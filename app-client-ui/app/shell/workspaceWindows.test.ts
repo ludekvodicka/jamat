@@ -489,11 +489,11 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
     context.registry.createMain()
     context.registry.createHolder('holder')
     const [main, holder] = FakeWindow.created
-    main!.webContents.send = () => { throw new Error('Render frame was disposed') }
+    main.webContents.send = () => { throw new Error('Render frame was disposed') }
 
     context.registry.broadcast('sessions:changed')
 
-    expect(holder!.sent).toContainEqual(['sessions:changed'])
+    expect(holder.sent).toContainEqual(['sessions:changed'])
   })
 
   it('maps each sender to its window id and role', () => {
@@ -547,7 +547,7 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
     const context = harness()
     context.registry.createMain()
 
-    FakeWindow.created[0]!.emit('did-start-navigation', 'file:///index.html#section', true, true)
+    FakeWindow.created[0].emit('did-start-navigation', 'file:///index.html#section', true, true)
 
     expect(context.rendererGone).toEqual([])
   })
@@ -564,11 +564,11 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
   it('allows only HTML preview and srcdoc URLs in subframe navigations', () => {
     const context = harness()
     context.registry.createMain()
-    const listeners = FakeWindow.created[0]!.webContents.listeners.get('will-frame-navigate') ?? []
+    const listeners = FakeWindow.created[0].webContents.listeners.get('will-frame-navigate') ?? []
     expect(listeners).toHaveLength(1)
     const fire = (url: string, isMainFrame = false): boolean => {
       let prevented = false
-      listeners[0]!({ url, isMainFrame, preventDefault: () => { prevented = true } })
+      listeners[0]({ url, isMainFrame, preventDefault: () => { prevented = true } })
       return prevented
     }
     expect(fire('jamat-v3-html://preview-1/')).toBe(false)
@@ -589,7 +589,7 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
     context.registry.createMain()
     const waiting = context.registry.whenRendererReady('main')
 
-    FakeWindow.created[0]!.emit('did-fail-load', -6, 'ERR_FILE_NOT_FOUND', 'file:///x', true)
+    FakeWindow.created[0].emit('did-fail-load', -6, 'ERR_FILE_NOT_FOUND', 'file:///x', true)
 
     await expect(waiting).rejects.toThrow('Workspace window could not load: main')
     expect(context.close.reports.some((message) => message.includes('ERR_FILE_NOT_FOUND'))).toBe(true)
@@ -602,7 +602,7 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
     let settled = false
     const waiting = context.registry.whenRendererReady('main').then(() => { settled = true })
 
-    FakeWindow.created[0]!.emit('did-fail-load', -6, 'ERR_ABORTED', 'file:///frame', false)
+    FakeWindow.created[0].emit('did-fail-load', -6, 'ERR_ABORTED', 'file:///frame', false)
     await Promise.resolve()
     expect(settled).toBe(false)
 

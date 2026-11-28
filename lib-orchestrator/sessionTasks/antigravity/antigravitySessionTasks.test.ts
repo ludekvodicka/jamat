@@ -202,4 +202,92 @@ describe('lib-orchestrator/sessionTasks/antigravity', () => {
     expect(listing.rows).toHaveLength(1)
     expect(listing.rows[0]).toMatchObject({ kind: 'shell', shellId: 'task-1064', description: 'Run full suite', state: 'done' })
   })
+
+  it('marks cancelled Antigravity background tasks as killed from GENERIC cancel and SYSTEM_MESSAGE notices without false-matching kill errors', async () => {
+    const root = tempDir()
+    const home = join(root, 'agy-home')
+    const parentId = 'parent-conv-cancel'
+    const parentLogs = join(home, 'brain', parentId, '.system_generated', 'logs')
+    mkdirSync(parentLogs, { recursive: true })
+    writeFileSync(join(parentLogs, 'transcript.jsonl'), [
+      JSON.stringify({
+        step_index: 1,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        created_at: '2026-11-27T08:15:48Z',
+        content: `Tool is running as a background task with task id: ${parentId}/task-159\nTask Description: Get-ChildItem -Recurse`,
+      }),
+      JSON.stringify({
+        step_index: 2,
+        type: 'GENERIC',
+        status: 'DONE',
+        created_at: '2026-11-27T08:16:05Z',
+        content: `Created At: 2026-11-27T09:16:05+01:00\nCompleted At: 2026-11-27T09:16:07+01:00\nTask "${parentId}/task-159" cancelled.`,
+      }),
+      JSON.stringify({
+        step_index: 3,
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: '2026-11-27T08:16:09Z',
+        content: `<SYSTEM_MESSAGE>\n[Message] sender=${parentId}/task-159 content=Task id "${parentId}/task-159" was canceled with result:\nTool execution was canceled\n</SYSTEM_MESSAGE>`,
+      }),
+      JSON.stringify({
+        step_index: 4,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        created_at: '2026-11-27T08:16:20Z',
+        content: `Tool is running as a background task with task id: ${parentId}/task-160\nTask Description: Select-String`,
+      }),
+      JSON.stringify({
+        step_index: 5,
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: '2026-11-27T08:16:30Z',
+        content: `Task id "${parentId}/task-160" was canceled with result:\nTool execution was canceled`,
+      }),
+      JSON.stringify({
+        step_index: 6,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        created_at: '2026-11-27T08:16:53Z',
+        content: `Tool is running as a background task with task id: ${parentId}/task-169\nTask Description: Get-ChildItem -Filter *.e2e.ts`,
+      }),
+      JSON.stringify({
+        step_index: 7,
+        type: 'GENERIC',
+        status: 'ERROR',
+        created_at: '2026-11-27T08:17:12Z',
+        content: `Encountered error in step execution: cannot kill task "${parentId}/task-169": task is not running (status: DONE)`,
+      }),
+      JSON.stringify({
+        step_index: 8,
+        type: 'SYSTEM_MESSAGE',
+        status: 'DONE',
+        created_at: '2026-11-27T08:17:15Z',
+        content: `Task id "${parentId}/task-169" finished with result:\nCommand exited with code 0.\n\nNo output from the command.`,
+      }),
+      '',
+    ].join('\n'))
+
+    const view = new ProviderTranscriptView({ antigravityHome: home })
+    const tasks = new SessionTasks(view)
+    const listing = await tasks.list(
+      { agentId: 'antigravity', cwd: root, nativeSessionId: parentId },
+      { live: true, busy: false, now: Date.parse('2026-11-27T08:20:00Z') },
+    )
+    expect(listing.kind).toBe('tasks')
+    if (listing.kind !== 'tasks') throw new Error('expected tasks')
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-159')).toMatchObject({
+      state: 'killed',
+      endedAt: Date.parse('2026-11-27T08:16:05Z'),
+    })
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-160')).toMatchObject({
+      state: 'killed',
+      endedAt: Date.parse('2026-11-27T08:16:30Z'),
+    })
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-169')).toMatchObject({
+      state: 'done',
+      endedAt: Date.parse('2026-11-27T08:17:15Z'),
+    })
+  })
 })

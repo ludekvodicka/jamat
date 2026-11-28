@@ -122,12 +122,14 @@ export class SvnActionWorkflow {
     const conflictStep = rounds.flatMap((round) => round.steps).filter((step) => step.body?.kind === 'conflicts').at(-1)
     if (conflictStep !== undefined && action.conflictSet !== undefined)
       conflictStep.body = { kind: 'conflicts', summary: SvnConflictWords.summaryOf(action.conflictSet, owner),
-        conflicts: SvnConflictWords.listOf(action.conflictSet, SvnConflictFlow.wireMaxConst, SvnActionStages.sideOf(action)), mergeBrief: action.mergeBrief ?? null }
+        conflicts: SvnConflictWords.listOf(action.conflictSet, SvnConflictFlow.wireMaxConst, SvnActionStages.sideOf(action)), mergeBrief: action.mergeBrief ?? null, owner }
     if (action.stage === 'changes' && (!driven || reviewReady)) {
       const step = rounds.flatMap((round) => round.steps).filter((step) => step.state === 'waits').at(-1)
+      const messageRequest = SvnActionWorkflow.messageRequestOf(record)
       if (step !== undefined) step.body = { kind: 'commit', vcs: 'svn', scopeRoot: action.root, repositories: record.worktreeLifecycle?.review?.repositories,
         ...SvnActionWorkflow.separateMessages(record, action.root) ? { separateMessages: true as const } : {}, messageCheck: { message: action.commit?.message ?? '', source: action.commit?.messageSource ?? 'unknown',
-        findings: SvnCommitMessageCheck.info(action.commit?.message ?? '', action.commit?.messageSource ?? 'unknown') }, ...action.marked === undefined ? {} : { marked: action.marked } }
+        findings: SvnCommitMessageCheck.info(action.commit?.message ?? '', action.commit?.messageSource ?? 'unknown') },
+        ...messageRequest === null ? {} : { messageRequest }, ...action.marked === undefined ? {} : { marked: action.marked } }
     }
     if (action.stage === 'main-update' || retry.length > 0) {
       const step = rounds.flatMap((round) => round.steps).at(-1)
@@ -181,6 +183,19 @@ export class SvnActionWorkflow {
   private static incomingOf(record: SessionRecord): string | undefined {
     const known = record.worktreeLifecycle?.knownIncoming
     return known === undefined ? undefined : WorktreeWords.incomingWaits(known.paths)
+  }
+
+  private static messageRequestOf(record: SessionRecord): { at: number; text: string } | null {
+    const state = record.worktreeLifecycle, handoff = state?.handoff
+    if (record.life !== 'live' || state?.step !== 'reviewing' || state.actionId === null || handoff === undefined || handoff.key !== `message:${state.actionId}`) return null
+    const delivery = handoff.state
+    switch (delivery) {
+      case 'pending': return { at: handoff.at, text: 'Jamat asks the worker for the commit message when the worker is idle.' }
+      case 'delivered': return { at: handoff.settledAt ?? handoff.at,
+        text: 'Jamat asked the worker for the commit message. Its proposal fills each empty message; your text wins.' }
+      case 'expired': return null
+      default: throw new Error(`Unknown handoff state: ${JSON.stringify(delivery satisfies never)}`)
+    }
   }
 
   /**

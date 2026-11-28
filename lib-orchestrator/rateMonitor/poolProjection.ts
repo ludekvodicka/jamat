@@ -1,6 +1,6 @@
-import { accountBurn, weeklyRemaining } from './accountBurn'
+import { accountBurn, accountBurnSince, weeklyRemaining } from './accountBurn'
 import type { RateAccountKey, RateSample } from './rateMonitorApi.types'
-import type { PoolPoint, PoolSeries } from './usageApi.types'
+import type { PoolBurnWindow, PoolPoint, PoolSeries } from './usageApi.types'
 
 const hour = 3_600_000
 const week = 7 * 24 * hour
@@ -15,7 +15,7 @@ export interface WeightedAccountKey extends RateAccountKey { weight: number }
  * accounts that still have quota, by their weight, because the work continues on them.
  */
 export function projectPool(samples: readonly RateSample[], accounts: readonly WeightedAccountKey[],
-  now: number, until: number, burnHours = 3, displayRange?: { from: number; to: number }): PoolSeries {
+  now: number, until: number, burnWindow: PoolBurnWindow = '3h', displayRange?: { from: number; to: number }): PoolSeries {
   const ordered = samples.filter(sample => sample.at <= now && accounts.some(key =>
     key.agentId === sample.agentId && key.accountId === sample.accountId) && weeklyRemaining(sample) !== null)
     .sort((a, b) => a.at - b.at)
@@ -36,8 +36,9 @@ export function projectPool(samples: readonly RateSample[], accounts: readonly W
     record(recorded, { at: sample.at, remaining: weighted(latest) })
     record(own.get(sample.accountId)!.recorded, { at: sample.at, remaining: weeklyRemaining(sample)! })
   }
-  const states = accounts.flatMap(key => {
-    const last = ordered.filter(sample => sample.accountId === key.accountId && sample.agentId === key.agentId).at(-1)
+  const snapshots = accounts.flatMap(key => {
+    const accountSamples = ordered.filter(sample => sample.accountId === key.accountId && sample.agentId === key.agentId)
+    const last = accountSamples.at(-1)
     if (!last) return []
     let reset = Date.parse(last.windows.find(window => window.durationMinutes === 10080 && !window.model)?.resetsAt ?? '')
     let value = weeklyRemaining(last)!
@@ -45,8 +46,19 @@ export function projectPool(samples: readonly RateSample[], accounts: readonly W
       value = 100
       reset += (Math.floor((now - reset) / week) + 1) * week
     }
-    return [{ accountId: key.accountId, weight: key.weight, remaining: value, burn: accountBurn(ordered, key, now, burnHours), reset }]
+    const lastFull = accountSamples.filter(sample => weeklyRemaining(sample) === 100).at(-1)?.at ?? null
+    const cycleStart = Number.isFinite(reset) ? reset - week : lastFull
+    return [{ key, remaining: value, reset, cycleStart }]
   })
+  const burnHours = trailingHours(burnWindow)
+  const resetStarts = snapshots.flatMap(item => item.cycleStart === null ? [] : [item.cycleStart])
+  // One shared anchor across staggered accounts keeps rotated spend from being double-counted.
+  const resetSince = resetStarts.length > 0 ? Math.min(...resetStarts) : null
+  const states = snapshots.map(({ key, remaining, reset, cycleStart }) => ({
+    accountId: key.accountId, weight: key.weight, remaining, reset,
+    burn: burnHours !== null ? accountBurn(ordered, key, now, burnHours)
+      : resetSince !== null ? accountBurnSince(ordered, key, resetSince, now, cycleStart, Number.isFinite(reset) ? reset : null) : 0,
+  }))
   const capacity = states.reduce((sum, state) => sum + state.weight, 0)
   const inRange = (point: { at: number }): boolean => !displayRange || point.at >= displayRange.from && point.at <= displayRange.to
   const factsFrom = Math.max(now, displayRange?.from ?? now)
@@ -105,6 +117,18 @@ export function projectPool(samples: readonly RateSample[], accounts: readonly W
   result.projected = projected.filter(inRange)
   result.accounts = result.accounts.map(series => ({ ...series, projected: own.get(series.accountId)!.projected.filter(inRange) }))
   return result
+}
+
+function trailingHours(window: PoolBurnWindow): number | null {
+  switch (window) {
+    case '1h': return 1
+    case '3h': return 3
+    case '6h': return 6
+    case '7d': return 7 * 24
+    case '28d': return 28 * 24
+    case 'reset': return null
+    default: throw new Error(`Unknown pool burn window: ${JSON.stringify(window)}`)
+  }
 }
 
 /** A later reading at the same moment replaces the earlier one: one point per moment. */

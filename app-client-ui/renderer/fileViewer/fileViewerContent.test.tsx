@@ -48,7 +48,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     const view = render(checklist(ports, { insertPrompt,
       text: textOf('---\njamat: interactive\n---\n# Checks\n- [x] First\n- [ ] Second\n- [ ] Third') }))
     expect(view.getByRole('button', { name: 'Send to agent 1/3' })).toBeInTheDocument()
-    fireEvent.click(view.getAllByRole('checkbox')[1]!)
+    fireEvent.click(view.getAllByRole('checkbox')[1])
     fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ }))
     expect(insertPrompt).not.toHaveBeenCalled()
     await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 6, checked: true } } }))

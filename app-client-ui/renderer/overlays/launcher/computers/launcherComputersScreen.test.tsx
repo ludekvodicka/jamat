@@ -21,7 +21,7 @@ describe('AppClientUi/Renderer/Overlays/Launcher/Computers/LauncherComputersScre
     expect(dispatch).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('option'))
     expect(dispatch).toHaveBeenLastCalledWith({ input: 'setCursor', index: 0 })
-    expect(ComputersScreenModel.transition(state, dispatch.mock.calls[0]![0]).effects).toEqual([])
+    expect(ComputersScreenModel.transition(state, dispatch.mock.calls[0][0]).effects).toEqual([])
     fireEvent.click(view.getByRole('button', { name: 'Connect' }))
     expect(dispatch).toHaveBeenLastCalledWith({ input: 'activate' })
     expect(ComputersScreenModel.transition(state, { input: 'activate' }).effects)

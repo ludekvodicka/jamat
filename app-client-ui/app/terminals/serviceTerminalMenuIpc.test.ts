@@ -3,7 +3,7 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { FileViewer } from '../../../lib-orchestrator/fileViewer/fileViewer'
@@ -178,7 +178,7 @@ describe('app-client-ui/app/terminals/serviceTerminalMenuIpc', () => {
   ): Promise<unknown> {
     const handler = electronMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({ sender: sender.asSender() } as IpcMainInvokeEvent, ...args)
+    return handler({ sender: sender.asSender() }, ...args)
   }
 
   async function detect(sender: FakeSender): Promise<unknown> {

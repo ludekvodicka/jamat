@@ -7,7 +7,7 @@ import type {
   SessionsOpResult,
   SessionsSnapshot,
 } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../shared/appClientUiIpc'
+import type { IpcResult } from '../../../shared/appClientUiIpc'
 import { SnapshotStore } from '../../ipc/snapshotStore'
 import { TerminalInputRegistry } from '../../shell/terminalInputRegistry'
 import { SessionsFixtures } from '../../sessions/fixtures/sessionsFixtures'
@@ -51,8 +51,7 @@ class DetailsClientStub {
         },
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-      Pick<AppClientUiBridge, 'control' | 'clipboard'>
+    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
   }
 }
 

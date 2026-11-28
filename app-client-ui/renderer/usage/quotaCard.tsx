@@ -1,14 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { PoolSeries, UsageAccount, UsagePool } from '../../../lib-orchestrator/rateMonitor/usageApi.types'
+import type { PoolBurnWindow, PoolSeries, UsageAccount, UsagePool } from '../../../lib-orchestrator/rateMonitor/usageApi.types'
 import { AppControl } from '../ipc/appControl'
 import { IpcSnapshotReader } from '../ipc/ipcSnapshotReader'
 import { type PoolAccountLine, poolAccountLines, poolGraphSpec, poolReadout } from './poolGraphSpec'
 import { UsageChart, usageChartTheme } from './usageChart'
 import { type PoolRangePreset, UsageModel } from './usageModel'
 import { QuotaWindow, Segmented, Swatch, Tile } from './usageParts'
-
-type BurnHours = 1 | 3 | 6
-const burnOptionsConst: readonly { value: BurnHours; label: string }[] = [{ value: 1, label: '1h' }, { value: 3, label: '3h' }, { value: 6, label: '6h' }]
 
 /**
  * One agent's quota: the pool figures, the accounts behind them when there is more than one, and
@@ -17,7 +14,7 @@ const burnOptionsConst: readonly { value: BurnHours; label: string }[] = [{ valu
  */
 export function QuotaCard({ pool, accounts, now, visible = true }: { pool: UsagePool; accounts: readonly UsageAccount[]; now: number; visible?: boolean }): React.JSX.Element {
   const agentId = pool.agentId
-  const [burnHours, setBurnHours] = useState<BurnHours>(3)
+  const [burnWindow, setBurnWindow] = useState<PoolBurnWindow>('3h')
   const [preset, setPreset] = useState<PoolRangePreset>('forecast')
   const [custom, setCustom] = useState(() => ({ from: UsageModel.localInput(Date.now() - 86_400_000), to: UsageModel.localInput(Date.now() + 7 * 86_400_000) }))
   const cycleStart = UsageModel.cycleStart(accounts, now)
@@ -29,15 +26,15 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
   useEffect(() => {
     setSeries(null)
     setError(null)
-  }, [agentId, range, burnHours])
+  }, [agentId, range, burnWindow])
   useEffect(() => {
     if (!Number.isFinite(range.from) || !Number.isFinite(range.to) || range.to <= range.from) { setError('Choose an end after the start.'); return }
     if (!visible) return
     return new IpcSnapshotReader({ subject: 'Pool history',
-      read: () => AppControl.value('usage.history', { agentId, from: range.from, to: range.to, burnHours }),
+      read: () => AppControl.value('usage.history', { agentId, from: range.from, to: range.to, burnWindow }),
       subscribe: changed => window.appClient.onUsageChanged(changed), reportError: message => console.error(message),
     }, setSeries, setError).start()
-  }, [agentId, range, burnHours, visible])
+  }, [agentId, range, burnWindow, visible])
   const theme = useMemo(usageChartTheme, [])
   const lines = useMemo(() => poolAccountLines(accounts.map(account => ({ accountId: account.key.accountId, label: account.label })), theme), [accounts, theme])
   const spec = useMemo(() => series ? poolGraphSpec(series, theme, UsageModel.poolView(preset, series), lines) : null, [series, preset, theme, lines])
@@ -64,7 +61,7 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
       {session !== null && <Tile label="5-hour left" value={`${session.toFixed(0)}%`} tone={UsageModel.level(session)}
         detail={pool.sessionKnown < accountCount ? `${pool.sessionKnown} of ${accountCount} accounts read` : undefined} />}
       {series && !historical && <>
-        <Tile label="Burn rate" value={`${series.burnPerHour.toFixed(1)}%/h`} detail={`last ${burnHours}h`} />
+        <Tile label="Burn rate" value={`${series.burnPerHour.toFixed(1)}%/h`} detail={UsageModel.burnDetail(burnWindow)} />
         {series.knownAccounts === series.totalAccounts && (series.poolEmptyAt === null
           ? <Tile label="Runs out" value="Not soon" detail={`not before ${UsageModel.when(series.until, now)}`} />
           : <Tile label="Runs out" value={UsageModel.when(series.poolEmptyAt, now)} detail={UsageModel.relative(series.poolEmptyAt, now)}
@@ -91,8 +88,8 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
         <input type="datetime-local" aria-label="To" value={custom.to} onChange={event => setCustom({ ...custom, to: event.target.value })} />
       </>}
       <span className="jamat-usage__spacer" />
-      <span className="jamat-usage__group"><span className="jamat-usage__muted">Burn from last</span>
-        <Segmented label="Burn range" options={burnOptionsConst} value={burnHours} onChange={setBurnHours} /></span>
+      <span className="jamat-usage__group"><span className="jamat-usage__muted">Burn</span>
+        <Segmented label="Burn range" options={UsageModel.burnWindowsConst} value={burnWindow} onChange={setBurnWindow} /></span>
     </div>
     {error && <p role="alert" className="jamat-usage__alert">{error}</p>}
     {spec && series ? <UsageChart spec={spec} label={`${UsageModel.agentLabels[agentId]} ${historical ? 'recorded weekly pool' : 'recorded and projected weekly pool; projection begins at Now'}`}

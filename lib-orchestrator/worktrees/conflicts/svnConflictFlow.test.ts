@@ -813,4 +813,22 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
     expect(step.kind).toBe('needs')
     expect(step.action.conflictSet?.entries.map((entry) => entry.state)).toEqual(['settled', 'person'])
   })
+
+  it('permits an agent to settle a person-only moved-away tree conflict with keep-mine once agentAuthorized is set, and marks confirmedLoss', async () => {
+    const moved: SvnConflictFact = {
+      path: 'AppWorkerAgentUi/renderer/flows', kind: 'tree', takesArgument: true, sidecars: [], properties: [], content: null,
+      tree: { reason: 'moved-away', action: 'edited', localKind: 'dir', incomingKind: 'dir', incomingRevision: 425, localHistory: false, movedTo: 'AppWorkerAgentUi/renderer/job' },
+    }
+    const set = await setOf([moved])
+    const baseAction = { ...action, stage: 'fixing' as const, conflictSet: set }
+    const it_ = flowOver([])
+    it_.rows = [{ path: 'AppWorkerAgentUi/renderer/flows', item: 'deleted', conflict: false, base: 425 }]
+    expect(await it_.flow.resolve(baseAction, { path: moved.path, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal, 'worker-resolving'))
+      .toMatchObject({ ok: false, code: 'person-only' })
+    const delegated = { ...baseAction, conflictSet: { ...set, entries: set.entries.map((entry) => ({ ...entry, agentAuthorized: true as const })) } }
+    const resolved = await it_.flow.resolve(delegated, { path: moved.path, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal, 'worker-resolving')
+    expect(resolved).toMatchObject({ ok: true, value: { state: 'settled', left: 0 } })
+    if (!resolved.ok) throw new Error(resolved.detail)
+    expect(resolved.value.action.conflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'agent', settledWith: 'keep-mine', confirmedLoss: true })
+  })
 })

@@ -2,7 +2,7 @@ allowBuilds:
   electron: true
   electron-winstaller: false
   esbuild: true
-virtualStoreDir: node_modules/.pnpm-v3
+nodeLinker: hoisted
 minimumReleaseAgeExclude:
   - vega-crossfilter@5.1.3
   - vega-dataflow@6.1.3

@@ -536,7 +536,7 @@ export class PanelSplitParams {
     const stored = (params as Record<string, unknown>)[PanelSplitParams.paramsKeyConst]
     if (!stored || typeof stored !== 'object')
       return null
-    return stored as Partial<PanelSplitState>
+    return stored
   }
 
   /** Field by field, and an unreadable entry is dropped rather than taking the rest with it. */
@@ -594,7 +594,7 @@ export class PanelSplitParams {
       return { kind, key: candidate.key, title: candidate.title, vcs: candidate.vcs, scopeRoot: candidate.scopeRoot,
         ...(typeof candidate.reviewId === 'string' && candidate.reviewId ? { reviewId: candidate.reviewId } : {}),
         ...(typeof candidate.openId === 'string' && candidate.openId ? { openId: candidate.openId } : {}),
-        ...(candidate.paths === undefined ? {} : { paths: candidate.paths as VersioningCommitPath[] }) }
+        ...(candidate.paths === undefined ? {} : { paths: candidate.paths }) }
     }
     else if (kind === 'task') return PanelSplitParams.taskItem(candidate, target)
     else if (kind === 'workflow') {

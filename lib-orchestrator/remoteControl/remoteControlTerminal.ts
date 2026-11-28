@@ -108,6 +108,7 @@ interface DeliverState {
 interface DeliverBaseline {
   hint: AgentWorkHint
   queuedRow: boolean
+  queuedCount: number
   echoHead: string | null
   pastePlaceholders: number
   turns: UserTurns | null
@@ -154,6 +155,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
   private static readonly headCharactersConst = 48
   private static readonly tailCharactersConst = 24
   private static readonly transcriptHeadCharactersConst = 40
+  private static readonly foregroundBusyHintsConst: readonly AgentWorkHint[] = ['working', 'tool-use', 'compacting']
   private static readonly busyHintsConst: readonly AgentWorkHint[] = ['working', 'tool-use', 'compacting', 'background']
   private static readonly submitKeysConst: Record<RemoteControlTerminalDeliverSubmitKey, string> = {
     enter: '\r',
@@ -462,6 +464,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
     const baseline: DeliverBaseline = {
       hint: ready.hint,
       queuedRow: ready.queuedRow,
+      queuedCount: ready.queuedCount,
       echoHead: ready.echoHead,
       pastePlaceholders: ready.pastePlaceholders,
       turns,
@@ -632,7 +635,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
   ): RemoteControlTerminalDeliverProof | null {
     if (transcriptProof) return 'transcript'
     if (reading === null) return null
-    if (reading.queuedRow && !baseline.queuedRow) return 'queued'
+    if ((reading.queuedRow && !baseline.queuedRow) || reading.queuedCount > baseline.queuedCount) return 'queued'
     // A Tab queues behind a turn that is already running, so neither an echo nor that busy hint says
     // anything about THIS message: only a new queued row or the transcript does.
     if (baseline.submitKey === 'tab') return null
@@ -643,6 +646,10 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       return 'echo'
     if (!RemoteControlTerminal.busyHintsConst.includes(baseline.hint)
       && RemoteControlTerminal.busyHintsConst.includes(reading.hint))
+      return 'working'
+    // A background task leaves the foreground idle; starting a foreground turn proves the submit.
+    if (baseline.hint === 'background'
+      && RemoteControlTerminal.foregroundBusyHintsConst.includes(reading.hint))
       return 'working'
     return null
   }

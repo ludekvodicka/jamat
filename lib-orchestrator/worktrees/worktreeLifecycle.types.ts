@@ -3,7 +3,7 @@ import type { SessionRecordsStore } from '../sessionManager/worktreeSessionRecor
 import type { SessionActivity, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionStepInfo, SessionWorktreeKind, SessionsOpErrorCode, SessionsOpResult, SessionWorkflowInfo, SessionActionsInfo } from '../sessionManager/sessionManagerApi.types'
 import type { WorktreeChoicesInput, WorktreeFinisher } from './finish/worktreeFinish.types'
 import type { FinishChecksGate } from '../sessionManager/worktreeSessionRuntime'
-import type { SessionConflictResolved, SessionCreateSpec, SvnConflictResolveRequest, SvnConflictActor } from '../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionConflictResolved, SessionCreateSpec, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictActor } from '../sessionManager/sessionManagerApi.types'
 import type { SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
 
 /**
@@ -118,6 +118,7 @@ export type WorktreeDueChange = { kind: 'clean-worktree' | 'svn-action-due' | 'r
 
 export interface WorktreeActions {
   resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor }): Promise<SessionsOpResult<SessionConflictResolved>>
+  delegateConflict?(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>>
   helperOf(sessionId: string): Promise<SessionsOpResult<SessionCreateSpec>>
   backToWork(sessionId: string, actor: 'person' | 'agent', confirmStoppedRunId?: string): Promise<SessionsOpResult<{ actionId: string | null }>>
   startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait?: boolean, press?: boolean): Promise<SessionsOpResult<{ actionId: string }>>

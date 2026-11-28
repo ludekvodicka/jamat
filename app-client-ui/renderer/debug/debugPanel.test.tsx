@@ -20,7 +20,7 @@ class FakePanelApi {
   }
 
   asApi(): DebugPanelVisibility {
-    return this as unknown as DebugPanelVisibility
+    return this
   }
 }
 

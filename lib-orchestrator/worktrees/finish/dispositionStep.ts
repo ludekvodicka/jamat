@@ -25,9 +25,11 @@ export class DispositionStep {
     const changes = await this.svn.changes(root)
     if (!changes.ok) throw new Error(changes.detail)
     const paths = changes.value.filter((row) => !row.conflict && Object.hasOwn(baseline, row.path)).map((row) => row.path)
-    const reverted = await this.svn.revertSetup(root, paths, baseline, join(savedDirectory, 'setup'))
-    if (!reverted.ok) throw new Error(reverted.detail)
-    const left = await this.svn.changes(root)
+    if (paths.length > 0) {
+      const reverted = await this.svn.revertSetup(root, paths, baseline, join(savedDirectory, 'setup'))
+      if (!reverted.ok) throw new Error(reverted.detail)
+    }
+    const left = paths.length === 0 ? changes : await this.svn.changes(root)
     if (!left.ok) throw new Error(left.detail)
     if (left.value.length > 0) {
       await this.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {

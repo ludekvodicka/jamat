@@ -43,7 +43,7 @@ export interface AppOperationMap {
   'usage.tokens': { request: import('../tokenUsage/tokenUsageApi.types').TokenUsageQuery; response: import('../tokenUsage/tokenUsageApi.types').TokenUsageResult }
   'usage.refresh': { request: Record<string, never>; response: Done }
   'usage.rescan': { request: Record<string, never>; response: Done }
-  'usage.history': { request: { agentId: 'claude' | 'codex' | 'antigravity'; from: number; to: number; burnHours: 1 | 3 | 6 }; response: import('../rateMonitor/usageApi.types').PoolSeries }
+  'usage.history': { request: { agentId: 'claude' | 'codex' | 'antigravity'; from: number; to: number; burnWindow: import('../rateMonitor/usageApi.types').PoolBurnWindow }; response: import('../rateMonitor/usageApi.types').PoolSeries }
   'usage.get': { request: Record<string, never>; response: import('../rateMonitor/usageApi.types').UsageSnapshot }
   'usage.callers': { request: Record<string, never>; response: AccountCallersView }
   'accounts.add': { request: { agentId: 'claude' | 'codex'; label: string }; response: { accountId: string } }

@@ -154,6 +154,29 @@ describe('lib-orchestrator/fileChangesManager/sessionMutationsView', () => {
       second.push([result('e1', '2026-11-26T08:00:02.000Z', false)])
       expect(second.drain().mutations.map((mutation) => mutation.mutationId)).toEqual(['e1'])
     })
+
+    it('ignores api-request-blob records that echo completed Write and Bash tool_use blocks', () => {
+      const write = JSON.stringify({ type: 'assistant', timestamp: '2026-11-26T08:00:01.000Z', message: { content: [
+        { type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'Q:/P/big.md', content: 'x'.repeat(10_000) } },
+        { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'pnpm test' } },
+      ] } })
+      const results = JSON.stringify({ type: 'user', timestamp: '2026-11-26T08:00:02.000Z', message: { content: [
+        { type: 'tool_result', tool_use_id: 'w1', content: 'ok' },
+        { type: 'tool_result', tool_use_id: 'b1', content: 'ok' },
+      ] } })
+      const blob = JSON.stringify({ type: 'api-request-blob', timestamp: '2026-11-26T08:00:02.500Z', message: { content: [
+        { type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'Q:/P/big.md', content: 'x'.repeat(10_000) } },
+        { type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'pnpm test' } },
+      ] } })
+      for (const role of ['session', 'subagent'] as const) {
+        const extractor = sessionMutationExtractor('claude', role)
+        extractor.push([prompt, write, results, blob])
+        const batch = extractor.drain()
+        expect(batch.mutations.map((mutation) => mutation.mutationId)).toEqual(['w1'])
+        expect(batch.shellRuns.map((run) => run.command)).toEqual(['pnpm test'])
+        expect(extractor.state()).toMatchObject({ pending: [], shells: [] })
+      }
+    })
   })
 
   describe('Codex', () => {

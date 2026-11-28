@@ -111,9 +111,9 @@ Minimal `architecture` example:
   "diagram_type": "architecture",
   "meta": { "title": "3-tier web app" },
   "components": [
-    { "id": "web",  "type": "frontend", "label": "Web",  "pos": [40, 60],  "size": [120, 60] },
-    { "id": "api",  "type": "backend",  "label": "API",  "pos": [260, 60], "size": [120, 60] },
-    { "id": "db",   "type": "database", "label": "DB",   "pos": [480, 60], "size": [120, 60] }
+    { "id": "web",  "type": "frontend", "label": "Web",  "sublabel": "Next.js",  "pos": [40, 60],  "size": [120, 60] },
+    { "id": "api",  "type": "backend",  "label": "API",  "sublabel": "Node.js",  "pos": [260, 60], "size": [120, 60] },
+    { "id": "db",   "type": "database", "label": "DB",   "sublabel": "MongoDB",  "pos": [480, 60], "size": [120, 60] }
   ],
   "connections": [
     { "from": "web", "to": "api", "label": "HTTPS", "variant": "emphasis" },
@@ -122,6 +122,10 @@ Minimal `architecture` example:
 }
 ```
 ````
+
+Keep each box `label` a short title and put detail in `sublabel` (and optional `tag`); long labels
+wrap across lines when the box has height, and fail validation only if they still overflow. Omit
+`meta.viewBox` on `architecture` diagrams so the canvas auto-sizes to fit all boxes and the legend.
 
 The other four types and their exact fields are in [reference.md](./reference.md); full worked specs
 for all five are in [examples/archify-showcase.mdext](./examples/archify-showcase.mdext).
@@ -217,22 +221,31 @@ See [the interactive checklist example](./examples/interactive-checklist.md).
 2. **Always tag code fences with a language** so they highlight — ` ```ts ` not ` ``` `.
 3. Put document metadata in YAML frontmatter (title, status, date, …) — it becomes the collapsible strip.
 4. For a visual, **pick from the table above** — hand-author a ` ```svg ` for bespoke charts / reports /
-   illustrations (default); use a typed engine (Archify / Vega-Lite) for deterministic,
-   data-heavy, or auto-themed cases. Never Mermaid. Keep SVG inside the sanitize-safe set (no `<foreignObject>`/scripts);
-   for Archify, place nodes deliberately (no overlaps / off-canvas).
-5. Use **callouts** (`:::warning` …) for asides/constraints, **`::status{…}`** for status/metrics,
+   illustrations / simple box diagrams (default); use a typed engine (Archify / Vega-Lite) for
+   deterministic, data-heavy, or auto-themed cases. Never Mermaid. Keep SVG inside the sanitize-safe
+   set (no `<foreignObject>`/scripts, escape `&` as `&amp;` and `<` as `&lt;`); for Archify, place
+   nodes deliberately without overlaps.
+5. **Validate every file with diagrams before handing it back:**
+   ```powershell
+   node "<checkout>/mdext-renderer/validate.mjs" <path-to-file.mdext>
+   ```
+   It runs the real Archify renderers, strict SVG XML + sanitizer checks, Vega-Lite offline checks,
+   and Graphviz checks in under a second. Fix every reported error and re-run until exit code `0`.
+6. Use **callouts** (`:::warning` …) for asides/constraints, **`::status{…}`** for status/metrics,
    **`:::details[…]`** for long optional content — instead of hand-formatting them.
-6. Never embed raw HTML — it won't render.
+7. Never embed raw HTML — it won't render.
 
 ## Self-check before emitting
 
+- **Ran `node "<checkout>/mdext-renderer/validate.mjs" <file>` and got exit code `0`** for every
+  file that contains a diagram fence (`svg`, `archify`, `dot`, `vega-lite`).
 - Every multi-line code sample is in a fenced block **with a language tag**.
 - Each visual uses the right tool (hand-SVG for bespoke; a typed engine for data-heavy/deterministic).
 - A ` ```svg ` fence holds a valid `<svg>` that fits its `viewBox` and stays in the sanitize-safe set.
 - No ` ```mermaid ` fence; a flow is a ` ```svg ` whose text stays readable at the column width.
-- Archify specs are valid JSON, set `diagram_type`, place nodes without overlaps / off-canvas, and
-  keep **connection labels short** (≈ ≤ 12 chars) or offset them (`labelDx`/`labelDy`/`labelAt`) so
-  they don't overlap a node. A failed layout renders its source instead of a broken diagram.
+- Archify specs are valid JSON, set `diagram_type`, place nodes without overlaps / negative coords,
+  keep box `label` concise (put detail in `sublabel`/`tag`), and keep connection labels short. A
+  failed layout renders its source instead of a broken diagram.
 - No raw HTML used for layout (use Markdown / tables / typed blocks).
 - Metadata is in frontmatter, not a hand-drawn table at the top.
 - Links/images use `http(s)` / relative URLs only.

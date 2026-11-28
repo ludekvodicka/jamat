@@ -311,8 +311,10 @@ export class WorktreeFingerprint {
     // The on-disk casing: svn finds a node of an enclosing working copy only under its recorded case,
     // and one casing keeps the fingerprint stable across callers.
     root = await realpath(resolve(root)).catch((error: unknown) => { if (ErrnoCode.of(error) === 'ENOENT') return resolve(root); throw error })
-    const info = await svn.run(root, ['info', '--xml', '--depth', 'empty', '--', '.'])
-    const status = await svn.run(root, ['status', '-v', '--xml', '--', '.'])
+    const [info, status] = await Promise.all([
+      svn.run(root, ['info', '--xml', '--depth', 'empty', '--', '.']),
+      svn.run(root, ['status', '-v', '--xml', '--', '.']),
+    ])
     if (info.code !== 0 || info.failure !== null || status.code !== 0 || status.failure !== null)
       throw new Error(`Cannot read SVN state: ${info.stderr} ${status.stderr}`)
     return WorktreeFingerprint.stateOf(info.stdout, status.stdout)

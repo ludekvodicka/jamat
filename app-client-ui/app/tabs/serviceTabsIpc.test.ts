@@ -1,7 +1,7 @@
 import type { TabWindowRouter } from '../shell/tabWindowRouter'
 import { ServiceTabRequestsIpc } from '../../../app-orchestrator/app/tabs/serviceTabRequestsIpc'
 import { bindService, callerSource } from '../shared/serviceIpcTestHarness'
-import type { IpcMainInvokeEvent, WebContents } from 'electron'
+import type { WebContents } from 'electron'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { AppClientUiIpcInvokeMap } from '../../shared/appClientUiIpc'
@@ -202,7 +202,7 @@ describe('app-client-ui/app/tabs/serviceTabsIpc', () => {
   ): Promise<unknown> {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({ sender } as IpcMainInvokeEvent, ...args)
+    return handler({ sender }, ...args)
   }
 
   it('registers every channel it declares', () => {

@@ -2197,7 +2197,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
           kind: 'commit', reviewId: 'waiting-review' })]))
         const split = PanelSplitParams.of(api.paramsValue())
-        expect(split.active).toBe(split.items[0]!.key)
+        expect(split.active).toBe(split.items[0].key)
         // A second switch finds it already shown and opens no second item.
         api.emitActive(false)
         api.emitActive(true)
@@ -3154,7 +3154,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         target: { kind: 'none' as const }, body: { kind: 'commit' as const, vcs: 'svn' as const, scopeRoot: 'Q:/work' } }] }],
     }
     const mixed = SessionsFixtures.mixed()
-    const baseSession = mixed.sessions[0]!
+    const baseSession = mixed.sessions[0]
     await withSessions({
       ...mixed,
       sessions: [{ ...baseSession, sessionId: 'session-1', actions: { sections: [workflow] } }],

@@ -172,7 +172,7 @@ describe('app-client-ui/renderer/views/sessionsTree/remoteSessionsTreeModel', ()
       RemoteSessionsTreeFixtures.remote([{ ...endpoint, selectedSessionIds: ['root'], reachableSessionIds: ['root', 'child', 'grandchild'] }]),
       sessions, RemoteSessionsTreeFixtures.view(), new Set(), new Map(),
     )
-    expect([...RemoteSessionsTreeFixtures.sessionIds(result.outbound[0]!.endpoints[0]!.tree.nodes)].sort())
+    expect([...RemoteSessionsTreeFixtures.sessionIds(result.outbound[0].endpoints[0].tree.nodes)].sort())
       .toEqual(['child', 'grandchild', 'root'])
   })
 

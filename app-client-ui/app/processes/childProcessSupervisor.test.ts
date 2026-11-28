@@ -44,7 +44,7 @@ describe('ChildProcessSupervisor', () => {
       await starting
       child.postMessage = message => { child.messages.push(message) }
     }
-    return { ...h, orchestrator: h.children[0]!, gateway: h.children[1]! }
+    return { ...h, orchestrator: h.children[0], gateway: h.children[1] }
   }
 
   it('awaits stopped in orchestration then gateway order and joins both actual exits', async () => {
@@ -156,7 +156,7 @@ describe('ChildProcessSupervisor', () => {
   })
   it('returns at three seconds even when a killed gateway emits no exit', async () => {
     vi.useFakeTimers()
-    const h = harness(), starting = h.supervisor.start('gateway'), child = h.children[0]!
+    const h = harness(), starting = h.supervisor.start('gateway'), child = h.children[0]
     child.emit('message', { type: 'hello', process: 'gateway', build })
     child.emit('message', { type: 'ready' })
     await starting
@@ -201,7 +201,7 @@ describe('ChildProcessSupervisor', () => {
   })
   it('keeps outstanding observations when a stale native power epoch is repeated', async () => {
     vi.useFakeTimers()
-    const h = harness(), starting = h.supervisor.start('gateway'), child = h.children[0]!
+    const h = harness(), starting = h.supervisor.start('gateway'), child = h.children[0]
     child.emit('message', { type: 'hello', process: 'gateway', build })
     child.emit('message', { type: 'ready' })
     await starting
@@ -222,10 +222,10 @@ describe('ChildProcessSupervisor', () => {
       child.emit('message', { type: 'ready' })
       await starting
     }
-    const broken = h.children[0]!, original = broken.postMessage.bind(broken)
+    const broken = h.children[0], original = broken.postMessage.bind(broken)
     broken.postMessage = message => { if (message.type === 'power') throw new Error('power port closed'); original(message) }
     h.supervisor.power({ type: 'power', epoch: 1, event: 'suspend' })
-    expect(h.children[1]!.messages.at(-1)).toEqual({ type: 'power', epoch: 1, event: 'suspend' })
+    expect(h.children[1].messages.at(-1)).toEqual({ type: 'power', epoch: 1, event: 'suspend' })
     await h.supervisor.stopAll()
   })
 

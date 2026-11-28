@@ -60,7 +60,7 @@ describe('remote workspace composition', () => {
     const stop = workspace.sessions!.start()
     await waitFor(() => expect(workspace.sessions!.current().snapshot?.sessions[0]?.actions?.sections[0].summary).toBe('First'))
     const first = workspace.sessions!.current().snapshot!
-    const action = first.sessions[0].actions!.sections[0].actions[0] as SessionWorkflowAction
+    const action = first.sessions[0].actions!.sections[0].actions[0]
     workspace.sessions!.refresh()
     await waitFor(() => expect(f.readView).toHaveBeenCalledTimes(2))
     expect(workspace.sessions!.current().snapshot).toBe(first)

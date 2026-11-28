@@ -24,7 +24,7 @@ package, and one that has neither fails the generator, so nothing reaches this l
 
 ## Licenses in use
 
-332 npm components across the three graphs.
+328 npm components across the three graphs.
 
 | License | Components |
 | --- | --- |
@@ -34,8 +34,8 @@ package, and one that has neither fails the generator, so nothing reaches this l
 | BlueOak-1.0.0 | 1 |
 | BSD-3-Clause | 41 |
 | ISC | 43 |
-| MIT | 240 |
-| MPL-2.0 | 2 |
+| MIT | 237 |
+| MPL-2.0 | 1 |
 | Python-2.0 | 1 |
 | Unlicense | 1 |
 
@@ -54,7 +54,6 @@ the package declares none in its manifest and the id was read from its license f
 | `@mermaid-js/parser` | 1.2.0 | MIT | app-client-ui |
 | `@nodable/entities` | 3.0.0 | MIT | app-client-ui, lib-orchestrator |
 | `@resvg/resvg-js` | 2.6.2 | MPL-2.0 | app-client-ui |
-| `@resvg/resvg-js-win32-x64-msvc` | 2.6.2 | MPL-2.0 | app-client-ui |
 | `@shikijs/core` | 4.4.3 | MIT | app-client-ui |
 | `@shikijs/engine-javascript` | 4.4.3 | MIT | app-client-ui |
 | `@shikijs/engine-oniguruma` | 4.4.3 | MIT | app-client-ui |
@@ -102,7 +101,6 @@ the package declares none in its manifest and the id was read from its license f
 | `@types/mdast` | 4.0.4 | MIT | app-client-ui |
 | `@types/ms` | 2.1.0 | MIT | app-client-ui |
 | `@types/react` | 19.2.17 | MIT | app-client-ui |
-| `@types/trusted-types` | 2.0.7 | MIT | app-client-ui |
 | `@types/unist` | 2.0.11 | MIT | app-client-ui |
 | `@types/unist` | 3.0.3 | MIT | app-client-ui |
 | `@ungap/structured-clone` | 1.3.3 | ISC | app-client-ui |
@@ -198,7 +196,6 @@ the package declares none in its manifest and the id was read from its license f
 | `get-east-asian-width` | 1.6.0 | MIT | app-client-ui |
 | `graceful-fs` | 4.2.11 | ISC | app-client-ui |
 | `hachure-fill` | 0.5.2 | MIT | app-client-ui |
-| `has-flag` | 4.0.0 | MIT | app-client-ui |
 | `hast-util-sanitize` | 5.0.2 | MIT | app-client-ui |
 | `hast-util-to-html` | 9.0.5 | MIT | app-client-ui |
 | `hast-util-to-jsx-runtime` | 2.3.6 | MIT | app-client-ui |
@@ -220,7 +217,7 @@ the package declares none in its manifest and the id was read from its license f
 | `json-stringify-pretty-compact` | 4.0.0 | MIT | app-client-ui |
 | `jsonfile` | 6.2.1 | MIT | app-client-ui |
 | `katex` | 0.16.47 | MIT | app-client-ui |
-| `khroma` | 2.1.0 | MIT \* | app-client-ui |
+| `khroma` | 2.1.0 | MIT | app-client-ui |
 | `layout-base` | 1.0.2 | MIT | app-client-ui |
 | `layout-base` | 2.0.1 | MIT | app-client-ui |
 | `lazy-val` | 1.0.5 | MIT | app-client-ui |
@@ -317,7 +314,6 @@ the package declares none in its manifest and the id was read from its license f
 | `style-to-js` | 1.1.21 | MIT | app-client-ui |
 | `style-to-object` | 1.0.14 | MIT | app-client-ui |
 | `stylis` | 4.4.0 | MIT | app-client-ui |
-| `supports-color` | 7.2.0 | MIT | app-client-ui |
 | `tiny-typed-emitter` | 2.1.0 | MIT | app-client-ui |
 | `tinyexec` | 1.3.0 | MIT | app-client-ui |
 | `topojson-client` | 3.1.0 | ISC | app-client-ui |

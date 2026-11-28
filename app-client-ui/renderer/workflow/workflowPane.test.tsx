@@ -286,7 +286,7 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
     const waiting = (summary: string, entries: ReturnType<typeof entry>[]): SessionInfo => ({
       ...session(conflictWorkflow),
       svnAction: { kind: 'finish', stage: 'updating', needs: summary, needsKind: 'conflict', review: null, summary, conflicts: { entries, more: 0 } },
-    }) as SessionInfo
+    })
     const openStep = vi.fn()
     const view = render(<WorkflowPane session={waiting('3 conflicts need you', [
       entry('.aidocs/engines', 'person', 'Your session added this folder with 2 files; r421 added it with 3 files.'),
@@ -308,7 +308,7 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
       entry('src/wallets.ts', 'person', 'Your session and r421 changed the same lines of this file.'),
     ])} sessions={storeOf([])} visible ports={{ ...portsOf(), openStep }} />)
     const followed = screen.getByRole('region', { name: '3 conflicts: merger on 1, 2 need you' })
-    expect(within(followed).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Merger works on', 'Needs you'])
+    expect(within(followed).getAllByRole('heading').map((heading) => heading.textContent)).toEqual(['Needs you', 'Merger works on'])
   })
 
   it('draws no list where the action carries none, and the conflict step is then no button', () => {

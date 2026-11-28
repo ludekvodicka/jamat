@@ -76,11 +76,63 @@ describe('app-client-ui/app/sessions/finishAttention', () => {
     expect(shown).toEqual([{ sessionId: 's1', key: 'lifecycle:waiting-for-review:1234', title: 'Finish waits: s1 title', body: 'Open Session actions' }])
   })
 
-  it('tells nothing for an UPDATE of a main copy or a running action', () => {
+  it('notifies once when a main-copy UPDATE waits on a conflict, lock or failure, and clears when settled (D5)', () => {
     const { shown, it: told } = attention()
     told.seen(snapshot([]))
-    told.seen(snapshot([session('s1', { svnAction: action({ kind: 'update-main', needs: 'locked', needsKind: 'locked' }) }),
-      session('s2', { svnAction: action({ stage: 'updating' }) })]))
+    const updateWorkflow = (key = '1:conflicts'): SessionWorkflowInfo => ({
+      ...workflow(key), kind: 'update-main', workflowId: 'u1', title: 'UPDATE',
+    })
+    const conflict = session('s1', {
+      svnAction: action({ kind: 'update-main', stage: 'fixing', needs: '2 conflicts need you', needsKind: 'conflict', summary: '2 conflicts in main copy' }),
+      workflow: updateWorkflow('1:conflicts'),
+    })
+    told.seen(snapshot([conflict]))
+    told.seen(snapshot([conflict]))
+    // A settlement that rewrites needs inside the same waiting step shows no second notice.
+    told.seen(snapshot([session('s1', {
+      svnAction: action({ kind: 'update-main', stage: 'fixing', needs: '1 conflict needs you', needsKind: 'conflict', summary: '1 conflict in main copy' }),
+      workflow: updateWorkflow('1:conflicts'),
+    })]))
+    expect(shown).toEqual([{ sessionId: 's1', key: 'needs:conflict:u1:1:conflicts', title: 'Update waits: s1 title', body: '2 conflicts in main copy' }])
+    expect(told.waits('s1', 'needs:conflict:u1:1:conflicts')).toBe(true)
+
+    // Settling the UPDATE removes its key and waits() answers false.
+    told.seen(snapshot([session('s1', { svnAction: action({ kind: 'update-main', stage: 'updating', needs: null, needsKind: null }) })]))
+    expect(told.waits('s1', 'needs:conflict:u1:1:conflicts')).toBe(false)
+
+    // locked and svn-failed each show one notice, and Discard keeps its own title.
+    told.seen(snapshot([
+      session('s2', { svnAction: action({ kind: 'update-main', stage: 'updating', needs: 'working copy locked', needsKind: 'locked' }) }),
+      session('s3', { svnAction: action({ kind: 'update-main', stage: 'updating', needs: 'svn update failed', needsKind: 'svn-failed', summary: 'r900 failed' }) }),
+      session('s4', { svnAction: action({ kind: 'discard', stage: 'removing', needs: 'file in use', needsKind: 'svn-failed' }) }),
+    ]))
+    expect(shown.slice(1)).toEqual([
+      { sessionId: 's2', key: 'needs:locked::working copy locked', title: 'Update waits: s2 title', body: 'working copy locked' },
+      { sessionId: 's3', key: 'needs:svn-failed::svn update failed', title: 'Update waits: s3 title', body: 'r900 failed' },
+      { sessionId: 's4', key: 'needs:svn-failed::file in use', title: 'Discard waits: s4 title', body: 'file in use' },
+    ])
+  })
+
+  it('tells nothing for a running action or either passive UPDATE offer shape (D5)', () => {
+    const { shown, it: told } = attention()
+    told.seen(snapshot([]))
+    told.seen(snapshot([
+      session('s1', { svnAction: action({ kind: 'update-main', stage: 'updating', needs: null, needsKind: null }) }),
+      session('s2', { svnAction: action({ kind: 'finish', stage: 'main-update', needs: null, needsKind: null }) }),
+      session('s3', { svnAction: action({ kind: 'update-main', stage: 'main-update', needs: null, needsKind: null }) }),
+      session('s4', { svnAction: action({ stage: 'updating', needs: null, needsKind: null }) }),
+    ]))
     expect(shown).toEqual([])
+  })
+
+  it('tells the UPDATE wait rather than a removal-blocked lifecycle wait beside it (D5)', () => {
+    const { shown, it: told } = attention()
+    told.seen(snapshot([]))
+    told.seen(snapshot([session('s1', {
+      svnAction: action({ kind: 'update-main', stage: 'updating', needs: 'working copy locked', needsKind: 'locked', summary: 'Main copy is locked' }),
+      worktreeView: { version: 5, phase: 'waiting', step: 'removing', outOfDate: 0, conflicts: 0,
+        wait: { kind: 'removal-blocked', at: 99, reason: 'Worktree folder is in use' }, summary: 'Removal blocked' },
+    })]))
+    expect(shown).toEqual([{ sessionId: 's1', key: 'needs:locked::working copy locked', title: 'Update waits: s1 title', body: 'Main copy is locked' }])
   })
 })

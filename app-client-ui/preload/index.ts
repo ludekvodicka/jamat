@@ -46,7 +46,7 @@ class AppClientUiBridgeBuild {
         // `Object.entries` loses which channel the string is, so the wrapper is called in the shape
         // the walk holds. Which channels exist is checked where the table is declared.
         built[member] = (...args: readonly unknown[]) =>
-          AppClientUiBridgeBuild.invoke(entry as keyof AppClientUiIpcInvokeMap, args)
+          AppClientUiBridgeBuild.invoke(entry, args)
       else if (entry !== null && typeof entry === 'object')
         built[member] = AppClientUiBridgeBuild.calls(entry)
       else

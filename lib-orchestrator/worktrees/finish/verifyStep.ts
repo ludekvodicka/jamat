@@ -5,6 +5,8 @@ import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
 import type { WorktreeReviewSnapshot } from '../worktreeState'
 
+type PublicationRows = Extract<Awaited<ReturnType<SvnWorktreeManager['publicationRows']>>, { ok: true }>['value']
+
 export class VerifyStep {
   private readonly records: SessionRecordsStore
   private readonly svn: Pick<SvnWorktreeManager, 'advancePublished' | 'commitHashes' | 'publicationHashes' | 'publicationRows'>
@@ -15,9 +17,10 @@ export class VerifyStep {
    * A commit whose client died before it recorded the result leaves its nodes at the old BASE, the
    * published bytes standing as local changes (UA1-J09-2). Each node whose bytes and properties equal
    * the review and the published revision both takes that revision, as the finished commit would have
-   * given it; any other node stays as it is, for `run` to name.
+   * given it; any other node stays as it is, for `run` to name. Returns the rows it read when it
+   * advanced no node, or null after `advancePublished`, which makes them stale (D2).
    */
-  async advance(root: string, revision: number, review: WorktreeReviewSnapshot): Promise<void> {
+  async advance(root: string, revision: number, review: WorktreeReviewSnapshot): Promise<PublicationRows | null> {
     const rows = await this.svn.publicationRows(root, review.selection, revision)
     if (!rows.ok) throw new Error(rows.detail)
     const behind = review.selection.filter((path) => {
@@ -25,7 +28,7 @@ export class VerifyStep {
       if (status === undefined || status.base >= revision || !rows.value.changed.some((row) => row.path === path)) return false
       return !review.deletions?.includes(path) || status.item === 'deleted'
     })
-    if (behind.length === 0) return
+    if (behind.length === 0) return rows.value
     const kept = behind.filter((path) => !review.deletions?.includes(path))
     const local = await this.svn.commitHashes(root, kept, 'node')
     if (!local.ok) throw new Error(local.detail)
@@ -34,14 +37,20 @@ export class VerifyStep {
     const same = behind.filter((path) => review.deletions?.includes(path)
       ? rows.value.changed.some((row) => row.path === path && row.action === 'D')
       : local.value[path] === review.hashes[path] && published.value[path] === review.hashes[path])
-    if (same.length === 0) return
+    if (same.length === 0) return rows.value
     const advanced = await this.svn.advancePublished(root, same, revision)
     if (!advanced.ok) throw new Error(advanced.detail)
+    return null
   }
 
-  async run(sessionId: string, root: string, revision: number, review: WorktreeReviewSnapshot, next: 'verifying' | 'disposing'): Promise<{ verified: boolean; differences: string[] }> {
-    const rows = await this.svn.publicationRows(root, review.selection, revision)
-    if (!rows.ok) throw new Error(rows.detail)
+  async run(sessionId: string, root: string, revision: number, review: WorktreeReviewSnapshot,
+    next: 'verifying' | 'disposing', read: PublicationRows | null = null): Promise<{ verified: boolean; differences: string[] }> {
+    let data = read
+    if (data === null) {
+      const rows = await this.svn.publicationRows(root, review.selection, revision)
+      if (!rows.ok) throw new Error(rows.detail)
+      data = rows.value
+    }
     const differences: string[] = []
     const existing: string[] = []
     const retainedDeletions: string[] = []
@@ -50,10 +59,10 @@ export class VerifyStep {
       const absolute = resolve(root, path)
       if (!PathCompare.isInside(root, absolute)) throw new Error(`Verification path leaves the worktree: ${path}`)
       const absent = missing.has(path)
-      const changed = rows.value.changed.find((row) => row.path === path)
-      const status = rows.value.items.find((row) => row.path === path)
+      const changed = data.changed.find((row) => row.path === path)
+      const status = data.items.find((row) => row.path === path)
       if (review.deletions?.includes(path)) {
-        if (!VerifyStep.deletedIn(rows.value.changed, path) || status !== undefined && !['none', 'unversioned', 'ignored'].includes(status.item)) differences.push(path)
+        if (!VerifyStep.deletedIn(data.changed, path) || status !== undefined && !['none', 'unversioned', 'ignored'].includes(status.item)) differences.push(path)
         if (!absent) retainedDeletions.push(path)
         continue
       }

@@ -1,4 +1,4 @@
-import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionInfo, SessionSvnActionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 
 /** One Windows notification: whose workflow a click opens, the wait it tells, and its two lines. */
 export interface FinishAttentionNotice {
@@ -14,11 +14,11 @@ export interface FinishAttentionPort {
 }
 
 /**
- * Tells the person, once, when a local worktree Finish or Discard starts to wait for them, or its
- * merger waits for an answer at its tab. A transition of the snapshot: one key per session, and a
- * notice when a key appears or changes. The first reconciled snapshot (the records and the Host
- * read) only primes, so a client restart repeats nothing that was already waiting. Only this
- * client's own sessions are read, never a peer's.
+ * Tells the person, once, when a local worktree Finish, Discard or waiting main-copy UPDATE starts to
+ * wait for them, or its merger waits for an answer at its tab. A transition of the snapshot: one key
+ * per session, and a notice when a key appears or changes. The first reconciled snapshot (the records
+ * and the Host read) only primes, so a client restart repeats nothing that was already waiting. Only
+ * this client's own sessions are read, never a peer's.
  */
 export class FinishAttention {
   private readonly told = new Map<string, string>()
@@ -52,23 +52,36 @@ export class FinishAttention {
   }
 
   /**
-   * `needs:<kind>:<wait>` while a worktree action waits for the person, where the wait is the
-   * workflow's waiting step, so a settlement in the window that rewrites the reason tells nothing
-   * new; `merger:<runId>` while the merger's own activity is `waiting`; else null. UPDATE of a main
-   * copy is pressed where it was pressed and tells nothing here.
+   * `needs:<kind>:<wait>` while a worktree action (Finish, Discard or waiting main-copy UPDATE) waits
+   * for the person, where the wait is the workflow's waiting step, so a settlement in the window that
+   * rewrites the reason tells nothing new; `merger:<runId>` while the merger's own activity is
+   * `waiting`; else null. A running UPDATE and the passive offer have `needs === null` and tell nothing.
    */
   static keyOf(session: SessionInfo, sessions: readonly SessionInfo[]): string | null {
     const action = session.svnAction
+    // D5: a waiting UPDATE tells; a running one and the passive offer have no needs.
+    if (action?.kind === 'update-main') return action.needs === null ? null : FinishAttention.needsKeyOf(session, action)
     const wait = session.worktreeView?.wait
-    if (wait !== undefined && action?.kind !== 'update-main') return `lifecycle:${wait.kind}:${wait.at}`
-    if (action === undefined || action.kind === 'update-main') return null
-    if (action.needs !== null) {
-      const waiting = session.workflow?.rounds.flatMap((round) => round.steps).filter((step) => step.state === 'waits').at(-1)?.key
-      return `needs:${action.needsKind ?? 'unknown'}:${session.workflow?.workflowId ?? ''}:${waiting ?? action.needs}`
-    }
+    if (wait !== undefined) return `lifecycle:${wait.kind}:${wait.at}`
+    if (action === undefined) return null
+    if (action.needs !== null) return FinishAttention.needsKeyOf(session, action)
     const runId = action.stage === 'merging' ? action.mergerRunId ?? null : null
     if (runId === null) return null
     return sessions.find((candidate) => candidate.sessionId === runId)?.activity === 'waiting' ? `merger:${runId}` : null
+  }
+
+  private static needsKeyOf(session: SessionInfo, action: SessionSvnActionInfo): string {
+    const waiting = session.workflow?.rounds.flatMap((round) => round.steps).filter((step) => step.state === 'waits').at(-1)?.key
+    return `needs:${action.needsKind ?? 'unknown'}:${session.workflow?.workflowId ?? ''}:${waiting ?? action.needs}`
+  }
+
+  private static titleOf(kind: SessionSvnActionInfo['kind'] | undefined): string {
+    switch (kind) {
+      case undefined: case 'finish': return 'Finish waits'
+      case 'discard': return 'Discard waits'
+      case 'update-main': return 'Update waits'
+      default: throw new Error(`Unknown SVN action kind: ${JSON.stringify(kind satisfies never)}`)
+    }
   }
 
   private static noticeOf(session: SessionInfo, key: string): FinishAttentionNotice {
@@ -78,8 +91,11 @@ export class FinishAttention {
     return {
       sessionId: session.sessionId,
       key,
-      title: `${action?.kind === 'discard' ? 'Discard' : 'Finish'} waits: ${session.title}`,
-      body: session.worktreeView?.wait?.reason ?? action?.summary ?? session.workflow?.summary ?? action?.needs ?? '',
+      title: `${FinishAttention.titleOf(action?.kind)}: ${session.title}`,
+      // An `update-main` notice body reads only the UPDATE action; a lifecycle reason beside it belongs to the Finish.
+      body: action?.kind === 'update-main'
+        ? action.summary ?? action.needs ?? ''
+        : session.worktreeView?.wait?.reason ?? action?.summary ?? session.workflow?.summary ?? action?.needs ?? '',
     }
   }
 }

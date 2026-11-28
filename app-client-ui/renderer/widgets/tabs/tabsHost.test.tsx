@@ -18,7 +18,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     registry.register({
       key: 'welcome',
       title: 'Home',
-      component: (() => null) as unknown as React.FunctionComponent<IDockviewPanelProps>,
+      component: () => null,
     })
     const saved: string[] = []
     const controller = new TabsController({
@@ -151,7 +151,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     const second = mount(saved)
     await waitFor(() => expect(second.view.getByTestId('split-state').textContent).toBe(expected))
     expect(second.view.getByTestId('sidebar-state').textContent).toBe(expectedSidebar)
-    expect(JSON.parse(expected!).items).toHaveLength(3)
+    expect(JSON.parse(expected).items).toHaveLength(3)
     second.view.unmount()
   })
 

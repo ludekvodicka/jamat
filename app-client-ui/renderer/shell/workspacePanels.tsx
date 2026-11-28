@@ -49,6 +49,25 @@ export class WorkspacePanels {
       : []))
   }
 
+  /** Local sessions whose Session actions item is currently active in a terminal split view. */
+  static openWorkflowSessionIds(controller: TabsController): ReadonlySet<string> {
+    return new Set(controller.openPanels().flatMap((panel) => {
+      if (panel.key !== PanelKeysConst.terminal) return []
+      const split = PanelSplitParams.of(panel.params)
+      return split.items.flatMap((item) => {
+        switch (item.kind) {
+          case 'workflow': return item.target === undefined && split.active === item.key ? [item.sessionId] : []
+          case 'task':
+          case 'file':
+          case 'commit':
+          case 'todos':
+          case 'processes': return []
+          default: throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
+        }
+      })
+    }))
+  }
+
   static openFileViewer(
     controller: TabsController,
     source: FileViewerDocumentSource,

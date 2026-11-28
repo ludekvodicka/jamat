@@ -36,6 +36,7 @@
   --color-commit-modified: #6c9eff;
   --color-commit-added: #ee87ef;
   --color-commit-deleted: #ff8585;
+  --color-uncommitted: #b5835a;
 
   /* One line per account in the Usage weekly pool chart, beside the accent pool line; validated as a
      set for colour-vision deficiency against --color-surface-raised. A fourth account draws muted. */

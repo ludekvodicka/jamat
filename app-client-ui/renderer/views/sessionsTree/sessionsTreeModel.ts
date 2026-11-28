@@ -14,6 +14,7 @@ import type {
   SessionScriptsBadge,
   SessionsSnapshot,
   SessionStepInfo,
+  SessionWorkflowActionId,
   SessionWorktreeCleanupPhase,
   SessionWorktreeInfo,
   SessionWorktreeKind,
@@ -32,6 +33,7 @@ import { SessionsGroupsState, type SessionGroup } from '../../../shared/sessions
 import { SessionsFilterState, type SessionFilterStatus, type SessionsFilterValue } from '../../../shared/sessionsFilterState'
 import { type TerminalTarget, TerminalTargetCodec } from '../../../shared/terminalTarget'
 import type { UiSettingsNestingKey, UiSettingsValue } from '../../../shared/uiSettings'
+import type { SplitPrimaryActionView } from '../../shell/splitPrimaryActionRegistry'
 import { FinalizeAsks } from '../../overlays/finalize/finalizeModel'
 import {
   type SessionAction,
@@ -142,6 +144,14 @@ export interface SessionProcessesMore {
   opens: boolean
 }
 
+/** The primary directly executable action exposed on a row while its Session actions split view is active. */
+export interface SessionWorkflowPrimaryAction {
+  workflowId: string
+  actionId: SessionWorkflowActionId
+  label: string
+  title: string | null
+}
+
 /** At most three retained process rows (two plus `more` when over the limit), ordered running first, then newest. */
 export interface SessionProcessesNode {
   /** `beside`: the `Nest sub-agents` setting is off, so the rows are drawn at the session row's level. */
@@ -208,6 +218,10 @@ export type TreeNode = { group: SessionGroup } & (
       /** The library composed a workflow for this session: the row's menu offers Show workflow. */
       workflow: boolean
       actionsMark?: { text: string; title: string; waiting: boolean }
+      /** Primary action of the active Session actions split view for this local session, or null. */
+      workflowPrimary: SessionWorkflowPrimaryAction | null
+      /** Primary action of the active split pane (Commit files, Publish verified changes), or null. */
+      splitPrimary: SplitPrimaryActionView | null
       /** Finish… brings an open action forward; a requested run alone leaves Finish… on the row. */
       opensWorkflow: boolean
       /**
@@ -288,8 +302,14 @@ export interface TreeViewState {
   now: number
   /** Task split items in this window, including inactive items. */
   openTaskKeys?: ReadonlySet<string>
+  /** Local sessions whose Session actions item is currently active in a split view. */
+  openWorkflows?: ReadonlySet<string>
+  /** Active split-pane primary actions keyed by `TerminalTargetCodec.key(target)`. */
+  splitPrimaryActions?: ReadonlyMap<string, SplitPrimaryActionView>
   /** The display toggles of Settings; absent nests everything, as a file without them does. */
   nesting?: SessionsNesting
+  /** Show plain background shells and requested script runs in the tree; absent hides them. */
+  showHelperProcesses?: boolean
 }
 
 export interface TreeResult {
@@ -334,8 +354,11 @@ interface NodeContext {
   options: SessionsTreeBuildOptions
   tasks: ReadonlyMap<string, SessionTaskListing>
   nesting: SessionsNesting
+  showHelperProcesses: boolean
   now: number
   openTaskKeys: ReadonlySet<string>
+  openWorkflows: ReadonlySet<string>
+  splitPrimaryActions: ReadonlyMap<string, SplitPrimaryActionView>
   nextTaskExpiryAt: number | null
 }
 
@@ -375,6 +398,11 @@ export class SessionsTreeModel {
     }
   }
 
+  /** Only `true` shows plain background shells and requested script runs in the tree. */
+  static showHelperProcessesOf(settings: Pick<UiSettingsValue, 'sessionsShowHelperProcesses'>): boolean {
+    return settings.sessionsShowHelperProcesses === true
+  }
+
   static build(
     snapshot: SessionsSnapshot,
     view: TreeViewState,
@@ -409,8 +437,10 @@ export class SessionsTreeModel {
     const children = SessionTreeHierarchy.childrenByParent(matching, links)
     const nested = new Set([...children.values()].flat().map((entry) => entry.info.sessionId))
     const roots = matching.filter((entry) => !nested.has(entry.info.sessionId))
-    const context: NodeContext = { children, links, byId, options, tasks, nesting, now: view.now,
-      openTaskKeys: view.openTaskKeys ?? new Set(), nextTaskExpiryAt: null }
+    const context: NodeContext = { children, links, byId, options, tasks, nesting,
+      showHelperProcesses: view.showHelperProcesses === true, now: view.now,
+      openTaskKeys: view.openTaskKeys ?? new Set(), openWorkflows: view.openWorkflows ?? new Set(),
+      splitPrimaryActions: view.splitPrimaryActions ?? new Map(), nextTaskExpiryAt: null }
     const nodes = SessionsTreeModel.decorate(
       SessionsTreeModel.rootNodes(roots, snapshot, context),
       options,
@@ -661,6 +691,15 @@ export class SessionsTreeModel {
     const badge = info.actions === undefined ? SessionNodeState.scriptsBadgeOf(info.scripts) : null
     const waitingOn = info.actions === undefined ? info.scripts?.waitingOn : undefined
     const actionsMark = SessionNodeState.actionsMarkOf(info.actions)
+    const primaryAction = options.operationScope === 'local' && context.openWorkflows.has(info.sessionId)
+      ? SessionNodeState.primaryWorkflowActionOf(info.actions)
+      : null
+    const workflowPrimary: SessionWorkflowPrimaryAction | null = primaryAction === null ? null : {
+      workflowId: primaryAction.workflowId,
+      actionId: primaryAction.action.id,
+      label: primaryAction.action.label,
+      title: primaryAction.action.confirm ?? primaryAction.action.note ?? actionsMark?.title ?? null,
+    }
     const held = SessionNodeState.heldByActionsOf(info.actions, options.operationScope)
     const target = SessionsTreeModel.targetOf(info.sessionId, options)
     const actions = SessionsTreeModel.scopedActions(FinalizeAsks.rowActionsOf(info, options.operationScope), options)
@@ -702,6 +741,8 @@ export class SessionsTreeModel {
       }), context),
       workflow: info.actions?.sections.length !== undefined ? info.actions.sections.length > 0 : info.workflow !== undefined,
       ...actionsMark === null ? {} : { actionsMark },
+      workflowPrimary,
+      splitPrimary: options.interactive ? context.splitPrimaryActions.get(entry.targetKey) ?? null : null,
       opensWorkflow: SessionNodeState.opensWorkflow(info, options.operationScope),
       filedWithParent: context.links.has(info.sessionId),
       launch: SessionNodeState.launchBadgeOf(info.launchWait),
@@ -788,8 +829,11 @@ export class SessionsTreeModel {
   ): { processes: SessionProcessesNode | null; drawnRuns: ReadonlySet<string> } {
     const listedRows = SessionsTreeModel.listedRowsOf(info, context)
     const listed = SessionProcesses.listOf(SessionsTreeModel.listedScriptRunsOf(info, children, context), listedRows)
+    const visible = context.showHelperProcesses
+      ? listed
+      : listed.filter((process) => SessionProcesses.isPrimaryInTree(process))
     // A run whose record exists stays until it goes (a failed requested run until Remove); history and task rows keep retention.
-    const kept = listed.filter((process) => process.row || SessionsTreeModel.keepsTask(
+    const kept = visible.filter((process) => process.row || SessionsTreeModel.keepsTask(
       SessionsTreeModel.taskKey(info.sessionId, process.task, context),
       process.running,
       process.endedAt,

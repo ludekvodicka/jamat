@@ -133,7 +133,7 @@ export class SessionUncommittedTracker {
         this.sessions.delete(sessionId)
         changed = true
       }
-    if (changed) this.cache.scheduleWrite(this.content())
+    if (changed || this.cache.needsWrite()) this.cache.scheduleWrite(() => this.content())
     return result
   }
 
@@ -155,7 +155,7 @@ export class SessionUncommittedTracker {
       session.claims.observeStatus(root, entries, mtimes)
       if (session.claims.all().length !== before) changed = true
     }
-    if (changed) this.cache.scheduleWrite(this.content())
+    if (changed) this.cache.scheduleWrite(() => this.content())
   }
 
   /**
@@ -169,7 +169,7 @@ export class SessionUncommittedTracker {
     let changed = false
     for (const nativeId of session.nativeIds)
       if (await this.readTranscripts(session.candidate, session, nativeId)) changed = true
-    if (changed) this.cache.scheduleWrite(this.content())
+    if (changed) this.cache.scheduleWrite(() => this.content())
     return { touched: session.claims.open().map((claim) => claim.path), shellRuns: session.claims.shellRuns() }
   }
 

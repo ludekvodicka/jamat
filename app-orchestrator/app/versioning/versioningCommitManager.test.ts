@@ -2247,16 +2247,49 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(f.writes).toEqual([])
   })
 
-  it('commits an SVN deletion that kept its file on disk, and keeps refusing that for Git', async () => {
+  it('commits SVN keep-local and Git rm --cached deletions while keeping unstaged or reappeared Git deletions refused', async () => {
     const f = await fixture()
     f.snapshot.entries[0].status = 'deleted'
     await utimes(f.path, new Date(), new Date(Date.now() + 10_000))
     expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
     expect(f.writes).toHaveLength(1)
+
     const git = await fixture('git')
     git.snapshot.entries[0].status = 'deleted'
+    git.snapshot.entries[0].gitState = { index: ' ', worktree: 'D' }
+    expect(await git.manager.run('window', git.request)).toMatchObject({ ok: false, code: 'stale' })
+    git.snapshot.entries[0].gitState = null
     expect(await git.manager.run('window', git.request)).toMatchObject({ ok: false, code: 'stale' })
     expect(git.writes).toEqual([])
+
+    // A Git staged deletion (`git rm`) whose file was absent at review and later reappeared stays stale.
+    const reappeared = await fixture('git')
+    reappeared.snapshot.entries[0].status = 'deleted'
+    reappeared.snapshot.entries[0].gitState = { index: 'D', worktree: ' ' }
+    const origAccess = reappeared.deps.fileAccess
+    reappeared.deps.fileAccess = (...args) => {
+      const result = origAccess(...args)
+      return result.ok ? { ok: true, value: { ...result.value, workingState: { modifiedAt: null, vcsEntry: true, fingerprint: 'missing' } } } : result
+    }
+    expect(await reappeared.manager.run('window', reappeared.request)).toMatchObject({ ok: false, code: 'stale' })
+    expect(reappeared.writes).toEqual([])
+
+    // A Git staged deletion (`git rm --cached`) whose file stayed on disk commits and hands off to Tortoise, while revert still refuses.
+    const cached = await fixture('git')
+    const gitCommit = vi.fn(async () => ({ ok: true as const, value: { hash: 'abc1234', output: 'committed' } }))
+    cached.deps.git.commit = gitCommit
+    cached.deps.tortoise.open = async () => ({ ok: true, closed: Promise.resolve() })
+    cached.snapshot.entries[0].status = 'deleted'
+    cached.snapshot.entries[0].gitState = { index: 'D', worktree: ' ' }
+    cached.manager.files('window', cached.draftId, cached.snapshot)
+    const draft = cached.manager.read('window', cached.draftId)!
+    await utimes(cached.path, new Date(), new Date(Date.now() + 10_000))
+    expect(await cached.manager.revert('window', { draftId: cached.draftId, snapshotId: 'snapshot', fileId: 'file' }, async () => true))
+      .toMatchObject({ ok: false, code: 'stale' })
+    expect(await cached.manager.openTortoise('window', cached.draftId, draft.message, { snapshotId: 'snapshot', fileIds: ['file'] }))
+      .toMatchObject({ ok: true })
+    expect(await cached.manager.run('window', cached.request)).toEqual({ ok: true, revision: 'abc1234' })
+    expect(gitCommit).toHaveBeenCalledWith(cached.root, [cached.path], expect.any(String), expect.any(Function), { keptLocalDeletions: [cached.path] })
   })
 
   it('refuses a rename whose old path was recreated, before staging that unintended file', async () => {

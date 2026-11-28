@@ -47,7 +47,7 @@ class CommitPaneTest {
   }
 }
 
-afterEach(async () => { cleanup(); vi.restoreAllMocks(); localStorage.clear(); await act(async () => { await Promise.resolve() }) })
+afterEach(async () => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); localStorage.clear(); await act(async () => { await Promise.resolve() }) })
 
 describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('binds the initial file-list revision before a fast message edit and single approval', async () => {
@@ -442,7 +442,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     expect(screen.getByRole('status')).toHaveTextContent('1 selected')
     fireEvent.click(screen.getByRole('button', { name: 'Commit files' }))
     await waitFor(() => expect(f.ports.versioning.runCommit).toHaveBeenCalledOnce())
-    expect(vi.mocked(f.ports.versioning.runCommit).mock.calls[0]![0]).toMatchObject({ fileIds: ['node'] })
+    expect(vi.mocked(f.ports.versioning.runCommit).mock.calls[0][0]).toMatchObject({ fileIds: ['node'] })
   })
 
   it('checks nothing in a named review whose list arrived without the rows main checks', async () => {
@@ -1437,5 +1437,125 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
       expect(screen.getByRole('grid', { name: 'Commit files' })).toBe(listBefore)
       expect(sortSpy).not.toHaveBeenCalled()
     } finally { sortSpy.mockRestore() }
+  })
+
+  it('coalesces three keystrokes within 250 ms into one editCommit with the last text (D9)', async () => {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({ ...f.getDraft(), epoch: 'source' })
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+      const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
+      f.setDraft(value)
+      return { ok: true, value: { ok: true, value } }
+    })
+    Object.assign(f.ports.versioning, { editCommit: edit })
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    const message = await screen.findByRole('textbox', { name: 'Commit message' })
+    await waitFor(() => expect(message).not.toBeDisabled())
+    vi.useFakeTimers()
+    fireEvent.change(message, { target: { value: '[app] A' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    fireEvent.change(message, { target: { value: '[app] AB' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(100) })
+    fireEvent.change(message, { target: { value: '[app] ABC' } })
+    await act(async () => { await vi.advanceTimersByTimeAsync(200) })
+    expect(edit).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(60) })
+    expect(edit).toHaveBeenCalledTimes(1)
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({ message: '[app] ABC' }))
+  })
+
+  it('keeps queued local message text when a snapshot pushes before the typing pause ends (D9)', async () => {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({ ...f.getDraft(), epoch: 'source', revision: 1 })
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+      const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
+      f.setDraft(value)
+      return { ok: true, value: { ok: true, value } }
+    })
+    Object.assign(f.ports.versioning, { editCommit: edit })
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    const message = await screen.findByRole('textbox', { name: 'Commit message' })
+    await waitFor(() => expect(message).not.toBeDisabled())
+    fireEvent.change(message, { target: { value: '[app] Typing' } })
+    expect(edit).not.toHaveBeenCalled()
+    await act(async () => { f.setDraft({ ...f.getDraft(), revision: 2, message: 'Server pushed text' }) })
+    expect(message).toHaveValue('[app] Typing')
+    await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
+    expect(edit).toHaveBeenCalledWith(expect.objectContaining({ message: '[app] Typing' }))
+  })
+
+  it('flushes a queued message edit once before closing the draft on unmount (D9)', async () => {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({ ...f.getDraft(), epoch: 'source' })
+    const order: string[] = []
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+      order.push(`edit:${request.message}`)
+      const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
+      f.setDraft(value)
+      return { ok: true, value: { ok: true, value } }
+    })
+    vi.mocked(f.ports.versioning.closeCommit).mockImplementation(async (id) => {
+      order.push(`close:${id}`)
+      return { ok: true, value: undefined }
+    })
+    Object.assign(f.ports.versioning, { editCommit: edit })
+    const view = render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    const message = await screen.findByRole('textbox', { name: 'Commit message' })
+    await waitFor(() => expect(message).not.toBeDisabled())
+    fireEvent.change(message, { target: { value: '[app] Unmount save' } })
+    expect(edit).not.toHaveBeenCalled()
+    view.unmount()
+    await waitFor(() => expect(f.ports.versioning.closeCommit).toHaveBeenCalledTimes(1))
+    expect(edit).toHaveBeenCalledTimes(1)
+    expect(order).toEqual(['edit:[app] Unmount save', 'close:draft'])
+  })
+
+  it('locks fixedSelection rows, hides bulk/group/separate controls, keeps setup rows unchecked and disabled, and sends fixed ids in review() (D12)', async () => {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({ ...f.getDraft(), epoch: 'source' })
+    f.snapshot.entries = [
+      CommitPaneTest.entry('a.txt'),
+      { ...CommitPaneTest.entry('setup.txt', 'untracked'), origin: 'setup' },
+      CommitPaneTest.entry('shared/external.txt'),
+    ]
+    f.snapshot.externalRoots = [{ path: 'Q:/app/shared', displayPath: 'shared', fileIds: ['shared/external.txt'] }]
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+      const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, selection: request.selection ? { snapshotId: request.selection.snapshotId, paths: ['Q:/app/a.txt', 'Q:/app/shared/external.txt'] } : f.getDraft().selection }
+      f.setDraft(value)
+      return { ok: true, value: { ok: true, value } }
+    })
+    Object.assign(f.ports.versioning, { editCommit: edit, decideCommit: vi.fn() })
+    let latestState: import('./commitPane').CommitPaneDraftState | null = null
+    const view = render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly
+      fixedSelection={['Q:\\app\\a.txt', 'Q:/app/shared/external.txt']}
+      onDraftState={(state) => { latestState = state }}
+      onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText('Include a.txt')
+    expect(screen.getByLabelText('Include a.txt')).toBeChecked()
+    expect(screen.getByLabelText('Include a.txt')).toBeDisabled()
+    expect(screen.getByLabelText('Include shared/external.txt')).toBeChecked()
+    expect(screen.getByLabelText('Include shared/external.txt')).toBeDisabled()
+    expect(screen.getByLabelText('Include setup.txt')).not.toBeChecked()
+    expect(screen.getByLabelText('Include setup.txt')).toBeDisabled()
+    expect(screen.queryByLabelText('Include all')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select all' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Select none' })).toBeNull()
+    expect(screen.queryByLabelText(/^Include all in /)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Commit separately' })).toBeNull()
+    const proof = await latestState!.review!()
+    expect(proof).toMatchObject({ fileIds: ['a.txt', 'shared/external.txt'] })
+
+    // Non-grouped view keeps the empty Include columnheader cell for 3-column grid alignment (V14).
+    view.unmount()
+    const flat = CommitPaneTest.fixture()
+    flat.snapshot.entries = [CommitPaneTest.entry('a.txt')]
+    flat.snapshot.externalRoots = []
+    render(<CommitPane sessionId="session" item={flat.item} ports={flat.ports} reviewOnly
+      fixedSelection={['Q:/app/a.txt']} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText('Include a.txt')
+    expect(screen.getByRole('columnheader', { name: 'Include' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Include all')).toBeNull()
+    expect(screen.getByLabelText('Include a.txt')).toBeChecked()
+    expect(screen.getByLabelText('Include a.txt')).toBeDisabled()
   })
 })

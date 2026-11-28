@@ -76,7 +76,7 @@ describe('RemoteNativeActions current window epoch', () => {
       const result = f.actions.startImageDrag(f.sender, 'endpoint', view, 'document', f.signal)
       const rejected = expect(result).rejects.toThrow()
       await entered.promise
-      const token = f.issue.mock.results[0]!.value.resourceId
+      const token = f.issue.mock.results[0].value.resourceId
       expect(f.media.owns(token)).toBe(true)
       f.navigate()
       expect(f.media.owns(token)).toBe(false)
@@ -94,7 +94,7 @@ describe('RemoteNativeActions current window epoch', () => {
     const rejected = expect(result).rejects.toThrow()
     await entered.promise
     expect(f.selectFile).toHaveBeenCalledWith('a_b.png')
-    const token = f.issue.mock.results[0]!.value.resourceId
+    const token = f.issue.mock.results[0].value.resourceId
     f.navigate(); pending.resolve({ canceled: false, filePath: 'chosen.png' })
     await rejected
     expect(f.save).not.toHaveBeenCalled()
@@ -107,9 +107,9 @@ describe('RemoteNativeActions current window epoch', () => {
     expect(await f.actions.startImageDrag(f.sender, 'endpoint', view, 'document', f.signal)).toBe(true)
     expect(f.contents.startDrag).toHaveBeenCalledWith({ file: 'temporary.png', icon })
     expect(await f.actions.exportFile(f.sender, 'endpoint', view, 'document', 'name', f.signal)).toBe(true)
-    expect(f.save).toHaveBeenCalledWith(f.issue.mock.results[1]!.value.resourceId, 'chosen.png', f.signal)
-    expect(f.media.owns(f.issue.mock.results[0]!.value.resourceId)).toBe(false)
-    expect(f.media.owns(f.issue.mock.results[1]!.value.resourceId)).toBe(false)
+    expect(f.save).toHaveBeenCalledWith(f.issue.mock.results[1].value.resourceId, 'chosen.png', f.signal)
+    expect(f.media.owns(f.issue.mock.results[0].value.resourceId)).toBe(false)
+    expect(f.media.owns(f.issue.mock.results[1].value.resourceId)).toBe(false)
     const result = await f.actions.mediaResource('endpoint', view, 'document', null, f.signal)
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.detail)

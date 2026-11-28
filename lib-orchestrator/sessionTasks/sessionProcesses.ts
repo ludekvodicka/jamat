@@ -1,6 +1,6 @@
 import type { SessionScriptRunInfo } from '../sessionManager/sessionManagerApi.types'
 import type { TabControlTaskRef } from '../shared/tabRequestPort.types'
-import type { SessionTaskRow } from './sessionTasksApi.types'
+import type { SessionShellCommandKind, SessionTaskRow } from './sessionTasksApi.types'
 
 export type SessionProcessKind = 'service' | 'requested' | 'shell' | 'subagent'
 
@@ -12,6 +12,8 @@ export interface SessionProcess {
   row: boolean
   startedAt: number
   endedAt: number | null
+  /** Native shell rows only: whether the full command starts a coding agent. */
+  runs?: SessionShellCommandKind
 }
 
 /** `more`: how many the `and N more…` row stands for; 0: no such row. */
@@ -51,6 +53,7 @@ export class SessionProcesses {
             row: false,
             startedAt: row.startedAt,
             endedAt: row.endedAt ?? null,
+            ...(row.runs === undefined ? {} : { runs: row.runs }),
           })
           break
         case 'subagent':
@@ -67,6 +70,24 @@ export class SessionProcesses {
           throw new Error(`Unknown session task row: ${JSON.stringify(row satisfies never)}`)
       }
     return list.sort((left, right) => Number(right.running) - Number(left.running) || right.startedAt - left.startedAt)
+  }
+
+  /**
+   * Whether a process appears in the sessions tree by default (when helper processes are hidden):
+   * sub-agents, Jamat services, and native background shells running a coding agent.
+   */
+  static isPrimaryInTree(process: SessionProcess): boolean {
+    switch (process.kind) {
+      case 'subagent':
+      case 'service':
+        return true
+      case 'shell':
+        return process.runs === 'agent'
+      case 'requested':
+        return false
+      default:
+        throw new Error(`Unknown process kind: ${JSON.stringify(process.kind satisfies never)}`)
+    }
   }
 
   static shownOf(list: readonly SessionProcess[], max = SessionProcesses.treeRowsMaxConst): SessionProcessesShown {

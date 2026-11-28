@@ -73,7 +73,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerControls', () => {
 
       const second = listingOf('two')
       const targets = FileViewerDiffTargets.of(second.snapshot, second.groups, 'C:/work/a.ts')
-      const matched = FileViewerDiffTargets.sameAs(targets, chosen!.hint)
+      const matched = FileViewerDiffTargets.sameAs(targets, chosen.hint)
 
       expect(matched?.baseline.revision).toBe('abc123')
       // The ids moved with the listing, which is exactly why they cannot be the identity.
@@ -107,7 +107,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerControls', () => {
 
     it('drops a baseline the listing offered twice', () => {
       const listing = listingOf('one')
-      const twice = [...listing.groups, { ...listing.groups[0]!, groupId: 'group-again' }]
+      const twice = [...listing.groups, { ...listing.groups[0], groupId: 'group-again' }]
       const targets = FileViewerDiffTargets.of(listing.snapshot, twice, 'C:/work/a.ts')
 
       expect(targets.map((target) => target.baseline.kind)).toEqual(['git-head', 'git-commit'])
@@ -115,7 +115,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerControls', () => {
 
     it('keeps what was chosen across a rebuild and only then falls back', () => {
       const first = listingOf('one')
-      const chosen = FileViewerDiffTargets.of(first.snapshot, first.groups, 'C:/work/a.ts')[1]!
+      const chosen = FileViewerDiffTargets.of(first.snapshot, first.groups, 'C:/work/a.ts')[1]
       const second = listingOf('two')
       const targets = FileViewerDiffTargets.of(second.snapshot, second.groups, 'C:/work/a.ts')
 
@@ -141,11 +141,11 @@ describe('app-client-ui/renderer/fileViewer/fileViewerControls', () => {
       const previous = FileViewerDiffTargets.of(first.snapshot, first.groups, 'C:/work/a.ts')
       const second = listingOf('two')
       const fresh = FileViewerDiffTargets.of(second.snapshot, [], 'C:/work/a.ts')
-      expect(FileViewerDiffTargets.afterExpiry(previous[1]!, fresh)).toBeNull()
-      const changedHead = { ...fresh[0]!, baseline: { ...fresh[0]!.baseline, revision: 'new-head' },
-        hint: { ...fresh[0]!.hint, revision: 'new-head' } }
-      expect(FileViewerDiffTargets.afterExpiry(previous[0]!, [changedHead])).toEqual(changedHead)
-      expect(FileViewerDiffTargets.afterExpiry(previous[0]!, [{ ...changedHead,
+      expect(FileViewerDiffTargets.afterExpiry(previous[1], fresh)).toBeNull()
+      const changedHead = { ...fresh[0], baseline: { ...fresh[0].baseline, revision: 'new-head' },
+        hint: { ...fresh[0].hint, revision: 'new-head' } }
+      expect(FileViewerDiffTargets.afterExpiry(previous[0], [changedHead])).toEqual(changedHead)
+      expect(FileViewerDiffTargets.afterExpiry(previous[0], [{ ...changedHead,
         hint: { ...changedHead.hint, workingTreeSource: 'checkpoint' } }])).toBeNull()
     })
 

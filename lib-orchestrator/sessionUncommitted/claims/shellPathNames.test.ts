@@ -32,4 +32,16 @@ describe.skipIf(process.platform !== 'win32')('lib-orchestrator/sessionUncommitt
     expect(found).toHaveLength(ShellPathNames.maxTokensConst)
     expect(found.at(-1)).toBe(resolve('Q:/Project/f63.ts'))
   })
+
+  it('keeps short commands verbatim and compacts long inline scripts to bounded unique path tokens', () => {
+    expect(ShellPathNames.compact('node build.mjs gen/')).toBe('node build.mjs gen/')
+    const longScript = `node -e "${'const x = 1; '.repeat(40)}fs.writeFileSync('src/out.ts', 'hi'); fs.writeFileSync('src/out.ts', 'again')"`
+    const compacted = ShellPathNames.compact(longScript)
+    expect(compacted).toContain('src/out.ts')
+    expect(compacted.length).toBeLessThanOrEqual(ShellPathNames.maxCommandCharsConst)
+    expect(compacted.split('src/out.ts').length - 1).toBe(1)
+
+    const manyPaths = Array.from({ length: 100 }, (_, index) => `Q:/Project/dir/file-${index}.ts`).join(' ')
+    expect(ShellPathNames.compact(manyPaths).length).toBeLessThanOrEqual(ShellPathNames.maxCommandCharsConst)
+  })
 })

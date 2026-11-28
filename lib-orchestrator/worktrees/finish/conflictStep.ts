@@ -70,7 +70,8 @@ export class ConflictStep {
       if (set !== undefined)
         await this.state.write(sessionId, (current) => ({ ...current, syncConflictSet: set, syncJournals: ConflictStep.conflictJournals(current, set) }))
       if (!checked.ok) return checked.detail
-      if (!workerHolds || SvnConflictFlow.unsettled(checked.value)) return null
+      const anyForAgent = checked.value.more > 0 || checked.value.entries.some(SvnMergerLauncher.forAgent)
+      if (!workerHolds || SvnConflictFlow.unsettled(checked.value) && anyForAgent) return null
       action = this.state.action(sessionId)
     }
     const checked = await this.conflicts.fix({ ...action, conflictSet: action.conflictSet === undefined ? undefined : { ...action.conflictSet, waited: true } },

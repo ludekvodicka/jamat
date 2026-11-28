@@ -4,7 +4,7 @@ import type {
   RateMonitorDebugStatus,
   RateMonitorSnapshot,
 } from '../../../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../../shared/appClientUiIpc'
+import type { IpcResult } from '../../../../shared/appClientUiIpc'
 import { RateDebugFixtures } from './fixtures/rateDebugFixtures'
 import { RateDebugEffects, type RateDebugPorts } from './rateDebugEffects'
 import type { RateDebugEffect, RateDebugInput } from './rateDebugModel'
@@ -32,8 +32,7 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
         },
       }),
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown as
-      Pick<AppClientUiBridge, 'control'>
+    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
     return []
   }
 

@@ -359,7 +359,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPanel', () => {
     await screen.findByText('Guide')
     const sections = () => [...view.container.querySelectorAll<HTMLDetailsElement>('details.mdext-details')]
     const before = sections()
-    before[1]!.open = true
+    before[1].open = true
     const body = view.container.querySelector<HTMLElement>('.file-viewer-body')!
     body.scrollTop = 210
 

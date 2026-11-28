@@ -144,6 +144,7 @@ export class UiSettingsStore {
       && one.terminalScrollSpeedPercent === other.terminalScrollSpeedPercent
       && (one.activateSessionOnDocument === true) === (other.activateSessionOnDocument === true)
       && UiSettings.nestingKeysConst.every((key) => (one[key] !== false) === (other[key] !== false))
+      && (one.sessionsShowHelperProcesses === true) === (other.sessionsShowHelperProcesses === true)
   }
 
   private static apply(value: UiSettingsValue): void {

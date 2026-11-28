@@ -1720,7 +1720,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
 
       expect(launcher.worktrees.calls.map((call) => call.folder)).toEqual(['014-fix-login'])
       expect(launcher.numbers.calls).toEqual([])
-      expect(ticket.worktrees.calls.map((call) => call.folder)).toEqual(['i34-fix-login'])
+      expect(ticket.worktrees.calls.map((call) => call.folder)).toEqual(['007-i34-fix-login'])
       expect(repeated.worktrees.calls.map((call) => call.folder)).toEqual(['007-fix'])
     })
 
@@ -1796,11 +1796,11 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
     })
 
     /*
-     * The number a caller BRINGS, which is the whole point of the letters: a skill opening a session
-     * per ticket wants the ticket's number on it, and the project's count must not move because of
-     * one. The counter is never even asked, so the next session in the project is still 015.
+     * A reference id (`i34`) inside a catalog project pairs with the project's allocated session
+     * number in the fork slot (`015-i34 - fix the parser`); outside a catalog project (no counter)
+     * it stands alone (`i35 - look around`).
      */
-    it('takes a custom number without spending one', async () => {
+    it('pairs a reference id with the allocated session number in a catalog project', async () => {
       const context = await harness()
       context.numbers.issued = 14
       context.numbers.token = '015'
@@ -1812,15 +1812,15 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         number: 'i34',
       }))
 
-      expect(context.store.get(created.sessionId)?.title).toBe('i34 - fix the parser')
-      expect(context.numbers.calls).toEqual([])
+      expect(context.store.get(created.sessionId)?.title).toBe('015-i34 - fix the parser')
+      expect(context.numbers.calls).toEqual([{ projectPath: projectRoot }])
     })
 
-    // Neither of the two reasons the counter's number is withheld applies to one nothing counts.
-    it('takes a custom number for a titled session and for an ad-hoc directory', async () => {
+    it('uses the reference id alone outside a catalog project and when the counter cannot answer', async () => {
       const context = await harness()
+      context.numbers.token = null
 
-      const tab = successOf(await context.lifecycle.create({
+      const uncounted = successOf(await context.lifecycle.create({
         kind: 'shell',
         directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
         title: 'watch the build',
@@ -1833,9 +1833,9 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         number: 'i35',
       }))
 
-      expect(context.store.get(tab.sessionId)?.title).toBe('i34 - watch the build')
+      expect(context.store.get(uncounted.sessionId)?.title).toBe('i34 - watch the build')
       expect(context.store.get(adHoc.sessionId)?.title).toBe('i35 - look around')
-      expect(context.numbers.calls).toEqual([])
+      expect(context.numbers.calls).toEqual([{ projectPath: projectRoot }])
     })
 
     /*
@@ -5680,7 +5680,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         agentId: 'codex',
         nativeSessionId: 'conv-1',
         title: '014 - Existing Codex task',
-        titleParts: { number: '014', name: 'Existing Codex task' },
+        titleParts: { number: '014', sessionNumber: '014', reference: null, name: 'Existing Codex task' },
         life: 'ended',
         endedAt: null,
       }])

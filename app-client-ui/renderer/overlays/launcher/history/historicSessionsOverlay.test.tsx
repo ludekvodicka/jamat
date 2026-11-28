@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ProjectsOpResult } from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
 import type { SessionHistoryOpenSpec } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../../shared/appClientUiIpc'
+import type { IpcResult } from '../../../../shared/appClientUiIpc'
 import type { HistoricSession, HistoricSessionGroup } from '../../../../shared/historicSessions'
 import { ControlBridgeFixture } from '../../../ipc/fixtures/controlBridgeFixture'
 import type { PanelOpenOutcome } from '../../../shell/appShell.types'
@@ -56,7 +56,7 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsOverl
       },
       tabs: { publishTerminalRestarted: vi.fn(async () => ({ ok: true as const, value: undefined })) },
     }
-    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown as AppClientUiBridge })
+    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown })
     const intents = new LauncherIntentStore()
     intents.set({ purpose: 'history' })
     const onClose = vi.fn()

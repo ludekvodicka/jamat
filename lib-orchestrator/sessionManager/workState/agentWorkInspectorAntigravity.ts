@@ -56,11 +56,12 @@ export class AgentWorkInspectorAntigravity {
   private static readonly rowSignalsConst: readonly string[] = ['selectedRow', 'selectedYes']
 
   /**
-   * `antigravity-live-working.json`: a braille spinner row (`⣾  Running command...`) drawn directly
-   * above the top horizontal rule of the composer box.
+   * `antigravity-live-working.json` and `antigravity-live-queued-while-working.json`: a braille
+   * spinner row (`⣾  Running command...`, `⣟  Generating...`) above the top horizontal rule of the
+   * composer box, with optional `└ Tip:` and `▸ ...` queued-message rows in between.
    */
   private static readonly spinnerAboveRuleConst =
-    /(?:^|\n)[ \t]*[\u2800-\u28ff][ \t]+[^\n]+(?=\n─{8,})/
+    /(?:^|\n)[ \t]*[\u2800-\u28ff][ \t]+[^\n]+(?=(?:\n[ \t]*(?:└[ \t]+tip:|▸[ \t]+)[^\n]*)*\n─{8,})/
 
   /** Horizontal rule delimiting the composer box and optional background-task drawer. */
   private static readonly ruleRowConst = /^─{8,}/
@@ -73,6 +74,13 @@ export class AgentWorkInspectorAntigravity {
    * a closed ruled composer box (and optional task drawer) at the bottom of the screen.
    */
   private static readonly workingFooterNormConst = /^esctocancel/
+
+  /**
+   * `antigravity-live-queued-while-working.json`: while a turn is running with queued follow-up
+   * messages, Antigravity replaces `esc to cancel` with `Press up to edit queued messages` in the
+   * same footer row beneath the closed composer box.
+   */
+  private static readonly queuedWorkingFooterNormConst = /^pressuptoeditqueuedmessages/
 
   /**
    * `antigravity-live-idle.json` and `antigravity-live-background-tasks.json`: `? for shortcuts` at
@@ -135,8 +143,12 @@ export class AgentWorkInspectorAntigravity {
         hasLiveComposer = true
         if (layout.footerKind === 'working')
           working.push({ source, signal: 'composerEscToCancel', match: 'esc to cancel' })
-        else
+        else if (layout.footerKind === 'queued-working')
+          working.push({ source, signal: 'composerQueuedWorkingFooter', match: 'press up to edit queued messages' })
+        else if (layout.footerKind === 'idle')
           idle.push({ source, signal: 'composerIdleFooter', match: '? for shortcuts' })
+        else
+          throw new Error(`Unknown Antigravity footer kind: ${JSON.stringify(layout.footerKind satisfies never)}`)
         const footerTasks = layout.normFooter.match(AgentWorkInspectorAntigravity.backgroundTasksFooterNormConst)?.[0]
         if (footerTasks)
           background.push({ source, signal: 'backgroundTasksFooter', match: footerTasks })
@@ -171,7 +183,7 @@ export class AgentWorkInspectorAntigravity {
    * drawer between the composer bottom rule and the footer row.
    */
   private static composerLayout(text: string): {
-    footerKind: 'working' | 'idle'
+    footerKind: 'working' | 'queued-working' | 'idle'
     normFooter: string
     drawerRows: readonly string[]
   } | null {
@@ -181,9 +193,11 @@ export class AgentWorkInspectorAntigravity {
       const normFooter = rows[footerIndex].replace(/\s+/g, '')
       const footerKind = AgentWorkInspectorAntigravity.workingFooterNormConst.test(normFooter)
         ? 'working'
-        : AgentWorkInspectorAntigravity.idleFooterNormConst.test(normFooter)
-          ? 'idle'
-          : null
+        : AgentWorkInspectorAntigravity.queuedWorkingFooterNormConst.test(normFooter)
+          ? 'queued-working'
+          : AgentWorkInspectorAntigravity.idleFooterNormConst.test(normFooter)
+            ? 'idle'
+            : null
       if (footerKind === null) continue
       const aboveFooterRule = footerIndex - 1
       if (!AgentWorkInspectorAntigravity.ruleRowConst.test(rows[aboveFooterRule])) continue
