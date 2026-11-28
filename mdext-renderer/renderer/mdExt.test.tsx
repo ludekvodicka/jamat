@@ -395,15 +395,15 @@ describe('mdext-renderer/renderer', () => {
       schema_version: 1,
       diagram_type: 'architecture',
       meta: {
-        title: 'Třívrstvý model projektů a role AtomixTools',
+        title: 'Třívrstvý model projektů a role BuildTools',
         viewBox: [980, 310],
       },
       components: [
-        { id: 'tools', type: 'cloud', label: 'AtomixTools (axtoolsv2)', pos: [360, 18], size: [260, 58] },
-        { id: 'v2', type: 'backend', label: 'Atomix v2 (app-v2, web-v2, electron-v2): plný runtime + generovaný toolchain', pos: [20, 145], size: [290, 74] },
-        { id: 'lite', type: 'frontend', label: 'Atomix Lite (lite-ts, lite-electron, lite-python-qt): jednotný dev toolchain + volné runtime knihovny', pos: [340, 145], size: [300, 74] },
+        { id: 'tools', type: 'cloud', label: 'BuildTools (cli-v2)', pos: [360, 18], size: [260, 58] },
+        { id: 'v2', type: 'backend', label: 'Stack v2 (app-v2, web-v2, electron-v2): plný runtime + generovaný toolchain', pos: [20, 145], size: [290, 74] },
+        { id: 'lite', type: 'frontend', label: 'Stack Lite (lite-ts, lite-electron, lite-python-qt): jednotný dev toolchain + volné runtime knihovny', pos: [340, 145], size: [300, 74] },
         { id: 'scratch', type: 'external', label: 'Scratch / Research (Personal, research*): bez platformy a bez deploye', pos: [670, 145], size: [290, 74] },
-        { id: 'gh', type: 'security', label: 'Public GitHub / npm: 100% samostatné bez Atomixu', pos: [340, 248], size: [300, 48] },
+        { id: 'gh', type: 'security', label: 'Public GitHub / npm: 100% samostatné bez platformy', pos: [340, 248], size: [300, 48] },
       ],
       connections: [
         { from: 'tools', to: 'v2', label: 'generuje', variant: 'emphasis' },
@@ -414,9 +414,9 @@ describe('mdext-renderer/renderer', () => {
     const safePlanSvg = MdExtSecurity.svg(planSvg)
     expect(safePlanSvg).toMatch(/^<svg\b/)
     expect(safePlanSvg).toContain('viewBox="0 0 980 344"')
-    expect(safePlanSvg).toContain('>AtomixTools (axtoolsv2)</text>')
-    expect(safePlanSvg).toContain('<tspan x="165" dy="0">Atomix v2 (app-v2, web-v2, electron-v2):</tspan><tspan x="165" dy="14">plný runtime + generovaný toolchain</tspan>')
-    expect(safePlanSvg).toContain('<tspan x="490" dy="0">Public GitHub / npm: 100%</tspan><tspan x="490" dy="14">samostatné bez Atomixu</tspan>')
+    expect(safePlanSvg).toContain('>BuildTools (cli-v2)</text>')
+    expect(safePlanSvg).toContain('<tspan x="165" dy="0">Stack v2 (app-v2, web-v2, electron-v2):</tspan><tspan x="165" dy="14">plný runtime + generovaný toolchain</tspan>')
+    expect(safePlanSvg).toContain('<tspan x="490" dy="0">Public GitHub / npm: 100%</tspan><tspan x="490" dy="14">samostatné bez platformy</tspan>')
     expect(safePlanSvg).toContain('y="315"')
 
     const contractsSvg = MdExtSecurity.svg(renderArchify({
