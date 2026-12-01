@@ -9,7 +9,7 @@ import { SessionWorkspaceProviders } from './sessionWorkspaceProviders'
 export function SessionContentPanel(props: {
   params: Record<string, unknown>
   remote: SnapshotStore<RemoteConnectionsSnapshot>
-  children(files: SessionFilePorts, changes: AppClientUiBridge['fileChanges'] | null): React.ReactNode
+  children: (files: SessionFilePorts, changes: AppClientUiBridge['fileChanges'] | null) => React.ReactNode
 }): React.JSX.Element {
   const target = SessionWorkspaceTargets.panel(props.params)
   const key = TerminalTargetCodec.key(target)

@@ -21,8 +21,8 @@ export function SidebarDock(props: {
   /** What the view puts on the title line. Drawn before the close, which stays the last thing there. */
   action?: React.ReactNode
   children: React.ReactNode
-  onResize(width: number): void
-  onClose(): void
+  onResize: (width: number) => void
+  onClose: () => void
 }): React.JSX.Element {
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const side = props.side

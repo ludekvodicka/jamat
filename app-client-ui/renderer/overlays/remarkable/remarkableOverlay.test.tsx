@@ -42,7 +42,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
 
   function deferred<T>(): {
     promise: Promise<T>
-    resolve(value: T): void
+    resolve: (value: T) => void
   } {
     let settle: ((value: T) => void) | null = null
     const promise = new Promise<T>((resolve) => { settle = resolve })
@@ -56,21 +56,21 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
   }
 
   function bridge() {
-    const startOperation = vi.fn<AppClientUiBridge['remarkable']['startOperation']>(async () =>
-      domain({ ok: true, value: { operationId: 'operation-1', storageNote: null, autoPreviewOnOpen: false } }))
-    const pages = vi.fn<AppClientUiBridge['remarkable']['pages']>(async () =>
-      domain({ ok: true, value: pagesConst }))
-    const renderPage = vi.fn<AppClientUiBridge['remarkable']['render']>(async () =>
-      domain({ ok: true, value: renderedConst }))
-    const preview = vi.fn<AppClientUiBridge['remarkable']['preview']>(async () =>
-      domain({ ok: true, value: previewConst }))
-    const release = vi.fn<AppClientUiBridge['remarkable']['release']>(async () => ({
+    const startOperation = vi.fn<AppClientUiBridge['remarkable']['startOperation']>(() =>
+      Promise.resolve(domain({ ok: true, value: { operationId: 'operation-1', storageNote: null, autoPreviewOnOpen: false } })))
+    const pages = vi.fn<AppClientUiBridge['remarkable']['pages']>(() =>
+      Promise.resolve(domain({ ok: true, value: pagesConst })))
+    const renderPage = vi.fn<AppClientUiBridge['remarkable']['render']>(() =>
+      Promise.resolve(domain({ ok: true, value: renderedConst })))
+    const preview = vi.fn<AppClientUiBridge['remarkable']['preview']>(() =>
+      Promise.resolve(domain({ ok: true, value: previewConst })))
+    const release = vi.fn<AppClientUiBridge['remarkable']['release']>(() => Promise.resolve({
       ok: true,
       value: undefined,
     }))
-    const saveImport = vi.fn<AppClientUiBridge['remarkable']['saveImport']>(async () =>
-      domain({ ok: true, value: undefined }))
-    const writeText = vi.fn<AppClientUiBridge['clipboard']['writeText']>(async () => ({
+    const saveImport = vi.fn<AppClientUiBridge['remarkable']['saveImport']>(() =>
+      Promise.resolve(domain({ ok: true, value: undefined })))
+    const writeText = vi.fn<AppClientUiBridge['clipboard']['writeText']>(() => Promise.resolve({
       ok: true,
       value: undefined,
     }))
@@ -78,7 +78,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     ;(window as unknown as { appClient: unknown }).appClient = {
       remarkable: calls,
       clipboard: { writeText },
-    } as unknown
+    }
     return { ...calls, writeText }
   }
 
@@ -92,7 +92,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
   }
 
   function insertButton(): HTMLButtonElement {
-    return screen.getByRole('button', { name: 'Insert page' }) as HTMLButtonElement
+    return screen.getByRole<HTMLButtonElement>('button', { name: 'Insert page' })
   }
 
   async function waitUntilReady(): Promise<void> {
@@ -248,7 +248,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
 
     fireEvent.click(screen.getByRole('radio', { name: /^Another page/ }))
     await screen.findByRole('heading', { name: 'Architecture notes' })
-    const current = screen.getByRole('radio', { name: 'Page 2, current' }) as HTMLInputElement
+    const current = screen.getByRole<HTMLInputElement>('radio', { name: 'Page 2, current' })
     expect(current.checked).toBe(true)
     expect(screen.getByText('Page 1')).toBeTruthy()
     expect(screen.getByText('Page 3')).toBeTruthy()
@@ -303,9 +303,9 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     mount(calls)
 
     await waitFor(() => expect(calls.preview).toHaveBeenCalledTimes(1))
-    const box = screen.getByRole('checkbox', {
+    const box = screen.getByRole<HTMLInputElement>('checkbox', {
       name: 'Preview the current page as soon as this opens',
-    }) as HTMLInputElement
+    })
     expect(box.checked).toBe(true)
 
     fireEvent.click(box)
@@ -321,9 +321,9 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     await waitUntilReady()
 
     expect(test.calls.preview).not.toHaveBeenCalled()
-    expect((screen.getByRole('checkbox', {
+    expect((screen.getByRole<HTMLInputElement>('checkbox', {
       name: 'Preview the current page as soon as this opens',
-    }) as HTMLInputElement).checked).toBe(false)
+    })).checked).toBe(false)
   })
   it('gives each actionable failure its own instruction', async () => {
     const cases = [
@@ -365,10 +365,10 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     expect(test.onClose).toHaveBeenCalledOnce()
     expect(calls.release).not.toHaveBeenCalled()
 
-    await act(async () => pending.resolve(domain({
+    await act(() => Promise.resolve(pending.resolve(domain({
       ok: true,
       value: { operationId: 'operation-late', storageNote: null, autoPreviewOnOpen: false },
-    })))
+    }))))
 
     await waitFor(() => expect(calls.release).toHaveBeenCalledWith('operation-late'))
     expect(calls.release).toHaveBeenCalledOnce()
@@ -400,7 +400,7 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableOverlay', () => {
     await waitFor(() => expect(calls.render).toHaveBeenCalledOnce())
 
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    await act(async () => pending.resolve(domain({ ok: true, value: renderedConst })))
+    await act(() => Promise.resolve(pending.resolve(domain({ ok: true, value: renderedConst }))))
 
     expect(test.onInsert).not.toHaveBeenCalled()
     expect(calls.release).toHaveBeenCalledOnce()

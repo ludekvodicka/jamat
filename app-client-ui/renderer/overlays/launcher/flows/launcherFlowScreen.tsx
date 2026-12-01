@@ -14,7 +14,7 @@ import type { FlowScreenInput, FlowScreenState } from './flowScreenModel'
  */
 export function LauncherFlowScreen(props: {
   state: FlowScreenState
-  dispatch(input: FlowScreenInput): void
+  dispatch: (input: FlowScreenInput) => void
 }): React.JSX.Element {
   const { state, dispatch } = props
   const flow = FlowCatalog.byId(state.flowId)
@@ -75,7 +75,7 @@ export function LauncherFlowScreen(props: {
 /** The same block the create screen draws, for the same reason and with the same refusal to key it. */
 function SetupAgreement(props: {
   setup: SessionSetupAgreement
-  dispatch(input: FlowScreenInput): void
+  dispatch: (input: FlowScreenInput) => void
 }): React.JSX.Element {
   const { setup, dispatch } = props
   return (

@@ -58,7 +58,7 @@ export class VersioningSettings {
   static readonly defaultModeConst: VersioningMode = 'checkpoints'
   static readonly defaultReturnWithinMinutesConst = 5
   static readonly maxReturnWithinMinutesConst = 1_440
-  static readonly defaultSwitchAfterIdleSecondsConst = 20
+  static readonly defaultSwitchAfterIdleSecondsConst = 30
   static readonly maxSwitchAfterIdleSecondsConst = 600
   static readonly defaultCommitSplitRatioConst = 0.75
   static readonly minCommitSplitRatioConst = 0.15

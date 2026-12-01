@@ -23,16 +23,16 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsOverl
     projectNames?: string[]
     openTerminal?: () => Promise<PanelOpenOutcome>
   }) {
-    const prune = vi.fn(async (_body: Record<string, unknown>) =>
-      ({ sessionId: 'old', erased: ['transcript', 'history line'], leftovers: [], notes: ['Memory file m.md was written by this conversation and stays; check what it holds'] }))
-    const project = vi.fn(options?.project ?? (async () => ({ ok: true as const, value: { ok: true as const, value: options?.rows ?? [session('old', 2_000, 'Old task'), session('new', 3_000, 'New task', 'codex')] } })))
-    const appJamat = vi.fn(options?.appJamat ?? (async () => ({ ok: true as const, value: [{
+    const prune = vi.fn((_body: Record<string, unknown>) =>
+      Promise.resolve({ sessionId: 'old', erased: ['transcript', 'history line'], leftovers: [], notes: ['Memory file m.md was written by this conversation and stays; check what it holds'] }))
+    const project = vi.fn(options?.project ?? (() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: options?.rows ?? [session('old', 2_000, 'Old task'), session('new', 3_000, 'New task', 'codex')] } })))
+    const appJamat = vi.fn(options?.appJamat ?? (() => Promise.resolve({ ok: true as const, value: [{
       root: { id: 'root', label: 'Applications', path: 'Q:/Apps' },
       project: { name: 'App', path: 'Q:/Apps/App' },
       sessions: options?.rows ?? [session('old', 2_000, 'Old task'), session('new', 3_000, 'New task', 'codex')],
     }] })))
-    const openHistory = vi.fn(async (_spec: SessionHistoryOpenSpec) =>
-      ({ ok: true as const, value: { ok: true as const, value: { sessionId: 'opened', tabTitle: 'App - 014' } } }))
+    const openHistory = vi.fn((_spec: SessionHistoryOpenSpec) =>
+      Promise.resolve({ ok: true as const, value: { ok: true as const, value: { sessionId: 'opened', tabTitle: 'App - 014' } } }))
     const listing = { projects: (options?.projectNames ?? ['App']).map((name) => ({ name, path: `Q:/Apps/${name}`, lastActivity: null })), entries: [], virtualFolders: [], available: true, truncated: false }
     const bridge = {
       control: {
@@ -54,32 +54,32 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsOverl
             return { ok: false, error: `No stub for ${operation}` }
         },
       },
-      tabs: { publishTerminalRestarted: vi.fn(async () => ({ ok: true as const, value: undefined })) },
+      tabs: { publishTerminalRestarted: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })) },
     }
-    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown })
+    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge })
     const intents = new LauncherIntentStore()
     intents.set({ purpose: 'history' })
     const onClose = vi.fn()
-    const onOpenTerminal = vi.fn(options?.openTerminal ?? (async () => ({ kind: 'opened' as const, panelId: 'tab' })))
+    const onOpenTerminal = vi.fn(options?.openTerminal ?? (() => Promise.resolve({ kind: 'opened' as const, panelId: 'tab' })))
     const view = render(<LauncherOverlay intents={intents} onClose={onClose} onOpenTerminal={onOpenTerminal} onOpenRemoteSettings={vi.fn()} />)
     return { ...view, project, appJamat, openHistory, prune, onClose, onOpenTerminal }
   }
 
   afterEach(() => { cleanup(); vi.restoreAllMocks() })
 
-  it('prunes a row from its context menu after a confirmation, and says what went', async () => {
+  it('purges a row from its context menu after a confirmation, and says what went', async () => {
     const view = mount()
     const rows = await view.findAllByRole('option')
     const old = rows.find((row) => row.textContent?.includes('Old task'))!
     fireEvent.contextMenu(old, { clientX: 10, clientY: 10 })
-    fireEvent.click(await view.findByText('Prune session…'))
+    fireEvent.click(await view.findByText('Purge session…'))
     expect(view.prune).not.toHaveBeenCalled()
 
-    fireEvent.click(view.getByRole('button', { name: 'Prune' }))
+    fireEvent.click(view.getByRole('button', { name: 'Purge' }))
 
     await waitFor(() => expect(view.prune).toHaveBeenCalledWith({ agentId: 'claude', nativeSessionId: 'old', projectPath: 'Q:/Apps/App', createdAt: 1_000 }))
     await waitFor(() => expect(view.getAllByRole('option').some((row) => row.textContent?.includes('Old task'))).toBe(false))
-    expect(view.getByText('Pruned Old task: 2 item(s) deleted.')).toBeTruthy()
+    expect(view.getByText('Purged Old task: 2 item(s) deleted.')).toBeTruthy()
     expect(view.getByText(/Memory file m\.md/)).toBeTruthy()
     expect(view.onClose).not.toHaveBeenCalled()
   })
@@ -155,7 +155,7 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsOverl
 
   it('keeps a failed tab open retry from forking a second session', async () => {
     let count = 0
-    const view = mount({ openTerminal: async () => ++count === 1 ? { kind: 'failed', detail: 'Panel capacity reached' } : { kind: 'opened', panelId: 'tab' } })
+    const view = mount({ openTerminal: () => Promise.resolve(++count === 1 ? { kind: 'failed', detail: 'Panel capacity reached' } : { kind: 'opened', panelId: 'tab' }) })
     await view.findAllByRole('option')
     fireEvent.click(view.getByRole('button', { name: 'Fork' }))
     fireEvent.click(view.getByRole('button', { name: 'Fork session' }))
@@ -181,16 +181,16 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsOverl
     expect(view.onClose).toHaveBeenCalledOnce()
   })
 
-  it('defaults to 2d and sends the selected rolling cutoff for every range', async () => {
+  it('defaults to 7d and sends the selected rolling cutoff for every range', async () => {
     const now = Date.parse('2026-09-13T14:30:00Z')
     vi.spyOn(Date, 'now').mockReturnValue(now)
     const view = mount()
     await view.findAllByRole('option')
-    expect(view.getByRole('button', { name: '2d' }).getAttribute('aria-pressed')).toBe('true')
-    expect(view.appJamat).toHaveBeenLastCalledWith(Date.parse('2026-09-11T14:30:00Z'))
+    expect(view.getByRole('button', { name: '7d' }).getAttribute('aria-pressed')).toBe('true')
+    expect(view.appJamat).toHaveBeenLastCalledWith(Date.parse('2026-09-06T14:30:00Z'))
     for (const [range, cutoff] of [
       ['1d', Date.parse('2026-09-12T14:30:00Z')],
-      ['7d', Date.parse('2026-09-06T14:30:00Z')],
+      ['2d', Date.parse('2026-09-11T14:30:00Z')],
       ['1m', Date.parse('2026-08-14T14:30:00Z')],
       ['all', null],
     ] as const) {

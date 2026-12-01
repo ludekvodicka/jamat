@@ -35,7 +35,7 @@ const callers = { capturedAt: now, windowDays: 30, command: null, recent: [],
 describe('UsagePanel', () => {
   beforeEach(() => {
     read.mockReset()
-    read.mockImplementation(async (operation: string) => ({ ok: true, value: operation === 'usage.get' ? snapshot : operation === 'usage.callers' ? callers : series }))
+    read.mockImplementation((operation: string) => Promise.resolve({ ok: true, value: operation === 'usage.get' ? snapshot : operation === 'usage.callers' ? callers : series }))
     Object.defineProperty(window, 'appClient', { configurable: true, value: { onUsageChanged: () => () => undefined, onUsageCallersChanged: () => () => undefined } })
   })
   afterEach(cleanup)

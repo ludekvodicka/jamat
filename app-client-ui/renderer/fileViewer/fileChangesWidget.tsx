@@ -19,7 +19,7 @@ export function FileChangesWidget(props: {
   release: AppClientUiBridge['fileViewer']['release']
   model: FileChangesViewModel
   visible?: boolean
-  onOpen(value: FileViewerChangedOpen): void
+  onOpen: (value: FileViewerChangedOpen) => void
 }): React.JSX.Element {
   const [opening, setOpening] = useState<string | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
@@ -229,7 +229,7 @@ function FileChangeHistoryGroup(props: {
   sort: FileChangesSortKey
   visible: boolean
   opening: string | null
-  onOpen(entry: FileChangeEntry, baseline: FileChangeBaseline): Promise<void>
+  onOpen: (entry: FileChangeEntry, baseline: FileChangeBaseline | null) => Promise<void>
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const createdLabel = useMemo(() => new Date(props.group.createdAt).toLocaleString(), [props.group.createdAt])
@@ -268,7 +268,7 @@ function FileChangeEntries(props: {
   sort: FileChangesSortKey
   visible: boolean
   opening: string | null
-  onOpen(entry: FileChangeEntry, baseline: FileChangeBaseline | null): Promise<void>
+  onOpen: (entry: FileChangeEntry, baseline: FileChangeBaseline | null) => Promise<void>
   /** False when something above this list failed, so an empty list is not an answer about the tree. */
   measured?: boolean
 }): React.JSX.Element {

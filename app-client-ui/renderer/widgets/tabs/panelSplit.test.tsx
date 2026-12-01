@@ -317,7 +317,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
   function propsFixture(params: Record<string, unknown> = {}): {
     props: IDockviewPanelProps
     updates: Record<string, unknown>[]
-    setParameters(next: Record<string, unknown>): void
+    setParameters: (next: Record<string, unknown>) => void
   } {
     const updates: Record<string, unknown>[] = []
     const listeners: ((params: Record<string, unknown>) => void)[] = []
@@ -698,7 +698,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
 
     it('restores history without grant ids and reads old layouts with an empty history', () => {
       const current = open(open(PanelSplitParams.default(), 'a.md'), 'b.md')
-      const restored = PanelSplitParams.of({ split: JSON.parse(JSON.stringify(current)) })
+      const restored = PanelSplitParams.of({ split: JSON.parse(JSON.stringify(current)) as unknown })
       expect(back(restored).active).toBe('key:a.md')
       const dirty = PanelSplitParams.of({ split: {
         ...current,
@@ -731,7 +731,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
       const b = PanelSplitParams.opened(a.state, itemFixture('b.md'), { key: 'key:a.md', scrollTop: 640 })
       if (!b.ok) throw new Error(b.refusal)
       expect(b.state.history).toEqual([{ ...itemFixture('a.md'), scrollTop: 640 }])
-      const returned = back(PanelSplitParams.of({ split: JSON.parse(JSON.stringify(b.state)) }))
+      const returned = back(PanelSplitParams.of({ split: JSON.parse(JSON.stringify(b.state)) as unknown }))
       expect(returned.items).toEqual([{ ...itemFixture('a.md'), scrollTop: 640 }])
       // A reading of another item, or of the top, keeps no offset.
       const other = PanelSplitParams.opened(b.state, itemFixture('c.md'), { key: 'key:a.md', scrollTop: 90 })
@@ -783,7 +783,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
       expect(atA.state.forward.map((item) => [item.title, item.scrollTop])).toEqual([['c.md', 300], ['b.md', 200]])
       expect(PanelSplitParams.forwardTargetOf(atA.state)?.title).toBe('b.md')
 
-      const again = PanelSplitParams.navigatedForward(PanelSplitParams.of({ split: JSON.parse(JSON.stringify(atA.state)) }))
+      const again = PanelSplitParams.navigatedForward(PanelSplitParams.of({ split: JSON.parse(JSON.stringify(atA.state)) as unknown }))
       if (!again.ok) throw new Error(again.refusal)
       expect(again.state.items).toEqual([{ ...itemFixture('b.md'), scrollTop: 200 }])
       expect(again.state.history.map((item) => item.title)).toEqual(['a.md'])
@@ -924,7 +924,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
       act(() => { result.current.resize(0.7) })
       expect(result.current.state.items.map((item) => item.key)).toEqual(['key:agent.md'])
       expect(updates.at(-1)).toBeDefined()
-      expect((updates.at(-1)?.split as { ratio: number }).ratio).toBe(0.7)
+      expect((updates.at(-1)?.split as { ratio: number } | undefined)?.ratio).toBe(0.7)
     })
 
     it('merges an immediate resize into live external parameters', () => {
@@ -1151,7 +1151,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSplit', () => {
     })
 
     it('resizes from the keyboard in both directions', () => {
-      const onResize = vi.fn()
+      const onResize = vi.fn<(ratio: number) => void>()
       render(
         <PanelSplitLayout ratio={0.5} strip={<div />} pane={<p>document</p>} onResize={onResize}>
           <p>terminal</p>

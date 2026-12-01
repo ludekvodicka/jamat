@@ -23,7 +23,7 @@ vi.mock('electron', () => ({
     writeText: (text: string) => { electronMock.written.push(text) },
     write: (data: { text: string; html: string }) => { electronMock.rich.push(data) },
     readText: () => electronMock.rich.at(-1)?.text ?? '',
-    writeImage: (image: { getSize(): { width: number; height: number } }) => { electronMock.images.push(image.getSize()) },
+    writeImage: (image: { getSize: () => { width: number; height: number } }) => { electronMock.images.push(image.getSize()) },
     readImage: () => ({ getSize: () => electronMock.readBack(electronMock.images.at(-1)) }),
   },
   nativeImage: {
@@ -62,7 +62,7 @@ describe('app-client-ui/app/shell/serviceClipboardIpc', () => {
 
   it('fails the boot when one of its channels has no handler', () => {
     const internals = service as unknown as {
-      assertComplete(channels: typeof ServiceClipboardIpc.channelsConst): void
+      assertComplete: (channels: typeof ServiceClipboardIpc.channelsConst) => void
     }
     expect(() => internals.assertComplete(ServiceClipboardIpc.channelsConst))
       .toThrow(/IPC channel is not registered/)
@@ -107,7 +107,7 @@ describe('app-client-ui/app/shell/serviceClipboardIpc', () => {
       service.initialize()
 
       for (const value of ['data:image/jpeg;base64,AAAA', 'jamat-v3-file://resource/x', 42])
-        expect(await image(value)).toMatchObject({ ok: false, error: expect.stringContaining('PNG data URL') })
+        expect(await image(value)).toMatchObject({ ok: false, error: expect.stringContaining('PNG data URL') as unknown })
       expect(electronMock.images).toEqual([])
     })
 

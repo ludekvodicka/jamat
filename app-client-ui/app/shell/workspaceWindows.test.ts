@@ -47,7 +47,9 @@ const { FakeWindow, screenMock } = vi.hoisted(() => {
       },
     }
 
-    constructor(readonly options: Record<string, unknown>) {
+        readonly options: Record<string, unknown>
+constructor(options: Record<string, unknown>) {
+      this.options = options
       FakeWindow.created.push(this)
     }
 
@@ -159,10 +161,10 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
   } as unknown as AppContext
 
   interface Placement {
-    restoreBounds(
+    restoreBounds: (
       stored: WindowBounds | null,
       workAreas: readonly Rectangle[],
-    ): { rectangle: Rectangle | null; maximized: boolean }
+    ) => { rectangle: Rectangle | null; maximized: boolean }
   }
 
   interface Harness {
@@ -254,8 +256,7 @@ describe('app-client-ui/app/shell/workspaceWindows', () => {
     const closed: string[] = []
     const active = { count: 0 }
     const close = new CloseControl()
-    let registry: WorkspaceWindows
-    registry = new WorkspaceWindows(
+    const registry: WorkspaceWindows = new WorkspaceWindows(
       contextConst,
       store as unknown as ClientStateStore,
       {

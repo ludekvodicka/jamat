@@ -42,7 +42,7 @@ function MenuHost(props: {
   commands: CommandRegistry
   facts?: Partial<TabSessionFacts>
   actions?: readonly SessionAction[]
-  onAction?(action: SessionAction): void
+  onAction?: (action: SessionAction) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(true)
   if (!open)
@@ -266,9 +266,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
     // the catalog block above, and one operation under two names on one menu is what that block's
     // own rule already forbade.
     expect(MenuView.all()).not.toContain('Rerun')
-    expect(MenuView.sections().slice(-2)).toEqual([['Retry setup'], ['Remove…']])
+    expect(MenuView.sections().slice(-2)).toEqual([['Retry setup'], ['End session…']])
 
-    fireEvent.click(MenuView.itemTitled('Remove…'))
+    fireEvent.click(MenuView.itemTitled('End session…'))
 
     expect(onAction).toHaveBeenCalledWith('remove')
     expect(MenuView.isOpen()).toBe(false)
@@ -315,14 +315,14 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
     expect(labels).not.toContain('Todo list')
   })
 
-  it('puts Finish session and Finish and prune session in a section under Restart session of a running row', () => {
+  it('puts Finish session and Finish and purge session in a section under Restart session of a running row', () => {
     const onAction = vi.fn()
     render(<MenuHost commands={new CommandRegistry()} actions={['finalize', 'erase']} onAction={onAction} />)
 
     const sections = MenuView.sections()
     const restart = sections.findIndex((section) => section.includes('Restart session'))
-    expect(sections[restart + 1]).toEqual(['Finish session', 'Finish and prune session…'])
-    expect(MenuView.all()).not.toContain('Prune session…')
+    expect(sections[restart + 1]).toEqual(['Finish session', 'Finish and purge session…'])
+    expect(MenuView.all()).not.toContain('Purge session…')
     fireEvent.click(MenuView.itemTitled('Finish session'))
 
     expect(onAction).toHaveBeenCalledWith('finalize')
@@ -333,10 +333,10 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
     render(<MenuHost commands={new CommandRegistry()} facts={{ ended: true }} actions={['remove']} />)
 
     expect(MenuView.all()).not.toContain('Memory files…')
-    expect(MenuView.sections().at(-1)).toEqual(['Remove…'])
+    expect(MenuView.sections().at(-1)).toEqual(['End session…'])
   })
 
-  it('offers Prune session after Remove on an ended row and arms it on the clicked row', () => {
+  it('offers Purge session after End session on an ended row and arms it on the clicked row', () => {
     const onAction = vi.fn()
     render(<MenuHost
       commands={new CommandRegistry()}
@@ -345,14 +345,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
       onAction={onAction}
     />)
 
-    expect(MenuView.sections().at(-1)).toEqual(['Remove…', 'Prune session…'])
-    fireEvent.click(MenuView.itemTitled('Prune session…'))
+    expect(MenuView.sections().at(-1)).toEqual(['End session…', 'Purge session…'])
+    expect(MenuView.itemTitled('End session…').getAttribute('title')).toContain('History (Ctrl+H)')
+    expect(MenuView.itemTitled('Purge session…').getAttribute('title')).toContain('permanently deletes')
+    fireEvent.click(MenuView.itemTitled('Purge session…'))
 
     expect(onAction).toHaveBeenCalledWith('erase')
     expect(MenuView.isOpen()).toBe(false)
   })
 
-  it('offers Update main copy on a landed row beside Remove, and runs it on the clicked row', () => {
+  it('offers Update main copy on a landed row beside End session, and runs it on the clicked row', () => {
     const onAction = vi.fn()
     render(<MenuHost
       commands={new CommandRegistry()}
@@ -361,7 +363,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu', ()
       onAction={onAction}
     />)
 
-    expect(MenuView.sections().slice(-2)).toEqual([['Update main copy'], ['Remove…']])
+    expect(MenuView.sections().slice(-2)).toEqual([['Update main copy'], ['End session…']])
     fireEvent.click(MenuView.itemTitled('Update main copy'))
 
     expect(onAction).toHaveBeenCalledWith('updateMain')

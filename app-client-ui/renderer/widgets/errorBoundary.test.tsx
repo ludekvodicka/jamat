@@ -75,6 +75,7 @@ describe('app-client-ui/renderer/widgets/errorBoundary', () => {
   it('carries a thrown value that is not an Error', () => {
     quiet()
     function ThrowsString(): React.JSX.Element {
+      // eslint-disable-next-line typescript/only-throw-error -- test verifies ErrorBoundary handles non-Error throws
       throw 'no records'
     }
 

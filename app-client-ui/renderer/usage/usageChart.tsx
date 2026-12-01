@@ -11,11 +11,11 @@ export type ChartReadoutOf = (x: number | string) => ChartReadout | null
 /** The part of a Vega scale this chart reads: continuous (time, quantity) or band (ordinal bars). */
 export interface ChartScale {
   (value: unknown): number
-  range(): number[]
-  domain(): unknown[]
-  invert?(position: number): Date | number
-  bandwidth?(): number
-  step?(): number
+  range: () => number[]
+  domain: () => unknown[]
+  invert?: (position: number) => Date | number
+  bandwidth?: () => number
+  step?: () => number
 }
 
 interface Hover { left: number; top: number; height: number; flip: boolean; readout: ChartReadout }

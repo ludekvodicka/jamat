@@ -13,8 +13,8 @@ import {
 export function RemarkableOverlay(props: {
   /** The terminal the card was opened over; where a project-scoped import lands is resolved from it. */
   sessionId: string
-  onInsert(path: string): boolean
-  onClose(): void
+  onInsert: (path: string) => boolean
+  onClose: () => void
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null)
   const [state, setState] = useState<RemarkableOverlayState>(() => RemarkableModel.initial().state)
@@ -243,7 +243,7 @@ export function RemarkableOverlay(props: {
  */
 function RemarkablePreview(props: {
   state: RemarkableOverlayState
-  dispatch(input: RemarkableInput): void
+  dispatch: (input: RemarkableInput) => void
 }): React.JSX.Element {
   const { state } = props
   return (
@@ -265,7 +265,7 @@ function RemarkablePreview(props: {
 
 function RemarkablePreviewNote(props: {
   state: RemarkableOverlayState
-  dispatch(input: RemarkableInput): void
+  dispatch: (input: RemarkableInput) => void
 }): React.JSX.Element {
   const { state } = props
   if (state.previewPhase === 'loading')

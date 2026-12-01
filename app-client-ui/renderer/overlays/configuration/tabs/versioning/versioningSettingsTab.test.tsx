@@ -42,7 +42,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     }
     const onDirtyChange = vi.fn()
     const view = render(<VersioningSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, fields, view }
   }
 
@@ -69,7 +69,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     expect(save().disabled).toBe(true)
     fireEvent.change(svn, { target: { value: '/commit-svn' } })
     fireEvent.change(view.getByLabelText('Git'), { target: { value: '/commit-git' } })
-    await act(async () => { fireEvent.click(save()) })
+    await act(() => { fireEvent.click(save()); return Promise.resolve() })
     expect(saved).toEqual([expect.objectContaining({ finishCommitCommands: { svn: '/commit-svn', git: '/commit-git' } })])
     fireEvent.click(view.getAllByText('Reset to default').at(-1)!)
     expect((view.getByLabelText('SVN') as HTMLInputElement).value).toBe("Commit this session's changes to SVN.")
@@ -81,7 +81,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     expect(toggle).toBeChecked()
     fireEvent.click(toggle)
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[1]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[1]); return Promise.resolve() })
     expect(saved).toEqual([expect.objectContaining({ activateSessionOnCommit: false })])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     fireEvent.click(view.getAllByText('Reset to default')[1])
@@ -100,7 +100,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     fireEvent.click(activate)
     expect(returning).toBeDisabled()
     expect(returning).not.toBeChecked()
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[1]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[1]); return Promise.resolve() })
     expect(fields).toEqual(['commitReview'])
     expect(saved).toEqual([expect.objectContaining({ activateSessionOnCommit: false, returnToPreviousSessionAfterCommit: false })])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
@@ -118,7 +118,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     expect(within).toHaveValue(5)
 
     fireEvent.change(within, { target: { value: '20' } })
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[1]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[1]); return Promise.resolve() })
 
     expect(saved).toEqual([expect.objectContaining({ returnToPreviousSessionWithinMinutes: 20 })])
     fireEvent.click(view.getByLabelText('Return to the previous session after the commit'))
@@ -134,7 +134,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     expect(toggle).toBeChecked()
     fireEvent.click(toggle)
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[2]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[2]); return Promise.resolve() })
     expect(saved).toEqual([expect.objectContaining({ closeCommitOnSuccess: false })])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
     expect(view.getByLabelText('Activate session when an agent opens a commit dialog')).toBeChecked()
@@ -157,11 +157,11 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
     // The first section's own Save, which leaves the second one's edit exactly where it was.
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[0]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[0]); return Promise.resolve() })
     expect(saved).toEqual([{ mode: 'checkpoints', diffTool: { kind: 'internal' } }])
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
-    await act(async () => { fireEvent.click(view.getAllByText('Save')[4]) })
+    await act(() => { fireEvent.click(view.getAllByText('Save')[4]); return Promise.resolve() })
     expect(saved).toEqual([{ mode: 'checkpoints', diffTool: { kind: 'internal' } }, { primaryVcs: 'git' }])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   })

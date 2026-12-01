@@ -25,7 +25,10 @@ describe('app-client-ui/renderer/overlays/launcher/flows/flowScreenModel', () =>
   }
 
   class Run {
-    private constructor(public step: FlowScreenStep) {}
+        public step: FlowScreenStep
+private constructor(step: FlowScreenStep) {
+      this.step = step
+    }
 
     static opened(created: CreateScreenState = options()): Run {
       return new Run(FlowScreenModel.opened('feature-request', created))

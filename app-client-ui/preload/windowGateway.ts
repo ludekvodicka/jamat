@@ -1,11 +1,18 @@
-import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import { ipcRenderer } from 'electron'
 import type { ProcessPowerMessage } from '../../lib-orchestrator/shared/processWire.types'
 import { ProcessCalls } from '../../lib-orchestrator/shared/processCalls'
 import type { WindowMessage } from '../../lib-orchestrator/shared/windowWire.types'
 import type { IpcResult } from '../shared/appClientUiIpc'
 
 type FrameListener = (...args: readonly unknown[]) => void | Promise<void>
-type RendererPort = IpcRendererEvent['ports'][number]
+interface RendererPort {
+  onmessage: ((event: { data: WindowMessage }) => void) | null
+  onmessageerror: (() => void) | null
+  postMessage: (message: unknown) => void
+  addEventListener: (type: 'close', listener: () => void) => void
+  start: () => void
+  close: () => void
+}
 
 export class WindowGateway {
   private readonly listeners: Map<string, Set<FrameListener>>
@@ -25,8 +32,12 @@ export class WindowGateway {
     ipcRenderer.on('jamat:power', (_event, message: ProcessPowerMessage) => this.power(message))
     ipcRenderer.on('jamat:gateway-port', event => {
       if (event.ports.length !== 1) throw new Error('Gateway requires one window endpoint')
-      this.connect(event.ports[0])
+      this.connect(WindowGateway.asPort(event.ports[0]))
     })
+  }
+
+  private static asPort(port: unknown): RendererPort {
+    return port as RendererPort
   }
 
   async invoke(channel: string, ...args: readonly unknown[]): Promise<IpcResult<unknown>> {
@@ -52,7 +63,7 @@ export class WindowGateway {
     this.closed = false
     this.port = port
     this.calls = new ProcessCalls({ send: message => port.postMessage(message),
-      invoke: async () => { throw new Error('Renderer calls are not accepted') },
+      invoke: () => Promise.reject(new Error('Renderer calls are not accepted')),
       event: (target, name, payload) => {
         if (target !== 'window' || name !== 'remote:changed' || !Array.isArray(payload) || payload.length !== 0)
           throw new Error('Unknown gateway window event')

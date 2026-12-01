@@ -481,7 +481,7 @@ class RemarkableSettingsDependencyView {
         action: null,
       }
     // Two members carry three kinds each, so TypeScript cannot narrow the rest to never here.
-    else throw new Error(`Unknown reMarkable dependency status: ${status.kind}`)
+    else throw new Error(`Unknown reMarkable dependency status: ${String(status.kind)}`)
   }
 
   private static installable(

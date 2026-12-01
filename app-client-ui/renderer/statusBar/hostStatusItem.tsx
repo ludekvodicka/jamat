@@ -14,12 +14,12 @@ import { useSessionsSnapshot } from '../views/sessionsTree/useSessionsSnapshot'
 import { ContextMenu, type ContextMenuPosition } from '../widgets/contextMenu'
 
 export interface HostStatusPorts {
-  reportError(message: string): void
-  startHost(): Promise<IpcResult<SessionsOpResult>>
-  restartHost(hostInstanceId: string): Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
-  stopHost(hostInstanceId: string): Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
-  confirmHostRestart(liveCount: number): Promise<IpcResult<boolean>>
-  confirmHostStop(liveCount: number, workingAgents?: readonly string[]): Promise<IpcResult<boolean>>
+  reportError: (message: string) => void
+  startHost: () => Promise<IpcResult<SessionsOpResult>>
+  restartHost: (hostInstanceId: string) => Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
+  stopHost: (hostInstanceId: string) => Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
+  confirmHostRestart: (liveCount: number) => Promise<IpcResult<boolean>>
+  confirmHostStop: (liveCount: number, workingAgents?: readonly string[]) => Promise<IpcResult<boolean>>
 }
 
 type HostAction = 'restart' | 'stop'
@@ -27,8 +27,8 @@ type HostAction = 'restart' | 'stop'
 interface HostActionSpec {
   verb: string
   busyText: string
-  confirm(ports: HostStatusPorts, liveCount: number, workingAgents?: readonly string[]): Promise<IpcResult<boolean>>
-  run(ports: HostStatusPorts, hostInstanceId: string): Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
+  confirm: (ports: HostStatusPorts, liveCount: number, workingAgents?: readonly string[]) => Promise<IpcResult<boolean>>
+  run: (ports: HostStatusPorts, hostInstanceId: string) => Promise<IpcResult<SessionsOpResult<HostStopWarnings>>>
 }
 
 const hostActionsConst: Record<HostAction, HostActionSpec> = {

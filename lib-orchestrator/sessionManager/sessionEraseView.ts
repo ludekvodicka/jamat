@@ -17,7 +17,7 @@ export class SessionEraseView {
     antigravityHome?: string
     /** Claude Code's temporary root: `CLAUDE_CODE_TMPDIR`, else the system one. */
     temporaryRoot: string
-    transcripts: Pick<ProviderTranscriptView, 'subagentFiles'>
+    transcripts: Pick<ProviderTranscriptView, 'subagentFiles' | 'antigravityChildIds'>
   }): Partial<Record<SessionAgentId, AgentHistoryEraser>> {
     return {
       claude: new ClaudeHistoryEraser({ homes: options.claudeHomes, temporaryRoot: options.temporaryRoot }),
@@ -30,7 +30,10 @@ export class SessionEraseView {
         // not tied to the account that ran it, because profiles share the rollouts and databases.
         client: () => new CodexAppServerClient({ onNotification: () => undefined }),
       }),
-      antigravity: new AntigravityHistoryEraser({ home: options.antigravityHome }),
+      antigravity: new AntigravityHistoryEraser({
+        home: options.antigravityHome,
+        childrenOf: (conversationId) => options.transcripts.antigravityChildIds(conversationId),
+      }),
     }
   }
 }

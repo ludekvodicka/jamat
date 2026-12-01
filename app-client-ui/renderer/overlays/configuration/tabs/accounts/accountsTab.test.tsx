@@ -82,8 +82,8 @@ afterEach(() => { cleanup(); ConfigurationLastTab.reset(); vi.unstubAllGlobals()
 describe('AccountsTab', () => {
   it('reports dirty changes through ConfigurationOverlay without a parent feedback loop', async () => {
     const close = vi.fn()
-    await act(async () => { render(<ConfigurationOverlay request={{ requestId: 1, tab: 'accounts' }}
-      worktreeSetupIntents={new WorktreeSetupIntentStore()} onClose={close} />) })
+    await act(() => { render(<ConfigurationOverlay request={{ requestId: 1, tab: 'accounts' }}
+      worktreeSetupIntents={new WorktreeSetupIntentStore()} onClose={close} />); return Promise.resolve() })
     expect(screen.queryByLabelText('Unsaved changes')).toBeNull()
     fireEvent.change(screen.getByLabelText('Account label'), { target: { value: 'Second' } })
     expect(screen.getAllByLabelText('Unsaved changes')).toHaveLength(1)
@@ -99,14 +99,14 @@ describe('AccountsTab', () => {
 
   it('offers enabled active accounts a fresh login while disabled accounts have no login action', async () => {
     views = [main, { ...views[1], state: 'active' }, { ...views[1], accountId: 'disabled', label: 'Disabled', state: 'disabled' }]
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     expect(screen.getAllByRole('button', { name: 'Log in again' })).toHaveLength(1)
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log in again' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Log in again' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.login')).toEqual([{ accountId: 'work' }])
   })
 
   it('shows main without mutations, profiles with problems, and confirms safe removal', async () => {
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     const mainSection = screen.getByText('claude: Main').closest('section')!
     expect(within(mainSection).queryByRole('button')).toBeNull()
     expect(screen.getByRole('alert').textContent).toBe('Profile needs attention')
@@ -114,27 +114,27 @@ describe('AccountsTab', () => {
     fireEvent.click(within(workSection).getByRole('button', { name: 'Remove' }))
     expect(bridge.bodiesOf('accounts.remove')).toEqual([])
     expect(screen.getByText(/The main profile stays untouched/)).toBeTruthy()
-    await act(async () => { fireEvent.click(within(workSection).getByRole('button', { name: 'Confirm remove' })) })
+    await act(() => { fireEvent.click(within(workSection).getByRole('button', { name: 'Confirm remove' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.remove')).toEqual([{ accountId: 'work' }])
   })
   it('adds and logs in, renames, disables and retries login through operations', async () => {
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     fireEvent.change(screen.getByLabelText('Account label'), { target: { value: 'Second' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add Claude account' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Add Claude account' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.add')).toEqual([{ agentId: 'claude', label: 'Second' }])
     expect(bridge.bodiesOf('accounts.login')).toEqual([{ accountId: 'new' }])
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
     fireEvent.change(screen.getByLabelText('New label'), { target: { value: 'Office' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save label' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Save label' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.rename')).toEqual([{ accountId: 'work', label: 'Office' }])
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Disable' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Disable' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.setEnabled')).toEqual([{ accountId: 'work', enabled: false }])
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Log in again' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Log in again' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.login')).toEqual([{ accountId: 'new' }, { accountId: 'work' }])
   })
   it('refreshes completion pushes and unsubscribes on navigation', async () => {
     vi.useFakeTimers()
-    const view = await act(async () => render(<AccountsTab onDirtyChange={() => {}} />))
+    const view = await act(() => Promise.resolve(render(<AccountsTab onDirtyChange={() => {}} />)))
     views = [main, { ...views[1], state: 'active', identity: { key: 'org/second', label: 'second@test' }, profileProblem: null }]
     await act(async () => { changed(); await vi.advanceTimersByTimeAsync(100) })
     expect(screen.getByText(/second@test/)).toBeTruthy()
@@ -143,16 +143,16 @@ describe('AccountsTab', () => {
   })
 
   it('adds Codex and opens its managed login terminal through the Codex button', async () => {
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     fireEvent.change(screen.getByLabelText('Account label'), { target: { value: 'Codex work' } })
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add Codex account' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Add Codex account' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.add')).toEqual([{ agentId: 'codex', label: 'Codex work' }])
     expect(bridge.bodiesOf('accounts.login')).toEqual([{ accountId: 'new' }])
   })
 
   it('shows each account its used 5-hour and weekly limits and follows usage pushes', async () => {
     vi.useFakeTimers()
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     const mainQuota = screen.getByRole('group', { name: 'Main quota' })
     expect(within(mainQuota).getByRole('progressbar', { name: 'Main 5-hour used' }).getAttribute('aria-valuenow')).toBe('12')
     expect(within(mainQuota).getByRole('progressbar', { name: 'Main weekly used' }).getAttribute('aria-valuenow')).toBe('64')
@@ -170,18 +170,18 @@ describe('AccountsTab', () => {
       .mockResolvedValueOnce({ ok: false, error: 'clipboard busy' })
     vi.stubGlobal('appClient', { control: bridge.bridge(), onAgentSettingsChanged: () => unsubscribe, onUsageChanged: () => () => {}, clipboard: { writeText } })
     views = [main, { ...views[1], profileProblem: null, loginLink: 'https://claude.com/cai/oauth/authorize?state=s' }]
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     expect(within(screen.getByText('claude: Main').closest('section')!).queryByRole('button', { name: 'Copy sign-in link' })).toBeNull()
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' })); return Promise.resolve() })
     expect(writeText).toHaveBeenCalledExactlyOnceWith('https://claude.com/cai/oauth/authorize?state=s')
     expect(screen.getByRole('status').textContent).toContain('browser profile of this account')
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Copy sign-in link' })); return Promise.resolve() })
     expect(screen.queryByRole('status')).toBeNull()
     expect(screen.getByRole('alert').textContent).toBe('Copying the sign-in link failed: clipboard busy')
   })
 
   it('stores, switches, clears, starts new login, and removes saved Antigravity logins', async () => {
-    await act(async () => { render(<AccountsTab onDirtyChange={() => {}} />) })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
     const section = screen.getByText('Antigravity logins').closest('section')!
     expect(section.textContent).toContain('Current login: stored as Alice (alice@example.com · Pro)')
     const bobQuota = within(section).getByRole('group', { name: 'Bob saved quota' })
@@ -189,41 +189,41 @@ describe('AccountsTab', () => {
     expect(within(bobQuota).getByRole('progressbar', { name: 'Bob weekly used' }).getAttribute('aria-valuenow')).toBe('74')
 
     fireEvent.change(within(section).getByLabelText('Store current login as'), { target: { value: 'Backup' } })
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Store current login' })) })
+    await act(() => { fireEvent.click(within(section).getByRole('button', { name: 'Store current login' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.store')).toEqual([{ label: 'Backup' }])
 
     const switchButtons = within(section).getAllByRole('button', { name: 'Switch login' })
     expect((switchButtons[0] as HTMLButtonElement).disabled).toBe(true)
     expect((switchButtons[1] as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => { fireEvent.click(switchButtons[1]) })
+    await act(() => { fireEvent.click(switchButtons[1]); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.switch')).toEqual([{ slotId: 'bob-5678' }])
 
     const switchReopenButtons = within(section).getAllByRole('button', { name: 'Switch & reopen' })
     expect((switchReopenButtons[0] as HTMLButtonElement).disabled).toBe(true)
     expect((switchReopenButtons[1] as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => { fireEvent.click(switchReopenButtons[1]) })
+    await act(() => { fireEvent.click(switchReopenButtons[1]); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.switch')).toEqual([
       { slotId: 'bob-5678' },
       { slotId: 'bob-5678', reopenRunning: true },
     ])
 
-    const newLoginButton = within(section).getByRole('button', { name: 'New login' }) as HTMLButtonElement
+    const newLoginButton = within(section).getByRole<HTMLButtonElement>('button', { name: 'New login' })
     expect(newLoginButton.disabled).toBe(true)
 
     fireEvent.click(within(section).getByRole('button', { name: 'Clear current login' }))
     expect(bridge.bodiesOf('accounts.antigravity.clear')).toEqual([])
     antigravityLogins = { ...antigravityLogins, currentPresent: false, activeSlotId: null, currentEmail: null, currentPlanTier: null,
       logins: antigravityLogins.logins.map(slot => ({ ...slot, active: false })) }
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Confirm clear' })) })
+    await act(() => { fireEvent.click(within(section).getByRole('button', { name: 'Confirm clear' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.clear')).toEqual([{}])
 
-    expect((within(section).getByRole('button', { name: 'New login' }) as HTMLButtonElement).disabled).toBe(false)
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'New login' })) })
+    expect((within(section).getByRole<HTMLButtonElement>('button', { name: 'New login' })).disabled).toBe(false)
+    await act(() => { fireEvent.click(within(section).getByRole('button', { name: 'New login' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.login')).toEqual([{}])
 
     const removeButtons = within(section).getAllByRole('button', { name: 'Remove' })
     fireEvent.click(removeButtons[0])
-    await act(async () => { fireEvent.click(within(section).getByRole('button', { name: 'Confirm remove' })) })
+    await act(() => { fireEvent.click(within(section).getByRole('button', { name: 'Confirm remove' })); return Promise.resolve() })
     expect(bridge.bodiesOf('accounts.antigravity.remove')).toEqual([{ slotId: 'alice-1234' }])
   })
 })

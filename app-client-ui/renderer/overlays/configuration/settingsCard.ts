@@ -112,7 +112,7 @@ export class SettingsCard {
 
 /** What a card's effect runner is handed: the one way back into its model. */
 export interface SettingsCardPorts<TInput> {
-  dispatch(input: TInput): void
+  dispatch: (input: TInput) => void
 }
 
 /**

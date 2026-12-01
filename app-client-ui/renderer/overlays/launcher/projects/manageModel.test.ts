@@ -13,10 +13,15 @@ import {
 
 describe('app-client-ui/renderer/overlays/launcher/manageModel', () => {
   class Run {
-    private constructor(
-      readonly state: ManageState,
-      readonly effects: readonly ManageEffect[],
-    ) {}
+        readonly state: ManageState
+    readonly effects: readonly ManageEffect[]
+private constructor(
+      state: ManageState,
+      effects: readonly ManageEffect[],
+    ) {
+      this.state = state
+      this.effects = effects
+    }
 
     static onProject(): Run {
       return new Run(ManageModel.initial(), []).then({

@@ -27,7 +27,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishWorkflow', () => {
         ['check-finish', 'Check again', false, 'check'], ['close-session', 'Close session', false, 'close'],
         ['cancel-finish', 'Back to work', false, 'cancel']])
     expect(section.actions.every((action) => action.command?.operation === 'sessions.finishMain')).toBe(true)
-    expect(section.actions.find((action) => action.id === 'close-session')?.confirm).toBeDefined()
+    expect(section.actions.find((action) => action.id === 'close-session')?.confirm).toContain('History (Ctrl+H)')
+    expect(section.actions.find((action) => action.id === 'commit-close')?.note).toContain('History (Ctrl+H)')
   })
 
   it('offers Check again, Close session and Back to work when no VCS was read', () => {

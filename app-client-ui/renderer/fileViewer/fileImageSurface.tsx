@@ -9,7 +9,7 @@ import { useImageViewer, type ImageViewerSource } from './imageViewer'
 export function FileImageSurface(props: {
   name: string
   children: React.ReactNode
-  onAskSelection?(line: number, selection: string): void
+  onAskSelection?: (line: number, selection: string) => void
 }): React.JSX.Element {
   const image = useImageViewer()
   const [menu, setMenu] = useState<{ source: ImageViewerSource; position: ContextMenuPosition; origin: HTMLElement | null } | null>(null)
@@ -84,7 +84,7 @@ export function FileImageSurface(props: {
 
 type FileImageStatus = { kind: 'done' | 'error'; text: string }
 
-function useFileImageStatus(): { show(status: FileImageStatus): void; element: React.JSX.Element | null } {
+function useFileImageStatus(): { show: (status: FileImageStatus) => void; element: React.JSX.Element | null } {
   const [status, setStatus] = useState<FileImageStatus | null>(null)
   useEffect(() => {
     if (status === null) return

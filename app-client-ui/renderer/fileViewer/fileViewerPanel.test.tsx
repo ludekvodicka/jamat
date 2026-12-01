@@ -60,11 +60,11 @@ class PanelHarness {
       truncated: false,
     }
     const fileViewer = {
-      restore: vi.fn(async () => ({
+      restore: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: queue.shift() ?? PanelHarness.document() },
       })),
-      text: vi.fn(async () => ({
+      text: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: {
           ok: true as const,
@@ -73,20 +73,20 @@ class PanelHarness {
           contentVersion: '24:1',
         },
       })),
-      version: vi.fn(async () => ({
+      version: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, kind: 'unchanged' as const },
       })),
-      release: vi.fn(async () => ({ ok: true as const, value: undefined })),
-      rootDirectory: vi.fn(async () => ({
+      release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+      rootDirectory: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: directory },
       })),
-      documentDirectory: vi.fn(async () => ({
+      documentDirectory: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: directory },
       })),
-      openEntry: vi.fn(async () => ({
+      openEntry: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: PanelHarness.document() },
       })),
@@ -95,7 +95,7 @@ class PanelHarness {
       copyPath: vi.fn(),
     }
     const fileChanges = {
-      list: vi.fn(async () => ({
+      list: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: false as const, code: 'no-vcs' as const, detail: 'nothing here' },
       })),
@@ -111,7 +111,7 @@ class PanelHarness {
   static panel(params: Record<string, unknown>): {
     props: FileViewerPanelProps
     history: PanelHistoryRegistry
-    emit(patch: Record<string, unknown>): void
+    emit: (patch: Record<string, unknown>) => void
     updateParameters: ReturnType<typeof vi.fn>
     close: ReturnType<typeof vi.fn>
   } {
@@ -210,9 +210,9 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPanel', () => {
     const panel = PanelHarness.panel({ ...PanelHarness.workspaceParams(), zoom: 1.25, ratio: 0.6 })
     const source = (text: string) => {
       const viewer = { ...controller.fileViewer,
-        restore: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: PanelHarness.document() } })),
-        text: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, kind: 'text' as const, text, contentVersion: '24:1' } })),
-        release: vi.fn(async () => ({ ok: true as const, value: undefined })),
+        restore: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: PanelHarness.document() } })),
+        text: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, kind: 'text' as const, text, contentVersion: '24:1' } })),
+        release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
       }
       return { viewer, directories: viewer, changes: controller.fileChanges } as unknown as FileViewerPanelProps['ports']
     }
@@ -223,7 +223,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPanel', () => {
       contentRevision: () => revision } as SessionWorkspacePorts
     vi.spyOn(SessionWorkspaceProviders, 'forTarget').mockReturnValue(workspace)
     const remote = {} as SnapshotStore<RemoteConnectionsSnapshot>
-    const content = (endpoint: string) => <SessionContentPanel params={{ ...panel.props.params,
+    const content = (endpoint: string) => <SessionContentPanel params={{ ...(panel.props.params as Record<string, unknown>),
       target: { kind: 'remote', remoteEndpointId: endpoint, sessionId: 'session-1' } }} remote={remote}>
       {(ports, changes) => <FileViewerPanel {...panel.props} ports={ports} changesPorts={changes} />}
     </SessionContentPanel>
@@ -509,7 +509,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /b\.ts/ }))
 
     act(() => panel.emit({ newerParameter: 'keep-me' }))
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     await waitFor(() => expect(panel.updateParameters).toHaveBeenCalled())
     expect(panel.updateParameters).toHaveBeenLastCalledWith(expect.objectContaining({

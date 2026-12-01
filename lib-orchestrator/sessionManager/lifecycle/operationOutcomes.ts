@@ -106,6 +106,10 @@ export class OperationOutcomes {
     return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
   }
 
+  static archivedRestoreFailed(sessionId: string): { ok: false; code: 'op-rejected'; detail: string } {
+    return { ok: false, code: 'op-rejected', detail: `Session ${sessionId} is archived and could not be moved back to the records` }
+  }
+
   static targetOf(record: SessionRecord): RuntimeRef | null {
     if (!record.binding) return null
     return {

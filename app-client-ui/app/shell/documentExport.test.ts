@@ -17,7 +17,7 @@ describe('DocumentExport', () => {
   it('writes HTML as given and PDF as printed, replacing an earlier export', async () => {
     const root = await mkdtemp(join(tmpdir(), 'document-export-'))
     roots.push(root)
-    const print = vi.fn(async () => new Uint8Array([37, 80, 68, 70]))
+    const print = vi.fn(() => Promise.resolve(new Uint8Array([37, 80, 68, 70])))
     const exporter = new DocumentExport({ print })
     const source = join(root, 'notes.md')
     await writeFile(join(root, 'notes.html'), 'old')

@@ -48,6 +48,7 @@ interface ClientStateFields {
   sessionFilters?: readonly SavedSessionsFilter[]
   sessionGroups?: readonly SessionGroupAssignment[]
   sessionsShownWhenRemote?: readonly string[]
+  collapsedSessionGroups?: readonly SessionGroup[]
   splitPins?: SplitPinsBySession
   newSessionAgent?: SessionAgentId
 }
@@ -200,9 +201,23 @@ export class ClientStateStore {
 
   pruneSessionGroups(groupIds: readonly SessionGroup[]): boolean {
     const current = this.loadSessionGroups()
+    const currentCollapsed = this.loadCollapsedSessionGroups()
     if (this.readFailed) return this.refuseReadFailure()
     const kept = current.filter(assignment => assignment.group !== 'none' && groupIds.includes(assignment.group))
-    return kept.length === current.length || this.saveSessionGroups(kept)
+    const keptCollapsed = currentCollapsed.filter((group) => groupIds.includes(group))
+    const assignmentsChanged = kept.length !== current.length
+    const collapsedChanged = keptCollapsed.length !== currentCollapsed.length
+    if (!assignmentsChanged && !collapsedChanged) return true
+    const written = this.write(
+      {
+        ...this.documentOnDisk(),
+        ...(assignmentsChanged ? { sessionGroups: structuredClone(kept) } : {}),
+        ...(collapsedChanged ? { collapsedSessionGroups: structuredClone(keptCollapsed) } : {}),
+      },
+      { snapshotLayout: false },
+    )
+    if (written && assignmentsChanged) for (const listener of this.groupListeners) listener(this.loadSessionGroups())
+    return written
   }
 
   /**
@@ -249,6 +264,19 @@ export class ClientStateStore {
         ...this.documentOnDisk(),
         sessionsShownWhenRemote: SessionsGroupsState.withShownWhenRemote(this.loadShownWhenRemote(), key, shown),
       },
+      { snapshotLayout: false },
+    )
+  }
+
+  loadCollapsedSessionGroups(): readonly SessionGroup[] {
+    return structuredClone(this.documentOnDisk().collapsedSessionGroups ?? [])
+  }
+
+  saveCollapsedSessionGroups(groups: readonly SessionGroup[]): boolean {
+    if (!SessionsGroupsState.isCollapsedGroupsList(groups))
+      throw new Error('Refusing to store invalid collapsed session groups')
+    return this.write(
+      { ...this.documentOnDisk(), collapsedSessionGroups: structuredClone(groups) },
       { snapshotLayout: false },
     )
   }
@@ -494,6 +522,7 @@ export class ClientStateStore {
       sessionPins?: unknown
       sessionGroups?: unknown
       sessionsShownWhenRemote?: unknown
+      collapsedSessionGroups?: unknown
       splitPins?: unknown
       newSessionAgent?: unknown
     }
@@ -513,6 +542,9 @@ export class ClientStateStore {
       // default now, so every key it held is already hidden.
       ...(document.sessionsShownWhenRemote === undefined ? {} : {
         sessionsShownWhenRemote: SessionsGroupsState.coerceShownWhenRemote(document.sessionsShownWhenRemote, report),
+      }),
+      ...(document.collapsedSessionGroups === undefined ? {} : {
+        collapsedSessionGroups: SessionsGroupsState.coerceCollapsedGroups(document.collapsedSessionGroups, report),
       }),
       ...(document.sessionFilters === undefined ? {} : {
         sessionFilters: SessionsFilterState.coerceSaved(document.sessionFilters, report),
@@ -657,8 +689,8 @@ export class ClientStateStore {
     let prevObj: Record<string, unknown>
     let nextObj: Record<string, unknown>
     try {
-      const a = JSON.parse(previous)
-      const b = JSON.parse(next)
+      const a: unknown = JSON.parse(previous)
+      const b: unknown = JSON.parse(next)
       if (!a || typeof a !== 'object' || Array.isArray(a) || !b || typeof b !== 'object' || Array.isArray(b))
         return true
       prevObj = a as Record<string, unknown>
@@ -679,7 +711,7 @@ export class ClientStateStore {
       return JSON.stringify(value.map((group) => {
         if (!group || typeof group !== 'object') return null
         const data = (group as { data?: { id?: unknown; views?: unknown } }).data
-        const views = Array.isArray(data?.views) ? [...data.views].sort() : []
+        const views = Array.isArray(data?.views) ? [...(data.views as unknown[])].sort() : []
         return { id: data?.id ?? null, views }
       }))
     }

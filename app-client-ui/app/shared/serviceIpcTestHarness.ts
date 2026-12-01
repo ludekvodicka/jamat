@@ -42,7 +42,7 @@ export function bindService<T extends ServiceIpcBase<IpcChannelSet> & { setCalle
     onCaller: (event: 'loaded' | 'gone', listener: ((caller: ServiceCaller) => void) | ((caller: ServiceCaller, reason: ServiceCallerGoneReason) => void)) => {
       if (event === 'gone') { gone.add(listener); return () => { gone.delete(listener) } }
       else if (event === 'loaded') return () => undefined
-      else throw new Error(`Unknown caller event: ${event}`)
+      else throw new Error(`Unknown caller event: ${String(event)}`)
     },
   }
   service.setTransport(transport)

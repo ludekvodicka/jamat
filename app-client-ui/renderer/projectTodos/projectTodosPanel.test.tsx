@@ -49,7 +49,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
 
   async function draw(variant: 'pane' | 'sidebar', ports = portsOf(), onOpenInSplit?: () => void) {
     const view = render(<ProjectTodosPanel sessionId="s1" ports={ports} variant={variant} onOpenInSplit={onOpenInSplit} />)
-    await act(async () => {})
+    await act(() => { return Promise.resolve() })
     return view
   }
 
@@ -69,7 +69,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     await draw('pane')
     fireEvent.click(screen.getByRole('button', { name: /^bug/ }))
     fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Second bug' } })
-    await act(async () => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }) })
+    await act(() => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }); return Promise.resolve() })
 
     expect(applied).toMatchObject([{ kind: 'add', title: 'Second bug', category: 'bug', comment: '' }])
     expect(titles()).toEqual(['Second bug', 'Host restart'])
@@ -79,7 +79,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     await draw('pane')
     fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Release notes' } })
     fireEvent.change(screen.getByLabelText('Category of the new task'), { target: { value: 'release' } })
-    await act(async () => { fireEvent.keyDown(screen.getByLabelText('Category of the new task'), { key: 'Enter' }) })
+    await act(() => { fireEvent.keyDown(screen.getByLabelText('Category of the new task'), { key: 'Enter' }); return Promise.resolve() })
 
     expect(applied).toMatchObject([{ kind: 'add', title: 'Release notes', category: 'release' }])
     expect(screen.getByLabelText('New task')).toHaveValue('')
@@ -88,7 +88,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
   it('adds a task on Enter in the sidebar', async () => {
     await draw('sidebar')
     fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Narrow one' } })
-    await act(async () => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }) })
+    await act(() => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }); return Promise.resolve() })
 
     expect(applied).toMatchObject([{ kind: 'add', title: 'Narrow one' }])
   })
@@ -103,7 +103,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     fireEvent.keyDown(comment, { key: 'Enter' })
     expect(applied).toEqual([])
 
-    await act(async () => { fireEvent.keyDown(comment, { key: 'Enter', ctrlKey: true }) })
+    await act(() => { fireEvent.keyDown(comment, { key: 'Enter', ctrlKey: true }); return Promise.resolve() })
     expect(applied).toMatchObject([{ kind: 'add', title: 'With notes', comment: 'first\nsecond' }])
     expect(screen.getByLabelText('Comment of the new task')).toHaveValue('')
     fireEvent.blur(screen.getByLabelText('Comment of the new task'), { relatedTarget: screen.getByLabelText('Search tasks') })
@@ -124,7 +124,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     fireEvent.blur(screen.getByLabelText('Title'), { relatedTarget: screen.getByLabelText('Comment') })
     expect(screen.getByLabelText('Title')).toBeInTheDocument()
 
-    await act(async () => { fireEvent.blur(screen.getByLabelText('Comment'), { relatedTarget: screen.getByLabelText('Search tasks') }) })
+    await act(() => { fireEvent.blur(screen.getByLabelText('Comment'), { relatedTarget: screen.getByLabelText('Search tasks') }); return Promise.resolve() })
     expect(screen.queryByLabelText('Title')).toBeNull()
     expect(titles()).toContain('Sidebar tab')
   })
@@ -134,7 +134,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sidebar tab' }))
     expect(screen.getByLabelText('Title').closest('[data-own-escape="true"]')).not.toBeNull()
 
-    await act(async () => { fireEvent.keyDown(screen.getByLabelText('Comment'), { key: 'Escape' }) })
+    await act(() => { fireEvent.keyDown(screen.getByLabelText('Comment'), { key: 'Escape' }); return Promise.resolve() })
     expect(screen.queryByLabelText('Title')).toBeNull()
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Sidebar tab' }))
     expect(document.activeElement?.closest('[data-own-escape="true"]')).toBeNull()
@@ -143,7 +143,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
   it('keeps Escape for a search with text and for a typed new task, and focuses the new task through its ref', async () => {
     const titleField: { current: HTMLInputElement | null } = { current: null }
     render(<ProjectTodosPanel sessionId="s1" ports={portsOf()} variant="pane" ref={titleField} />)
-    await act(async () => {})
+    await act(() => { return Promise.resolve() })
     expect(titleField.current).toBe(screen.getByLabelText('New task'))
 
     expect(document.querySelector('.project-todos--pane')).toHaveAttribute('tabindex', '-1')
@@ -161,7 +161,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     fireEvent.click(screen.getByRole('option', { name: 'Teal' }))
     expect(screen.queryByRole('listbox')).toBeNull()
     fireEvent.change(screen.getByLabelText('New task'), { target: { value: 'Tinted' } })
-    await act(async () => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }) })
+    await act(() => { fireEvent.keyDown(screen.getByLabelText('New task'), { key: 'Enter' }); return Promise.resolve() })
 
     expect(applied).toMatchObject([{ kind: 'add', title: 'Tinted', color: 'teal' }])
     expect(stored.find((item) => item.title === 'Tinted')?.color).toBe('teal')
@@ -192,14 +192,14 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
     expect(screen.getByLabelText('Title')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Colour: No colour' }))
-    await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Violet' })) })
+    await act(() => { fireEvent.click(screen.getByRole('option', { name: 'Violet' })); return Promise.resolve() })
     expect(applied).toMatchObject([{ kind: 'edit', id: 'a1', color: 'violet' }])
     expect(stored.find((item) => item.id === 'a1')?.color).toBe('violet')
   })
 
   it('toggles a task done', async () => {
     await draw('sidebar')
-    await act(async () => { fireEvent.click(screen.getByLabelText('Done: Host restart')) })
+    await act(() => { fireEvent.click(screen.getByLabelText('Done: Host restart')); return Promise.resolve() })
 
     expect(applied).toEqual([{ kind: 'toggle', id: 'a1', done: true }])
     expect(stored[0]).toMatchObject({ id: 'a1', done: true })
@@ -222,10 +222,10 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
   it('deletes a task and puts it back at its place with Undo', async () => {
     await draw('pane')
     fireEvent.click(screen.getByRole('button', { name: 'Host restart' }))
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Delete' })); return Promise.resolve() })
     expect(titles()).toEqual(['Sidebar tab', 'Smoke'])
 
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Undo' })); return Promise.resolve() })
     expect(titles()).toEqual(['Host restart', 'Sidebar tab', 'Smoke'])
     expect(applied.map((operation) => operation.kind)).toEqual(['remove', 'restore'])
   })
@@ -233,7 +233,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
   it('reads the list again when it moved elsewhere', async () => {
     await draw('sidebar')
     stored = [{ id: 'z9', title: 'Written by an agent', done: false, created }]
-    await act(async () => { changed?.(projectConst) })
+    await act(() => { changed?.(projectConst); return Promise.resolve() })
 
     expect(titles()).toEqual(['Written by an agent'])
   })
@@ -256,12 +256,12 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
   it('keeps a change the conflicted file refused, says why, and sends it once the file moved', async () => {
     await draw('sidebar')
     refuseWith = 'file-conflict'
-    await act(async () => { fireEvent.click(screen.getByLabelText('Done: Host restart')) })
+    await act(() => { fireEvent.click(screen.getByLabelText('Done: Host restart')); return Promise.resolve() })
 
     expect(screen.getByRole('alert').textContent).toContain('Refused: file-conflict')
     expect(screen.getByLabelText<HTMLInputElement>('Done: Host restart').checked).toBe(true)
     refuseWith = null
-    await act(async () => { changed?.(projectConst) })
+    await act(() => { changed?.(projectConst); return Promise.resolve() })
     expect(stored.find((item) => item.id === 'a1')).toMatchObject({ done: true })
     expect(screen.queryByRole('alert')).toBeNull()
   })
@@ -275,7 +275,7 @@ describe('app-client-ui/renderer/projectTodos/projectTodosPanel', () => {
 
     expect(screen.getByText(/unresolved SVN conflict/)).toBeTruthy()
     conflicted = false
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })) })
+    await act(() => { fireEvent.click(screen.getByRole('button', { name: 'Retry' })); return Promise.resolve() })
     expect(titles()).toEqual(['Host restart', 'Sidebar tab', 'Smoke'])
   })
 

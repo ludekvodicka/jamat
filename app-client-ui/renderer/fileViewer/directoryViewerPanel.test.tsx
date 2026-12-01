@@ -25,23 +25,23 @@ class DirectoryViewerHarness {
     const document = DirectoryViewerHarness.document()
     const parentQueue = [...parents]
     const fileViewer = {
-      rootDirectory: vi.fn(async () => ({
+      rootDirectory: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: root },
       })),
-      projectDirectory: vi.fn(async () => ({
+      projectDirectory: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: root },
       })),
-      directoryAt: vi.fn(async () => ({ ok: true as const, value: at })),
+      directoryAt: vi.fn(() => Promise.resolve({ ok: true as const, value: at })),
       documentDirectory: vi.fn(),
-      directoryEntry: vi.fn(async () => ({
+      directoryEntry: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: nested },
       })),
-      parentDirectory: vi.fn(async () => {
+      parentDirectory: vi.fn(() => {
         const parent = parentQueue.shift()
-        return parent
+        return Promise.resolve(parent
           ? { ok: true as const, value: { ok: true as const, value: parent } }
           : {
             ok: true as const,
@@ -50,14 +50,14 @@ class DirectoryViewerHarness {
               code: 'outside-root' as const,
               detail: 'The explorer is already at its root',
             },
-          }
+          })
       }),
-      openEntry: vi.fn(async () => ({
+      openEntry: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: document },
       })),
-      release: vi.fn(async () => ({ ok: true as const, value: undefined })),
-      mediaResource: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: { resourceId: 'image-token', mimeType: 'image/png', size: 10, contentVersion: '10:1' } } })),
+      release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+      mediaResource: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { resourceId: 'image-token', mimeType: 'image/png', size: 10, contentVersion: '10:1' } } })),
       text: vi.fn(),
     }
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
@@ -232,7 +232,7 @@ describe('app-client-ui/renderer/fileViewer/directoryViewerPanel', () => {
         await new Promise<void>((resolve) => { releaseSlow = () => resolve() })
         return { ok: true as const, value: { ok: true as const, value: slow } }
       })
-      .mockImplementationOnce(async () => ({
+      .mockImplementationOnce(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: quick },
       }))
@@ -303,7 +303,7 @@ describe('app-client-ui/renderer/fileViewer/directoryViewerPanel', () => {
     fireEvent.click(file)
     fireEvent.click(screen.getByRole('button', { name: /src/ }))
 
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     expect(onOpen).not.toHaveBeenCalled()
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)
@@ -328,7 +328,7 @@ describe('app-client-ui/renderer/fileViewer/directoryViewerPanel', () => {
     fireEvent.click(await screen.findByRole('button', { name: /readme\.md/ }))
     view.unmount()
 
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     expect(onOpen).not.toHaveBeenCalled()
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)

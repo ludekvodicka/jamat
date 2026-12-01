@@ -5,7 +5,7 @@ import { AppControl } from '../../ipc/appControl'
 import { ErrorText } from '../../../shared/errorText'
 import '../../overlays/sessionDetails/sessionDetails.css'
 
-export function SwitchAccountDialog(props: { sessionId: string; accounts: readonly AccountView[]; onClose(): void }): React.JSX.Element {
+export function SwitchAccountDialog(props: { sessionId: string; accounts: readonly AccountView[]; onClose: () => void }): React.JSX.Element {
   const [accountId, setAccountId] = useState(() => props.accounts.find(account => account.defaultChoice)?.accountId ?? props.accounts[0]?.accountId ?? '')
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

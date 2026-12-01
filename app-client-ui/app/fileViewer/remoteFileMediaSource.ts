@@ -103,9 +103,10 @@ export class RemoteFileMediaSource implements FileMediaSource {
   private static wait(promise: Promise<void>, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     return new Promise((resolve, reject) => {
-      const abort = (): void => reject(signal.reason)
+      const toError = (reason: unknown): Error => reason instanceof Error ? reason : new Error(String(reason))
+      const abort = (): void => reject(toError(signal.reason))
       signal.addEventListener('abort', abort, { once: true })
-      void promise.then(() => { signal.removeEventListener('abort', abort); resolve() }, (error) => { signal.removeEventListener('abort', abort); reject(error) })
+      void promise.then(() => { signal.removeEventListener('abort', abort); resolve() }, (error: unknown) => { signal.removeEventListener('abort', abort); reject(toError(error)) })
     })
   }
 

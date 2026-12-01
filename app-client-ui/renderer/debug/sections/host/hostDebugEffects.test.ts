@@ -40,11 +40,11 @@ describe('app-client-ui/renderer/debug/sections/host/hostDebugEffects', () => {
     else control.on('host.start', start.value.ok
       ? ControlBridgeFixture.done()
       : ControlBridgeFixture.library({ ok: false, code: start.value.code ?? '', detail: start.value.detail ?? '' }))
-    ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() } as unknown
+    ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
     return []
   }
 
-  function ports(dispatched: HostDebugInput[]): { dispatch(input: HostDebugInput): void } {
+  function ports(dispatched: HostDebugInput[]): { dispatch: (input: HostDebugInput) => void } {
     return { dispatch: (input) => dispatched.push(input) }
   }
 

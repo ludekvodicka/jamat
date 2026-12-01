@@ -66,9 +66,9 @@ export interface FileChangesWorkingTreeViewModel {
   error: string | null
   requiredLoading: boolean
   requiredError: string | null
-  select(source: FileChangesWorkingTreeSource): void
-  reload(source?: FileChangesWorkingTreeSource): Promise<FileChangesWorkingTreeSnapshot | null>
-  snapshotFor(source: FileChangesWorkingTreeSource): FileChangesWorkingTreeSnapshot | null
+  select: (source: FileChangesWorkingTreeSource) => void
+  reload: (source?: FileChangesWorkingTreeSource) => Promise<FileChangesWorkingTreeSnapshot | null>
+  snapshotFor: (source: FileChangesWorkingTreeSource) => FileChangesWorkingTreeSnapshot | null
 }
 
 export interface FileChangesViewModel {
@@ -79,6 +79,6 @@ export interface FileChangesViewModel {
   loading: boolean
   loadingMore: boolean
   error: string | null
-  reload(preferredVcs?: FileChangesVcsId | null): Promise<FileChangesSnapshot | null>
-  loadMore(): Promise<void>
+  reload: (preferredVcs?: FileChangesVcsId | null) => Promise<FileChangesSnapshot | null>
+  loadMore: () => Promise<void>
 }

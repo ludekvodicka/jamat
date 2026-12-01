@@ -151,7 +151,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     const second = mount(saved)
     await waitFor(() => expect(second.view.getByTestId('split-state').textContent).toBe(expected))
     expect(second.view.getByTestId('sidebar-state').textContent).toBe(expectedSidebar)
-    expect(JSON.parse(expected).items).toHaveLength(3)
+    expect((JSON.parse(expected) as { items: unknown[] }).items).toHaveLength(3)
     second.view.unmount()
   })
 

@@ -41,11 +41,11 @@ export interface SessionFlowSpec<TState = unknown, TInput = unknown> {
   title: string
   description: string
   order: number
-  initial(): TState
+  initial: () => TState
   /** Pure, so a flow's form is testable without a DOM. */
-  transition(state: TState, input: TInput): TState
+  transition: (state: TState, input: TInput) => TState
   /** A problem is a form that is not finished; the reason is drawn at the field it belongs to. */
-  composeOf(state: TState): SessionFlowCompose | { problem: string }
+  composeOf: (state: TState) => SessionFlowCompose | { problem: string }
   /**
    * The `problem` is handed to the form rather than drawn by the frame around it, because only the
    * flow knows which of its fields the sentence is about.
@@ -53,7 +53,7 @@ export interface SessionFlowSpec<TState = unknown, TInput = unknown> {
   Form: React.ComponentType<{
     state: TState
     problem: string | null
-    dispatch(input: TInput): void
+    dispatch: (input: TInput) => void
   }>
 }
 

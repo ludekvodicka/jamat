@@ -192,6 +192,9 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
    */
   'state:load-shown-when-remote': () => readonly string[]
   'state:set-shown-when-remote': (key: string, shown: boolean) => boolean
+  /** The session group sections folded in the sessions tree. */
+  'state:load-collapsed-session-groups': () => readonly SessionGroup[]
+  'state:save-collapsed-session-groups': (groups: readonly SessionGroup[]) => boolean
   /**
    * The pinned inner split items of ONE session, outside the layout so that they survive a closed
    * tab, Reset Layout and a restart. Any workspace window may write: a session's panel lives in at
@@ -638,6 +641,8 @@ export const AppClientUiBridgeCallsConst = {
     assignSessionGroup: 'state:assign-session-group',
     loadShownWhenRemote: 'state:load-shown-when-remote',
     setShownWhenRemote: 'state:set-shown-when-remote',
+    loadCollapsedSessionGroups: 'state:load-collapsed-session-groups',
+    saveCollapsedSessionGroups: 'state:save-collapsed-session-groups',
     loadSplitPins: 'state:load-split-pins',
     saveSplitPins: 'state:save-split-pins',
     loadNewSessionAgent: 'state:load-new-session-agent',
@@ -1104,6 +1109,8 @@ export const AppClientUiChannelOwnersConst = {
   'state:assign-session-group': 'main',
   'state:load-shown-when-remote': 'main',
   'state:set-shown-when-remote': 'main',
+  'state:load-collapsed-session-groups': 'main',
+  'state:save-collapsed-session-groups': 'main',
   'state:load-split-pins': 'main',
   'state:save-split-pins': 'main',
   'state:load-new-session-agent': 'main',

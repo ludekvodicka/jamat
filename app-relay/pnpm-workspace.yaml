@@ -1,3 +1,4 @@
 allowBuilds:
+  bun: true
   esbuild: true
 pmOnFail: error

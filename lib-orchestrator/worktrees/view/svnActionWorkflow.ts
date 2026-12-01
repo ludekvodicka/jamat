@@ -101,12 +101,11 @@ export class SvnActionWorkflow {
         step.detail = record.worktreeLifecycle!.wait?.reason ?? SvnActionWorkflow.incomingOf(record)
           ?? 'Run the application from the worktree, inspect the changes and make final edits. Recheck after edits, then publish the entire verified change set.'
       }
-    // The idle gate before a commit names what holds it, and the person may publish anyway (UA1-J13-1).
+    // The idle gate names what holds the worker, and the person may override it (UA1-J13-1).
+    // Jamat continues by itself once the worker is idle, so the step stays `running`: `waits` means
+    // "waits for you" and puts the session into the red `!` marks and AttentionQueue auto-switch.
     const idleWait = driven ? WorktreeWords.idleWaitOf(record.worktreeLifecycle!) : null
-    if (idleWait !== null) for (const step of current) {
-      step.state = 'waits'
-      step.detail = idleWait
-    }
+    if (idleWait !== null) for (const step of current) step.detail = idleWait
     const owner = driven ? WorktreeWords.conflictOwnerOf(record.worktreeLifecycle, action.kind) : 'person'
     const handed = owner === 'worker' && SvnConflictFlow.open(action.conflictSet) ? action.conflictSet : null
     if (handed !== null) for (const step of current) if (step.stage === 'fixing') step.detail = SvnConflictWords.summaryOf(handed, owner)
@@ -146,7 +145,8 @@ export class SvnActionWorkflow {
       workflowId: action.actionId,
       title: SvnActionWorkflow.titleOf(record, action.kind, action.root),
       badge: action.kind !== 'update-main' && record.worktreeLifecycle?.execution !== undefined ? WorktreeWords.presentation(record.worktreeLifecycle).title ?? badge : badge,
-      summary: preparing || unchecked ? 'Preparing the synced review' : action.needs !== undefined ? `Waits for you: ${action.needs.reason}`
+      summary: preparing || unchecked ? 'Preparing the synced review'
+        : action.needs !== undefined ? action.needs.kind === 'worker-busy' ? action.needs.reason : `Waits for you: ${action.needs.reason}`
         : SvnActionWorkflow.failureOf(action) ?? (driven && record.worktreeLifecycle?.step === 'reviewing'
           ? SvnActionWorkflow.incomingOf(record) ?? 'Validate the prepared application, then review and publish the whole verified change set'
         : verifying !== null ? `Verifying the publication${verifying.revision === null ? '' : ` r${verifying.revision}`}` : idleWait ?? SvnActionWorkflow.runningSummaryOf(action)),
@@ -414,12 +414,14 @@ export class SvnActionWorkflow {
     else if (action.kind === 'update-main' && action.stage === 'recording' && (action.updateProtection?.before.length ?? 0) > 0)
       detail = SvnConflictWords.olderOf(action.updateProtection!.before)
     else detail = runId === undefined ? '' : runs(runId)?.title ?? ''
+    // `worker-busy` resumes automatically when the worker stops (UA1-J14-4), so it is not a wait for the person.
+    const waitsForPerson = needs !== undefined && needs.kind !== 'worker-busy'
     return {
       ...SvnActionWorkflow.namedOf(action.stage, SvnActionWorkflow.currentNameOf(action)),
       detail,
-      state: failed ? 'failed' : needs === undefined && action.stage !== 'changes' && action.stage !== 'main-update' ? 'running' : 'waits',
+      state: failed ? 'failed' : !waitsForPerson && action.stage !== 'changes' && action.stage !== 'main-update' ? 'running' : 'waits',
       startedAt: action.stageAt ?? action.startedAt,
-      endedAt: needs === undefined ? null : needs.at,
+      endedAt: waitsForPerson ? needs.at : null,
       // An open set stays in view while the worker or the merger works on it: the person may settle a path too.
       // A wait with an open set draws it as well: after a failed resolver its options are the way on (UA1-J13-4).
       target: (action.stage === 'fixing' || needs !== undefined) && SvnConflictFlow.unsettled(action.conflictSet) ? { kind: 'conflicts' }
@@ -628,8 +630,8 @@ export class SvnActionWorkflow {
       { id: 'later', label: 'Later', primary: false, place: 'step', deferred: landed
         ? 'Main copy update left for later. It still waits on this step and in the session menu of the sessions tree: Update main copy.'
         : 'Main copy update left for later. It still waits on this step.' },
-      ...removableLanded ? [{ id: 'remove-row' as const, label: 'Remove row', primary: false,
-        confirm: 'Remove this session row without updating the main copy? Its published result stays in worktree results; update the main copy yourself if needed.' }] : [],
+      ...removableLanded ? [{ id: 'remove-row' as const, label: 'End session', primary: false,
+        confirm: 'End this session row without updating the main copy? Its conversation stays in History (Ctrl+H) and its published result stays in worktree results; update the main copy yourself if needed.' }] : [],
     ]
     const confirm = WorktreeWords.discardConfirm(action.evidence, undefined, [], mounts)
     if (action.stage === 'changes') return [

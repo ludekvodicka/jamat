@@ -20,7 +20,7 @@ import { WorkflowPortsOf } from '../../workflow/workflowPorts'
 
 export function FinalizeOverlay(props: {
   request: FinalizeOpenRequest
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null)
   const inFlight = useRef(false)
@@ -310,7 +310,7 @@ export class FinalizePorts {
 class FinalizeKeys {
   static handle(
     event: React.KeyboardEvent,
-    surface: { submit(): void; close(): void },
+    surface: { submit: () => void; close: () => void },
   ): void {
     if (event.key === 'Tab') return event.preventDefault()
     if (event.ctrlKey || event.altKey || event.metaKey) return

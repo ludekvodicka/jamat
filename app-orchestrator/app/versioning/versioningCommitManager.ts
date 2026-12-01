@@ -41,7 +41,7 @@ export interface VersioningCommitManagerDeps {
   interactions?: Pick<ReviewInteractionAccess, 'isActive'>
   reviews?: Pick<VersioningReviewStore, 'read' | 'save'>
   messages: Pick<VersioningCommitMessageStore, 'read' | 'save' | 'remove'>
-  sessions: Pick<SessionManager, 'workingContext' | 'worktreeAt'> & Partial<Pick<SessionManager, 'proposeWorktreeReady'>>
+  sessions: Pick<SessionManager, 'workingContext' | 'worktreeAt'> & Partial<Pick<SessionManager, 'proposeWorktreeReady' | 'snapshot'>>
   vcsStatus: Pick<VcsStatusView, 'detect'>
   fileAccess(ownerId: string, snapshotId: string, fileId: string): FileChangesFileAccessResult
   snapshotOf(ownerId: string, snapshotId: string): FileChangesWorkingTreeSnapshot | null
@@ -637,8 +637,14 @@ export class VersioningCommitManager {
 
   releaseUnattached(draftId: string): void {
     const draft = this.drafts.get(draftId)
-    if (draft === undefined || draft.owners.size !== 0 || !VersioningCommitManager.ended(draft)) return
-    this.close(draft)
+    if (draft === undefined || draft.owners.size !== 0) return
+    if (VersioningCommitManager.ended(draft)) { this.close(draft); return }
+    if (this.running.has(draft.lockRoot)) return
+    if (draft.dto.workflow !== undefined) {
+      if (this.deps.workflow?.abandoned?.(draft.dto) === true) this.close(draft)
+      return
+    }
+    if (this.orphaned(draft)) this.closeOrphaned(draft)
   }
 
   /** The review leaves the open drafts; its status stays readable until it expires. */
@@ -708,11 +714,27 @@ export class VersioningCommitManager {
    */
   private settleWorkflows(): void {
     for (const draft of [...this.drafts.values()]) {
-      if (draft.dto.workflow === undefined || this.running.has(draft.lockRoot)) continue
+      if (this.running.has(draft.lockRoot)) continue
+      if (draft.dto.workflow === undefined) {
+        if (draft.owners.size === 0 && this.orphaned(draft)) this.closeOrphaned(draft)
+        continue
+      }
       this.refreshWorkflow(draft)
       if (draft.owners.size !== 0) continue
       if (draft.dto.phase.kind === 'done' || draft.dto.workflow !== undefined && this.deps.workflow?.abandoned?.(draft.dto) === true) this.close(draft)
     }
+  }
+
+  private orphaned(draft: Draft): boolean {
+    if (draft.dto.phase.kind === 'running' || draft.externalReview === 'running') return false
+    const snapshot = this.deps.sessions.snapshot?.()
+    if (snapshot === undefined || !snapshot.reconciled) return false
+    return !snapshot.sessions.some((session) => session.sessionId === draft.dto.sessionId)
+  }
+
+  private closeOrphaned(draft: Draft): void {
+    if (draft.wake?.state === 'watching') delete draft.wake
+    this.close(draft)
   }
 
   private openSessionIds(): string[] {

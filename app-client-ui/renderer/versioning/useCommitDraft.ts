@@ -21,7 +21,7 @@ class CommitDraftLeases {
   private static readonly held = new Map<string, DraftLease>()
 
   static acquire(key: string, open: () => DraftLease['opening'], close: (draftId: string) => void): {
-    opening: DraftLease['opening']; setDraftId(id: string): void; release(): void
+    opening: DraftLease['opening']; setDraftId: (id: string) => void; release: () => void
   } {
     const lease = CommitDraftLeases.held.get(key) ?? { users: new Set<object>(), opening: open(), draftId: null }
     CommitDraftLeases.held.set(key, lease)
@@ -52,22 +52,22 @@ export function useCommitDraft(
 ): {
   draft: VersioningCommitDraftDto | null
   error: string | null
-  setMessage(message: string): void
-  refresh(): void
-  sync(): Promise<void>
+  setMessage: (message: string) => void
+  refresh: () => void
+  sync: () => Promise<void>
   conflict: VersioningCommitDraftDto | null
   /** The review this pane held when the conflict was found, so a comparison shows what changed since. */
   conflictHeld: VersioningCommitDraftDto | null
   /** This pane holds message text the source has not accepted. */
   unsent: boolean
-  reloadEdits(): void
-  keepEdits(): void
-  saveRepositoryMessage(root: string, message: string): Promise<VersioningCommitDraftDto | null>
+  reloadEdits: () => void
+  keepEdits: () => void
+  saveRepositoryMessage: (root: string, message: string) => Promise<VersioningCommitDraftDto | null>
   /** Sends every edit still waiting for its typing pause; answers null when blocked or any flushed edit failed. */
-  flush(): Promise<VersioningCommitDraftDto | null>
-  saveSelection(snapshotId: string, fileIds: readonly string[]): Promise<VersioningCommitDraftDto | null>
+  flush: () => Promise<VersioningCommitDraftDto | null>
+  saveSelection: (snapshotId: string, fileIds: readonly string[]) => Promise<VersioningCommitDraftDto | null>
   /** Saves the selection for an approval, and says when the channel, not the source, refused it. */
-  reviewSelection(snapshotId: string, fileIds: readonly string[]): Promise<{ draft: VersioningCommitDraftDto | null; lost: CommitPaneChannelLoss | null }>
+  reviewSelection: (snapshotId: string, fileIds: readonly string[]) => Promise<{ draft: VersioningCommitDraftDto | null; lost: CommitPaneChannelLoss | null }>
 } {
   const [draft, setDraft] = useState<VersioningCommitDraftDto | null>(null)
   const [error, setError] = useState<string | null>(null)

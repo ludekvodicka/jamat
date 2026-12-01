@@ -44,7 +44,7 @@ interface PastedFileUpload {
  */
 export class PastedFileStore {
   static readonly imageBytesMaxConst = 32 * 1_024 * 1_024
-  static readonly keepMillisecondsConst = 14 * 86_400_000
+  static readonly keepMillisecondsConst = 30 * 86_400_000
   /** An upload no chunk has reached for this long is dropped with its partial file. */
   static readonly uploadIdleMillisecondsConst = 5 * 60_000
   private static readonly uploadsMaxConst = 16

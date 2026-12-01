@@ -17,18 +17,24 @@ class TabApiFake {
   private readonly titleListeners: ((event: { title: string }) => void)[] = []
   private subscriptions = 0
 
-  constructor(private readonly panelId: string, private active: boolean) {}
+    private readonly panelId: string
+  private active: boolean
+constructor(panelId: string, active: boolean) {
+    this.panelId = panelId
+    this.active = active
+  }
 
   props(): IDockviewPanelHeaderProps {
-    const fake = this
+    const readTitle = (): string => this.title
+    const readActive = (): boolean => this.active
     return {
       api: {
         id: this.panelId,
         get title() {
-          return fake.title
+          return readTitle()
         },
         get isActive() {
-          return fake.active
+          return readActive()
         },
         setActive: this.setActive,
         onDidActiveChange: (listener: (event: { isActive: boolean }) => void) => {

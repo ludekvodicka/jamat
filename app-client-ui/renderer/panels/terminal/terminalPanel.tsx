@@ -117,7 +117,7 @@ export type TerminalPanelProps = IDockviewPanelProps & {
   splitPrimaryActions?: SplitPrimaryActionRegistry
   /** Read for the tab's mark alone. What is on the screen still comes from the attach. */
   sessions: SnapshotStore<SessionsSnapshot>
-  openTerminal?(target: TerminalTarget, title: string): Promise<string | null>
+  openTerminal?: (target: TerminalTarget, title: string) => Promise<string | null>
   remoteSessions: SnapshotStore<RemoteConnectionsSnapshot>
   sessionModel: SessionModelStore
   settings: AgentSettingsStore
@@ -132,15 +132,15 @@ export type TerminalPanelProps = IDockviewPanelProps & {
   history: PanelHistoryRegistry
   /** Where the session's pinned split items outlive the tab. */
   splitPins: TerminalSplitPinsStore
-  openFile(
+  openFile: (
     source: FileViewerDocumentSource,
     documentKey: string,
     baselineHint?: FileViewerBaselineHint,
     location?: FileViewerLocation,
     target?: TerminalTarget,
-  ): Promise<PanelOpenOutcome>
+  ) => Promise<PanelOpenOutcome>
   /** A directory tab at a path the main process proved, opened from the terminal's menu. */
-  openDirectoryAt(sessionId: string, path: string, directoryKey: string, target?: TerminalTarget): void
+  openDirectoryAt: (sessionId: string, path: string, directoryKey: string, target?: TerminalTarget) => void
 }
 
 /**
@@ -161,7 +161,7 @@ export type TerminalPanelProps = IDockviewPanelProps & {
  */
 export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const holder = useRef<HTMLDivElement | null>(null)
-  const reading = TerminalPanelState.readingOf(props.params)
+  const reading = TerminalPanelState.readingOf(props.params as Record<string, unknown>)
   const target = reading.target
   const targetKey = TerminalTargetCodec.key(target)
   const sessionId = target.sessionId
@@ -317,7 +317,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     switch (target) {
       case 'primary': pane = visibleCommitPane() ?? splitPane.current?.querySelector<HTMLElement>('.session-actions__review:not([hidden])') ?? null; break
       case 'content': pane = splitPane.current ?? visibleCommitPane(); break
-      default: throw new Error(`Unknown panel focus target: ${target satisfies never}`)
+      default: throw new Error(`Unknown panel focus target: ${String(target satisfies never)}`)
     }
     if (pane) pane.focus()
     else focus()
@@ -337,7 +337,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     const reading = splitReading()
     if (direction === 'back') setMenuNote(current.back(reading))
     else if (direction === 'forward') setMenuNote(current.forward(reading))
-    else throw new Error(`Unknown history direction: ${direction satisfies never}`)
+    else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
   }, [splitReading])
   useEffect(() => props.history.register(props.api.id, stepSplit), [props.api.id, props.history, stepSplit])
   // Runs after the new pane's ref is attached and the commit slots' `hidden` is written.
@@ -373,7 +373,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     switch (mode) {
       case 'insert': break
       case 'submit': setTimeout(() => pressEnter.current(), TerminalInputRegistry.enterDelayMillisecondsConst); break
-      default: throw new Error(`Unknown prompt insert mode: ${mode satisfies never}`)
+      default: throw new Error(`Unknown prompt insert mode: ${String(mode satisfies never)}`)
     }
     return { ok: true }
   }, [focus, info, pasteText, props.api])
@@ -573,7 +573,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     switch (target.kind) {
       case 'local': return inputs.registerPrompt(sessionId, insertPrompt)
       case 'remote': return
-      default: throw new Error(`Unknown terminal target: ${target satisfies never}`)
+      default: throw new Error(`Unknown terminal target: ${String(target satisfies never)}`)
     }
   }, [inputs, target.kind, sessionId, insertPrompt])
   useEffect(() => {
@@ -780,7 +780,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
       {hiddenReviews.length > 0 && <div className="jamat-terminal__pending-reviews" role="region" aria-label="Pending commit reviews">
         <span>Pending commit reviews ({hiddenReviews.length})</span>
         {hiddenReviews.map((review) => {
-          const checkedCount = review.paths?.filter(VersioningCommitPaths.checked).length
+          const checkedCount = review.paths?.filter((path) => VersioningCommitPaths.checked(path)).length
           return <button className="jamat-terminal__workspace-action" type="button" key={review.draftId}
             title={JSON.stringify(review.paths ?? [review.scopeRoot])} onClick={() => setMenuNote(split.open(reviewItemOf(review), true))}>Open {review.vcs.toUpperCase()} review: {review.scopeRoot}{checkedCount === undefined ? '' : ` (${checkedCount} selected ${checkedCount === 1 ? 'path' : 'paths'})`}</button>
         })}

@@ -11,18 +11,18 @@ import { WorkspaceSaveLimits } from '../workspaceSaveLimits'
 import type { SidebarRegistry } from './sidebarRegistry'
 
 export interface SidebarsPorts {
-  load(): Promise<LoadSidebarsResult>
+  load: () => Promise<LoadSidebarsResult>
   /** Answers whether the state reached disk; the cursor advances only on true. */
-  save(state: SidebarsStateValue): Promise<boolean>
-  reportError(message: string): void
+  save: (state: SidebarsStateValue) => Promise<boolean>
+  reportError: (message: string) => void
 }
 
 export interface SidebarsHandle {
   state: SidebarsStateValue
-  toggle(side: SidebarSide): void
-  resize(side: SidebarSide, width: number): void
+  toggle: (side: SidebarSide) => void
+  resize: (side: SidebarSide, width: number) => void
   /** Called before the window closes: the debounce would otherwise eat the last change. */
-  flush(): void
+  flush: () => void
 }
 
 /**

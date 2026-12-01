@@ -27,7 +27,7 @@ import type { WorktreeSetupIntentStore } from './worktreeSetupIntentStore'
 export function ConfigurationOverlay(props: {
   request: ConfigurationOpenRequest
   worktreeSetupIntents: WorktreeSetupIntentStore
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const card = useRef<HTMLDivElement | null>(null)
   // Where the card opens: what the opener named, and otherwise wherever this window was last left.

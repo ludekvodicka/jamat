@@ -69,7 +69,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     const actions = SvnActionWorkflow.of(landed, current, runs({})).actions
     expect(actions.find((entry) => entry.id === 'later')?.deferred)
       .toBe('Main copy update left for later. It still waits on this step and in the session menu of the sessions tree: Update main copy.')
-    expect(actions.find((entry) => entry.id === 'remove-row')).toMatchObject({ id: 'remove-row', label: 'Remove row', primary: false, confirm: expect.stringContaining('worktree results') })
+    expect(actions.find((entry) => entry.id === 'remove-row')).toMatchObject({ id: 'remove-row', label: 'End session', primary: false, confirm: expect.stringContaining('History (Ctrl+H)') })
     expect(actions.find((entry) => entry.id === 'remove-row')?.place).toBeUndefined()
   })
 
@@ -136,9 +136,38 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     const workflow = SvnActionWorkflow.of(gate, FinishProjection.action(gate)!, runs({}))
     const commit = workflow.rounds[0].steps.find((step) => step.title === 'Commit')
     const words = `The worker is not idle: ${reason}. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Publish anyway if it has already finished.`
-    expect(commit).toMatchObject({ state: 'waits', detail: words })
+    expect(commit).toMatchObject({ state: 'running', detail: words, endedAt: null })
     expect(workflow.summary).toBe(words)
     expect(workflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Check worker idle', 'Publish anyway'])
+  })
+
+  it('keeps automatic worker-idle sync waits running instead of waiting for the person', () => {
+    const busyReason = 'Waiting for an idle worker: the worker is working. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Sync now if it has already finished.'
+    const workerBusy = record(undefined, {
+      worktreeLifecycle: {
+        version: 4, actionId: 'a1', phase: 'waiting', step: 'syncing', outOfDate: 0,
+        wait: { kind: 'worker-busy', at: 200, reason: busyReason },
+        facts: { worker: { liveness: 'alive', resumeFailures: 0 } },
+        execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 100 },
+        journal: [],
+      },
+    })
+    const busyWorkflow = SvnActionWorkflow.of(workerBusy, FinishProjection.action(workerBusy)!, runs({}))
+    expect(busyWorkflow.rounds[0].steps.find((step) => step.title === 'svn update')).toMatchObject({ state: 'running', detail: busyReason, endedAt: null })
+    expect(busyWorkflow.summary).toBe(busyReason)
+    expect(busyWorkflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Sync now'])
+
+    const handoffIdle = record(undefined, {
+      worktreeLifecycle: {
+        version: 5, actionId: 'a1', phase: 'finishing', step: 'syncing', outOfDate: 0, awaitingIdleAt: 210, awaitingIdleReason: 'the worker is working',
+        facts: { worker: { liveness: 'alive', resumeFailures: 0 } },
+        execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 100 },
+        journal: [],
+      },
+    })
+    const handoffWorkflow = SvnActionWorkflow.of(handoffIdle, FinishProjection.action(handoffIdle)!, runs({}))
+    expect(handoffWorkflow.rounds[0].steps.find((step) => step.title === 'svn update'))
+      .toMatchObject({ state: 'running', detail: expect.stringContaining('ending its turn on the conflicts Jamat handed it'), endedAt: null })
   })
 
   it('names in a lifecycle conflict wait the press it draws: Check again while a path is open, Try again once all are settled', () => {

@@ -30,7 +30,7 @@ export interface FileViewerDiffTarget {
 export function FileViewerViewControl(props: {
   modes: readonly FileViewerViewMode[]
   value: FileViewerViewMode
-  onChange(mode: FileViewerViewMode): void
+  onChange: (mode: FileViewerViewMode) => void
 }): React.JSX.Element | null {
   const [menu, setMenu] = useState<ContextMenuPosition | null>(null)
   if (props.modes.length < 2) return null
@@ -70,7 +70,7 @@ export function FileViewerViewControl(props: {
 export function FileViewerDiffControl(props: {
   targets: readonly FileViewerDiffTarget[]
   value: FileViewerDiffTarget | null
-  onChange(value: FileViewerDiffTarget | null): void
+  onChange: (value: FileViewerDiffTarget | null) => void
 }): React.JSX.Element {
   if (props.targets.length === 0)
     return <span className="file-viewer-diff-empty">No recorded baseline</span>
@@ -107,7 +107,7 @@ export function FileViewerDiffControl(props: {
  */
 export function FileViewerZoomControl(props: {
   percent: number
-  onChange(percent: number): void
+  onChange: (percent: number) => void
 }): React.JSX.Element {
   return (
     <div className="file-viewer-zoom-control" aria-label="File zoom">
@@ -147,7 +147,7 @@ export function FileViewerZoomControl(props: {
  */
 export function FileViewerWrapControl(props: {
   wrap: boolean
-  onChange(wrap: boolean): void
+  onChange: (wrap: boolean) => void
 }): React.JSX.Element {
   return (
     <button
@@ -170,7 +170,7 @@ export function FileViewerWrapControl(props: {
  */
 export function FileViewerReloadControl(props: {
   missing: boolean
-  onReload(): void
+  onReload: () => void
 }): React.JSX.Element {
   return (
     <>
@@ -188,7 +188,7 @@ export function FileViewerReloadControl(props: {
   )
 }
 
-export function FileViewerFindButton(props: { onFind(): void }): React.JSX.Element {
+export function FileViewerFindButton(props: { onFind: () => void }): React.JSX.Element {
   return (
     <button type="button" className="file-viewer-icon-button" aria-label="Find" title="Find in file (Ctrl+F)" onClick={props.onFind}>
       <FileViewerIcon kind="find" />
@@ -202,7 +202,7 @@ export function FileViewerGoneNote(): React.JSX.Element {
 
 export function FileViewerPathControl(props: {
   document: FileViewerDocument
-  onExplorer(): void
+  onExplorer: () => void
 }): React.JSX.Element {
   return (
     <div className="file-viewer-path-control">

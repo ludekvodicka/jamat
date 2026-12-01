@@ -42,7 +42,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/projects/projectsSe
           },
         },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+      ;(window as unknown as { appClient: unknown }).appClient = bridge
     }
 
     answersGetWith(answer: unknown): this {

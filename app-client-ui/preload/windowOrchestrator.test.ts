@@ -96,7 +96,7 @@ describe('WindowOrchestrator', () => {
     await flush()
     at = 31_000
     await vi.advanceTimersByTimeAsync(1_001)
-    await expect(pending).resolves.toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') })
+    await expect(pending).resolves.toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') as unknown })
     expect(port.closed).toBe(false)
     port.consume = message => { if (message.type === 'call') port.receive({ type: 'reply', id: message.id, ok: true, value: 'later' }) }
     await expect(owner.invoke('control:call', 'host.status', {})).resolves.toEqual({ ok: true, value: 'later' })

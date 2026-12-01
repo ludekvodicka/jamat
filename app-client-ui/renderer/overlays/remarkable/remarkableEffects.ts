@@ -15,9 +15,9 @@ import type {
 } from './remarkableModel'
 
 export interface RemarkableEffectsPorts {
-  dispatch(input: RemarkableInput): void
-  insert(path: string): boolean
-  close(): void
+  dispatch: (input: RemarkableInput) => void
+  insert: (path: string) => boolean
+  close: () => void
 }
 
 export class RemarkableEffects {
@@ -27,12 +27,19 @@ export class RemarkableEffects {
   private operationId: string | null = null
   private released = false
 
-  constructor(
-    private readonly bridge: Pick<AppClientUiBridge, 'remarkable'>,
-    private readonly ports: RemarkableEffectsPorts,
+    private readonly bridge: Pick<AppClientUiBridge, 'remarkable'>
+  private readonly ports: RemarkableEffectsPorts
+  private readonly sessionId: string
+constructor(
+    bridge: Pick<AppClientUiBridge, 'remarkable'>,
+    ports: RemarkableEffectsPorts,
     /** The terminal this card was opened over: the only thing that says which project it is. */
-    private readonly sessionId: string,
-  ) {}
+    sessionId: string,
+  ) {
+    this.bridge = bridge
+    this.ports = ports
+    this.sessionId = sessionId
+  }
 
   async run(effect: RemarkableEffect): Promise<void> {
     if (this.disposed) return
@@ -117,7 +124,7 @@ export class RemarkableEffects {
   }
 
   private insert(path: string): void {
-    let inserted = false
+    let inserted: boolean
     try { inserted = this.ports.insert(path) }
     catch { inserted = false }
     if (!this.disposed) this.ports.dispatch({ input: 'inserted', inserted })

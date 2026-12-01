@@ -30,6 +30,14 @@ export class AntigravityConfigHome {
     return join(AntigravityConfigHome.brainDirectory(home), nativeSessionId)
   }
 
+  static conversationDbFile(home: string | undefined, nativeSessionId: string): string {
+    return join(AntigravityConfigHome.resolve(home), 'conversations', `${nativeSessionId}.db`)
+  }
+
+  static annotationFile(home: string | undefined, nativeSessionId: string): string {
+    return join(AntigravityConfigHome.resolve(home), 'annotations', `${nativeSessionId}.pbtxt`)
+  }
+
   static transcriptFile(home: string | undefined, nativeSessionId: string): string {
     return join(
       AntigravityConfigHome.conversationDirectory(home, nativeSessionId),

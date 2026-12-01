@@ -10,7 +10,10 @@
 export class LateBoundCommand<T = void> {
   private target: ((argument: T) => void) | null = null
 
-  constructor(private readonly subject: string) {}
+    private readonly subject: string
+constructor(subject: string) {
+    this.subject = subject
+  }
 
   bind(target: (argument: T) => void): void {
     this.target = target

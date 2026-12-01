@@ -1,4 +1,5 @@
 import { JsonDocumentStore, type JsonDocumentReading } from '../../shared/jsonDocumentStore'
+import { SessionOutcomes } from './sessionOutcomes'
 import type { SessionRecord } from './sessionRecord.types'
 
 interface SessionRecordsArchiveDocument {
@@ -8,16 +9,16 @@ interface SessionRecordsArchiveDocument {
 }
 
 /**
- * Ended sessions older than a week, out of the records file every change rewrites.
+ * Cleanly finished or closed sessions, moved out of the active records file so the tree holds only
+ * active and unresolved work while History (`Ctrl+H`) retains them indefinitely.
  *
  * They are still read: Historic sessions lists them, token usage attributes their transcripts, the
  * session numbers count their titles, and Reopen, Restart or Fork moves one back first. Nothing writes
  * them in place, so the file is written only when records move in or out. The records store owns the
- * move and its order (this file first, then the records file with a recovery point); a record found in
- * both keeps its active copy. An older Jamat reads only the records file and sees fewer ended rows.
+ * move and its order (this file first, then the records file); a record found in both keeps its active
+ * copy.
  */
 export class SessionRecordsArchive extends JsonDocumentStore<Map<string, SessionRecord>> {
-  static readonly ageMillisecondsConst = 7 * 24 * 60 * 60 * 1000
   private records = new Map<string, SessionRecord>()
   private values: readonly SessionRecord[] = []
   private writes: Promise<unknown> = Promise.resolve()
@@ -38,15 +39,37 @@ export class SessionRecordsArchive extends JsonDocumentStore<Map<string, Session
   }
 
   /**
-   * Whether an ended record may leave the records file: ended a week ago, and nothing that runs can
-   * still reach it - no worktree, action, merge or setup on it, a worktree lifecycle that is over, and
-   * no other record naming it as parent or script parent. Whether a landed row still waits for its
-   * UPDATE is the worktrees module's question; the caller adds it.
+   * Whether an ended record may leave the active records file immediately: cleanly finished
+   * (`SessionOutcomes.of(record) === 'finished'`), no `endedReason`, terminal worktree lifecycle,
+   * and no other record naming it as parent or script parent. Whether a landed row still waits for
+   * its main-copy UPDATE is the worktrees module's question; the caller adds it.
    */
-  static eligible(record: SessionRecord, now: number, referenced: ReadonlySet<string>): boolean {
-    if (record.life !== 'ended') return false
-    if (record.endedAt === undefined || now - record.endedAt < SessionRecordsArchive.ageMillisecondsConst) return false
+  static eligible(record: SessionRecord, referenced: ReadonlySet<string>): boolean {
+    if (record.life !== 'ended' || record.endedAt === undefined || record.endedReason !== undefined) return false
     if (record.scriptOf !== undefined || referenced.has(record.sessionId)) return false
+    if (!SessionRecordsArchive.isTerminalWorktree(record)) return false
+    return SessionOutcomes.of(record) === 'finished'
+  }
+
+  /**
+   * Whether removing a session record retains it in the archive so it remains reopenable in History.
+   * Rejects shells, script runs, unstarted creates, spawn failures with no prior run evidence, and
+   * active worktree sessions whose lifecycle is not terminal.
+   */
+  static retainOnRemove(record: SessionRecord): boolean {
+    if (record.kind !== 'agent') return false
+    if (record.life !== 'ended' && record.life !== 'lost') return false
+    if (record.scriptOf !== undefined || !record.agent?.nativeSessionId) return false
+    return SessionRecordsArchive.hasConversationEvidence(record) && SessionRecordsArchive.isTerminalWorktree(record)
+  }
+
+  private static hasConversationEvidence(record: SessionRecord): boolean {
+    if (record.agent?.nativeSessionIdSource !== undefined || record.lastUserInputAt !== undefined) return true
+    if (record.exitReason === 'spawn-failed') return false
+    return record.endedReason === undefined || record.binding !== null
+  }
+
+  private static isTerminalWorktree(record: SessionRecord): boolean {
     if (record.worktree !== undefined || record.svnAction !== undefined || record.worktreeMerge !== undefined
       || record.pendingSetup !== undefined || record.worktreeFinish !== undefined || record.worktreeCleanup !== undefined) return false
     const phase = record.worktreeLifecycle?.phase

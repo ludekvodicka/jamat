@@ -32,15 +32,15 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsEffec
   }
 
   it('reads every root, deduplicates overlapping projects and reports unavailable roots', async () => {
-    const project = vi.fn(async (_categoryId: string, _projectName: string, _since: number | null | undefined) =>
-      ({ ok: true as const, value: { ok: true as const, value: [] } }))
+    const project = vi.fn((_categoryId: string, _projectName: string, _since: number | null | undefined) =>
+      Promise.resolve({ ok: true as const, value: { ok: true as const, value: [] } }))
     install({
-      categories: async () => ({ ok: true, value: [
+      categories: () => Promise.resolve({ ok: true, value: [
         { id: 'one', label: 'One', path: 'Q:/One', available: true },
         { id: 'two', label: 'Two', path: 'Q:/Two', available: true },
         { id: 'offline', label: 'Offline', path: 'Q:/Offline', available: false },
       ] }),
-      list: async (root: string) => ({ ok: true, value: { ok: true, value: {
+      list: (root: string) => Promise.resolve({ ok: true, value: { ok: true, value: {
         available: true, truncated: false, projects: [
           { name: 'Shared', path: 'Q:/Shared', lastActivity: null },
           { name: root, path: `Q:/${root}/App`, lastActivity: null },
@@ -64,8 +64,8 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsEffec
       return { ok: true as const, value: { ok: true as const, value: [] } }
     })
     install({
-      categories: async () => ({ ok: true, value: [{ id: 'root', label: 'Root', path: 'Q:/Apps', available: true }] }),
-      list: async () => ({ ok: true, value: { ok: true, value: { available: true, truncated: false,
+      categories: () => Promise.resolve({ ok: true, value: [{ id: 'root', label: 'Root', path: 'Q:/Apps', available: true }] }),
+      list: () => Promise.resolve({ ok: true, value: { ok: true, value: { available: true, truncated: false,
         projects: Array.from({ length: 7 }, (_, i) => ({ name: `${i}`, path: `Q:/Apps/${i}`, lastActivity: null })),
       } } }),
       project,
@@ -82,7 +82,7 @@ describe('app-client-ui/renderer/overlays/launcher/history/historicSessionsEffec
   })
 
   it('uses one AppJamat request without discovering roots or reading external history', async () => {
-    const appJamat = vi.fn(async (_since: number | null | undefined) => ({ ok: true as const, value: [] }))
+    const appJamat = vi.fn((_since: number | null | undefined) => Promise.resolve({ ok: true as const, value: [] }))
     const project = vi.fn()
     const categories = vi.fn()
     const list = vi.fn()

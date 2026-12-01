@@ -7,7 +7,7 @@ import { TabDecorationsProvider } from '../widgets/tabs/tabDecorationsContext'
 import { ProbePanel } from './probePanel'
 
 interface Disposable {
-  dispose(): void
+  dispose: () => void
 }
 
 /** The dockview events the panel consumes, plus the parameter event its sidebar infrastructure uses. */
@@ -20,7 +20,10 @@ class ProbeApiFake {
   readonly parameterWrites: Record<string, unknown>[] = []
   private stored: Record<string, unknown> = {}
 
-  constructor(private readonly panelId: string) {}
+    private readonly panelId: string
+constructor(panelId: string) {
+    this.panelId = panelId
+  }
 
   props(): IDockviewPanelProps {
     return {

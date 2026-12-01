@@ -32,7 +32,7 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
         },
       }),
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+    ;(window as unknown as { appClient: unknown }).appClient = bridge
     return []
   }
 

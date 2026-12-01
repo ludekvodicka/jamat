@@ -588,11 +588,11 @@ class AppShellComposition {
       const common = AppShellComposition.workspaceWiring(role, sidebarCommands)
       const { sessionPorts, sessionsSnapshot, sessionsMarks, commitOpen, uncommitted, sessionTasks, remoteTasks } = common
       const restartChain = new SessionRestartChain({
-        read: async () => {
+        read: () => {
           const snapshot = sessionsSnapshot.current().snapshot
-          return snapshot === null
+          return Promise.resolve(snapshot === null
             ? { ok: false, error: 'The sessions snapshot has not arrived' }
-            : { ok: true, value: snapshot }
+            : { ok: true, value: snapshot })
         },
         subscribe: (onChanged) => sessionsSnapshot.subscribe(onChanged),
         // Straight from the bridge, like the two below it: reopening left the tree's own ports
@@ -710,9 +710,9 @@ class AppShellComposition {
     const remoteTasks = new RemoteSessionTasksStore(remoteSnapshot)
     const sessionsMarks = new SessionsMarksStore(sessionsSnapshot, remoteSnapshot)
     const commitOpen = new CommitOpenStore({ read: () => window.appClient.versioning.openCommitSessions(),
-      subscribe: (onChanged) => (window.appClient.onCommitOpenSessionsChanged ?? window.appClient.onCommitChanged)(onChanged), reportError: AppClientUiReport.error })
+      subscribe: (onChanged) => (window.appClient.onCommitOpenSessionsChanged ?? window.appClient.onCommitChanged)(onChanged), reportError: (message) => AppClientUiReport.error(message) })
     const uncommitted = new UncommittedStore({ read: () => window.appClient.sessions.uncommitted(),
-      subscribe: (onChanged) => window.appClient.onSessionsUncommittedChanged(onChanged), reportError: AppClientUiReport.error })
+      subscribe: (onChanged) => window.appClient.onSessionsUncommittedChanged(onChanged), reportError: (message) => AppClientUiReport.error(message) })
     const ratePorts = AppShellComposition.ratePorts()
     const rateSnapshot = new SnapshotStore<RateMonitorSnapshot>('The rate limits', ratePorts)
     const attentionPorts: AttentionStatusPorts = {
@@ -731,7 +731,6 @@ class AppShellComposition {
         AppControl.library('agentSettings.setAutoCompact', { agentId: agentId, enabled: enabled }),
       reportError: (message) => AppClientUiReport.error(message),
     })
-    let controller: TabsController
     panels.register({ key: PanelKeysConst.welcome, title: 'Home', component: WelcomePanel })
     panels.register({ key: PanelKeysConst.snapin, title: 'Snap-in', component: SnapinPanel })
     panels.register({
@@ -827,7 +826,7 @@ class AppShellComposition {
       component: (props) => (
         <ErrorBoundary what="The file viewer">
           <Suspense fallback={<p>Opening file...</p>}>
-            <SessionContentPanel params={props.params} remote={remoteSnapshot}>
+            <SessionContentPanel params={props.params as Record<string, unknown>} remote={remoteSnapshot}>
               {(ports, changesPorts) => <AppShellComposition.fileViewerPanelConst {...props} inputs={terminalInputs} fileTools={fileTools} history={panelHistory} ports={ports} changesPorts={changesPorts} />}
             </SessionContentPanel>
           </Suspense>
@@ -840,12 +839,12 @@ class AppShellComposition {
       component: (props) => (
         <ErrorBoundary what="The project folder">
           <Suspense fallback={<p>Opening project folder...</p>}>
-            <SessionContentPanel params={props.params} remote={remoteSnapshot}>
+            <SessionContentPanel params={props.params as Record<string, unknown>} remote={remoteSnapshot}>
               {(ports) => <AppShellComposition.directoryViewerPanelConst
                 ports={ports.directories!}
               {...props}
               openFile={(source, documentKey) => {
-                void WorkspacePanels.openFileViewer(controller, source, documentKey, undefined, undefined, SessionWorkspaceTargets.panel(props.params))
+                void WorkspacePanels.openFileViewer(controller, source, documentKey, undefined, undefined, SessionWorkspaceTargets.panel(props.params as Record<string, unknown>))
               }}
             />}
             </SessionContentPanel>
@@ -864,7 +863,7 @@ class AppShellComposition {
     const memoryCommands = new LateBoundCommand('memory files')
     const intents = new LauncherIntentStore()
     const worktreeSetupIntents = new WorktreeSetupIntentStore()
-    controller = new TabsController({
+    const controller = new TabsController({
       registry: panels,
       saveLayout: (layout) => WorkspaceChannels.saveLayout(layout),
       clearLayout: () => WorkspaceChannels.clearLayout(),
@@ -991,6 +990,8 @@ class AppShellComposition {
       ),
       loadView: () => window.appClient.state.loadSessionsView(),
       saveView: (view) => window.appClient.state.saveSessionsView(view),
+      loadCollapsedGroups: () => window.appClient.state.loadCollapsedSessionGroups(),
+      saveCollapsedGroups: (groups) => window.appClient.state.saveCollapsedSessionGroups(groups),
       loadNesting: () => SessionsTreeModel.nestingOf(UiSettingsStore.current()),
       subscribeNesting: (onChanged) =>
         UiSettingsStore.subscribe((value) => onChanged(SessionsTreeModel.nestingOf(value))),

@@ -123,13 +123,14 @@ export interface SessionCreateSpec {
   title?: string
   /**
    * A reference id this session carries beside the project's allocated session number: `i34` for
-   * issue 34, `U9` for a plan unit, `pr1200` for a pull request. `SessionTitle.customNumberConst`
-   * is the shape: one to three letters then up to six digits.
+   * issue 34, `U9` for a plan unit, `pr1200` for a pull request, or a compound wave/sub-unit id
+   * such as `F1-9` or `F2-0B`. `SessionTitle.customNumberConst` is the shape: 1-3 letters + 1-6
+   * digits, with an optional `-<1-2 digits>[0-2 letters]` sub-unit.
    *
    * Inside a counted catalog project (or its worktree), Jamat still allocates the next project
    * session number and places the reference id in the fork slot after it (`218-i34 - title`,
-   * worktree `218-i34-slug`). Outside a catalog project (no counter), the reference id stands
-   * alone (`i34 - title`).
+   * `148-F1-9 - title`, worktree `148-f1-9-slug`). Outside a catalog project (no counter), the
+   * reference id stands alone (`i34 - title`, `F1-9 - title`).
    *
    * **Digits alone are refused here.** An allocated number is the answering computer's to hand out,
    * and a title claiming one is still judged against what that project has already issued; this
@@ -1119,11 +1120,11 @@ export interface SessionScriptOutput {
 
 /** The library's split of a session's title; `SessionTitle` is the one thing that computes it. */
 export interface SessionTitleParts {
-  /** Full prefix (`'014'`, `'014-015'`, `'218-i8'`, `'218-219-i8'`, `'i34'`, `'i34-015'`); null without one. */
+  /** Full prefix (`'014'`, `'014-015'`, `'218-i8'`, `'148-F1-9'`, `'218-219-i8'`, `'i34'`, `'i34-015'`); null without one. */
   number: string | null
   /** Project-allocated session number (`'014'`, `'014-015'`, `'218'`, `'218-219'`, `'015'`), or null. */
   sessionNumber?: string | null
-  /** Caller-supplied reference id (`'i8'`, `'U9'`, `'pr1200'`), or null. */
+  /** Caller-supplied reference id (`'i8'`, `'U9'`, `'pr1200'`, `'F1-9'`, `'F2-0B'`), or null. */
   reference?: string | null
   name: string
 }

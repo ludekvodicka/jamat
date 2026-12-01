@@ -76,7 +76,7 @@ describe('app-client-ui/app/shell/serviceDialogIpc', () => {
     expect(await service.confirmRevert(sender, ['Q:/app/file.txt'], 'git')).toBe(false)
     expect(electronMock.messageBoxes[0]).toMatchObject({ parent: windowConst, options: {
       buttons: ['Revert', 'Cancel'], defaultId: 1, cancelId: 1,
-      detail: expect.stringContaining('including their staged changes'),
+      detail: expect.stringContaining('including their staged changes') as unknown,
     } })
     electronMock.messageAnswer = { response: 0 }
     expect(await service.confirmRevert(sender, ['Q:/app/file.txt'], 'svn')).toBe(true)
@@ -89,17 +89,17 @@ describe('app-client-ui/app/shell/serviceDialogIpc', () => {
     const sender = { isDestroyed: () => false } as WebContents
     await service.confirmRevert(sender, ['Q:/app/first.txt', 'Q:/app/second.txt'], 'svn')
     expect(electronMock.messageBoxes[0].options).toMatchObject({ message: 'Revert changes to 2 files?',
-      detail: expect.stringContaining('Q:/app/first.txt\nQ:/app/second.txt'), defaultId: 1, cancelId: 1 })
+      detail: expect.stringContaining('Q:/app/first.txt\nQ:/app/second.txt') as unknown, defaultId: 1, cancelId: 1 })
     await service.confirmRevert(sender, Array.from({ length: 25 }, (_, index) => `Q:/app/file-${index}.txt`), 'git')
     expect(electronMock.messageBoxes[1].options).toMatchObject({ message: 'Revert changes to 25 files?',
-      detail: expect.stringContaining('... and 5 more selected files') })
+      detail: expect.stringContaining('... and 5 more selected files') as unknown })
     expect(await service.confirmRevert(sender, [], 'svn')).toBe(false)
     expect(electronMock.messageBoxes).toHaveLength(2)
   })
 
   it('fails the boot when one of its channels has no handler', () => {
     const internals = service as unknown as {
-      assertComplete(channels: typeof ServiceDialogIpc.channelsConst): void
+      assertComplete: (channels: typeof ServiceDialogIpc.channelsConst) => void
     }
     expect(() => internals.assertComplete(ServiceDialogIpc.channelsConst))
       .toThrow(/IPC channel is not registered/)
@@ -247,7 +247,7 @@ describe('app-client-ui/app/shell/serviceDialogIpc', () => {
       parent: null,
       options: expect.objectContaining({
         detail: 'Closing it also closes 3 other windows.',
-      }),
+      }) as unknown,
     }])
   })
 

@@ -5,8 +5,8 @@
   "type": "module",
   "description": "Versioned JSON CLI for the running AppJamatV3 AppClientUI control API.",
   "scripts": {
-    "start": "tsx start.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "start": "bun start.ts",
+    "typecheck": "bun check --no-script -p tsconfig.json",
     "test": "vitest run"
   },
   "devDependencies": {

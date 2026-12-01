@@ -32,9 +32,9 @@ const xtermMock = vi.hoisted(() => ({
     lines: string[]
     /** Active buffer mode (`normal` vs `alternate`) for viewport-scroll key tests. */
     bufferType: 'normal' | 'alternate'
-    type(data: string): void
-    select(text: string): void
-    sendOsc52(data: string): void
+    type: (data: string) => void
+    select: (text: string) => void
+    sendOsc52: (data: string) => void
   }[],
   fits: 0,
   /**
@@ -104,11 +104,11 @@ vi.mock('@xterm/xterm', () => {
        */
       get buffer(): {
         active: {
-          getLine(row: number): {
+          getLine: (row: number) => {
             translateToString(): string
             getCell(column: number, cell: FakeCell): void
           } | undefined
-          getNullCell(): FakeCell
+          getNullCell: () => FakeCell
           type: 'normal' | 'alternate'
           viewportY: number
           length: number
@@ -200,7 +200,7 @@ vi.mock('@xterm/xterm', () => {
       }
 
       reset(): void { this.calls.push({ method: 'reset', args: [] }) }
-      scrollPages(amount: number): void { this.calls.push({ method: 'scrollPages', args: [amount] }) }
+      scrollLines(amount: number): void { this.calls.push({ method: 'scrollLines', args: [amount] }) }
       write(data: string, callback?: () => void): void {
         this.calls.push({ method: 'write', args: [data] })
         if (callback && xtermMock.holdWrites) xtermMock.writeCallbacks.push(callback)
@@ -385,7 +385,7 @@ class TerminalBridgeStub {
   /** What the main process would have published for the attach that is live. */
   serve(frame: TerminalFrame, attachId = this.attachIds().at(-1)): void {
     if (attachId === undefined) throw new Error('nothing has attached yet')
-    this.listener?.(attachId, frame)
+    void this.listener?.(attachId, frame)
   }
 
   consume(frame: TerminalFrame, attachId = this.attachIds().at(-1)): void | Promise<void> {
@@ -678,7 +678,7 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
     xtermMock.writeCallbacks.shift()!()
     await initial
     await Promise.resolve()
-    bridge.consume({ type: 'terminal.data', delta: 'held' } as TerminalFrame)
+    void bridge.consume({ type: 'terminal.data', delta: 'held' } as TerminalFrame)
     act(() => { view.getByTestId('show').click() })
     expect(xtermMock.writeCallbacks).toHaveLength(1)
     let consumed = false
@@ -1235,11 +1235,12 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
       const before = terminal().options.fontSize
       const fits = xtermMock.fits
 
-      await act(async () => {
+      await act(() => {
         UiSettingsStore.preview({
           ...UiSettings.defaultValue(),
           terminalFontScalePercent: 150,
         })
+return Promise.resolve()
       })
 
       expect(terminal().options.fontSize).to.equal(TerminalTheme.fontSizeOf(150))
@@ -1259,11 +1260,12 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
 
       expect(terminal().options.scrollSensitivity).to.equal(1)
 
-      await act(async () => {
+      await act(() => {
         UiSettingsStore.preview({
           ...UiSettings.defaultValue(),
           terminalScrollSpeedPercent: 250,
         })
+return Promise.resolve()
       })
 
       expect(terminal().options.scrollSensitivity).to.equal(2.5)
@@ -1275,11 +1277,12 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
       const before = terminal().options.theme
       const fits = xtermMock.fits
 
-      await act(async () => {
+      await act(() => {
         UiSettingsStore.preview({
           ...UiSettings.defaultValue(),
           terminalTheme: 'vscodeDark',
         })
+return Promise.resolve()
       })
 
       expect(terminal().options.theme).to.not.equal(before)
@@ -1460,7 +1463,7 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
     it('uses a remote detector that arrived after the attach', async () => {
       const endpointId = 'remote-pc::default::stable'
       const view = render(<Harness sessionId="remote-session" remoteEndpointId={endpointId} />)
-      const detect = vi.fn(async () => ({ ok: true as const, value: { requestId: 'peer-request', detections: [] } }))
+      const detect = vi.fn(() => Promise.resolve({ ok: true as const, value: { requestId: 'peer-request', detections: [] } }))
       view.rerender(<Harness sessionId="remote-session" remoteEndpointId={endpointId} detect={detect} />)
 
       mouse('contextmenu', { button: 2 })
@@ -1636,7 +1639,7 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
     })
   })
 
-  it('scrolls xterm by one page on Shift+PageUp/Shift+PageDown in normal buffer and passes them through on alternate buffer', () => {
+  it('scrolls xterm by half a page on Shift+PageUp/Shift+PageDown and bare Antigravity PageUp/PageDown in normal buffer', () => {
     render(<Harness sessionId="session-1" />)
     const gate = terminal().keyHandler
     if (gate === null) throw new Error('no key handler was attached')
@@ -1647,17 +1650,40 @@ describe('app-client-ui/renderer/panels/terminal/useTerminalAttachment', () => {
     expect(up.defaultPrevented).toBe(true)
     expect(gate(down)).toBe(false)
     expect(down.defaultPrevented).toBe(true)
-    expect(terminal().calls.filter((call) => call.method === 'scrollPages')).toEqual([
-      { method: 'scrollPages', args: [-1] },
-      { method: 'scrollPages', args: [1] },
+    expect(terminal().calls.filter((call) => call.method === 'scrollLines')).toEqual([
+      { method: 'scrollLines', args: [-12] },
+      { method: 'scrollLines', args: [12] },
     ])
     expect(typed).toEqual([])
 
+    const shellBareUp = new KeyboardEvent('keydown', { key: 'PageUp', cancelable: true })
+    expect(gate(shellBareUp)).toBe(true)
+    expect(shellBareUp.defaultPrevented).toBe(false)
+
+    // Agent identity is read at keystroke time, so bare PageUp/PageDown begins paging once the
+    // session snapshot identifies Antigravity on the normal buffer, and passes through on alternate.
+    attachedAgent = 'antigravity'
+    const agyUp = new KeyboardEvent('keydown', { key: 'PageUp', cancelable: true })
+    const agyDown = new KeyboardEvent('keydown', { key: 'PageDown', cancelable: true })
+    expect(gate(agyUp)).toBe(false)
+    expect(agyUp.defaultPrevented).toBe(true)
+    expect(gate(agyDown)).toBe(false)
+    expect(agyDown.defaultPrevented).toBe(true)
+    expect(terminal().calls.filter((call) => call.method === 'scrollLines')).toEqual([
+      { method: 'scrollLines', args: [-12] },
+      { method: 'scrollLines', args: [12] },
+      { method: 'scrollLines', args: [-12] },
+      { method: 'scrollLines', args: [12] },
+    ])
+
     terminal().bufferType = 'alternate'
+    const altBareUp = new KeyboardEvent('keydown', { key: 'PageUp', cancelable: true })
     const altUp = new KeyboardEvent('keydown', { key: 'PageUp', shiftKey: true, cancelable: true })
+    expect(gate(altBareUp)).toBe(true)
+    expect(altBareUp.defaultPrevented).toBe(false)
     expect(gate(altUp)).toBe(true)
     expect(altUp.defaultPrevented).toBe(false)
-    expect(terminal().calls.filter((call) => call.method === 'scrollPages')).toHaveLength(2)
+    expect(terminal().calls.filter((call) => call.method === 'scrollLines')).toHaveLength(4)
   })
 
   it('asks the owner to resync when a hidden surface overflows and becomes visible again', async () => {

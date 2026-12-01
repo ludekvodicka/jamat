@@ -10,8 +10,8 @@ import {
 } from '../statusBar/useActiveAgentTerminal'
 
 export interface SessionModelPorts {
-  read(sessionId: string, remoteEndpointId?: string): Promise<IpcResult<SessionModelReading>>
-  reportError(message: string): void
+  read: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<SessionModelReading>>
+  reportError: (message: string) => void
 }
 
 /** The tab this window has in front, and the last thing read about its session. Both, or neither. */
@@ -85,11 +85,16 @@ export class SessionModelStore {
    */
   private visible = true
 
-  constructor(
-    private readonly ports: SessionModelPorts,
+    private readonly ports: SessionModelPorts
+  private readonly now: () => number
+constructor(
+    ports: SessionModelPorts,
     /** Injected so a test can age a reading without waiting for one. */
-    private readonly now: () => number = Date.now,
-  ) {}
+    now: () => number = Date.now,
+  ) {
+    this.ports = ports
+    this.now = now
+  }
 
   /** Arms this document's poll and hands back the one function that disarms it. */
   start(): () => void {

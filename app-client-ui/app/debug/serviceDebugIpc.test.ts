@@ -32,14 +32,14 @@ describe('app-client-ui/app/debug/serviceDebugIpc', () => {
     }))
   })
 
-  async function invoke(
+  function invoke(
     channel: keyof AppClientUiIpcInvokeMap,
     ...args: unknown[]
-  ): Promise<unknown> {
+  ): Promise<unknown> { return Promise.resolve().then(() => {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
     return handler({}, ...args)
-  }
+  }) }
 
   it('registers a handler for every channel it declares', () => {
     service.initialize()
@@ -65,7 +65,7 @@ describe('app-client-ui/app/debug/serviceDebugIpc', () => {
 
   it.each([3000, 20000])('forwards the %s ms block to the orchestration owner without blocking main', async milliseconds => {
     const wait = vi.spyOn(Atomics, 'wait').mockReturnValue('timed-out')
-    const block = vi.fn(async () => {})
+    const block = vi.fn(() => { return Promise.resolve() })
     try {
       service = bindService(new ServiceDebugIpc({ sectionActive: () => {}, smoke: true, block }))
       service.initialize()
@@ -91,10 +91,10 @@ describe('app-client-ui/app/debug/serviceDebugIpc', () => {
   })
 
   it('writes actual main PID entry before its 3000 ms block and exit afterward', async () => {
-    const block = vi.fn(async () => {})
+    const block = vi.fn(() => { return Promise.resolve() })
     const wait = vi.spyOn(Atomics, 'wait').mockImplementation((_array, _index, _value, milliseconds) => {
       expect(milliseconds).toBe(3000)
-      expect(ipcMainMock.output.map(line => JSON.parse(line.slice('[latency-smoke] '.length)).phase)).toEqual(['start'])
+      expect(ipcMainMock.output.map(line => (JSON.parse(line.slice('[latency-smoke] '.length)) as { phase: string }).phase)).toEqual(['start'])
       return 'timed-out'
     })
     try {
@@ -103,7 +103,7 @@ describe('app-client-ui/app/debug/serviceDebugIpc', () => {
       expect(await invoke('debug:block-loop', { target: 'main', id: 'main-block', milliseconds: 3000 })).toEqual({ ok: true, value: undefined })
       expect(wait).toHaveBeenCalledOnce()
       expect(block).not.toHaveBeenCalled()
-      const receipts = ipcMainMock.output.map(line => JSON.parse(line.slice('[latency-smoke] '.length)))
+      const receipts = ipcMainMock.output.map(line => JSON.parse(line.slice('[latency-smoke] '.length)) as { phase: string; at: number })
       expect(receipts.map(row => row.phase)).toEqual(['start', 'end'])
       for (const row of receipts) {
         expect(row).toMatchObject({ kind: 'block', id: 'main-block', target: 'main', process: 'main', pid: process.pid, milliseconds: 3000 })

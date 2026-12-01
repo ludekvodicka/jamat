@@ -97,7 +97,7 @@ describe('app-client-ui/renderer/overlays/launcher/projectSummaries', () => {
     expect(sink.seen[0].summary).toEqual({ sessionCount: 0, lastAgentId: null })
   })
 
-  it('keeps at most four reads in the air at once', async () => {
+  it('keeps at most four reads in the air at once', () => {
     const source = new Source()
     const loader = new ProjectSummaryLoader(source.fetch)
 

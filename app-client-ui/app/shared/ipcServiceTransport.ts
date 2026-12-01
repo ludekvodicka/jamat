@@ -85,7 +85,7 @@ export class IpcServiceTransport implements ServiceTransport {
     } else if (event === 'gone') {
       this.gone.add(listener)
       return () => { this.gone.delete(listener) }
-    } else throw new Error(`Unknown caller event: ${event}`)
+    } else throw new Error(`Unknown caller event: ${String(event)}`)
   }
 
   private callerOf(event: IpcMainInvokeEvent): ServiceCaller {

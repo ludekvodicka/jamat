@@ -8,7 +8,7 @@ import './computers.css'
 
 export function LauncherComputersScreen(props: {
   state: ComputersScreenState
-  dispatch(input: ComputersScreenInput): void
+  dispatch: (input: ComputersScreenInput) => void
 }): React.JSX.Element {
   const [filter, setFilter] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())

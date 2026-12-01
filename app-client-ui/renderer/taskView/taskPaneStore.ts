@@ -18,10 +18,10 @@ export interface TaskPaneTarget {
 type TaskPaneReply<T> = Promise<IpcResult<RemoteControlStepResult<T>>>
 
 export interface TaskPanePorts {
-  openTerminal?(runId: string): Promise<string | null>
-  transcript(request: { sessionId: string; subagentId: string; known?: string }): TaskPaneReply<SessionSubagentTranscript>
-  shellOutput(request: { sessionId: string; shellId: string; known?: string }): TaskPaneReply<SessionShellOutput>
-  scriptOutput(request: { sessionId: string; runId: string }): TaskPaneReply<SessionScriptOutput>
+  openTerminal?: (runId: string) => Promise<string | null>
+  transcript: (request: { sessionId: string; subagentId: string; known?: string }) => TaskPaneReply<SessionSubagentTranscript>
+  shellOutput: (request: { sessionId: string; shellId: string; known?: string }) => TaskPaneReply<SessionShellOutput>
+  scriptOutput: (request: { sessionId: string; runId: string }) => TaskPaneReply<SessionScriptOutput>
 }
 
 export type TaskPaneView =

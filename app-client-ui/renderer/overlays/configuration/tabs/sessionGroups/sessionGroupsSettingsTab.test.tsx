@@ -33,7 +33,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
     }
     const onDirtyChange = vi.fn()
     const view = render(<SessionGroupsSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, view }
   }
 
@@ -75,7 +75,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
     const { saved, view } = await mount()
 
     fireEvent.click(screen.getByRole('button', { name: 'Move Sessions up' }))
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
     expect((saved[0] as readonly SessionGroupDefinition[]).map((one) => one.id).slice(0, 3))
       .toEqual(['pinned', 'none', 'priority'])
   })
@@ -89,7 +89,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
     fireEvent.click(screen.getByRole('button', { name: 'Add group' }))
     expect((field as HTMLInputElement).value).toBe('')
     expect(rows()).toContain('Needs review')
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect((saved[0] as readonly SessionGroupDefinition[]).at(-1))
       .toEqual({ id: 'needs-review', title: 'Needs review' })
@@ -117,7 +117,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
     expect(view.getByText(/every session group needs an id/)).toBeInTheDocument()
     expect(view.getByText('Save')).toBeDisabled()
     fireEvent.change(screen.getByLabelText('Name of review'), { target: { value: 'Parked' } })
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
     expect((saved[0] as readonly SessionGroupDefinition[])
       .find((one) => one.id === 'review')).toEqual({ id: 'review', title: 'Parked' })
   })
@@ -127,7 +127,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
 
     fireEvent.click(screen.getByRole('button', { name: 'Move Shipped up' }))
     expect(onDirtyChange).toHaveBeenCalledWith(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
   })
 })

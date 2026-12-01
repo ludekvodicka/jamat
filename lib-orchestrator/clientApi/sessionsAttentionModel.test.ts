@@ -310,4 +310,14 @@ describe('app-client-ui/shared/sessionsAttentionModel', () => {
     const again = model.apply({ sessions: [sessionOf({ activity: 'waiting' })], activeSessionIds: new Set() })
     expect(again.has('s-1')).toBe(true)
   })
+
+  it('starts a turn only from a settled prompt into working', () => {
+    expect(SessionsAttentionModel.started('idle', 'working')).toBe(true)
+    expect(SessionsAttentionModel.started('waiting', 'working')).toBe(true)
+    expect(SessionsAttentionModel.started(undefined, 'working')).toBe(false)
+    expect(SessionsAttentionModel.started('unknown', 'working')).toBe(false)
+    expect(SessionsAttentionModel.started('working', 'working')).toBe(false)
+    expect(SessionsAttentionModel.started('idle', 'waiting')).toBe(false)
+    expect(() => SessionsAttentionModel.started('idle', 'busy' as SessionInfo['activity'])).toThrow('Unknown session activity: "busy"')
+  })
 })

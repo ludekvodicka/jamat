@@ -30,7 +30,10 @@ export class TerminalDraftRegistry {
   private readonly entries = new Map<string, TerminalDraftEntry>()
   private readonly subscribers = new Set<() => void>()
 
-  constructor(private readonly now: () => number = Date.now) {}
+    private readonly now: () => number
+constructor(now: () => number = Date.now) {
+    this.now = now
+  }
 
   /** Bytes this person's keys produced for one session, whatever they turn out to mean. */
   typed(sessionId: string, data: string): void {

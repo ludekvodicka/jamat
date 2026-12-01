@@ -108,6 +108,7 @@ export class VersioningReviewStore extends JsonDocumentStore<ReviewDocument> {
   }
 
   protected get subject(): string { return 'Commit reviews' }
+  protected get movesUnreadableAside(): boolean { return true }
   protected get refusalConsequence(): string { return 'commit reviews cannot be saved until the file is repaired' }
   protected get readFailureConsequence(): string { return 'saved commit reviews could not be restored' }
   protected emptyDocument(): ReviewDocument { return { version: 1, reviews: [] } }

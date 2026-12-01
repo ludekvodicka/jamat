@@ -46,7 +46,7 @@ export function WorktreeValidation({ value, ports }: { value: NonNullable<Sessio
     case 'passed': checks = 'Automated checks passed for this prepared state.'; break
     case 'none': checks = null; break
     case 'overridden': checks = 'Failed checks were explicitly accepted.'; break
-    default: throw new Error(`Unknown check state: ${value.checks satisfies never}`)
+    default: throw new Error(`Unknown check state: ${String(value.checks satisfies never)}`)
   }
   const runs = value.runs ?? []
   return <div className="worktree-validation" aria-label="Worktree validation">

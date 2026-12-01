@@ -6,8 +6,8 @@ const firstLineOf = (value: string): string => value.split(/\r?\n/).find((line) 
 export function CommitMessageBox(props: {
   source?: CommitMessageSource; findings?: CommitMessageFindingInfo[]
   value: string; disabled: boolean; proposed: boolean; reviewOnly?: boolean
-  expanded?: boolean; onExpandedChange?(open: boolean): void
-  onChange(message: string): void
+  expanded?: boolean; onExpandedChange?: (open: boolean) => void
+  onChange: (message: string) => void
 }): React.JSX.Element {
   const expanded = props.expanded ?? true
   const preview = firstLineOf(props.value)

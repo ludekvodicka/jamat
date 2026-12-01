@@ -9,19 +9,19 @@ import { RemoteSessionTasksStore } from './remoteSessionTasksStore'
 function fixture() {
   let epoch = 'one', connected = true, revision = 1
   const session = { ...SessionsFixtures.mixed().sessions[0], sessionId: 'session', life: 'live' as const, activity: 'working' as const }
-  const remote = new SnapshotStore<RemoteConnectionsSnapshot>('remote', { read: async () => ({ ok: true, value: { revision, inbound: [],
+  const remote = new SnapshotStore<RemoteConnectionsSnapshot>('remote', { read: () => Promise.resolve({ ok: true, value: { revision, inbound: [],
     outbound: ['first', 'second'].map((remoteEndpointId) => ({ remoteEndpointId, connectionId: connected ? epoch : null, status: connected ? 'connected' : 'disconnected',
       workspaceCapabilities: ['session-workspace.views', 'session-workspace.tasks'], sessions: { ...SessionsFixtures.mixed(), sessions: [session] } })),
   } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn() })
-  const requestTasks = vi.fn(async (endpoint: string, _view: string, request: RemoteTaskRequest) => {
+  const requestTasks = vi.fn((endpoint: string, _view: string, request: RemoteTaskRequest) => {
     const value = { sessionId: 'session', request, result: { ok: true, value: { listing: { kind: 'tasks', olderFinished: 0, catchingUp: false,
       rows: [{ kind: 'shell', shellId: 'same', command: `${endpoint}:${epoch}`, description: null, state: 'running', startedAt: 1, endedAt: null }] }, scripts: null } } }
     const bytes = new TextEncoder().encode(JSON.stringify(value))
-    return { ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'version', offset: 0, totalBytes: bytes.length, base64: btoa(String.fromCharCode(...bytes)) } } }
+    return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'version', offset: 0, totalBytes: bytes.length, base64: btoa(String.fromCharCode(...bytes)) } } })
   })
-  const closeView = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
+  const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
   vi.stubGlobal('appClient', { fileChanges: {}, fileViewer: {}, versioning: {}, remote: { requestTasks, closeView,
-    openView: async () => ({ ok: true, value: { ok: true, value: { sessionId: 'session', viewId: 'same', viewerId: 'viewer', epoch } } }),
+    openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { sessionId: 'session', viewId: 'same', viewerId: 'viewer', epoch } } }),
   } })
   const store = new RemoteSessionTasksStore(remote)
   return { remote, store, requestTasks, closeView,

@@ -127,40 +127,42 @@ import { useSessionsGroups, type SessionsGroupsPorts } from './useSessionsGroups
 
 /** Everything the tree changes in the main process, apart from the shared snapshot document. */
 export interface SessionsTreePorts extends SavedSessionsFiltersPorts, SessionsGroupsPorts {
-  reportError(message: string): void
-  finalize(sessionId: string): Promise<IpcResult<SessionsOpResult>>
+  reportError: (message: string) => void
+  finalize: (sessionId: string) => Promise<IpcResult<SessionsOpResult>>
   /**
    * The Finish of a running local session. The library stops it, or, for an agent in a main copy
    * with changes of its own, keeps it running and waits in Session actions (`choose`).
    */
-  finishMain(sessionId: string): Promise<IpcResult<SessionsOpResult<{ sessionId: string; outcome: SessionMainFinishOutcome }>>>
-  remove(sessionId: string): Promise<IpcResult<SessionsOpResult>>
+  finishMain: (sessionId: string) => Promise<IpcResult<SessionsOpResult<{ sessionId: string; outcome: SessionMainFinishOutcome }>>>
+  remove: (sessionId: string) => Promise<IpcResult<SessionsOpResult>>
   /** Prune: remove, and erase the conversation and Jamat's files of the session from this computer. */
-  erase(sessionId: string): Promise<IpcResult<SessionsOpResult>>
+  erase: (sessionId: string) => Promise<IpcResult<SessionsOpResult>>
   /** The hash answers a `setup-not-acknowledged` refusal, and travels no further than one call. */
-  retrySetup(sessionId: string, acknowledgeSetup?: string): Promise<IpcResult<SessionsOpResult>>
+  retrySetup: (sessionId: string, acknowledgeSetup?: string) => Promise<IpcResult<SessionsOpResult>>
   /** A refusal over live sessions in the main copy names them; the confirmation overlay asks again with their ids. */
-  updateMain(sessionId: string, confirmLive?: readonly string[]): Promise<IpcResult<SessionsOpResult<{ sessionId: string; actionId: string }>>>
-  adoptOrphan(runtimeSessionId: string): Promise<IpcResult<SessionsOpResult>>
+  updateMain: (sessionId: string, confirmLive?: readonly string[]) => Promise<IpcResult<SessionsOpResult<{ sessionId: string; actionId: string }>>>
+  adoptOrphan: (runtimeSessionId: string) => Promise<IpcResult<SessionsOpResult>>
   /**
    * The remembered arrangement of the panel: together, by tab presentation, or by work state. It is
    * stored, unlike the filter above it, because it is how the panel is READ rather than what is
    * being looked for today.
    */
-  loadView(): Promise<IpcResult<LoadSessionsViewResult>>
-  saveView(view: SessionsTabsView): Promise<IpcResult<boolean>>
+  loadView: () => Promise<IpcResult<LoadSessionsViewResult>>
+  saveView: (view: SessionsTabsView) => Promise<IpcResult<boolean>>
+  loadCollapsedGroups: () => Promise<IpcResult<readonly SessionGroup[]>>
+  saveCollapsedGroups: (groups: readonly SessionGroup[]) => Promise<IpcResult<boolean>>
   /** The three nesting toggles of Settings, a preview included, so a cleared box redraws at once. */
-  loadNesting(): SessionsNesting
-  subscribeNesting(onChanged: (nesting: SessionsNesting) => void): () => void
+  loadNesting: () => SessionsNesting
+  subscribeNesting: (onChanged: (nesting: SessionsNesting) => void) => () => void
   /** Whether plain background shells and requested script runs appear in the tree, preview included. */
-  loadShowHelperProcesses(): boolean
-  subscribeShowHelperProcesses(onChanged: (show: boolean) => void): () => void
+  loadShowHelperProcesses: () => boolean
+  subscribeShowHelperProcesses: (onChanged: (show: boolean) => void) => () => void
 }
 
 export interface SessionsTreeRemotePorts {
-  disconnect(remoteEndpointId: string, sessionIds?: readonly string[]): Promise<IpcResult<void>>
-  reopen(remoteEndpointId: string, sessionId: string): Promise<IpcResult<RemoteControlResponse>>
-  finalize(remoteEndpointId: string, sessionId: string): Promise<IpcResult<RemoteControlResponse>>
+  disconnect: (remoteEndpointId: string, sessionIds?: readonly string[]) => Promise<IpcResult<void>>
+  reopen: (remoteEndpointId: string, sessionId: string) => Promise<IpcResult<RemoteControlResponse>>
+  finalize: (remoteEndpointId: string, sessionId: string) => Promise<IpcResult<RemoteControlResponse>>
 }
 
 /**
@@ -180,7 +182,7 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
    * What the clicked row's session is, for that row's menu - the same accessor the tabs host
    * reads, asked when the menu opens and never subscribed to: a menu lives for a moment.
    */
-  sessionFacts(sessionId: string, remoteEndpointId?: string): TabSessionFacts | null
+  sessionFacts: (sessionId: string, remoteEndpointId?: string) => TabSessionFacts | null
   /**
    * What each session is marked as, computed once per window rather than here. The tree stopped
    * owning it the day a tab had to draw the same fact with the sidebar closed.
@@ -192,39 +194,39 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
   /** The shell owns polling; the tree reports the local sessions it draws. */
   tasks: SessionTasksStore
   remoteTasks?: Pick<RemoteSessionTasksStore, 'current' | 'subscribe' | 'setDrawn'>
-  onOpenTask(target: TerminalTarget, task: TabControlTaskRef, title: string): void
+  onOpenTask: (target: TerminalTarget, task: TabControlTaskRef, title: string) => void
   openTasks: {
-    read(): ReadonlySet<string>
-    subscribe(listener: () => void): () => void
+    read: () => ReadonlySet<string>
+    subscribe: (listener: () => void) => () => void
   }
   /** Local sessions whose Session actions item is currently active in a split view. */
   openWorkflows?: {
-    read(): ReadonlySet<string>
-    subscribe(listener: () => void): () => void
+    read: () => ReadonlySet<string>
+    subscribe: (listener: () => void) => () => void
   }
   /** Active split-pane primary actions (Commit files, Publish verified changes) for mounted tabs. */
   splitPrimaryActions?: SplitPrimaryActionRegistry
   /** The terminal panel THIS workspace window has in front. */
   activeTerminal: ActiveTerminalStore
   /** Writes the intent and opens the launcher; what the launcher then does is its own business. */
-  onLaunch(intent: LauncherIntent): void
+  onLaunch: (intent: LauncherIntent) => void
   /** A row is how a session already running is looked at; the tab is the only place it is visible. */
-  onOpenSessionActions?(target: TerminalTarget, title: string): void
-  onOpenTerminal(target: TerminalTarget, tabTitle: string, intent: SessionOpenIntent): void
+  onOpenSessionActions?: (target: TerminalTarget, title: string) => void
+  onOpenTerminal: (target: TerminalTarget, tabTitle: string, intent: SessionOpenIntent) => void
   /**
    * And the way back out: a stop that the library accepted leaves nothing to look at, so whatever
    * was drawing that session goes with it. Called on the stop alone - a session that ends by itself
    * keeps its tab, because the exit code is written there.
    */
-  onCloseTerminal(target: TerminalTarget): void
+  onCloseTerminal: (target: TerminalTarget) => void
   /**
    * And the way back in: a rerun the library accepted put a runtime behind a session whose tab is
    * still drawing the dead screen it was left with. The panel reads no snapshot by decision, so
    * being told is the only way it finds out.
    */
-  onRerunTerminal(target: TerminalTarget): void
+  onRerunTerminal: (target: TerminalTarget) => void
   /** Opens the finalize dialog with questions captured from the snapshot at click time. */
-  onFinalizeAsk(ask: FinalizeAsk): void
+  onFinalizeAsk: (ask: FinalizeAsk) => void
   /** A tab's Finish, run here as the row's own Finish so the two never differ. */
   finishRequests?: SessionFinishRequests
   /** Opens the confirmation an UPDATE needs while live sessions work in its main copy. */
@@ -233,14 +235,14 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
    * `onLaunch` beside it is one: the tab a row asks for is a renderer type, and the command catalog
    * is shared with the main process, which has never heard of a settings screen.
    */
-  onOpenSettings(tab: ConfigurationTabId): void
+  onOpenSettings: (tab: ConfigurationTabId) => void
   /**
    * Hands the keyboard back to the terminal the window has in front. The tree is read with the
    * mouse and typed into in exactly one place, so holding the focus is never what it is for: a row
    * clicked to look at a session is a session somebody is about to type into, and a click that
    * changes nothing at all should still not leave the caret on a button in here.
    */
-  onFocusTerminal(): void
+  onFocusTerminal: () => void
 }
 
 type SessionTreeNode = Extract<TreeNode, { kind: 'session' }>
@@ -343,7 +345,7 @@ type RemoteRowMenu = (
 /** What every row below needs from the view, as one prop instead of six threaded through the tree. */
 interface SessionsTreeChrome {
   /** `hiddenWhenRemote` is given for a local session row only, the one row that offers the mark. */
-  groupItem(key: string, group: SessionGroup, hiddenWhenRemote?: boolean): ContextMenuSubmenu
+  groupItem: (key: string, group: SessionGroup, hiddenWhenRemote?: boolean) => ContextMenuSubmenu
   shownWhenRemote: ReadonlySet<string>
   pending: PendingConfirm | null
   collapsed: ReadonlySet<string>
@@ -357,23 +359,23 @@ interface SessionsTreeChrome {
   inFlight: ReadonlySet<string>
   /** Accepted live Finish calls waiting for their snapshot to reach an ended state. */
   awaitingAsk: ReadonlyMap<string, FinalizeAwaited>
-  toggle(nodeId: string): void
+  toggle: (nodeId: string) => void
   /** `chosen`: picked from a menu, which is deliberate already, so a Finish acts without arming first. */
-  request(node: SessionTreeNode, action: SessionAction, chosen?: boolean): void
-  requestWorkflow(node: SessionTreeNode): void
-  requestSplitPrimary(node: SessionTreeNode): void
-  launch(intent: LauncherIntent): void
-  openTask(target: TerminalTarget, task: TabControlTaskRef, title: string): void
-  openProcesses(sessionId: string): void
-  openActions(node: SessionTreeNode): void
-  supportsActions(target: TerminalTarget): boolean
-  openTerminal(target: TerminalTarget, tabTitle: string, intent: SessionOpenIntent): void
-  scriptParentOf(target: TerminalTarget): { sessionId: string; waiting: boolean } | null
-  openMenu(node: SessionTreeNode, position: ContextMenuPosition): void
-  openGroupMenu(facts: GroupRowFacts, position: ContextMenuPosition): void
+  request: (node: SessionTreeNode, action: SessionAction, chosen?: boolean) => void
+  requestWorkflow: (node: SessionTreeNode) => void
+  requestSplitPrimary: (node: SessionTreeNode) => void
+  launch: (intent: LauncherIntent) => void
+  openTask: (target: TerminalTarget, task: TabControlTaskRef, title: string) => void
+  openProcesses: (sessionId: string) => void
+  openActions: (node: SessionTreeNode) => void
+  supportsActions: (target: TerminalTarget) => boolean
+  openTerminal: (target: TerminalTarget, tabTitle: string, intent: SessionOpenIntent) => void
+  scriptParentOf: (target: TerminalTarget) => { sessionId: string; waiting: boolean } | null
+  openMenu: (node: SessionTreeNode, position: ContextMenuPosition) => void
+  openGroupMenu: (facts: GroupRowFacts, position: ContextMenuPosition) => void
   openRemoteMenu: RemoteRowMenu
-  disconnect(remoteEndpointId: string, sessionIds?: readonly string[]): void
-  openSettings(tab: ConfigurationTabId): void
+  disconnect: (remoteEndpointId: string, sessionIds?: readonly string[]) => void
+  openSettings: (tab: ConfigurationTabId) => void
 }
 
 /**
@@ -493,6 +495,10 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   // project: folding it away is a statement about that project, not about the section it happens to
   // be in. Two sets would give one twisty two answers in one panel, and a third for `together`.
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set())
+  const collapsedRef = useRef<ReadonlySet<string>>(collapsed)
+  collapsedRef.current = collapsed
+  const collapsedLoaded = useRef(false)
+  const touchedSections = useRef(new Set<SessionGroup>())
   const questionReveal = useRef(new SessionsQuestionReveal())
   const [pending, setPending] = useState<PendingConfirm | null>(null)
   const [menu, setMenu] = useState<TreeMenuState | null>(null)
@@ -524,8 +530,9 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   } | null>(null)
   const [inFlight, setInFlight] = useState<ReadonlySet<string>>(() => new Set())
   const [awaitingAsk, changeAwaitingAsk] = useReducer(
-    FinalizeAwait.reduce,
-    new Map<string, FinalizeAwaited>(),
+    (state: ReadonlyMap<string, FinalizeAwaited>, input: Parameters<typeof FinalizeAwait.reduce>[1]) =>
+      FinalizeAwait.reduce(state, input),
+    new Map<string, FinalizeAwaited>() as ReadonlyMap<string, FinalizeAwaited>,
   )
   const cursors = useRef(new SessionsTreeCursors())
   const currentSnapshots = useRef({ snapshot, remoteSnapshot })
@@ -598,7 +605,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const drawnSessionIds = useMemo(
     () => trees === null
       ? new Set<string>()
-      : SessionsTreeModel.drawnSessionIdsOf(SessionsTreeChoices.localTreesOf(trees), collapsed),
+      : SessionsTreeModel.drawnSessionIdsOf(SessionsTreeChoices.drawnLocalTreesOf(trees, collapsed), collapsed),
     [trees, collapsed],
   )
   useEffect(() => props.tasks.setDrawn(drawnSessionIds), [props.tasks, drawnSessionIds])
@@ -637,6 +644,16 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
   }, [trees])
 
+  const persistCollapsedSections = useCallback((next: ReadonlySet<string>): void => {
+    void ports.saveCollapsedGroups(SessionsTreeChoices.collapsedSectionsOf(next))
+      .then((answer) => {
+        if (!answer.ok)
+          ports.reportError(`Collapsed session groups could not be stored: ${answer.error}`)
+      })
+      .catch((thrown: unknown) =>
+        ports.reportError(`Collapsed session groups could not be stored: ${ErrorText.of(thrown)}`))
+  }, [ports])
+
   /*
    * A session that starts waiting for an answer opens whatever it is folded inside. After the
    * commit rather than during the build, for the reason the cursor above is: a `useMemo` factory
@@ -646,8 +663,20 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     if (trees === null) return
     const open = questionReveal.current.groupsToOpen(SessionsTreeChoices.revealTreesOf(trees))
     if (open.size === 0) return
-    setCollapsed((current) => SessionsTreeChoices.revealed(current, open))
-  }, [trees])
+    if (!collapsedLoaded.current)
+      for (const nodeId of open) {
+        const section = SessionsTreeChoices.sectionGroupOf(nodeId)
+        if (section !== null) touchedSections.current.add(section)
+      }
+    const current = collapsedRef.current
+    const next = SessionsTreeChoices.revealed(current, open)
+    if (next === current) return
+    const sectionsChanged = [...open].some((nodeId) =>
+      SessionsTreeChoices.sectionGroupOf(nodeId) !== null && current.has(nodeId))
+    collapsedRef.current = next
+    setCollapsed(next)
+    if (sectionsChanged) persistCollapsedSections(next)
+  }, [trees, persistCollapsedSections])
 
   // The click callback stays stable across snapshot ticks, while its ask still reads the document
   // that produced the committed rows. A snapshot dependency here would redraw every memoized row.
@@ -723,6 +752,32 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         ports.reportError(`The sessions view could not be read: ${ErrorText.of(thrown)}`))
     return () => { disposed = true }
   }, [ports])
+
+  useEffect(() => {
+    let disposed = false
+    void ports.loadCollapsedGroups()
+      .then((answer) => {
+        if (disposed) return
+        collapsedLoaded.current = true
+        if (!answer.ok) {
+          ports.reportError(`Collapsed session groups could not be read: ${answer.error}`)
+          return
+        }
+        const pending = answer.value.filter((group) => !touchedSections.current.has(group))
+        if (pending.length === 0) return
+        const next = new Set(collapsedRef.current)
+        for (const group of pending) next.add(SessionsTreeChoices.sectionCollapseIdOf(group))
+        collapsedRef.current = next
+        setCollapsed(next)
+        if (touchedSections.current.size > 0) persistCollapsedSections(next)
+      })
+      .catch((thrown: unknown) => {
+        if (disposed) return
+        collapsedLoaded.current = true
+        ports.reportError(`Collapsed session groups could not be read: ${ErrorText.of(thrown)}`)
+      })
+    return () => { disposed = true }
+  }, [ports, persistCollapsedSections])
 
   // Stored on the press, with no debounce: this is one click now and then, which is the whole reason
   // it is a key of its own rather than a field of the sidebar state written on every drag.
@@ -902,9 +957,9 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         )
       // Local resume runs through the shell's session command, outside this row action handler.
       else if (action === 'remove')
-        run(key, 'Remove', () => ports.remove(sessionId), () => onCloseTerminal(node.target))
+        run(key, 'End session', () => ports.remove(sessionId), () => onCloseTerminal(node.target))
       else if (action === 'erase')
-        run(key, 'Prune', () => ports.erase(sessionId), () => onCloseTerminal(node.target))
+        run(key, 'Purge', () => ports.erase(sessionId), () => onCloseTerminal(node.target))
       else if (action === 'retrySetup')
         retrySetup(key, sessionId)
       else if (action === 'updateMain')
@@ -1162,8 +1217,15 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   }), [finishRequests, trees, request])
 
   const toggle = useCallback((nodeId: string) => {
-    setCollapsed((current) => SessionsTreeChoices.toggled(current, nodeId))
-  }, [])
+    const next = SessionsTreeChoices.toggled(collapsedRef.current, nodeId)
+    collapsedRef.current = next
+    setCollapsed(next)
+    const section = SessionsTreeChoices.sectionGroupOf(nodeId)
+    if (section !== null) {
+      if (!collapsedLoaded.current) touchedSections.current.add(section)
+      persistCollapsedSections(next)
+    }
+  }, [persistCollapsedSections])
 
   // The facts are captured HERE, when the menu opens. A session the snapshot no longer names
   // gets no menu at all: an item acting on a guess would be worse than none.
@@ -1478,10 +1540,6 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       {filterMenu !== null && <SessionsFilterMenu {...filterMenu}
         filters={filters} saved={savedFilters.saved} canSave={savedFilters.ready && !savedFilters.saving}
         onChange={setFilters} onReset={resetFilters} onSave={() => setNamingFilter(true)}
-        onClosedRecently={() => {
-          setFilters(SessionsFilterState.closedRecentlyConst)
-          setFilterText('')
-        }}
         onDelete={(id) => { void savedFilters.save(savedFilters.saved.filter((saved) => saved.id !== id)) }}
         onClose={() => setFilterMenu(null)}
       />}
@@ -1505,8 +1563,8 @@ function TreeMenu(props: {
   menu: TreeMenuState
   commands: CommandRegistry
   chrome: SessionsTreeChrome
-  onSwitchAccount(sessionId: string, accounts: readonly AccountView[]): void
-  onClose(): void
+  onSwitchAccount: (sessionId: string, accounts: readonly AccountView[]) => void
+  onClose: () => void
 }): React.JSX.Element {
   const { menu, commands, onClose } = props
   if (menu.kind === 'session')
@@ -1562,15 +1620,47 @@ function TreeMenu(props: {
     throw new Error(`Unknown tree menu: ${JSON.stringify(menu)}`)
 }
 
+function SectionHeading(props: {
+  title: string
+  open: boolean
+  onToggle: () => void
+}): React.JSX.Element {
+  return (
+    <h3 className="jamat-sessions__section-heading">
+      <button
+        className="jamat-sessions__section-toggle"
+        type="button"
+        aria-expanded={props.open}
+        aria-label={`${props.open ? 'Collapse' : 'Expand'} ${props.title}`}
+        onClick={props.onToggle}
+      >
+        <span className="jamat-sessions__section-twisty" aria-hidden="true">
+          {props.open ? '▾' : '▸'}
+        </span>
+        <span className="jamat-sessions__section">{props.title}</span>
+      </button>
+    </h3>
+  )
+}
+
 function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome: SessionsTreeChrome }): React.JSX.Element | null {
   if (group.tree.nodes.length === 0
     && (group.remote?.outbound.length ?? 0) + (group.remote?.inbound.length ?? 0) === 0)
     return null
+  const collapseId = SessionsTreeChoices.sectionCollapseIdOf(group.key)
+  const open = !chrome.collapsed.has(collapseId)
   return (
-    <section className="jamat-sessions__assigned-group" aria-label={group.title}>
-      <h3 className="jamat-sessions__section">{group.title}</h3>
-      {group.tree.nodes.length > 0 && <TreeBody result={group.tree} chrome={chrome} />}
-      <RemoteBodies remote={group.remote} chrome={chrome} />
+    <section
+      className={`jamat-sessions__assigned-group${open ? '' : ' jamat-sessions__assigned-group--collapsed'}`}
+      aria-label={group.title}
+    >
+      <SectionHeading title={group.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
+      {open && (
+        <>
+          {group.tree.nodes.length > 0 && <TreeBody result={group.tree} chrome={chrome} />}
+          <RemoteBodies remote={group.remote} chrome={chrome} />
+        </>
+      )}
     </section>
   )
 }
@@ -1582,11 +1672,18 @@ function TreeBodies(props: {
   const { trees, chrome } = props
   return <div className="jamat-sessions__stack">
     {trees.sections.map((section) => {
-      if (section.id === 'none')
-        return <section key={section.id} className="jamat-sessions__default-group" aria-label={section.title}>
-          <h3 className="jamat-sessions__section">{section.title}</h3>
-          <DefaultTreeBody trees={trees} chrome={chrome} />
+      if (section.id === 'none') {
+        const collapseId = SessionsTreeChoices.sectionCollapseIdOf(section.id)
+        const open = !chrome.collapsed.has(collapseId)
+        return <section
+          key={section.id}
+          className={`jamat-sessions__default-group${open ? '' : ' jamat-sessions__default-group--collapsed'}`}
+          aria-label={section.title}
+        >
+          <SectionHeading title={section.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
+          {open && <DefaultTreeBody trees={trees} chrome={chrome} />}
         </section>
+      }
       const group = trees.assigned.find((entry) => entry.key === section.id)!
       return <AssignedGroupBody key={section.id} group={group} chrome={chrome} />
     })}
@@ -1736,7 +1833,7 @@ function RemoteEndpoint(props: {
 function TreeTwisty(props: {
   open: boolean
   label: string
-  onToggle(): void
+  onToggle: () => void
 }): React.JSX.Element {
   return (
     <button
@@ -1756,7 +1853,7 @@ function RemoteGroupRow(props: {
   label: string
   status: RemoteSessionsComputerTree['endpoints'][number]['status'] | null
   open: boolean
-  onToggle(id: string): void
+  onToggle: (id: string) => void
   onContextMenu: ((position: ContextMenuPosition) => void) | null
 }): React.JSX.Element {
   const onContextMenu = props.onContextMenu
@@ -2180,7 +2277,7 @@ function SessionRow(props: {
 function ScriptRunRow(props: {
   parentId: string
   run: ScriptRunNode
-  onOpen(): void
+  onOpen: () => void
   interactive: boolean
 }): React.JSX.Element {
   const { run } = props
@@ -2613,8 +2710,8 @@ function WorkflowPrimaryButton(props: {
 function Orphans(props: {
   orphans: readonly OrphanInfo[]
   open: boolean
-  onToggle(): void
-  onAdopt(runtimeSessionId: string): void
+  onToggle: () => void
+  onAdopt: (runtimeSessionId: string) => void
 }): React.JSX.Element {
   return (
     <div>
@@ -2643,6 +2740,25 @@ function Orphans(props: {
 }
 
 class SessionsTreeChoices {
+  private static readonly sectionCollapsePrefixConst = 'section:'
+
+  static sectionCollapseIdOf(group: SessionGroup): string {
+    return `${SessionsTreeChoices.sectionCollapsePrefixConst}${group}`
+  }
+
+  static sectionGroupOf(nodeId: string): SessionGroup | null {
+    if (!nodeId.startsWith(SessionsTreeChoices.sectionCollapsePrefixConst)) return null
+    const group = nodeId.slice(SessionsTreeChoices.sectionCollapsePrefixConst.length)
+    return SessionsGroupsState.isId(group) ? group : null
+  }
+
+  static collapsedSectionsOf(collapsed: ReadonlySet<string>): SessionGroup[] {
+    return [...collapsed].flatMap((nodeId) => {
+      const group = SessionsTreeChoices.sectionGroupOf(nodeId)
+      return group === null ? [] : [group]
+    })
+  }
+
   static toggled(collapsed: ReadonlySet<string>, nodeId: string): ReadonlySet<string> {
     const next = new Set(collapsed)
     if (!next.delete(nodeId))
@@ -2689,6 +2805,18 @@ class SessionsTreeChoices {
    * Every tree on screen, each with the groups standing above it. Which trees exist is the view's
    * choice, and the remote sections hang two group rows deeper than the local ones.
    */
+  /** Every local tree currently expanded on screen, polled through local task readers. */
+  static drawnLocalTreesOf(trees: SessionsTrees, collapsed: ReadonlySet<string>): TreeResult[] {
+    const assigned = trees.assigned
+      .filter((group) => !collapsed.has(SessionsTreeChoices.sectionCollapseIdOf(group.key)))
+      .map((group) => group.tree)
+    if (collapsed.has(SessionsTreeChoices.sectionCollapseIdOf('none'))) return assigned
+    if (trees.view === 'together') return [...assigned, trees.both]
+    else if (trees.view === 'states') return [...assigned, ...trees.groups.map((group) => group.tree)]
+    else
+      throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
+  }
+
   /** Every local tree on screen, polled through local task readers. */
   static localTreesOf(trees: SessionsTrees): TreeResult[] {
     const assigned = trees.assigned.map((group) => group.tree)
@@ -2709,17 +2837,27 @@ class SessionsTreeChoices {
 
   static revealTreesOf(trees: SessionsTrees): QuestionRevealTree[] {
     const found: QuestionRevealTree[] = []
-    const local = (tree: TreeResult): void => { found.push({ above: [], nodes: tree.nodes }) }
-    const remote = (sections: RemoteSessionsSections | null): void => {
+    const local = (tree: TreeResult, above: readonly string[]): void => { found.push({ above, nodes: tree.nodes }) }
+    const remote = (sections: RemoteSessionsSections | null, above: readonly string[]): void => {
       if (sections === null) return
       for (const computer of [...sections.outbound, ...sections.inbound])
         for (const endpoint of computer.endpoints)
-          found.push({ above: [computer.id, endpoint.id], nodes: endpoint.tree.nodes })
+          found.push({ above: [...above, computer.id, endpoint.id], nodes: endpoint.tree.nodes })
     }
-    for (const group of trees.assigned) { local(group.tree); remote(group.remote) }
-    if (trees.view === 'together') { local(trees.both); remote(trees.remote) }
-    else if (trees.view === 'states')
-      for (const group of trees.groups) { local(group.tree); remote(group.remote) }
+    for (const group of trees.assigned) {
+      const above = [SessionsTreeChoices.sectionCollapseIdOf(group.key)]
+      local(group.tree, above)
+      remote(group.remote, above)
+    }
+    const defaultAbove = [SessionsTreeChoices.sectionCollapseIdOf('none')]
+    if (trees.view === 'together') {
+      local(trees.both, defaultAbove)
+      remote(trees.remote, [])
+    } else if (trees.view === 'states')
+      for (const group of trees.groups) {
+        local(group.tree, defaultAbove)
+        remote(group.remote, defaultAbove)
+      }
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
     return found
@@ -2836,10 +2974,10 @@ class SessionsTreeActions {
     return `${label.replace(/…$/, '')}?`
   }
 
-  /** The Remove of an SVN worktree session takes the worktree too when nothing is left in it. */
+  /** Ending an SVN worktree session cleans the worktree too when nothing is left in it. */
   static confirmLabelOf(node: SessionTreeNode, action: SessionAction, label: string | null): string {
-    if (action === 'remove' && node.badges.worktree?.kind === 'svn') return 'Remove with worktree?'
-    if (action === 'erase') return node.live ? 'Finish and prune?' : node.badges.worktree?.kind === 'svn' ? 'Prune with worktree?' : 'Prune?'
+    if (action === 'remove' && node.badges.worktree?.kind === 'svn') return 'End & clean worktree?'
+    if (action === 'erase') return node.live ? 'Finish and purge?' : node.badges.worktree?.kind === 'svn' ? 'Purge with worktree?' : 'Purge?'
     return `${(label ?? SessionNodeState.actionLabelOf(action)).replace(/…$/, '')}?`
   }
 }
@@ -2948,7 +3086,7 @@ class RemoteComputerMenu {
   static items(
     menu: Extract<TreeMenuState, { kind: 'remote-computer' }>,
     chrome: SessionsTreeChrome,
-  ): readonly { key: string; label: string; onSelect(): void }[] {
+  ): readonly { key: string; label: string; onSelect: () => void }[] {
     return [
       {
         key: 'new-session',

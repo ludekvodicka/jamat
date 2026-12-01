@@ -11,11 +11,18 @@ export class AppConfig {
   /** Separate from V2's `.jamat` on purpose: one config directory belongs to one generation. */
   private static readonly defaultConfigDirNameConst = '.jamat-v3'
 
-  private constructor(
-    readonly configDir: string,
-    readonly runtimeChannel: RuntimeChannel,
-    readonly identity: ConfigIdentityDocument,
-  ) {}
+    readonly configDir: string
+  readonly runtimeChannel: RuntimeChannel
+  readonly identity: ConfigIdentityDocument
+private constructor(
+    configDir: string,
+    runtimeChannel: RuntimeChannel,
+    identity: ConfigIdentityDocument,
+  ) {
+    this.configDir = configDir
+    this.runtimeChannel = runtimeChannel
+    this.identity = identity
+  }
 
   /** `packaged` is a parameter, not `app.isPackaged`, so loading stays testable without Electron. */
   static load(

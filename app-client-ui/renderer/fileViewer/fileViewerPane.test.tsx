@@ -45,8 +45,8 @@ class FileViewerPaneHarness {
       loading: false,
       loadingMore: false,
       error: null,
-      reload: vi.fn(async () => null),
-      loadMore: vi.fn(async () => undefined),
+      reload: vi.fn(() => Promise.resolve(null)),
+      loadMore: vi.fn(() => Promise.resolve(undefined)),
     }
   }
 
@@ -60,7 +60,7 @@ class FileViewerPaneHarness {
       requiredLoading: false,
       requiredError: null,
       select: vi.fn(),
-      reload: vi.fn(async () => null),
+      reload: vi.fn(() => Promise.resolve(null)),
       snapshotFor: () => snapshot ?? null,
     }
   }
@@ -68,21 +68,21 @@ class FileViewerPaneHarness {
   static install(documents: readonly FileViewerDocument[], text = 'body') {
     const queue = [...documents]
     const fileViewer = {
-      restore: vi.fn(async () => ({
+      restore: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: queue.shift() ?? documents[0] },
       })),
-      text: vi.fn(async () => ({
+      text: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, kind: 'text' as const, text, contentVersion: '10:1' },
       })),
-      release: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
       relativeResource: vi.fn(),
       openExternal: vi.fn(),
       copyPath: vi.fn(),
     }
     const fileChanges = {
-      diff: vi.fn(async () => ({
+      diff: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: false as const, code: 'source-unavailable' as const, detail: 'not needed' },
       })),
@@ -461,7 +461,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     const reloaded = FileViewerPaneHarness.document({ documentId: 'document-a2' })
     const { fileViewer } = FileViewerPaneHarness.install([current, reloaded],
       ':::details[Guide]\nStep one\n:::\n\n:::details[Other]\nStep two\n:::\n')
-    Object.assign(fileViewer, { version: vi.fn(async () => ({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
+    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
     // Held across renders as the split holds them: a new callback is a new link handler, which
     // remounts the rendered tree on its own and would hide what the reload does.
     const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
@@ -501,7 +501,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     fileViewer.restore
       .mockResolvedValueOnce({ ok: true, value: { ok: true, value: current } })
       .mockImplementationOnce(() => new Promise((resolve) => { finishRestore = resolve }))
-    Object.assign(fileViewer, { version: vi.fn(async () => ({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
+    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
     const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
     const item = { ...FileViewerPaneHarness.item(current), location: { line: 1 } }
     const changes = FileViewerPaneHarness.changes()

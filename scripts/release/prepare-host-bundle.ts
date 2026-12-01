@@ -4,8 +4,8 @@
  * `start.cjs` there when no source entry point stands beside the client.
  *
  * Two files decide the shape of the bundle. `start.cjs` is the whole of `app-host` collapsed by
- * esbuild into one CommonJS file, because a packaged client ships no `tsx` and no `node_modules` of
- * the Host's. `node-pty` is the exception and stays external: it is a native module, and a bundler
+ * the pinned Bun (`bunBundle`) into one CommonJS file, because a packaged client ships no `tsx` and
+ * no `node_modules` of the Host's. `node-pty` is the exception and stays external: it is a native module, and a bundler
  * can only inline JavaScript. It is copied beside the bundle instead, so node-pty's own loader finds
  * its binding on the relative paths it looks at (`../build/Release`, `../prebuilds/<platform>-<arch>`).
  *
@@ -39,8 +39,8 @@ import {
 } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 
-import { build } from 'esbuild'
 import { BuildInfoSource } from '../../app-host/app/hostRuntime/buildInfo'
+import { bunBundle } from './bunBundle.js'
 
 interface HostBundleManifest {
   schemaVersion: 1
@@ -61,15 +61,10 @@ class PrepareHostBundle {
   private static readonly manifestFileNameConst = 'manifest.json'
   private static readonly nativeModuleConst = 'node-pty'
   /**
-   * The repository's Node floor, which is also what Electron 43 carries. Both runtimes have to be
-   * able to read what this emits, and they are the same major.
-   */
-  private static readonly nodeTargetConst = 'node22'
-  /**
-   * `import.meta.url` is empty in CommonJS output, and `BuildInfoSource` reads it to find the
-   * package version it reports in every descriptor. Defined here rather than left to go undefined:
-   * the read is inside a `try`, so without this the packaged Host would report itself unversioned
-   * and nothing would say why.
+   * `BuildInfoSource` reads `import.meta.url` to find the package version it reports in every
+   * descriptor. In CommonJS output Bun would inline the build machine's path of `buildInfo.ts`
+   * there, so the bundle defines it as its own run-time file URL; the bundle helper refuses an
+   * output that still holds the checkout path.
    */
   private static readonly moduleUrlIdentifierConst = '__jamatHostModuleUrl'
 
@@ -97,29 +92,16 @@ class PrepareHostBundle {
   private static async bundle(staging: string): Promise<void> {
     const entryFile = join(PrepareHostBundle.hostPackageConst, PrepareHostBundle.entryFileNameConst)
     if (!existsSync(entryFile)) throw new Error(`no Host entry point at ${entryFile}`)
-    const result = await build({
-      entryPoints: [entryFile],
-      outfile: join(staging, PrepareHostBundle.bundleFileNameConst),
-      bundle: true,
-      platform: 'node',
-      format: 'cjs',
-      target: PrepareHostBundle.nodeTargetConst,
+    // The helper fails the build on any Bun warning, a missing input or a leaked checkout path:
+    // each would otherwise show up at run time, inside the detached Host where nobody reads stderr.
+    await bunBundle({
+      outputs: { [join(staging, PrepareHostBundle.bundleFileNameConst)]: entryFile },
       external: [PrepareHostBundle.nativeModuleConst],
-      banner: {
-        js: `const ${PrepareHostBundle.moduleUrlIdentifierConst} = `
-          + "require('node:url').pathToFileURL(__filename).href;",
-      },
+      banner: `const ${PrepareHostBundle.moduleUrlIdentifierConst} = `
+        + "require('node:url').pathToFileURL(__filename).href;",
       define: { 'import.meta.url': PrepareHostBundle.moduleUrlIdentifierConst,
         __JAMAT_V3_HOST_PERF_BUILD__: JSON.stringify(BuildInfoSource.perfBuild(PrepareHostBundle.hostPackageConst)) },
-      legalComments: 'none',
-      logLevel: 'warning',
     })
-    // A warning here is something esbuild could not resolve the way the source meant it - an
-    // `import.meta` it had to empty, a require it could not follow - and every one of them shows up
-    // at runtime instead, inside the detached Host where nobody is reading stderr.
-    if (result.warnings.length > 0)
-      throw new Error(`esbuild reported ${result.warnings.length} warning(s): `
-        + result.warnings.map((warning) => warning.text).join('; '))
   }
 
   /**

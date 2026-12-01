@@ -70,7 +70,7 @@ export function SnapinsSettingsTab(props: ConfigurationTabProps): React.JSX.Elem
   </div>
 }
 
-function KindField({ field, value, onChange }: { field: SnapinField; value: SnapinKindValues[string] | undefined; onChange(value: SnapinKindValues[string]): void }): React.JSX.Element {
+function KindField({ field, value, onChange }: { field: SnapinField; value: SnapinKindValues[string] | undefined; onChange: (value: SnapinKindValues[string]) => void }): React.JSX.Element {
   switch (field.kind) {
     case 'number': return <label>{field.label}<input type="number" min={field.min} max={field.max} value={typeof value === 'number' ? value : field.value}
       onChange={(event) => onChange(Number(event.target.value))} /></label>

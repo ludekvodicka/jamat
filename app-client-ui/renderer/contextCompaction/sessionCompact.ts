@@ -6,11 +6,11 @@ import { ErrorText } from '../../shared/errorText'
 import type { TerminalInputRegistry } from '../shell/terminalInputRegistry'
 
 export interface SessionCompactPorts {
-  claimAutomatic(sessionId: string, remoteEndpointId?: string): Promise<IpcResult<boolean>>
-  noteManual(sessionId: string, remoteEndpointId?: string): Promise<IpcResult<void>>
-  cooldown(sessionId: string, remoteEndpointId?: string): Promise<IpcResult<ContextCompactionCooldown | null>>
-  deliver(sessionId: string, remoteEndpointId?: string): Promise<IpcResult<ContextCompactionDelivery>>
-  reportError(message: string): void
+  claimAutomatic: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<boolean>>
+  noteManual: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<void>>
+  cooldown: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<ContextCompactionCooldown | null>>
+  deliver: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<ContextCompactionDelivery>>
+  reportError: (message: string) => void
 }
 
 export type SessionCompactResult =

@@ -22,8 +22,8 @@ import { type ProcessesPaneTaskPorts, useProcessesPaneTasks } from './processesP
 import './processesPane.css'
 
 export interface ProcessesPanePorts extends ProcessesPaneTaskPorts {
-  stopRun(runId: string): Promise<string | null>
-  removeRun(runId: string): Promise<string | null>
+  stopRun: (runId: string) => Promise<string | null>
+  removeRun: (runId: string) => Promise<string | null>
 }
 
 export class ProcessesPorts {
@@ -47,7 +47,7 @@ export class ProcessesPorts {
       ),
       removeRun: async (runId) => IpcFailure.sentenceOf(
         await AppControl.sessionsDone('sessions.remove', { session: AppControl.sessionOf(runId) }),
-        'Remove',
+        'Dismiss',
       ),
     }
   }
@@ -59,7 +59,7 @@ export function ProcessesPane(props: {
   runs: readonly SessionScriptRunInfo[]
   visible: boolean
   ports: ProcessesPanePorts
-  onOpen(task: TabControlTaskRef, title: string): void
+  onOpen: (task: TabControlTaskRef, title: string) => void
 }): React.JSX.Element {
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
@@ -85,7 +85,7 @@ export function ProcessesPane(props: {
     const call = action === 'stop' ? props.ports.stopRun(runId) : props.ports.removeRun(runId)
     void call
       .then((failure) => { if (failure !== null) setError(failure) })
-      .catch((thrown: unknown) => setError(`${action === 'stop' ? 'Stop' : 'Remove'} failed: ${ErrorText.of(thrown)}`))
+      .catch((thrown: unknown) => setError(`${action === 'stop' ? 'Stop' : 'Dismiss'} failed: ${ErrorText.of(thrown)}`))
       .finally(() => {
         setBusy((current) => {
           const next = new Set(current)
@@ -167,9 +167,9 @@ function RunRow(props: {
   lastLine: string | null
   stopping: boolean
   removing: boolean
-  onOpen(): void
-  onStop(): void
-  onRemove(): void
+  onOpen: () => void
+  onStop: () => void
+  onRemove: () => void
 }): React.JSX.Element {
   const { run, kind } = props
   const running = run.state === 'running'
@@ -229,7 +229,7 @@ function RunRow(props: {
             disabled={props.removing}
             onClick={(event) => { event.stopPropagation(); props.onRemove() }}
           >
-            Remove
+            Dismiss
           </button>
         )}
       </div>
@@ -237,7 +237,7 @@ function RunRow(props: {
   )
 }
 
-function ShellRow(props: { row: SessionShellRow; onOpen(): void }): React.JSX.Element {
+function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JSX.Element {
   const { row } = props
   const paint = SessionTaskGlyphs.paintOf(row.state)
   const commandLabel = `$ ${row.command}`
@@ -279,7 +279,7 @@ function ShellRow(props: { row: SessionShellRow; onOpen(): void }): React.JSX.El
   )
 }
 
-function SubagentRow(props: { row: SessionSubagentRow; onOpen(): void }): React.JSX.Element {
+function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): React.JSX.Element {
   const { row } = props
   const paint = SessionTaskGlyphs.paintOf(row.state)
   return (

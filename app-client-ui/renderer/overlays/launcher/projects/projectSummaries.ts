@@ -27,9 +27,12 @@ export class ProjectSummaryLoader {
   private readonly cache = new Map<string, ProjectSummary>()
   private generation = 0
 
-  constructor(
-    private readonly fetch: (categoryId: string, name: string) => Promise<ProjectSessionsResult | null>,
-  ) {}
+    private readonly fetch: (categoryId: string, name: string) => Promise<ProjectSessionsResult | null>
+constructor(
+    fetch: (categoryId: string, name: string) => Promise<ProjectSessionsResult | null>,
+  ) {
+    this.fetch = fetch
+  }
 
   /** Supersedes the batch before it. Anything already known is handed back before anything is asked. */
   load(requests: readonly SummaryRequest[], onSummary: (request: SummaryRequest, summary: ProjectSummary) => void): void {

@@ -4,8 +4,8 @@ import { ErrorText } from '../../../shared/errorText'
 import type { SavedSessionsFilter } from '../../../shared/sessionsFilterState'
 
 export interface SavedSessionsFiltersPorts {
-  loadFilters(): Promise<IpcResult<readonly SavedSessionsFilter[]>>
-  saveFilters(filters: readonly SavedSessionsFilter[]): Promise<IpcResult<boolean>>
+  loadFilters: () => Promise<IpcResult<readonly SavedSessionsFilter[]>>
+  saveFilters: (filters: readonly SavedSessionsFilter[]) => Promise<IpcResult<boolean>>
 }
 
 export function useSavedSessionsFilters(ports: SavedSessionsFiltersPorts) {

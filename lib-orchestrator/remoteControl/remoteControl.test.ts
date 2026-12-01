@@ -162,6 +162,7 @@ function world(options?: {
   setAutomation?: SessionsOpResult<{ changed: boolean }>
   setNote?: SessionsOpResult<SessionDetailsSaved>
   remove?: SessionsOpResult
+  archivedSessionIds?: readonly string[]
   worktreeEnding?: SessionsOpResult
   /** What a press of Finish on an SVN worktree and a review run's review answer. */
   finishPress?: SessionsOpResult<{ sessionId: string; actionId: string | null }>
@@ -237,6 +238,7 @@ function world(options?: {
     }),
     sessions: {
       snapshot: () => snapshot(sessions),
+      hasArchivedSession: (sessionId) => options?.archivedSessionIds?.includes(sessionId) ?? false,
       createSession: async (spec, origin) => {
         creates += 1
         if (options?.create !== undefined) return options.create(spec, origin)
@@ -1074,6 +1076,29 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       session: { kind: 'sessionId', sessionId: 'session-1' }, erase: true,
     }, 'erase-2'), peer)).resolves.toMatchObject({ ok: false, error: { code: 'forbidden' } })
     expect(local.removed).toEqual(['erase:session-1'])
+  })
+
+  it('resolves an archived sessionId on sessions.remove (close and purge) after finalize auto-archives it (V2)', async () => {
+    const archived = world({ sessions: [], archivedSessionIds: ['archived-1'] })
+    await expect(archived.control.execute(request('sessions.remove', {
+      session: { kind: 'sessionId', sessionId: 'archived-1' },
+    }, 'close-archived'), context())).resolves.toMatchObject({
+      ok: true,
+      value: { sessionId: 'archived-1' },
+    })
+    await expect(archived.control.execute(request('sessions.remove', {
+      session: { kind: 'sessionId', sessionId: 'archived-1' }, erase: true,
+    }, 'purge-archived'), context())).resolves.toMatchObject({
+      ok: true,
+      value: { sessionId: 'archived-1', erasure: { erased: ['transcript'] } },
+    })
+    expect(archived.removed).toEqual(['archived-1', 'erase:archived-1'])
+    await expect(archived.control.execute(request('sessions.remove', {
+      session: { kind: 'sessionId', sessionId: 'unknown-id' },
+    }, 'close-missing'), context())).resolves.toMatchObject({
+      ok: false,
+      error: { code: 'not-found' },
+    })
   })
 
   /**

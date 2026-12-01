@@ -8,11 +8,11 @@ export function SessionsSavedFilters(props: {
   filterText: string
   naming: boolean
   saving: boolean
-  onReset(): void
-  onApply(saved: SavedSessionsFilter): void
-  onMenu(id: string, position: ContextMenuPosition): void
-  onSave(name: string): void
-  onCancel(): void
+  onReset: () => void
+  onApply: (saved: SavedSessionsFilter) => void
+  onMenu: (id: string, position: ContextMenuPosition) => void
+  onSave: (name: string) => void
+  onCancel: () => void
 }): React.JSX.Element {
   return <>
     {props.saved.length > 0 && <div className="jamat-sessions__chips" role="group" aria-label="Saved session filters">
@@ -37,8 +37,8 @@ export function SessionsSavedFilters(props: {
 function SaveFilterName(props: {
   saved: readonly SavedSessionsFilter[]
   saving: boolean
-  onSave(name: string): void
-  onCancel(): void
+  onSave: (name: string) => void
+  onCancel: () => void
 }): React.JSX.Element {
   const input = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')

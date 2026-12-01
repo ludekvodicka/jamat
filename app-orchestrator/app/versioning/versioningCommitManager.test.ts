@@ -475,6 +475,55 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(f.deps.reviews!.read()[0].closedAt).toEqual(expect.any(Number))
   })
 
+  it('closes orphaned non-workflow drafts once their session disappears from reconciled sessions, and drops watching wakes', async () => {
+    const f = await fixture()
+    let records: import('./versioningReviewStore').VersioningReviewRecord[] = []
+    f.deps.reviews = { read: () => structuredClone(records), save: (next) => { records = structuredClone([...next]); return true } }
+    let reconciled = false
+    let sessionIds = ['session']
+    f.deps.sessions.snapshot = () => ({
+      reconciled,
+      revision: 1,
+      sessions: sessionIds.map((sessionId) => ({ sessionId }) as never),
+    } as never)
+
+    const manager = new VersioningCommitManager(f.deps)
+    const opened = await manager.prepare('session', 'svn', null, 'Pending draft', [f.path], { wakeOnClose: true })
+    if (!opened.ok) throw new Error(opened.detail)
+    const draftId = opened.value.draftId
+    manager.attach(draftId, 'window')
+
+    // Still open while unreconciled or while the session exists.
+    manager.workflowChanged()
+    expect(manager.openSessions().reviews).toHaveLength(1)
+    reconciled = true
+    manager.workflowChanged()
+    expect(manager.openSessions().reviews).toHaveLength(1)
+
+    // Removing the session keeps the draft until its viewer detaches, then closes immediately on release.
+    sessionIds = []
+    manager.workflowChanged()
+    expect(manager.openSessions().reviews).toHaveLength(1)
+    manager.release(draftId, 'window')
+    expect(manager.openSessions().reviews).toEqual([])
+    expect(manager.status(draftId)).toMatchObject({ state: 'editing', closed: true })
+    expect(records[0]?.closedAt).toEqual(expect.any(Number))
+    expect(records[0]?.wake).toBeUndefined()
+
+    // Restart-restored orphaned drafts (no owners) close on the first reconciled workflowChanged.
+    records[0]!.closedAt = undefined
+    records[0]!.wake = { state: 'watching' }
+    reconciled = false
+    const restored = new VersioningCommitManager(f.deps)
+    restored.workflowChanged()
+    expect(restored.openSessions().reviews).toHaveLength(1)
+    reconciled = true
+    restored.workflowChanged()
+    expect(restored.openSessions().reviews).toEqual([])
+    expect(records[0]?.closedAt).toEqual(expect.any(Number))
+    expect(records[0]?.wake).toBeUndefined()
+  })
+
   it('leaves a refused Finish approval editable, so the refusal does not outlive the next preparation', async () => {
     const f = await finishFixture()
     const detail = 'Repository changes require a new preparation and confirmation: lib/ea/version.txt'
@@ -1325,10 +1374,12 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(f.deps.svn.commit).toHaveBeenCalledTimes(1)
   })
 
-  it('reports failed saves and preserves an unreadable message file', async () => {
+  it('refuses the edit and the commit when the commit message cannot be saved', async () => {
     const f = await fixture()
-    await writeFile(f.messageFile, '{unreadable')
-    const manager = restart(f)
+    await rm(f.messageFile)
+    const messages = new VersioningCommitMessageStore(f.messageFile, f.report)
+    messages.save = () => false
+    const manager = new VersioningCommitManager({ ...f.deps, messages })
     const opened = await manager.prepare('session', 'svn', null, null)
     if (!opened.ok) throw new Error(opened.detail)
     manager.attach(opened.value.draftId, 'window')
@@ -1338,8 +1389,6 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
       ok: false, detail: 'The commit message could not be saved',
     })
     expect(f.writes).toEqual([])
-    expect(await readFile(f.messageFile, 'utf8')).toBe('{unreadable')
-    expect(f.report).toHaveBeenCalled()
   })
 
   async function addSecondFile(f: Awaited<ReturnType<typeof fixture>>) {

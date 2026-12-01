@@ -552,6 +552,7 @@ describe('app-client-cli/app/app', () => {
   it.each([
     ['worktree', 'sessions.worktree'], ['conflicts', 'sessions.conflicts'],
     ['transcript', 'sessions.transcript'], ['scripts', 'sessions.scripts'],
+    ['close', 'sessions.remove'], ['purge', 'sessions.remove'],
     ['remove', 'sessions.remove'], ['retry-setup', 'sessions.retrySetup'],
     ['cleanup-worktree', 'sessions.cleanupWorktree'], ['discard-worktree', 'sessions.discardWorktree'],
   ])('routes %s to the selected source and checks its own capability before sending', async (command, operation) => {
@@ -1119,6 +1120,8 @@ describe('app-client-cli/app/app', () => {
       { args: ['sessions', 'create', '--directory', 'Q:\\One'], operation: 'sessions.create' },
       { args: ['sessions', 'reopen', '--session-id', 'session-1'], operation: 'sessions.reopen' },
       { args: ['sessions', 'finalize', '--number', '001'], operation: 'sessions.finalize' },
+      { args: ['sessions', 'close', '--number', '001'], operation: 'sessions.remove' },
+      { args: ['sessions', 'purge', '--number', '001'], operation: 'sessions.remove' },
       { args: ['sessions', 'remove', '--number', '001'], operation: 'sessions.remove' },
       { args: ['sessions', 'worktree', '--number', '001'], operation: 'sessions.worktree' },
       { args: ['sessions', 'discard-worktree', '--number', '001'], operation: 'sessions.discardWorktree' },
@@ -1444,6 +1447,41 @@ describe('app-client-cli/app/app', () => {
       operation: 'sessions.remove',
       error: { code: 'unavailable' },
     })
+  })
+
+  it('supports sessions close (rejecting --erase), sessions purge (sending erase: true), and backward-compatible sessions remove --erase', async () => {
+    const closeHarness = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'close', '--session-id', 'session-1'], closeHarness.deps()).run()).toBe(0)
+    expect(closeHarness.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.remove',
+      body: { session: { kind: 'sessionId', sessionId: 'session-1' } },
+    })
+    expect((closeHarness.client.requests.at(-1)?.body as Record<string, unknown>)['erase']).toBeUndefined()
+
+    const badClose = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'close', '--session-id', 'session-1', '--erase'], badClose.deps()).run()).toBe(2)
+    expect(badClose.client.requests).toEqual([])
+
+    const purgeHarness = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'purge', '--session-id', 'session-1'], purgeHarness.deps()).run()).toBe(0)
+    expect(purgeHarness.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.remove',
+      body: { session: { kind: 'sessionId', sessionId: 'session-1' }, erase: true },
+    })
+
+    const legacyErase = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'remove', '--session-id', 'session-1', '--erase'], legacyErase.deps()).run()).toBe(0)
+    expect(legacyErase.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.remove',
+      body: { session: { kind: 'sessionId', sessionId: 'session-1' }, erase: true },
+    })
+
+    const helpHarness = new CliHarness()
+    expect(await new AppClientCli(['sessions', '--help'], helpHarness.deps()).run()).toBe(0)
+    const helpCommands = (helpHarness.parsedOutput() as { value: { commands: { command: string }[] } }).value.commands.map((c) => c.command)
+    expect(helpCommands).toContain('sessions close')
+    expect(helpCommands).toContain('sessions purge')
+    expect(helpCommands).toContain('sessions remove')
   })
 
   it('ends a worktree by number, passes a setup acknowledgement and refuses before HTTP on an old Jamat', async () => {
@@ -2442,20 +2480,22 @@ describe('app-client-cli/app/app', () => {
    * custom shape. Refused in the parser, before any discovery, exactly as `--color` is.
    */
   it('takes a custom number on a create and refuses an allocated one', async () => {
-    const built = new CliHarness()
-    expect(await new AppClientCli(
-      ['sessions', 'create', '--directory', 'Q:\Apps\One', '--number', 'i34'],
-      built.deps(),
-    ).run()).toBe(0)
-    expect(built.client.requests[0]).toMatchObject({
-      operation: 'sessions.create',
-      body: { spec: { number: 'i34' } },
-    })
+    for (const number of ['i34', 'F1-9', 'F2-0B']) {
+      const built = new CliHarness()
+      expect(await new AppClientCli(
+        ['sessions', 'create', '--directory', 'Q:\\Apps\\One', '--number', number],
+        built.deps(),
+      ).run()).toBe(0)
+      expect(built.client.requests[0]).toMatchObject({
+        operation: 'sessions.create',
+        body: { spec: { number } },
+      })
+    }
 
-    for (const number of ['014', 'hotfix', 'i1234567']) {
+    for (const number of ['014', '148-F1-9', 'F1-015', 'hotfix', 'i1234567']) {
       const refused = new CliHarness()
       expect(await new AppClientCli(
-        ['sessions', 'create', '--directory', 'Q:\Apps\One', '--number', number],
+        ['sessions', 'create', '--directory', 'Q:\\Apps\\One', '--number', number],
         refused.deps(),
       ).run()).toBe(2)
       expect(refused.configLoads).toBe(0)

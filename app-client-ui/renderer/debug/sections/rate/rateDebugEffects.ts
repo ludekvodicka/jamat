@@ -2,14 +2,14 @@ import type { RateDebugEffect, RateDebugInput } from './rateDebugModel'
 import { AppControl } from '../../../ipc/appControl'
 
 export interface RateDebugPorts {
-  dispatch(input: RateDebugInput): void
+  dispatch: (input: RateDebugInput) => void
   /**
    * Ask the section's reader to read again.
    *
    * Not a direct `debugStatus()` call: the reader is where the coalescing, the single-flight and the
    * give-up live, and a second path into the channel would have none of them.
    */
-  readAgain(): void
+  readAgain: () => void
 }
 
 /**

@@ -300,6 +300,8 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
       { kind: 'number', number: '014-i1234567' },
       { kind: 'number', number: '218-i8-i9' },
       { kind: 'number', number: '218-i8-219' },
+      { kind: 'number', number: '148-F1-015' },
+      { kind: 'number', number: '148-F1-9-10' },
       { kind: 'number', number: 'i34-i35' },
       { kind: 'title', title: 'One' },
       { kind: 'sessionId', sessionId: '' },
@@ -307,8 +309,8 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
     for (const answer of refused)
       expect(answer).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
 
-    // Allocated numbers, reference ids, dual-id pairs, and fork forms.
-    for (const number of ['014', '0012', '014-015', '014-0015', '218-i8', '218-219-i8', 'i34', 'pr1200', 'i34-015'])
+    // Allocated numbers, reference ids (simple and compound), dual-id pairs, and fork forms.
+    for (const number of ['014', '0012', '014-015', '014-0015', '218-i8', '218-219-i8', '148-F1-9', '148-149-F1-9', 'i34', 'pr1200', 'F1-9', 'F2-0B', 'i34-015', 'F1-9-015'])
       expect(selector({ kind: 'number', number }).ok).toBe(true)
   })
 
@@ -344,12 +346,11 @@ describe('lib-orchestrator/remoteControl/remoteControlRequestValidation', () => 
    * that predates the field refuses the whole create rather than silently dropping the number.
    */
   it('takes a custom number on a create and refuses every other shape', () => {
-    const withNumber = RemoteControlRequestValidation.parse(RemoteControlRequestValidationTest.create({
-      spec: { ...RemoteControlRequestValidationTest.shell, number: 'i34' },
-    }))
-
-    expect(withNumber).toMatchObject({ ok: true, request: { body: { spec: { number: 'i34' } } } })
-    for (const number of ['014', '014-015', 'hotfix', 'i1234567', 'I34 ', '', 34, null])
+    for (const number of ['i34', 'F1-9', 'F2-0B'])
+      expect(RemoteControlRequestValidation.parse(RemoteControlRequestValidationTest.create({
+        spec: { ...RemoteControlRequestValidationTest.shell, number },
+      }))).toMatchObject({ ok: true, request: { body: { spec: { number } } } })
+    for (const number of ['014', '014-015', '148-F1-9', 'F1-015', 'F1-9-10', 'hotfix', 'i1234567', 'I34 ', '', 34, null])
       expect(RemoteControlRequestValidation.parse(RemoteControlRequestValidationTest.create({
         spec: { ...RemoteControlRequestValidationTest.shell, number },
       }))).toMatchObject({ ok: false, error: { code: 'invalid-request' } })

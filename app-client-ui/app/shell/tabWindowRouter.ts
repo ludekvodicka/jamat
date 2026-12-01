@@ -7,7 +7,7 @@ interface PendingTabControlCommand {
   windowId: string
   command: TabControlCommand
   timer: ReturnType<typeof setTimeout>
-  resolve(result: TabControlBrokerResult): void
+  resolve: (result: TabControlBrokerResult) => void
 }
 
 export class TabWindowRouter implements TabRequestPort {

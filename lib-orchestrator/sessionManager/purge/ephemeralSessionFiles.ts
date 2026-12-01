@@ -21,7 +21,7 @@ export interface EphemeralSessionFilesOptions {
  * stores and files belonging to known sessions or conversations are never deleted here.
  */
 export class EphemeralSessionFiles {
-  static readonly maxAgeMillisecondsConst = 7 * 24 * 60 * 60 * 1000
+  static readonly maxAgeMillisecondsConst = 30 * 24 * 60 * 60 * 1000
   private static readonly plainIdPatternConst = /^[0-9A-Za-z_-]{1,128}$/
   private static readonly settingsFilePatternConst = /^settings-([0-9A-Za-z_-]{1,128})\.json$/
   private static readonly plainJsonFilePatternConst = /^([0-9A-Za-z_-]{1,128})\.json$/

@@ -42,21 +42,21 @@ class FakeOutbound {
   readonly images: string[] = []
   refusal: { code: 'forbidden' | 'operation-failed'; detail: string } | null = null
 
-  async terminalPasteImage(_endpointId: string, _attachId: string, data: string): Promise<RemoteControlStepResult<{ path: string }>> {
-    if (this.refusal !== null) return { ok: false, error: this.refusal }
+  terminalPasteImage(_endpointId: string, _attachId: string, data: string): Promise<RemoteControlStepResult<{ path: string }>> {
+    if (this.refusal !== null) return Promise.resolve({ ok: false, error: this.refusal })
     this.images.push(data)
-    return { ok: true, value: { path: 'D:/remote/clip board.png' } }
+    return Promise.resolve({ ok: true, value: { path: 'D:/remote/clip board.png' } })
   }
 
-  async terminalPasteFile(
+  terminalPasteFile(
     _endpointId: string,
     _attachId: string,
     chunk: { uploadId: string; fileName: string; size: number; offset: number; data: string },
   ): Promise<RemoteControlStepResult<{ path: string | null }>> {
-    if (this.refusal !== null) return { ok: false, error: this.refusal }
+    if (this.refusal !== null) return Promise.resolve({ ok: false, error: this.refusal })
     const bytes = Buffer.from(chunk.data, 'base64').length
     this.chunks.push({ uploadId: chunk.uploadId, fileName: chunk.fileName, size: chunk.size, offset: chunk.offset, bytes })
-    return { ok: true, value: { path: chunk.offset + bytes === chunk.size ? `D:/remote/${chunk.fileName}` : null } }
+    return Promise.resolve({ ok: true, value: { path: chunk.offset + bytes === chunk.size ? `D:/remote/${chunk.fileName}` : null } })
   }
 }
 
@@ -130,7 +130,7 @@ describe('app-client-ui/app/remoteControl/remoteClipboardPaste', () => {
       ok: true,
       value: { kind: 'text', text: `${large} (not transferred: 20.0 MB, the limit is 20.0 MB) D:/remote/empty.txt` },
     })
-    expect(outbound.chunks).toEqual([expect.objectContaining({ fileName: 'empty.txt', size: 0, offset: 0, bytes: 0 })])
+    expect(outbound.chunks).toEqual([expect.objectContaining({ fileName: 'empty.txt', size: 0, offset: 0, bytes: 0 }) as unknown])
   })
 
   it('sends the file Explorer copied, which the clipboard holds as no text at all', async () => {
@@ -149,11 +149,10 @@ describe('app-client-ui/app/remoteControl/remoteClipboardPaste', () => {
   })
 
   it('reads the native clipboard in main and sends image and file data through the private window authority route', async () => {
-    let gateway!: ProcessCalls
     const sent: unknown[][] = []
-    const main = new ProcessCalls({ send: message => gateway.receive(structuredClone(message)), invoke: async () => {}, event: () => {}, report: message => { throw new Error(message) } })
-    gateway = new ProcessCalls({ send: message => main.receive(structuredClone(message)), invoke: async (target, method, args) => {
-      sent.push([target, method, args]); return { ok: true, value: { path: 'remote-file' } }
+    const main = new ProcessCalls({ send: message => gateway.receive(structuredClone(message)), invoke: () => Promise.resolve(), event: () => {}, report: message => { throw new Error(message) } })
+    const gateway: ProcessCalls = new ProcessCalls({ send: message => main.receive(structuredClone(message)), invoke: (target, method, args) => {
+      sent.push([target, method, args]); return Promise.resolve({ ok: true, value: { path: 'remote-file' } })
     }, event: () => {}, report: message => { throw new Error(message) } })
     const client = new GatewayOutboundClient(main, () => [], () => {}, () => {}), window = { windowId: '7', epoch: 'document-epoch' }
     const native = new RemoteClipboardPaste({ terminalPasteImage: (...args) => client.pasteImage(window, ...args),
@@ -165,7 +164,7 @@ describe('app-client-ui/app/remoteControl/remoteClipboardPaste', () => {
       const file = join(directory, 'copy.txt'); writeFileSync(file, 'file-bytes'); clipboardMock.text = file
       expect(await native.paste('peer', 'private-claim')).toEqual({ ok: true, value: { kind: 'text', text: 'remote-file' } })
       expect(sent[1]).toEqual(['windows', 'remote-paste-file', ['7', 'document-epoch', 'peer', 'private-claim',
-        { uploadId: expect.any(String), fileName: 'copy.txt', size: 10, offset: 0, data: Buffer.from('file-bytes').toString('base64') }]])
+        { uploadId: expect.any(String) as unknown, fileName: 'copy.txt', size: 10, offset: 0, data: Buffer.from('file-bytes').toString('base64') }]])
     } finally { main.close(); gateway.close() }
   })
 

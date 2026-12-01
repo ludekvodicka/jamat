@@ -8,10 +8,10 @@ const entry: FileViewerDirectoryEntry = { entryId: 'entry', name: 'photo.png', p
 
 function ports(kind: FileViewerDocumentKind) {
   return {
-    openEntry: vi.fn(async () => ({ ok: true, value: { ok: true, value: { documentId: 'document', kind } } })),
-    mediaResource: vi.fn(async () => ({ ok: true, value: { ok: true, value: { resourceId: 'grant' } } })),
-    text: vi.fn(async () => ({ ok: true, value: { ok: true, kind: 'text', text: '<svg xmlns="http://www.w3.org/2000/svg"/>' } })),
-    release: vi.fn(async () => ({ ok: true, value: undefined })),
+    openEntry: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { documentId: 'document', kind } } })),
+    mediaResource: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { resourceId: 'grant' } } })),
+    text: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: 'text', text: '<svg xmlns="http://www.w3.org/2000/svg"/>' } })),
+    release: vi.fn(() => Promise.resolve({ ok: true, value: undefined })),
   }
 }
 

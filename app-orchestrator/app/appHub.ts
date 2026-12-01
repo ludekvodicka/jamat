@@ -100,11 +100,14 @@ import { ClientStatePaths } from '../../lib-orchestrator/shared/clientStatePaths
 import { ReviewInteractionAccess } from './versioning/reviewInteractionAccess'
 import { VersioningReviewStore } from './versioning/versioningReviewStore'
 import { VersioningCommitMessageStore } from './versioning/versioningCommitMessageStore'
+import { UnreadableCommitFilesNotice } from './versioning/unreadableCommitFilesNotice'
 import { CompletedAttention } from './sessions/completedAttention'
 import { FinishAttention } from './sessions/finishAttention'
 import { AttentionQueue } from './attention/attentionQueue'
+import { CommitAttentionSource } from './attention/commitAttentionSource'
+import { MergeAttentionSource } from './attention/mergeAttentionSource'
 import { ServiceAttentionIpc } from './attention/serviceAttentionIpc'
-import { SessionMarksAttention } from './attention/sessionMarksAttention'
+import { SessionWaitAttentionSource } from './attention/sessionWaitAttentionSource'
 import { MainCopyUpdateNotice } from './sessions/mainCopyUpdateNotice'
 import { ServiceContextCompactionIpc } from './contextCompaction/serviceContextCompactionIpc'
 import { ContextCompactionCooldowns } from './contextCompaction/contextCompactionCooldowns'
@@ -208,6 +211,7 @@ export class OrchestratorHub {
   private static readonly describedAgentsConst: readonly AgentSettingsAgentId[] = ['claude', 'codex', 'antigravity']
 
   private readonly notices: SessionNotices
+  private readonly unreadableCommitFiles: ReturnType<typeof UnreadableCommitFilesNotice.of>
   private readonly sessionEvents: SessionEvents
   private readonly staleTabs: StaleSessionTabs
   private readonly sessionAttention: SessionAttention
@@ -276,7 +280,6 @@ export class OrchestratorHub {
   private readonly finishAttention: FinishAttention
   private readonly attention: AttentionQueue
   private readonly attentionIpc: ServiceAttentionIpc
-  private readonly sessionMarks: SessionMarksAttention
 
   private remoteRevision: number
   private readonly accounts: AgentAccounts
@@ -304,8 +307,8 @@ export class OrchestratorHub {
     this.sessionEvents = new SessionEvents({
       refreshCommits: () => this.commits?.workflowChanged(),
       wakeSnapins: () => this.snapins?.wake(),
-      notices: () => this.sessionAttention.notices(),
-      attentionSeen: () => this.sessionAttention.seen(this.presentation.seen),
+      notices: () => this.sessionAttention.seen(),
+      attentionSeen: () => this.sessionAttention.refresh(),
       publishSessions: () => { this.broadcast('sessions:changed'); this.publishProjection() },
       publishControl: () => this.remoteControlServer.publishEvent('sessions.changed'),
       publishInbound: () => this.remoteInbound.publishEvent('sessions.changed'),
@@ -321,7 +324,6 @@ export class OrchestratorHub {
     })
     this.finishAttention = new FinishAttention({ show: (notice) => {
       this.notices.show(notice)
-      this.sessionAttention.queueFinishWait(notice)
     } })
     const workerPerf = (name: PerfWorkerName) => (sample: WorkerPerfSample): void => {
       this.perf.record([{ ...sample, v: 1, at: Date.now(), process: `worker:${name}`, pid: process.pid, build }])
@@ -594,6 +596,9 @@ export class OrchestratorHub {
       toolOf: () => configStore.readSection(VersioningSettingsSection.spec).diffTool,
       reportError: (detail) => AppClientUiReport.error(detail),
     })
+    const commitReviews = new VersioningReviewStore(join(ClientStatePaths.directory(configIdentity, channel), 'commit-reviews.json'), (message) => this.report(message))
+    const commitMessages = new VersioningCommitMessageStore(ClientStatePaths.commitMessagesFile(configIdentity, channel), (message) => this.report(message))
+    this.unreadableCommitFiles = UnreadableCommitFilesNotice.of([commitReviews.movedAside, commitMessages.movedAside])
     this.commits = new VersioningCommitManager({
       workflow: new VersioningWorkflowAccess(this.sessions, this.sessions.worktreeResultsStore()),
       interactions: reviewInteractions,
@@ -609,8 +614,8 @@ export class OrchestratorHub {
         const tool = configStore.readSection(VersioningSettingsSection.spec).diffTool
         return tool.kind === 'external' && VersioningSettings.isDiffTool(tool)
       },
-      reviews: new VersioningReviewStore(join(ClientStatePaths.directory(configIdentity, channel), 'commit-reviews.json'), (message) => this.report(message)),
-      messages: new VersioningCommitMessageStore(ClientStatePaths.commitMessagesFile(configIdentity, channel), (message) => this.report(message)),
+      reviews: commitReviews,
+      messages: commitMessages,
       sessions: this.sessions,
       vcsStatus: new VcsStatusView(),
       fileAccess: (owner, snapshot, file) => this.fileChangesAccess.ownedFileAccess(owner, snapshot, file),
@@ -628,6 +633,7 @@ export class OrchestratorHub {
       },
       onOpenSessionsChanged: () => {
         this.broadcast('versioning:commit-open-sessions-changed')
+        this.tabControlBroker.commitsChanged()
         this.remoteInbound?.publishEvent('sessions.changed')
       },
       committed: (receipt) => {
@@ -666,6 +672,7 @@ export class OrchestratorHub {
         const focused = await this.tabControlBroker.focus(panelId)
         if (!focused.ok) this.report(`The tab before the attention queue could not be brought back: ${focused.error.detail}`)
       },
+      autoSwitchEnabled: () => configStore.readSection(VersioningSettingsSection.spec).activateSessionOnCommit !== false,
       idleMilliseconds: () => VersioningSettings.idleMilliseconds(configStore.readSection(VersioningSettingsSection.spec)),
       returnEnabled: () => configStore.readSection(VersioningSettingsSection.spec).returnToPreviousSessionAfterCommit !== false,
       returnWindowMilliseconds: () => VersioningSettings.returnWindowMilliseconds(configStore.readSection(VersioningSettingsSection.spec)),
@@ -685,8 +692,32 @@ export class OrchestratorHub {
         activateSessionOnDocument: () => configStore.readSection(UiSettingsSection.spec).activateSessionOnDocument === true,
       },
     )
-    this.sessionMarks = new SessionMarksAttention(this.attention, (sessionId, tabTitle) => this.tabControlBroker.showSession(sessionId, tabTitle))
-    this.sessionAttention = new SessionAttention(() => this.sessions.snapshot(), this.finishAttention, this.completedAttention(configStore), this.sessionMarks, this.attention, (...args) => this.tabControlBroker.openWorkflow(...args), message => this.report(message))
+    const openWorkflow = async (sessionId: string, tabTitle: string): Promise<string | null> => {
+      const opened = await this.tabControlBroker.openWorkflow(sessionId, tabTitle)
+      return opened.ok ? opened.value.panelId : null
+    }
+    this.attention.register(new CommitAttentionSource({
+      commits: this.commits,
+      snapshot: () => this.sessions.snapshot(),
+      projected: () => this.tabControlBroker.pendingProjectedReviews(),
+      isOpening: (sessionId) => this.tabControlBroker.isOpeningCommit(sessionId),
+      tabs: this.shell.tabs,
+      showLocal: (review, title) => this.tabControlBroker.showCommitReview(review, title),
+      showProjected: (id) => this.tabControlBroker.showProjectedReview(id),
+    }))
+    this.attention.register(new MergeAttentionSource({
+      snapshot: () => this.sessions.snapshot(),
+      tabs: this.shell.tabs,
+      openWorkflow,
+      showSession: (sessionId, tabTitle) => this.tabControlBroker.showSession(sessionId, tabTitle),
+    }))
+    this.attention.register(new SessionWaitAttentionSource({
+      snapshot: () => this.sessions.snapshot(),
+      tabs: this.shell.tabs,
+      openWorkflow,
+      showSession: (sessionId, tabTitle) => this.tabControlBroker.showSession(sessionId, tabTitle),
+    }))
+    this.sessionAttention = new SessionAttention(() => this.sessions.snapshot(), this.finishAttention, this.completedAttention(configStore), this.attention, this.shell.tabs, message => this.report(message))
     this.sessions.setReviewPort(new SessionReviewPortAdapter(this.commits))
     this.fileViewerAccess = new FileViewerAccess({
       viewer: this.fileViewer,
@@ -1132,10 +1163,10 @@ export class OrchestratorHub {
       stopAttention: () => this.attention.stop(),
       personActive: () => this.attention.personActive(),
       openSnapin: kind => this.openSnapin(kind),
-      tabsChanged: () => { this.remoteControlServer.publishEvent('tabs.changed'); this.remoteControl.activity.publish('tabs.changed') },
+      tabsChanged: () => { this.remoteControlServer.publishEvent('tabs.changed'); this.remoteControl.activity.publish('tabs.changed'); this.attention.refresh() },
       revokeCommitOwner: windowId => this.commits.revokeOwner(windowId),
       revokeOwner: windowId => { this.fileChangesAccess.revokeOwner(windowId); this.fileViewer.revokeOwner(windowId) },
-      setPresentation: value => { this.presentation = structuredClone(value); this.sessions.setWindowVisible(value.anythingVisible); this.rateMonitor.setWindowVisible(value.anythingVisible); this.uncommittedOps.setVisible(value.anythingVisible); this.sessionAttention.seen(this.presentation.seen) },
+      setPresentation: value => { this.presentation = structuredClone(value); this.sessions.setWindowVisible(value.anythingVisible); this.rateMonitor.setWindowVisible(value.anythingVisible); this.uncommittedOps.setVisible(value.anythingVisible); this.sessionAttention.refresh() },
       startBackground: () => this.startBackground(),
       runaway: row => { const notice = RunawayTracker.notice(row, async sessionId => { const opened = await this.tabControlBroker.open(sessionId, this.tabTitleOf(sessionId) ?? `Session ${row.session}`, 'person'); if (!opened.ok) throw new Error(`The session could not be opened: ${opened.error.detail}`) }); this.notices.show(notice, notice.click) },
       hostConnection: value => { this.hostConnectionDebug = value.debug; this.hostConnection.update(value.descriptor, value.leaseId) },
@@ -1278,6 +1309,7 @@ export class OrchestratorHub {
   }
   private startBackground(): void {
     if (this.quitting) return
+    if (this.unreadableCommitFiles !== null) this.shell.notify({ id: randomUUID(), ...this.unreadableCommitFiles, silent: false })
     const skipSkillLinks = this.skillLinks.skipReason()
     if (skipSkillLinks !== null) this.report(`skill links skipped: ${skipSkillLinks}`)
     else this.skillLinks.install()

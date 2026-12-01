@@ -59,6 +59,8 @@ jobs:
 
       - uses: pnpm/action-setup@v4 # reads the pnpm version from package.json "packageManager"
 
+      - uses: oven-sh/setup-bun@v2
+
       # NO pnpm cache here, deliberately, and this is the one thing that must not be "tidied up"
       # later by copying ci.yml's block across. ci.yml installs app-client-ui with
       # ELECTRON_SKIP_BINARY_DOWNLOAD=1, because its tests mock Electron and never launch it. Both

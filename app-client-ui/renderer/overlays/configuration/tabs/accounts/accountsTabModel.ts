@@ -21,7 +21,7 @@ export class AccountsTabModel {
       case 'pending-login':
       case 'needs-login': return true
       case 'disabled': return false
-      default: throw new Error(`Unknown account state: ${state}`)
+      default: throw new Error(`Unknown account state: ${String(state)}`)
     }
   }
 
@@ -31,7 +31,7 @@ export class AccountsTabModel {
       case 'pending-login': return 'Pending login'
       case 'needs-login': return 'Needs login'
       case 'disabled': return 'Disabled'
-      default: throw new Error(`Unknown account state: ${state}`)
+      default: throw new Error(`Unknown account state: ${String(state)}`)
     }
   }
 

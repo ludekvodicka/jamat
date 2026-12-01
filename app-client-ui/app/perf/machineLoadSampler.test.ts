@@ -8,15 +8,15 @@ function fixture(queryDelay = 0) {
   const events: PerfEvent[] = []
   const times: number[] = []
   const power = new EventEmitter()
-  const query = vi.fn(async (): Promise<ProcessCpuRow[]> => {
+  const query = vi.fn((): Promise<ProcessCpuRow[]> => {
     generation++
     at += queryDelay
-    return [
+    return Promise.resolve([
       { pid: 1, parent: 0, startedAt: 1, image: 'agent.exe', cpuSeconds: generation },
       { pid: 2, parent: 1, startedAt: 2, image: 'cmd.exe', cpuSeconds: generation },
       { pid: 3, parent: 2, startedAt: 3, image: 'node.exe', cpuSeconds: generation * 120 },
       { pid: 99, parent: 0, startedAt: 1, image: 'electron.exe', cpuSeconds: generation * 24 },
-    ]
+    ])
   })
   const sampler = new MachineLoadSampler({ emit: (event, time) => { events.push(event); times.push(time) }, power, query, notify: vi.fn(), report: vi.fn(),
     roots: () => [{ pid: 1, startedAt: 1, sessionId: 'session', session: 'i34', sessionKind: 'agent', idle: true }],

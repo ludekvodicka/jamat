@@ -18,7 +18,7 @@ import { useFileChanges } from './useFileChanges'
 describe('app-client-ui/renderer/fileViewer/useFileChanges', () => {
   interface Pending<T> {
     promise: Promise<T>
-    settle(value: T): void
+    settle: (value: T) => void
   }
 
   let lists: Pending<unknown>[]
@@ -117,10 +117,10 @@ describe('app-client-ui/renderer/fileViewer/useFileChanges', () => {
     render(<Harness />)
     await settle(lists[0], listAnswer(snapshotOf('snapshot-1', 'group-1', 'cursor-1')))
 
-    await act(async () => { void read().loadMore() })
+    await act(() => { void read().loadMore(); return Promise.resolve() })
     expect(histories).toHaveLength(1)
 
-    await act(async () => { void read().reload() })
+    await act(() => { void read().reload(); return Promise.resolve() })
     await settle(lists[1], listAnswer(snapshotOf('snapshot-2', 'group-2', 'cursor-2')))
 
     await settle(histories[0], {
@@ -137,7 +137,7 @@ describe('app-client-ui/renderer/fileViewer/useFileChanges', () => {
     render(<Harness />)
     await settle(lists[0], listAnswer(snapshotOf('snapshot-1', 'group-1', 'cursor-1')))
 
-    await act(async () => { void read().loadMore() })
+    await act(() => { void read().loadMore(); return Promise.resolve() })
     await settle(histories[0], {
       ok: true,
       value: { ok: true, value: { groups: [groupOf('group-2')], nextCursor: null } },

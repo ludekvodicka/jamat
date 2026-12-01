@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto'
 import type { RemoteWindowIdentity } from '../../../lib-orchestrator/remoteControl/remoteOutbound.types'
 
 export class WindowPorts {
-  private readonly orchestration: { open(caller: ServiceCaller, port: MessagePortMain, windowId: string): void; close(caller: ServiceCaller, reason: ServiceCallerGoneReason, windowId: string): void } | undefined
+  private readonly orchestration: { open: (caller: ServiceCaller, port: MessagePortMain, windowId: string) => void; close: (caller: ServiceCaller, reason: ServiceCallerGoneReason, windowId: string) => void } | undefined
   private readonly lastCallers: Map<WebContents, ServiceCaller>
   private readonly open: (windowId: string, epoch: string, port: MessagePortMain, accepting: boolean) => void
   private readonly close: (windowId: string, epoch: string) => void

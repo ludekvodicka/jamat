@@ -77,7 +77,7 @@ export class RemoteControlZod {
     z.strictObject({
       kind: z.literal('number'),
       number: RemoteControlZod.text(SessionTitle.numberCharactersConst).refine(SessionTitle.isSelectorNumber, {
-        error: 'must be a session number, a reference id such as "i34", or their hyphenated combination (e.g. "218-i34", "014-015", "218-219-i34")',
+        error: 'must be a session number, a reference id such as "i34" or "F1-9", or their hyphenated combination (e.g. "218-i34", "148-F1-9", "014-015", "218-219-i34")',
       }),
     }),
   ], { error: 'session selector kind must be sessionId or number' })
@@ -172,7 +172,7 @@ const sessionSpec = z.strictObject({
   // The shape alone, here and in the library both: this one is a wire contract and the library's is
   // the write, and neither may be the only place a malformed number is stopped.
   number: RemoteControlZod.text(SessionTitle.numberCharactersConst).refine(SessionTitle.isCustomNumber, {
-    error: 'number must be one to three letters then up to six digits, such as "i34"',
+    error: 'number must be 1-3 letters + 1-6 digits, with an optional hyphenated sub-unit (1-2 digits and up to 2 letters), such as "i34" or "F1-9"',
   }).optional(),
   color: RemoteControlZod.color().optional(),
   automationState: RemoteControlZod.automationState().optional(),

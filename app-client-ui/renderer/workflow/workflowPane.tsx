@@ -27,12 +27,12 @@ export type WorkflowPressAnswer =
   | { kind: 'working'; sentence: string }
 
 export interface WorkflowPorts {
-  requestRun?(command: string, cwd: string): Promise<string | null>
-  clearHistory?(): Promise<string | null>
+  requestRun?: (command: string, cwd: string) => Promise<string | null>
+  clearHistory?: () => Promise<string | null>
   reviews?: CommitPanePorts
   tasks?: TaskPanePorts
-  openStep(target: SessionWorkflowTarget, title: string): void
-  press(action: SessionWorkflowAction, agreement: FinalizeAgreement, commit?: WorkflowCommit): Promise<WorkflowPressAnswer>
+  openStep: (target: SessionWorkflowTarget, title: string) => void
+  press: (action: SessionWorkflowAction, agreement: FinalizeAgreement, commit?: WorkflowCommit) => Promise<WorkflowPressAnswer>
   /** What the rows of the conflict list do. */
   conflicts: ConflictListPorts
 }
@@ -155,7 +155,7 @@ export function WorkflowPane(props: {
   )
 }
 
-export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number; live: string | null; progress?: number | null; opens: boolean; onOpen(): void }): React.JSX.Element {
+export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number; live: string | null; progress?: number | null; opens: boolean; onOpen: () => void }): React.JSX.Element {
   const { step } = props
   const progress = props.progress ?? null
   const body = (
@@ -182,7 +182,7 @@ export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number;
 export function WorkflowFooterNoteView(props: {
   note: WorkflowFooterNote
   busy: boolean
-  onAgree(action: SessionWorkflowAction, agreement: FinalizeAgreement): void
+  onAgree: (action: SessionWorkflowAction, agreement: FinalizeAgreement) => void
 }): React.JSX.Element | null {
   const note = props.note
   const kind = note.kind

@@ -219,7 +219,7 @@ describe('app-client-ui/app/fileViewer/fileViewerProtocol', () => {
     const reader = response.body!.getReader()
     const first = await reader.read()
     expect(first.done).toBe(false)
-    expect(first.value!.length).toBe(65536)
+    expect((first.value as Uint8Array).length).toBe(65536)
     await writeFile(resource.path, Buffer.alloc(65547, 66))
     await expect(reader.read()).rejects.toThrow('Resource changed')
     expect(open).toHaveBeenCalledTimes(2)

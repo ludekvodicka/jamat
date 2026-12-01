@@ -90,7 +90,7 @@ export class ShellChord {
     const commands: { stroke: ChordStroke; id: BareCommandId }[] = []
     for (const descriptor of AppCommands.all()) {
       if (descriptor.chord === undefined) continue
-      const strokes = descriptor.chord.split(' ').map(ShellChord.strokeOf)
+      const strokes = descriptor.chord.split(' ').map((stroke) => ShellChord.strokeOf(stroke))
       if (strokes.length !== 2)
         throw new Error(`A chord is two strokes: ${descriptor.id} declares ${descriptor.chord}`)
       if (leader !== null && !ShellChord.sameStroke(leader, strokes[0]))

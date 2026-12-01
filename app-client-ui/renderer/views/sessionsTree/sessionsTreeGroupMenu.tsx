@@ -40,7 +40,7 @@ export function SessionsTreeGroupMenu(props: {
   /** What the clicked row is, captured when the menu opened: a menu lives for a moment. */
   facts: GroupRowFacts
   groupItem?: ContextMenuEntry
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const items = SessionsTreeGroupItems.forRow(props.commands, props.facts)
   return (

@@ -12,7 +12,7 @@ function computer(): ComputerRow {
 
 describe('AppClientUi/Renderer/Overlays/Launcher/Computers/LauncherComputersScreen', () => {
   it('opening and selecting a computer sends nothing, and Connect explicitly names the selected computer', () => {
-    const dispatch = vi.fn()
+    const dispatch = vi.fn<(input: Parameters<typeof ComputersScreenModel.transition>[1]) => void>()
     const state = { loaded: true, rows: [computer()], cursor: 0 }
     const view = render(<LauncherRemoteWorkspace state={state} dispatch={dispatch}
       creating={false} configuring={false} locked={false} onSessions={vi.fn()} onProjects={vi.fn()}>
@@ -29,7 +29,7 @@ describe('AppClientUi/Renderer/Overlays/Launcher/Computers/LauncherComputersScre
   })
 
   it('lists and filters remote sessions, connects one by ID and marks an already selected session', () => {
-    const dispatch = vi.fn()
+    const dispatch = vi.fn<(input: Parameters<typeof ComputersScreenModel.transition>[1]) => void>()
     const endpoint: ComputerRow = { ...computer(), status: 'connected', selectedSessionIds: ['one'], sessions: {
       revision: 1, reconciled: true, host: { presence: 'running', hostVersion: 'test', hostInstanceId: 'host', liveCount: 2, lastStartError: null },
       categories: [{ id: 'ai', label: 'Projects', path: 'Q:/Projects' }], orphans: [],

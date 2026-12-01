@@ -53,9 +53,10 @@ export class AppShellItems {
   }
 
   /**
-   * `window · attention · sessionModel · rate · channel`. The attention item is drawn in every window
-   * whatever tab is in front, and only while something waits: what waits is the person's, not the
-   * tab's, and an empty slot would leave its separator behind.
+   * `window · sessionModel · rate · channel · attention`. The attention item sits at the far right
+   * edge so switching tabs (where `sessionModel` and `rate` appear, disappear or change width) never
+   * moves the click target horizontally. It is drawn in every window only while something waits: an
+   * empty slot would leave its separator behind.
    *
    * The two terminal widgets sit between the window's name
    * and the channel, because what they say changes while the window is open and the two beside them
@@ -89,9 +90,6 @@ export class AppShellItems {
     const items: StatusBarItem[] = []
     if (windowInfo?.name !== null && windowInfo?.name !== undefined)
       items.push({ key: 'window', node: <span>{windowInfo.name}</span> })
-    const waiting = widgets.attention.snapshot?.items ?? []
-    if (waiting.length > 0)
-      items.push({ key: 'attention', node: <AttentionStatusItem items={waiting} ports={widgets.attention.ports} /> })
     if (focus !== null) {
       if (widgets.sessionModel !== null)
         items.push({
@@ -112,6 +110,9 @@ export class AppShellItems {
     }
     if (appInfo)
       items.push({ key: 'channel', node: <span>{appInfo.runtimeChannel}</span> })
+    const waiting = widgets.attention.snapshot?.items ?? []
+    if (waiting.length > 0)
+      items.push({ key: 'attention', node: <AttentionStatusItem items={waiting} ports={widgets.attention.ports} /> })
     return items
   }
 }

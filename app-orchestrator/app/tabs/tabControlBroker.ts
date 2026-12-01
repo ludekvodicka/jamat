@@ -17,7 +17,8 @@ import type { VersioningCommitDraftDto, VersioningCommitPath } from '../../../li
 import { type TerminalTarget, TerminalTargetCodec } from '../../../lib-orchestrator/clientApi/terminalTarget'
 import type { TabFileOpenResolver } from './tabFileOpenResolver'
 import type { VersioningCommitManager } from '../versioning/versioningCommitManager'
-import type { AttentionEntry, AttentionQueue } from '../attention/attentionQueue'
+import type { AttentionQueue } from '../attention/attentionQueue'
+import type { LocalCommitReview, ProjectedCommitAttention } from '../attention/commitAttentionSource'
 
 import type { TabRequestPort, TabControlTaskOpenedDto, TabControlWorkflowOpenedDto, TabControlTodosOpenedDto, TabControlProcessesOpenedDto, TabControlSnapinOpenedDto } from '../../../lib-orchestrator/shared/tabRequestPort.types'
 export type { TabControlTaskOpenedDto, TabControlWorkflowOpenedDto, TabControlSnapinOpenedDto } from '../../../lib-orchestrator/shared/tabRequestPort.types'
@@ -35,24 +36,28 @@ export interface TabControlBrokerDeps {
 export class TabControlBroker implements RemoteControlTabsPort {
   private readonly projectedOpens: Set<string>
   private readonly projectedReviews: Map<string, RemoteControlCommitStatusDto>
+  private readonly projectedCommands: Map<string, { target: TerminalTarget; command: CommitReviewCommand }>
+  private readonly openingSessions: Set<string>
   private commitTurn: Promise<void>
   private stopping: boolean
   private readonly requestId: () => string
   private readonly tabs: TabRequestPort
   private readonly fileOpenResolver: Pick<TabFileOpenResolver, 'resolve'>
   private readonly commits: Pick<VersioningCommitManager, 'prepare' | 'attach' | 'releaseUnattached' | 'status' | 'cancel' | 'reviews'>
-  private readonly attention: Pick<AttentionQueue, 'add' | 'changed'>
+  private readonly attention: Pick<AttentionQueue, 'refresh'>
   private readonly deps: TabControlBrokerDeps | undefined
 
   constructor(
     tabs: TabRequestPort,
     fileOpenResolver: Pick<TabFileOpenResolver, 'resolve'>,
     commits: Pick<VersioningCommitManager, 'prepare' | 'attach' | 'releaseUnattached' | 'status' | 'cancel' | 'reviews'>,
-    attention: Pick<AttentionQueue, 'add' | 'changed'>,
+    attention: Pick<AttentionQueue, 'refresh'>,
     deps?: TabControlBrokerDeps,
   ) {
     this.projectedOpens = new Set()
     this.projectedReviews = new Map()
+    this.projectedCommands = new Map()
+    this.openingSessions = new Set()
     this.commitTurn = Promise.resolve()
     this.stopping = false
     this.tabs = tabs
@@ -86,17 +91,19 @@ export class TabControlBroker implements RemoteControlTabsPort {
   private async openCommitNow(...args: Parameters<TabControlBroker['openCommit']>): Promise<RemoteControlStepResult<RemoteControlTabOpenCommitDto>> {
     if (this.stopping) return TabControlBroker.error('unavailable', 'The AppClientUI process is stopping')
     const [sessionId, tabTitle, vcs, scope, proposal, options] = args
-    const prepared = await this.commits.prepare(sessionId, vcs, scope, proposal, options.paths,
-      { ...options.fresh === undefined ? {} : { fresh: options.fresh }, ...options.wakeOnClose === undefined ? {} : { wakeOnClose: options.wakeOnClose } })
-    if (!prepared.ok && !(options.showRefusal && prepared.code === 'no-working-copy'))
-      return TabControlBroker.error(prepared.code === 'unknown-session' ? 'not-found' : 'operation-failed', prepared.detail)
-    const draftId = prepared.ok ? prepared.value.draftId : null
+    this.openingSessions.add(sessionId)
+    let draftId: string | null = null
     try {
+      const prepared = await this.commits.prepare(sessionId, vcs, scope, proposal, options.paths,
+        { ...options.fresh === undefined ? {} : { fresh: options.fresh }, ...options.wakeOnClose === undefined ? {} : { wakeOnClose: options.wakeOnClose } })
+      if (!prepared.ok && !(options.showRefusal && prepared.code === 'no-working-copy'))
+        return TabControlBroker.error(prepared.code === 'unknown-session' ? 'not-found' : 'operation-failed', prepared.detail)
+      draftId = prepared.ok ? prepared.value.draftId : null
       if (this.stopping) return TabControlBroker.error('unavailable', 'The AppClientUI process is stopping')
-      // A person's own open is in front at once. An agent's is in front of its session's split at once,
-      // which moves no focus, and waits in the attention queue for the tab and the caret.
+      // A person's own open is in front at once. An agent's is in front of its session's split at once
+      // when activation is enabled, which moves no focus, and waits in the attention coordinator.
       const activate = options.showRefusal === true
-      const queued = !activate && (this.deps?.activateSessionOnCommit?.() ?? true)
+      const splitFront = !activate && (this.deps?.activateSessionOnCommit?.() ?? true)
       const existing = this.tabs.panelsOfSession(sessionId)[0]
       const opened = existing === undefined
         ? await this.openTab(sessionId, tabTitle, { activate })
@@ -111,13 +118,17 @@ export class TabControlBroker implements RemoteControlTabsPort {
       }
       const sharedOpen = draftId === null ? undefined : await this.recordOpen(sessionId, draftId, command.title, { kind: 'review', reviewId: draftId, vcs, scopeRoot: command.scopeRoot }, options.intentId)
       const result = await this.tabs.request(opened.value.windowId, { ...command, requestId: this.requestId(), activate,
-        ...(queued ? { splitFront: true as const } : {}), ...(sharedOpen ? { sharedOpen } : {}) })
+        ...(splitFront ? { splitFront: true as const } : {}), ...(sharedOpen ? { sharedOpen } : {}) })
       if (result.ok && draftId !== null) {
         this.commits.attach(draftId, result.value.windowId)
-        if (queued) this.attention.add(this.reviewEntry(draftId, sessionId, tabTitle, { ...command, panelId: result.value.panelId }))
+        this.openingSessions.delete(sessionId)
+        this.attention.refresh()
       }
       return result.ok && draftId !== null ? { ok: true, value: { ...result.value, commitSessionId: draftId } } : result
-    } finally { if (draftId !== null) this.commits.releaseUnattached(draftId) }
+    } finally {
+      this.openingSessions.delete(sessionId)
+      if (draftId !== null) this.commits.releaseUnattached(draftId)
+    }
   }
 
   projectReview(target: TerminalTarget, draft: VersioningCommitDraftDto, itemKey: string, openId: string): Promise<void> {
@@ -132,11 +143,11 @@ export class TabControlBroker implements RemoteControlTabsPort {
       const command: CommitReviewCommand = { kind: 'open-commit', panelId: owner.panel.panelId,
         target, reviewId: draft.draftId, openId, itemKey, vcs: draft.vcs, scopeRoot: draft.scopeRoot, paths: draft.paths,
         title: `Commit ${draft.vcs.toUpperCase()}`, messageApplied: false }
-      const queued = this.deps?.activateSessionOnCommit?.() ?? true
+      const splitFront = this.deps?.activateSessionOnCommit?.() ?? true
       const answer = await this.tabs.request(owner.windowId, { ...command, requestId: this.requestId(), activate: false,
-        ...(queued ? { splitFront: true as const } : {}) })
-      if (!answer.ok) { this.projectedReviews.delete(id); return }
-      if (queued) this.attention.add(this.reviewEntry(id, target.sessionId, owner.panel.title, command))
+        ...(splitFront ? { splitFront: true as const } : {}) })
+      if (!answer.ok) { this.projectedReviews.delete(id); this.projectedCommands.delete(id); return }
+      this.projectedCommands.set(id, { target, command })
       this.commitsChanged()
     })
   }
@@ -152,13 +163,13 @@ export class TabControlBroker implements RemoteControlTabsPort {
     else if (phase.kind === 'editing') state = 'editing'
     else throw new Error(`Unknown review phase: ${JSON.stringify(phase satisfies never)}`)
     const id = SessionWorkspaceKeys.of(target, draft.draftId)
-    this.projectedReviews.set(id, { kind: 'commit-status', commitSessionId: id, sessionId: draft.sessionId,
+    const status: RemoteControlCommitStatusDto = { kind: 'commit-status', commitSessionId: id, sessionId: draft.sessionId,
       vcs: draft.vcs, scopeRoot: draft.scopeRoot, state, closed, revision: phase.kind === 'done' ? phase.revision : null,
-      detail: phase.kind === 'failed' ? phase.detail : null })
+      detail: phase.kind === 'failed' ? phase.detail : null }
+    this.projectedReviews.set(id, status)
+    if (TabControlBroker.reviewFinished(status)) this.projectedCommands.delete(id)
     this.commitsChanged()
   }
-
-  private reviewStatus(id: string): RemoteControlCommitStatusDto | null { return this.projectedReviews.get(id) ?? this.commits.status(id) }
 
   commitStatus(commitSessionId: string): RemoteControlStepResult<RemoteControlCommitStatusDto> {
     const value = this.commits.status(commitSessionId)
@@ -171,29 +182,57 @@ export class TabControlBroker implements RemoteControlTabsPort {
       : this.commits.cancel(commitSessionId))
   }
 
-  /** A review changed: the attention queue reads whether the one in front of the person is done. */
+  /** True while `openCommitNow` is preparing/opening a split for `sessionId`, preventing concurrent activation. */
+  isOpeningCommit(sessionId: string): boolean {
+    return this.openingSessions.has(sessionId)
+  }
+
+  /** A review changed: the attention coordinator re-reads live sources and reconciles. */
   commitsChanged(): void {
-    if (!this.stopping) this.attention.changed()
+    if (!this.stopping) this.attention.refresh()
   }
 
-  /**
-   * A review waits in the attention queue until the person stops typing. It holds the queue while
-   * the person is in it, and it is done once committed or closed; a failed or running commit keeps it.
-   */
-  private reviewEntry(draftId: string, sessionId: string, title: string, command: CommitReviewCommand): AttentionEntry {
-    return { key: draftId, kind: 'commit-review', sessionId, title, automatic: true, holds: true,
-      wanted: () => {
-        const status = this.reviewStatus(draftId)
-        return status !== null && !TabControlBroker.reviewFinished(status) && this.tabs.ownerOf(command.panelId) !== null
-      },
-      show: () => this.showReview(command) }
+  /** Live pending remote reviews that still have an open terminal panel in this client. */
+  pendingProjectedReviews(): readonly ProjectedCommitAttention[] {
+    const pending: ProjectedCommitAttention[] = []
+    for (const [id, status] of this.projectedReviews) {
+      if (TabControlBroker.reviewFinished(status)) continue
+      const entry = this.projectedCommands.get(id)
+      if (entry === undefined) continue
+      const owner = this.tabs.panelsOfTerminalTarget(TerminalTargetCodec.key(entry.target))[0]
+      if (owner === undefined) continue
+      pending.push({ id, sessionId: entry.target.sessionId, panelId: owner.panel.panelId, title: owner.panel.title })
+    }
+    return pending
   }
 
-  /** Selects the review already in its tab, in whichever window holds that tab now. */
-  private async showReview(command: CommitReviewCommand): Promise<string | null> {
-    const windowId = this.tabs.ownerOf(command.panelId)
-    if (this.stopping || windowId === null) return null
-    const result = await this.tabs.request(windowId, { ...command, requestId: this.requestId(), activate: true, existingOnly: true, messageApplied: false })
+  /** Brings a local pending commit review forward, reopening its session tab or split if needed. */
+  async showCommitReview(review: LocalCommitReview, tabTitle: string): Promise<string | null> {
+    if (this.stopping) return null
+    const existing = this.tabs.panelsOfSession(review.sessionId)[0]
+    const opened = existing === undefined
+      ? await this.openTab(review.sessionId, tabTitle, { activate: true })
+      : { ok: true as const, value: { windowId: existing.windowId, panelId: existing.panel.panelId } }
+    if (!opened.ok) return null
+    const result = await this.tabs.request(opened.value.windowId, {
+      kind: 'open-commit', requestId: this.requestId(), panelId: opened.value.panelId,
+      reviewId: review.draftId, vcs: review.vcs, scopeRoot: review.scopeRoot,
+      ...(review.paths === undefined ? {} : { paths: review.paths }),
+      title: `Commit ${review.vcs.toUpperCase()}`, messageApplied: false, activate: true,
+    })
+    if (!result.ok) return null
+    this.commits.attach(review.draftId, result.value.windowId)
+    return result.value.panelId
+  }
+
+  /** Selects a projected remote review already in its tab, in whichever window holds that tab now. */
+  async showProjectedReview(id: string): Promise<string | null> {
+    const entry = this.projectedCommands.get(id)
+    if (this.stopping || entry === undefined) return null
+    const owner = this.tabs.panelsOfTerminalTarget(TerminalTargetCodec.key(entry.target))[0]
+    if (owner === undefined) return null
+    const result = await this.tabs.request(owner.windowId, { ...entry.command, panelId: owner.panel.panelId,
+      requestId: this.requestId(), activate: true, existingOnly: true, messageApplied: false })
     return result.ok ? result.value.panelId : null
   }
 

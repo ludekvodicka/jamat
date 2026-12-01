@@ -23,7 +23,7 @@ interface ContextMenuRow {
   disabled?: boolean
   checked?: boolean
   keepOpenOnSelect?: boolean
-  onContextMenu?(): void
+  onContextMenu?: () => void
   /**
    * The class of a small colour square drawn before the label. A CLASS and never a colour: values
    * live in the tokens file alone, which is what the token gate holds.
@@ -33,7 +33,7 @@ interface ContextMenuRow {
 
 /** A row that does something when it is chosen. */
 export interface ContextMenuAction extends ContextMenuRow {
-  onSelect(): void
+  onSelect: () => void
   children?: never
 }
 
@@ -64,7 +64,7 @@ export function ContextMenu(props: {
   ariaLabel: string
   className?: string
   items: readonly ContextMenuEntry[]
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const element = useRef<HTMLDivElement>(null)
   const [placement, setPlacement] = useState(props.position)
@@ -154,8 +154,8 @@ export function ContextMenu(props: {
 function ContextMenuRowView(props: {
   item: ContextMenuItem
   open: boolean
-  onOpen(): void
-  onClose(): void
+  onOpen: () => void
+  onClose: () => void
 }): React.JSX.Element {
   const item = props.item
   const children = item.children

@@ -11,12 +11,13 @@ describe('FileImageTransfer', () => {
     loaded = null
     drawImage.mockReset()
     writeImage.mockReset().mockResolvedValue({ ok: true, value: true })
+    const recordLoaded = (image: { crossOrigin: string; src: string }): void => { loaded = image }
     vi.stubGlobal('Image', class {
       crossOrigin = ''
       src = ''
       naturalWidth = 100
       naturalHeight = 50
-      async decode(): Promise<void> { loaded = this }
+      decode(): Promise<void> { recordLoaded(this); return Promise.resolve() }
     })
     vi.stubGlobal('appClient', { clipboard: { writeImage } })
     const create = document.createElement.bind(document)
@@ -48,7 +49,7 @@ describe('FileImageTransfer', () => {
 
   it('releases the loaded source after copying it', async () => {
     const release = vi.fn()
-    await FileImageTransfer.copySource({ name: 'a.png', load: async () => ({ url: 'data:image/png;base64,AA==', release }) })
+    await FileImageTransfer.copySource({ name: 'a.png', load: () => Promise.resolve({ url: 'data:image/png;base64,AA==', release }) })
     expect(release).toHaveBeenCalledOnce()
   })
 

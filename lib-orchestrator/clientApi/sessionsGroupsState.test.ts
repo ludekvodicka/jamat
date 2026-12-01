@@ -121,4 +121,19 @@ describe('app-client-ui/shared/sessionsGroupsState', () => {
   it('stores an assignment to a group it does not know, and prunes it when reading', () => {
     expect(SessionsGroupsState.isValid([{ key: 'session:one', group: 'made-up-later' }])).toBe(true)
   })
+
+  it('validates and coerces collapsed session group ids', () => {
+    const ids = ['none', 'sidequests', 'not-now']
+    const copy = SessionsGroupsState.coerceCollapsedGroups(ids, () => { throw new Error('Unexpected report') })
+    expect(copy).toEqual(ids)
+    expect(copy).not.toBe(ids)
+    expect(SessionsGroupsState.coerceCollapsedGroups(undefined, () => { throw new Error('Unexpected report') })).toEqual([])
+
+    for (const invalid of [null, {}, ['Not An Id'], ['sidequests', 'sidequests'], [123]]) {
+      const reports: string[] = []
+      expect(SessionsGroupsState.isCollapsedGroupsList(invalid)).toBe(false)
+      expect(SessionsGroupsState.coerceCollapsedGroups(invalid, (message) => reports.push(message))).toEqual([])
+      expect(reports).toHaveLength(1)
+    }
+  })
 })

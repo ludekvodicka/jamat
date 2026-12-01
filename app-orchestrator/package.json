@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "vitest run",
-    "typecheck": "tsc --noEmit -p ."
+    "typecheck": "bun check --no-script -p ."
   },
   "dependencies": {
     "ws": "8.21.1",

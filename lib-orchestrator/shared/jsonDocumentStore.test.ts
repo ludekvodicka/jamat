@@ -1,10 +1,16 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { type JsonDocumentReading, JsonDocumentStore } from './jsonDocumentStore'
+
+vi.mock('node:fs', async (original) => {
+  const fs = await original<typeof import('node:fs')>()
+  return { ...fs, renameSync: vi.fn(fs.renameSync) }
+})
+const actual = await vi.importActual<typeof import('node:fs')>('node:fs')
 
 /**
  * The latch, measured on the base rather than on each store that leans on it. Three stores held
@@ -21,6 +27,8 @@ describe('lib-orchestrator/shared/jsonDocumentStore', () => {
     document: Held = { kept: [] }
     /** Set by a test to make `coerce` answer "usable, but the file said more than this". */
     partial = false
+    /** Set by a test to make the store one that moves an unreadable file aside. */
+    aside = false
 
     constructor(file: string, readonly said: string[]) {
       super(file, (message) => said.push(message))
@@ -39,6 +47,10 @@ describe('lib-orchestrator/shared/jsonDocumentStore', () => {
 
     protected get subject(): string {
       return 'The probe document'
+    }
+
+    protected get movesUnreadableAside(): boolean {
+      return this.aside
     }
 
     protected get refusalConsequence(): string {
@@ -80,10 +92,24 @@ describe('lib-orchestrator/shared/jsonDocumentStore', () => {
 
   const directories: string[] = []
 
+  beforeEach(() => {
+    vi.mocked(renameSync).mockReset().mockImplementation(actual.renameSync)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-11-29T12:00:00Z'))
+  })
+
   afterEach(() => {
+    vi.useRealTimers()
     for (const directory of directories.splice(0))
       rmSync(directory, { recursive: true, force: true })
   })
+
+  function asideStore(file: string): ProbeStore {
+    const store = new ProbeStore(file, [])
+    store.aside = true
+    store.load()
+    return store
+  }
 
   function fileIn(contents?: string): string {
     const directory = mkdtempSync(join(tmpdir(), 'jamat-v3-json-store-'))
@@ -136,6 +162,56 @@ describe('lib-orchestrator/shared/jsonDocumentStore', () => {
     expect(store.document.kept).toEqual(['one'])
     expect(store.latched).toBe(true)
     expect(await store.write(['two'])).toBe(false)
+    expect(readFileSync(file, 'utf8')).toBe('{ "kept": ["one"] }')
+  })
+
+  // 2026-11-29: a crash left `commit-reviews.json` as zero bytes and the latch stopped every Finish review.
+  it('moves an unreadable document aside for a store that asks for it, and writes a new one', async () => {
+    const file = fileIn('{ "kept": ')
+    const store = asideStore(file)
+
+    expect(store.latched).toBe(false)
+    expect(store.movedAside).toBe(`${file}.damaged-2026-11-29`)
+    expect(readFileSync(`${file}.damaged-2026-11-29`, 'utf8')).toBe('{ "kept": ')
+    expect(store.said).toHaveLength(1)
+    expect(store.said[0]).toContain('are unreadable')
+    expect(store.said[0]).toContain(`kept as ${file}.damaged-2026-11-29`)
+
+    expect(await store.write(['one'])).toBe(true)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ kept: ['one'] })
+  })
+
+  it('keeps an earlier file of the same day when it moves a second one aside', () => {
+    const file = fileIn('{ "kept": ')
+    writeFileSync(`${file}.damaged-2026-11-29`, 'earlier', 'utf8')
+    const store = asideStore(file)
+
+    expect(store.movedAside).toBe(`${file}.damaged-2026-11-29-2`)
+    expect(readFileSync(`${file}.damaged-2026-11-29`, 'utf8')).toBe('earlier')
+    expect(readFileSync(`${file}.damaged-2026-11-29-2`, 'utf8')).toBe('{ "kept": ')
+  })
+
+  it('latches when the unreadable document cannot be moved aside', async () => {
+    const file = fileIn('{ "kept": ')
+    vi.mocked(renameSync).mockImplementationOnce(() => { throw Object.assign(new Error('I/O failed'), { code: 'EIO' }) })
+    const store = asideStore(file)
+
+    expect(store.latched).toBe(true)
+    expect(store.movedAside).toBeNull()
+    expect(await store.write(['one'])).toBe(false)
+    expect(readFileSync(file, 'utf8')).toBe('{ "kept": ')
+  })
+
+  // What it holds is usable, so the file is not in the way of the work; a write would still erase the rest.
+  it('still latches a partly understood document of a store that moves unreadable files aside', () => {
+    const file = fileIn('{ "kept": ["one"] }')
+    const store = new ProbeStore(file, [])
+    store.partial = true
+    store.aside = true
+    store.load()
+
+    expect(store.latched).toBe(true)
+    expect(store.movedAside).toBeNull()
     expect(readFileSync(file, 'utf8')).toBe('{ "kept": ["one"] }')
   })
 

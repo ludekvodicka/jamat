@@ -14,14 +14,14 @@ import { RemoteContentRead } from '../../shared/remoteContentRead'
 
 type RemoteTarget = Extract<TerminalTarget, { kind: 'remote' }>
 interface Ports {
-  active(): TerminalTarget | null
-  snapshot(): RemoteConnectionsSnapshot | null
-  details(target: RemoteTarget, session: SessionInfo): void
-  launch(intent: LauncherIntent): void
-  open(target: RemoteTarget, title: string): Promise<unknown>
-  folder(target: RemoteTarget, path: string): void
-  compact(target: RemoteTarget): void
-  review(target: RemoteTarget, vcs: 'svn' | 'git'): Promise<void>
+  active: () => TerminalTarget | null
+  snapshot: () => RemoteConnectionsSnapshot | null
+  details: (target: RemoteTarget, session: SessionInfo) => void
+  launch: (intent: LauncherIntent) => void
+  open: (target: RemoteTarget, title: string) => Promise<unknown>
+  folder: (target: RemoteTarget, path: string) => void
+  compact: (target: RemoteTarget) => void
+  review: (target: RemoteTarget, vcs: 'svn' | 'git') => Promise<void>
 }
 
 export class RemoteSessionCommands {

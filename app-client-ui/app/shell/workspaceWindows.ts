@@ -13,34 +13,34 @@ type WorkspaceWindowLifecycle = 'loading' | 'ready' | 'closing' | 'closed'
 
 interface ReadinessSignal {
   promise: Promise<void>
-  release(): void
+  release: () => void
   /**
    * A load that will not finish. Without it a window whose document never arrives stays `loading`
    * for ever, and everything that waits for it - a tab being moved into it, a remote control command
    * addressed to it - waits with it until the process ends.
    */
-  fail(reason: string): void
+  fail: (reason: string) => void
 }
 
 export interface WorkspaceWindowsDeps {
-  onCreated(windowId: string): void
-  onVisibilityChanged(windowId: string, visible: boolean): void
-  onRendererGone(windowId: string): void
-  onClosed(windowId: string): void
-  onAcceptingChanged(windowId: string, accepting: boolean): void
-  confirmMainWindowClose(parent: BrowserWindow | null, holderCount: number): Promise<boolean>
-  requestQuit(): void
+  onCreated: (windowId: string) => void
+  onVisibilityChanged: (windowId: string, visible: boolean) => void
+  onRendererGone: (windowId: string) => void
+  onClosed: (windowId: string) => void
+  onAcceptingChanged: (windowId: string, accepting: boolean) => void
+  confirmMainWindowClose: (parent: BrowserWindow | null, holderCount: number) => Promise<boolean>
+  requestQuit: () => void
   /**
    * This window is closing for good, so what it was part of can be given up.
    *
    * Called where the close is DECIDED - after a confirmation, not before one - because the wiring
    * behind it throws transfer tokens away and a cancelled close restores the window and not those.
    */
-  explicitlyClosing(windowId: string): void
+  explicitlyClosing: (windowId: string) => void
   /** A key pressed in a workspace window, or one taking the focus: the person is at work in Jamat. */
-  onFocusChanged?(): void
-  onPersonActive(): void
-  report(message: string): void
+  onFocusChanged?: () => void
+  onPersonActive: () => void
+  report: (message: string) => void
 }
 
 /** Registry, renderer identity and readiness for every workspace window in this process. */
@@ -52,11 +52,18 @@ export class WorkspaceWindows {
   private quitting = false
   private lastFocusedWindowId: string | null = null
 
-  constructor(
-    private readonly context: AppContext,
-    private readonly store: ClientStateStore,
-    private readonly deps: WorkspaceWindowsDeps,
-  ) {}
+    private readonly context: AppContext
+  private readonly store: ClientStateStore
+  private readonly deps: WorkspaceWindowsDeps
+constructor(
+    context: AppContext,
+    store: ClientStateStore,
+    deps: WorkspaceWindowsDeps,
+  ) {
+    this.context = context
+    this.store = store
+    this.deps = deps
+  }
 
   createMain(): WorkspaceWindow {
     const existing = this.windows.get('main')
@@ -153,7 +160,9 @@ export class WorkspaceWindows {
     } catch (error) {
       try {
         this.deps.report(`Workspace event could not be published: ${ErrorText.of(error)}`)
-      } catch {}
+      } catch {
+        return
+      }
     }
   }
 

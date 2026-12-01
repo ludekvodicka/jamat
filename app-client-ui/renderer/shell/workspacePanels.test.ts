@@ -45,11 +45,12 @@ class WorkspacePanelsTestController {
     return true
   }
 
-  async hidePanel(panelId: string): Promise<void> {
+  hidePanel(panelId: string): Promise<void> {
     if (panelId !== this.panelId)
-      return
+      return Promise.resolve()
     this.hidden.push(panelId)
     this.key = null
+return Promise.resolve()
   }
 
   asController(): TabsController {
@@ -59,7 +60,7 @@ class WorkspacePanelsTestController {
 
 describe('app-client-ui/renderer/shell/workspacePanels', () => {
   it.each([false, true])('opens or focuses the fixed snap-in panel, existing: %s', async (existing) => {
-    const openPanel = vi.fn(async () => ({ kind: 'opened', panelId: 'snapin:review-todos' }))
+    const openPanel = vi.fn(() => Promise.resolve({ kind: 'opened', panelId: 'snapin:review-todos' }))
     const activatePanel = vi.fn()
     const controller = { keyOf: () => existing ? PanelKeysConst.snapin : null, openPanel, activatePanel } as unknown as TabsController
     expect(await WorkspacePanels.tabControlResult(controller, { kind: 'open-snapin', requestId: 'r', panelId: 'snapin:review-todos', snapinKind: 'review-todos', title: 'Review todos' }))
@@ -234,7 +235,7 @@ describe('app-client-ui/renderer/shell/workspacePanels', () => {
     expect(PanelSplitParams.of(controller.params).items).toHaveLength(9)
     expect(PanelSplitParams.of(controller.params).preview).toBeNull()
     controller.key = 'fileViewer'
-    expect(await WorkspacePanels.tabControlResult(controller.asController(), command)).toMatchObject({ kind: 'failed', detail: expect.stringContaining('Not a terminal panel') })
+    expect(await WorkspacePanels.tabControlResult(controller.asController(), command)).toMatchObject({ kind: 'failed', detail: expect.stringContaining('Not a terminal panel') as unknown })
   })
   it('opens a task view in the terminal split, brings the tab forward, and takes a ninth one', async () => {
     const controller = new WorkspacePanelsTestController()
@@ -409,29 +410,29 @@ describe('Session actions panel routing', () => {
   const target = { kind: 'remote', remoteEndpointId: 'peer', sessionId: 'session' } as const
 
   it('forwards opening the split to the main broker when another window owns the terminal', async () => {
-    const openSessionActions = vi.fn(async () => ({ ok: true, value: undefined }))
-    const openSharedItem = vi.fn(async () => ({ ok: true, value: { ok: true, value: {} } }))
-    const closeView = vi.fn(async () => ({ ok: true, value: undefined }))
+    const openSessionActions = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
+    const openSharedItem = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: {} } }))
+    const closeView = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
     vi.stubGlobal('appClient', { tabs: { openSessionActions }, remote: { openSharedItem, closeView,
-      openView: async () => ({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
+      openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
     const controller = {
-      openPanel: async () => ({ kind: 'focusedExisting', panelId: 'remote', windowId: 'holder' }),
+      openPanel: () => Promise.resolve({ kind: 'focusedExisting', panelId: 'remote', windowId: 'holder' }),
       applyPanelParameters: () => false,
     } as unknown as TabsController
     await WorkspacePanels.openSessionActions(controller, target, 'Remote')
     expect(openSessionActions).toHaveBeenCalledWith(target)
-    expect(openSharedItem).toHaveBeenCalledExactlyOnceWith(target.remoteEndpointId, 'view', { openId: expect.any(String), item: { kind: 'workflow' } })
+    expect(openSharedItem).toHaveBeenCalledExactlyOnceWith(target.remoteEndpointId, 'view', { openId: expect.any(String) as unknown, item: { kind: 'workflow' } })
     expect(closeView).toHaveBeenCalledOnce()
   })
 
   it.each(['local', 'remote'] as const)('publishes an intentional %s Session actions open once and never republishes a projected command', async (kind) => {
     const chosen = kind === 'remote' ? target : { kind: 'local' as const, sessionId: 'session' }
-    const openSharedItem = vi.fn(async () => ({ ok: true, value: { ok: true, value: {} } }))
-    const closeView = vi.fn(async () => ({ ok: true, value: undefined }))
+    const openSharedItem = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: {} } }))
+    const closeView = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
     vi.stubGlobal('appClient', { tabs: { openSharedItem }, remote: { openSharedItem, closeView,
-      openView: async () => ({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
+      openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
     let params: Record<string, unknown> = kind === 'remote' ? { target: chosen } : { sessionId: 'session' }
-    const controller = { openPanel: async () => ({ kind: 'opened', panelId: 'panel' }), keyOf: () => 'terminal',
+    const controller = { openPanel: () => Promise.resolve({ kind: 'opened', panelId: 'panel' }), keyOf: () => 'terminal',
       focusPanelContent: vi.fn(), activatePanel: vi.fn(),
       applyPanelParameters: (_id: string, merge: (value: Record<string, unknown>) => Record<string, unknown>) => { params = merge(params); return true },
     } as unknown as TabsController
@@ -445,16 +446,16 @@ describe('Session actions panel routing', () => {
 
   it('forwards a remote task to its owner and shares once only after acknowledgement', async () => {
     const task = { kind: 'shell', shellId: 'same' } as const
-    const openSessionTask = vi.fn(async () => ({ ok: true, value: undefined }))
-    const openSharedItem = vi.fn(async () => ({ ok: true, value: { ok: true, value: {} } }))
-    const closeView = vi.fn(async () => ({ ok: true, value: undefined }))
+    const openSessionTask = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
+    const openSharedItem = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: {} } }))
+    const closeView = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
     vi.stubGlobal('appClient', { tabs: { openSessionTask }, remote: { openSharedItem, closeView,
-      openView: async () => ({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
-    const controller = { openPanel: async () => ({ kind: 'focusedExisting', panelId: 'remote', windowId: 'holder' }),
+      openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'view' } } }) } })
+    const controller = { openPanel: () => Promise.resolve({ kind: 'focusedExisting', panelId: 'remote', windowId: 'holder' }),
       keyOf: () => null } as unknown as TabsController
     await WorkspacePanels.openTask(controller, target, task, 'Shell')
     expect(openSessionTask).toHaveBeenCalledExactlyOnceWith(target, task, 'Shell')
-    expect(openSharedItem).toHaveBeenCalledExactlyOnceWith(target.remoteEndpointId, 'view', { openId: expect.any(String), item: { kind: 'task', task } })
+    expect(openSharedItem).toHaveBeenCalledExactlyOnceWith(target.remoteEndpointId, 'view', { openId: expect.any(String) as unknown, item: { kind: 'task', task } })
     expect(closeView).toHaveBeenCalledOnce()
   })
 

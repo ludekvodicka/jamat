@@ -68,7 +68,7 @@ class AppClientUiBridgeBuild {
           case 'main': return (onAppClientUiEvent as AppClientUiSubscribeLoose)(channel, callback)
           case 'gateway': return gateway.subscribe(channel, callback)
           case 'orchestrator': return orchestrator.subscribe(channel, callback)
-          default: throw new Error(`Unknown channel owner: ${owner}`)
+          default: throw new Error(`Unknown channel owner: ${String(owner)}`)
         }
       }
     return built as AppClientUiBridgeListeners<T>
@@ -80,7 +80,7 @@ class AppClientUiBridgeBuild {
       case 'main': return (invokeAppClientUi as AppClientUiInvokeLoose)(channel, ...args)
       case 'gateway': return gateway.invoke(channel, ...args)
       case 'orchestrator': return orchestrator.invoke(channel, ...args)
-      default: throw new Error(`Unknown channel owner: ${owner}`)
+      default: throw new Error(`Unknown channel owner: ${String(owner)}`)
     }
   }
 }

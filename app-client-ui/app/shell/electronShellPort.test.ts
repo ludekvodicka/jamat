@@ -40,9 +40,9 @@ describe('ElectronShellPort', () => {
     roots.push(root)
     const stateFile = join(root, 'state.json')
     const store = new ClientStateStore(stateFile, join(root, 'snapshots'), () => {})
-    const dialogs = { confirmPairing: vi.fn(async () => false), confirmInboundAccess: vi.fn(async () => false),
-      confirmMainWindowClose: vi.fn(async () => false) }
-    const restart = vi.fn(async () => true), quit = vi.fn()
+    const dialogs = { confirmPairing: vi.fn(() => Promise.resolve(false)), confirmInboundAccess: vi.fn(() => Promise.resolve(false)),
+      confirmMainWindowClose: vi.fn(() => Promise.resolve(false)) }
+    const restart = vi.fn(() => Promise.resolve(true)), quit = vi.fn()
     const shell = new ElectronShellPort({ groups: store, parent: () => null, dialogs, tabs: {} as TabRequestPort, noticeIcon: () => noticeIcon, noticeLogoFile: () => 'Q:/logo.png', restart, quit })
     return { root, stateFile, store, dialogs, shell, restart, quit }
   }
@@ -62,14 +62,14 @@ describe('ElectronShellPort', () => {
     const { root, shell } = fixture()
     const file = join(root, 'credential.json')
     native.available.mockResolvedValue(true)
-    native.encrypt.mockImplementation(async (value: string) => Buffer.from(`cipher:${value}`))
-    native.decrypt.mockImplementation(async (value: Buffer) => ({ result: value.toString().slice(7), shouldReEncrypt: true }))
+    native.encrypt.mockImplementation((value: string) => Promise.resolve(Buffer.from(`cipher:${value}`)))
+    native.decrypt.mockImplementation((value: Buffer) => Promise.resolve({ result: value.toString().slice(7), shouldReEncrypt: true }))
     const credentials = new RemarkableCredentialStore(file, 'test-identity', 'development', shell.cipher)
     expect(await credentials.replace('10.11.99.1', 'test-password')).toMatchObject({ ok: true })
     expect(await credentials.passwordFor('10.11.99.1')).toEqual({ ok: true, value: 'test-password' })
     expect(native.encrypt).toHaveBeenCalledTimes(2)
     expect(native.decrypt.mock.calls[0]?.[0]).toBeInstanceOf(Uint8Array)
-    const record = JSON.parse(readFileSync(file, 'utf8'))
+    const record = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
     expect(Object.keys(record).sort()).toEqual(['channel', 'configIdentity', 'encryptedBase64', 'host', 'schemaVersion', 'updatedAt'])
     expect(record).toMatchObject({ schemaVersion: 1, configIdentity: 'test-identity', channel: 'development', host: '10.11.99.1' })
     native.available.mockResolvedValue(false)

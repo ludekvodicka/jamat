@@ -28,12 +28,12 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkableStorage/r
     }
     const onDirtyChange = vi.fn()
     const view = render(<RemarkableStorageSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, view }
   }
 
   function directory(): HTMLInputElement {
-    return screen.getByLabelText('Folder inside the project') as HTMLInputElement
+    return screen.getByLabelText<HTMLInputElement>('Folder inside the project')
   }
 
   it('loads the stored choice and leaves the folder disabled while storage is global', async () => {
@@ -53,7 +53,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkableStorage/r
     fireEvent.click(view.getByLabelText(/In the project/))
     fireEvent.change(directory(), { target: { value: '.aidocs/remarkable' } })
     expect(onDirtyChange).toHaveBeenCalledWith(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ scope: 'project', projectDirectory: '.aidocs/remarkable' }])
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
@@ -67,7 +67,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkableStorage/r
     expect(directory().getAttribute('aria-invalid')).toBe('true')
     expect(view.getByText(/without \. or \.\. steps/)).toBeTruthy()
     expect((view.getByText('Save') as HTMLButtonElement).disabled).toBe(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
     expect(saved).toEqual([])
   })
 
@@ -85,7 +85,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkableStorage/r
     let finish = (): void => undefined
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       remarkable: {
-        getStorage: async () => ({
+        getStorage: () => Promise.resolve({
           ok: true,
           value: { scope: 'global', projectDirectory: '.remarkable' },
         }),
@@ -104,12 +104,12 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkableStorage/r
     }
     const onDirtyChange = vi.fn()
     const view = render(<RemarkableStorageSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     fireEvent.click(view.getByLabelText(/In the project/))
     fireEvent.click(view.getByText('Save'))
     view.unmount()
 
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
   })

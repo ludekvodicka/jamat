@@ -9,8 +9,8 @@ import { useSnapshotStore } from '../views/sessionsTree/useSessionsSnapshot'
 import './agentCliUpdateStatusItem.css'
 
 export interface AgentCliUpdatePorts extends SnapshotStorePorts<AgentCliUpdatesSnapshot> {
-  check(): Promise<IpcResult<void>>
-  install(id: string): Promise<IpcResult<void>>
+  check: () => Promise<IpcResult<void>>
+  install: (id: string) => Promise<IpcResult<void>>
 }
 
 export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts }): React.JSX.Element {

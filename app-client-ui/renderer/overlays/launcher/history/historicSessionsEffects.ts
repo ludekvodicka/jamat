@@ -26,7 +26,7 @@ export class HistoricSessionsEffects {
       if (!answer.ok) throw new Error(answer.error)
       return HistoricSessionsModel.sorted(answer.value.flatMap((group) => HistoricSessionsModel.rows(group.root, group.project, group.sessions)))
     } else if (source === 'All') return this.loadAll(lastUsedSince, active, report, progress)
-    else throw new Error(`Unknown history source: ${source}`)
+    else throw new Error(`Unknown history source: ${String(source)}`)
   }
 
   private static async loadAll(

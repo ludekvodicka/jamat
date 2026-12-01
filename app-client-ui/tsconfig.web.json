@@ -44,6 +44,7 @@
     "../mdext-renderer/renderer/**/*",
     "preload/**/*",
     "shared/**/*",
+    "app/processes/buildIdentity.d.ts",
     "vitest.web.setup.ts"
   ],
   "exclude": [

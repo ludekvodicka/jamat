@@ -19,8 +19,8 @@ export class OrchestratorApiClient {
   private closed: boolean
   private readonly report: (message: string) => void
 
-  constructor(deps: { send(message: ProcessCallMessage): void; shell: ShellPort; shellSnapshot(): ShellSnapshot;
-    event(event: OrchestratorEvent): void; publish(channel: keyof AppClientUiIpcEventMap, args: unknown[]): void; report(message: string): void }) {
+  constructor(deps: { send: (message: ProcessCallMessage) => void; shell: ShellPort; shellSnapshot: () => ShellSnapshot;
+    event: (event: OrchestratorEvent) => void; publish: (channel: keyof AppClientUiIpcEventMap, args: unknown[]) => void; report: (message: string) => void }) {
     this.projection = null
     this.configReceived = false
     this.connected = false

@@ -37,7 +37,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     }
     const onDirtyChange = vi.fn()
     const view = render(<VersioningModeSection onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, view }
   }
 
@@ -48,7 +48,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
 
     fireEvent.change(select, { target: { value: 'checkpoints' } })
     expect(onDirtyChange).toHaveBeenCalledWith(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ mode: 'checkpoints', diffTool: { kind: 'internal' } }])
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
@@ -77,7 +77,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     const { view } = await mount({ ok: false, detail: 'config.json is latched' })
     fireEvent.change(view.container.querySelector('select')!, { target: { value: 'checkpoints' } })
 
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(view.getByRole('alert').textContent).toContain('config.json is latched')
     expect(view.container.querySelector('select')!.value).toBe('checkpoints')
@@ -87,7 +87,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     let finish = (): void => undefined
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
-        'versioningSettings.get': { value: async () => ({ ok: true, value: { mode: 'git', diffTool: { kind: 'internal' } } }) },
+        'versioningSettings.get': { value: () => Promise.resolve({ ok: true, value: { mode: 'git', diffTool: { kind: 'internal' } } }) },
         'versioningSettings.save': {
           library: () => new Promise((resolve) => {
             finish = () => resolve({
@@ -100,12 +100,12 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/versioni
     }
     const onDirtyChange = vi.fn()
     const view = render(<VersioningModeSection onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     fireEvent.change(view.container.querySelector('select')!, { target: { value: 'checkpoints' } })
     fireEvent.click(view.getByText('Save'))
     view.unmount()
 
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
   })

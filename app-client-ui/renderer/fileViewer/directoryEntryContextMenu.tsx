@@ -8,9 +8,9 @@ import { FileImageSource } from './fileImageSource'
 export function DirectoryEntryContextMenu(props: {
   entry: FileViewerDirectoryEntry
   position: ContextMenuPosition
-  onView(): void
-  onImageFullScreen(): void
-  onClose(): void
+  onView: () => void
+  onImageFullScreen: () => void
+  onClose: () => void
 }): React.JSX.Element {
   return (
     <ContextMenu

@@ -59,7 +59,7 @@ export class FileChangesTree {
 
   private static finish(nodes: readonly MutableTreeNode[], compressDirectories: boolean): FileChangesTreeNode[] {
     return [...nodes]
-      .sort(FileChangesTree.compare)
+      .sort((left, right) => FileChangesTree.compare(left, right))
       .map((node) => {
         const finished = {
         key: node.key,

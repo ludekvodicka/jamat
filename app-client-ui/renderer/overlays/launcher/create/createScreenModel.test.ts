@@ -252,7 +252,10 @@ describe('app-client-ui/renderer/overlays/launcher/create/createScreenModel', ()
   })
 
   class Run {
-    private constructor(public step: CreateScreenStep) {}
+        public step: CreateScreenStep
+private constructor(step: CreateScreenStep) {
+      this.step = step
+    }
 
     static opened(binding: LauncherBinding = projectConst): Run {
       return new Run(CreateScreenModel.opened(binding))
@@ -781,19 +784,19 @@ describe('app-client-ui/renderer/overlays/launcher/create/createScreenModel', ()
 
   // UA1-J02-2: the owner and the number of a picked folder's worktree are the library's to say.
   it('asks the library where the worktree of a picked folder stands, and draws its number and owner', () => {
-    const picked = 'D:\w\ToolAlpha\src'
+    const picked = 'D:\\w\\ToolAlpha\\src'
     const chosen = Run.opened({ mode: 'adHoc', path: picked })
       .on({ input: 'nameChanged', name: 'Alpha W3' }, { input: 'chooseIsolation', worktree: true })
     expect(chosen.effects).toEqual([{ effect: 'fetchWorktreePreview', directory: { mode: 'adHoc', path: picked } }])
     expect(CreateScreenModel.worktreeLineOf(chosen.state)).toEqual({ folder: '.worktrees/alpha-w3', owner: null })
 
-    const preview = { kind: 'svn' as const, ownerDir: 'D:\w\ToolAlpha', owner: 'project' as const, token: '001' }
-    const late = chosen.on({ input: 'worktreePreviewLoaded', path: 'D:\elsewhere', answer: { ok: true, preview } })
+    const preview = { kind: 'svn' as const, ownerDir: 'D:\\w\\ToolAlpha', owner: 'project' as const, token: '001' }
+    const late = chosen.on({ input: 'worktreePreviewLoaded', path: 'D:\\elsewhere', answer: { ok: true, preview } })
     expect(CreateScreenModel.worktreeLineOf(late.state)).toEqual({ folder: '.worktrees/alpha-w3', owner: null })
 
     const loaded = chosen.on({ input: 'worktreePreviewLoaded', path: picked, answer: { ok: true, preview } })
     expect(CreateScreenModel.worktreeLineOf(loaded.state))
-      .toEqual({ folder: '.worktrees/001-alpha-w3', owner: { kind: 'project', dir: 'D:\w\ToolAlpha' } })
+      .toEqual({ folder: '.worktrees/001-alpha-w3', owner: { kind: 'project', dir: 'D:\\w\\ToolAlpha' } })
     // The create still sends the typed title: the library takes the number itself.
     expect(CreateScreenModel.specOf(loaded.state, null)).toMatchObject({ title: 'Alpha W3', worktree: { slug: 'Alpha W3' } })
     // Asked once per card.
@@ -855,7 +858,7 @@ describe('app-client-ui/renderer/overlays/launcher/create/createScreenModel', ()
     expect(run.on({ input: 'moveField', delta: -1 }).state.field).toBe('name')
     expect(run.on({ input: 'moveField', delta: -1 }, { input: 'moveField', delta: -1 }).state.field)
       .toBe('name')
-    expect(run.on(...Array(9).fill({ input: 'moveField', delta: 1 })).state.field).toBe('isolation')
+    expect(run.on(...Array.from({ length: 9 }, () => ({ input: 'moveField' as const, delta: 1 }))).state.field).toBe('isolation')
   })
 
   /** One keystroke, four meanings, decided by the row it is pressed on. */

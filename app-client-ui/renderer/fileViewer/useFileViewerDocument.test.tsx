@@ -35,8 +35,8 @@ class FileViewerDocumentHarness {
       loading: false,
       loadingMore: false,
       error: null,
-      reload: vi.fn(async () => null),
-      loadMore: vi.fn(async () => undefined),
+      reload: vi.fn(() => Promise.resolve(null)),
+      loadMore: vi.fn(() => Promise.resolve(undefined)),
     }
   }
 
@@ -50,22 +50,22 @@ class FileViewerDocumentHarness {
       requiredLoading: false,
       requiredError: null,
       select: vi.fn(),
-      reload: vi.fn(async () => null),
+      reload: vi.fn(() => Promise.resolve(null)),
       snapshotFor: () => null,
     }
   }
 
   static install(document = FileViewerDocumentHarness.document('a.ts')) {
     const fileViewer = {
-      restore: vi.fn(async () => ({
+      restore: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: document },
       })),
-      text: vi.fn(async () => ({
+      text: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, kind: 'text' as const, text: 'body', contentVersion: '1:1' },
       })),
-      release: vi.fn(async () => ({ ok: true as const, value: undefined })),
+      release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     }
     const fileChanges = { diff: vi.fn(), scopedWorkingTree: vi.fn() }
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
@@ -98,7 +98,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
       entries: [{ fileId: 'file', path: document.path, displayPath: name, nodeKind: 'file', location: 'workspace', status,
         previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ['vcs'], gitState: null }],
     }
-    fileChanges.scopedWorkingTree.mockImplementation(async () => ({ ok: true, value: { ok: true, value: { ...snapshot } } }))
+    fileChanges.scopedWorkingTree.mockImplementation(() => Promise.resolve({ ok: true, value: { ok: true, value: { ...snapshot } } }))
     fileChanges.diff.mockResolvedValue({ ok: true, value: { ok: true, kind: 'source-unavailable', detail: 'fixture' } })
     const changes = FileViewerDocumentHarness.changes()
     const sessionTree = FileViewerDocumentHarness.workingTree()
@@ -118,7 +118,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
       source: { kind: 'workspace', sessionId: 'session-1', path: 'Q:/other/outside.txt', workingTree: { scopeRoot: 'Q:/other', source: 'svn' } }, modes: ['raw', 'diff'] }
     const { fileChanges } = FileViewerDocumentHarness.install(document)
     let token = 'old'
-    fileChanges.scopedWorkingTree.mockImplementation(async () => ({ ok: true, value: { ok: true, value: {
+    fileChanges.scopedWorkingTree.mockImplementation(() => Promise.resolve({ ok: true, value: { ok: true, value: {
       snapshotId: token, sessionId: 'session-1', createdAt: 1, externalRoots: [], warnings: [],
       source: { requested: 'svn', selected: 'svn', available: ['svn'], fallbackReason: null },
       defaultBaseline: { baselineId: `${token}-base`, kind: 'svn-base', label: 'BASE', revision: '5', createdAt: null },
@@ -126,7 +126,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
         previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ['vcs'], gitState: null }],
     } } }))
     const expired = { ok: true, value: { ok: false, code: 'snapshot-expired', detail: 'Expired' } }
-    fileChanges.diff.mockImplementationOnce(async () => { token = 'fresh'; return expired })
+    fileChanges.diff.mockImplementationOnce(() => { token = 'fresh'; return Promise.resolve(expired) })
       .mockResolvedValue(expiresAgain ? expired : { ok: true, value: { ok: true, kind: 'source-unavailable', detail: 'fixture result' } })
     const changes = FileViewerDocumentHarness.changes()
     const tree = FileViewerDocumentHarness.workingTree()
@@ -216,9 +216,9 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
       value: { ok: true, value: second },
     } as never)
     let reads = 0
-    fileViewer.text.mockImplementation(async () => {
+    fileViewer.text.mockImplementation(() => {
       reads += 1
-      return {
+      return Promise.resolve({
         ok: true as const,
         value: {
           ok: true as const,
@@ -226,7 +226,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
           text: reads === 1 ? 'before' : 'after',
           contentVersion: `${reads}:${reads}`,
         },
-      }
+      })
     })
     const view = renderHook(() => useFileViewerDocument(
       first.source,
@@ -287,7 +287,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     await waitFor(() => expect(view.result.current.document?.documentId).toBe('second'))
     expect(view.result.current.text).toBe(previous)
     expect(view.result.current.textReady).toBe(false)
-    await act(async () => finish({ ok: true, value: { ok: true, kind: 'text', text: 'fresh', contentVersion: '1:1' } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, kind: 'text', text: 'fresh', contentVersion: '1:1' } })))
     expect(view.result.current.textReady).toBe(true)
     expect(view.result.current.text).toMatchObject({ text: 'fresh' })
   })
@@ -472,6 +472,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
           { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges },
           props.onDocument,
         )
+        // eslint-disable-next-line typescript/only-throw-error -- React Suspense test intentionally throws a promise
         if (props.suspend) throw suspended
         return model
       },

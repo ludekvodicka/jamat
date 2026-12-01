@@ -88,10 +88,17 @@
   padding-bottom: var(--space-2);
   border-bottom: 1px solid var(--color-border-hairline);
 }
+.jamat-sessions__assigned-group--collapsed {
+  padding-bottom: var(--space-1);
+}
 .jamat-sessions__default-group {
   display: flex;
   flex: 1;
   flex-direction: column;
+}
+.jamat-sessions__default-group--collapsed {
+  flex: none;
+  padding-bottom: var(--space-1);
 }
 /* And this is where it stops: once the sessions fill the panel there is no free space left to take,
    the margin collapses to nothing, and the tabs are carried down into the scroll with everything
@@ -127,8 +134,6 @@
   padding: var(--space-2);
   color: var(--color-text-5);
 }
-/* A section heading, not a node: it carries no twisty, because folding the tabs away is what the
-   footer's toggle already does and two controls for one thing is one too many. */
 .jamat-sessions__section {
   margin: var(--space-2) 0 0;
   padding: 0 var(--space-2);
@@ -136,6 +141,47 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   color: var(--color-text-5);
+}
+.jamat-sessions__section-heading {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  font: inherit;
+}
+.jamat-sessions__section-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 2px var(--space-2) 2px 0;
+  font: inherit;
+  color: var(--color-text-5);
+  background: none;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+}
+.jamat-sessions__section-toggle:hover {
+  background: var(--color-surface-control);
+  color: var(--color-text-2);
+}
+.jamat-sessions__section-toggle:hover .jamat-sessions__section {
+  color: var(--color-text-2);
+}
+.jamat-sessions__section-twisty {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: calc(var(--space-2) + 19px);
+  padding: 0 var(--space-1) 0 calc(var(--space-2) + 3px);
+  line-height: 1;
+}
+.jamat-sessions__section-toggle .jamat-sessions__section {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .jamat-sessions__setup-ask {
   display: flex;

@@ -15,13 +15,13 @@ function fixture() {
   let session = info('First')
   let legacy = false
   let status = 'connected'
-  const readView = vi.fn(async () => ({ ok: true, value: { ok: true, value: { revision: 1, session: structuredClone(session) } } }))
-  const pressAction = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
-  const closeView = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
-  const openView = vi.fn(async () => ({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: 'session' } } }))
+  const readView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { revision: 1, session: structuredClone(session) } } }))
+  const pressAction = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
+  const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
+  const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: 'session' } } }))
   vi.stubGlobal('appClient', { remote: { readView, pressAction, closeView, openView } })
   const remote = new SnapshotStore<RemoteConnectionsSnapshot>('fixture', {
-    read: async () => ({ ok: true, value: { revision: serial, inbound: [], outbound: [{ remoteEndpointId: 'peer', status, connectionId: epoch,
+    read: () => Promise.resolve({ ok: true, value: { revision: serial, inbound: [], outbound: [{ remoteEndpointId: 'peer', status, connectionId: epoch,
       workspaceCapabilities: legacy ? [] : ['session-workspace.read', 'session-workspace.views', 'session-workspace.actions', 'session-workspace.files', 'session-workspace.tasks'],
       sessions: { revision: 1, sessions: [{ sessionId: 'session' }] } as SessionsSnapshot,
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn(),
@@ -41,7 +41,7 @@ describe('remote workspace composition', () => {
     await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
     f.remote.current().snapshot!.outbound[0].workspaceCapabilities = ['session-workspace.views', 'session-workspace.reviews', 'session-workspace.changes']
     const requestReviews = vi.fn()
-    Object.assign(window.appClient.remote, { openView: vi.fn(async () => ({ ok: true, value: { ok: false, error: { code, detail: 'Opening failed' } } })), requestReviews })
+    Object.assign(window.appClient.remote, { openView: vi.fn(() => Promise.resolve({ ok: true, value: { ok: false, error: { code, detail: 'Opening failed' } } })), requestReviews })
     const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
     try {
       const answer = await workspace.reviews!.versioning.openDraft('session', 'svn', 'Q:/source')
@@ -110,7 +110,7 @@ describe('remote workspace composition', () => {
     const f = fixture()
     const stopRemote = f.remote.start()
     await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
-    const mediaResource = vi.fn(async () => ({ ok: true, value: { ok: false, code: 'not-found', detail: 'fixture' } }))
+    const mediaResource = vi.fn(() => Promise.resolve({ ok: true, value: { ok: false, code: 'not-found', detail: 'fixture' } }))
     Object.assign(window.appClient.remote, { mediaResource })
     const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
     const stopWorkspace = workspace.start()
@@ -133,11 +133,11 @@ describe('remote workspace composition', () => {
   it('isolates equal task IDs and retires held callbacks on reconnect and dispose', async () => {
     const f = fixture(), stopRemote = f.remote.start()
     await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
-    const requestTasks = vi.fn(async (_endpoint: string, viewId: string, request: unknown) => {
+    const requestTasks = vi.fn((_endpoint: string, viewId: string, request: unknown) => {
       const value = { sessionId: 'session', request, result: { ok: true, value: { state: 'succeeded', source: 'log', lines: [viewId], terminal: null } } }
       const bytes = new TextEncoder().encode(JSON.stringify(value))
-      return { ok: true, value: { ok: true, value: { transferId: 'same', version: 'same', offset: 0, totalBytes: bytes.length,
-        base64: btoa(String.fromCharCode(...bytes)) } } }
+      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'same', version: 'same', offset: 0, totalBytes: bytes.length,
+        base64: btoa(String.fromCharCode(...bytes)) } } })
     })
     Object.assign(window.appClient.remote, { requestTasks })
     const workspace = SessionWorkspaceProviders.forTarget(target, f.remote), stop = workspace.start(), old = workspace.tasks!
@@ -165,7 +165,7 @@ it('opens a shared source review from the remote sidebar without the local commi
   await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
   f.remote.current().snapshot!.outbound[0].workspaceCapabilities = [...f.remote.current().snapshot!.outbound[0].workspaceCapabilities!,
     'session-workspace.commands', 'session-workspace.reviews', 'session-workspace.changes']
-  const requestReviews = vi.fn(async () => ({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'v', offset: 0, eof: true,
+  const requestReviews = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'v', offset: 0, eof: true,
     totalBytes: 1, base64: Buffer.from(JSON.stringify({ ok: true, value: { draftId: 'review', scopeRoot: 'Q:/source', title: 'Commit SVN' }, messageApplied: false })).toString('base64') } } }))
   const bytes = Buffer.from(JSON.stringify({ ok: true, value: { draftId: 'review', scopeRoot: 'Q:/source', title: 'Commit SVN' }, messageApplied: false }))
   requestReviews.mockResolvedValue({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'v', offset: 0, eof: true, totalBytes: bytes.length, base64: bytes.toString('base64') } } })
@@ -174,7 +174,7 @@ it('opens a shared source review from the remote sidebar without the local commi
   Object.assign(window.appClient.remote, { requestReviews })
   const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
   expect(await workspace.openCommit('svn', '.')).toBeNull()
-  expect(requestReviews).toHaveBeenCalledWith('peer', 'one', { kind: 'create', vcs: 'svn', openId: expect.any(String) })
+  expect(requestReviews).toHaveBeenCalledWith('peer', 'one', { kind: 'create', vcs: 'svn', openId: expect.any(String) as unknown })
   expect(local).not.toHaveBeenCalled()
   workspace.dispose(); stop()
 })

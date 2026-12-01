@@ -382,3 +382,11 @@ test('a launcher read begun during a mutation cannot overwrite its accepted star
   assert.equal(page.api.action().kind, 'starting');
   assert.equal(page.api.polling(), true);
 });
+
+test('built wakeServiceModel.js defines the WakeServiceModel global of a classic script', () => {
+  const context: { WakeServiceModel?: Record<string, unknown> } = {};
+  runInNewContext(readFileSync(new URL('../dist/web/wakeServiceModel.js', import.meta.url), 'utf8'), context);
+  for (const name of ['footerText', 'cardView', 'invitationWarning', 'invitationInstructions', 'invitationCountdown'])
+    assert.equal(typeof context.WakeServiceModel?.[name], 'function', name);
+  assert.equal((context.WakeServiceModel!.footerText as typeof footerText)(ready), 'Služba probouzení 2.0.0');
+});

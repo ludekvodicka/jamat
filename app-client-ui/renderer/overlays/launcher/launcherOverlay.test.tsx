@@ -1671,10 +1671,10 @@ describe('app-client-ui/renderer/overlays/launcher/launcherOverlay', () => {
       const { view } = await openCreate(stub)
       openFlow(view.container)
       await waitFor(() => expect(view.container.querySelector('.jamat-launcher-flows')).toBeTruthy())
-      await act(async () => resolve([
+      await act(() => Promise.resolve(resolve([
         { agentId: 'claude', accountId: 'main', label: 'Main', isMain: true, state: 'active', identity: null, profileProblem: null },
         { agentId: 'claude', accountId: 'work', label: 'Work', isMain: false, state: 'active', identity: null, profileProblem: null },
-      ]))
+      ])))
       fireEvent.keyDown(card(view.container), { key: 'Escape' })
       fireEvent.click(within(view.getByRole('group', { name: 'Account' })).getByRole('button', { name: /Work/ }))
       fireEvent.keyDown(card(view.container), { key: 'Enter' })
@@ -1761,7 +1761,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherOverlay', () => {
   describe('a card opened on the remote profile', () => {
     const studioConst = { remoteEndpointId: 'endpoint-a', displayName: 'Studio' }
 
-    async function mountRemote(stub: ProjectsStub, target?: typeof studioConst) {
+    function mountRemote(stub: ProjectsStub, target?: typeof studioConst) {
       stub.install()
       const intents = new LauncherIntentStore()
       intents.set(target === undefined
@@ -1777,7 +1777,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherOverlay', () => {
           onClose={onClose}
         />,
       )
-      return { stub, view, onClose, onOpenRemoteSettings }
+      return Promise.resolve({ stub, view, onClose, onOpenRemoteSettings })
     }
 
     function heading(container: HTMLElement): string {

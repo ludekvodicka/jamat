@@ -88,7 +88,7 @@ describe('ChildProcessSupervisor', () => {
     await vi.advanceTimersByTimeAsync(1)
     await work
     expect(h.gateway.kills).toBe(1)
-    expect(h.report.mock.calls.flat().filter(message => message.includes('without a stopped receipt'))).toHaveLength(2)
+    expect(h.report.mock.calls.flat().filter((message): message is string => typeof message === 'string' && message.includes('without a stopped receipt'))).toHaveLength(2)
     expect(vi.getTimerCount()).toBe(0)
   })
 

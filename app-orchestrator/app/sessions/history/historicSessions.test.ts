@@ -106,4 +106,34 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
     expect(sessions.historyReferences).not.toHaveBeenCalled()
     expect(models.read).not.toHaveBeenCalled()
   })
+
+  it('includes ended AppJamat sessions without recorded user input in finite ranges using endedAt or createdAt fallback', async () => {
+    const day = 24 * 60 * 60 * 1000
+    const now = 100 * day
+    const base = {
+      category: { id: 'root', label: 'Root', path: 'Q:/Apps' },
+      project: { kind: 'project' as const, categoryId: 'root', projectName: 'App', projectPath: 'Q:/Apps/App' },
+      agentId: 'claude' as const,
+      model: 'saved-model',
+      active: false,
+    }
+    const history = new HistoricSessions(
+      { listProjects: vi.fn(), listProjectSessions: vi.fn() },
+      {
+        historyReferences: vi.fn(),
+        localHistory: vi.fn(async () => [
+          { ...base, nativeSessionId: 'recent-null-input', title: 'CLI session', createdAt: now - 2 * day, lastActivity: null, endedAt: now - 3_600_000 },
+          { ...base, nativeSessionId: 'old-null-input', title: 'Old CLI session', createdAt: now - 11 * day, lastActivity: null, endedAt: now - 10 * day },
+          { ...base, nativeSessionId: 'created-only-recent', title: 'No endedAt', createdAt: now - 2 * day, lastActivity: null, endedAt: null },
+        ]),
+      },
+      { read: vi.fn() },
+    )
+    const groups = await history.appJamat(now - 7 * day)
+    expect(groups).toHaveLength(1)
+    expect(groups[0]?.sessions.map((row) => [row.nativeSessionId, row.lastActivity])).toEqual([
+      ['recent-null-input', null],
+      ['created-only-recent', null],
+    ])
+  })
 })

@@ -11,7 +11,7 @@ describe('app-client-ui/renderer/versioning/commitOpenStore', () => {
     vi.useFakeTimers()
     let revision = 1
     let changed = (): void => undefined
-    const store = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision, sessionIds: ['session'] } }),
+    const store = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision, sessionIds: ['session'] } }),
       subscribe: (fn) => { changed = fn; return () => { changed = () => undefined } }, reportError: vi.fn() })
     const published = vi.fn()
     store.subscribe(published)
@@ -39,7 +39,7 @@ describe('app-client-ui/renderer/versioning/commitOpenStore', () => {
     }
     let emit = (): void => undefined
     const store = new CommitOpenStore({
-      read: async () => ({ ok: true, value: snapshot }),
+      read: () => Promise.resolve({ ok: true, value: snapshot }),
       subscribe: (fn) => { emit = fn; return () => { emit = () => undefined } },
       reportError: vi.fn(),
     })

@@ -9,8 +9,8 @@ export function ScriptOutputView(props: {
   title: string
   runId: string
   error?: string
-  openTerminal?(runId: string): Promise<string | null>
-  onClose?(): void
+  openTerminal?: (runId: string) => Promise<string | null>
+  onClose?: () => void
 }): React.JSX.Element {
   const { output } = props
   const [body, setBody] = useState<HTMLDivElement | null>(null)

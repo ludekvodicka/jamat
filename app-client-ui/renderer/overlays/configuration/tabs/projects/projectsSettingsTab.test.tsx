@@ -42,7 +42,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/projects/projectsSe
         }),
         dialog: { pickDirectory: () => Promise.resolve(this.pickAnswer) },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+      ;(window as unknown as { appClient: unknown }).appClient = bridge
     }
 
     refusesSaveWith(code: string, detail: string): this {

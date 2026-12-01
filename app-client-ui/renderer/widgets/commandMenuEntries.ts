@@ -15,10 +15,10 @@ import './tabs/tabContextMenu.css'
  * something with a value.
  */
 export interface CommandMenuActions {
-  run(id: CommandId): void
-  setColor(color: SessionColorName | null): void
+  run: (id: CommandId) => void
+  setColor: (color: SessionColorName | null) => void
   /** A label that depends on the session the menu is about; absent keeps the catalog title. */
-  labelOf?(id: CommandId): string | undefined
+  labelOf?: (id: CommandId) => string | undefined
 }
 
 /**

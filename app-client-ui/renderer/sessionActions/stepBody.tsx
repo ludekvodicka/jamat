@@ -14,7 +14,7 @@ export function StepBody(props: {
   ports: Pick<WorkflowPorts, 'reviews' | 'tasks'>
   conflicts: ConflictListPorts
   conflictFilter?: 'all' | 'open' | 'fixed'
-  onClose?(): void
+  onClose?: () => void
 }): React.JSX.Element | null {
   const body = props.body
   switch (body.kind) {
@@ -39,7 +39,7 @@ export function StepBody(props: {
   }
 }
 
-function StepLog(props: { ports: TaskPanePorts; sessionId: string; runId: string; title: string; visible: boolean; onClose?(): void }): React.JSX.Element {
+function StepLog(props: { ports: TaskPanePorts; sessionId: string; runId: string; title: string; visible: boolean; onClose?: () => void }): React.JSX.Element {
   const view = useTaskPane({ sessionId: props.sessionId, task: { kind: 'script', runId: props.runId } }, props.ports, props.visible)
   switch (view.kind) {
     case 'loading': return <p>Reading output…</p>

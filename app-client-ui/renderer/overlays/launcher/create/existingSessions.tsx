@@ -17,7 +17,7 @@ import { CreateScreenModel } from './createScreenModel'
 export function ExistingSessions(props: {
   state: CreateScreenState
   now: number
-  dispatch(input: CreateScreenInput): void
+  dispatch: (input: CreateScreenInput) => void
 }): React.JSX.Element {
   const rows = CreateScreenModel.existingDisplayRowsOf(props.state)
   const loaded = CreateScreenModel.existingLoaded(props.state)
@@ -60,7 +60,7 @@ function ExistingSessionRow(props: {
   index: number
   selected: boolean
   now: number
-  dispatch(input: CreateScreenInput): void
+  dispatch: (input: CreateScreenInput) => void
 }): React.JSX.Element {
   const { row, index, selected, dispatch } = props
   const element = useRef<HTMLDivElement | null>(null)

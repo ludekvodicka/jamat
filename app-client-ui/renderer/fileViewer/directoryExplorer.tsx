@@ -72,7 +72,7 @@ export function DirectoryExplorer(props: {
   /** Where to start, when it is not this session's own root. Main proves the path on every read. */
   targetPath: string | null
   place: DirectoryExplorerPlace
-  onOpen(document: FileViewerDocument): void
+  onOpen: (document: FileViewerDocument) => void
 }): React.JSX.Element {
   const settings = directoryExplorerSettingsOf(props.place)
   const image = useImageViewer()

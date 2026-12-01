@@ -13,7 +13,7 @@ export class FileImageSource {
     if (!element || !root.contains(element)) return null
     if (element instanceof HTMLImageElement) {
       const url = element.currentSrc || element.src
-      return url ? { name: element.alt || name, load: async () => ({ url }) } : null
+      return url ? { name: element.alt || name, load: () => Promise.resolve({ url }) } : null
     }
     if (element instanceof SVGSVGElement) {
       const svg = element.cloneNode(true) as SVGSVGElement
@@ -23,7 +23,7 @@ export class FileImageSource {
         svg.setAttribute('height', String(box.height))
       }
       const url = FileImageSource.svg(new XMLSerializer().serializeToString(svg))
-      return { name: element.getAttribute('aria-label') || name, load: async () => ({ url }) }
+      return { name: element.getAttribute('aria-label') || name, load: () => Promise.resolve({ url }) }
     }
     return null
   }

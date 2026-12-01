@@ -7,7 +7,7 @@ afterEach(cleanup)
 
 describe('Worktree validation', () => {
   it('starts the requested command in the prepared worktree without treating start as approval', async () => {
-    const requestRun = vi.fn(async () => null)
+    const requestRun = vi.fn(() => Promise.resolve(null))
     render(<WorktreeValidation value={{ cwd: 'Q:/app/.worktrees/001', checks: 'none', canRun: true }} ports={{ requestRun } as unknown as WorkflowPorts} />)
     // Nothing has to be typed for Finish: the optional run sits closed, and no checks need no line.
     expect(screen.getByText('Try the application in the worktree').closest('details')!.open).toBe(false)
@@ -27,7 +27,7 @@ describe('Worktree validation', () => {
 
   it('shows the exact refused run result and preserves the command for correction', async () => {
     render(<WorktreeValidation value={{ cwd: 'Q:/wt', checks: 'pending', canRun: true, environmentInputs: ['package.json'] }}
-      ports={{ requestRun: async () => 'Host unavailable' } as unknown as WorkflowPorts} />)
+      ports={{ requestRun: () => Promise.resolve('Host unavailable') } as unknown as WorkflowPorts} />)
     fireEvent.change(screen.getByLabelText('Application command'), { target: { value: 'pnpm install' } })
     fireEvent.click(screen.getByRole('button', { name: 'Run in worktree' }))
     expect(await screen.findByRole('status')).toHaveTextContent('Host unavailable')
@@ -35,7 +35,7 @@ describe('Worktree validation', () => {
   })
 
   it('keeps the typed command when the review remounts it, as Recheck does', () => {
-    const ports = { requestRun: async () => null } as unknown as WorkflowPorts
+    const ports = { requestRun: () => Promise.resolve(null) } as unknown as WorkflowPorts
     const first = render(<WorktreeValidation value={{ cwd: 'Q:/wt-keep', checks: 'passed', canRun: true }} ports={ports} />)
     fireEvent.change(screen.getByLabelText('Application command'), { target: { value: 'node server.js 47301' } })
     first.unmount()
@@ -45,9 +45,9 @@ describe('Worktree validation', () => {
 
   it('shows each live run with a Stop that presses the stop of that run, and its refusal', async () => {
     const stop = { id: 'stop-run' as const, label: 'Stop', primary: false, runId: 'v1' }
-    const press = vi.fn<WorkflowPorts['press']>(async () => ({ kind: 'refused' as const, sentence: 'Stop failed: Host unavailable' }))
+    const press = vi.fn<WorkflowPorts['press']>(() => Promise.resolve({ kind: 'refused' as const, sentence: 'Stop failed: Host unavailable' }))
     render(<WorktreeValidation value={{ cwd: 'Q:/wt', checks: 'passed', canRun: true, runs: [{ runId: 'v1', title: 'Worktree validation', startedAt: 5, stop }] }}
-      ports={{ requestRun: async () => null, press } as unknown as WorkflowPorts} />)
+      ports={{ requestRun: () => Promise.resolve(null), press } as unknown as WorkflowPorts} />)
     expect(screen.getByRole('list', { name: 'Running in this worktree' })).toHaveTextContent('Worktree validation is running')
     fireEvent.click(screen.getByRole('button', { name: 'Stop Worktree validation' }))
     await waitFor(() => expect(press).toHaveBeenCalledExactlyOnceWith(stop, {}))

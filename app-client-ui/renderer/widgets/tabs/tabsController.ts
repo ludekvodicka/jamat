@@ -38,24 +38,24 @@ export type SplitDirection = Extract<MoveDirection, 'right' | 'below'>
 export interface TabsControllerPorts {
   registry: PanelRegistry
   /** Answers whether the layout reached disk; the controller advances its cursor only on true. */
-  saveLayout(layout: string): Promise<boolean>
-  clearLayout(): Promise<boolean>
-  claimPanel(panel: WorkspacePanelPresence, activate?: boolean): Promise<ClaimPanelResult>
-  focusPanelContent?(panelId: string): void
-  reconcilePanels(panels: readonly WorkspacePanelPresence[]): Promise<ReconcilePanelsResult>
-  releasePanel(panelId: string): Promise<void>
-  setActivePanel(panelId: string | null): Promise<void>
-  tabDragStarted(token: string, panel: TabTransferPayload): Promise<void>
-  transferPrepare(token: string): Promise<TabTransferLease | null>
-  transferCommit(token: string): Promise<void>
-  transferAbort(token: string): Promise<void>
-  movePanel(panel: TabTransferPayload, target: TabMoveTarget): Promise<void>
+  saveLayout: (layout: string) => Promise<boolean>
+  clearLayout: () => Promise<boolean>
+  claimPanel: (panel: WorkspacePanelPresence, activate?: boolean) => Promise<ClaimPanelResult>
+  focusPanelContent?: (panelId: string) => void
+  reconcilePanels: (panels: readonly WorkspacePanelPresence[]) => Promise<ReconcilePanelsResult>
+  releasePanel: (panelId: string) => Promise<void>
+  setActivePanel: (panelId: string | null) => Promise<void>
+  tabDragStarted: (token: string, panel: TabTransferPayload) => Promise<void>
+  transferPrepare: (token: string) => Promise<TabTransferLease | null>
+  transferCommit: (token: string) => Promise<void>
+  transferAbort: (token: string) => Promise<void>
+  movePanel: (panel: TabTransferPayload, target: TabMoveTarget) => Promise<void>
   /**
    * Whether a replaced preview may come back when the panel in front closes. A terminal whose session
    * has gone since (finished, removed, disconnected) answers false and is skipped.
    */
-  mayReopen(panel: WorkspacePanelPresence): boolean
-  reportError(message: string): void
+  mayReopen: (panel: WorkspacePanelPresence) => boolean
+  reportError: (message: string) => void
   /**
    * Asked before a panel a PERSON is closing goes, and only then: the four paths below are the ones
    * a click can reach, and the window tearing down empties dockview without passing through any of
@@ -103,7 +103,10 @@ export class TabsController {
   private indexReady = false
   private receivingTransferCount = 0
 
-  constructor(private readonly ports: TabsControllerPorts) {}
+    private readonly ports: TabsControllerPorts
+constructor(ports: TabsControllerPorts) {
+    this.ports = ports
+  }
 
   attach(api: DockviewApi): void {
     // The previous subscriptions go with the api they were made on: two live ones would save every

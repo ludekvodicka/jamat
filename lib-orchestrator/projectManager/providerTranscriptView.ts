@@ -306,6 +306,12 @@ export class ProviderTranscriptView {
     return refs.filter((ref) => ref !== null)
   }
 
+  /** Depth-1 and depth-2 Antigravity child conversation ids from `conversation_summaries.db`, regardless of transcript presence. */
+  antigravityChildIds(conversationId: string): readonly string[] {
+    return AntigravitySummariesDb.childrenOf(this.antigravityHome, conversationId)
+      .map((child) => child.conversationId)
+  }
+
   private async antigravitySubagentFiles(
     conversationId: string,
   ): Promise<readonly ProviderSubagentFileRef[]> {

@@ -9,12 +9,11 @@ export function SessionsFilterMenu(props: {
   filters: SessionsFilterValue
   saved: readonly SavedSessionsFilter[]
   canSave: boolean
-  onChange(filters: SessionsFilterValue): void
-  onReset(): void
-  onClosedRecently(): void
-  onSave(): void
-  onDelete(id: string): void
-  onClose(): void
+  onChange: (filters: SessionsFilterValue) => void
+  onReset: () => void
+  onSave: () => void
+  onDelete: (id: string) => void
+  onClose: () => void
 }): React.JSX.Element {
   function choices<T>(
     key: string,
@@ -23,14 +22,14 @@ export function SessionsFilterMenu(props: {
     label: (value: T) => string,
     change: (values: readonly T[]) => void,
     swatch?: (value: T) => string | undefined,
-    toggle: (values: readonly T[], value: T) => readonly T[] = SessionsFilterState.toggle,
+    toggle: (values: readonly T[], value: T) => readonly T[] = (values, value) => SessionsFilterState.toggle(values, value),
   ): readonly ContextMenuAction[] {
     return [{
       key: `${key}:all`, label: 'All', checked: selected.length === 0,
       keepOpenOnSelect: true,
       onSelect: () => change([]), onContextMenu: props.onReset,
     }, ...values.map((value) => ({
-      key: `${key}:${value}`, label: label(value), checked: selected.includes(value),
+      key: `${key}:${String(value)}`, label: label(value), checked: selected.includes(value),
       swatchClassName: swatch?.(value), keepOpenOnSelect: true,
       onSelect: () => change(toggle(selected, value)),
     }))]
@@ -50,14 +49,14 @@ export function SessionsFilterMenu(props: {
     {
       key: 'colors', label: 'Filter by color',
       children: choices('color', [null, ...SessionPalette.namesConst], props.filters.colors,
-        SessionPalette.labelOf, (colors) => props.onChange({ ...props.filters, colors }),
+        (color) => SessionPalette.labelOf(color), (colors) => props.onChange({ ...props.filters, colors }),
         (color) => color === null ? undefined : SessionPalette.swatchClassOf(color)),
     },
     {
       key: 'states', label: 'Filter by state',
       children: choices('state', Object.keys(SessionsFilterState.stateLabelsConst) as (keyof typeof SessionsFilterState.stateLabelsConst)[],
         props.filters.states, (state) => SessionsFilterState.stateLabelsConst[state],
-        (states) => props.onChange({ ...props.filters, states }), undefined, SessionsFilterState.toggleState),
+        (states) => props.onChange({ ...props.filters, states }), undefined, (values, value) => SessionsFilterState.toggleState(values, value)),
     },
     {
       key: 'agents', label: 'Filter by type',
@@ -67,7 +66,7 @@ export function SessionsFilterMenu(props: {
           else if (agent === 'claude') return 'Claude'
           else if (agent === 'codex') return 'Codex'
           else if (agent === 'antigravity') return 'Antigravity'
-          else throw new Error(`Unknown session filter agent: ${agent satisfies never}`)
+          else throw new Error(`Unknown session filter agent: ${String(agent satisfies never)}`)
         }, (agents) => props.onChange({ ...props.filters, agents })),
     },
     {
@@ -80,7 +79,7 @@ export function SessionsFilterMenu(props: {
             else if (value === 'blocked') return 'block'
             else if (value === 'completed') return 'done'
             else if (value === 'none') return 'No bot state'
-            else throw new Error(`Unknown session filter bot state: ${value satisfies never}`)
+            else throw new Error(`Unknown session filter bot state: ${String(value satisfies never)}`)
           }, (automation) => props.onChange({ ...props.filters, automation })),
         { kind: 'separator', key: 'automation:shortcuts' },
         {
@@ -91,11 +90,6 @@ export function SessionsFilterMenu(props: {
     },
     { kind: 'separator', key: 'shortcuts' },
     { key: 'all', label: 'All', onSelect: props.onReset, onContextMenu: props.onReset },
-    {
-      key: 'closedRecently',
-      label: SessionsFilterState.stateLabelsConst.closedRecently,
-      onSelect: props.onClosedRecently,
-    },
     { kind: 'separator', key: 'saved' },
     { key: 'save', label: 'Save filter…', disabled: !props.canSave, onSelect: props.onSave },
     ...(props.saved.length === 0 ? [] : [{

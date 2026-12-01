@@ -13,13 +13,13 @@ const resource = { resourceId: 'source-resource', size: 10, contentVersion: 'ver
 it('binds opaque media tokens to their source view and exact range/version', async () => {
   let connected = true
   let changed = false
-  const read = vi.fn(async (_endpoint: string, held: typeof view, request: RemoteFileRequest) => {
+  const read = vi.fn((_endpoint: string, held: typeof view, request: RemoteFileRequest) => { return Promise.resolve().then(() => {
     expect(held).toEqual(view)
     if (request.kind === 'resource-metadata') return changed ? { kind: 'changed' } : { kind: 'ready', resource }
     if (request.kind !== 'resource-bytes') throw new Error('Unexpected operation')
     return { ok: true, value: { version: 'version', offset: request.offset, length: request.length, totalSize: 10,
       eof: request.offset + request.length === 10, base64: Buffer.from('abcdefghij').subarray(request.offset, request.offset + request.length).toString('base64') } }
-  })
+  }) })
   const media = new RemoteFileMediaSource({ read } as unknown as Pick<RemoteContentClient, 'read'>, () => connected)
   const token = media.issue('endpoint', view, 'document', resource).resourceId
   expect(token).not.toBe(resource.resourceId)
@@ -87,14 +87,14 @@ it('exports exact source bytes only to the explicit destination and removes part
   const root = await mkdtemp(join(tmpdir(), 'remote-export-'))
   const data = Buffer.from('source 🐱'.repeat(12000))
   let changed = false
-  const source = { metadata: async () => ({ kind: 'ready' as const, size: data.length, version: changed ? 'changed' : 'version', mimeType: 'application/octet-stream' }),
-    read: async (_token: string, _version: string, offset: number, length: number) => data.subarray(offset, offset + length) }
+  const source = { metadata: () => Promise.resolve({ kind: 'ready' as const, size: data.length, version: changed ? 'changed' : 'version', mimeType: 'application/octet-stream' }),
+    read: (_token: string, _version: string, offset: number, length: number) => Promise.resolve(data.subarray(offset, offset + length)) }
   try {
     const destination = join(root, 'copy.bin')
     await new FileViewerExport(source).save('token', destination, new AbortController().signal)
     expect(await readFile(destination)).toEqual(data)
     expect(await readdir(root)).toEqual(['copy.bin'])
-    source.read = async (_token, _version, offset, length) => { changed = true; return data.subarray(offset, offset + length) }
+    source.read = (_token, _version, offset, length) => { changed = true; return Promise.resolve(data.subarray(offset, offset + length)) }
     await expect(new FileViewerExport(source).save('token', join(root, 'failed.bin'), new AbortController().signal)).rejects.toThrow('changed')
     expect(await readdir(root)).toEqual(['copy.bin'])
   } finally { await rm(root, { recursive: true, force: true }) }

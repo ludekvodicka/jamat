@@ -27,8 +27,11 @@ export class TerminalDraft {
   /** Ctrl+C, Ctrl+U and a bare Escape each leave an agent's prompt empty. */
   private static readonly clearConst = ['\x03', '\x15', '\x1b']
   // CSI parameters include < (mouse) and > (device replies); OSC replies carry printable payloads.
+  // eslint-disable-next-line no-control-regex -- strips terminal ANSI CSI/OSC escape sequences
   private static readonly escapeConst = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|O.|.)/g
+  // eslint-disable-next-line no-control-regex -- matches terminal ANSI CSI/OSC report sequences
   private static readonly reportConst = /^(?:\x1b\[(?:[<=>?][0-?]*[ -/]*[@-~]|[0-9;]*[Rn]|[IO])|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\))+$/
+  // eslint-disable-next-line no-control-regex -- matches BS and DEL keystrokes
   private static readonly deleteConst = /[\x08\x7f]/
 
   static after(characters: number, data: string): number {

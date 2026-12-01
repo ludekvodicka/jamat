@@ -33,11 +33,12 @@ export class MainFinishWorkflow {
     switch (phase) {
       case 'choosing': return [
         ...finish.vcs === null ? [] : [
-          MainFinishWorkflow.press('commit-close', 'Commit & close', 'commit-close', true),
+          { ...MainFinishWorkflow.press('commit-close', 'Commit & close', 'commit-close', true),
+            note: 'Commits through the agent and moves the session to History (Ctrl+H) once no changes remain.' },
           MainFinishWorkflow.press('commit-continue', 'Commit & continue', 'commit-continue', false)],
         MainFinishWorkflow.press('check-finish', 'Check again', 'check', finish.vcs === null),
         { ...MainFinishWorkflow.press('close-session', 'Close session', 'close', false),
-          confirm: 'Close the session without a commit? Its changes stay in the working copy.' },
+          confirm: 'Close the session without a commit? Its changes stay in the working copy and the conversation stays in History (Ctrl+H).' },
         MainFinishWorkflow.press('cancel-finish', 'Back to work', 'cancel', false, false),
       ]
       case 'committing': return [

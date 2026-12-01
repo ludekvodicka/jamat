@@ -116,21 +116,21 @@ export interface PanelSplitCapture {
 export interface PanelSplitHandle {
   state: PanelSplitState
   /** `null` when the item was taken; a sentence when it was refused, for the caller to show. */
-  open(item: PanelSplitItem, activate?: boolean, reading?: PanelSplitReading): string | null
-  back(reading?: PanelSplitReading): string | null
-  forward(reading?: PanelSplitReading): string | null
-  activate(key: string, reading?: PanelSplitReading): void
+  open: (item: PanelSplitItem, activate?: boolean, reading?: PanelSplitReading) => string | null
+  back: (reading?: PanelSplitReading) => string | null
+  forward: (reading?: PanelSplitReading) => string | null
+  activate: (key: string, reading?: PanelSplitReading) => void
   /** Persists the current scroll offset of the active file without leaving it, so reloads return there. */
-  rememberReading(reading: PanelSplitReading): void
-  keepOpen(key: string): void
-  setPinned(key: string, pinned: boolean): void
+  rememberReading: (reading: PanelSplitReading) => void
+  keepOpen: (key: string) => void
+  setPinned: (key: string, pinned: boolean) => void
   /** Adds the session's stored pins that the restored or reopened split does not hold. */
-  restorePinned(stored: readonly unknown[]): void
+  restorePinned: (stored: readonly unknown[]) => void
   /** Null when the item went; the refusal of `closable` when it stays. */
-  close(key: string): string | null
-  capture(key: string): PanelSplitCapture | null
-  closeCaptured(capture: PanelSplitCapture): boolean
-  resize(ratio: number): void
+  close: (key: string) => string | null
+  capture: (key: string) => PanelSplitCapture | null
+  closeCaptured: (capture: PanelSplitCapture) => boolean
+  resize: (ratio: number) => void
 }
 
 /**
@@ -336,7 +336,7 @@ export class PanelSplitParams {
     let to: readonly PanelSplitFileItem[]
     if (direction === 'back') { from = state.history; to = state.forward }
     else if (direction === 'forward') { from = state.forward; to = state.history }
-    else throw new Error(`Unknown split direction: ${direction satisfies never}`)
+    else throw new Error(`Unknown split direction: ${String(direction satisfies never)}`)
     const target = PanelSplitParams.stepTargetOf(state, from)
     if (target === null)
       return { ok: true, state }
@@ -590,7 +590,7 @@ export class PanelSplitParams {
       if (typeof candidate.key !== 'string' || !candidate.key || typeof candidate.title !== 'string'
         || (candidate.vcs !== 'svn' && candidate.vcs !== 'git') || typeof candidate.scopeRoot !== 'string' || !candidate.scopeRoot) return null
       if (candidate.paths !== undefined && (!Array.isArray(candidate.paths) || candidate.paths.length === 0
-        || candidate.paths.length > 2_000 || !candidate.paths.every(VersioningCommitPaths.valid))) return null
+        || candidate.paths.length > 2_000 || !candidate.paths.every((path) => VersioningCommitPaths.valid(path)))) return null
       return { kind, key: candidate.key, title: candidate.title, vcs: candidate.vcs, scopeRoot: candidate.scopeRoot,
         ...(typeof candidate.reviewId === 'string' && candidate.reviewId ? { reviewId: candidate.reviewId } : {}),
         ...(typeof candidate.openId === 'string' && candidate.openId ? { openId: candidate.openId } : {}),
@@ -700,7 +700,7 @@ export function usePanelSplit(
     PanelSplitParams.of(props.params),
   ))
   const api = props.api
-  const params = props.params
+  const params: unknown = props.params
   /** What this hook last wrote, so a parameter change from anywhere else is recognisable. */
   const written = useRef<string | null>(null)
 
@@ -894,7 +894,7 @@ export function PanelSplitLayout(props: {
   ratio: number
   strip: React.ReactNode
   pane: React.ReactNode
-  onResize(ratio: number): void
+  onResize: (ratio: number) => void
   children: React.ReactNode
 }): React.JSX.Element {
   const container = useRef<HTMLDivElement>(null)
@@ -971,14 +971,14 @@ export function PanelSplitStrip(props: {
   preview: string | null
   /** The items that wait for the person, each with the title of its `!`. */
   marks?: ReadonlyMap<string, string>
-  onActivate(key: string): void
-  onKeepOpen(key: string): void
-  onSetPinned(key: string, pinned: boolean): void
-  onReload(key: string): void
-  onCopyPath(key: string): void
-  onCopyId(key: string): void
-  onClose(key: string): void
-  onDetach(key: string): void
+  onActivate: (key: string) => void
+  onKeepOpen: (key: string) => void
+  onSetPinned: (key: string, pinned: boolean) => void
+  onReload: (key: string) => void
+  onCopyPath: (key: string) => void
+  onCopyId: (key: string) => void
+  onClose: (key: string) => void
+  onDetach: (key: string) => void
 }): React.JSX.Element {
   const [menu, setMenu] = useState<{ key: string; position: ContextMenuPosition } | null>(null)
   const onDetach = props.onDetach
@@ -1047,12 +1047,12 @@ export function PanelSplitStrip(props: {
 /** The file's own verbs, then where the tab lives, then closing it, a line between each block. */
 class PanelSplitMenu {
   static entries(item: PanelSplitItem, actions: {
-    reload(): void
-    copyPath(): void
-    copyId(): void
-    setPinned(pinned: boolean): void
-    detach(): void
-    close(): void
+    reload: () => void
+    copyPath: () => void
+    copyId: () => void
+    setPinned: (pinned: boolean) => void
+    detach: () => void
+    close: () => void
   }): readonly ContextMenuEntry[] {
     const close: ContextMenuEntry = { key: 'split.close', label: 'Close', onSelect: actions.close }
     if (item.kind === 'commit' || item.kind === 'workflow' || item.kind === 'todos' || item.kind === 'processes') return [close]

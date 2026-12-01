@@ -24,8 +24,8 @@ describe('WindowPorts', () => {
   beforeEach(() => { channels.length = 0 })
 
   it('watches both ways a window can lose its renderer, and wires each of them once', () => {
-    const open = vi.fn(), close = vi.fn(), report = vi.fn()
-    const broker = new WindowPorts({ open, close, setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: async () => 'session', report })
+    const open = vi.fn<(windowId: string, epoch: string, port: unknown, accepting: boolean) => void>(), close = vi.fn(), report = vi.fn()
+    const broker = new WindowPorts({ open, close, setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: () => Promise.resolve('session'), report })
     const sender = new Contents(41)
     broker.watch(sender.asContents()); broker.watch(sender.asContents())
     expect(sender.listenerCount('destroyed')).toBe(1)
@@ -48,7 +48,7 @@ describe('WindowPorts', () => {
   })
 
   it('delivers power directly to current documents and continues after a failed sender', () => {
-    const broker = new WindowPorts({ open: vi.fn(), close: vi.fn(), setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: async () => 'session', report: vi.fn() })
+    const broker = new WindowPorts({ open: vi.fn(), close: vi.fn(), setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: () => Promise.resolve('session'), report: vi.fn() })
     const first = new Contents(1), second = new Contents(2)
     for (const sender of [first, second]) { broker.watch(sender.asContents()); sender.emit('did-finish-load') }
     first.send.mockImplementation(() => { throw new Error('document gone') })
@@ -84,9 +84,9 @@ describe('WindowPorts', () => {
   })
 
   it('carries initial and reversible attach eligibility under the current document epoch', () => {
-    const open = vi.fn(), setAccepting = vi.fn(), sender = new Contents(7)
+    const open = vi.fn<(windowId: string, epoch: string, port: unknown, accepting: boolean) => void>(), setAccepting = vi.fn(), sender = new Contents(7)
     const broker = new WindowPorts({ open, close: vi.fn(), setAccepting, acceptsRenderer: () => false,
-      authorize: async () => null, report: vi.fn() })
+      authorize: () => Promise.resolve(null), report: vi.fn() })
     broker.watch(sender.asContents()); sender.emit('did-finish-load')
     expect(open.mock.calls[0][3]).toBe(false)
     const epoch = open.mock.calls[0][1]
@@ -101,7 +101,7 @@ describe('WindowPorts', () => {
 
   it('revokes stopped and failed transfers, and never brokers a later load during quit', () => {
     const open = vi.fn((_id: string, _epoch: string, _port: MessagePortMain) => {}), close = vi.fn(), report = vi.fn()
-    const broker = new WindowPorts({ open, close, setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: async () => null, report })
+    const broker = new WindowPorts({ open, close, setAccepting: vi.fn(), acceptsRenderer: () => true, authorize: () => Promise.resolve(null), report })
     const first = new Contents(1), second = new Contents(2)
     broker.watch(first.asContents()); broker.watch(second.asContents())
     first.emit('did-finish-load')
@@ -116,9 +116,10 @@ describe('WindowPorts', () => {
     expect(close).toHaveBeenCalledWith('1', open.mock.calls[0][1])
   })
   it('brokers trusted role/epoch identities to all windows and closes the final reload owner once', () => {
-    const orchestration = { open: vi.fn(), close: vi.fn() }, gateway = vi.fn()
+    const orchestration = { open: vi.fn<(caller: unknown, port: unknown, windowId: string) => void>(), close: vi.fn() }
+    const gateway = vi.fn<(windowId: string, epoch: string, port: unknown, accepting: boolean) => void>()
     const broker = new WindowPorts({ open: gateway, close: vi.fn(), orchestration, setAccepting: vi.fn(),
-      acceptsRenderer: () => true, authorize: async () => null, report: vi.fn() })
+      acceptsRenderer: () => true, authorize: () => Promise.resolve(null), report: vi.fn() })
     const debug = new Contents(9), main = new Contents(10)
     broker.watch(debug.asContents(), { windowId: 'holder', role: 'workspace' })
     broker.watch(main.asContents(), { windowId: 'main', role: 'main' })

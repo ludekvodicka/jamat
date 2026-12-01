@@ -74,7 +74,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
       .mockResolvedValue({ ok: true, value: { ok: true, value: { documentId: 'history-document' } } } as never)
     ;(window as unknown as { appClient: unknown }).appClient = { fileChanges: { openFile } }
     const onOpen = vi.fn()
-    const reload = vi.fn(async () => fresh)
+    const reload = vi.fn(() => Promise.resolve(fresh))
     const view = render(<FileChangesWidget openFile={window.appClient?.fileChanges?.openFile ?? vi.fn()} release={window.appClient?.fileViewer?.release ?? vi.fn()} model={{ ...modelOf(stale), groups: stale.history.groups, reload }} onOpen={onOpen} />)
     const details = view.container.querySelector<HTMLDetailsElement>('details')!
     details.open = true
@@ -175,7 +175,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
       new Promise((resolve) => answers.set(fileId, resolve)))
     ;(window as unknown as { appClient: unknown }).appClient = {
       fileChanges: { openFile },
-      fileViewer: { release: vi.fn(async () => ({ ok: true, value: undefined })) },
+      fileViewer: { release: vi.fn(() => Promise.resolve({ ok: true, value: undefined })) },
     }
     const onOpen = vi.fn()
     const view = render(
@@ -191,7 +191,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
     await waitFor(() => expect(onOpen).toHaveBeenCalledTimes(1))
 
     // The first click's answer arrives second, and is dropped.
-    await act(async () => { answers.get('a.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-a' } } }) })
+    await act(() => { answers.get('a.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-a' } } }); return Promise.resolve() })
 
     expect(onOpen).toHaveBeenCalledTimes(1)
     expect(onOpen.mock.calls[0]?.[0]).toMatchObject({ fileId: 'b.ts' })
@@ -212,9 +212,9 @@ describe('app-client-ui/renderer/fileViewer/fileChangesWidget', () => {
 
     fireEvent.click(rows()[0])
     fireEvent.click(rows()[1])
-    await act(async () => { answers.get('b.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-b' } } }) })
+    await act(() => { answers.get('b.ts')?.({ ok: true, value: { ok: true, value: { documentId: 'document-b' } } }); return Promise.resolve() })
     await waitFor(() => expect(view.container.textContent).not.toContain('not-found'))
-    await act(async () => { answers.get('a.ts')?.({ ok: true, value: { ok: false, code: 'not-found', detail: 'it moved' } }) })
+    await act(() => { answers.get('a.ts')?.({ ok: true, value: { ok: false, code: 'not-found', detail: 'it moved' } }); return Promise.resolve() })
 
     expect(view.container.textContent).not.toContain('not-found')
     delete (window as unknown as { appClient?: unknown }).appClient

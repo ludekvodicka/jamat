@@ -1,7 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { writeFileSync } from 'node:fs'
 import { readFile, realpath, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -11,6 +10,7 @@ import { RemoteControlInstanceRegistry } from '../remoteControl/remoteControlIns
 import type { CommandRunner } from '../shared/commandInvoker.types'
 import { PathCompare } from '../shared/pathCompare'
 import { ErrnoCode } from '../shared/errnoCode'
+import { FlushedFile } from '../shared/flushedFile'
 import type { SvnStepKind } from './worktreeState'
 
 export interface WorktreeLeaseFile {
@@ -154,7 +154,7 @@ export class WorktreeLease {
     const children = new Set<number>()
     const proof = { unproved: false, spawned: (pid: number) => {
       children.add(pid)
-      writeFileSync(marker, JSON.stringify({ ...owner, children: [...children] }), { encoding: 'utf8', flush: true })
+      FlushedFile.writeSync(marker, JSON.stringify({ ...owner, children: [...children] }))
     } }
     let closed = false
     try { return await this.writers.run(new Map([...this.writers.getStore() ?? [], [key, proof]]), () => work(() => { closed = true }, proof.spawned)) }

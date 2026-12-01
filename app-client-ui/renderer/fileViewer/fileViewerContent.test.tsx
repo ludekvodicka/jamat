@@ -51,7 +51,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     fireEvent.click(view.getAllByRole('checkbox')[1])
     fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ }))
     expect(insertPrompt).not.toHaveBeenCalled()
-    await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 6, checked: true } } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 6, checked: true } } })))
     expect(view.getByRole('button', { name: 'Send to agent 2/3' })).toBeInTheDocument()
     expect(insertPrompt).toHaveBeenCalledExactlyOnceWith('Výsledky testu C:/work/guide.md: potvrzeno 2/3.\n'
       + 'Nepotvrzeno (neprošlo, nebo nezkoušeno):\n\n## Checks\n- L7: Third', 'submit')
@@ -73,7 +73,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     const insertPrompt = vi.fn(() => ({ ok: true as const }))
     const view = render(checklist(ports, { insertPrompt }))
     fireEvent.click(view.getByRole('button', { name: 'More checklist options' }))
-    await act(async () => fireEvent.click(view.getByRole('menuitem', { name: 'Insert into terminal (no Enter)' })))
+    await act(() => Promise.resolve(fireEvent.click(view.getByRole('menuitem', { name: 'Insert into terminal (no Enter)' }))))
     expect(insertPrompt).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/^Výsledky testu C:\/work\/guide\.md: potvrzeno 0\/1\./), 'insert')
     expect(view.queryByRole('menuitem', { name: 'Insert into terminal (no Enter)' })).toBeNull()
@@ -104,7 +104,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     fireEvent.click(view.getByRole('checkbox'))
     fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ }))
     view.rerender(checklist(ports, { insertPrompt, document: { ...documentOf({ kind: 'markdown', flavor: 'markdown' }), documentId: 'next' } }))
-    await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2' } } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2' } } })))
     expect(insertPrompt).not.toHaveBeenCalled()
   })
 
@@ -120,9 +120,9 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     switch (change) {
       case 'waiting': view.rerender(checklist(ports, { insertPrompt: waiting, text })); break
       case 'removed': view.rerender(checklist(ports, { text })); break
-      default: throw new Error(`Unknown target change: ${change satisfies never}`)
+      default: throw new Error(`Unknown target change: ${String(change satisfies never)}`)
     }
-    await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 4, checked: true } } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 4, checked: true } } })))
     expect(original).not.toHaveBeenCalled()
     switch (change) {
       case 'waiting':
@@ -130,7 +130,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
         expect(view.getByRole('alert')).toHaveTextContent('agent is waiting')
         break
       case 'removed': expect(waiting).not.toHaveBeenCalled(); break
-      default: throw new Error(`Unknown target change: ${change satisfies never}`)
+      default: throw new Error(`Unknown target change: ${String(change satisfies never)}`)
     }
   })
 
@@ -143,11 +143,11 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ }))
     await waitFor(() => expect(onReload).toHaveBeenCalledOnce())
     expect(insertPrompt).not.toHaveBeenCalled()
-    await act(async () => fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ })))
+    await act(() => Promise.resolve(fireEvent.click(view.getByRole('button', { name: /^Send to agent \d+\/\d+$/ }))))
     expect(view.getByRole('alert')).toHaveTextContent('session session-1: the agent is waiting for a choice or permission')
   })
 
-  it('offers selection Ask only in Rendered Markdown and maps code selections to the fence start', async () => {
+  it('offers selection Ask only in Rendered Markdown and maps code selections to the fence start', () => {
     const insertPrompt = vi.fn(() => ({ ok: true as const }))
     const ports = {} as SessionFilePorts['viewer']
     const text = textOf('# Plan\n\nA selected sentence.\n\n```text\ninside code\n```')
@@ -175,7 +175,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
 
   it('keeps the image context menu ahead of selection Ask', async () => {
     const insertPrompt = vi.fn(() => ({ ok: true as const }))
-    const ports = { relativeResource: vi.fn(async () => ({ ok: true, value: { ok: true, value: { resourceId: 'image' } } })) } as unknown as SessionFilePorts['viewer']
+    const ports = { relativeResource: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { resourceId: 'image' } } })) } as unknown as SessionFilePorts['viewer']
     const view = render(checklist(ports, { text: textOf('Selected sentence\n\n![Picture](image.png)'), insertPrompt }))
     const range = document.createRange()
     range.selectNodeContents(view.getByText('Selected sentence'))
@@ -206,12 +206,12 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     expect(checkbox).toBeDisabled()
     fireEvent.click(checkbox)
     expect(toggleTask).toHaveBeenCalledExactlyOnceWith({ documentId: 'document-1', line: 6, checked: true, contentVersion: '100:1' })
-    await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 6, checked: true } } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2', line: 6, checked: true } } })))
     expect(view.getByRole('checkbox')).toBe(checkbox)
     expect(checkbox).toBeChecked()
     expect(details.open).toBe(true)
     expect(onReload).not.toHaveBeenCalled()
-    await act(async () => fireEvent.click(checkbox))
+    await act(() => Promise.resolve(fireEvent.click(checkbox)))
     expect(toggleTask).toHaveBeenLastCalledWith({ documentId: 'document-1', line: 6, checked: false, contentVersion: '100:2' })
     expect(checkbox).not.toBeChecked()
     view.rerender(checklist(ports, { ...props, mode: 'raw' }))
@@ -223,10 +223,10 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
       .mockResolvedValueOnce({ ok: true, value: { ok: false, code: 'io-error', detail: 'Read-only file' } })
     const onReload = vi.fn()
     const view = render(checklist({ toggleTask } as unknown as SessionFilePorts['viewer'], { onReload }))
-    await act(async () => fireEvent.click(view.getByRole('checkbox')))
+    await act(() => Promise.resolve(fireEvent.click(view.getByRole('checkbox'))))
     expect(onReload).toHaveBeenCalledOnce()
     expect(view.getByRole('checkbox')).not.toBeChecked()
-    await act(async () => fireEvent.click(view.getByRole('checkbox')))
+    await act(() => Promise.resolve(fireEvent.click(view.getByRole('checkbox'))))
     expect(view.getByRole('alert')).toHaveTextContent('Read-only file')
     expect(view.getByRole('checkbox')).not.toBeChecked()
     expect(view.getByRole('checkbox')).not.toBeDisabled()
@@ -238,7 +238,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     const view = render(checklist(ports))
     fireEvent.click(view.getByRole('checkbox'))
     view.rerender(checklist(ports, { document: { ...documentOf({ kind: 'markdown', flavor: 'markdown' }), documentId: 'document-2' } }))
-    await act(async () => finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2' } } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, value: { contentVersion: '100:2' } } })))
     expect(view.getByRole('checkbox')).not.toBeChecked()
     expect(view.getByRole('checkbox')).not.toBeDisabled()
   })
@@ -252,7 +252,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     fireEvent.click(view.getByRole('checkbox'))
     expect(toggleTask).not.toHaveBeenCalled()
     view.rerender(checklist(ports, { text: { ...source }, textReady: true }))
-    await act(async () => fireEvent.click(view.getByRole('checkbox')))
+    await act(() => Promise.resolve(fireEvent.click(view.getByRole('checkbox'))))
     expect(view.getByRole('checkbox')).toBeChecked()
   })
 
@@ -293,12 +293,12 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
   }
 
   it('renders a granted remote GIF and exports only after an explicit click', async () => {
-    const exportFile = vi.fn(async () => ({ ok: true as const, value: true }))
-    const ports = { mediaResource: async () => ({ ok: true, value: { ok: true, value: { resourceId: 'controller-token', mimeType: 'image/gif', size: 10, contentVersion: 'v' } } }),
+    const exportFile = vi.fn(() => Promise.resolve({ ok: true as const, value: true }))
+    const ports = { mediaResource: () => Promise.resolve({ ok: true, value: { ok: true, value: { resourceId: 'controller-token', mimeType: 'image/gif', size: 10, contentVersion: 'v' } } }),
       exportFile, startImageDrag: vi.fn() } as unknown as SessionFilePorts['viewer']
     const view = render(<FileViewerContent ports={ports} document={documentOf({ kind: 'image', mimeType: 'image/gif', animated: true }, 'remote.gif')}
       mode="preview" text={null} diff={null} baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />)
-    await act(async () => {})
+    await act(() => { return Promise.resolve() })
     expect(view.container.querySelector('img')?.getAttribute('src')).toBe('jamat-v3-file://resource/controller-token')
     expect(exportFile).not.toHaveBeenCalled()
     fireEvent.click(view.getByRole('button', { name: 'Save copy…' }))
@@ -349,7 +349,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     expect(target).toHaveClass('file-viewer-line-target')
     expect(scroll).toHaveBeenCalledWith({ block: 'center', inline: 'nearest' })
 
-    act(() => vi.advanceTimersByTime(1_800))
+    act(() => { vi.advanceTimersByTime(1_800) })
 
     expect(target).not.toHaveClass('file-viewer-line-target')
   })
@@ -370,11 +370,11 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
   })
 
   it.each(['png', 'svg'] as const)('drags a %s preview by document ID and cancels the browser URL drag', async (format) => {
-    const startImageDrag = vi.fn(async () => ({ ok: true, value: true }))
+    const startImageDrag = vi.fn(() => Promise.resolve({ ok: true, value: true }))
     vi.stubGlobal('appClient', {
       fileViewer: {
         startImageDrag,
-        mediaResource: async () => ({
+        mediaResource: () => Promise.resolve({
           ok: true,
           value: { ok: true, value: { resourceId: 'image-token' } },
         }),
@@ -391,7 +391,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     const image = await view.findByRole('img')
     expect(image).toHaveAttribute('draggable', 'true')
     const event = new Event('dragstart', { bubbles: true, cancelable: true })
-    await act(async () => { fireEvent(image, event) })
+    await act(() => { fireEvent(image, event); return Promise.resolve() })
     expect(event.defaultPrevented).toBe(true)
     expect(startImageDrag).toHaveBeenCalledExactlyOnceWith('document-1')
     expect(view.queryByRole('alert')).toBeNull()
@@ -405,16 +405,16 @@ describe('app-client-ui/renderer/fileViewer/fileViewerContent', () => {
     const view = render(content(documentOf({ kind: 'svg', mimeType: 'image/svg+xml' }),
       '<svg xmlns="http://www.w3.org/2000/svg"/>', 1, 'rendered'))
     const image = view.getByRole('img')
-    await act(async () => { fireEvent.dragStart(image) })
+    await act(() => { fireEvent.dragStart(image); return Promise.resolve() })
     expect(view.getByRole('alert')).toHaveTextContent('Reload it and try again')
     expect(view.getByRole('img')).toBe(image)
-    await act(async () => { fireEvent.dragStart(image) })
+    await act(() => { fireEvent.dragStart(image); return Promise.resolve() })
     expect(view.queryByRole('alert')).toBeNull()
   })
 
   it('toggles Allow scripts for rendered HTML in the toolbar slot, keeps it across reload, and resets on another document', async () => {
-    const registerHtmlPreview = vi.fn(async () => ({ ok: true as const, value: 'preview-1' }))
-    const releaseHtmlPreview = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const registerHtmlPreview = vi.fn(() => Promise.resolve({ ok: true as const, value: 'preview-1' }))
+    const releaseHtmlPreview = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
     vi.stubGlobal('appClient', { fileViewer: { registerHtmlPreview, releaseHtmlPreview } })
     const ports = { relativeResource: vi.fn() } as unknown as SessionFilePorts['viewer']
     const slot = document.createElement('span')

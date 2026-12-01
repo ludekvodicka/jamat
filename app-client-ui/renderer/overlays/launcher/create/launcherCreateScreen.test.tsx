@@ -116,12 +116,12 @@ describe('app-client-ui/renderer/overlays/launcher/create/launcherCreateScreen',
   })
 
   it('names the owner and the numbered folder once the library said where the worktree stands', () => {
-    const preview = { kind: 'svn' as const, ownerDir: 'D:\w\ToolAlpha', owner: 'project' as const, token: '001' }
-    const state = { ...CreateScreenModel.opened({ mode: 'adHoc', path: 'D:\w\ToolAlpha\src' }).state,
-      field: 'isolation' as const, name: 'Alpha W3', worktree: true, worktreePlace: { status: 'ready' as const, path: 'D:\w\ToolAlpha\src', preview } }
+    const preview = { kind: 'svn' as const, ownerDir: 'D:\\w\\ToolAlpha', owner: 'project' as const, token: '001' }
+    const state = { ...CreateScreenModel.opened({ mode: 'adHoc', path: 'D:\\w\\ToolAlpha\\src' }).state,
+      field: 'isolation' as const, name: 'Alpha W3', worktree: true, worktreePlace: { status: 'ready' as const, path: 'D:\\w\\ToolAlpha\\src', preview } }
     const note = draw(state).container.querySelector('.jamat-launcher-create__note')
 
-    expect(note?.textContent).toBe('Runs in .worktrees/001-alpha-w3 of the catalog project D:\w\ToolAlpha, from HEAD')
+    expect(note?.textContent).toBe('Runs in .worktrees/001-alpha-w3 of the catalog project D:\\w\\ToolAlpha, from HEAD')
   })
 
   it('replaces Name and Isolation with Existing sessions and adds All to Agent', () => {

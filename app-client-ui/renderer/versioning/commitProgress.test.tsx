@@ -19,7 +19,7 @@ describe('app-client-ui/renderer/versioning/commitProgress', () => {
     expect(screen.getByRole('progressbar')).toHaveAttribute('value', '25')
     expect(screen.getByText('About 30s left in this step')).toBeInTheDocument()
     expect(screen.getByText('1 / 3 repositories committed')).toBeInTheDocument()
-    act(() => vi.advanceTimersByTime(11_000))
+    act(() => { vi.advanceTimersByTime(11_000) })
     expect(screen.getByText('Elapsed 30s')).toBeInTheDocument()
     expect(screen.queryByText(/left in this step/)).not.toBeInTheDocument()
     view.unmount()

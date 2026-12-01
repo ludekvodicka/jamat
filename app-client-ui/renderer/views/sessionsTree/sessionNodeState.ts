@@ -168,8 +168,8 @@ export class SessionNodeState {
     if (action === 'finalize') return 'Finish'
     else if (action === 'close') return 'Close'
     else if (action === 'reopen') return 'Rerun'
-    else if (action === 'remove') return 'Remove'
-    else if (action === 'erase') return 'Prune session'
+    else if (action === 'remove') return 'End session'
+    else if (action === 'erase') return 'Purge session'
     else if (action === 'retrySetup') return 'Retry setup'
     else if (action === 'updateMain') return 'Update main copy'
     else

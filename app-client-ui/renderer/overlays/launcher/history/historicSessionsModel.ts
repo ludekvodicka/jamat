@@ -37,7 +37,7 @@ export class HistoricSessionsModel {
       case '7d': return now - 7 * 86_400_000
       case '1m': return now - 30 * 86_400_000
       case 'all': return null
-      default: throw new Error(`Unknown history range: ${range}`)
+      default: throw new Error(`Unknown history range: ${String(range)}`)
     }
   }
 

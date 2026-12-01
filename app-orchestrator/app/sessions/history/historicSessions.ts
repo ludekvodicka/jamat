@@ -56,8 +56,12 @@ export class HistoricSessions {
       // History is what ENDED. A session that is still running is in the sessions tree, where it can
       // be forked from its own row; listing it here again offers to re-run something that never
       // stopped, which is the one thing this card cannot do with it.
-      sessions: [...sessions.values()].filter((row) => !row.active && (lastUsedSince === null
-        || row.lastActivity !== null && row.lastActivity >= lastUsedSince)),
+      sessions: [...sessions.values()].filter((row) => {
+        if (row.active) return false
+        if (lastUsedSince === null) return true
+        const effectiveActivity = row.lastActivity ?? row.endedAt ?? row.createdAt
+        return effectiveActivity >= lastUsedSince
+      }),
     })).filter((group) => group.sessions.length > 0)
   }
 

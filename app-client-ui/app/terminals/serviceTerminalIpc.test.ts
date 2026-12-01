@@ -60,21 +60,21 @@ describe('app-client-ui/app/terminals/serviceTerminalIpc', () => {
     ipcMainMock.fileDrop = ''
     saved.length = 0
     grants.clear()
-    bindService(new ServiceTerminalIpc({ authorize: async (sender, attachId) => {
+    bindService(new ServiceTerminalIpc({ authorize: (sender, attachId) => { return Promise.resolve().then(() => {
       const sessionId = grants.get(sender)?.get(attachId)
       if (sessionId === undefined) throw new Error(`Terminal attach is not owned by this renderer: ${attachId}`)
       return sessionId
-    } }, { saveImage: async (sessionId, bytes) => {
+    }) } }, { saveImage: (sessionId, bytes) => {
       saved.push({ sessionId, bytes })
-      return { ok: true, path: `/pasted files/${sessionId}.png` }
+      return Promise.resolve({ ok: true, path: `/pasted files/${sessionId}.png` })
     } }, shell)).initialize()
   })
 
-  async function invoke(channel: keyof AppClientUiIpcInvokeMap, sender: FakeSender, ...args: unknown[]): Promise<unknown> {
+  function invoke(channel: keyof AppClientUiIpcInvokeMap, sender: FakeSender, ...args: unknown[]): Promise<unknown> { return Promise.resolve().then(() => {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
     return handler({ sender: sender.asSender() }, ...args)
-  }
+  }) }
 
   it('registers a handler for every channel it declares', () => {
     expect([...ipcMainMock.handlers.keys()].sort()).toEqual(Object.keys(ServiceTerminalIpc.channelsConst).sort())
@@ -94,9 +94,9 @@ describe('app-client-ui/app/terminals/serviceTerminalIpc', () => {
     const owner = new FakeSender()
     let accepting = true
     const windows = new WindowPorts({ open() {}, close() {}, setAccepting() {}, acceptsRenderer: () => accepting,
-      authorize: async () => 'session-1', report: message => { throw new Error(message) } })
+      authorize: () => Promise.resolve('session-1'), report: message => { throw new Error(message) } })
     windows.watch(owner.asSender()); owner.emit('did-finish-load')
-    bindService(new ServiceTerminalIpc(windows, { saveImage: async () => { throw new Error('Unexpected image save') } }, shell)).initialize()
+    bindService(new ServiceTerminalIpc(windows, { saveImage: () => { return Promise.reject(new Error('Unexpected image save')) } }, shell)).initialize()
     accepting = false
     windows.setAccepting(owner.asSender(), false)
     expect(await invoke('terminal:clipboard-write', owner, 'a1', 'still owned')).toEqual({ ok: true, value: true })

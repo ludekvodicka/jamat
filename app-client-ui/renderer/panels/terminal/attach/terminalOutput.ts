@@ -176,7 +176,7 @@ export class TerminalOutput {
       const finish = (): void => { completed = true; this.writes.delete(finish); resolve() }
       this.writes.add(finish)
       try { this.terminal.write(data, finish) }
-      catch (error) { this.writes.delete(finish); reject(error) }
+      catch (error) { this.writes.delete(finish); reject(error instanceof Error ? error : new Error(String(error))) }
     })
     if (!completed) return task
   }

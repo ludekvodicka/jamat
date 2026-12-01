@@ -3,7 +3,7 @@ import { ServiceIpcBase, type IpcChannelSet } from '../shared/serviceIpcBase'
 import type { ServiceCaller } from '../shared/serviceTransport.types'
 
 export interface ElectronCallerAccess {
-  sender(caller: ServiceCaller): WebContents
+  sender: (caller: ServiceCaller) => WebContents
 }
 
 export abstract class ElectronServiceIpcBase<TChannels extends IpcChannelSet> extends ServiceIpcBase<TChannels> {

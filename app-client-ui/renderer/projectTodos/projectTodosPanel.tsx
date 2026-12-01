@@ -16,7 +16,7 @@ export function ProjectTodosPanel(props: {
   sessionId: string
   ports: ProjectTodosPorts
   variant: 'pane' | 'sidebar'
-  onOpenInSplit?(): void
+  onOpenInSplit?: () => void
   /** The new task's title: what the split focuses when the list opens in front. */
   ref?: React.Ref<HTMLInputElement>
 }): React.JSX.Element {
@@ -26,7 +26,7 @@ export function ProjectTodosPanel(props: {
     return () => controller.dispose()
   }, [controller])
   const view = useSyncExternalStore(controller.subscribe, controller.view, controller.view)
-  const [filterState, setFilter] = useState<ProjectTodosFilterState>(ProjectTodosFilter.initial)
+  const [filterState, setFilter] = useState<ProjectTodosFilterState>(() => ProjectTodosFilter.initial())
   const [expanded, setExpanded] = useState<string | null>(null)
   const [newTitle, setNewTitle] = useState('')
   const [newCategory, setNewCategory] = useState('')
@@ -260,8 +260,8 @@ function ProjectTodosRow(props: {
   variant: 'pane' | 'sidebar'
   /** Only when more than one person wrote into the list; a list of one author would repeat one name. */
   showAuthor: boolean
-  onToggle(): void
-  onOpen(): void
+  onToggle: () => void
+  onOpen: () => void
 }): React.JSX.Element {
   const item = props.item
   return (
@@ -295,14 +295,14 @@ function ProjectTodosEditor(props: {
   item: ProjectTodoItem
   variant: 'pane' | 'sidebar'
   listId: string
-  onToggle(): void
-  onEdit(text: ProjectTodosText): void
-  onFlush(): void
-  onRemove(): void
+  onToggle: () => void
+  onEdit: (text: ProjectTodosText) => void
+  onFlush: () => void
+  onRemove: () => void
   /** Escape, Enter in the title or Close: the caret goes to the task's row. */
-  onClose(): void
+  onClose: () => void
   /** Focus went elsewhere: the task closes and the caret stays where it went. */
-  onLeave(): void
+  onLeave: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState<ProjectTodosText>(() =>
     ({ title: props.item.title, category: props.item.category ?? '', comment: props.item.comment ?? '', color: props.item.color ?? '' }))
@@ -387,7 +387,7 @@ function ProjectTodosChip(props: {
   count: number
   pressed: boolean
   tone?: string
-  onClick(): void
+  onClick: () => void
 }): React.JSX.Element {
   return (
     <button
@@ -431,7 +431,7 @@ function ProjectTodosColorPicker(props: {
   label: string
   value: string
   options: readonly ProjectTodosColorOption[]
-  onChange(value: string): void
+  onChange: (value: string) => void
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const button = useRef<HTMLButtonElement>(null)

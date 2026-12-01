@@ -9,9 +9,9 @@ import { ErrorText } from '../../shared/errorText'
 import type { SnapshotStore } from '../ipc/snapshotStore'
 
 export interface SessionTasksPorts {
-  canRead?(info: SessionInfo): boolean
-  list(sessionIds: readonly string[]): Promise<IpcResult<RemoteControlStepResult<Record<string, SessionTaskListing>>>>
-  reportError(message: string): void
+  canRead?: (info: SessionInfo) => boolean
+  list: (sessionIds: readonly string[]) => Promise<IpcResult<RemoteControlStepResult<Record<string, SessionTaskListing>>>>
+  reportError: (message: string) => void
 }
 
 export type SessionTasksSessions = Pick<SnapshotStore<SessionsSnapshot>, 'current' | 'subscribe'>

@@ -17,7 +17,7 @@ import { LauncherModel } from './launcherModel'
 export function LauncherProjectsScreen(props: {
   state: LauncherState
   now: number
-  dispatch(input: LauncherInput): void
+  dispatch: (input: LauncherInput) => void
 }): React.JSX.Element {
   const { state, dispatch } = props
   const rows = LauncherModel.rowsOf(state)
@@ -162,7 +162,7 @@ export function LauncherProjectsScreen(props: {
 export function NewProjectEdit(props: {
   name: string
   place: string
-  onChanged(name: string): void
+  onChanged: (name: string) => void
 }): React.JSX.Element {
   return (
     <div className="jamat-launcher-manage jamat-launcher-manage--bar">
@@ -188,7 +188,7 @@ function Row(props: {
   index: number
   state: LauncherState
   now: number
-  dispatch(input: LauncherInput): void
+  dispatch: (input: LauncherInput) => void
 }): React.JSX.Element {
   const { row, index, state, dispatch } = props
   const selected = index === state.cursor

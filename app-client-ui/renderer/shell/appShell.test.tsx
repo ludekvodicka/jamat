@@ -41,11 +41,11 @@ import { AppShellSidebars } from '../widgets/sidebar/appShellSidebars'
 
 const remarkableOverlayMock = vi.hoisted(() => ({
   outputPath: 'Q:\\Jamat\\remarkable\\imports\\page 1.png',
-  props: null as null | { onInsert(path: string): boolean; onClose(): void },
+  props: null as null | { onInsert: (path: string) => boolean; onClose: () => void },
 }))
 
 vi.mock('../overlays/remarkable/remarkableOverlay', () => ({
-  RemarkableOverlay: (props: { onInsert(path: string): boolean; onClose(): void }) => {
+  RemarkableOverlay: (props: { onInsert: (path: string) => boolean; onClose: () => void }) => {
     remarkableOverlayMock.props = props
     return (
       <div aria-label="Remarkable" className="jamat-remarkable" role="dialog">
@@ -186,17 +186,24 @@ class AppClientStub {
   readonly asked: { message: string; detail: string }[] = []
   confirmAnswer = true
 
-  constructor(
-    private readonly sidebars: { sidebars: SidebarsStateValue | null; failed: boolean },
-    private readonly transportFails = false,
-    private readonly sessionsSnapshot: SessionsSnapshot = SessionsFixtures.mixed(),
-  ) {}
+    private readonly sidebars: { sidebars: SidebarsStateValue | null; failed: boolean }
+  private readonly transportFails: boolean
+  private readonly sessionsSnapshot: SessionsSnapshot
+constructor(
+    sidebars: { sidebars: SidebarsStateValue | null; failed: boolean },
+    transportFails = false,
+    sessionsSnapshot: SessionsSnapshot = SessionsFixtures.mixed(),
+  ) {
+    this.sidebars = sidebars
+    this.transportFails = transportFails
+    this.sessionsSnapshot = sessionsSnapshot
+  }
 
   install(): void {
     // `satisfies`, like the preload: a channel added to the bridge without a stub here is a
     // compile error, instead of every mount throwing into an unhandled rejection at run time.
     const bridge = {
-      perf: { batch: async () => ({ ok: true as const, value: undefined }) },
+      perf: { batch: () => Promise.resolve({ ok: true as const, value: undefined }) },
       appInfo: () => Promise.resolve({
         ok: true as const,
         value: {
@@ -253,6 +260,8 @@ class AppClientStub {
         assignSessionGroup: () => Promise.resolve({ ok: true as const, value: true }),
         loadShownWhenRemote: () => Promise.resolve({ ok: true as const, value: [] }),
         setShownWhenRemote: () => Promise.resolve({ ok: true as const, value: true }),
+        loadCollapsedSessionGroups: () => Promise.resolve({ ok: true as const, value: [] }),
+        saveCollapsedSessionGroups: () => Promise.resolve({ ok: true as const, value: true }),
         loadSplitPins: () => Promise.resolve({ ok: true as const, value: [] }),
         saveSplitPins: () => Promise.resolve({ ok: true as const, value: true }),
         saveSessionFilters: () => Promise.resolve({ ok: true as const, value: true }),
@@ -276,7 +285,7 @@ class AppClientStub {
       control: this.control(),
       tabs: {
         openSharedItem: vi.fn(),
-        sessionItems: async () => ({ ok: true as const, value: { epoch: 'catalog', revision: 0, after: 0, next: null, items: [] } }),
+        sessionItems: () => Promise.resolve({ ok: true as const, value: { epoch: 'catalog', revision: 0, after: 0, next: null, items: [] } }),
         claimPanel: (panel) => {
           this.claimedPanels.push({ panelId: panel.panelId, title: panel.title })
           if (panel.sessionId !== null)
@@ -332,7 +341,7 @@ class AppClientStub {
         },
         openSessionTask: vi.fn(),
         projectReview: vi.fn(), projectedReviewChanged: vi.fn(),
-        openSessionActions: async () => ({ ok: true as const, value: undefined }),
+        openSessionActions: () => Promise.resolve({ ok: true as const, value: undefined }),
         controlAck: (ack) => {
           this.tabControlAcks.push(ack)
           return Promise.resolve({ ok: true as const, value: undefined })
@@ -344,23 +353,23 @@ class AppClientStub {
         blockLoop: () => Promise.resolve({ ok: false as const, error: 'debug.blockLoop requires --smoke' }),
       },
       versioning: {
-        revertCommitFile: async () => { throw new Error('unused') },
-        openTortoise: async () => { throw new Error('unused') },
-        externalDiff: async () => { throw new Error('unused') },
-        openDraft: async () => { throw new Error('unused') },
-        openCommitTab: async () => { throw new Error('unused') },
-        commitFiles: async () => { throw new Error('unused') },
-        readCommit: async () => { throw new Error('unused') },
-        decideCommit: async () => { throw new Error('unused') },
-        editCommit: async () => { throw new Error('unused') },
-        cancelCommit: async () => { throw new Error('unused') },
-        setCommitMessage: async () => { throw new Error('unused') },
-        runCommit: async () => { throw new Error('unused') },
-        closeCommit: async () => ({ ok: true, value: undefined }),
-        openCommitSessions: async () => ({ ok: true, value: { revision: 0, sessionIds: [] } }),
+        revertCommitFile: () => { return Promise.reject(new Error('unused')) },
+        openTortoise: () => { return Promise.reject(new Error('unused')) },
+        externalDiff: () => { return Promise.reject(new Error('unused')) },
+        openDraft: () => { return Promise.reject(new Error('unused')) },
+        openCommitTab: () => { return Promise.reject(new Error('unused')) },
+        commitFiles: () => { return Promise.reject(new Error('unused')) },
+        readCommit: () => { return Promise.reject(new Error('unused')) },
+        decideCommit: () => { return Promise.reject(new Error('unused')) },
+        editCommit: () => { return Promise.reject(new Error('unused')) },
+        cancelCommit: () => { return Promise.reject(new Error('unused')) },
+        setCommitMessage: () => { return Promise.reject(new Error('unused')) },
+        runCommit: () => { return Promise.reject(new Error('unused')) },
+        closeCommit: () => Promise.resolve({ ok: true, value: undefined }),
+        openCommitSessions: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }),
       },
       sessions: {
-        uncommitted: async () => ({ ok: true, value: { revision: 0, sessions: {} } }),
+        uncommitted: () => Promise.resolve({ ok: true, value: { revision: 0, sessions: {} } }),
       },
       fileChanges: {
         list: () => {
@@ -669,14 +678,14 @@ class AppClientStub {
         onChanged: () => () => undefined,
       },
         agentCliUpdates: {
-          get: async () => ({ ok: true as const, value: { revision: 0, agents: [] } }),
-          check: async () => ({ ok: true as const, value: undefined }),
-          install: async () => ({ ok: true as const, value: undefined }),
+          get: () => Promise.resolve({ ok: true as const, value: { revision: 0, agents: [] } }),
+          check: () => Promise.resolve({ ok: true as const, value: undefined }),
+          install: () => Promise.resolve({ ok: true as const, value: undefined }),
         },
         onAgentCliUpdatesChanged: () => () => undefined,
         attention: {
-          get: async () => ({ ok: true as const, value: this.attentionSnapshot }),
-          next: async () => ({ ok: true as const, value: undefined }),
+          get: () => Promise.resolve({ ok: true as const, value: this.attentionSnapshot }),
+          next: () => Promise.resolve({ ok: true as const, value: undefined }),
         },
         onAttentionChanged: (listener: () => void) => {
           this.attentionChanged.add(listener)
@@ -848,7 +857,7 @@ class AppClientStub {
     const sessions = this.sessionCalls
     const projects = AppClientStub.projects()
     type Body = Record<string, any>
-    const session = (body: Body): string => body.session.sessionId
+    const session = (body: Body): string => (body.session as { sessionId: string }).sessionId
     return ControlBridgeFixture.routes({
       'sessions.list': { value: () => sessions.snapshot() },
       'sessions.create': { library: (body: Body) => sessions.create(body.spec) },
@@ -859,12 +868,12 @@ class AppClientStub {
       // The library's answer for a session without changes of its own: it stops, as finalize does.
       'sessions.finishMain': { library: async (body: Body) => {
         const stopped = await sessions.finalize(session(body))
-        return stopped.ok && stopped.value.ok
+        return stopped.ok && (stopped.value as { ok: boolean }).ok
           ? { ok: true, value: { ok: true, value: { sessionId: session(body), outcome: 'stopped' } } } : stopped
       } },
       'sessions.remove': { library: (body: Body) => sessions.remove(session(body)) },
       'sessions.fork': {
-        library: (body: Body) => sessions.fork(session(body), body.name === undefined ? undefined : { name: body.name }),
+        library: (body: Body) => sessions.fork(session(body), body.name === undefined ? undefined : { name: body.name as string }),
       },
       'sessions.restart': { library: (body: Body) => sessions.restart(session(body)) },
       'sessions.color': { library: (body: Body) => sessions.setColor(session(body), body.color) },
@@ -895,8 +904,9 @@ class AppClientStub {
       },
       'sessions.model': {
         value: (body: Body) => {
-          this.sessionModelReads.push(body.sessionId)
-          const info = AppClientStub.sessionModelConst[body.sessionId]
+          const sessionId = body.sessionId as string
+          this.sessionModelReads.push(sessionId)
+          const info = AppClientStub.sessionModelConst[sessionId]
           return Promise.resolve({
             ok: true,
             value: info === undefined
@@ -909,7 +919,7 @@ class AppClientStub {
         value: (body: Body) => Promise.resolve({
           ok: true,
           value: {
-            sessionId: body.session.sessionId,
+            sessionId: session(body),
             transcriptContentUntrusted: true,
             reading: { kind: 'none', code: 'transcript-not-found', reason: 'nothing has been written yet' },
           },
@@ -1059,7 +1069,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
   }
 
   function activeTarget(sessionId: string): {
-    activate(sessionId: string): void
+    activate: (sessionId: string) => void
   } {
     let reading: ActiveTerminalReading = {
       panelId: `terminal:${JSON.stringify(TerminalTargetCodec.params({ kind: 'local', sessionId }))}`,
@@ -1175,7 +1185,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
       await waitFor(() => expect(view.queryByLabelText('Terminal for session s-working')).toBeNull())
       expect(view.queryByLabelText('Split file')).toBeNull()
     } else
-      throw new Error(`Unknown reopen path: ${reopen}`)
+      throw new Error(`Unknown reopen path: ${String(reopen)}`)
     await waitFor(() => expect(close).toHaveBeenCalledOnce())
     close.mockClear()
     const openDraft = vi.mocked(window.appClient.versioning.openDraft)
@@ -1185,7 +1195,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     else if (reopen === 'preview replacement')
       AppShellTest.openSession(view.container, 'Alpha worktree')
     else
-      throw new Error(`Unknown reopen path: ${reopen}`)
+      throw new Error(`Unknown reopen path: ${String(reopen)}`)
     const restoredViewer = await restored.findByLabelText('Split file')
     expect(AppShellTest.previewTabTitles(restored.container))
       .toEqual(reopen === 'preview replacement' ? ['AppJamatV3 - Alpha worktree'] : [])
@@ -1223,7 +1233,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
       } }
       client.transferIn('file-escape')
     } else
-      throw new Error(`Unknown viewer placement: ${placement}`)
+      throw new Error(`Unknown viewer placement: ${String(placement)}`)
     const label = placement === 'split' ? 'Split file' : 'File viewer'
     const viewer = await view.findByLabelText(label)
     expect(await view.findByText('proof-expired: Open the path again.')).toBeVisible()
@@ -2027,12 +2037,12 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     )
     client.install()
     const original = window.appClient.control.call
-    const control = vi.spyOn(window.appClient.control, 'call').mockImplementation(async (operation, body) => {
+    const control = vi.spyOn(window.appClient.control, 'call').mockImplementation((operation, body) => {
       if (operation === 'sessions.finishWorktree')
-        return ControlBridgeFixture.valueOf(operation, { ok: true, value: undefined })
+        return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: undefined }))
       else if (operation === 'sessionTasks.openWorkflow')
-        return ControlBridgeFixture.valueOf(operation, { ok: true, value: { panelId: 'terminal:s-dirty' } })
-      return original(operation, body)
+        return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: { panelId: 'terminal:s-dirty' } }))
+      return Promise.resolve(original(operation, body))
     })
     const view = render(<MainShell />)
     const tree = await waitFor(() => Sidebars.of(view.container, 'Sessions'))
@@ -2234,13 +2244,13 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     client.install()
     const opened: unknown[] = []
     const original = window.appClient.control.call
-    vi.spyOn(window.appClient.control, 'call').mockImplementation(async (operation, body) => {
+    vi.spyOn(window.appClient.control, 'call').mockImplementation((operation, body) => {
       if (operation === 'sessionTasks.openWorkflow') {
         opened.push(body)
-        return ControlBridgeFixture.valueOf(operation, { ok: true, value: { panelId: 'terminal:{"sessionId":"s-landed"}' } })
+        return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: { panelId: 'terminal:{"sessionId":"s-landed"}' } }))
       }
-      if (operation === 'sessionTasks.list') return ControlBridgeFixture.valueOf(operation, { ok: true, value: {} })
-      return original(operation, body)
+      if (operation === 'sessionTasks.list') return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: {} }))
+      return Promise.resolve(original(operation, body))
     })
     const view = render(<MainShell />)
     const tree = await waitFor(() => Sidebars.of(view.container, 'Sessions'))
@@ -2990,7 +3000,7 @@ describe('app-client-ui/renderer/shell/appShell', () => {
     await waitFor(() => expect(client.tabControlAcks).toContainEqual({ requestId: 'background-file', result: { kind: 'file-opened', panelId } }))
     expect(activeTitle()).toBe('AppJamatV3 - Alpha worktree')
     await waitFor(() => expect(client.savedLayouts.at(-1)).toContain('background-file'))
-    const layout = JSON.parse(client.savedLayouts.at(-1)!)
+    const layout = JSON.parse(client.savedLayouts.at(-1)!) as { panels: Record<string, { params: { split: { items: unknown[] } } }> }
     expect(layout.panels[panelId].params.split.items).toContainEqual(expect.objectContaining({ key: 'background-file' }))
     AppShellTest.openSession(view.container, 'Beta worktree')
     await view.findByLabelText('Split file')
@@ -3099,7 +3109,6 @@ describe('app-client-ui/renderer/shell/appShell', () => {
         kind: 'commit-review',
         sessionId: 's-working',
         title: 'Alpha worktree',
-        automatic: true,
       }],
     })
     await waitFor(() => expect(bar.textContent).toContain('! 1'))
@@ -3158,10 +3167,12 @@ class AppShellTest {
    */
   static captureCommands(): () => CommandRegistry {
     let captured: CommandRegistry | null = null
+    const record = (registry: CommandRegistry): void => { captured = registry }
+    // eslint-disable-next-line typescript/unbound-method -- forwarded via .call(this, ...) inside prototype spy
     const original = CommandRegistry.prototype.assertCovers
     vi.spyOn(CommandRegistry.prototype, 'assertCovers')
       .mockImplementation(function (this: CommandRegistry, commands: readonly CommandDescriptor[]) {
-        captured = this
+        record(this)
         original.call(this, commands)
       })
     return () => {
@@ -3173,6 +3184,7 @@ class AppShellTest {
 
   static captureLateBound<T>(subject: string): () => LateBoundCommand<T> {
     let captured: LateBoundCommand<T> | null = null
+    // eslint-disable-next-line typescript/unbound-method -- forwarded via .call(this, ...) inside prototype spy
     const bind = LateBoundCommand.prototype.bind
     vi.spyOn(LateBoundCommand.prototype, 'bind').mockImplementation(function (
       this: LateBoundCommand<unknown>,

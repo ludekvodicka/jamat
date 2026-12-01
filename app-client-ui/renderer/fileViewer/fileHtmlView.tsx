@@ -28,7 +28,7 @@ export function FileHtmlView(props: {
   name: string
   source: string
   allowScripts?: boolean
-  onAllowScriptsChange?(allow: boolean): void
+  onAllowScriptsChange?: (allow: boolean) => void
   preview?: HtmlPreviewPorts
 }): React.JSX.Element {
   const allowScripts = props.allowScripts === true

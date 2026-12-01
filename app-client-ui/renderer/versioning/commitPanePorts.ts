@@ -12,19 +12,19 @@ import { AppControl } from '../ipc/appControl'
  * the viewer; source reads and decisions are injected by the workspace composition.
  */
 export interface CommitPanePorts {
-  splitReview?(reviewId: string, snapshotId: string, scopeRoot: string): Promise<IpcResult<import('../../shared/versioningCommit').VersioningCommitOpenResult>>
-  confirmRevert?(paths: readonly string[], vcs: 'svn' | 'git'): Promise<boolean>
+  splitReview?: (reviewId: string, snapshotId: string, scopeRoot: string) => Promise<IpcResult<import('../../shared/versioningCommit').VersioningCommitOpenResult>>
+  confirmRevert?: (paths: readonly string[], vcs: 'svn' | 'git') => Promise<boolean>
   identity?: string
   generation?: number
-  projectReview?(draft: import('../../shared/versioningCommit').VersioningCommitDraftDto, itemKey: string, openId: string): Promise<unknown>
+  projectReview?: (draft: import('../../shared/versioningCommit').VersioningCommitDraftDto, itemKey: string, openId: string) => Promise<unknown>
   versioning: Partial<Pick<AppClientUiBridge['versioning'], 'cancelCommit' | 'editCommit' | 'decideCommit'>> & Pick<AppClientUiBridge['versioning'], 'openDraft' | 'readCommit' | 'commitFiles' | 'setCommitMessage' | 'runCommit' | 'closeCommit' | 'externalDiff' | 'revertCommitFile' | 'openTortoise'> & {
-    getSettings(): Promise<IpcResult<VersioningSettingsValue>>
-    saveSettings(value: VersioningSettingsValue, field?: VersioningSettingsField): Promise<IpcResult<VersioningSettingsSaveResult>>
+    getSettings: () => Promise<IpcResult<VersioningSettingsValue>>
+    saveSettings: (value: VersioningSettingsValue, field?: VersioningSettingsField) => Promise<IpcResult<VersioningSettingsSaveResult>>
   }
   openFile: AppClientUiBridge['fileChanges']['openFile']
   releaseFile: AppClientUiBridge['fileViewer']['release']
   subscribe: AppClientUiBridge['onCommitChanged']
-  reportError(message: string): void
+  reportError: (message: string) => void
 }
 
 /**
@@ -84,7 +84,7 @@ export class CommitPaneBridge {
       openFile: window.appClient.fileChanges.openFile,
       releaseFile: window.appClient.fileViewer.release,
       subscribe: window.appClient.onCommitChanged,
-      reportError: AppClientUiReport.error,
+      reportError: (message) => AppClientUiReport.error(message),
     }
   }
 }

@@ -112,8 +112,8 @@ class FakeBroker {
 }
 
 class FakeControlBroker {
-  readonly openSessionTask = vi.fn<TabControlBroker['openSessionTask']>(async () => ({ ok: true, value: { kind: 'task-opened', panelId: 'remote', windowId: 'holder' } }))
-  readonly openSessionActions = vi.fn<TabControlBroker['openSessionActions']>(async () => ({ ok: true, value: { kind: 'workflow-opened', panelId: 'remote', windowId: 'holder' } }))
+  readonly openSessionTask = vi.fn<TabControlBroker['openSessionTask']>(() => Promise.resolve({ ok: true, value: { kind: 'task-opened', panelId: 'remote', windowId: 'holder' } }))
+  readonly openSessionActions = vi.fn<TabControlBroker['openSessionActions']>(() => Promise.resolve({ ok: true, value: { kind: 'workflow-opened', panelId: 'remote', windowId: 'holder' } }))
   readonly acknowledgements: { windowId: string; ack: unknown }[] = []
 
   acknowledge(windowId: string, ack: unknown): void {
@@ -195,15 +195,15 @@ describe('app-client-ui/app/tabs/serviceTabsIpc', () => {
     expect(controlBroker.openSessionTask).toHaveBeenCalledTimes(1)
   })
 
-  async function invoke(
+  function invoke(
     sender: WebContents,
     channel: keyof AppClientUiIpcInvokeMap,
     ...args: unknown[]
-  ): Promise<unknown> {
+  ): Promise<unknown> { return Promise.resolve().then(() => {
     const handler = ipcMainMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
     return handler({ sender }, ...args)
-  }
+  }) }
 
   it('registers every channel it declares', () => {
     expect([...ipcMainMock.handlers.keys()].sort())

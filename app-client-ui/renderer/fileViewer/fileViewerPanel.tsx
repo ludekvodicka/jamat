@@ -62,7 +62,7 @@ export function FileViewerPanel(props: FileViewerPanelProps): React.JSX.Element 
   // not know: a kind added later, a kind removed again, a hand-edited file. Throwing here would
   // take the whole window down and the layout brings the same panel back on every start, so the
   // window would never come back. The panel that cannot be read says so and the rest still draws.
-  const restored = FileViewerPanelState.read(props.params)
+  const restored = FileViewerPanelState.read(props.params as Record<string, unknown>)
   if (!restored.ok)
     return (
       <section className="file-viewer" aria-label="File viewer" tabIndex={-1}>
@@ -83,7 +83,7 @@ function FileViewerPanelBody(
       switch (target.kind) {
         case 'local': return props.inputs?.promptTarget(params.sessionId)
         case 'remote': return undefined
-        default: throw new Error(`Unknown terminal target: ${target satisfies never}`)
+        default: throw new Error(`Unknown terminal target: ${String(target satisfies never)}`)
       }
     }, [props.inputs, target.kind, params.sessionId]),
   )
@@ -448,7 +448,7 @@ export class FileViewerPanelState {
     let to: readonly FileViewerPanelVisit[]
     if (direction === 'back') { from = history; to = forward }
     else if (direction === 'forward') { from = forward; to = history }
-    else throw new Error(`Unknown history direction: ${direction satisfies never}`)
+    else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
     const visit = from.at(-1)
     if (visit === undefined)
       return null

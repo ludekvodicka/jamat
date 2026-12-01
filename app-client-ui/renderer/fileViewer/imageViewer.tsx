@@ -7,16 +7,16 @@ import './imageViewer.css'
 
 export interface ImageViewerResource {
   url: string
-  release?(): void
+  release?: () => void
 }
 
 export interface ImageViewerSource {
   name: string
-  load(): Promise<ImageViewerResource>
+  load: () => Promise<ImageViewerResource>
 }
 
 export function useImageViewer(): {
-  open(source: ImageViewerSource): void
+  open: (source: ImageViewerSource) => void
   viewer: React.JSX.Element | null
 } {
   const [source, setSource] = useState<ImageViewerSource | null>(null)
@@ -28,7 +28,7 @@ export function useImageViewer(): {
   return { open, viewer: source === null ? null : <ImageViewer source={source} onClose={close} /> }
 }
 
-export function ImageViewer(props: { source: ImageViewerSource; onClose(): void }): React.JSX.Element {
+export function ImageViewer(props: { source: ImageViewerSource; onClose: () => void }): React.JSX.Element {
   const root = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const [url, setUrl] = useState<string | null>(null)

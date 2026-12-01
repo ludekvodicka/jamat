@@ -37,7 +37,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     }
     const onDirtyChange = vi.fn()
     const view = render(<AgentSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, view }
   }
 
@@ -68,7 +68,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(view.queryByLabelText('Claude - run in yolo mode')).toBeNull()
     expect(yoloOf(view, 'Codex').checked).toBe(false)
     expect(yoloOf(view, 'Claude').checked).toBe(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ claude: { yolo: true }, codex: { yolo: false }, antigravity: { yolo: false } }])
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
@@ -83,7 +83,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     fireEvent.click(yoloOf(view, 'Antigravity'))
     fireEvent.change(view.getByLabelText('Antigravity - default model'), { target: { value: 'gemini-3-pro' } })
     fireEvent.change(view.getByLabelText('Antigravity - default effort'), { target: { value: 'high' } })
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{
       claude: { yolo: false },
@@ -103,7 +103,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(codex.checked).toBe(true)
 
     fireEvent.click(codex)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ claude: { yolo: true }, codex: { yolo: false }, antigravity: { yolo: false } }])
   })
@@ -114,7 +114,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       'repair it by hand',
     )
     fireEvent.click(yoloOf(view, 'Claude'))
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(view.getByRole('alert').textContent).toContain('repair it by hand')
     expect(yoloOf(view, 'Claude').checked).toBe(true)
@@ -186,7 +186,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       fireEvent.change(percentages[0], { target: { value: '70' } })
       fireEvent.change(percentages[1], { target: { value: '90' } })
       fireEvent.click(automaticOf(view, 'Claude'))
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
       expect(saved).toEqual([{
         claude: {
@@ -255,7 +255,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
 
       fireEvent.change(codex, { target: { value: 'gpt-5.6-sol' } })
       expect(onDirtyChange).toHaveBeenCalledWith(true)
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
       expect(saved).toEqual([{
         claude: { yolo: false, model: 'opus' },
@@ -273,7 +273,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       })
 
       fireEvent.change(fieldOf(view, 'Claude'), { target: { value: '' } })
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
       expect(saved).toEqual([{ claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } }])
       expect('model' in (saved[0] as { claude: object }).claude).toBe(false)
@@ -286,7 +286,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       )
 
       fireEvent.change(fieldOf(view, 'Claude'), { target: { value: 'gpt 5' } })
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
       expect(view.getByRole('alert').textContent).toContain('model?: string')
       expect(fieldOf(view, 'Claude').value).toBe('gpt 5')
@@ -447,7 +447,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
 
       fireEvent.change(claude, { target: { value: 'xhigh' } })
       expect(onDirtyChange).toHaveBeenCalledWith(true)
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
       expect(saved).toEqual([{
         claude: { yolo: false, model: 'opus', effort: 'xhigh' },
@@ -456,7 +456,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       }])
 
       fireEvent.change(selectOf(view, 'Claude'), { target: { value: '' } })
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
       expect('effort' in (saved[1] as { claude: object }).claude).toBe(false)
     })
 
@@ -485,7 +485,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       expect(selectOf(view, 'Claude').value).toBe('')
       expect(selectOf(view, 'Codex').value).toBe('')
       expect(selectOf(view, 'Antigravity').value).toBe('')
-      await act(async () => { fireEvent.click(view.getByText('Save')) })
+      await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
       expect(saved).toEqual([{ claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } }])
     })
   })
@@ -501,7 +501,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect([...select.options].map((option) => option.textContent)).toEqual(['Below normal (recommended)', 'Normal'])
 
     fireEvent.change(select, { target: { value: 'normal' } })
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{
       claude: { yolo: false },
@@ -522,7 +522,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(select.value).toBe('normal')
 
     fireEvent.change(select, { target: { value: 'below-normal' } })
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } }])
   })

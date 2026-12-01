@@ -239,9 +239,12 @@ describe('app-host/app/sessions/sessionManager', () => {
 
     await blockingCreate
     await expect(staleStop).rejects.toThrow(/authority changed/)
-    expect(harness.manager.list()).toEqual([
-      expect.objectContaining({ runtimeSessionId: 'runtime-2', alive: true }),
+    // Both creates can share one startedAt millisecond, which leaves list() order to insertion.
+    const sessions = harness.manager.list()
+      .sort((a, b) => a.runtimeSessionId.localeCompare(b.runtimeSessionId))
+    expect(sessions).toEqual([
       expect.objectContaining({ runtimeSessionId: 'runtime-1', alive: true }),
+      expect.objectContaining({ runtimeSessionId: 'runtime-2', alive: true }),
     ])
   })
 

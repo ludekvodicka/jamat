@@ -65,7 +65,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
       requiredLoading: false,
       requiredError: null,
       select: vi.fn(),
-      reload: vi.fn(async () => null),
+      reload: vi.fn(() => Promise.resolve(null)),
       snapshotFor: () => value,
     }
   }
@@ -86,7 +86,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
     const onOpen = vi.fn()
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
       fileChanges: {
-        openFile: vi.fn(async () => ({ ok: true, value: { ok: true, value: documentConst } })),
+        openFile: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: documentConst } })),
       },
     } as unknown as AppClientUiBridge
 
@@ -141,7 +141,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
 
   it('releases a successful open superseded by a newer snapshot', async () => {
     let finish: ((value: unknown) => void) | null = null
-    const release = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const release = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
       fileChanges: {
         openFile: () => new Promise((resolve) => { finish = resolve }),
@@ -156,7 +156,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
     expect(screen.getByRole('treeitem', { name: /a\.ts/ }).querySelector('button'))
       .not.toBeDisabled()
 
-    await act(async () => finish?.({ ok: true, value: { ok: true, value: documentConst } }))
+    await act(() => Promise.resolve(finish?.({ ok: true, value: { ok: true, value: documentConst } })))
 
     expect(onOpen).not.toHaveBeenCalled()
     expect(release).toHaveBeenCalledWith(documentConst.documentId)
@@ -164,7 +164,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
 
   it('lands only the last click and releases the earlier successful open', async () => {
     const pending: ((value: unknown) => void)[] = []
-    const release = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const release = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
       fileChanges: {
         openFile: () => new Promise((resolve) => { pending.push(resolve) }),
@@ -186,19 +186,19 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
       path: 'Q:/repo/src/b.ts',
       source: { kind: 'workspace', sessionId: 'session-1', path: 'Q:/repo/src/b.ts' } as const,
     }
-    await act(async () => pending[1]?.({
+    await act(() => Promise.resolve(pending[1]?.({
       ok: true,
       value: { ok: true, value: secondDocument },
-    }))
+    })))
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({
       document: secondDocument,
       fileId: 'src/b.ts',
     })))
 
-    await act(async () => pending[0]?.({
+    await act(() => Promise.resolve(pending[0]?.({
       ok: true,
       value: { ok: true, value: documentConst },
-    }))
+    })))
 
     expect(onOpen).toHaveBeenCalledOnce()
     expect(release).toHaveBeenCalledWith(documentConst.documentId)
@@ -206,7 +206,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
 
   it('releases a successful open that finishes after unmount', async () => {
     let finish: ((value: unknown) => void) | null = null
-    const release = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const release = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
       fileChanges: { openFile: () => new Promise((resolve) => { finish = resolve }) },
       fileViewer: { release },
@@ -216,7 +216,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTreeWidget', () => {
     fireEvent.click(screen.getByRole('treeitem', { name: /a\.ts/ }).querySelector('button')!)
     view.unmount()
 
-    await act(async () => finish?.({ ok: true, value: { ok: true, value: documentConst } }))
+    await act(() => Promise.resolve(finish?.({ ok: true, value: { ok: true, value: documentConst } })))
 
     expect(onOpen).not.toHaveBeenCalled()
     expect(release).toHaveBeenCalledWith(documentConst.documentId)

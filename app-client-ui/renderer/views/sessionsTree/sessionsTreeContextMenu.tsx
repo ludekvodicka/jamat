@@ -31,9 +31,9 @@ export function SessionsTreeContextMenu(props: {
   facts: TabSessionFacts
   actions: readonly SessionAction[]
   groupItem?: ContextMenuEntry
-  onAction(action: SessionAction): void
-  onSwitchAccount(accounts: readonly AccountView[]): void
-  onClose(): void
+  onAction: (action: SessionAction) => void
+  onSwitchAccount: (accounts: readonly AccountView[]) => void
+  onClose: () => void
 }): React.JSX.Element {
   const [accounts, setAccounts] = useState<readonly AccountView[]>([])
   const agentId = props.facts.agentId
@@ -124,7 +124,7 @@ export class SessionsTreeMenuItems {
     return { kind: 'separator', key }
   }
 
-  /** Finish, and Finish and prune, of a running session. */
+  /** Finish, and Finish and purge, of a running session. */
   private static endings(
     actions: readonly SessionAction[],
     onAction: (action: SessionAction) => void,
@@ -136,8 +136,8 @@ export class SessionsTreeMenuItems {
     if (actions.includes('erase'))
       items.push({
         key: 'tree-erase',
-        label: 'Finish and prune session…',
-        title: 'Stops the session, then deletes its transcript and prompt history from this computer',
+        label: 'Finish and purge session…',
+        title: 'Stops the session, then permanently deletes its transcript, prompt history and Jamat records from this computer',
         onSelect: () => onAction('erase'),
       })
     return items
@@ -160,15 +160,20 @@ export class SessionsTreeMenuItems {
       }
       else if (action === 'remove') {
         if (section === 'removals')
-          items.push({ key: 'tree-remove', label: 'Remove…', onSelect: () => onAction(action) })
+          items.push({
+            key: 'tree-remove',
+            label: 'End session…',
+            title: 'Closes this row from the Sessions tree; the conversation stays in History (Ctrl+H)',
+            onSelect: () => onAction(action),
+          })
       }
-      // A running session's Prune is drawn with its Finish; an ended one's beside Remove, which it extends.
+      // A running session's Purge is drawn with its Finish; an ended one's beside End session, which it extends.
       else if (action === 'erase') {
         if (ended && section === 'removals')
           items.push({
             key: 'tree-erase',
-            label: 'Prune session…',
-            title: 'Removes the session and deletes its transcript and prompt history from this computer',
+            label: 'Purge session…',
+            title: 'Ends the session and permanently deletes its transcript, prompt history and Jamat records from this computer',
             onSelect: () => onAction(action),
           })
       }

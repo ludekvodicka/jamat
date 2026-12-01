@@ -26,8 +26,8 @@ export type PanelKey =
 
 export interface TabTransferData {
   readonly types: readonly string[]
-  getData(format: string): string
-  setData(format: string, data: string): void
+  getData: (format: string) => string
+  setData: (format: string, data: string) => void
 }
 
 export type TabDropPlacement =

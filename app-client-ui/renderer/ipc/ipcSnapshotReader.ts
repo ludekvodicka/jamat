@@ -4,10 +4,10 @@ import { ErrorText } from '../../shared/errorText'
 export interface IpcSnapshotPorts<T> {
   /** What this reader is reading, named for the line a user sees when it gives up. */
   subject: string
-  read(): Promise<IpcResult<T>>
+  read: () => Promise<IpcResult<T>>
   /** One subscription for the whole reader; the returned function removes it. */
-  subscribe(onChanged: () => void): () => void
-  reportError(message: string): void
+  subscribe: (onChanged: () => void) => () => void
+  reportError: (message: string) => void
 }
 
 /**
@@ -38,11 +38,18 @@ export class IpcSnapshotReader<T> {
   private stopped = false
   private disposed = false
 
-  constructor(
-    private readonly ports: IpcSnapshotPorts<T>,
-    private readonly onSnapshot: (snapshot: T) => void,
-    private readonly onError: (message: string | null) => void,
-  ) {}
+    private readonly ports: IpcSnapshotPorts<T>
+  private readonly onSnapshot: (snapshot: T) => void
+  private readonly onError: (message: string | null) => void
+constructor(
+    ports: IpcSnapshotPorts<T>,
+    onSnapshot: (snapshot: T) => void,
+    onError: (message: string | null) => void,
+  ) {
+    this.ports = ports
+    this.onSnapshot = onSnapshot
+    this.onError = onError
+  }
 
   /** Subscribes, reads once, and hands back the one function that undoes both. */
   start(): () => void {

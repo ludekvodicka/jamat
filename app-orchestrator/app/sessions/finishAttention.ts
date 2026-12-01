@@ -62,9 +62,10 @@ export class FinishAttention {
     // D5: a waiting UPDATE tells; a running one and the passive offer have no needs.
     if (action?.kind === 'update-main') return action.needs === null ? null : FinishAttention.needsKeyOf(session, action)
     const wait = session.worktreeView?.wait
-    if (wait !== undefined) return `lifecycle:${wait.kind}:${wait.at}`
+    // `worker-busy` resumes by itself once the worker stops (UA1-J14-4), so it neither notifies nor enters AttentionQueue.
+    if (wait !== undefined) return wait.kind === 'worker-busy' ? null : `lifecycle:${wait.kind}:${wait.at}`
     if (action === undefined) return null
-    if (action.needs !== null) return FinishAttention.needsKeyOf(session, action)
+    if (action.needs !== null) return action.needsKind === 'worker-busy' ? null : FinishAttention.needsKeyOf(session, action)
     const runId = action.stage === 'merging' ? action.mergerRunId ?? null : null
     if (runId === null) return null
     return sessions.find((candidate) => candidate.sessionId === runId)?.activity === 'waiting' ? `merger:${runId}` : null

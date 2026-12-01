@@ -24,7 +24,7 @@ export function ManageStrip(props: {
   /** Every folder the root defines, empty ones included - a folder just created holds nothing. */
   folders: readonly VirtualFolderDef[]
   now: number
-  dispatch(input: ManageInput): void
+  dispatch: (input: ManageInput) => void
 }): React.JSX.Element {
   const { manage, dispatch } = props
   const operation = manage.operation
@@ -111,7 +111,7 @@ function DeleteBlock(props: {
   phase: DeletePhase
   name: string
   now: number
-  dispatch(input: ManageInput): void
+  dispatch: (input: ManageInput) => void
 }): React.JSX.Element {
   const phase = props.phase
   if (phase.phase === 'previewing')
@@ -141,7 +141,7 @@ function DeleteBlock(props: {
 function Preview(props: {
   preview: DeletePreview
   now: number
-  dispatch(input: ManageInput): void
+  dispatch: (input: ManageInput) => void
 }): React.JSX.Element {
   const preview = props.preview
   const agyCount = preview.antigravity?.conversationFiles.length ?? 0

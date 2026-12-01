@@ -12,28 +12,28 @@ import type { AgentSettingsStoreState } from './agentSettingsStore'
 import type { SessionCompactResult } from './sessionCompact'
 
 export interface ContextCompactionSessions {
-  current(): SnapshotStoreState<SessionsSnapshot>
-  subscribe(onChanged: () => void): () => void
+  current: () => SnapshotStoreState<SessionsSnapshot>
+  subscribe: (onChanged: () => void) => () => void
 }
 
 export interface ContextCompactionModelReader {
-  readNow(sessionId: string): Promise<SessionModelInfo | null>
+  readNow: (sessionId: string) => Promise<SessionModelInfo | null>
 }
 
 export interface ContextCompactionSettingsReader {
-  current(): AgentSettingsStoreState
-  subscribe(onChanged: () => void): () => void
+  current: () => AgentSettingsStoreState
+  subscribe: (onChanged: () => void) => () => void
 }
 
 export interface ContextCompactionRunner {
-  hasTarget(sessionId: string): boolean
-  automatic(sessionId: string, canSubmit: () => boolean): Promise<SessionCompactResult>
-  cooldown(sessionId: string): Promise<ContextCompactionCooldown | null>
+  hasTarget: (sessionId: string) => boolean
+  automatic: (sessionId: string, canSubmit: () => boolean) => Promise<SessionCompactResult>
+  cooldown: (sessionId: string) => Promise<ContextCompactionCooldown | null>
 }
 
 export interface ContextCompactionDrafts {
-  status(sessionId: string): { characters: number; quietAt: number }
-  subscribe(onChanged: () => void): () => void
+  status: (sessionId: string) => { characters: number; quietAt: number }
+  subscribe: (onChanged: () => void) => () => void
 }
 
 interface ContextCompactionCheck {
@@ -55,15 +55,30 @@ export class ContextCompactionController {
   private nextRecheckAt = 0
   private generation = 0
 
-  constructor(
-    private readonly sessions: ContextCompactionSessions,
-    private readonly model: ContextCompactionModelReader,
-    private readonly settings: ContextCompactionSettingsReader,
-    private readonly compact: ContextCompactionRunner,
-    private readonly drafts: ContextCompactionDrafts,
-    private readonly reportError: (message: string) => void,
-    private readonly now: () => number = Date.now,
-  ) {}
+    private readonly sessions: ContextCompactionSessions
+  private readonly model: ContextCompactionModelReader
+  private readonly settings: ContextCompactionSettingsReader
+  private readonly compact: ContextCompactionRunner
+  private readonly drafts: ContextCompactionDrafts
+  private readonly reportError: (message: string) => void
+  private readonly now: () => number
+constructor(
+    sessions: ContextCompactionSessions,
+    model: ContextCompactionModelReader,
+    settings: ContextCompactionSettingsReader,
+    compact: ContextCompactionRunner,
+    drafts: ContextCompactionDrafts,
+    reportError: (message: string) => void,
+    now: () => number = Date.now,
+  ) {
+    this.sessions = sessions
+    this.model = model
+    this.settings = settings
+    this.compact = compact
+    this.drafts = drafts
+    this.reportError = reportError
+    this.now = now
+  }
 
   start(): () => void {
     if (this.stopping !== null)

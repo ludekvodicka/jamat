@@ -45,7 +45,7 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
   const sender = { startDrag, isDestroyed } as unknown as WebContents
   const imageDragPath = vi.fn<FileViewer['imageDragPath']>()
   const dragCopy = vi.fn<(token: string, signal: AbortSignal) => Promise<string>>()
-  const exported = vi.fn(async (source: string, format: 'html' | 'pdf', _html: string) => source.replace(/\.ts$/, `.${format}`))
+  const exported = vi.fn((source: string, format: 'html' | 'pdf', _html: string) => Promise.resolve(source.replace(/\.ts$/, `.${format}`)))
   const icon = { isEmpty: () => false }
   const rejected = {} as WebContents
   const document = {
@@ -121,25 +121,25 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
     } as unknown as SessionManager
     bindService(new ServiceFileViewerIpc(
       viewer, new FileViewerAccess({ viewer, sessions,
-      restoreExternal: async (ownerId, source, supportsDiff) => {
+      restoreExternal: (ownerId, source, supportsDiff) => {
         calls.push({ method: 'restoreExternal', args: [ownerId, source, supportsDiff] })
-        return { ok: false, code: 'not-found', detail: 'x' }
+        return Promise.resolve({ ok: false, code: 'not-found', detail: 'x' })
       },
       // The shape `OrchestratorHub` wires: the register decides, and a detected path it does not hold is
       // refused rather than reopened.
-      restoreDetected: async (ownerId, source, supportsDiff) => {
+      restoreDetected: (ownerId, source, supportsDiff) => {
         calls.push({ method: 'restoreDetected', args: [ownerId, source, supportsDiff] })
         if (!openedByDetection.has(source.path))
-          return { ok: false, code: 'proof-expired', detail: 'gone' }
-        return viewer.openDetected(ownerId, source.sessionId, null, source.path, supportsDiff)
+          return Promise.resolve({ ok: false, code: 'proof-expired', detail: 'gone' })
+        return Promise.resolve(viewer.openDetected(ownerId, source.sessionId, null, source.path, supportsDiff))
       },
       allowsDetected: (path) => openedByDetection.has(path),
-      restoreWorkingTree: async (ownerId, source) => {
+      restoreWorkingTree: (ownerId, source) => {
         calls.push({ method: 'restoreWorkingTree', args: [ownerId, source] })
-        return { ok: false, code: 'not-found', detail: 'fixture' }
+        return Promise.resolve({ ok: false, code: 'not-found', detail: 'fixture' })
       },
     }), (value) => callerSource(value) === sender ? 'window-1' : null)).initialize()
-    bindService(new ServiceFileViewerShellIpc({ path: async (...args) => viewer.path(...args), imageDragPath: (...args) => viewer.imageDragPath(...args) }, value => value === sender ? 'window-1' : null,
+    bindService(new ServiceFileViewerShellIpc({ path: (...args) => Promise.resolve(viewer.path(...args)), imageDragPath: (...args) => viewer.imageDragPath(...args) }, value => value === sender ? 'window-1' : null,
       { write: exported }, { copy: dragCopy }, htmlPreviews)).initialize()
   })
 
@@ -147,15 +147,15 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
     await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })))
   })
 
-  async function invoke(
+  function invoke(
     channel: keyof AppClientUiIpcInvokeMap,
     source: WebContents,
     ...args: unknown[]
-  ): Promise<unknown> {
+  ): Promise<unknown> { return Promise.resolve().then(() => {
     const handler = electronMock.handlers.get(channel)
     if (!handler) throw new Error(`No handler for ${channel}`)
     return handler({ sender: source }, ...args)
-  }
+  }) }
 
   it.each([false, true])('reopens a scoped commit file through both IPC services, missing=%s', async (missing) => {
     const cwd = await realpath(await mkdtemp(join(tmpdir(), 'jamat-viewer-origin-')))
@@ -172,8 +172,8 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
         modifiedAt: null, sources: ['vcs'], gitState: null }],
     }
     const viewer = new FileViewer()
-    const sessions = { workingContext: async () => ({ ok: true, value: { sessionId: 'session-1', cwd, agent: null, worktree: null } }) } as unknown as SessionManager
-    const workingTree = vi.fn(async () => ({ ok: true, value: snapshot }))
+    const sessions = { workingContext: () => Promise.resolve({ ok: true, value: { sessionId: 'session-1', cwd, agent: null, worktree: null } }) } as unknown as SessionManager
+    const workingTree = vi.fn(() => Promise.resolve({ ok: true, value: snapshot }))
     const manager = { workingTree, fileAccess: () => ({ ok: true, value: { sessionId: 'session-1', cwd: scopeRoot, path, nodeKind: 'file' } }) } as unknown as FileChangesManager
     const files = new FileChangesAccess(manager, viewer, sessions, {} as ConfigStore)
     bindService(new ServiceFileChangesIpc(files, () => 'window-1')).initialize()
@@ -189,7 +189,7 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
     viewer.release('window-1', document.documentId)
     const restored = await invoke('fileViewer:restore', sender, JSON.parse(JSON.stringify(document.source)), true)
     expect(restored).toMatchObject({ ok: true, value: { ok: true, value: {
-      path, kind: { kind: missing ? 'missing' : 'text' }, modes: expect.arrayContaining(['diff']),
+      path, kind: { kind: missing ? 'missing' : 'text' }, modes: expect.arrayContaining(['diff']) as unknown,
     } } })
     // The fourth argument is r4361, "Read only the selected file when opening commit diffs": a scoped
     // restore narrows the scan to the one file instead of rescanning the whole scope root. Named here
@@ -207,9 +207,9 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
     const elsewhere = join(logs, 'elsewhere.txt')
     await writeFile(elsewhere, 'not a log')
     const viewer = new FileViewer()
-    const scriptLogOf = vi.fn(async (parentId: string, runId: string) => parentId === 'p' && runId === 'r-saved'
+    const scriptLogOf = vi.fn((parentId: string, runId: string) => Promise.resolve(parentId === 'p' && runId === 'r-saved'
       ? { ok: true as const, value: { path: log } }
-      : { ok: false as const, code: 'not-found' as const, detail: `No proof for ${parentId}/${runId}` })
+      : { ok: false as const, code: 'not-found' as const, detail: `No proof for ${parentId}/${runId}` }))
     const sessions = { scriptLogOf } as unknown as SessionManager
     bindService(new ServiceFileViewerIpc(viewer, new FileViewerAccess({ viewer, sessions, restoreExternal: vi.fn(), restoreDetected: vi.fn(), allowsDetected: () => false, restoreWorkingTree: vi.fn() }), () => 'window-1')).initialize()
 
@@ -431,9 +431,9 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
   })
 
   it('does not start dragging after the window closes during icon retrieval', async () => {
-    electronMock.getFileIcon.mockImplementationOnce(async () => {
+    electronMock.getFileIcon.mockImplementationOnce(() => {
       isDestroyed.mockReturnValue(true)
-      return icon
+      return Promise.resolve(icon)
     })
     expect(await invoke('fileViewer:start-image-drag', sender, 'document-1'))
       .toEqual({ ok: true, value: false })
@@ -462,9 +462,9 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
   })
 
   it('does not start a resource drag after the window closes during the copy', async () => {
-    dragCopy.mockImplementationOnce(async () => {
+    dragCopy.mockImplementationOnce(() => {
       isDestroyed.mockReturnValue(true)
-      return 'C:/state/drag-exports/copy.png'
+      return Promise.resolve('C:/state/drag-exports/copy.png')
     })
     expect(await invoke('fileViewer:start-resource-drag', sender, 'resource-1'))
       .toEqual({ ok: true, value: false })
@@ -518,7 +518,7 @@ describe('app-client-ui/app/fileViewer/serviceFileViewerIpc', () => {
   it('registers and releases owner-bound HTML previews through the shell IPC', async () => {
     const registered = await invoke('fileViewer:register-html-preview', sender, '<!doctype html><script>1</script>') as
       { ok: true; value: string }
-    expect(registered).toEqual({ ok: true, value: expect.any(String) })
+    expect(registered).toEqual({ ok: true, value: expect.any(String) as unknown })
     expect(htmlPreviews.read(registered.value)).not.toBeNull()
 
     expect(await invoke('fileViewer:release-html-preview', sender, registered.value))

@@ -162,7 +162,7 @@ describe('app-client-ui/renderer/taskView/taskPane', () => {
   it('replaces equal task IDs on a new source generation and ignores a late retired read', async () => {
     let release!: (value: Awaited<ReturnType<TaskPanePorts['scriptOutput']>>) => void
     const oldRead = vi.fn(() => new Promise<Awaited<ReturnType<TaskPanePorts['scriptOutput']>>>((resolve) => { release = resolve }))
-    const newRead = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: {
+    const newRead = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: {
       source: 'log' as const, state: 'succeeded' as const, terminal: null, lines: ['Source two'],
     } } }))
     const item: PanelSplitTaskItem = { kind: 'task', key: 'same-key', title: 'Script', sessionId: 'same-session', task: { kind: 'script', runId: 'same-run' } }
@@ -170,7 +170,7 @@ describe('app-client-ui/renderer/taskView/taskPane', () => {
     await waitFor(() => expect(oldRead).toHaveBeenCalledOnce())
     view.rerender(<TaskPane ports={{ ...ports, scriptOutput: newRead }} item={item} visible />)
     expect(await screen.findByText('Source two')).toBeTruthy()
-    await act(async () => release({ ok: true, value: { ok: true, value: { source: 'log', state: 'succeeded', terminal: null, lines: ['Retired source'] } } }))
+    await act(() => Promise.resolve(release({ ok: true, value: { ok: true, value: { source: 'log', state: 'succeeded', terminal: null, lines: ['Retired source'] } } })))
     expect(screen.queryByText('Retired source')).toBeNull()
     expect(screen.getByText('Source two')).toBeTruthy()
     expect(newRead).toHaveBeenCalledExactlyOnceWith({ sessionId: 'same-session', runId: 'same-run' })

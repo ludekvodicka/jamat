@@ -31,32 +31,32 @@ import { CommitPaneBridge, type CommitPanePorts } from '../../versioning/commitP
 import { AppControl } from '../../ipc/appControl'
 
 export interface SessionPathPorts {
-  detect(capture: TerminalMenuCapture): Promise<IpcResult<TerminalDetectResult>>
+  detect: (capture: TerminalMenuCapture) => Promise<IpcResult<TerminalDetectResult>>
   openFile: AppClientUiBridge['terminalMenu']['openFile']
   openDirectory: AppClientUiBridge['terminalMenu']['openDirectory']
 }
 
 export interface SessionWorkspacePorts {
-  openCommit(vcs: 'svn' | 'git', scopeRoot: string): Promise<string | null>
+  openCommit: (vcs: 'svn' | 'git', scopeRoot: string) => Promise<string | null>
   notes: TerminalNotesPorts | null
   /** Local only: the list lives in a file of this computer's project. */
   todos: ProjectTodosPorts | null
   transcript?: () => Promise<IpcResult<SessionTranscriptReading>>
-  listTasks?(): Promise<IpcResult<RemoteControlStepResult<RemoteTaskListing>>>
-  share?(request: SessionViewOpenRequest): Promise<IpcResult<unknown>>
+  listTasks?: () => Promise<IpcResult<RemoteControlStepResult<RemoteTaskListing>>>
+  share?: (request: SessionViewOpenRequest) => Promise<IpcResult<unknown>>
   paths?: SessionPathPorts | null
   items?: SharedSessionViewPorts | null
   sessions?: SnapshotStore<SessionsSnapshot>
-  status(): string | null
-  start(): () => void
-  subscribe(listener: () => void): () => void
-  contentRevision(): number
-  dispose(): void
+  status: () => string | null
+  start: () => () => void
+  subscribe: (listener: () => void) => () => void
+  contentRevision: () => number
+  dispose: () => void
   changes: AppClientUiBridge['fileChanges'] | null
   files: SessionFilePorts | null
   reviews: CommitPanePorts | null
   tasks: TaskPanePorts | null
-  actions(report: (sentence: string | null) => void, openFile: (document: FileViewerDocument) => string | null): WorkflowPorts
+  actions: (report: (sentence: string | null) => void, openFile: (document: FileViewerDocument) => string | null) => WorkflowPorts
 }
 
 export class SessionWorkspaceProviders {
@@ -171,7 +171,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts {
       project: (draft, key, openId) => window.appClient.tabs.projectReview?.(this.target, draft, key, openId) ?? Promise.resolve(),
       changed: (draft, closed) => window.appClient.tabs.projectedReviewChanged?.(this.target, draft, closed) ?? Promise.resolve(),
       confirmRevert: local.confirmRevert, settings: local.versioning, changes: this.changesPorts, releaseFile: this.content.viewer.release,
-      subscribe: (changed) => this.remote.subscribe(changed), reportError: AppClientUiReport.error,
+      subscribe: (changed) => this.remote.subscribe(changed), reportError: (message) => AppClientUiReport.error(message),
       computer: () => this.endpoint()?.displayName ?? 'the source computer',
     })
   }
@@ -236,7 +236,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts {
     this.filePorts = { viewer: this.content.viewer, directories: this.content.directories, changes: this.changesPorts }
     this.reviewContent = this.createReviewPorts()
     this.sessions = new SnapshotStore('Remote session actions', {
-      read: () => this.read(), subscribe: (changed) => remote.subscribe(changed), reportError: AppClientUiReport.error,
+      read: () => this.read(), subscribe: (changed) => remote.subscribe(changed), reportError: (message) => AppClientUiReport.error(message),
     })
   }
 
@@ -324,7 +324,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts {
           ...(kind === undefined ? {} : { conflictKind: kind }), option, ...(confirm ? { confirm: true } : {}) }),
         openFile: (path) => openConflict({ kind: 'conflict', path }), openBrief: () => openConflict({ kind: 'merge-brief' }),
         editorUnavailable: 'TortoiseSVN runs on the source computer. Use its local window to open the native editor.',
-        openConflictEditor: async () => 'TortoiseSVN runs on the source computer. Open this conflict there.',
+        openConflictEditor: () => Promise.resolve('TortoiseSVN runs on the source computer. Open this conflict there.'),
       },
       press: async (action, agreement, commit) => {
         const reason = this.status()

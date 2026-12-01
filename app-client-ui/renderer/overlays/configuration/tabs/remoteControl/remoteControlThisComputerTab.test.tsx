@@ -23,8 +23,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
       { target: { value: '127.0.0.1' } },
     )
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Save'))
+return Promise.resolve()
     })
 
     expect(calls).toEqual([
@@ -47,9 +48,10 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
     const { view, calls } = await RemoteControlSettingsFixtures
       .mount(<RemoteControlThisComputerTab onDirtyChange={vi.fn()} />)
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures
         .buttonNamed(view.container, 'Copy pairing bundle'))
+return Promise.resolve()
     })
 
     expect(calls).toEqual(['clipboard:{"schemaVersion":1}'])

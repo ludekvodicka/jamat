@@ -8,10 +8,10 @@ import { ControlBridgeFixture } from '../../../../ipc/fixtures/controlBridgeFixt
 afterEach(() => cleanup())
 describe('app-client-ui/renderer/overlays/configuration/tabs/versioning/diffToolSection', () => {
   it('validates external settings, fills the preset and saves only the diff tool field', async () => {
-    const saveSettings = vi.fn(async (_value: unknown, _field?: unknown) => ({ ok: true as const, value: { ok: true as const } }))
+    const saveSettings = vi.fn((_value: unknown, _field?: unknown) => Promise.resolve({ ok: true as const, value: { ok: true as const } }))
     const bridge = {
       control: ControlBridgeFixture.routes({
-        'versioningSettings.get': { value: async () => ({ ok: true, value: VersioningSettings.defaultValue() }) },
+        'versioningSettings.get': { value: () => Promise.resolve({ ok: true, value: VersioningSettings.defaultValue() }) },
         'versioningSettings.save': { library: (body: { value: unknown; field?: unknown }) => saveSettings(body.value, body.field) },
       }),
     }

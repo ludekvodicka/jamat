@@ -10,8 +10,8 @@ export class FileChangesOpen {
     entry: FileChangeEntry
     baselineHint: FileViewerBaselineHint | null
     openFile: AppClientUiBridge['fileChanges']['openFile']
-    refresh(): Promise<FileViewerChangedOpen['snapshot'] | null>
-    isCurrent(snapshot: FileViewerChangedOpen['snapshot']): boolean
+    refresh: () => Promise<FileViewerChangedOpen['snapshot'] | null>
+    isCurrent: (snapshot: FileViewerChangedOpen['snapshot']) => boolean
   }): Promise<{
     answer: Awaited<ReturnType<AppClientUiBridge['fileChanges']['openFile']>>
     snapshot: FileViewerChangedOpen['snapshot']

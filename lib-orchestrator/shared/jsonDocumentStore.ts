@@ -1,9 +1,10 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 
 import { AtomicJsonFile } from './atomicJsonFile'
 import { ErrorText } from './errorText'
+import { WindowsHeldFile } from './windowsHeldFile'
 
 /**
  * What a read made of the file: what this store now holds, and whether the file said more than it
@@ -34,6 +35,7 @@ export interface JsonDocumentReading<TDocument> {
 export abstract class JsonDocumentStore<TDocument> {
   private damagedRead = false
   private refusalReported = false
+  private asideFile: string | null = null
 
   protected constructor(
     protected readonly file: string,
@@ -43,6 +45,24 @@ export abstract class JsonDocumentStore<TDocument> {
   /** True once a damaged file was read: nothing is written for the rest of this process. */
   get latched(): boolean {
     return this.damagedRead
+  }
+
+  /** Where a read of this store moved its unreadable file, or null when none was moved. */
+  get movedAside(): string | null {
+    return this.asideFile
+  }
+
+  /**
+   * True for a store that must keep working when its file cannot be used at all: the file is renamed
+   * to `<file>.damaged-<UTC date>` and the store starts empty and writable instead of latching.
+   *
+   * The bytes stay on the disk, which is what the latch protects. The choice is per store because it
+   * trades the old content for the work: on 2026-11-29 a system crash left `commit-reviews.json` as
+   * zero bytes, the latch refused every save and no Finish review could be published until a person
+   * renamed the file by hand. A document that was only partly understood still latches.
+   */
+  protected get movesUnreadableAside(): boolean {
+    return false
   }
 
   /** What this store is, in the words it says to a person: `Session records`, `Session numbers`. */
@@ -167,10 +187,30 @@ export abstract class JsonDocumentStore<TDocument> {
       if (reading.damaged) this.latchRead()
       return reading.document
     } catch (error) {
-      this.latchRead()
-      this.report(`${this.subject} at ${this.file} are unreadable (${ErrorText.of(error)}); `
-        + this.readFailureConsequence)
+      const unreadable = `${this.subject} at ${this.file} are unreadable (${ErrorText.of(error)}); `
+        + this.readFailureConsequence
+      this.asideFile = this.movesUnreadableAside ? this.moveAside() : null
+      if (this.asideFile === null) {
+        this.latchRead()
+        this.report(unreadable)
+      }
+      else this.report(`${unreadable}. The unreadable file is kept as ${this.asideFile} and a new file is written`)
       return this.emptyDocument()
+    }
+  }
+
+  /** The new name of the unreadable file, or null when it could not be renamed. `renameSync` replaces an existing target, so a taken name is skipped. */
+  private moveAside(): string | null {
+    const day = new Date().toISOString().slice(0, 10)
+    for (let attempt = 1; ; attempt++) {
+      const target = `${this.file}.damaged-${day}${attempt === 1 ? '' : `-${attempt}`}`
+      if (existsSync(target)) continue
+      try {
+        WindowsHeldFile.retriedSync(() => renameSync(this.file, target))
+        return target
+      } catch {
+        return null
+      }
     }
   }
 }

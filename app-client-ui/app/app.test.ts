@@ -21,7 +21,7 @@ const { electronMock, hubMock } = vi.hoisted(() => ({
     errors: [] as { title: string; body: string }[],
     noticeFails: false,
     cacheCleared: 0,
-    handlers: new Map<string, (event: { preventDefault(): void }) => void>(),
+    handlers: new Map<string, (event: { preventDefault: () => void }) => void>(),
     ready: new Promise<void>(() => {}),
     app: {
       isPackaged: false,
@@ -47,7 +47,7 @@ const { electronMock, hubMock } = vi.hoisted(() => ({
       exit(): void {
         electronMock.calls.push('exit')
       },
-      on(event: string, handler: (event: { preventDefault(): void }) => void): void {
+      on(event: string, handler: (event: { preventDefault: () => void }) => void): void {
         electronMock.handlers.set(event, handler)
       },
       whenReady(): Promise<void> {
@@ -349,7 +349,7 @@ describe('app-client-ui/app/app', () => {
     if (failure === 'notice') electronMock.noticeFails = true
     else if (failure === 'marker') writeFileSync(join(stateDirectory(), 'child-relaunch.json'), 'invalid')
     else if (failure === 'restart') hubMock.restart = () => Promise.reject(new Error('restart failed'))
-    else throw new Error(`Unknown failure: ${failure}`)
+    else throw new Error(`Unknown failure: ${String(failure)}`)
     hubMock.onChildExit('gateway')
     await vi.waitFor(() => expect(electronMock.errors).toHaveLength(1))
     expect(hubMock.calls.slice(0, 3)).toEqual(['initialize', 'beginQuit', 'dispose'])

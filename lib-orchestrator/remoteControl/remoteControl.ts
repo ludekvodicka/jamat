@@ -114,6 +114,8 @@ export interface RemoteControlSessionsPort {
   reopenSession(sessionId: string): Promise<SessionsOpResult>
   finalizeSession(sessionId: string, options?: { expect?: 'stop'; acknowledgeSetup?: string }): Promise<SessionsOpResult>
   removeSession(sessionId: string): Promise<SessionsOpResult>
+  /** Whether an archived record exists for `sessionId` (so finalize -> close/remove/purge succeeds after auto-archive). */
+  hasArchivedSession?(sessionId: string): boolean
   /** Remove, then erase what this computer keeps of the session's conversation. */
   eraseSession?(sessionId: string): Promise<SessionsOpResult<SessionErasure>>
   discardWorktree(sessionId: string): Promise<SessionsOpResult>
@@ -521,17 +523,24 @@ export class RemoteControl {
       const tabOpen = await this.deps.tabs.open(created.value.sessionId, created.value.tabTitle, RemoteControl.tabRequesterOf(context))
       return RemoteControl.success({ sessionId: created.value.sessionId, tabTitle: created.value.tabTitle, tabOpen })
     })
-    bySession('sessions.remove', 'Delete an ended session record from the list, with its SVN worktree when nothing is left in it; changes keep both. erase: true also deletes the agent conversation and Jamat files of the session on this computer.', async (session, body, context) => {
+    define('sessions.remove', 'Close an ended session row from the Sessions tree (archiving agent conversations into History), with its SVN worktree when nothing is left in it; changes keep both. erase: true permanently purges the agent conversation and Jamat files of the session on this computer.', async (body, context) => {
+      const resolved = this.session(body.session)
+      let sessionId: string
+      if (resolved.ok) sessionId = resolved.value.sessionId
+      else if (resolved.error.code === 'not-found' && body.session.kind === 'sessionId'
+        && this.deps.sessions.hasArchivedSession?.(body.session.sessionId) === true)
+        sessionId = body.session.sessionId
+      else return resolved
       if (body.erase === true) {
         if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', 'Erasing a session is local only')
         if (this.deps.sessions.eraseSession === undefined) return RemoteControl.error('unavailable', 'Erasing a session is unavailable')
-        const erased = await this.deps.sessions.eraseSession(session.sessionId)
+        const erased = await this.deps.sessions.eraseSession(sessionId)
         if (!erased.ok && (erased.code === 'live-refused' || erased.code === 'dirty' || erased.code === 'locked'))
           return RemoteControl.error('conflict', erased.detail, { sourceCode: erased.code })
         if (!erased.ok) return RemoteControl.sessionError(erased)
-        return RemoteControl.success({ sessionId: session.sessionId, erasure: erased.value })
+        return RemoteControl.success({ sessionId, erasure: erased.value })
       }
-      const result = await this.deps.sessions.removeSession(session.sessionId)
+      const result = await this.deps.sessions.removeSession(sessionId)
       /*
        * A live runtime is a conflict with the caller's request, not a failure of it: the caller
        * stops or finalizes the session first. It is never stopped here on the caller's behalf. An SVN
@@ -540,7 +549,7 @@ export class RemoteControl {
       if (!result.ok && (result.code === 'live-refused' || result.code === 'dirty' || result.code === 'locked'))
         return RemoteControl.error('conflict', result.detail, { sourceCode: result.code })
       if (!result.ok) return RemoteControl.sessionError(result)
-      return RemoteControl.success({ sessionId: session.sessionId })
+      return RemoteControl.success({ sessionId })
     })
     bySession('sessions.discardWorktree', 'The Finish Discard: the worktree goes with its uncommitted work, nothing is brought home.', async (session) =>
       this.worktreeMutation(session.sessionId, () => this.deps.sessions.discardWorktree(session.sessionId)))

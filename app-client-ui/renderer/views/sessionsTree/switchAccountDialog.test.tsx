@@ -67,7 +67,7 @@ it.each(['success', 'failure', 'throw'] as const)('ignores asynchronous %s after
     if (outcome === 'success') return { ok: true, value: {} }
     else if (outcome === 'failure') return { ok: false, error: { code: 'operation-failed', detail: 'late failure' } }
     else if (outcome === 'throw') throw new Error('late exception')
-    else throw new Error(`Unknown outcome: ${outcome}`)
+    else throw new Error(`Unknown outcome: ${String(outcome)}`)
   }))
   const close = vi.fn()
   const view = render(<SwitchAccountDialog sessionId="s" accounts={[account('b')]} onClose={close} />)

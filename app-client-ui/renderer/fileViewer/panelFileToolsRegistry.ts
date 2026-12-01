@@ -3,8 +3,8 @@ export type FileToolsTab = 'workingTree' | 'fileChanges' | 'directoryExplorer'
 export type TerminalToolsTab = FileToolsTab | 'notes' | 'todos'
 
 export interface PanelFileToolsHandle {
-  toggle(): void
-  open(tab: FileToolsTab): void
+  toggle: () => void
+  open: (tab: FileToolsTab) => void
 }
 
 export class PanelFileToolsRegistry {

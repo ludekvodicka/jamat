@@ -12,7 +12,7 @@ export class FileChangesSort {
     entries: readonly FileChangeEntry[],
     key: FileChangesSortKey,
   ): readonly FileChangeEntry[] {
-    if (key === 'recent') return [...entries].sort(FileChangesSort.byRecency)
+    if (key === 'recent') return [...entries].sort((left, right) => FileChangesSort.byRecency(left, right))
     else if (key === 'name') return entries
     else
       throw new Error(`Unknown file changes sort key: ${JSON.stringify(key)}`)

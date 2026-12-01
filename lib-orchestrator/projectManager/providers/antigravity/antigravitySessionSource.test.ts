@@ -93,6 +93,10 @@ describe('lib-orchestrator/projectManager/providers/antigravity', () => {
     mkdirSync(home, { recursive: true })
     mkdirSync(projectA, { recursive: true })
     mkdirSync(projectB, { recursive: true })
+    mkdirSync(join(home, 'brain', 'conv-1'), { recursive: true })
+    mkdirSync(join(home, 'conversations'), { recursive: true })
+    writeFileSync(join(home, 'conversations', 'conv-2.db'), 'db')
+    mkdirSync(join(home, 'brain', 'conv-other'), { recursive: true })
     seedDb(home, [
       {
         id: 'conv-1',
@@ -109,6 +113,12 @@ describe('lib-orchestrator/projectManager/providers/antigravity', () => {
         modified: '2026-11-21 21:00:00+00:00',
         workspaces: [projectA],
         status: 'CASCADE_RUN_STATUS_RUNNING',
+      },
+      {
+        id: 'conv-ghost',
+        title: 'Purged ghost row',
+        modified: '2026-11-21 22:30:00+00:00',
+        workspaces: [projectA],
       },
       {
         id: 'sub-1',
@@ -141,6 +151,12 @@ describe('lib-orchestrator/projectManager/providers/antigravity', () => {
     expect(await source.latestActivity(projectA)).toBe(Date.parse('2026-11-21T21:00:00+00:00'))
     expect(await source.latestActivity(join(root, 'Missing'))).toBeNull()
     expect(AntigravitySummariesDb.childrenOf(home, 'conv-2').map((row) => row.conversationId)).toEqual(['sub-1'])
+
+    // V22(b): deleting conv-2's disk artifacts without touching conversation_summaries.db drops it on the next call.
+    rmSync(join(home, 'conversations', 'conv-2.db'), { force: true })
+    const afterPurge = await source.listProjectSessions(projectA, { limit: 10 })
+    expect(afterPurge.map((item) => item.nativeSessionId)).toEqual(['conv-1'])
+    expect(await source.latestActivity(projectA)).toBe(Date.parse('2026-11-21T20:00:00+00:00'))
   })
 
   it('enumerates brain directories and conversation db files for deletion without touching conversation_summaries.db', async () => {

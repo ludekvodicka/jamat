@@ -22,10 +22,10 @@ export function FileToolsSidebar(props: {
   visible?: boolean
   changes: FileChangesViewModel
   workingTree: FileChangesWorkingTreeViewModel
-  onOpenCommit?(vcs: FileChangesVcsId): void
-  onSelect(tab: TerminalToolsTab): void
-  onOpenChanged(value: FileViewerChangedOpen): void
-  onOpenDocument(document: FileViewerDocument): void
+  onOpenCommit?: (vcs: FileChangesVcsId) => void
+  onSelect: (tab: TerminalToolsTab) => void
+  onOpenChanged: (value: FileViewerChangedOpen) => void
+  onOpenDocument: (document: FileViewerDocument) => void
   /** The terminal's Notes; absent in the FileViewer, which then draws exactly its three tabs. */
   notes?: React.ReactNode
   /** The project todo list; absent in the FileViewer and for a remote terminal. */

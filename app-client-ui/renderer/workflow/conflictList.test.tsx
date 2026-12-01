@@ -8,7 +8,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   afterEach(() => cleanup())
 
   const portsOf = (): ConflictListPorts => ({
-    resolve: vi.fn(async () => null), openFile: vi.fn(async () => null), openConflictEditor: vi.fn(async () => null), openBrief: vi.fn(async () => null),
+    resolve: vi.fn(() => Promise.resolve(null)), openFile: vi.fn(() => Promise.resolve(null)), openConflictEditor: vi.fn(() => Promise.resolve(null)), openBrief: vi.fn(() => Promise.resolve(null)),
   })
 
   const entry = (path: string, state: SvnConflictState, extra?: Partial<SessionSvnConflictInfo>): SessionSvnConflictInfo => ({
@@ -211,7 +211,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   ]
 
   it('offers Take incoming for eligible open rows, warns with settle and open counts, and calls resolveAll with confirm false (D16)', async () => {
-    const resolveAll = vi.fn(async () => null)
+    const resolveAll = vi.fn(() => Promise.resolve(null))
     const ports: ConflictListPorts = { ...portsOf(), resolveAll }
     const treeOnlyKeepMine = [{ id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s folder', loses: 'incoming' as const }]
     render(<ConflictList summary="4 conflicts need you" conflicts={{ more: 0, entries: [
@@ -245,7 +245,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   })
 
   it('sends confirm true for Keep mine whenever any eligible open row loses incoming work (D16, V4)', async () => {
-    const resolveAll = vi.fn(async () => null)
+    const resolveAll = vi.fn(() => Promise.resolve(null))
     const ports: ConflictListPorts = { ...portsOf(), resolveAll }
     const losslessKeep = { id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s file without dropping incoming work', loses: 'nothing' as const }
     const incomingKeep = { id: 'keep-mine' as const, label: 'Keep mine', note: 'keeps the session\'s version; what r2 brought is dropped', loses: 'incoming' as const }
@@ -266,7 +266,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   })
 
   it('names unlisted conflicts in the batch warning when more is above 0 (D16)', () => {
-    const ports: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(async () => null) }
+    const ports: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(() => Promise.resolve(null)) }
     render(<ConflictList summary="55 conflicts need you" conflicts={{ more: 5, entries: [
       entry('src/a.ts', 'person', { options: textBatchOptions }),
       entry('src/b.ts', 'person', { options: textBatchOptions }),
@@ -278,7 +278,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   })
 
   it('draws no batch bar for one open row or a port without resolveAll, and disables an unadmitted batch option (D16, V18)', () => {
-    const withBatch: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(async () => null) }
+    const withBatch: ConflictListPorts = { ...portsOf(), resolveAll: vi.fn(() => Promise.resolve(null)) }
     const { rerender } = render(<ConflictList summary="1 conflict needs you" conflicts={{ more: 0, entries: [
       entry('src/a.ts', 'person', { options: textBatchOptions }),
       entry('src/settled.ts', 'settled', { options: textBatchOptions }),
@@ -298,8 +298,8 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
       entry('src/b.ts', 'person', { options: [textBatchOptions[1]] }),
     ] }} ports={withBatch} />)
     const bar = screen.getByRole('group', { name: 'Settle open conflicts' })
-    expect((within(bar).getByRole('button', { name: 'Take incoming (1)' }) as HTMLButtonElement).disabled).toBe(false)
-    expect((within(bar).getByRole('button', { name: 'Keep mine (0)' }) as HTMLButtonElement).disabled).toBe(true)
+    expect((within(bar).getByRole<HTMLButtonElement>('button', { name: 'Take incoming (1)' })).disabled).toBe(false)
+    expect((within(bar).getByRole<HTMLButtonElement>('button', { name: 'Keep mine (0)' })).disabled).toBe(true)
     expect(ConflictBatch.of([entry('src/rule.ts', 'rule', { options: textBatchOptions }), entry('src/settled.ts', 'settled', { options: textBatchOptions })], 'take-incoming'))
       .toEqual({ eligible: [], skipped: 0, confirm: false, choice: null })
   })
@@ -348,7 +348,7 @@ describe('app-client-ui/renderer/workflow/conflictList', () => {
   })
 
   it('offers Let agent decide on open person rows and batch bar when delegateToAgent is provided, and shows a refusal on failure', async () => {
-    const delegateToAgent = vi.fn(async () => null as string | null)
+    const delegateToAgent = vi.fn(() => Promise.resolve(null as string | null))
     const ports: ConflictListPorts = { ...portsOf(), delegateToAgent }
     render(<ConflictList summary="2 conflicts need you" conflicts={{ more: 0, entries: [
       entry('AppWorkerAgentUi/renderer/flows', 'person', { kind: 'tree', options: folderOptions }),

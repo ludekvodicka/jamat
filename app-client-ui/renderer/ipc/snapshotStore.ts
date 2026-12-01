@@ -2,9 +2,9 @@ import type { IpcResult } from '../../shared/appClientUiIpc'
 import { IpcSnapshotReader } from './ipcSnapshotReader'
 
 export interface SnapshotStorePorts<T> {
-  read(): Promise<IpcResult<T>>
-  subscribe(onChanged: () => void): () => void
-  reportError(message: string): void
+  read: () => Promise<IpcResult<T>>
+  subscribe: (onChanged: () => void) => () => void
+  reportError: (message: string) => void
 }
 
 export interface SnapshotStoreState<T> {
@@ -29,10 +29,15 @@ export class SnapshotStore<T extends { revision: number }> {
   private readonly subscribers = new Set<() => void>()
   private reader: IpcSnapshotReader<T> | null = null
 
-  constructor(
-    private readonly subject: string,
-    private readonly ports: SnapshotStorePorts<T>,
-  ) {}
+    private readonly subject: string
+  private readonly ports: SnapshotStorePorts<T>
+constructor(
+    subject: string,
+    ports: SnapshotStorePorts<T>,
+  ) {
+    this.subject = subject
+    this.ports = ports
+  }
 
   start(): () => void {
     if (this.reader !== null)

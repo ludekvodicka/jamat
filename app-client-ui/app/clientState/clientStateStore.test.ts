@@ -29,7 +29,7 @@ describe('app-client-ui/app/clientState/clientStateStore', () => {
     snapshotsDirectory: string
     reports: string[]
     /** A second store over the same files, standing in for a second run of the app. */
-    reopen(): ClientStateStore
+    reopen: () => ClientStateStore
   }
 
   function fixture(): Fixture {
@@ -164,6 +164,18 @@ describe('app-client-ui/app/clientState/clientStateStore', () => {
     expect(store.loadShownWhenRemote()).toEqual([])
     expect(store.setShownWhenRemote('session:two', true)).toBe(true)
     expect(JSON.parse(readFileSync(stateFile, 'utf8'))).not.toHaveProperty('sessionsHiddenWhenRemote')
+  })
+
+  it('persists collapsed session groups across restarts, rejects invalid writes, and prunes removed groups', () => {
+    const { store, stateFile, reopen } = fixture()
+    expect(store.loadCollapsedSessionGroups()).toEqual([])
+    expect(store.saveCollapsedSessionGroups(['not-now', 'sidequests', 'none'])).toBe(true)
+    expect(reopen().loadCollapsedSessionGroups()).toEqual(['not-now', 'sidequests', 'none'])
+    expect(() => store.saveCollapsedSessionGroups(['Not An Id'])).toThrow('collapsed session groups')
+    expect(store.pruneSessionGroups(['none', 'sidequests'])).toBe(true)
+    expect(reopen().loadCollapsedSessionGroups()).toEqual(['sidequests', 'none'])
+    writeFileSync(stateFile, JSON.stringify({ schemaVersion: 2, collapsedSessionGroups: ['Not An Id'] }), 'utf8')
+    expect(reopen().loadCollapsedSessionGroups()).toEqual([])
   })
 
   it('keeps the pinned split items of each session through a restart and removes an emptied one', () => {
@@ -353,7 +365,7 @@ describe('app-client-ui/app/clientState/clientStateStore', () => {
     expect(store.pruneSessionGroups(['none', 'waiting', 'pinned'])).toBe(true)
     expect(old).toEqual([{ key: 'session:one', group: 'waiting' }, { key: 'session:two', group: 'blocked' }])
     expect(store.loadSessionGroups()).toEqual([{ key: 'session:one', group: 'pinned' }])
-    expect(JSON.parse(readFileSync(stateFile, 'utf8')).sessionGroups).toEqual(store.loadSessionGroups())
+    expect((JSON.parse(readFileSync(stateFile, 'utf8')) as { sessionGroups: unknown }).sessionGroups).toEqual(store.loadSessionGroups())
     expect(changed).toHaveBeenCalledTimes(1)
     const bytes = readFileSync(stateFile)
     expect(store.pruneSessionGroups(['none', 'waiting', 'pinned'])).toBe(true)

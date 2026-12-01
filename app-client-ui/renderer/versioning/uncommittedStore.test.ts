@@ -8,7 +8,7 @@ function storeOf(first: SessionUncommittedSnapshot) {
   let snapshot = first
   let changed = (): void => undefined
   const store = new UncommittedStore({
-    read: async () => ({ ok: true, value: snapshot }),
+    read: () => Promise.resolve({ ok: true, value: snapshot }),
     subscribe: (fire) => { changed = fire; return () => { changed = () => undefined } },
     reportError: vi.fn(),
   })

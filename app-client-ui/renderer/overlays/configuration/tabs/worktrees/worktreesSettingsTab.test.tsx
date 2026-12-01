@@ -66,8 +66,8 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
       <WorktreesSettingsTab onDirtyChange={onDirtyChange} worktreeSetupIntents={intents} />,
     )
     // Twice: the section load and the project load are two round trips off the same mount.
-    await act(async () => Promise.resolve())
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
+    await act(() => Promise.resolve(Promise.resolve()))
     return { intents, onDirtyChange, saved, savedProject, view }
   }
 
@@ -101,12 +101,12 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     const checkbox = view.container.querySelector('input[type="checkbox"]')!
     expect((checkbox as HTMLInputElement).checked).toBe(false)
 
-    await act(async () => { fireEvent.click(checkbox) })
+    await act(() => { fireEvent.click(checkbox); return Promise.resolve() })
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
     const save = [...view.container.querySelectorAll('button')]
       .find((button) => button.textContent === 'Save')!
-    await act(async () => { fireEvent.click(save) })
+    await act(() => { fireEvent.click(save); return Promise.resolve() })
 
     expect(saved).toEqual([{ node: { pnpm: { globalVirtualStore: true } } }])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
@@ -116,10 +116,10 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     const { view } = await mount({ ok: false, detail: 'config.json is latched' })
     const checkbox = view.container.querySelector('input[type="checkbox"]')!
 
-    await act(async () => { fireEvent.click(checkbox) })
+    await act(() => { fireEvent.click(checkbox); return Promise.resolve() })
     const save = [...view.container.querySelectorAll('button')]
       .find((button) => button.textContent === 'Save')!
-    await act(async () => { fireEvent.click(save) })
+    await act(() => { fireEvent.click(save); return Promise.resolve() })
 
     expect(view.container.querySelector('[role="alert"]')?.textContent)
       .toContain('config.json is latched')
@@ -151,10 +151,10 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
       const { savedProject, view } = await mount({ intent: true, projectSetup: [] })
       const box = view.container.querySelector('textarea')!
       const typed = ['pnpm i', '', '  ./boot.sh  '].join('\n')
-      await act(async () => { fireEvent.change(box, { target: { value: typed } }) })
+      await act(() => { fireEvent.change(box, { target: { value: typed } }); return Promise.resolve() })
       const save = [...view.container.querySelectorAll('button')]
         .find((button) => button.textContent === 'Save .worktree.json')!
-      await act(async () => { fireEvent.click(save) })
+      await act(() => { fireEvent.click(save); return Promise.resolve() })
       expect(savedProject).toEqual([
         { projectPath: intentConst.projectPath, setup: ['pnpm i', './boot.sh'] },
       ])
@@ -179,7 +179,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
         'worktreeSettings.get': {
-          value: async () => ({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
+          value: () => Promise.resolve({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
         },
         'worktreeSettings.save': {
           library: () => new Promise((resolve) => {
@@ -189,19 +189,19 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
             })
           }),
         },
-        'projectSetup.get': { library: async () => ({ ok: true, value: { ok: true, value: { setup: null } } }) },
-        'projectSetup.save': { library: async () => ({ ok: true, value: { ok: true } }) },
+        'projectSetup.get': { library: () => Promise.resolve({ ok: true, value: { ok: true, value: { setup: null } } }) },
+        'projectSetup.save': { library: () => Promise.resolve({ ok: true, value: { ok: true } }) },
       }),
     }
     const onDirtyChange = vi.fn()
     const view = render(<WorktreesSettingsTab onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     fireEvent.click(view.container.querySelector('input[type="checkbox"]')!)
     fireEvent.click([...view.container.querySelectorAll('button')]
       .find((button) => button.textContent === 'Save')!)
     view.unmount()
 
-    await act(async () => finish())
+    await act(() => Promise.resolve(finish()))
 
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])
   })

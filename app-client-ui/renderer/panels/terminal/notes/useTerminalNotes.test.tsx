@@ -12,7 +12,7 @@ import { ControlBridgeFixture } from '../../../ipc/fixtures/controlBridgeFixture
 describe('app-client-ui/renderer/panels/terminal/notes/useTerminalNotes', () => {
   interface Call {
     args: unknown[]
-    settle(value: unknown): void
+    settle: (value: unknown) => void
   }
 
   let gets: Call[]

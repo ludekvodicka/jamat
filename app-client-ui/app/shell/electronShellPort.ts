@@ -9,15 +9,15 @@ import type { ServiceDialogIpc } from './serviceDialogIpc'
 
 export interface ElectronShellPortDeps {
   dialogs: Pick<ServiceDialogIpc, 'confirmPairing' | 'confirmInboundAccess' | 'confirmMainWindowClose'>
-  parent(): BrowserWindow | null
+  parent: () => BrowserWindow | null
   tabs: TabRequestPort
   groups: Pick<ClientStateStore, 'loadSessionGroups' | 'assignSessionGroup' | 'inheritSessionGroup' | 'saveSessionGroups' | 'pruneSessionGroups' | 'onSessionGroupsChanged'>
   /** The Jamat logo every notice carries. */
-  noticeIcon(): NativeImage
+  noticeIcon: () => NativeImage
   /** The same logo as a PNG file, for the Windows toast XML. */
-  noticeLogoFile(): string
-  restart(reason: string): Promise<boolean>
-  quit(): void
+  noticeLogoFile: () => string
+  restart: (reason: string) => Promise<boolean>
+  quit: () => void
 }
 
 export class ElectronShellPort implements ShellPort {
@@ -106,22 +106,22 @@ export class ElectronShellPort implements ShellPort {
 
   openExternal(url: string): Promise<void> { return shell.openExternal(url) }
 
-  async clipboardForPaste(): Promise<ShellClipboardRead> {
+  clipboardForPaste(): Promise<ShellClipboardRead> {
     const text = ClipboardAccess.readText()
-    if (text.length > 0) return { kind: 'text', text }
+    if (text.length > 0) return Promise.resolve({ kind: 'text', text })
     const path = ClipboardAccess.readFileDrop()
-    if (path !== null) return { kind: 'file', path }
+    if (path !== null) return Promise.resolve({ kind: 'file', path })
     const image = ClipboardAccess.readImage(PastedFileStore.imageBytesMaxConst)
-    if (image.kind === 'none') return { kind: 'empty' }
-    else if (image.kind === 'image') return image
-    else if (image.kind === 'too-large') return image
+    if (image.kind === 'none') return Promise.resolve({ kind: 'empty' })
+    else if (image.kind === 'image') return Promise.resolve(image)
+    else if (image.kind === 'too-large') return Promise.resolve(image)
     else throw new Error(`Unknown clipboard read: ${JSON.stringify(image satisfies never)}`)
   }
 
   restart(reason: string): Promise<boolean> { return this.deps.restart(reason) }
   quit(): void { this.deps.quit() }
 
-  private async assignGroup(change: ShellGroupChange): Promise<ShellGroupWrite> {
+  private assignGroup(change: ShellGroupChange): Promise<ShellGroupWrite> {
     let ok: boolean
     if (change.kind === 'assign') ok = this.deps.groups.assignSessionGroup(change.key, change.group)
     else if (change.kind === 'inherit') ok = this.deps.groups.inheritSessionGroup(change.parentKey, change.key)
@@ -129,7 +129,7 @@ export class ElectronShellPort implements ShellPort {
     else if (change.kind === 'prune') ok = this.deps.groups.pruneSessionGroups(change.groupIds)
     else throw new Error(`Unknown session group change: ${JSON.stringify(change satisfies never)}`)
     const assignments = this.sessionGroups.assignments()
-    return { ok, assignments }
+    return Promise.resolve({ ok, assignments })
   }
 
   dispose(): void {

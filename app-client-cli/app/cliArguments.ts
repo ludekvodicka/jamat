@@ -120,6 +120,16 @@ export class CliArguments {
       flags: ['--self'],
       mutation: false,
     },
+    'sessions close': {
+      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'],
+      flags: [],
+      mutation: true,
+    },
+    'sessions purge': {
+      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'],
+      flags: [],
+      mutation: true,
+    },
     'sessions remove': {
       options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'],
       flags: ['--erase'],

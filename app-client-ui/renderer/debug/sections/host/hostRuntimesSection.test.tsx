@@ -44,7 +44,7 @@ describe('app-client-ui/renderer/debug/sections/host/hostRuntimesSection', () =>
     // A shell is never classified, and the row says so rather than guessing a state for it. Read out
     // of THAT row's Work cell: the fixture draws em-dashes in other columns whatever the verdict is,
     // so counting them across the table passed with the classifier answering `unclassified`.
-    const shellRow = view.getByText('shell-1').closest('tr') as HTMLTableRowElement | null
+    const shellRow = view.getByText('shell-1').closest<HTMLTableRowElement>('tr')
     if (shellRow === null)
       throw new Error('The table drew no row for shell-1')
     expect([...shellRow.cells].at(-1)?.textContent).toBe('—')

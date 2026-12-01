@@ -7,14 +7,14 @@ import type { IpcResult } from '../../shared/appClientUiIpc'
 import { ErrorText } from '../../shared/errorText'
 
 export interface SessionRestartChainPorts {
-  read(): Promise<IpcResult<SessionsSnapshot>>
-  subscribe(onChanged: () => void): () => void
-  reopen(sessionId: string): Promise<IpcResult<SessionsOpResult>>
-  reportError(message: string): void
-  openSessionIds(): Promise<readonly string[]>
-  publishSessionRestarted(sessionId: string): Promise<void>
+  read: () => Promise<IpcResult<SessionsSnapshot>>
+  subscribe: (onChanged: () => void) => () => void
+  reopen: (sessionId: string) => Promise<IpcResult<SessionsOpResult>>
+  reportError: (message: string) => void
+  openSessionIds: () => Promise<readonly string[]>
+  publishSessionRestarted: (sessionId: string) => Promise<void>
   /** Injected by the tests; the shell leaves it to the clock. */
-  now?(): number
+  now?: () => number
 }
 
 /**
@@ -40,7 +40,10 @@ export class SessionRestartChain {
   private readonly armedAt: number
   private ran = false
 
-  constructor(private readonly ports: SessionRestartChainPorts) {
+  private readonly ports: SessionRestartChainPorts
+
+  constructor(ports: SessionRestartChainPorts) {
+    this.ports = ports
     this.armedAt = this.now()
   }
 
@@ -82,7 +85,7 @@ export class SessionRestartChain {
       // Fresh truth immediately before acting: everything that happened while the queue was being
       // worked through gets its say, and none of it stops the rest.
       const current = await this.infoOf(sessionId)
-      if (current === null || !await this.restartable(current)) continue
+      if (current === null || !this.restartable(current)) continue
       const answer = await this.ports.reopen(sessionId)
       if (!answer.ok) {
         this.ports.reportError(`Restarting ${sessionId} failed: ${answer.error}`)
@@ -116,7 +119,7 @@ export class SessionRestartChain {
    * in flight, an install session belonging to another - and a copy of somebody else's refusals is
    * a copy that drifts the day one of them changes.
    */
-  private async restartable(info: SessionInfo): Promise<boolean> {
+  private restartable(info: SessionInfo): boolean {
     if (info.life !== 'lost' || info.completed === true) return false
     if (!info.admits.includes('restart')) return false
     return true

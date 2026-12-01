@@ -92,7 +92,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
           },
         },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+      ;(window as unknown as { appClient: unknown }).appClient = bridge
     }
 
     private response(method: string, value: unknown, detail = 'bridge rejected'): Promise<unknown> {

@@ -6,8 +6,8 @@ import { IpcSnapshotReader } from '../../ipc/ipcSnapshotReader'
 import { PanelSplitParams, type PanelSplitItem } from '../../widgets/tabs/panelSplit'
 
 export interface SharedSessionViewPorts {
-  read(cursor: SessionOpenCursor): Promise<IpcResult<SessionOpenPage>>
-  subscribe(changed: () => void): () => void
+  read: (cursor: SessionOpenCursor) => Promise<IpcResult<SessionOpenPage>>
+  subscribe: (changed: () => void) => () => void
 }
 interface Consumption { epoch: string | null; through: number; seen: string[]; overflow: SessionOpen[] }
 

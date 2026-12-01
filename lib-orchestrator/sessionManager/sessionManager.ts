@@ -71,6 +71,7 @@ import { AgentPresets } from './launch/agentPresets'
 import { FinalizeSteps } from '../worktrees/worktreeFinish'
 import { LandedRows } from '../worktrees/worktreeLanding'
 import { LaunchBackoff } from './lifecycle/launchBackoff'
+import { OperationOutcomes } from './lifecycle/operationOutcomes'
 import type { ReconcileChange } from './lifecycle/reconciler'
 import { MainFinishFlow } from './lifecycle/mainFinishFlow'
 import type { MainFinishPort } from './mainFinishPort.types'
@@ -511,8 +512,11 @@ export class SessionManager {
   private lastReconcile: Omit<HostDebugStatus['reconcile'], 'refreshPending'> =
     { lastAt: null, lastReason: null, lastListingOk: null }
   private lastTickAt: number | null = null
-  /** The first poll archives, then one in an hour: records only move once they are a week old. */
+  /** The first poll archives and sweeps, then one sweep in an hour; clean ends also trigger coalesced archival. */
   private lastArchiveAt = Number.NEGATIVE_INFINITY
+  private archivingEnded: Promise<void> | null = null
+  private archiveEndedPending = false
+  private readonly restartingHostSessions = new Set<string>()
   private launchViewValue: HostDebugStatus['launch'] | null = null
 
   private readonly deps: SessionManagerDeps
@@ -812,6 +816,11 @@ export class SessionManager {
   /** Whether `sessionId` has a record; null until the records file has been read, when nobody can tell. */
   knowsSession(sessionId: string): boolean | null {
     return this.records === null ? null : this.records.get(sessionId) !== null
+  }
+
+  /** Whether `sessionId` exists only in the archive (used by `sessions.remove` after auto-archive, V2). */
+  hasArchivedSession(sessionId: string): boolean {
+    return this.records !== null && this.records.get(sessionId) === null && this.records.getAny(sessionId) !== null
   }
 
   snapshot(): SessionsSnapshot {
@@ -1325,12 +1334,6 @@ export class SessionManager {
   async openHistorySession(
     spec: SessionHistoryOpenSpec,
   ): Promise<SessionsOpResult<{ sessionId: string; tabTitle: string }>> {
-    await this.lifecycle()
-    for (const record of this.records?.archived() ?? []) {
-      if (record.agent?.agentId !== spec.agentId || record.agent.nativeSessionId !== spec.nativeSessionId) continue
-      const refused = await this.restored(record.sessionId)
-      if (refused !== null) return refused
-    }
     return this.tabTitled(this.operate((lifecycle) => lifecycle.openHistory(spec)))
   }
 
@@ -1338,7 +1341,7 @@ export class SessionManager {
   private async restored(sessionId: string): Promise<{ ok: false; code: 'op-rejected'; detail: string } | null> {
     await this.lifecycle()
     if (await this.records?.restore(sessionId) !== false) return null
-    return { ok: false, code: 'op-rejected', detail: `Session ${sessionId} is archived and could not be moved back to the records` }
+    return OperationOutcomes.archivedRestoreFailed(sessionId)
   }
 
   async historyReferences(
@@ -1656,25 +1659,35 @@ export class SessionManager {
   async eraseSession(sessionId: string): Promise<SessionsOpResult<SessionErasure>> {
     await this.lifecycle()
     const records = this.records
-    let record = records?.get(sessionId) ?? null
-    if (records === null || record === null) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    if (records === null) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    if (records.get(sessionId) === null && records.getAny(sessionId) !== null) {
+      if (!await records.restore(sessionId))
+        return { ok: false, code: 'records-latched', detail: `Session ${sessionId} is archived and could not be moved back to the records; nothing was erased` }
+    }
+    let record = records.get(sessionId)
+    if (record === null) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
     if (!this.admitsOf(record).includes('erase'))
       return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} cannot be erased: only an agent session that is not a run can, and one with a worktree only after its Finish` }
-    if (record.life === 'live' || record.life === 'starting') {
-      const stopped = await this.stopSession(sessionId)
-      if (!stopped.ok) return stopped
-      const ended = await this.awaitEnded(sessionId, 'nothing was erased', 'erase it again in a moment')
-      if (!ended.ok) return ended
-      record = ended.value
-    }
-    const runs = records.list().filter((one) => one.scriptOf?.sessionId === sessionId).map((one) => one.sessionId)
-    const conversations = SessionPurge.conversationIdsOf(record)
-    const forks = records.listAll().filter((one) => one.sessionId !== sessionId
-      && one.agent?.forkParentId !== undefined && conversations.includes(one.agent.forkParentId))
     this.erasing.add(sessionId)
     let removed: SessionsOpResult
-    try { removed = await this.removeSession(sessionId) }
-    finally { this.erasing.delete(sessionId) }
+    let runs: string[]
+    let forks: SessionRecord[]
+    try {
+      if (record.life === 'live' || record.life === 'starting') {
+        const stopped = await this.stopSession(sessionId)
+        if (!stopped.ok) return stopped
+        const ended = await this.awaitEnded(sessionId, 'nothing was erased', 'erase it again in a moment')
+        if (!ended.ok) return ended
+        record = ended.value
+      }
+      runs = records.list().filter((one) => one.scriptOf?.sessionId === sessionId).map((one) => one.sessionId)
+      const conversations = SessionPurge.conversationIdsOf(record)
+      forks = records.listAll().filter((one) => one.sessionId !== sessionId
+        && one.agent?.forkParentId !== undefined && conversations.includes(one.agent.forkParentId))
+      removed = await this.removeSession(sessionId)
+    } finally {
+      this.erasing.delete(sessionId)
+    }
     if (!removed.ok) return removed
     if (records.get(sessionId) !== null)
       return {
@@ -2033,6 +2046,10 @@ export class SessionManager {
       stop: (sessionId) => this.finalizeSession(sessionId, { expect: 'stop' }),
       remove: async (sessionId) => {
         const ended = await this.awaitEnded(sessionId, 'remove it by hand', 'remove it by hand')
+        if (!ended.ok && ended.code === 'not-found' && this.records?.getAny(sessionId) !== null) {
+          this.deps.onRemovedItself?.(sessionId)
+          return { ok: true, value: undefined }
+        }
         const removed = ended.ok ? await this.removeSession(sessionId) : ended
         if (removed.ok) this.deps.onRemovedItself?.(sessionId)
         return removed
@@ -2305,20 +2322,25 @@ export class SessionManager {
       const until = clock.now() + SessionManager.exitBudgetMillisecondsConst
       while (this.client.controllerLeaseId() === null && clock.now() < until)
         await clock.wait(SessionManager.exitPollMillisecondsConst)
-      await this.reconcileNow(lifecycle, 'operation')
+      for (const sessionId of prepared.value.sessions) this.restartingHostSessions.add(sessionId)
       const failures: string[] = []
-      for (const sessionId of prepared.value.sessions) {
-        // A worktree worker came back through its liveness inside that reconcile; asking again would be
-        // refused by the Finish that holds its worktree and read as a failure (UA1-J10-6).
-        const life = this.records?.get(sessionId)?.life
-        if (life === 'live' || life === 'starting') continue
-        try {
-          const reopened = await lifecycle.reopen(sessionId, 'restore')
-          if (!reopened.ok && reopened.code !== 'live-refused')
-            failures.push(`${sessionId}: ${reopened.detail}`)
-        } catch (error) {
-          failures.push(`${sessionId}: ${ErrorText.of(error)}`)
+      try {
+        await this.reconcileNow(lifecycle, 'operation', { skipAutoArchive: true })
+        for (const sessionId of prepared.value.sessions) {
+          // A worktree worker came back through its liveness inside that reconcile; asking again would be
+          // refused by the Finish that holds its worktree and read as a failure (UA1-J10-6).
+          const life = this.records?.get(sessionId)?.life
+          if (life === 'live' || life === 'starting') continue
+          try {
+            const reopened = await lifecycle.reopen(sessionId, 'restore')
+            if (!reopened.ok && reopened.code !== 'live-refused')
+              failures.push(`${sessionId}: ${reopened.detail}`)
+          } catch (error) {
+            failures.push(`${sessionId}: ${ErrorText.of(error)}`)
+          }
         }
+      } finally {
+        for (const sessionId of prepared.value.sessions) this.restartingHostSessions.delete(sessionId)
       }
       const serviceParents = new Set(prepared.value.services.map((service) => service.parentId))
       while ([...serviceParents].some((id) => this.records?.get(id)?.life === 'starting') && clock.now() < until) {
@@ -2526,6 +2548,7 @@ export class SessionManager {
   private async reconcileNow(
     lifecycle: SessionLifecycle,
     reason: ReconcileReason,
+    options?: { skipAutoArchive?: boolean },
   ): Promise<void> {
     const listed = await this.client.runtimeList()
     this.lastReconcile = { lastAt: Date.now(), lastReason: reason, lastListingOk: listed.ok }
@@ -2535,6 +2558,15 @@ export class SessionManager {
     const listing = listed.ok ? listed.value : null
     if (listing !== null) this.applyListing(listing)
     const changes = await lifecycle.reconcile(listing, this.heldParents(Date.now()))
+    if (options?.skipAutoArchive !== true) {
+      let cleanlyEndedCount = 0
+      for (const change of changes) {
+        if (change.kind !== 'mark-ended') continue
+        const record = this.records?.get(change.sessionId)
+        if (record !== undefined && record !== null && SessionOutcomes.of(record) === 'finished') cleanlyEndedCount += 1
+      }
+      if (cleanlyEndedCount > 0) this.requestArchiveEnded('Archiving cleanly ended sessions')
+    }
     await this.publishTerminalRefs()
     if (listing !== null) await this.workerLiveness?.observe(this.records?.list() ?? [], (text) => this.deps.onError(text))
     if (listing !== null) {
@@ -2705,6 +2737,7 @@ export class SessionManager {
       modelFor: this.deps.modelFor,
       effortFor: this.deps.effortFor,
       finishing: (sessionId) => this.finishing.has(sessionId),
+      erasing: (sessionId) => this.erasing.has(sessionId),
     })
     this.finishDriver = lifecycle.svnActions
     // Fired rather than awaited: the reconcile loop that produces it holds the one queue every
@@ -2771,23 +2804,48 @@ export class SessionManager {
       if (this.worktreeRecovery !== null) this.detach(this.worktreeRecovery.retry(), 'The interrupted worktree recovery')
       if (this.lastTickAt - this.lastArchiveAt >= SessionManager.archiveEveryMillisecondsConst) {
         this.lastArchiveAt = this.lastTickAt
-        this.detach(this.archiveEnded(), 'The archive of ended sessions')
+        this.requestArchiveEnded('The archive of ended sessions')
+        this.detach(this.sweepEphemeralFiles(), 'Sweeping stale ephemeral session files')
       }
     } finally {
       this.armPoll()
     }
   }
 
-  /** Old ended records leave the records file; a landed row still waiting for its UPDATE stays. */
+  private requestArchiveEnded(reason: string): void {
+    if (this.archivingEnded !== null) {
+      this.archiveEndedPending = true
+      return
+    }
+    const run = this.runArchiveEndedLoop().finally(() => {
+      this.archivingEnded = null
+    })
+    this.archivingEnded = run
+    this.detach(run, reason)
+  }
+
+  private async runArchiveEndedLoop(): Promise<void> {
+    do {
+      this.archiveEndedPending = false
+      await this.archiveEnded()
+    } while (this.archiveEndedPending && this.started)
+  }
+
+  /** Cleanly ended records leave the active records file; held, in-flight, and un-updated landed rows stay. */
   private async archiveEnded(): Promise<void> {
     const previouslyArchived = new Set((this.records?.archived() ?? []).map((record) => record.sessionId))
-    const moved = await this.records?.archiveEnded(Date.now(), (record) => LandedRows.landingOf(record) === null || record.completed === true) ?? 0
+    const held = this.heldParents(Date.now())
+    const moved = await this.records?.archiveEnded((record) => !this.erasing.has(record.sessionId)
+      && !this.finishing.has(record.sessionId)
+      && !this.switchingAccounts.has(record.sessionId)
+      && !this.restartingHostSessions.has(record.sessionId)
+      && !held.has(record.sessionId)
+      && LandedRows.landingOf(record) === null) ?? 0
     if (moved > 0) {
       const newlyArchived = (this.records?.archived() ?? []).filter((record) => !previouslyArchived.has(record.sessionId))
       await this.cleanArchivedEphemeralFiles(newlyArchived)
       this.changed()
     }
-    await this.sweepEphemeralFiles()
   }
 
   private async cleanRemovedEphemeralFiles(removed: readonly SessionRecord[]): Promise<void> {

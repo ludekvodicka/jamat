@@ -1,4 +1,3 @@
-/// <reference path="./processes/buildIdentity.d.ts" />
 import { ElectronShellPort } from './shell/electronShellPort'
 import { TabWindowRouter } from './shell/tabWindowRouter'
 import { ServiceFileViewerShellIpc } from './shell/serviceFileViewerShellIpc'
@@ -190,7 +189,7 @@ export class MainHub {
         else if (kind === 'orchestrator') {
           if (!this.privateChannel) throw new Error('Orchestration channel is not brokered')
           return { message: { type: 'initialize', identity, bootstrap: { ...this.bootstrap, shell: this.shellSnapshot() } }, ports: [this.privateChannel.port2] }
-        } else throw new Error('Unknown child process: ' + kind)
+        } else throw new Error(`Unknown child process: ${String(kind)}`)
       },
       record: event => this.perf.event(event),
       fork: kind => {
@@ -198,11 +197,11 @@ export class MainHub {
           case 'gateway': return utilityProcess.fork(context.gatewayBundlePath, [], { serviceName: 'Jamat gateway' })
           case 'orchestrator': {
             const child = utilityProcess.fork(context.orchestratorBundlePath, [], { serviceName: 'Jamat orchestrator', stdio: 'pipe' })
-            child.stdout?.on('data', bytes => process.stdout.write(bytes))
-            child.stderr?.on('data', bytes => process.stderr.write(bytes))
+            child.stdout?.on('data', (bytes: Buffer | string) => process.stdout.write(bytes))
+            child.stderr?.on('data', (bytes: Buffer | string) => process.stderr.write(bytes))
             return child
           }
-          default: throw new Error(`Unknown child process: ${kind}`)
+          default: throw new Error(`Unknown child process: ${String(kind)}`)
         }
       },
       onExit: onChildExit,
@@ -210,17 +209,17 @@ export class MainHub {
         if (message.type === 'host-connection') throw new Error('Host connection belongs to the gateway-orchestrator port')
         if (kind === 'gateway') this.gatewayCalls.receive(message)
         else if (kind === 'orchestrator') this.orchestratorClient.receive(message)
-        else throw new Error('Unknown child process: ' + kind)
+        else throw new Error(`Unknown child process: ${String(kind)}`)
       },
       onHeartbeat: kind => {
         if (kind === 'gateway') this.gatewayCalls.alive()
         else if (kind === 'orchestrator') this.orchestratorClient.alive()
-        else throw new Error('Unknown child process: ' + kind)
+        else throw new Error(`Unknown child process: ${String(kind)}`)
       },
       onClosed: kind => {
         if (kind === 'gateway') { this.gatewayCalls.close(); this.remoteState = { revision: 0, outbound: [], inbound: [] }; this.remoteMedia.reconcile() }
         else if (kind === 'orchestrator') this.orchestratorClient.close()
-        else throw new Error('Unknown child process: ' + kind)
+        else throw new Error(`Unknown child process: ${String(kind)}`)
       },
       report: message => this.report(message),
     })
@@ -276,10 +275,8 @@ export class MainHub {
     )
     this.dialogIpc = new ServiceDialogIpc((sender) => {
       const windowId = this.workspaceWindows.windowIdOf(sender)
-      return (windowId === null
-        ? null
-        : this.workspaceWindows.window(windowId)?.windowHandle() ?? null)
-        ?? this.workspaceWindows.main().windowHandle()
+      const handle = windowId === null ? null : this.workspaceWindows.window(windowId)?.windowHandle()
+      return handle ?? this.workspaceWindows.main().windowHandle()
     })
     this.shell = new ElectronShellPort({ dialogs: this.dialogIpc, parent: () => this.workspaceWindows.main().windowHandle(),
       tabs: this.tabWindowRouter, groups: this.store, noticeIcon: () => WindowIcon.of(null),
@@ -753,9 +750,9 @@ export class MainHub {
       if (value === panelId)
         return true
       if (Array.isArray(value))
-        pending.push(...value)
+        pending.push(...(value as unknown[]))
       else if (typeof value === 'object' && value !== null)
-        pending.push(...Object.values(value))
+        pending.push(...Object.values(value as Record<string, unknown>))
     }
     return false
   }
@@ -773,7 +770,7 @@ export class MainHub {
     })
   }
 
-  private static assertSmokeIcon(label: string, icon: { isEmpty(): boolean }): void {
+  private static assertSmokeIcon(label: string, icon: { isEmpty: () => boolean }): void {
     if (icon.isEmpty())
       throw new Error(`Smoke ${label} window icon is empty`)
   }

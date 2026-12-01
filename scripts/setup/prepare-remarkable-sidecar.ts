@@ -15,7 +15,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { buildSync } from 'esbuild'
+
+import { bunBundle } from '../release/bunBundle.js'
 
 type NodeArchiveFormat = 'tar.gz' | 'zip'
 
@@ -69,6 +70,9 @@ interface RemarkableSidecarResourceManifest {
 
 class PrepareRemarkableSidecar {
   private static readonly repoRootConst = resolve(import.meta.dirname, '..', '..')
+  private static readonly bootstrapFileConst = join(
+    PrepareRemarkableSidecar.repoRootConst, 'scripts', 'setup', 'remarkable-sidecar-bootstrap.ts',
+  )
   private static readonly recipeDirConst = join(
     PrepareRemarkableSidecar.repoRootConst,
     'configs',
@@ -100,7 +104,7 @@ class PrepareRemarkableSidecar {
     try {
       const nodeRoot = PrepareRemarkableSidecar.extractNode(archive, extraction, recipe)
       PrepareRemarkableSidecar.installProductionTree(staging, nodeRoot)
-      const manifest = PrepareRemarkableSidecar.prepareResource(staging, nodeRoot, recipe)
+      const manifest = await PrepareRemarkableSidecar.prepareResource(staging, nodeRoot, recipe)
       PrepareRemarkableSidecar.publish(staging, join(platformRoot, 'current'))
       const size = PrepareRemarkableSidecar.sizeOf(join(platformRoot, 'current'))
       console.log(`[setup:remarkable-sidecar] ${recipe.platformId}: ${manifest.bundleId}`)
@@ -286,11 +290,11 @@ class PrepareRemarkableSidecar {
     return executable
   }
 
-  private static prepareResource(
+  private static async prepareResource(
     staging: string,
     nodeRoot: string,
     recipe: RemarkableSidecarRecipe,
-  ): RemarkableSidecarResourceManifest {
+  ): Promise<RemarkableSidecarResourceManifest> {
     const nodeExecutable = PrepareRemarkableSidecar.copyNodeRuntime(staging, nodeRoot)
     const cliPackageDir = join(staging, 'node_modules', ...recipe.cli.package.split('/'))
     const cliPackageFile = join(cliPackageDir, 'package.json')
@@ -308,19 +312,14 @@ class PrepareRemarkableSidecar {
     if (!existsSync(packageEntry))
       throw new Error(`installed CLI entry does not exist: ${packageEntry}`)
     const cliEntryFile = join(staging, 'start.cjs')
-    const cliPath = JSON.stringify(`./${PrepareRemarkableSidecar.relativePath(staging, packageEntry)}`)
-    const bootstrap = buildSync({
-      stdin: {
-        contents: `import { NodeTlsTrust } from './lib-orchestrator/shared/nodeTlsTrust';\n`
-          + `NodeTlsTrust.install();\nimport(${cliPath});\n`,
-        resolveDir: PrepareRemarkableSidecar.repoRootConst,
-        sourcefile: 'remarkable-bootstrap.ts',
-      },
-      outfile: cliEntryFile, bundle: true, platform: 'node', format: 'cjs', target: 'node22',
-      external: [cliPath.slice(1, -1)], logLevel: 'warning',
+    const cliPath = `./${PrepareRemarkableSidecar.relativePath(staging, packageEntry)}`
+    // Bun matches an exact relative external only from an entry at the working directory's root;
+    // a wildcard over the CLI's directory matches from scripts/setup too.
+    await bunBundle({
+      outputs: { [cliEntryFile]: PrepareRemarkableSidecar.bootstrapFileConst },
+      define: { __JAMAT_V3_REMARKABLE_CLI_ENTRY__: JSON.stringify(cliPath) },
+      external: [`${cliPath.slice(0, cliPath.lastIndexOf('/'))}/*`],
     })
-    if (bootstrap.warnings.length)
-      throw new Error('The reMarkable TLS bootstrap could not be bundled without warnings')
     const cliLicenseFile = join(cliPackageDir, 'LICENSE')
     if (!existsSync(cliLicenseFile))
       throw new Error('installed CLI package has no LICENSE')

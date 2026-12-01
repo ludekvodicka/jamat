@@ -17,7 +17,7 @@ import type { IpcResult } from '../../../../shared/appClientUiIpc'
  * repository's.
  */
 export function TerminalPostMortem(props: {
-  read(): Promise<IpcResult<SessionTranscriptReading>>
+  read: () => Promise<IpcResult<SessionTranscriptReading>>
   sessionId: string
   outcome: SessionOutcome
   endedAt: number | null

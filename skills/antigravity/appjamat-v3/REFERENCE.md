@@ -170,22 +170,23 @@ repeated blind Enters, submit somebody else's draft, or treat truncated/ambiguou
 
 ## Commands
 
-`<session selector>` means exactly one of `--session-id ID` or `--number NNN|i34|NNN-i34|NNN-NNN|NNN-NNN-i34|i34-NNN`.
+`<session selector>` means exactly one of `--session-id ID` or `--number NNN|REF|NNN-REF|NNN-NNN|NNN-NNN-REF|REF-NNN` (where `REF` is a reference id such as `i34`, `U9`, `pr1200`, `F1-9`, or `F2-0B`).
 A lone session UUID after the command words counts as `--session-id` (`tabs open-file <UUID> --path
 PATH`); beside another selector it is refused. Commands with a number may also take
-`--working-directory PATH` for exact disambiguation. Selecting by `NNN` or `i34` matches a dual-id
-session `NNN-i34` as well; when several sessions share a reference id (`218-i34` and `225-i34`),
+`--working-directory PATH` for exact disambiguation. Selecting by `NNN` or `REF` matches a dual-id
+session `NNN-REF` as well; when several sessions share a reference id (`218-i34` and `225-i34`),
 `--number i34` answers `conflict` with the candidates listed. `--help` or `-h` answers, without discovery, the options and flags of every
 command that starts with the words before it (`sessions --help`).
 
 **Session numbers and reference IDs on `sessions create`:** Every session in a catalog project gets
 a sequential project number (`218`). Whenever a session belongs to an external item (ticket `i8`,
-plan unit `U9`, PR `pr1200`, review todo `r42`), **pass `--number <ref>`** (1-3 letters + 1-6
-digits, e.g. `--number i8`). Jamat places both IDs in the fork slot as `218-i8 - <title>` (worktree
-`218-i8-<slug>`), separates them in `titleParts` (`{ number: "218-i8", sessionNumber: "218",
-reference: "i8", name }`), and preserves `-i8` on forks (`218-219-i8`). Outside a catalog project
-(no counter), `--number i8` stands alone as `i8 - <title>`. Digits alone (`--number 218`) are
-refused; omit `--number` when no external reference applies.
+plan unit `U9`, PR `pr1200`, wave/sub-unit `F1-9`, `F2-0B`, `W3-14`), **pass `--number <ref>`**
+(1-3 letters + 1-6 digits, with an optional `-<1-2 digits>[0-2 letters]` sub-unit). Jamat places
+both IDs in the fork slot as `218-i8 - <title>` or `148-F1-9 - <title>` (worktree `218-i8-<slug>`,
+`148-f1-9-<slug>`), separates them in `titleParts` (`{ number: "148-F1-9", sessionNumber: "148",
+reference: "F1-9", name }`), and preserves `-F1-9` on forks (`148-149-F1-9`). Outside a catalog
+project (no counter), `--number F1-9` stands alone as `F1-9 - <title>`. Digits alone (`--number 218`)
+are refused; omit `--number` when no external reference applies.
 
 | Intent | Arguments after the wrapper |
 |---|---|
@@ -206,7 +207,7 @@ refused; omit `--number` when no external reference applies.
 | Update a main copy | `sessions update-main <session selector>\|--self [--confirm-live ID,ID]` |
 | Worktree results | `sessions worktree-results [--tag TAG] [--session-id ID] [--unacknowledged]`, `sessions acknowledge-worktree-result --action-id ID` |
 | Propose the commit message | `commit propose --self --message TEXT\|--message-file FILE [--directory DIR]` |
-| Remove an ended session | `sessions remove <session selector> [--working-directory PATH] [--erase]` |
+| Close or purge an ended session | `sessions close <session selector> [--working-directory PATH]` (keeps conversation in History), `sessions purge <session selector> [--working-directory PATH]` (permanently deletes from disk, local only); backward-compatible alias `sessions remove <session selector> [--working-directory PATH] [--erase]` |
 | End or repair a worktree session | `sessions discard-worktree\|cleanup-worktree <session selector>`, `sessions retry-setup <session selector> [--acknowledge-setup HASH]`; see Worktree sessions below |
 | Script runs and their logs | `sessions scripts <session selector>\|--self [--run-id ID]`; see Script runs below |
 | Run a command or service as a child of a session | `sessions scripts run <session selector>\|--self --command TEXT [--kind requested\|service] [--cwd DIR] [--title TEXT] [--wait [--timeout-ms N]]` |
@@ -819,22 +820,26 @@ reading the record would count it as a number the project spent. `--title "2026 
 that fails: three or more leading digits are a number to every reader, and such a title left the
 project counting on from 2026.
 
-`--number LABEL` on a create attaches an external reference id to the session (one to three letters
-then up to six digits, such as `--number i34` for issue 34 or `--number U9` for unit 9). Inside a
-catalog project (or its worktree), Jamat still allocates the project's next session number and pairs
-both IDs in the fork slot as `NNN-i34 - <title>` (and `NNN-i34-<slug>` for a worktree). `titleParts`
-exposes them separately as `{ number: "NNN-i34", sessionNumber: "NNN", reference: "i34", name }`,
-and a fork becomes `NNN-MMM-i34`. Outside a catalog project (`--directory` with no counter), the
-reference id stands alone (`i34 - <title>`, fork `i34-NNN`).
+`--number LABEL` on a create attaches an external reference id to the session (1-3 letters + 1-6
+digits, with an optional `-<1-2 digits>[0-2 letters]` sub-unit, such as `--number i34`, `--number U9`,
+`--number F1-9`, or `--number F2-0B`). Inside a catalog project (or its worktree), Jamat still
+allocates the project's next session number and pairs both IDs in the fork slot as `NNN-i34 - <title>`
+or `NNN-F1-9 - <title>` (and `NNN-f1-9-<slug>` for a worktree). `titleParts` exposes them separately
+as `{ number: "NNN-F1-9", sessionNumber: "NNN", reference: "F1-9", name }`, and a fork becomes
+`NNN-MMM-F1-9`. Outside a catalog project (`--directory` with no counter), the reference id stands
+alone (`i34 - <title>`, `F1-9 - <title>`, fork `F1-9-NNN`).
 
 Digits alone are refused: `--number 014` answers `invalid-request` before any discovery, because an
 allocated number is the answering computer's to hand out. Claim one through `--title "014 - name"`
 instead, and only when that project has already reached it. `--number` and a `--title` that already
-begins with a number are refused together - one create, one prefix.
+begins with a number or reference token are refused together - one create, one prefix.
 
-A name that would read back as a number is refused for the same reason it always was, and the custom
-shape widens what that catches: `--title "x64 build"` is now refused because `x64` reads as a number.
-Put a word in front of it, or make it the reference id: `--number x64 --title "build"`.
+Inside a catalog project, a `--title` without an allocated `sessionNumber` still receives the
+project's `NNN` prefix even when its first word looks like a reference token (`--title "F1 rollout"`
+becomes `NNN - F1 rollout`; pass `--number F1-9 --title "rollout"` to place it in the reference slot
+as `NNN-F1-9 - rollout`). On a prefixless session rename (`setDetails`), a name beginning with a
+session number or reference shape (`2026 ...`, `x64 ...`, `F1-9 ...`) is refused because without a
+prefix it would reparse as one.
 
 Two sessions may carry the same reference id (for example `218-i34` and `225-i34`), so `--number
 i34` answers `conflict` with the candidates; select by `218-i34`, `218`, or add `--working-directory
@@ -864,23 +869,28 @@ by hand: an agent creating sessions for somebody else's backlog gives every one 
 colour, so the tree tells automatic work from a person's own without reading titles. Do not send it
 with `--computer` to a machine whose build predates the option, which refuses the whole create.
 
-`sessions remove` deletes an ended session from the list, as the tree's Remove does. It never stops
-anything: a live session answers `conflict` (exit 4) with `data.sourceCode: 'live-refused'`, so stop
-or finalize it first. An SVN worktree goes with the session when nothing is left in it; a worktree
-that published stays as a landed row until its main copy holds those revisions (UPDATE), and a
-Remove of that row then removes it. One with changes answers `conflict` with `data.sourceCode: 'dirty'` (Finish it with Commit or Discard), and one
-a process holds `conflict` with `'locked'` (it goes with its session once released). A Git worktree
-and its branch stay on disk. `--computer` routes to the named source; an older Jamat answers
-`unavailable` (exit 6).
+`sessions close` (and backward-compatible `sessions remove`) closes an ended session from the
+Sessions tree, as the tree's End session does, while archiving agent conversations into History
+(`Ctrl+H`). It also succeeds when a cleanly finalized session was already auto-archived into
+`session-records-archive.json`. It never stops anything: a live session answers `conflict` (exit 4)
+with `data.sourceCode: 'live-refused'`, so stop or finalize it first. An SVN worktree goes with the
+session when nothing is left in it; a worktree that published stays as a landed row until its main
+copy holds those revisions (UPDATE), and closing that row then removes it from the tree. One with
+changes answers `conflict` with `data.sourceCode: 'dirty'` (Finish it with Commit or Discard), and
+one a process holds `conflict` with `'locked'` (it goes with its session once released). A Git
+worktree and its branch stay on disk. `--computer` routes to the named source; an older Jamat
+answers `unavailable` (exit 6).
 
-`sessions remove --erase` is the tree's Prune session, for an agent session that must
-not stay on this computer. After the Remove it deletes the agent's conversation (Claude transcript,
+`sessions purge` (and backward-compatible `sessions remove --erase`) is the tree's Purge session,
+for an agent session that must not stay on this computer. After closing the row (or restoring an
+already-archived id first) it permanently deletes the agent's conversation (Claude transcript,
 sub-agents, file history, prompt history lines, temporary folder; Codex `thread/delete` plus its
-prompt and name lines), Jamat's files of the session and the copies of its record in the recovery
-points. `value.erasure` lists `erased`, `leftovers` (still on disk, with the reason) and `notes`
-(memory files the conversation wrote, forks holding a copy). Unlike a plain remove, it stops a running
-session that has no worktree first. A run row or a shell session answers
-`operation-failed`, a paired caller `forbidden`.
+prompt and name lines; Antigravity `brain/<id>`, `conversations/<id>.db` + `-wal`/`-shm`,
+`annotations/<id>.pbtxt`, and depth-1/depth-2 sub-agent children), Jamat's files of the session and
+the copies of its record in the recovery points. `value.erasure` lists `erased`, `leftovers` (still
+on disk, with the reason) and `notes` (memory files the conversation wrote, forks holding a copy).
+Unlike a plain close, it stops a running session that has no worktree first. A run row or a shell
+session answers `operation-failed`, a paired caller `forbidden`.
 
 `sessions color` and `sessions group` say those same two things about a session that already exists.
 Each NAMES the value rather than toggling it, so sending one twice changes nothing, and each requires

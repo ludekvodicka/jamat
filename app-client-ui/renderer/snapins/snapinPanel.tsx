@@ -7,7 +7,8 @@ import { SectionViews } from './sectionViews'
 import './snapins.css'
 
 export function SnapinPanel({ api, params }: IDockviewPanelProps): React.JSX.Element {
-  const kind = typeof params.kind === 'string' ? params.kind : ''
+  const rawParams = params as Record<string, unknown>
+  const kind = typeof rawParams.kind === 'string' ? rawParams.kind : ''
   const store = useMemo(() => new SnapinViewStore(kind), [kind])
   const [available, setAvailable] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)

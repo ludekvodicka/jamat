@@ -26,8 +26,8 @@ export class RemoteFileViewerPorts {
     this.bridge = bridge
     this.viewer = {
       restore: async (source, supportsDiff) => this.adopt(await this.request<FileViewerOpenResult>({ kind: 'restore', source, supportsDiff })),
-      release: async (documentId) => {
-        if (!this.documents.delete(documentId)) return { ok: true, value: undefined }
+      release: (documentId) => {
+        if (!this.documents.delete(documentId)) return Promise.resolve({ ok: true, value: undefined })
         return this.request<void>({ kind: 'release', documentId })
       },
       text: (documentId) => this.text(documentId),
@@ -107,7 +107,7 @@ export class RemoteFileViewerPorts {
     return sessionId === this.target.sessionId ? this.request({ kind }) : this.foreign()
   }
 
-  private async foreign<T>(): Promise<IpcResult<T>> { return { ok: false, error: 'Directory belongs to another session' } }
+  private foreign<T>(): Promise<IpcResult<T>> { return Promise.resolve({ ok: false, error: 'Directory belongs to another session' }) }
 
   private async chunk(documentId: string, offset: number): Promise<IpcResult<FileViewerChunkResult>> {
     const document = this.documents.get(documentId)

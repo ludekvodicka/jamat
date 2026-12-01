@@ -112,7 +112,7 @@ describe('IpcServiceTransport', () => {
     await writeFile(join(root, 'file.txt'), 'owned text')
     const viewer = new FileViewer()
     const context = { ok: true as const, value: { sessionId: 'session', cwd: root, agent: null, worktree: null } }
-    const workingContext = vi.fn(async () => context)
+    const workingContext = vi.fn(() => Promise.resolve(context))
     const access = new FileViewerAccess({ viewer, sessions: { workingContext, scriptLogOf: vi.fn() },
       restoreExternal: vi.fn(), restoreDetected: vi.fn(), allowsDetected: () => false, restoreWorkingTree: vi.fn() })
     const transport = new IpcServiceTransport()
@@ -121,7 +121,7 @@ describe('IpcServiceTransport', () => {
     transport.watch(two.contents(), { windowId: 'two', role: 'workspace' })
     const service = new ServiceFileViewerIpc(viewer, access, caller => transport.isCurrent(caller) ? caller.windowId : null)
     service.setTransport(transport).initialize()
-    new ServiceFileViewerShellIpc({ path: async (...args) => viewer.path(...args), imageDragPath: (...args) => viewer.imageDragPath(...args) }, sender => sender === one.contents() ? 'one' : sender === two.contents() ? 'two' : null,
+    new ServiceFileViewerShellIpc({ path: (...args) => Promise.resolve(viewer.path(...args)), imageDragPath: (...args) => viewer.imageDragPath(...args) }, sender => sender === one.contents() ? 'one' : sender === two.contents() ? 'two' : null,
       { write: vi.fn() }, { copy: vi.fn() }, new FileHtmlPreviewStore())
       .setTransport(transport).setCallerAccess(transport).initialize()
     return { root, viewer, one, two, workingContext, context }
@@ -158,7 +158,7 @@ describe('IpcServiceTransport', () => {
   it('never starts native dragging after reload during icon retrieval', async () => {
     const { viewer, one } = await viewerFixture()
     vi.spyOn(viewer, 'imageDragPath').mockResolvedValue('C:/fixture/image.png')
-    mocks.icon.mockImplementation(async () => { one.navigate(); return { isEmpty: () => false } })
+    mocks.icon.mockImplementation(() => { one.navigate(); return Promise.resolve({ isEmpty: () => false }) })
     expect(await invoke('fileViewer:start-image-drag', one, 'image')).toEqual({ ok: true, value: false })
     expect(one.startDrag).not.toHaveBeenCalled()
   })
@@ -170,19 +170,22 @@ describe('IpcServiceTransport', () => {
     let finish!: (value: unknown) => void
     const prepare = vi.fn().mockResolvedValueOnce({ ok: true, value: { draftId: 'attached' } })
       .mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-    const manager = { prepare, attach: vi.fn(), releaseUnattached: vi.fn(), revokeOwner: vi.fn() } as unknown as VersioningCommitManager
+    const attach = vi.fn()
+    const releaseUnattached = vi.fn()
+    const revokeOwner = vi.fn()
+    const manager = { prepare, attach, releaseUnattached, revokeOwner } as unknown as VersioningCommitManager
     new ServiceVersioningCommitIpc(manager, caller => caller.windowId, { workingTree: vi.fn() }, vi.fn())
       .setTransport(transport).initialize()
     await invoke('versioning:commit-open-draft', renderer, 'session', 'svn')
     const pending = invoke('versioning:commit-open-draft', renderer, 'session', 'svn')
     renderer.navigate()
-    expect(manager.revokeOwner).not.toHaveBeenCalled()
+    expect(revokeOwner).not.toHaveBeenCalled()
     finish({ ok: true, value: { draftId: 'late' } })
     await pending
-    expect(manager.attach).toHaveBeenCalledExactlyOnceWith('attached', 'workspace')
-    expect(manager.releaseUnattached).toHaveBeenCalledExactlyOnceWith('late')
+    expect(attach).toHaveBeenCalledExactlyOnceWith('attached', 'workspace')
+    expect(releaseUnattached).toHaveBeenCalledExactlyOnceWith('late')
     renderer.destroyed = true
     renderer.emit('destroyed')
-    expect(manager.revokeOwner).toHaveBeenCalledExactlyOnceWith('workspace')
+    expect(revokeOwner).toHaveBeenCalledExactlyOnceWith('workspace')
   })
 })

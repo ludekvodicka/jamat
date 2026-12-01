@@ -1,7 +1,8 @@
-import { build } from 'esbuild'
 import { cpSync, mkdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+import { bunBundle } from './bunBundle.js'
 
 export async function prepareLauncher(root: string): Promise<void> {
   const platforms: Partial<Record<NodeJS.Platform, { directory: string; node: string }>> = {
@@ -14,12 +15,7 @@ export async function prepareLauncher(root: string): Promise<void> {
   const sidecar = resolve(root, `out/remarkable-sidecar/${platform.directory}-${process.arch}/current`)
   const output = resolve(root, 'out/launcher')
   mkdirSync(output, { recursive: true })
-  const result = await build({
-    entryPoints: [resolve(root, 'app-launcher/start.ts')], outfile: resolve(output, 'launcher.cjs'),
-    bundle: true, platform: 'node', target: 'node22', format: 'cjs', logLevel: 'warning',
-  })
-  if (result.warnings.length > 0)
-    throw new Error(`launcher bundle warnings: ${result.warnings.map(warning => warning.text).join('; ')}`)
+  await bunBundle({ outputs: { [resolve(output, 'launcher.cjs')]: resolve(root, 'app-launcher/start.ts') } })
   cpSync(resolve(root, 'app-launcher/package.json'), resolve(output, 'package.json'))
   cpSync(resolve(root, 'app-launcher/README.md'), resolve(output, 'README.md'))
   cpSync(resolve(root, 'LICENSE'), resolve(output, 'LICENSE'))

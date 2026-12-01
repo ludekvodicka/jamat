@@ -17,8 +17,8 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
     loading: false,
     loadingMore: false,
     error: null,
-    reload: vi.fn(async () => null),
-    loadMore: vi.fn(async () => undefined),
+    reload: vi.fn(() => Promise.resolve(null)),
+    loadMore: vi.fn(() => Promise.resolve(undefined)),
   }
   const workingConst: FileChangesWorkingTreeViewModel = {
     snapshot: null,
@@ -29,7 +29,7 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
     requiredLoading: false,
     requiredError: null,
     select: vi.fn(),
-    reload: vi.fn(async () => null),
+    reload: vi.fn(() => Promise.resolve(null)),
     snapshotFor: () => null,
   }
 
@@ -43,7 +43,7 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
       fireEvent.click(commit!)
       expect(open).toHaveBeenCalledWith(source)
     } else if (source === 'checkpoint' || source === 'worktree-base') expect(commit).toBeNull()
-    else throw new Error(`Unexpected source ${source}`)
+    else throw new Error(`Unexpected source ${String(source)}`)
   })
 
   it('shows File Changes, Changelog and Explorer in that order', () => {

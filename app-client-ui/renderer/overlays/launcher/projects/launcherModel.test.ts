@@ -15,10 +15,15 @@ describe('app-client-ui/renderer/overlays/launcher/launcherModel', () => {
 
   /** Feeds inputs in order and hands back the last step, so a test reads as the path a user took. */
   class Run {
-    private constructor(
-      readonly state: LauncherState,
-      readonly effects: readonly LauncherEffect[],
-    ) {}
+        readonly state: LauncherState
+    readonly effects: readonly LauncherEffect[]
+private constructor(
+      state: LauncherState,
+      effects: readonly LauncherEffect[],
+    ) {
+      this.state = state
+      this.effects = effects
+    }
 
     static remote(): Run {
       return Run.from(LauncherModel.initial(null, remoteTargetConst).state)

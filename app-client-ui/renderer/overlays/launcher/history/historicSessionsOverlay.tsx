@@ -11,12 +11,12 @@ import { HistoricSessionsModel, type HistoricSessionRow } from './historicSessio
 import './history.css'
 
 export function HistoricSessionsOverlay(props: {
-  onOpenTerminal(target: TerminalTarget, title: string): Promise<PanelOpenOutcome>
-  onClose(): void
+  onOpenTerminal: (target: TerminalTarget, title: string) => Promise<PanelOpenOutcome>
+  onClose: () => void
 }): React.JSX.Element {
   const [rows, setRows] = useState<HistoricSessionRow[]>([])
   const [query, setQuery] = useState('')
-  const [range, setRange] = useState<typeof HistoricSessionsModel.rangesConst[number]>('2d')
+  const [range, setRange] = useState<typeof HistoricSessionsModel.rangesConst[number]>('7d')
   const [source, setSource] = useState<typeof HistoricSessionsModel.sourcesConst[number]>('AppJamat')
   const [displayedSource, setDisplayedSource] = useState(source)
   const [selectedKey, setSelectedKey] = useState<string | null>(null)
@@ -79,7 +79,7 @@ export function HistoricSessionsOverlay(props: {
     try {
       const answer = await HistoricSessionsEffects.prune(row)
       setRows((current) => current.filter((one) => one.agentId !== row.agentId || one.nativeSessionId !== row.nativeSessionId))
-      setNotice([`Pruned ${row.label}: ${answer.erased.length} item(s) deleted.`,
+      setNotice([`Purged ${row.label}: ${answer.erased.length} item(s) deleted.`,
         ...answer.leftovers.map((line) => `Left: ${line}`), ...answer.notes])
       setPruning(null)
     } catch (error) {
@@ -147,7 +147,7 @@ export function HistoricSessionsOverlay(props: {
             value={query} disabled={busy || effects.hasStarted()} role="combobox" aria-expanded="true" aria-controls="historic-sessions-list"
             aria-autocomplete="list" aria-activedescendant={selected ? `historic-session-${filtered.indexOf(selected)}` : undefined}
             onChange={(event) => { setQuery(event.target.value); setSelectedKey(null) }} />
-          <div className="jamat-launcher-history__actions" role="group" aria-label="History source" title="AppJamat reads saved session records; All includes external Claude and Codex history">
+          <div className="jamat-launcher-history__actions" role="group" aria-label="History source" title="AppJamat reads saved session records; All includes external Claude, Codex and Antigravity history">
             {HistoricSessionsModel.sourcesConst.map((value) => (
               <button key={value} type="button" aria-pressed={source === value} disabled={busy || effects.hasStarted()}
                 onClick={() => {
@@ -197,25 +197,25 @@ export function HistoricSessionsOverlay(props: {
                 <span title={`${row.label}\n${row.nativeSessionId}`}>{row.label}</span>
                 <span title={displayedSource === 'AppJamat' ? `Model saved at launch: ${row.model ?? 'Unknown'}` : row.model ?? 'Model was not recorded'}>{row.model ?? 'Unknown'}<small>{row.agentId === 'claude' ? 'Claude' : row.agentId === 'codex' ? 'Codex' : 'Antigravity'}</small></span>
                 <time dateTime={new Date(row.createdAt).toISOString()}>{row.createdLabel}</time>
-                <time dateTime={row.lastActivity === null ? undefined : new Date(row.lastActivity).toISOString()} title={displayedSource === 'AppJamat' ? row.lastActivity === null ? 'User input time was not recorded. Older sessions are available with the all time range.' : 'Last user input recorded by AppJamat' : 'Transcript last modified'}>{row.lastUsedLabel}</time>
+                <time dateTime={row.lastActivity === null ? undefined : new Date(row.lastActivity).toISOString()} title={displayedSource === 'AppJamat' ? row.lastActivity === null ? 'User input time was not recorded; filtered by end or creation time.' : 'Last user input recorded by AppJamat' : 'Transcript last modified'}>{row.lastUsedLabel}</time>
                 <time dateTime={row.endedInstant === null ? undefined : new Date(row.endedInstant).toISOString()} title={row.endedTitle}>{row.endedLabel}</time>
               </div>
             ))}
-            {filtered.length === 0 && <p className="jamat-launcher-history__empty">{loading ? 'Loading sessions…' : rows.length === 0 ? displayedSource === 'AppJamat' && range !== 'all' ? 'No sessions with recorded user input in this range. Choose all to include older sessions with an unknown last-use time.' : 'No historic sessions found.' : 'No sessions match this filter.'}</p>}
+            {filtered.length === 0 && <p className="jamat-launcher-history__empty">{loading ? 'Loading sessions…' : rows.length === 0 ? displayedSource === 'AppJamat' && range !== 'all' ? 'No sessions found in this time range. Choose a wider range or all.' : 'No historic sessions found.' : 'No sessions match this filter.'}</p>}
           </div>
         </div>
         {failure && <p className="jamat-launcher__error" role="alert">{failure}</p>}
         {notice.length > 0 && <div className="jamat-launcher-history__notice" role="status">{notice.map((line, i) => <p key={i}>{line}</p>)}</div>}
-        {pruning !== null && <div className="jamat-launcher-history__prune" role="alertdialog" aria-label="Prune session">
-          <span>Prune <strong>{pruning.label}</strong>? Its transcript, prompt history and Jamat records are deleted from this computer for good.</span>
-          <button type="button" className="jamat-launcher-history__danger" disabled={busy} onClick={() => { void prune(pruning) }}>{busy ? 'Pruning…' : 'Prune'}</button>
+        {pruning !== null && <div className="jamat-launcher-history__prune" role="alertdialog" aria-label="Purge session">
+          <span>Purge <strong>{pruning.label}</strong>? Its transcript, prompt history and Jamat records are deleted from this computer for good.</span>
+          <button type="button" className="jamat-launcher-history__danger" disabled={busy} onClick={() => { void prune(pruning) }}>{busy ? 'Purging…' : 'Purge'}</button>
           <button type="button" disabled={busy} onClick={() => { setPruning(null); filter.current?.focus() }}>Cancel</button>
         </div>}
         {menu !== null && <ContextMenu position={menu.position} ariaLabel="Historic session actions" className="jamat-tab-menu"
           items={[
             { key: 'memory', label: 'Memory files…', onSelect: () => setMemoryOf(menu.row) },
             { kind: 'separator' as const, key: 'prune-separator' },
-            { key: 'prune', label: 'Prune session…', title: 'Deletes the transcript, prompt history and Jamat records of this conversation from this computer', onSelect: () => setPruning(menu.row) },
+            { key: 'prune', label: 'Purge session…', title: 'Permanently deletes the transcript, prompt history and Jamat records of this conversation from this computer', onSelect: () => setPruning(menu.row) },
           ]}
           onClose={() => setMenu(null)} />}
         {memoryOf !== null && <AgentMemoryDialog key={memoryOf.key} initialSession={memoryOf.key}

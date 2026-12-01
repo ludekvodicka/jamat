@@ -9,9 +9,9 @@ export function LauncherRemoteWorkspace(props: {
   creating: boolean
   configuring: boolean
   locked: boolean
-  dispatch(input: ComputersScreenInput): void
-  onSessions(): void
-  onProjects(): void
+  dispatch: (input: ComputersScreenInput) => void
+  onSessions: () => void
+  onProjects: () => void
   children: ReactNode
 }): React.JSX.Element {
   const { state, dispatch } = props

@@ -4,8 +4,8 @@ import { LocalFileMediaSource } from './localFileMediaSource'
 
 function fixture() {
   const api: Pick<OrchestratorApi, 'mediaMetadata' | 'mediaOpen' | 'mediaCancel'> = {
-    mediaMetadata: vi.fn<OrchestratorApi['mediaMetadata']>(async () => ({ kind: 'ready', mimeType: 'video/mp4', size: 10, version: 'v1' })),
-    mediaOpen: vi.fn<OrchestratorApi['mediaOpen']>(async request => ({ ok: true, value: { bytes: new Uint8Array([1, 2]), offset: request.offset,
+    mediaMetadata: vi.fn<OrchestratorApi['mediaMetadata']>(() => Promise.resolve({ kind: 'ready', mimeType: 'video/mp4', size: 10, version: 'v1' })),
+    mediaOpen: vi.fn<OrchestratorApi['mediaOpen']>(request => Promise.resolve({ ok: true, value: { bytes: new Uint8Array([1, 2]), offset: request.offset,
       length: 2, totalSize: 10, contentVersion: request.version, eof: false } })),
     mediaCancel: vi.fn(),
   }

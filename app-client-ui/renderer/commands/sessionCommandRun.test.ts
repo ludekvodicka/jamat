@@ -13,7 +13,7 @@ import { SessionCommandRun } from './sessionCommandRun'
  * the menu standing and the next click lands on the session that arrived.
  */
 describe('app-client-ui/renderer/commands/sessionCommandRun', () => {
-  function registry(): { commands: CommandRegistry; execute: ReturnType<typeof vi.spyOn> } {
+  function registry() {
     const commands = new CommandRegistry()
     return { commands, execute: vi.spyOn(commands, 'execute').mockReturnValue('handled') }
   }

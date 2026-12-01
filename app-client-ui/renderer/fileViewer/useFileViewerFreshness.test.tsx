@@ -6,7 +6,7 @@ import { FileViewerFreshness, useFileViewerFreshness } from './useFileViewerFres
 
 class FreshnessHarness {
   static install() {
-    const version = vi.fn(async () => ({
+    const version = vi.fn(() => Promise.resolve({
       ok: true as const,
       value: { ok: true as const, kind: 'unchanged' as const },
     }))
@@ -18,8 +18,9 @@ class FreshnessHarness {
 
   static async tick(times = 1): Promise<void> {
     for (let index = 0; index < times; index += 1)
-      await act(async () => {
+      await act(() => {
         vi.advanceTimersByTime(FileViewerFreshness.pollMillisecondsConst)
+return Promise.resolve()
       })
   }
 }
@@ -34,7 +35,7 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerFreshness', () => {
 
   it('asks nothing while its tab is hidden and asks once when the tab is shown again', async () => {
     vi.useFakeTimers()
-    const ports = { version: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, kind: 'unchanged' as const } })) }
+    const ports = { version: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, kind: 'unchanged' as const } })) }
     const view = renderHook(({ visible }) => useFileViewerFreshness('document', () => {}, ports, visible), { initialProps: { visible: false } })
     await FreshnessHarness.tick(3)
     expect(ports.version).not.toHaveBeenCalled()
@@ -49,12 +50,12 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerFreshness', () => {
     vi.useFakeTimers()
     let settle!: (value: unknown) => void
     const previous = { version: vi.fn(() => new Promise((resolve) => { settle = resolve })) } as unknown as Pick<AppClientUiBridge['fileViewer'], 'version'>
-    const current = { version: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, kind: 'unchanged' as const } })) }
+    const current = { version: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, kind: 'unchanged' as const } })) }
     const reload = vi.fn()
     const hook = renderHook(({ ports }) => useFileViewerFreshness('same-token', reload, ports), { initialProps: { ports: previous } })
     await FreshnessHarness.tick()
     hook.rerender({ ports: current })
-    await act(async () => settle({ ok: true, value: { ok: true, kind: 'changed', contentVersion: 'old-source' } }))
+    await act(() => Promise.resolve(settle({ ok: true, value: { ok: true, kind: 'changed', contentVersion: 'old-source' } })))
     await FreshnessHarness.tick()
     expect(reload).not.toHaveBeenCalled()
     expect(current.version).toHaveBeenCalledOnce()

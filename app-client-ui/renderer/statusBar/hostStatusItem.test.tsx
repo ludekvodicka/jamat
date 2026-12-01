@@ -27,10 +27,15 @@ describe('app-client-ui/renderer/statusBar/hostStatusItem', () => {
     confirmed = true
     answer: IpcResult<SessionsOpResult<HostStopWarnings>> = { ok: true, value: { ok: true, value: { warnings: [] } } }
 
-    constructor(
-      private readonly snapshot: SessionsSnapshot | null,
-      private readonly readError: string | null = null,
-    ) {}
+        private readonly snapshot: SessionsSnapshot | null
+    private readonly readError: string | null
+constructor(
+      snapshot: SessionsSnapshot | null,
+      readError: string | null = null,
+    ) {
+      this.snapshot = snapshot
+      this.readError = readError
+    }
 
     read(): Promise<IpcResult<SessionsSnapshot>> {
       this.reads += 1
@@ -127,7 +132,7 @@ describe('app-client-ui/renderer/statusBar/hostStatusItem', () => {
     const derive = vi.spyOn(HostStatusReading, 'of')
 
     for (let step = 0; step < 10; step += 1)
-      await act(async () => { await snapshotStore.refresh() })
+      await act(async () => { snapshotStore.refresh(); await Promise.resolve() })
 
     expect(revision).toBeGreaterThan(base.revision + 5)
     expect(view.container.textContent).toContain('4 live')

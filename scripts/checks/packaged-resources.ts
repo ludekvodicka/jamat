@@ -43,6 +43,11 @@ class PackagedResources {
     return [...(build.extraResources ?? []), ...(build[platformKey]?.extraResources ?? [])]
   }
 
+  /** The electron-vite plugin is the only writer of the two utility bundles; release:resources writes the rest. */
+  private static producerOf(from: string): string {
+    return ['../out/gateway', '../out/orchestrator'].includes(from) ? 'pnpm -C app-client-ui run build' : 'pnpm release:resources'
+  }
+
   /** Every source must exist with content, and each of its top-level entries must sit under `to`. */
   static missing(resources: string, entries: ExtraResource[]): string[] {
     const problems: string[] = []
@@ -51,7 +56,7 @@ class PackagedResources {
         throw new Error(`extraResources ${entry.from} has filter ${entry.filter.join(', ')}; this check knows only **/*`)
       const source = PackagedResources.sourceOf(entry.from)
       if (!existsSync(source) || readdirSync(source).length === 0) {
-        problems.push(`source ${entry.from} (run pnpm release:resources)`)
+        problems.push(`source ${entry.from} (run ${PackagedResources.producerOf(entry.from)})`)
         continue
       }
       for (const child of readdirSync(source))

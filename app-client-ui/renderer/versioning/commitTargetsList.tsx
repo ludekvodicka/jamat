@@ -18,8 +18,8 @@ export interface CommitRepositoryMessageItem {
   findings: readonly { id: string; text: string }[]
   disabled: boolean
   open: boolean
-  onToggle(open: boolean): void
-  onChange(message: string): void
+  onToggle: (open: boolean) => void
+  onChange: (message: string) => void
 }
 
 const normalizePath = (value: string): string => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
@@ -35,7 +35,7 @@ class CommitTargetsListConst {
 function VirtualizedTargetRows(props: {
   entries: readonly FileChangeEntry[]
   scrollContainerRef: React.RefObject<HTMLDivElement | null>
-  renderRow(entry: FileChangeEntry, index: number): React.JSX.Element
+  renderRow: (entry: FileChangeEntry, index: number) => React.JSX.Element
 }): React.JSX.Element {
   const listRef = useRef<HTMLDivElement>(null)
   const rowHeightRef = useRef(CommitTargetsListConst.estimatedRowHeightPx)
@@ -108,12 +108,12 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   disabled: boolean
   scopeRoot?: string
   scopeTooltip?: string
-  onChange(ids: ReadonlySet<string>): void
-  onOpen(entry: FileChangeEntry): void
-  onMenuOpen(): void
+  onChange: (ids: ReadonlySet<string>) => void
+  onOpen: (entry: FileChangeEntry) => void
+  onMenuOpen: () => void
   onOpenExternal: ((entry: FileChangeEntry) => void) | null
-  onRevert(entry: FileChangeEntry): void
-  onOpenSeparately(scopeRoot: string): void
+  onRevert: (entry: FileChangeEntry) => void
+  onOpenSeparately: (scopeRoot: string) => void
   separateMessages?: boolean
   repositoryMessages?: readonly CommitRepositoryMessageItem[]
   /** The selection is the verified change set: rows show it and take no click; no bulk or group toggle, no Commit separately. */
@@ -125,7 +125,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   const [propertiesPath, setPropertiesPath] = useState<string | null>(null)
   const [collapsedFiles, setCollapsedFiles] = useState<Record<string, boolean>>({})
   const externalOf = useMemo(() => CommitTargets.externalRootMap(props.snapshot.externalRoots), [props.snapshot.externalRoots])
-  const entries = useMemo(() => [...props.snapshot.entries].sort(CommitTargets.byPath), [props.snapshot.entries])
+  const entries = useMemo(() => [...props.snapshot.entries].sort((left, right) => CommitTargets.byPath(left, right)), [props.snapshot.entries])
   const conventions = useMemo(() => FileChangesStatusMark.ofSource(props.snapshot.source.selected), [props.snapshot.source.selected])
   const mainEntries = useMemo(() => entries.filter((entry) => !externalOf.has(entry.fileId)), [entries, externalOf])
   const entryByPath = useMemo(() => new Map(entries.map((entry) => [entry.path, entry])), [entries])
@@ -256,7 +256,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         repoMessage: mainMessage,
       })
     }
-    for (const root of [...props.snapshot.externalRoots].sort(CommitTargets.byPath)) {
+    for (const root of [...props.snapshot.externalRoots].sort((left, right) => CommitTargets.byPath(left, right))) {
       const changes = byExternalRoot.get(root) ?? []
       const repoMessage = takeMessage(root.path, root.displayPath)
       if (changes.length === 0 && repoMessage === undefined) continue
@@ -270,7 +270,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         repoMessage,
       })
     }
-    for (const extra of [...remainingMessages].sort(CommitTargets.byPath)) {
+    for (const extra of [...remainingMessages].sort((left, right) => CommitTargets.byPath(left, right))) {
       built.push({
         key: `repo:${extra.root}`,
         displayPath: extra.displayPath,
@@ -280,7 +280,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         repoMessage: extra,
       })
     }
-    built.sort(CommitTargets.byPath)
+    built.sort((left, right) => CommitTargets.byPath(left, right))
     return built
   }, [entries, externalOf, mainEntries, props.repositoryMessages, props.scopeRoot, props.snapshot.externalRoots])
 

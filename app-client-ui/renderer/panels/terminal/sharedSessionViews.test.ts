@@ -14,7 +14,7 @@ function memory() {
 function catalog() {
   let entries: SessionOpen[] = []
   const listeners = new Set<() => void>()
-  const ports: SharedSessionViewPorts = { read: vi.fn(async (cursor) => ({ ok: true as const, value: {
+  const ports: SharedSessionViewPorts = { read: vi.fn((cursor: { after: number }) => Promise.resolve({ ok: true as const, value: {
     epoch: 'source-epoch', revision: entries.at(-1)?.sequence ?? 0, after: cursor.after, next: null, items: entries,
   } })), subscribe: (changed) => { listeners.add(changed); return () => { listeners.delete(changed) } } }
   return { ports, publish: (next: SessionOpen[]) => { entries = next; for (const changed of listeners) changed() } }
@@ -72,12 +72,12 @@ describe('SharedSessionViews', () => {
   it.each(['revision', 'cursor', 'ownership'] as const)('refuses malformed %s pages before applying any item', async (fault) => {
     vi.useFakeTimers()
     const apply = vi.fn(() => null), report = vi.fn()
-    const read = vi.fn(async ({ after }: { after: number }) => {
+    const read = vi.fn(({ after }: { after: number }) => {
       const page: SessionOpenPage = after === 0
         ? { epoch: 'epoch', revision: 2, after: 0, next: 1, items: [entry(1)] }
         : { epoch: 'epoch', revision: fault === 'revision' ? 3 : 2, after, next: fault === 'cursor' ? 1 : null,
           items: [{ ...entry(2), sessionId: fault === 'ownership' ? 'foreign' : 's' }] }
-      return { ok: true as const, value: page }
+      return Promise.resolve({ ok: true as const, value: page })
     })
     const stop = new SharedSessionViews(remote, { read, subscribe: () => () => {} }, memory(), apply, vi.fn(), report).start()
     await vi.advanceTimersByTimeAsync(0)

@@ -36,9 +36,9 @@ describe('app-client-ui/renderer/fileViewer/fileHtmlView', () => {
 
   it('uses injected remote resource grants and retains denied-image sanitization', async () => {
     const html = await FileHtmlPage.of('<img src="good.png"><img src="../denied.png"><script>bad()</script>', 'remote-document', {
-      relativeResource: async (_id, reference) => reference === 'good.png'
+      relativeResource: (_id, reference) => Promise.resolve(reference === 'good.png'
         ? { ok: true, value: { ok: true, value: { resourceId: 'remote-token', size: 1, contentVersion: 'v', mimeType: 'image/png' } } }
-        : { ok: true, value: { ok: false, code: 'outside-root', detail: 'Denied' } },
+        : { ok: true, value: { ok: false, code: 'outside-root', detail: 'Denied' } }),
     })
     expect(html).toContain('jamat-v3-file://resource/remote-token')
     expect(html).not.toContain('../denied.png')
@@ -150,8 +150,8 @@ describe('app-client-ui/renderer/fileViewer/fileHtmlView', () => {
   })
 
   it('shows a scripts-disabled banner when scripts are blocked and switches to an isolated protocol frame when allowed', async () => {
-    const registerHtmlPreview = vi.fn(async (_html: string) => ({ ok: true as const, value: 'preview-1' }))
-    const releaseHtmlPreview = vi.fn(async (_previewId: string) => ({ ok: true as const, value: undefined }))
+    const registerHtmlPreview = vi.fn((_html: string) => Promise.resolve({ ok: true as const, value: 'preview-1' }))
+    const releaseHtmlPreview = vi.fn((_previewId: string) => Promise.resolve({ ok: true as const, value: undefined }))
     const onAllowScriptsChange = vi.fn()
 
     const view = render(
@@ -209,7 +209,7 @@ describe('app-client-ui/renderer/fileViewer/fileHtmlView', () => {
   it('releases a late preview registration when unmounted before main answers', async () => {
     let finish!: (value: { ok: true; value: string }) => void
     const registerHtmlPreview = vi.fn(() => new Promise<{ ok: true; value: string }>((resolve) => { finish = resolve }))
-    const releaseHtmlPreview = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    const releaseHtmlPreview = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
 
     const view = render(
       <FileHtmlView
@@ -223,7 +223,7 @@ describe('app-client-ui/renderer/fileViewer/fileHtmlView', () => {
     )
     await waitFor(() => expect(registerHtmlPreview).toHaveBeenCalledTimes(1))
     view.unmount()
-    await act(async () => finish({ ok: true, value: 'late-preview' }))
+    await act(() => Promise.resolve(finish({ ok: true, value: 'late-preview' })))
     expect(releaseHtmlPreview).toHaveBeenCalledExactlyOnceWith('late-preview')
   })
 })

@@ -113,7 +113,7 @@ describe('app-client-ui/app/sessions/finishAttention', () => {
     ])
   })
 
-  it('tells nothing for a running action or either passive UPDATE offer shape (D5)', () => {
+  it('tells nothing for a running action, worker-busy idle wait, or either passive UPDATE offer shape (D5)', () => {
     const { shown, it: told } = attention()
     told.seen(snapshot([]))
     told.seen(snapshot([
@@ -121,6 +121,12 @@ describe('app-client-ui/app/sessions/finishAttention', () => {
       session('s2', { svnAction: action({ kind: 'finish', stage: 'main-update', needs: null, needsKind: null }) }),
       session('s3', { svnAction: action({ kind: 'update-main', stage: 'main-update', needs: null, needsKind: null }) }),
       session('s4', { svnAction: action({ stage: 'updating', needs: null, needsKind: null }) }),
+      session('s5', {
+        svnAction: action({ stage: 'updating', needs: 'Waiting for an idle worker: the worker is working.', needsKind: 'worker-busy' }),
+        worktreeView: { version: 3, phase: 'waiting', step: 'syncing', outOfDate: 0, conflicts: 0,
+          wait: { kind: 'worker-busy', at: 50, reason: 'Waiting for an idle worker: the worker is working.' }, summary: 'The worker is not idle' },
+      }),
+      session('s6', { svnAction: action({ stage: 'updating', needs: 'Waiting for an idle worker: the worker is working.', needsKind: 'worker-busy' }) }),
     ]))
     expect(shown).toEqual([])
   })

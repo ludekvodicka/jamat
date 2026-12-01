@@ -7,9 +7,9 @@ type ProjectTodosAnswer<TCode extends string> = IpcResult<{ ok: true; value: Pro
 export type ProjectTodosApplyRefusal = Extract<ProjectTodosApplyResult, { ok: false }>['code']
 
 export interface ProjectTodosPorts {
-  list(sessionId: string): Promise<ProjectTodosAnswer<Extract<ProjectTodosListResult, { ok: false }>['code']>>
-  apply(sessionId: string, operation: ProjectTodoOperation): Promise<ProjectTodosAnswer<ProjectTodosApplyRefusal>>
-  subscribe(changed: (project: string) => void): () => void
+  list: (sessionId: string) => Promise<ProjectTodosAnswer<Extract<ProjectTodosListResult, { ok: false }>['code']>>
+  apply: (sessionId: string, operation: ProjectTodoOperation) => Promise<ProjectTodosAnswer<ProjectTodosApplyRefusal>>
+  subscribe: (changed: (project: string) => void) => () => void
 }
 
 export const localProjectTodosPorts: ProjectTodosPorts = {

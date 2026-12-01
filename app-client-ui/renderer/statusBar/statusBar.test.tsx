@@ -86,10 +86,10 @@ describe('app-client-ui/renderer/statusBar/statusBar', () => {
       }
       const { container } = render(
         <StatusBar left={AppShellItems.left(appInfo, window.appClient.autoUpdate, null, null, {
-          read: async () => ({ ok: true, value: { revision: 0, agents: [] } }),
+          read: () => Promise.resolve({ ok: true, value: { revision: 0, agents: [] } }),
           subscribe: () => () => {}, reportError: () => {},
-          check: async () => ({ ok: true, value: undefined }),
-          install: async () => ({ ok: true, value: undefined }),
+          check: () => Promise.resolve({ ok: true, value: undefined }),
+          install: () => Promise.resolve({ ok: true, value: undefined }),
         })} right={[]} />,
       )
 

@@ -28,7 +28,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/fileChanges/fileCha
     }
     const onDirtyChange = vi.fn()
     const view = render(<FileChangesSettingsSection onDirtyChange={onDirtyChange} />)
-    await act(async () => Promise.resolve())
+    await act(() => Promise.resolve(Promise.resolve()))
     return { onDirtyChange, saved, view }
   }
 
@@ -39,7 +39,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/fileChanges/fileCha
 
     fireEvent.change(select, { target: { value: 'git' } })
     expect(onDirtyChange).toHaveBeenCalledWith(true)
-    await act(async () => { fireEvent.click(view.getByText('Save')) })
+    await act(() => { fireEvent.click(view.getByText('Save')); return Promise.resolve() })
 
     expect(saved).toEqual([{ primaryVcs: 'git' }])
     expect(onDirtyChange.mock.calls).toEqual([[true], [false]])

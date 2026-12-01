@@ -116,6 +116,22 @@ export class SessionsAttentionModel {
   }
 
   /**
+   * A turn that began from a settled prompt, which is what sending an agent its instructions does.
+   * `unknown` and a first sighting are not a start: neither says the session was waiting for input.
+   */
+  static started(
+    before: SessionActivity | null | undefined,
+    after: SessionActivity | null,
+  ): boolean {
+    if (before !== 'idle' && before !== 'waiting')
+      return false
+    if (after === 'working') return true
+    else if (after === 'waiting' || after === 'idle' || after === 'unknown' || after === null) return false
+    else
+      throw new Error(`Unknown session activity: ${JSON.stringify(after)}`)
+  }
+
+  /**
    * A runtime that stopped. A session waiting on an install goes `starting` to `ended` when the
    * install fails, which is the same news by a different road and is raised the same way.
    */

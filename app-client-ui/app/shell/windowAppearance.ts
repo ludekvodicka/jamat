@@ -1,7 +1,7 @@
 import { type WindowAppearance, WindowAppearanceLimits } from '../../shared/windowInfo'
 
 export class WindowAppearanceRules {
-  private static readonly controlPatternConst = /[\u0000-\u001f\u007f-\u009f]/u
+  private static readonly controlPatternConst = /\p{Cc}/u
 
   /** The one rule for what a window colour is, so a stored one can be checked before it is used. */
   static isColor(value: string): boolean {

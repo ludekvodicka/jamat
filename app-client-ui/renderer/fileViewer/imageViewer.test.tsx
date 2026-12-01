@@ -15,12 +15,13 @@ function Launcher(props: { source: ImageViewerSource }): React.JSX.Element {
 
 describe('fullscreen image viewer', () => {
   let fullscreen: Element | null
+  const setFullscreen = (element: Element | null): void => { fullscreen = element }
   const request = vi.fn(function (this: HTMLElement): Promise<void> {
-    fullscreen = this
+    setFullscreen(this)
     document.dispatchEvent(new Event('fullscreenchange'))
     return Promise.resolve()
   })
-  const exit = vi.fn(async () => { fullscreen = null; document.dispatchEvent(new Event('fullscreenchange')) })
+  const exit = vi.fn(() => { fullscreen = null; document.dispatchEvent(new Event('fullscreenchange')); return Promise.resolve() })
 
   beforeEach(() => {
     fullscreen = null
@@ -41,7 +42,7 @@ describe('fullscreen image viewer', () => {
   })
 
   function source(release = vi.fn()): ImageViewerSource {
-    return { name: 'diagram.png', load: vi.fn(async () => ({ url: 'data:image/png;base64,AA==', release })) }
+    return { name: 'diagram.png', load: vi.fn(() => Promise.resolve({ url: 'data:image/png;base64,AA==', release })) }
   }
 
   async function open(value = source()) {
@@ -102,14 +103,14 @@ describe('fullscreen image viewer', () => {
     expect(request).toHaveBeenCalledOnce()
     expect(screen.getByText('Loading image…')).toHaveAttribute('role', 'status')
     fireEvent.click(screen.getByRole('button', { name: 'Close image viewer' }))
-    await act(async () => resolve({ url: 'data:image/webp;base64,AA==', release }))
+    await act(() => Promise.resolve(resolve({ url: 'data:image/webp;base64,AA==', release })))
     expect(release).toHaveBeenCalledOnce()
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('keeps an accessible close button when fullscreen or image loading fails', async () => {
     request.mockRejectedValueOnce(new Error('Denied'))
-    render(<Launcher source={{ name: 'missing.png', load: async () => { throw new Error('File was removed') } }} />)
+    render(<Launcher source={{ name: 'missing.png', load: () => { return Promise.reject(new Error('File was removed')) } }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('File was removed')
     expect(screen.getByText(/Fullscreen unavailable/)).toHaveAttribute('role', 'status')
@@ -128,7 +129,7 @@ describe('fullscreen image viewer', () => {
 
   it('opens the resolved mdext image on double-click without navigating its wrapping link', async () => {
     const onOpenSource = vi.fn()
-    const ports = { relativeResource: vi.fn(async () => ({ ok: true, value: { ok: true, value: { resourceId: 'picture' } } })) } as unknown as SessionFilePorts['viewer']
+    const ports = { relativeResource: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { resourceId: 'picture' } } })) } as unknown as SessionFilePorts['viewer']
     const view = render(<section className="file-viewer" tabIndex={-1}>
       <FileImageSurface name="report.mdext">
         <FileViewerContent ports={ports} document={{ documentId: 'doc', documentKey: 'doc', name: 'report.mdext',
@@ -216,8 +217,8 @@ describe('document image transfer', () => {
     expect(copy).toHaveBeenCalledExactlyOnceWith('jamat-v3-file://resource/picture')
   })
 
-  it('drags a protocol image as a file instead of its URL', async () => {
-    const startResourceDrag = vi.fn(async () => ({ ok: true as const, value: true }))
+  it('drags a protocol image as a file instead of its URL', () => {
+    const startResourceDrag = vi.fn(() => Promise.resolve({ ok: true as const, value: true }))
     vi.stubGlobal('appClient', { fileViewer: { startResourceDrag } })
     render(<FileImageSurface name="doc.md"><img src="jamat-v3-file://resource/picture%201" alt="Chart" /></FileImageSurface>)
     expect(fireEvent.dragStart(screen.getByRole('img', { name: 'Chart' }))).toBe(false)
@@ -225,7 +226,7 @@ describe('document image transfer', () => {
   })
 
   it('leaves the browser drag of any other image alone and reports a refused drag', async () => {
-    const startResourceDrag = vi.fn(async () => ({ ok: false as const, error: 'Only source images can be dragged' }))
+    const startResourceDrag = vi.fn(() => Promise.resolve({ ok: false as const, error: 'Only source images can be dragged' }))
     vi.stubGlobal('appClient', { fileViewer: { startResourceDrag } })
     render(<FileImageSurface name="doc.md">
       <img src="data:image/png;base64,AA==" alt="Inline" />

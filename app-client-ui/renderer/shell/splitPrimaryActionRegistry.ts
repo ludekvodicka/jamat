@@ -4,7 +4,7 @@ export interface SplitPrimaryAction {
   label: string
   title: string | null
   disabled: boolean
-  run(): void
+  run: () => void
 }
 
 /**

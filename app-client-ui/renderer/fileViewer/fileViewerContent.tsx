@@ -48,8 +48,8 @@ export function FileViewerContent(props: {
   baselines: FileViewerBaselineState
   wrapLines?: boolean
   location?: FileViewerLocation
-  onOpenSource(source: FileViewerDocumentSource): void
-  onReload?(): void
+  onOpenSource: (source: FileViewerDocumentSource) => void
+  onReload?: () => void
   insertPrompt?: PromptInsertTarget
   /**
    * Where the checklist's send button goes: the viewer's toolbar. Null while that toolbar is not
@@ -158,7 +158,7 @@ function useFileViewerTasks(
   ports: SessionFilePorts['viewer'],
   reload: (() => void) | undefined,
   textReady: boolean,
-): { text: FileViewerTextResult | null; interaction?: MdExtInteraction; error: string | null; settled(): Promise<string | null> } {
+): { text: FileViewerTextResult | null; interaction?: MdExtInteraction; error: string | null; settled: () => Promise<string | null> } {
   const [confirmed, setConfirmed] = useState<{ documentId: string; base: typeof result; value: FileViewerTextResult } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -224,10 +224,10 @@ function FileRenderedContent(props: {
   document: FileViewerDocument
   result: FileViewerTextResult | null
   location?: FileViewerLocation
-  onOpenSource(source: FileViewerDocumentSource): void
+  onOpenSource: (source: FileViewerDocumentSource) => void
   interaction?: MdExtInteraction
   allowHtmlScripts: boolean
-  onAllowHtmlScriptsChange(allow: boolean): void
+  onAllowHtmlScriptsChange: (allow: boolean) => void
 }): React.JSX.Element {
   /*
    * Both of these are memoised, and above the early return, because react-markdown takes the
@@ -537,7 +537,7 @@ function FileMediaPreview(props: { document: FileViewerDocument; ports: SessionF
 }
 
 function useFileViewerImageDrag(documentId: string, ports: Pick<SessionFilePorts['viewer'], 'startImageDrag'>): {
-  onDragStart(event: React.DragEvent): void
+  onDragStart: (event: React.DragEvent) => void
   error: React.JSX.Element | null
 } {
   const [failure, setFailure] = useState<{ documentId: string; detail: string } | null>(null)
@@ -571,7 +571,7 @@ function useFileViewerImageDrag(documentId: string, ports: Pick<SessionFilePorts
 function useFileViewerMediaFit(url: string | null): {
   media: React.RefObject<HTMLElement | null>
   style: React.CSSProperties | undefined
-  remeasure(): void
+  remeasure: () => void
 } {
   const media = useRef<HTMLElement | null>(null)
   const [fit, setFit] = useState<{ width: number; height: number } | null>(null)
@@ -639,7 +639,7 @@ export class FileViewerText {
  * Markdown text that is not a FileViewer document, such as an agent memory file: no images, and a
  * link is handed to the caller, which knows what its names mean.
  */
-export function FileViewerMarkdown(props: { source: string; onLink(reference: string): void }): React.JSX.Element {
+export function FileViewerMarkdown(props: { source: string; onLink: (reference: string) => void }): React.JSX.Element {
   return <MdExtRenderer source={props.source} resolveImage={noImage} onLink={props.onLink} />
 }
 

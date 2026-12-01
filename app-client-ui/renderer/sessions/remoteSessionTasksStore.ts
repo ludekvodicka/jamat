@@ -12,7 +12,7 @@ type Target = Extract<TerminalTarget, { kind: 'remote' }>
 export class RemoteSessionTasksStore {
   private readonly remote: SnapshotStore<RemoteConnectionsSnapshot>
   private readonly poll: SessionTasksStore
-  private readonly readers = new Map<string, { workspace: SessionWorkspacePorts; stop(): void; epoch: string | null }>()
+  private readonly readers = new Map<string, { workspace: SessionWorkspacePorts; stop: () => void; epoch: string | null }>()
   private readonly targets = new Map<string, Target>()
   private drawn = new Set<string>()
   private readings: ReadonlyMap<string, RemoteTaskListing> = new Map()
@@ -41,7 +41,7 @@ export class RemoteSessionTasksStore {
           }
         }
         return { ok: true, value: { ok: true, value: listings } }
-      }, reportError: AppClientUiReport.error,
+      }, reportError: (message) => AppClientUiReport.error(message),
     })
   }
 

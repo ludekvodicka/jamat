@@ -5,6 +5,7 @@ import type { TabControlAck, TabControlCommand } from '../../../lib-orchestrator
 import type { WorkspaceWindows } from '../../../app-client-ui/app/shell/workspaceWindows'
 import type { VersioningCommitManager } from '../versioning/versioningCommitManager'
 import { AttentionQueue } from '../attention/attentionQueue'
+import { CommitAttentionSource } from '../attention/commitAttentionSource'
 import { TabControlBroker, type TabControlBrokerDeps } from './tabControlBroker'
 import type { TabFileOpenResolution } from './tabFileOpenResolver'
 import { WorkspacePanelIndex } from '../../../app-client-ui/app/tabs/workspacePanelIndex'
@@ -57,17 +58,37 @@ class TabControlHarness {
   readonly windows = new FakeWindows()
   readonly index = new WorkspacePanelIndex()
   readonly resolver = new FakeFileOpenResolver()
+  readonly attached = new Set<string>()
   readonly commits = {
     prepare: vi.fn<import('../versioning/versioningCommitManager').VersioningCommitManager['prepare']>(async () => ({ ok: true,
       value: { draftId: 'draft', scopeRoot: 'Q:/app/shared', title: 'Commit SVN' }, messageApplied: false })),
-    attach: vi.fn(), releaseUnattached: vi.fn(), status: vi.fn<VersioningCommitManager['status']>(() => null),
+    attach: vi.fn((draftId: string) => { this.attached.add(draftId) }), releaseUnattached: vi.fn(), status: vi.fn<VersioningCommitManager['status']>(() => null),
     cancel: vi.fn<VersioningCommitManager['cancel']>(async () => ({ ok: false, error: { code: 'not-found', detail: 'Unknown review' } })),
     reviews: vi.fn<VersioningCommitManager['reviews']>(() => []),
+    openSessions: vi.fn<VersioningCommitManager['openSessions']>(() => {
+      const pending = [...this.drafts.values()].filter((status) => this.attached.has(status.commitSessionId) && !TabControlHarness.finished(status))
+      return {
+        revision: 1,
+        sessionIds: [...new Set(pending.map((status) => status.sessionId))],
+        reviews: pending.map((status) => {
+          const paths = this.draftPaths.get(status.commitSessionId)
+          return {
+            draftId: status.commitSessionId,
+            sessionId: status.sessionId,
+            vcs: status.vcs,
+            scopeRoot: status.scopeRoot,
+            ...(paths === undefined ? {} : { paths }),
+            workflow: false,
+          }
+        }),
+      }
+    }),
   }
   readonly attention: AttentionQueue
   readonly router: TabWindowRouter
   readonly broker: TabControlBroker
   readonly drafts = new Map<string, NonNullable<ReturnType<VersioningCommitManager['status']>>>()
+  readonly draftPaths = new Map<string, readonly string[]>()
   readonly reports: string[] = []
   private nextRequest = 0
 
@@ -86,6 +107,7 @@ class TabControlHarness {
       },
       lastActivePanel: () => this.activePanel(this.windows.lastFocusedWorkspace().windowId),
       focus: async (panelId) => { await this.broker.focus(panelId) },
+      autoSwitchEnabled: () => activateSessionOnCommit,
       idleMilliseconds: () => this.idleMilliseconds,
       returnEnabled: () => returnToPreviousSessionAfterCommit,
       returnWindowMilliseconds: () => returnWindowMilliseconds,
@@ -106,6 +128,25 @@ class TabControlHarness {
         activateSessionOnDocument: () => this.activateDocuments,
       },
     )
+    this.attention.register(new CommitAttentionSource({
+      commits: this.commits,
+      snapshot: () => ({
+        reconciled: true,
+        sessions: [...new Set([...this.drafts.values()].map((status) => status.sessionId))]
+          .map((sessionId) => ({ sessionId, tabTitle: sessionId })),
+      }),
+      projected: () => this.broker.pendingProjectedReviews(),
+      isOpening: (sessionId) => this.broker.isOpeningCommit(sessionId),
+      tabs: this.router,
+      showLocal: (review, title) => this.broker.showCommitReview(review, title),
+      showProjected: (id) => this.broker.showProjectedReview(id),
+    }))
+  }
+
+  private static finished(status: NonNullable<ReturnType<VersioningCommitManager['status']>>): boolean {
+    if (status.state === 'committed') return true
+    else if (status.state === 'running') return false
+    else return status.closed
   }
 
   async command(index = 0): Promise<TabControlCommand> {
@@ -126,9 +167,11 @@ class TabControlHarness {
     this.index.setActivePanel(windowId, panelId)
   }
 
-  status(state: NonNullable<ReturnType<VersioningCommitManager['status']>>['state'], closed = false): void {
-    this.commits.status.mockReturnValue({ kind: 'commit-status', commitSessionId: 'draft', sessionId: 'commit',
-      vcs: 'svn', scopeRoot: 'Q:/app/shared', state, closed, revision: state === 'committed' ? '123' : null, detail: null })
+  status(state: NonNullable<ReturnType<VersioningCommitManager['status']>>['state'], closed = false, draftId = 'draft', scopeRoot = 'Q:/app/shared'): void {
+    const value = { kind: 'commit-status' as const, commitSessionId: draftId, sessionId: 'commit',
+      vcs: 'svn' as const, scopeRoot, state, closed, revision: state === 'committed' ? '123' : null, detail: null }
+    this.drafts.set(draftId, value)
+    this.commits.status.mockImplementation((id) => this.drafts.get(id) ?? null)
   }
 
   /** The agent's open behind the tab in front, then the queue bringing it forward when `shown`. */
@@ -139,7 +182,7 @@ class TabControlHarness {
     expect((await pending).ok).toBe(true)
     if (shown) {
       const activation = await this.command(commandIndex + 1)
-      expect(activation).toMatchObject({ kind: 'open-commit', panelId: 'commit', activate: true, existingOnly: true })
+      expect(activation).toMatchObject({ kind: 'open-commit', panelId: 'commit', activate: true })
       this.acceptReview(activation)
     }
   }
@@ -147,6 +190,7 @@ class TabControlHarness {
   async queueReview(sessionId: string, draftId: string, paths?: readonly string[]): Promise<void> {
     const scopeRoot = `Q:/app/${draftId}`
     this.commits.prepare.mockResolvedValue({ ok: true, value: { draftId, scopeRoot, title: `Commit ${draftId}`, paths }, messageApplied: true })
+    if (paths !== undefined) this.draftPaths.set(draftId, paths)
     if (!this.drafts.has(draftId))
       this.drafts.set(draftId, { kind: 'commit-status', commitSessionId: draftId, sessionId, vcs: 'svn', scopeRoot,
         state: 'editing', closed: false, revision: null, detail: null })
@@ -277,7 +321,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.session('original')
     await h.queueReview('first', 'one')
     const shown = await h.command(1)
-    expect(shown).toMatchObject({ kind: 'open-commit', panelId: 'first', activate: true, existingOnly: true, messageApplied: false })
+    expect(shown).toMatchObject({ kind: 'open-commit', panelId: 'first', activate: true, messageApplied: false })
     h.acceptReview(shown)
     await h.queueReview('second', 'two', ['Q:/app/two/a.txt', 'Q:/app/two/b.txt'])
     await h.queueReview('third', 'three')
@@ -288,7 +332,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.finishReview('one')
     const second = await h.command(4)
     expect(second).toMatchObject({ kind: 'open-commit', panelId: 'second', scopeRoot: 'Q:/app/two', activate: true,
-      paths: ['Q:/app/two/a.txt', 'Q:/app/two/b.txt'], messageApplied: false, existingOnly: true })
+      paths: ['Q:/app/two/a.txt', 'Q:/app/two/b.txt'], messageApplied: false })
     expect(h.windows.published[4]?.windowId).toBe('holder')
     h.acceptReview(second)
     h.finishReview('two', 'cancelled', true)
@@ -329,11 +373,12 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
   })
 
   /*
-   * The review left unfinished stays open in its tab and no longer holds anything; the one waiting
-   * behind it is the next in the queue, so it comes forward before the newer one.
+   * An unfinished review stays in `! N` when the person switches away and enters its revisit
+   * cooldown, so auto-switch moves on to the remaining unvisited reviews in arrival order and
+   * returns to where they moved without snapping back to the review just left.
    */
   it.each(['other-session', 'other-window', 'other-app'] as const)(
-    'brings the next waiting review forward after the person leaves an unfinished one for %s', async (move) => {
+    'keeps an unfinished review in the live list after leaving for %s and advances through unvisited reviews', async (move) => {
       const h = new TabControlHarness()
       h.session('first')
       h.session('second')
@@ -359,9 +404,6 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
       const two = await h.command(4)
       expect(two).toMatchObject({ panelId: 'second', activate: true })
       h.acceptReview(two)
-      h.finishReview('one')
-      await h.settled()
-      expect(h.windows.published).toHaveLength(5)
       h.finishReview('two')
       const three = await h.command(5)
       expect(three).toMatchObject({ panelId: 'third', activate: true })
@@ -370,10 +412,11 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
       const returned = await h.command(6)
       expect(returned).toMatchObject({ kind: 'focus-panel', panelId: 'other' })
       h.acknowledge(windowId, returned, { kind: 'focused', panelId: 'other' })
+      expect(h.attention.snapshot().items.map((item) => item.key)).toEqual(['commit:one'])
     },
   )
 
-  it.each(['first', 'second'] as const)('brings the oldest waiting review forward when the %s is reopened after leaving', async (sessionId) => {
+  it.each(['first', 'second'] as const)('keeps the left review first in ! N and activates the unvisited review when %s is reopened after leaving', async (sessionId) => {
     const h = new TabControlHarness()
     h.session('first')
     h.session('second')
@@ -386,6 +429,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     await h.queueReview(sessionId, sessionId === 'first' ? 'one' : 'two')
 
     expect(await h.command(4)).toMatchObject({ panelId: 'second', activate: true })
+    expect(h.attention.snapshot().items.map((item) => item.key)).toEqual(['commit:one', 'commit:two'])
     h.stop()
   })
 
@@ -405,7 +449,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.stop()
   })
 
-  it.each(['cancelled', 'committed', 'unknown', 'closed-tab'] as const)('skips a waiting review that is already %s', async (state) => {
+  it.each(['cancelled', 'committed', 'unknown'] as const)('skips a waiting review that is already %s', async (state) => {
     const h = new TabControlHarness()
     h.session('first')
     h.session('second')
@@ -418,12 +462,32 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     if (state === 'cancelled') h.finishReview('two', 'cancelled', true)
     else if (state === 'committed') h.finishReview('two')
     else if (state === 'unknown') h.drafts.delete('two')
-    else if (state === 'closed-tab') h.index.release('second', 'main')
     else throw new Error(`Unknown state: ${state}`)
     h.finishReview('one')
     const next = await h.command(4)
     expect(next).toMatchObject({ panelId: 'third', activate: true })
     h.acceptReview(next)
+    h.stop()
+  })
+
+  it('reopens the session tab when activating a still-pending review whose tab was closed', async () => {
+    const h = new TabControlHarness()
+    h.session('first')
+    h.session('second')
+    h.session('original')
+    await h.queueReview('first', 'one')
+    h.acceptReview(await h.command(1))
+    await h.queueReview('second', 'two')
+    h.index.release('second', 'main')
+
+    h.finishReview('one')
+    const reopened = await h.command(3)
+    expect(reopened).toMatchObject({ kind: 'open-session', sessionId: 'second', activate: true })
+    h.index.claimOpen('main', { panelId: 'second', key: 'terminal', title: 'second', sessionId: 'second', params: { sessionId: 'second' } })
+    h.acknowledge('main', reopened, { kind: 'opened', panelId: 'second' })
+    const review = await h.command(4)
+    expect(review).toMatchObject({ kind: 'open-commit', panelId: 'second', reviewId: 'two', activate: true })
+    h.acceptReview(review)
     h.stop()
   })
 
@@ -445,7 +509,8 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
 
   it.each(['other-session', 'other-app'] as const)('does not move on when a review ends after the person moved to %s', async (move) => {
     const h = new TabControlHarness()
-    h.idleMilliseconds = 20_000
+    h.idleMilliseconds = 30_000
+    h.clock = 30_000
     h.session('first')
     h.session('second')
     h.session('original')
@@ -483,7 +548,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.stop()
   })
 
-  it('drops a review whose activation the renderer refuses, and the next one waits for the quiet time', async () => {
+  it('cools down a review whose activation the renderer refuses, and keeps pending items visible', async () => {
     const h = new TabControlHarness()
     h.session('first')
     h.session('second')
@@ -493,7 +558,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.acceptReview(await h.command(1))
     await h.queueReview('second', 'two')
     await h.queueReview('third', 'three')
-    h.idleMilliseconds = 20_000
+    h.idleMilliseconds = 30_000
     h.finishReview('one')
     const next = await h.command(4)
     h.acknowledge('main', next, { kind: 'failed', detail: 'The renderer cannot activate the review' })
@@ -501,7 +566,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.finishReview('two')
     await h.settled()
     expect(h.windows.published).toHaveLength(5)
-    expect(h.attention.snapshot().items.map((item) => item.key)).toEqual(['three'])
+    expect(h.attention.snapshot().items.map((item) => item.key)).toEqual(['commit:three'])
     h.stop()
   })
 
@@ -510,9 +575,13 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.session('first')
     h.session('second')
     h.session('original')
-    h.commits.prepare.mockImplementation(async (sessionId) => ({ ok: true,
-      value: { draftId: sessionId, scopeRoot: `Q:/app/${sessionId}`, title: sessionId }, messageApplied: false }))
-    h.status('editing')
+    h.commits.prepare.mockImplementation(async (sessionId) => {
+      const value = { kind: 'commit-status' as const, commitSessionId: sessionId, sessionId, vcs: 'svn' as const,
+        scopeRoot: `Q:/app/${sessionId}`, state: 'editing' as const, closed: false, revision: null, detail: null }
+      h.drafts.set(sessionId, value)
+      h.commits.status.mockImplementation((id) => h.drafts.get(id) ?? null)
+      return { ok: true, value: { draftId: sessionId, scopeRoot: `Q:/app/${sessionId}`, title: sessionId }, messageApplied: false }
+    })
     const first = h.broker.openCommit('first', 'First', 'svn', null, null, {})
     const second = h.broker.openCommit('second', 'Second', 'svn', null, null, {})
     const command = await h.command()
@@ -636,13 +705,13 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
       h.session('commit')
       if (mode !== 'same-session') h.index.setActivePanel('main', 'original')
       h.status('editing')
-      const queued = mode !== 'activation-disabled' && mode !== 'manual'
-      await h.openReview(mode === 'manual' ? { showRefusal: true } : {}, queued)
+      const autoSwitched = mode === 'return-disabled'
+      await h.openReview(mode === 'manual' ? { showRefusal: true } : {}, autoSwitched)
       h.index.setActivePanel('main', 'commit')
       h.status('committed')
       h.broker.commitsChanged()
       await h.settled()
-      expect(h.windows.published).toHaveLength(queued ? 2 : 1)
+      expect(h.windows.published).toHaveLength(autoSwitched ? 2 : 1)
     },
   )
 
@@ -688,15 +757,14 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.status('editing')
     await h.openReview()
     h.commits.prepare.mockResolvedValue({ ok: true, value: { draftId: 'second', scopeRoot: 'Q:/app/other', title: 'Commit SVN' }, messageApplied: false })
+    h.status('editing', false, 'second', 'Q:/app/other')
     await h.openReview({}, false)
-    h.status('committed')
-    const completed = h.commits.status('draft')!
-    h.commits.status.mockImplementation((id) => ({ ...completed, commitSessionId: id, state: id === 'second' ? 'editing' : 'committed' }))
+    h.status('committed', false, 'draft')
     h.broker.commitsChanged()
     const next = await h.command(3)
     expect(next).toMatchObject({ kind: 'open-commit', scopeRoot: 'Q:/app/other', activate: true })
     h.acceptReview(next)
-    h.status('committed')
+    h.status('committed', false, 'second', 'Q:/app/other')
     h.broker.commitsChanged()
     const command = await h.command(4)
     expect(command).toMatchObject({ kind: 'focus-panel', panelId: 'original' })

@@ -55,19 +55,27 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishFlow', () => {
 
   const flowOf = (world: World): MainFinishFlow => new MainFinishFlow(world, world)
 
-  it('stops a session that is no main-copy agent without reading anything', async () => {
+  it('stops a session that is no main-copy agent without reading or removing anything', async () => {
     const world = new World()
     world.info_ = { ...world.info_!, kind: 'shell' }
     expect(await flowOf(world).press('s1')).toEqual({ ok: true, value: { outcome: 'stopped' } })
     expect(world.calls).toEqual(['stop'])
     expect(world.finish).toBeUndefined()
+
+    const worktreeWorld = new World()
+    worktreeWorld.info_ = {
+      ...worktreeWorld.info_!,
+      worktree: { worktreePath: 'Q:/wt', branch: 'jamat/x', baseCommit: 'r1', kind: 'git', choices: [], diff: null, baseMoved: false },
+    }
+    expect(await flowOf(worktreeWorld).press('s1')).toEqual({ ok: true, value: { outcome: 'stopped' } })
+    expect(worktreeWorld.calls).toEqual(['stop'])
   })
 
-  it('stops an agent without changes of its own, as Finish did before', async () => {
+  it('stops and closes a main-copy agent without changes of its own', async () => {
     const world = new World()
     world.reads = [clean]
     expect(await flowOf(world).press('s1')).toEqual({ ok: true, value: { outcome: 'stopped' } })
-    expect(world.calls).toEqual(['read', 'stop'])
+    expect(world.calls).toEqual(['read', 'stop', 'remove'])
   })
 
   it('keeps an agent with changes running and waits for the choice', async () => {

@@ -19,6 +19,7 @@ describe('FileViewerPrompts', () => {
     const hostile = 'a\x1b[201~\x07\x7f\x85\x9f\r\nb\rc\td'
     expect(FileViewerPrompts.clean(hostile)).toBe('a[201~\nb\nc\td')
     const prompt = FileViewerPrompts.askSelection(hostile, 7, hostile, hostile)
+    // eslint-disable-next-line no-control-regex -- asserts control characters were stripped
     expect(prompt).not.toMatch(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/)
     expect(prompt).toContain('text „a[201~ b c d“: ')
   })

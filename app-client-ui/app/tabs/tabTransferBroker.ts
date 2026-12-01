@@ -20,7 +20,7 @@ type PendingTransfer =
     }
 
 interface TokenWaiter {
-  release(): void
+  release: () => void
 }
 
 export class TabTransferBroker {
@@ -31,10 +31,15 @@ export class TabTransferBroker {
   private readonly expiryTimers = new Map<string, ReturnType<typeof setTimeout>>()
   private readonly tokenWaiters = new Map<string, Set<TokenWaiter>>()
 
-  constructor(
-    private readonly windows: WorkspaceWindows,
-    private readonly index: WorkspacePanelIndex,
-  ) {}
+    private readonly windows: WorkspaceWindows
+  private readonly index: WorkspacePanelIndex
+constructor(
+    windows: WorkspaceWindows,
+    index: WorkspacePanelIndex,
+  ) {
+    this.windows = windows
+    this.index = index
+  }
 
   start(token: string, panel: TabTransferPayload, sourceWindowId: string): void {
     if (token.length === 0)
@@ -157,7 +162,6 @@ export class TabTransferBroker {
 
   private waitForRegistration(token: string): Promise<void> {
     return new Promise((resolve) => {
-      let timer: ReturnType<typeof setTimeout>
       const waiter: TokenWaiter = {
         release: () => {
           clearTimeout(timer)
@@ -171,7 +175,7 @@ export class TabTransferBroker {
       const waiters = this.tokenWaiters.get(token) ?? new Set<TokenWaiter>()
       waiters.add(waiter)
       this.tokenWaiters.set(token, waiters)
-      timer = setTimeout(waiter.release, TabTransferBroker.tokenWaitMillisecondsConst)
+      const timer = setTimeout(() => waiter.release(), TabTransferBroker.tokenWaitMillisecondsConst)
     })
   }
 

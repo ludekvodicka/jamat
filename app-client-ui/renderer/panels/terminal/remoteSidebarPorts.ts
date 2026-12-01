@@ -93,7 +93,7 @@ export class RemoteSidebarPorts {
     if (!answer.ok) return answer
     if (!answer.value.ok) return { ok: false, error: answer.value.error.detail }
     const view = answer.value.value
-    try { return await new RemoteSidebarPorts(endpointId, sessionId, async () => view, window.appClient.remote).request<T>(request) }
+    try { return await new RemoteSidebarPorts(endpointId, sessionId, () => Promise.resolve(view), window.appClient.remote).request<T>(request) }
     finally { await window.appClient.remote.closeView(endpointId, view.viewId) }
   }
 }

@@ -43,14 +43,14 @@ export function FileViewerPane(props: {
   reloadRequest: number
   /** False while the terminal tab holding this pane is hidden; absent means shown. */
   visible?: boolean
-  onBack(): void
-  onClose(): void
+  onBack: () => void
+  onClose: () => void
   /** `reading` is where the reader was in this file, given when a link leaves it for another. */
-  onOpenItem(item: PanelSplitFileItem, reading?: PanelSplitReading): string | null
+  onOpenItem: (item: PanelSplitFileItem, reading?: PanelSplitReading) => string | null
   /** Persists the reader's scroll offset in this file while it remains active, for window reloads. */
-  onRememberReading?(reading: PanelSplitReading): void
-  onRefused(reason: string): void
-  onDiffModeChange?(active: boolean): void
+  onRememberReading?: (reading: PanelSplitReading) => void
+  onRefused: (reason: string) => void
+  onDiffModeChange?: (active: boolean) => void
   insertPrompt?: PromptInsertTarget
 }): React.JSX.Element {
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)

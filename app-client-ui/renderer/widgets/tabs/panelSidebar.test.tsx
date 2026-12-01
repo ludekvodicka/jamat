@@ -16,7 +16,7 @@ describe('app-client-ui/renderer/widgets/tabs/panelSidebar', () => {
     props: IDockviewPanelProps
     updates: Record<string, unknown>[]
     lowerPathCalls: string[]
-    setParameters(next: Record<string, unknown>): void
+    setParameters: (next: Record<string, unknown>) => void
   } {
     const updates: Record<string, unknown>[] = []
     const listeners: ((params: Record<string, unknown>) => void)[] = []

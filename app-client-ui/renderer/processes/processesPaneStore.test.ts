@@ -64,7 +64,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
         if (reply === undefined) throw new Error('No reply left')
         return Promise.resolve(reply)
       },
-      scriptLastLines: vi.fn(async () => linesReply([])),
+      scriptLastLines: vi.fn(() => Promise.resolve(linesReply([]))),
     }, true)
 
     stop = store.start()
@@ -91,8 +91,8 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
   })
 
   it('makes no call when started hidden until shown', async () => {
-    const listTasks = vi.fn(async () => tasksReply('s1', [shellRow('b1')]))
-    const scriptLastLines = vi.fn(async () => linesReply([{ runId: 'svc-1', line: 'ok' }]))
+    const listTasks = vi.fn(() => Promise.resolve(tasksReply('s1', [shellRow('b1')])))
+    const scriptLastLines = vi.fn(() => Promise.resolve(linesReply([{ runId: 'svc-1', line: 'ok' }])))
     const store = new ProcessesPaneStore('s1', { listTasks, scriptLastLines }, false, true)
 
     stop = store.start()
@@ -109,7 +109,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
   it('keeps single-flight reads without overlapping calls', async () => {
     let resolveFirst: ((value: Reply) => void) | null = null
     const listTasks = vi.fn(() => new Promise<Reply>((resolve) => { resolveFirst = resolve }))
-    const store = new ProcessesPaneStore('s1', { listTasks, scriptLastLines: vi.fn(async () => linesReply([])) }, true)
+    const store = new ProcessesPaneStore('s1', { listTasks, scriptLastLines: vi.fn(() => Promise.resolve(linesReply([]))) }, true)
 
     stop = store.start()
     expect(listTasks).toHaveBeenCalledTimes(1)
@@ -132,7 +132,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
     ]
     const store = new ProcessesPaneStore('s1', {
       listTasks: () => Promise.resolve(replies.shift()!),
-      scriptLastLines: vi.fn(async () => linesReply([])),
+      scriptLastLines: vi.fn(() => Promise.resolve(linesReply([]))),
     }, true)
 
     stop = store.start()
@@ -156,7 +156,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
 
   it('treats a none listing as an empty list without an error', async () => {
     const store = new ProcessesPaneStore('s1', {
-      listTasks: async () => ({
+      listTasks: () => Promise.resolve({
         ok: true,
         value: {
           ok: true,
@@ -165,7 +165,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
           },
         },
       }),
-      scriptLastLines: vi.fn(async () => linesReply([])),
+      scriptLastLines: vi.fn(() => Promise.resolve(linesReply([]))),
     }, true)
 
     stop = store.start()
@@ -181,7 +181,7 @@ describe('app-client-ui/renderer/processes/processesPaneStore', () => {
     ]
     const scriptLastLines = vi.fn(() => Promise.resolve(lineReplies.shift()!))
     const store = new ProcessesPaneStore('s1', {
-      listTasks: vi.fn(async () => tasksReply('s1', [])),
+      listTasks: vi.fn(() => Promise.resolve(tasksReply('s1', []))),
       scriptLastLines,
     }, true, false)
 

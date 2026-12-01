@@ -10,17 +10,17 @@ const draft: VersioningCommitDraftDto = { draftId: 'review', epoch: 'source', se
   revision: 5, phase: { kind: 'editing' }, selection: { snapshotId: 'snapshot', paths: ['Q:/outside/a'] } }
 
 function fixture(endpoint = 'peer', result: (request: RemoteReviewRequest) => unknown = () => draft) {
-  const requestReviews = vi.fn<AppClientUiBridge['remote']['requestReviews']>(async (_endpoint, _view, request) => {
+  const requestReviews = vi.fn<AppClientUiBridge['remote']['requestReviews']>((_endpoint, _view, request) => {
     const value = request.kind === 'open' ? { ok: true, value: { draftId: 'review', scopeRoot: 'Q:/outside', title: 'Review' }, messageApplied: false } : result(request)
     const bytes = new TextEncoder().encode(JSON.stringify(value))
-    return { ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'version', offset: 0,
-      totalBytes: bytes.length, next: null, base64: btoa(String.fromCharCode(...bytes)) } } }
+    return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'version', offset: 0,
+      totalBytes: bytes.length, next: null, base64: btoa(String.fromCharCode(...bytes)) } } })
   })
-  const project = vi.fn(async () => {})
-  const changed = vi.fn(async () => {})
+  const project = vi.fn(() => { return Promise.resolve() })
+  const changed = vi.fn(() => { return Promise.resolve() })
   const changes = { openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']
   const provider = new RemoteCommitPanePorts({ kind: 'remote', remoteEndpointId: endpoint, sessionId: 'session' }, 0,
-    async () => ({ viewId: 'equal-view', epoch: 'connection', sessionId: 'session', viewerId: 'viewer' }),
+    () => Promise.resolve({ viewId: 'equal-view', epoch: 'connection', sessionId: 'session', viewerId: 'viewer' }),
     { requestReviews, readReviewPage: vi.fn() }, { project, changed, changes, releaseFile: vi.fn(),
       subscribe: () => () => {}, reportError: vi.fn(), settings: { getSettings: vi.fn(), saveSettings: vi.fn() }, computer: () => 'Peer PC' })
   return { provider, ports: provider.ports, requestReviews, project, changed }
@@ -46,7 +46,7 @@ it.each([{ ...draft, sessionId: 'foreign' }, { ...draft, draftId: 'other' }, { .
 it('retired ports never route a new call or fall back to a local owner', async () => {
   const f = fixture()
   f.provider.clear()
-  expect(await f.ports.versioning.readCommit('review')).toMatchObject({ ok: false, error: expect.stringContaining('retired') })
+  expect(await f.ports.versioning.readCommit('review')).toMatchObject({ ok: false, error: expect.stringContaining('retired') as unknown })
   expect(f.requestReviews).not.toHaveBeenCalled()
 })
 

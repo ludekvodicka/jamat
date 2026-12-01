@@ -33,10 +33,15 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableModel', () => {
   }
 
   class Run {
-    private constructor(
-      readonly state: RemarkableOverlayState,
-      readonly effects: readonly RemarkableEffect[],
-    ) {}
+        readonly state: RemarkableOverlayState
+    readonly effects: readonly RemarkableEffect[]
+private constructor(
+      state: RemarkableOverlayState,
+      effects: readonly RemarkableEffect[],
+    ) {
+      this.state = state
+      this.effects = effects
+    }
 
     static initial(): Run {
       const step = RemarkableModel.initial()

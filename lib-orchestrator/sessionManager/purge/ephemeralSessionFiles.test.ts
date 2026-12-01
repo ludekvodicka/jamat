@@ -115,13 +115,15 @@ describe('lib-orchestrator/sessionManager/purge/ephemeralSessionFiles', () => {
     expect(existsSync(claudeCtx)).toBe(true)
   })
 
-  it('sweeps only stale unknown files older than 7 days and preserves shared relays, recent files and known sessions', async () => {
+  it('sweeps only stale unknown files older than 30 days and preserves shared relays, 29-day files and known sessions', async () => {
     const root = mkdtempSync(join(tmpdir(), 'jamat-ephemeral-sweep-'))
     roots.push(root)
     process.env.JAMAT_V3_LOCAL_STATE_DIR = root
     const now = Date.UTC(2026, 10, 26, 12, 0, 0)
-    const oldMs = now - EphemeralSessionFiles.maxAgeMillisecondsConst - 60_000
-    const recentMs = now - EphemeralSessionFiles.maxAgeMillisecondsConst + 60_000
+    const dayMs = 24 * 60 * 60 * 1000
+    expect(EphemeralSessionFiles.maxAgeMillisecondsConst).toBe(30 * dayMs)
+    const oldMs = now - 31 * dayMs
+    const recentMs = now - 29 * dayMs
     const instance = { configIdentity: 'cfg', channel: 'development' as const }
     const cleaner = new EphemeralSessionFiles({ instance, now: () => now })
 

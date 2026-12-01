@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { PassMode, SnapinAction, SnapinSection } from '../../../lib-orchestrator/snapins/snapinsApi.types'
 
-export function SectionViews({ sections, onPress }: { sections: SnapinSection[]; onPress(actionId: string, itemKeys?: string[]): void }): React.JSX.Element {
+export function SectionViews({ sections, onPress }: { sections: SnapinSection[]; onPress: (actionId: string, itemKeys?: string[]) => void }): React.JSX.Element {
   const [selected, setSelected] = useState<string[]>([])
   const selectable = sections.flatMap((section) => section.kind === 'items' ? section.groups.flatMap((group) => group.items.filter((item) => item.selectable).map((item) => item.key)) : [])
   useEffect(() => { setSelected((keys) => keys.filter((key) => selectable.includes(key))) }, [sections])
@@ -12,7 +12,7 @@ export function SectionViews({ sections, onPress }: { sections: SnapinSection[];
         case 'kind': keys = undefined; break
         case 'item': keys = itemKey === undefined ? [] : [itemKey]; break
         case 'selection': keys = selected.filter((key) => selectable.includes(key)); break
-        default: throw new Error(`Unknown action scope ${action.scope satisfies never}`)
+        default: throw new Error(`Unknown action scope ${String(action.scope satisfies never)}`)
       }
       return <button type="button" key={action.id} className={`snapins__action snapins__action--${action.tone}`}
         disabled={keys?.length === 0} onClick={() => onPress(action.id, keys)}>{action.label}</button>
@@ -50,6 +50,6 @@ function modeText(mode: PassMode): string {
   switch (mode) {
     case 'wt': return 'WT'
     case 'wc': return 'WC'
-    default: throw new Error(`Unknown pass mode ${mode satisfies never}`)
+    default: throw new Error(`Unknown pass mode ${String(mode satisfies never)}`)
   }
 }

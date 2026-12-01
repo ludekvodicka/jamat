@@ -87,8 +87,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
 
     fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Forget'))
     expect(calls).toEqual([])
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Confirm forget'))
+return Promise.resolve()
     })
     expect(calls).toEqual(['forgetProfile:profile-a'])
 
@@ -99,8 +100,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
       RemoteControlSettingsFixtures.inputLabelled(row, 'Host'),
       { target: { value: '10.0.0.9' } },
     )
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Save endpoint'))
+return Promise.resolve()
     })
 
     expect(calls).toEqual(['forgetProfile:profile-a', 'setProfileEndpoint:profile-a:10.0.0.9:47150'])
@@ -142,8 +144,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
 
     expect(row.textContent).toContain('Tablet')
     expect(row.textContent).toContain('fingerprint-b')
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(row, 'Revoke'))
+return Promise.resolve()
     })
 
     expect(calls).toEqual(['revokeInbound:computer-c:endpoint-c'])

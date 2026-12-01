@@ -39,6 +39,7 @@ export class FileViewerPrompts {
   }
 
   static clean(text: string): string {
+    // eslint-disable-next-line no-control-regex -- strips terminal control characters while keeping tabs and newlines
     return text.replace(/\r\n?/g, '\n').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '')
   }
 
@@ -49,7 +50,7 @@ export class FileViewerPrompts {
       case 'no-agent': detail = 'the session is not running an AI agent'; break
       case 'agent-waiting': detail = 'the agent is waiting for a choice or permission'; break
       case 'not-writable': detail = 'the terminal does not accept input'; break
-      default: throw new Error(`Unknown prompt insert refusal: ${reason satisfies never}`)
+      default: throw new Error(`Unknown prompt insert refusal: ${String(reason satisfies never)}`)
     }
     return `Nothing was inserted into session ${sessionId}: ${detail}.`
   }

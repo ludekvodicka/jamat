@@ -51,7 +51,7 @@ export class HostDebugFixtures {
         return () => { stub.pushPing = () => {} }
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+    ;(window as unknown as { appClient: unknown }).appClient = bridge
     return stub
   }
 

@@ -6,9 +6,9 @@ export type PromptInsertMode = 'insert' | 'submit'
 export type PromptInsertTarget = (text: string, mode: PromptInsertMode) => PromptInsertResult
 
 export interface TerminalInputTarget {
-  writable(): boolean
-  write(data: string): boolean
-  focus(): void
+  writable: () => boolean
+  write: (data: string) => boolean
+  focus: () => void
 }
 
 export interface TerminalInputOptions {

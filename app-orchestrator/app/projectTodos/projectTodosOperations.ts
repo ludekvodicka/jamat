@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, readFileSync, renameSync, unlinkSync, unwatchFile, watchFile, writeFileSync, type Stats } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, unlinkSync, unwatchFile, watchFile, type Stats } from 'node:fs'
 import { userInfo } from 'node:os'
 import { dirname, join } from 'node:path'
 import { z } from 'zod'
@@ -24,6 +24,7 @@ import type { SessionManager } from '../../../lib-orchestrator/sessionManager/se
 import type { TabControlTodosOpenedDto } from '../../../lib-orchestrator/shared/tabRequestPort.types'
 import { ErrnoCode } from '../../../lib-orchestrator/shared/errnoCode'
 import { ErrorText } from '../../../lib-orchestrator/shared/errorText'
+import { FlushedFile } from '../../../lib-orchestrator/shared/flushedFile'
 import { WindowsHeldFile } from '../../../lib-orchestrator/shared/windowsHeldFile'
 
 type ProjectTodosRead =
@@ -258,7 +259,7 @@ export class ProjectTodosOperations {
     let committed = false
     try {
       mkdirSync(dirname(file), { recursive: true })
-      writeFileSync(temporary, text, { encoding: 'utf-8', mode: 0o644, flush: true })
+      FlushedFile.writeSync(temporary, text, 0o644)
       const current = ProjectTodosOperations.textOf(file)
       if (typeof current === 'object' && current !== null) return current.error
       if (current !== expected) return 'changed'

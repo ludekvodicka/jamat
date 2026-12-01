@@ -687,11 +687,11 @@ it('opens remote files, directories and URLs through injected ports without usin
   const local = new MenuBridgeStub()
   local.install()
   const source = {
-    openFile: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: documentConst } })),
-    openDirectory: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: { sessionId: 'session-1', path: 'D:/notes', directoryKey: 'remote-dir' } } })),
-    release: vi.fn(async () => ({ ok: true as const, value: undefined })),
-    copyText: vi.fn(async () => ({ ok: true as const, value: undefined })),
-    openUrl: vi.fn(async () => ({ ok: true as const, value: true })),
+    openFile: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: documentConst } })),
+    openDirectory: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { sessionId: 'session-1', path: 'D:/notes', directoryKey: 'remote-dir' } } })),
+    release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+    copyText: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+    openUrl: vi.fn(() => Promise.resolve({ ok: true as const, value: true })),
   }
   const open = vi.fn(() => null)
   const directory = vi.fn()
@@ -699,7 +699,7 @@ it('opens remote files, directories and URLs through injected ports without usin
   const labels = ['Open report.md:12', 'Open D:\\notes in tab', 'Open https://example.com/source', 'Copy https://example.com/source']
   for (const label of labels) {
     const view = render(<TerminalContextMenu sessionId="session-1" ports={source} context={{ kind: 'local', clickId: label, position: { x: 0, y: 0 }, hasSelection: false,
-      paste: () => {}, pasteAsText: () => {}, copySelection: () => {}, detect: async () => ({ ok: true, value: { requestId: 'remote-proof', detections: detected } }) }}
+      paste: () => {}, pasteAsText: () => {}, copySelection: () => {}, detect: () => Promise.resolve({ ok: true, value: { requestId: 'remote-proof', detections: detected } }) }}
       openInSplit={open} openDirectoryAt={directory} onRefused={() => {}} onClose={() => {}} />)
     await act(async () => { await Promise.resolve() })
     expect(MenuView.labels().some((value) => value.includes('VS Code'))).toBe(false)

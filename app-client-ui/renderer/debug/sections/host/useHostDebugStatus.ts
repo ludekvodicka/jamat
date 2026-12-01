@@ -9,9 +9,9 @@ import { HostDebugModel, type HostDebugInput, type HostDebugState } from './host
 
 export interface HostDebugHandle {
   state: HostDebugState
-  dispatch(input: HostDebugInput): void
+  dispatch: (input: HostDebugInput) => void
   /** The way back after the reader has given up, and the Refresh button on every host node. */
-  refresh(): void
+  refresh: () => void
 }
 
 /**

@@ -106,20 +106,22 @@ describe('lib-orchestrator/pastedFiles/pastedFileStore', () => {
     })
   })
 
-  it('removes files past their age and the folders they leave empty, and keeps recent ones', async () => {
+  it('removes files past their 30-day age and the folders they leave empty, and keeps 29-day ones', async () => {
     const root = directory()
     const now = 100 * dayConst
     const old = join(root, 'gone', 'old.png')
+    const kept29 = join(root, 'kept-29d', 'recent.png')
     const recent = join(root, 'kept', 'recent.png')
-    for (const path of [old, recent]) {
+    for (const path of [old, kept29, recent]) {
       mkdirSync(dirname(path), { recursive: true })
       writeFileSync(path, png)
     }
-    utimesSync(old, new Date(now - 15 * dayConst), new Date(now - 15 * dayConst))
+    utimesSync(old, new Date(now - 31 * dayConst), new Date(now - 31 * dayConst))
+    utimesSync(kept29, new Date(now - 29 * dayConst), new Date(now - 29 * dayConst))
     utimesSync(recent, new Date(now - dayConst), new Date(now - dayConst))
     const answer = await new PastedFileStore(root, () => now).saveImage('fresh', png)
     expect(answer.ok).toBe(true)
-    expect(readdirSync(root).sort()).toEqual(['fresh', 'kept'])
+    expect(readdirSync(root).sort()).toEqual(['fresh', 'kept', 'kept-29d'])
   })
 
   it('saves concurrently pasted images for different sessions without one prune losing the other', async () => {

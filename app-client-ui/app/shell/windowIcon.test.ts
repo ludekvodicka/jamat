@@ -33,9 +33,14 @@ vi.mock('electron', () => ({
 
 vi.mock('@resvg/resvg-js', () => ({
   Resvg: class {
-    constructor(private readonly svg: string, private readonly options: unknown) {}
+        private readonly svg: string
+    private readonly options: unknown
+constructor(svg: string, options: unknown) {
+      this.svg = svg
+      this.options = options
+    }
 
-    render(): { asPng(): Uint8Array } {
+    render(): { asPng: () => Uint8Array } {
       resvgMock.renders.push({ svg: this.svg, options: this.options })
       return { asPng: () => Uint8Array.from([1, 2, 3]) }
     }

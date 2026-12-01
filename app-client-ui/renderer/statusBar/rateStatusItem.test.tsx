@@ -18,10 +18,15 @@ describe('app-client-ui/renderer/statusBar/rateStatusItem', () => {
     refreshes = 0
     answer: IpcResult<RateMonitorSnapshot> | null = null
 
-    constructor(
-      private readonly snapshot: RateMonitorSnapshot | null,
-      private readonly readError: string | null = null,
-    ) {}
+        private readonly snapshot: RateMonitorSnapshot | null
+    private readonly readError: string | null
+constructor(
+      snapshot: RateMonitorSnapshot | null,
+      readError: string | null = null,
+    ) {
+      this.snapshot = snapshot
+      this.readError = readError
+    }
 
     read(): Promise<IpcResult<RateMonitorSnapshot>> {
       this.reads += 1

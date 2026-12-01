@@ -20,28 +20,28 @@ describe('app-client-ui/renderer/overlays/agentMemory/agentMemoryDialog', () => 
     const calls: { operation: string; body: Record<string, unknown> }[] = []
     const bridge = {
       control: {
-        call: async (operation: string, body: Record<string, unknown>) => {
+        call: (operation: string, body: Record<string, unknown>) => {
           calls.push({ operation, body })
           if (operation === 'agentMemory.list') {
             const target = body.target as { scope?: string; agentId?: string }
             if (target.scope === 'user')
-              return ControlBridgeFixture.valueOf(operation, { ok: true, value: {
+              return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: {
                 agentId: target.agentId, directory: `C:/Users/u/.${target.agentId}`, scope: 'user', truncated: false,
                 files: [{ name: target.agentId === 'claude' ? 'CLAUDE.md' : target.agentId === 'antigravity' ? 'GEMINI.md' : 'AGENTS.md', size: 5, modifiedAt: 1, writtenByConversation: false }],
-              } })
-            return ControlBridgeFixture.valueOf(operation, { ok: true, value: listing })
+              } }))
+            return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: listing }))
           }
           if (operation === 'agentMemory.read') {
             const name = body.name as string
-            return ControlBridgeFixture.valueOf(operation, { ok: true, value: { name, text: texts[name] ?? `${name} text`, modifiedAt: name === 'private.md' ? 2 : 1 } })
+            return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: { name, text: texts[name] ?? `${name} text`, modifiedAt: name === 'private.md' ? 2 : 1 } }))
           }
-          if (operation === 'agentMemory.write') return ControlBridgeFixture.valueOf(operation, { ok: true, value: { modifiedAt: 3 } })
-          if (operation === 'agentMemory.delete') return ControlBridgeFixture.valueOf(operation, { ok: true, value: { indexLinesRemoved: 1 } })
-          return { ok: false, error: `No stub for ${operation}` }
+          if (operation === 'agentMemory.write') return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: { modifiedAt: 3 } }))
+          if (operation === 'agentMemory.delete') return Promise.resolve(ControlBridgeFixture.valueOf(operation, { ok: true, value: { indexLinesRemoved: 1 } }))
+          return Promise.resolve({ ok: false, error: `No stub for ${operation}` })
         },
       },
     }
-    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge as unknown })
+    Object.defineProperty(window, 'appClient', { configurable: true, value: bridge })
     const onClose = vi.fn()
     const view = render(<AgentMemoryDialog initialSession="s1" onClose={onClose} sessions={[
       { key: 's0', label: 'Other - 001 (Codex)', target: { sessionId: 's0' } },

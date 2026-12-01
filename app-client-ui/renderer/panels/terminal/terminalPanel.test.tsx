@@ -86,7 +86,7 @@ vi.mock('@xterm/xterm', () => ({
     open(): void {}
     reset(): void { xtermMock.resets += 1 }
     resize(): void {}
-    scrollPages(): void {}
+    scrollLines(): void {}
     write(data: string, complete?: () => void): void { xtermMock.writes.push(data); complete?.() }
     dispose(): void {}
     focus(): void { xtermMock.focuses += 1 }
@@ -115,7 +115,12 @@ class PanelApiFake {
   startsVisible = true
 
   /** A tab opened by the launcher is active before its content mounts, so it fires no event. */
-  constructor(private readonly panelId: string, private readonly startsActive = false) {}
+    private readonly panelId: string
+  private readonly startsActive: boolean
+constructor(panelId: string, startsActive = false) {
+    this.panelId = panelId
+    this.startsActive = startsActive
+  }
 
   props(params: Record<string, unknown>): IDockviewPanelProps {
     this.parameters = params
@@ -637,7 +642,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
   }
 
   function uncommittedOf(sessions: Readonly<Record<string, SessionUncommittedEntry>> = {}): UncommittedStore {
-    return new UncommittedStore({ read: async () => ({ ok: true, value: { revision: 1, sessions } }), subscribe: () => () => undefined, reportError: vi.fn() })
+    return new UncommittedStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessions } }), subscribe: () => () => undefined, reportError: vi.fn() })
   }
 
   function mount(api: PanelApiFake, sessionId = 'session-1', options: MountOptions = {}): RenderResult {
@@ -662,7 +667,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           compact={compact}
           compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
           marks={marks}
-          commitOpen={options.commitOpen ?? new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
+          commitOpen={options.commitOpen ?? new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={options.uncommitted ?? uncommittedOf()}
           fileTools={options.fileTools ?? new PanelFileToolsRegistry()}
           splitPins={splitPins}
@@ -700,7 +705,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           compact={compact}
           compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
           marks={marks}
-          commitOpen={new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
+          commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommitted}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}
@@ -828,12 +833,12 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     const remote = { revision: 1, inbound: [], outbound: [{ remoteEndpointId: 'remote-pc::default::stable', status: 'connected', connectionId: 'epoch',
       workspaceCapabilities: ['session-workspace.read', 'session-workspace.views', 'session-workspace.actions'],
       sessions: { ...snapshot, sessions: [summary] } }] } as unknown as RemoteConnectionsSnapshot
-    remoteSessions = new SnapshotStore('remote test', { read: async () => ({ ok: true, value: remote }), subscribe: () => () => {}, reportError: vi.fn() })
+    remoteSessions = new SnapshotStore('remote test', { read: () => Promise.resolve({ ok: true, value: remote }), subscribe: () => () => {}, reportError: vi.fn() })
     const stop = remoteSessions.start()
-    const openView = vi.fn(async () => ({ ok: true, value: { ok: true, value: { viewId: 'view', epoch: 'epoch', viewerId: 'viewer', sessionId: 'remote-session' } } }))
-    const readView = vi.fn(async () => ({ ok: true, value: { ok: true, value: { revision: 7, session: detail } } }))
-    const pressAction = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
-    const closeView = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
+    const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'view', epoch: 'epoch', viewerId: 'viewer', sessionId: 'remote-session' } } }))
+    const readView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { revision: 7, session: detail } } }))
+    const pressAction = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
+    const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
     Object.assign(window.appClient.remote, { openView, readView, pressAction, closeView })
     await act(async () => { await Promise.resolve() })
     const view = mountRemote(new PanelApiFake('terminal:remote-actions'))
@@ -857,14 +862,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     let revision = 1
     let documentSequence = 0
     const target = { kind: 'remote' as const, remoteEndpointId: 'remote-pc::default::stable', sessionId: 'remote-session' }
-    remoteSessions = new SnapshotStore('remote file test', { read: async () => ({ ok: true, value: { revision, inbound: [], outbound: [{
+    remoteSessions = new SnapshotStore('remote file test', { read: () => Promise.resolve({ ok: true, value: { revision, inbound: [], outbound: [{
       remoteEndpointId: target.remoteEndpointId, status: 'connected', connectionId: epoch,
       workspaceCapabilities: ['session-workspace.views', 'session-workspace.files', 'session-workspace.changes'], sessions: { ...snapshot, sessions: [{ ...snapshot.sessions[0], sessionId: target.sessionId }] },
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn() })
     const stop = remoteSessions.start()
     await waitFor(() => expect(remoteSessions.current().snapshot).not.toBeNull())
-    const closeView = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
-    const requestFiles = vi.fn(async (_endpoint: string, _viewId: string, request: RemoteFileRequest) => {
+    const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
+    const requestFiles = vi.fn((_endpoint: string, _viewId: string, request: RemoteFileRequest) => {
       const content = `Source epoch ${epoch}`
       const document = { documentId: `${epoch}:${++documentSequence}`, documentKey: 'source-file', source: { kind: 'workspace', sessionId: target.sessionId, path: 'C:/same/file.txt' },
         path: 'C:/same/file.txt', name: 'file.txt', size: content.length, contentVersion: epoch, kind: { kind: 'text' }, modes: ['raw'] }
@@ -872,18 +877,18 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         ? { ok: true, value: { version: epoch, offset: 0, length: content.length, totalSize: content.length, base64: btoa(content), eof: true } }
         : request.kind === 'version' ? { ok: true, kind: 'unchanged' } : null
       const encoded = JSON.stringify(value)
-      return { ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'transfer-version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } }
+      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'transfer-version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
     })
-    const requestChanges = vi.fn(async (_endpoint: string, _view: string, request: RemoteChangesRequest) => {
+    const requestChanges = vi.fn((_endpoint: string, _view: string, request: RemoteChangesRequest) => {
       const base = TerminalPanelFixtures.workingTree()
       const value = request.kind === 'working-tree' ? { ok: true, value: { ...base, sessionId: target.sessionId,
         entries: [{ ...base.entries[0], displayPath: `remote-change-${epoch}.txt`, path: `C:/same/remote-change-${epoch}.txt` }] } }
         : { ok: false, code: 'invalid-context', detail: 'Source changelog unavailable' }
       const encoded = JSON.stringify(value)
-      return { ok: true, value: { ok: true, value: { transferId: 'changes', version: 'version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } }
+      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'changes', version: 'version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
     })
     Object.assign(window.appClient.remote, { requestChanges, requestFiles, closeView,
-      openView: async () => ({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: target.sessionId } } }),
+      openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: target.sessionId } } }),
     })
     const item = { kind: 'file', key: 'source-file', title: 'file.txt', source: { kind: 'workspace', sessionId: target.sessionId, path: 'C:/same/file.txt' }, target }
     const api = new PanelApiFake('terminal:remote-file')
@@ -1043,11 +1048,11 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       value: { attachId: 'filled by bridge', sessionId: 'filled by bridge' },
     }
 
-    await act(async () => {
+    await act(() => { return Promise.resolve().then(() => {
       const button = view.container.querySelector('.jamat-terminal__restart')
       if (!(button instanceof HTMLButtonElement)) throw new Error('no remote restart button')
       button.click()
-    })
+    }) })
 
     expect(remoteReopened).toEqual([{ endpointId, sessionId: 'remote-session' }])
     expect(reopened).toEqual([])
@@ -1064,7 +1069,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    */
   it('keeps the remote screen holder when the peer connection brings its tools', async () => {
     let connected = false
-    remoteSessions = new SnapshotStore('remote tools test', { read: async () => ({ ok: true, value: { revision: connected ? 2 : 1, inbound: [], outbound: [{
+    remoteSessions = new SnapshotStore('remote tools test', { read: () => Promise.resolve({ ok: true, value: { revision: connected ? 2 : 1, inbound: [], outbound: [{
       remoteEndpointId: 'remote-pc::default::stable', status: connected ? 'connected' : 'offline', connectionId: connected ? 'epoch' : null,
       ...(connected ? { workspaceCapabilities: ['session-workspace.views', 'session-workspace.files', 'session-workspace.tasks'] } : {}),
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn() })
@@ -1089,24 +1094,24 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     remoteAttachAnswer = { ok: false, error: { code: 'unavailable', detail: 'the peer is offline' } }
     const steps: string[] = []
     Object.assign(window.appClient.remote, {
-      connect: vi.fn(async (reason: string, endpointId: string) => {
+      connect: vi.fn((reason: string, endpointId: string) => {
         steps.push(`connect ${reason} ${endpointId}`)
-        return { ok: true, value: { ok: true, value: undefined } }
+        return Promise.resolve({ ok: true, value: { ok: true, value: undefined } })
       }),
-      selectSession: vi.fn(async (endpointId: string, sessionId: string) => {
+      selectSession: vi.fn((endpointId: string, sessionId: string) => {
         steps.push(`select ${endpointId} ${sessionId}`)
-        return { ok: true, value: { ok: true, value: undefined } }
+        return Promise.resolve({ ok: true, value: { ok: true, value: undefined } })
       }),
-      release: vi.fn(async (reason: string) => {
+      release: vi.fn((reason: string) => {
         steps.push(`release ${reason}`)
-        return { ok: true, value: undefined }
+        return Promise.resolve({ ok: true, value: undefined })
       }),
     })
     const view = mountRemote(new PanelApiFake('terminal:remote-stalled'))
     await act(async () => { await Promise.resolve() })
     expect(view.container.querySelector('.jamat-terminal__restart')).toBeNull()
 
-    await act(async () => { vi.advanceTimersByTime(3_000) })
+    await act(() => { vi.advanceTimersByTime(3_000); return Promise.resolve() })
     const button = view.container.querySelector('.jamat-terminal__restart')
     expect(button?.textContent).toBe('Reconnect')
     expect(view.container.textContent).toContain('The remote terminal has not connected yet.')
@@ -1132,15 +1137,15 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
   it('keeps the screen and says why when Reconnect cannot reach the remote computer', async () => {
     vi.useFakeTimers()
     remoteAttachAnswer = { ok: false, error: { code: 'unavailable', detail: 'the peer is offline' } }
-    const release = vi.fn(async () => ({ ok: true, value: undefined }))
+    const release = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
     Object.assign(window.appClient.remote, {
-      connect: vi.fn(async () => ({ ok: true, value: { ok: false, error: { code: 'unavailable', detail: 'Remote computer is offline' } } })),
+      connect: vi.fn(() => Promise.resolve({ ok: true, value: { ok: false, error: { code: 'unavailable', detail: 'Remote computer is offline' } } })),
       selectSession: vi.fn(),
       release,
     })
     const view = mountRemote(new PanelApiFake('terminal:remote-offline-reconnect'))
     await act(async () => { await Promise.resolve() })
-    await act(async () => { vi.advanceTimersByTime(3_000) })
+    await act(() => { vi.advanceTimersByTime(3_000); return Promise.resolve() })
 
     await act(async () => {
       const button = view.container.querySelector('.jamat-terminal__restart')
@@ -1220,11 +1225,11 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     })
 
     it('opens a File Changes row beside the terminal and releases the incoming grant', async () => {
-      const share = vi.fn(async () => ({ ok: true as const, value: undefined }))
+      const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
       workingTreeAnswer = { ok: true as const, value: TerminalPanelFixtures.workingTree() }
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(async () => ({
+      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
         kind: 'opened' as const,
         panelId: 'file:full',
       }))
@@ -1247,7 +1252,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       expect(view.container.querySelector('.jamat-terminal__screen')).toBe(terminalScreen)
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String), item: { kind: 'file', documentId: 'changed-document' } })
+      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
       expect(releasedDocuments).toContain('changed-document')
       expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([{
         kind: 'file',
@@ -1271,10 +1276,10 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     })
 
     it('opens an Explorer file beside the terminal instead of a full tab', async () => {
-      const share = vi.fn(async () => ({ ok: true as const, value: undefined }))
+      const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(async () => ({
+      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
         kind: 'opened' as const,
         panelId: 'file:full',
       }))
@@ -1292,7 +1297,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       expect(rootDirectoryReads).toEqual(['session-1'])
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String), item: { kind: 'file', documentId: 'changed-document' } })
+      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
       expect(releasedDocuments).toContain('changed-document')
     })
 
@@ -1318,7 +1323,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         ...TerminalPanelFixtures.splitItem(1, { kind: 'git-head', revision: 'HEAD' }),
         location: { line: 1571 },
       }
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(async () => ({
+      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
         kind: 'opened' as const,
         panelId: 'file:detached',
       }))
@@ -1431,7 +1436,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
     it('keeps a split item when detaching its full tab fails', async () => {
       const item = TerminalPanelFixtures.splitItem(1)
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(async () => ({
+      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
         kind: 'failed' as const,
         detail: 'The full tab could not be opened.',
       }))
@@ -2088,7 +2093,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
     it('marks a clean session red while its commit dialog remains open', async () => {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
       const stop = commitOpen.start()
       try {
         mount(new PanelApiFake('terminal:1'), 's-clean', { commitOpen })
@@ -2115,7 +2120,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     it('turns the uncommitted mark red while a commit review is open', async () => {
       await withSessions(SessionsFixtures.stoppedWorktree())
       const uncommitted = uncommittedOf({ 's-clean': { files: 1, sample: ['a.ts'] } })
-      const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
       const stops = [uncommitted.start(), commitOpen.start()]
       try {
         mount(new PanelApiFake('terminal:1'), 's-clean', { uncommitted, commitOpen })
@@ -2161,7 +2166,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         scopeRoot: 'C:/outside/project', paths: ['C:/outside/project/report.md'], workflow: false }
       let snapshot = { revision: 1, sessionIds: ['s-clean'], reviews: [review, { ...review, draftId: 'foreign', sessionId: 'other' }] }
       let changed = (): void => {}
-      const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: snapshot }),
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: snapshot }),
         subscribe: (listener) => { changed = listener; return () => {} }, reportError: vi.fn() })
       const stop = commitOpen.start()
       try {
@@ -2172,7 +2177,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         fireEvent.click(within(pending).getByRole('button', { name: /Open SVN review/ }))
         expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
           kind: 'commit', reviewId: 'failed-review', scopeRoot: review.scopeRoot, paths: review.paths,
-        })])
+        }) as unknown])
         expect(view.queryByRole('region', { name: 'Pending commit reviews' })).toBeNull()
         fireEvent.click(view.getByRole('button', { name: 'Close Commit SVN' }))
         expect(await view.findByRole('region', { name: 'Pending commit reviews' })).not.toBeNull()
@@ -2186,7 +2191,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     it('brings the pending review forward when somebody switches to its session', async () => {
       await withSessions(SessionsFixtures.stoppedWorktree())
       const review = { draftId: 'waiting-review', sessionId: 's-clean', vcs: 'svn' as const, scopeRoot: 'C:/outside/project', workflow: false }
-      const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 1, sessionIds: ['s-clean'], reviews: [review] } }),
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'], reviews: [review] } }),
         subscribe: () => () => {}, reportError: vi.fn() })
       const stop = commitOpen.start()
       try {
@@ -2195,7 +2200,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         await view.findByRole('region', { name: 'Pending commit reviews' })
         api.emitActive(true)
         await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
-          kind: 'commit', reviewId: 'waiting-review' })]))
+          kind: 'commit', reviewId: 'waiting-review' }) as unknown]))
         const split = PanelSplitParams.of(api.paramsValue())
         expect(split.active).toBe(split.items[0].key)
         // A second switch finds it already shown and opens no second item.
@@ -2207,7 +2212,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
     it('recovers a pending Finish review through Session actions', async () => {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 1, sessionIds: ['s-clean'],
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'],
         reviews: [{ draftId: 'finish-review', sessionId: 's-clean', vcs: 'svn', scopeRoot: 'C:/worktree', workflow: true }] } }),
         subscribe: () => () => {}, reportError: vi.fn() })
       const stop = commitOpen.start()
@@ -2215,7 +2220,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         const api = new PanelApiFake('terminal:1')
         const view = mount(api, 's-clean', { commitOpen })
         fireEvent.click(await view.findByRole('button', { name: /Open SVN review/ }))
-        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({ kind: 'workflow', sessionId: 's-clean' })])
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({ kind: 'workflow', sessionId: 's-clean' }) as unknown])
         expect(view.queryByRole('region', { name: 'Pending commit reviews' })).toBeNull()
       } finally { stop() }
     })
@@ -2477,7 +2482,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     })
 
     it('opens a detected file in this panel split, never through the full-tab callback', async () => {
-      const share = vi.fn(async () => ({ ok: true as const, value: undefined }))
+      const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
       detections = [[{
@@ -2491,7 +2496,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         opensExternally: false,
       }]]
       const api = new PanelApiFake('terminal:1')
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(async () => ({
+      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
         kind: 'opened' as const,
         panelId: 'full-file-tab',
       }))
@@ -2510,7 +2515,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       ])
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String), item: { kind: 'file', documentId: 'changed-document' } })
+      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
       expect(releasedDocuments).toContain('changed-document')
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({
         active: changedDocument.documentKey,
@@ -2803,7 +2808,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       const first = [...attachIds]
       attachAnswer = { ok: true }
 
-      await act(async () => { restartButton(view).click() })
+      await act(() => { restartButton(view).click(); return Promise.resolve() })
 
       expect(reopened).toEqual(['session-1'])
       expect(attachIds).toHaveLength(first.length + 1)
@@ -2817,7 +2822,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       const before = attachIds.length
       reopenAnswer = { ok: false, code: 'launch-pending', detail: 'a launch is waiting' }
 
-      await act(async () => { restartButton(view).click() })
+      await act(() => { restartButton(view).click(); return Promise.resolve() })
 
       expect(attachIds).toHaveLength(before)
       expect(block(view)?.textContent).toContain('launch-pending: a launch is waiting')
@@ -2834,14 +2839,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       const view = await mountRefused('not-live')
       reopenRejects = 'the frame was torn down'
 
-      await act(async () => { restartButton(view).click() })
+      await act(() => { restartButton(view).click(); return Promise.resolve() })
 
       expect(block(view)?.textContent).toContain('the frame was torn down')
       expect(reopened).toEqual(['session-1'])
 
       reopenRejects = null
       attachAnswer = { ok: true }
-      await act(async () => { restartButton(view).click() })
+      await act(() => { restartButton(view).click(); return Promise.resolve() })
 
       expect(reopened).toEqual(['session-1', 'session-1'])
       expect(block(view)).toBeNull()
@@ -2896,7 +2901,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
             ? { ...session, life: 'live' as const, activity: 'idle' as const }
             : session),
         }
-        await act(async () => { sessions.refresh() })
+        await act(() => { sessions.refresh(); return Promise.resolve() })
 
         await waitFor(() => expect(attachIds).toHaveLength(before + 1))
         expect(noteOf(view)).toBe('Connecting.')
@@ -2919,7 +2924,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       const before = attachIds.length
 
       current = withRuntime('host-a:4', mixed.revision + 1)
-      await act(async () => { sessions.refresh() })
+      await act(() => { sessions.refresh(); return Promise.resolve() })
 
       await waitFor(() => expect(attachIds).toHaveLength(before + 1))
       expect(noteOf(view)).toBe('Connecting.')
@@ -2940,11 +2945,11 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       await act(async () => { await Promise.resolve() })
       push({ type: 'terminal.status', status: 'connecting', detail: 'the Host is gone' })
       current = withWorking({ life: 'lost', runtime: undefined }, mixed.revision + 1)
-      await act(async () => { sessions.refresh() })
+      await act(() => { sessions.refresh(); return Promise.resolve() })
       const before = attachIds.length
 
       current = withWorking({ life: 'live', runtime: 'host-b:1' }, mixed.revision + 2)
-      await act(async () => { sessions.refresh() })
+      await act(() => { sessions.refresh(); return Promise.resolve() })
       push({ type: 'terminal.status', status: 'lost', detail: 'this session has no live runtime', code: 'not-live' })
 
       await waitFor(() => expect(attachIds.length).toBeGreaterThan(before))
@@ -2980,7 +2985,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         const view = await mountLive()
         const first = [...attachIds]
 
-        await act(async () => { restartButton(view).click() })
+        await act(() => { restartButton(view).click(); return Promise.resolve() })
 
         expect(reopened).toEqual([])
         expect(attachIds).toHaveLength(first.length + 1)
@@ -2997,7 +3002,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
         expect(restartButton(view).textContent).toBe('Restart session')
 
-        await act(async () => { restartButton(view).click() })
+        await act(() => { restartButton(view).click(); return Promise.resolve() })
 
         expect(reopened).toEqual(['s-lost'])
       })
@@ -3027,7 +3032,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
         attachAnswer = { ok: true }
         current = { ...mixed, revision: mixed.revision + 1 }
-        await act(async () => { sessions.refresh() })
+        await act(() => { sessions.refresh(); return Promise.resolve() })
 
         await waitFor(() => expect(attachIds).toHaveLength(before + 1))
       })
@@ -3055,7 +3060,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       mount(new PanelApiFake('terminal:1', true))
       expect(xtermMock.focuses).toBe(1)
 
-      await act(async () => { refresh.restarted('session-1') })
+      await act(() => { refresh.restarted('session-1'); return Promise.resolve() })
 
       expect(xtermMock.focuses).toBe(2)
     })
@@ -3099,7 +3104,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       expect(xtermMock.focuses).toBe(1)
       expect(inputCalls).toEqual([{ attachId: own, data: '/compact' }])
 
-      act(() => vi.advanceTimersByTime(100))
+      act(() => { vi.advanceTimersByTime(100) })
       expect(inputCalls).toEqual([
         { attachId: own, data: '/compact' },
         { attachId: own, data: '\r' },
@@ -3127,7 +3132,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       expect(xtermMock.focuses).toBe(1)
       expect(inputCalls).toEqual([{ attachId: second, data: '/compact' }])
 
-      act(() => vi.advanceTimersByTime(100))
+      act(() => { vi.advanceTimersByTime(100) })
       expect(inputCalls).toEqual([
         { attachId: second, data: '/compact' },
         { attachId: second, data: '\r' },
@@ -3179,7 +3184,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           compact={compact}
           compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
           marks={marks}
-          commitOpen={new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
+          commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommittedOf()}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}
@@ -3188,10 +3193,10 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         />
       </TabDecorationsProvider>
     )
-    const view = render(renderWith('workflow:session-1', async () => null))
+    const view = render(renderWith('workflow:session-1', () => Promise.resolve(null)))
     await view.findByRole('region', { name: 'Review changes' })
-    view.rerender(renderWith('file:a', async () => null))
-    view.rerender(renderWith('workflow:session-1', async () => null))
+    view.rerender(renderWith('file:a', () => Promise.resolve(null)))
+    view.rerender(renderWith('workflow:session-1', () => Promise.resolve(null)))
     expect(commitPanePortsSeen.length).toBeGreaterThanOrEqual(3)
     expect(new Set(commitPanePortsSeen).size).toBe(1)
   })
@@ -3216,7 +3221,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           compact={compact}
           compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
           marks={marks}
-          commitOpen={new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
+          commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommittedOf()}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}

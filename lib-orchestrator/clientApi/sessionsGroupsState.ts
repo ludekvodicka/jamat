@@ -54,6 +54,10 @@ export class SessionsGroupsState {
     return definition.id === SessionGroups.noneConst ? 'None' : definition.title
   }
 
+  static isId(value: unknown): value is SessionGroup {
+    return SessionGroups.isId(value)
+  }
+
   static isDefinition(value: unknown): value is SessionGroupDefinition {
     return SessionGroups.isDefinition(value)
   }
@@ -231,5 +235,26 @@ export class SessionsGroupsState {
   static withShownWhenRemote(keys: readonly string[], key: string, shown: boolean): readonly string[] {
     const others = keys.filter((held) => held !== key)
     return shown ? [...others, key] : others
+  }
+
+  /**
+   * The session group sections folded in the tree, stored as distinct well-formed group ids.
+   * Shape-validated like assignments: a removed section id is pruned on group edits and ignored on read.
+   */
+  static isCollapsedGroupsList(value: unknown): value is readonly SessionGroup[] {
+    if (!Array.isArray(value)) return false
+    const seen = new Set<string>()
+    for (const id of value) {
+      if (!SessionGroups.isId(id) || seen.has(id)) return false
+      seen.add(id)
+    }
+    return true
+  }
+
+  static coerceCollapsedGroups(value: unknown, report: (message: string) => void): readonly SessionGroup[] {
+    if (value === undefined) return []
+    if (SessionsGroupsState.isCollapsedGroupsList(value)) return structuredClone(value)
+    report('Stored collapsed session groups are invalid; expanding every section')
+    return []
   }
 }

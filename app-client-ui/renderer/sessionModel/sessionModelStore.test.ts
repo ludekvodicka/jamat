@@ -10,7 +10,7 @@ import type { ActiveAgentTerminal } from '../statusBar/useActiveAgentTerminal'
 
 describe('app-client-ui/renderer/sessionModel/sessionModelStore', () => {
   it('keeps equal session IDs on separate computers out of each other’s cache and in-flight read', async () => {
-    const read = vi.fn(async (_id: string, endpoint?: string): Promise<IpcResult<SessionModelReading>> => ({ ok: true,
+    const read = vi.fn((_id: string, endpoint?: string): Promise<IpcResult<SessionModelReading>> => Promise.resolve({ ok: true,
       value: { kind: 'ok', info: infoOf(endpoint === 'one' ? 100 : endpoint === 'two' ? 200 : 300) } }))
     const store = new SessionModelStore({ read, reportError: vi.fn() })
     await Promise.all([store.readNow('same', 'one'), store.readNow('same', 'two'), store.readNow('same')])

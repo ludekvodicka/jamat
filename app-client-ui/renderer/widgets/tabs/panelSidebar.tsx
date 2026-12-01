@@ -13,10 +13,10 @@ export interface PanelSidebarState {
 
 export interface PanelSidebarHandle {
   state: PanelSidebarState
-  toggle(): void
-  show(): void
-  open(viewKey: string): void
-  resize(width: number): void
+  toggle: () => void
+  show: () => void
+  open: (viewKey: string) => void
+  resize: (width: number) => void
 }
 
 /**
@@ -71,7 +71,7 @@ export function usePanelSidebar(
     () => PanelSidebarParams.of(props.params, defaultView),
   )
   const { current: currentParameters, update: updateParameters } = usePanelParameters(props)
-  const params = props.params
+  const params: unknown = props.params
   /** What this hook last wrote, so a parameter change from anywhere else is recognisable. */
   const written = useRef<string | null>(null)
 

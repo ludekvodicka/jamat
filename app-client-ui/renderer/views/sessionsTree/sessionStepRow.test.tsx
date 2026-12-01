@@ -66,7 +66,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionStepRow', () => {
       const { container } = render(<SessionStepRow step={step()} />)
       expect(elapsedOf(container)).toBe('3 s')
 
-      act(() => vi.advanceTimersByTime(1_000))
+      act(() => { vi.advanceTimersByTime(1_000) })
       expect(elapsedOf(container)).toBe('4 s')
     })
 
@@ -77,7 +77,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionStepRow', () => {
 
       rerender(<SessionStepRow step={step({ text: 'Recording the result', startedAt: startedAt + 3_000 })} />)
       expect(elapsedOf(container)).toBe('0 s')
-      act(() => vi.advanceTimersByTime(1_000))
+      act(() => { vi.advanceTimersByTime(1_000) })
       expect(elapsedOf(container)).toBe('1 s')
     })
 
@@ -109,7 +109,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionStepRow', () => {
       const { container } = render(<Parent />)
       const row = container.querySelector('.jamat-sessions__step')
 
-      act(() => vi.advanceTimersByTime(2_000))
+      act(() => { vi.advanceTimersByTime(2_000) })
 
       expect(elapsedOf(container)).toBe('2 s')
       expect(parentRenders).toBe(1)

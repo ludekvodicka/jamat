@@ -149,6 +149,7 @@ function SubagentEditPreview(props: { preview: string }): React.JSX.Element {
 export class SubagentTranscriptText {
   static readonly outputLinesConst = 20
   // CSI, OSC and the two-character escapes: what a tool's coloured output leaves in its text.
+  // eslint-disable-next-line no-control-regex -- strips ANSI escape sequences from tool output
   private static readonly controlPatternConst = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[@-Z\\-_]/g
 
   static plainOf(text: string): string {

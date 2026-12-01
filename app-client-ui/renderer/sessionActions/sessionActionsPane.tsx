@@ -34,9 +34,9 @@ interface ActionsPaneProps {
   unavailable?: string | null
   ports: WorkflowPorts
   /** Reports the embedded review's primary commit action while Review changes is shown. */
-  onPrimaryAction?(action: SplitPrimaryAction | null): void
-  onOpenChanged?(value: FileViewerChangedOpen): string | null
-  onOpenSeparately?(vcs: 'svn' | 'git', scopeRoot: string): void
+  onPrimaryAction?: (action: SplitPrimaryAction | null) => void
+  onOpenChanged?: (value: FileViewerChangedOpen) => string | null
+  onOpenSeparately?: (vcs: 'svn' | 'git', scopeRoot: string) => void
 }
 
 export function SessionActionsPane(props: ActionsPaneProps): React.JSX.Element {
@@ -107,8 +107,8 @@ export function SessionActionsPane(props: ActionsPaneProps): React.JSX.Element {
 }
 
 function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo; review?: SessionWorkflowStep; reviewOpen: boolean; hidden: boolean
-  expanded?: boolean; expandedSteps: Record<string, boolean>; onExpand(value: boolean): void; onExpandStep(key: string, value: boolean): void
-  onReview(): void; onCloseReview(): void }): React.JSX.Element {
+  expanded?: boolean; expandedSteps: Record<string, boolean>; onExpand: (value: boolean) => void; onExpandStep: (key: string, value: boolean) => void
+  onReview: () => void; onCloseReview: () => void }): React.JSX.Element {
   const section = props.section
   // A closed section that still offers presses, such as a kept worktree's Discard, starts open too.
   const initiallyExpanded = useRef(section.open || section.actions.length > 0)
@@ -418,7 +418,7 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
 }
 
 function ActionsStep(props: { step: SessionWorkflowStep; sectionKind: SessionWorkflowInfo['kind']; sessionId: string; now: number; visible: boolean; live: string | null; progress: number | null; ports: WorkflowPorts
-  onReview?(): void; busy: boolean; expanded?: boolean; onExpand(value: boolean): void }): React.JSX.Element {
+  onReview?: () => void; busy: boolean; expanded?: boolean; onExpand: (value: boolean) => void }): React.JSX.Element {
   const { step } = props
   const detailsToggle = useRef<HTMLButtonElement>(null)
   const conflictBody = step.body?.kind === 'conflicts' && step.body.readOnly !== true

@@ -20,10 +20,10 @@ export class RemoteCommitPanePorts {
   constructor(target: Extract<SessionTarget, { kind: 'remote' }>, generation: number, open: RemoteCommitPanePorts['open'],
     bridge: RemoteCommitPanePorts['bridge'], local: Pick<CommitPanePorts, 'subscribe' | 'reportError' | 'confirmRevert'> & {
       settings: Pick<CommitPanePorts['versioning'], 'getSettings' | 'saveSettings'>
-      project?(draft: VersioningCommitDraftDto, key: string, openId: string): Promise<unknown>
-      changed?(draft: VersioningCommitDraftDto, closed: boolean): Promise<unknown>
+      project?: (draft: VersioningCommitDraftDto, key: string, openId: string) => Promise<unknown>
+      changed?: (draft: VersioningCommitDraftDto, closed: boolean) => Promise<unknown>
       changes: AppClientUiBridge['fileChanges']; releaseFile: CommitPanePorts['releaseFile']
-      computer(): string
+      computer: () => string
     }) {
     this.target = target
     this.open = open
@@ -76,11 +76,11 @@ export class RemoteCommitPanePorts {
           const answer = await this.request({ kind: 'release', reviewId })
           return answer.ok ? { ok: true, value: undefined } : answer
         },
-        setCommitMessage: async () => ({ ok: false, error: 'Shared edits require the displayed review revision' }),
-        runCommit: async () => ({ ok: false, error: 'Shared approval requires a trusted revision-bound decision' }),
-        externalDiff: async () => ({ ok: false, error: 'External review action is not available' }),
-        revertCommitFile: async () => ({ ok: false, error: 'Revert requires a revision-bound human decision' }),
-        openTortoise: async () => ({ ok: false, error: 'External review requires a revision-bound human decision' }),
+        setCommitMessage: () => Promise.resolve({ ok: false, error: 'Shared edits require the displayed review revision' }),
+        runCommit: () => Promise.resolve({ ok: false, error: 'Shared approval requires a trusted revision-bound decision' }),
+        externalDiff: () => Promise.resolve({ ok: false, error: 'External review action is not available' }),
+        revertCommitFile: () => Promise.resolve({ ok: false, error: 'Revert requires a revision-bound human decision' }),
+        openTortoise: () => Promise.resolve({ ok: false, error: 'External review requires a revision-bound human decision' }),
       },
     }
   }

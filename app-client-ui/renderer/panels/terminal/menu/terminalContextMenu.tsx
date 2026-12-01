@@ -25,15 +25,15 @@ import type { TerminalMenuContext } from '../attach/useTerminalAttachment'
  * path: the proof travels, the path stays main-side, and the label is the only thing it is read for.
  */
 export interface TerminalMenuHandlers {
-  openFile(requestId: string, detectionId: string, location?: FileViewerLocation): void
+  openFile: (requestId: string, detectionId: string, location?: FileViewerLocation) => void
   /** The desktop's own reader, for a file this viewer would answer with a hex dump. */
-  openExternal(requestId: string, detectionId: string): void
-  openDirectory(requestId: string, detectionId: string): void
-  openVsCode(requestId: string, detectionId: string): void
-  openProjectVsCode(): void
-  copyPath(path: string): void
-  copyUrl(url: string): void
-  openUrl(url: string): void
+  openExternal: (requestId: string, detectionId: string) => void
+  openDirectory: (requestId: string, detectionId: string) => void
+  openVsCode: (requestId: string, detectionId: string) => void
+  openProjectVsCode: () => void
+  copyPath: (path: string) => void
+  copyUrl: (url: string) => void
+  openUrl: (url: string) => void
 }
 
 interface TerminalDetectionMenuItems {
@@ -61,15 +61,15 @@ export function TerminalContextMenu(props: {
   context: Extract<TerminalMenuContext, { kind: 'local' }>
   sessionId: string
   ports: TerminalMenuPorts
-  openInSplit(document: FileViewerDocument, location?: FileViewerLocation): string | null
-  openDirectoryAt(sessionId: string, path: string, directoryKey: string): void
+  openInSplit: (document: FileViewerDocument, location?: FileViewerLocation) => string | null
+  openDirectoryAt: (sessionId: string, path: string, directoryKey: string) => void
   /**
    * Where a refusal goes. It used to go to `console.error` alone, and the sentence it carries is
    * written for a person with an instruction in it: the detection behind an item has a time to live,
    * and a menu open for two minutes is past it. Clicking again works, and nobody was being told so.
    */
-  onRefused(reason: string): void
-  onClose(): void
+  onRefused: (reason: string) => void
+  onClose: () => void
 }): React.JSX.Element {
   /** Null while `detect()` is still out; `refused` where it answered with one, which settles it too. */
   const [found, setFound] = useState<TerminalDetectResult | 'refused' | null>(null)

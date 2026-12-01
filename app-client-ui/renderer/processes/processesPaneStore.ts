@@ -6,8 +6,8 @@ import type { IpcResult } from '../../shared/appClientUiIpc'
 import { ErrorText } from '../../shared/errorText'
 
 export interface ProcessesPaneTaskPorts {
-  listTasks(sessionIds: readonly string[]): Promise<IpcResult<RemoteControlStepResult<Record<string, SessionTaskListing>>>>
-  scriptLastLines(sessionId: string): Promise<IpcResult<RemoteControlStepResult<readonly { runId: string; line: string | null }[]>>>
+  listTasks: (sessionIds: readonly string[]) => Promise<IpcResult<RemoteControlStepResult<Record<string, SessionTaskListing>>>>
+  scriptLastLines: (sessionId: string) => Promise<IpcResult<RemoteControlStepResult<readonly { runId: string; line: string | null }[]>>>
 }
 
 export interface ProcessesPaneTasksState {

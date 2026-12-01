@@ -28,14 +28,15 @@ it('atomically retains semantic edits and excludes the process epoch', async () 
   expect(await readFile(f.file, 'utf8')).not.toContain('ephemeral')
 })
 
-it('preserves a damaged document and refuses writes instead of replacing it', async () => {
+it('keeps a damaged document under another name and saves again', async () => {
   const f = await fixture()
   await writeFile(f.file, '{damaged')
   const store = new VersioningReviewStore(f.file, f.report)
   expect(store.read()).toEqual([])
-  expect(store.save([review])).toBe(false)
-  expect(await readFile(f.file, 'utf8')).toBe('{damaged')
-  expect(f.report).toHaveBeenCalled()
+  expect(await readFile(store.movedAside!, 'utf8')).toBe('{damaged')
+  expect(store.save([review])).toBe(true)
+  expect(new VersioningReviewStore(f.file, f.report).read()).toHaveLength(1)
+  expect(f.report).toHaveBeenCalledOnce()
 })
 
 it('writes compact JSON and still refuses a changed record that is invalid after an unchanged save', async () => {

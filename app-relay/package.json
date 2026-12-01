@@ -1,14 +1,14 @@
 {
   "name": "jamat-mobile-relay",
-  "version": "1.5.3",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "pnpm build && node dist/start.js",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "bun check --no-script -p .",
     "test": "pnpm build:web && node --import ../scripts/checks/test-tmpdir.mjs --import tsx --test app/*.test.ts web/*.test.ts",
-    "build:web": "node build.mjs --web-only",
-    "build": "node build.mjs"
+    "build:web": "bun build.mjs --web-only",
+    "build": "bun build.mjs"
   },
   "dependencies": {
     "cookie": "2.0.1",
@@ -23,7 +23,7 @@
     "@types/ws": "8.18.1",
     "@xterm/addon-unicode11": "0.10.0-beta.287",
     "@xterm/xterm": "6.1.0-beta.287",
-    "esbuild": "0.28.1",
+    "bun": "1.4.5",
     "tsx": "4.22.0",
     "typescript": "5.9.3"
   },

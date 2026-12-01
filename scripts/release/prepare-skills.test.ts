@@ -69,6 +69,26 @@ test('distributed skills run outside the checkout with no tsx or node_modules', 
   } finally { rmSync(output, { recursive: true, force: true }) }
 })
 
+test('distributed mdext validator runs its bundle outside the checkout and fails a broken diagram', async () => {
+  const root = resolve(import.meta.dirname, '../..')
+  const output = mkdtempSync(join(tmpdir(), 'jamat mdext validator '))
+  try {
+    await prepareSkills(root, output)
+    // No execArgv, outside the checkout: validate.mjs loads validate.cjs instead of falling back to tsx.
+    const validator = join(output, 'mdext-renderer/validate.mjs')
+    const valid = spawnSync(process.execPath, [validator, join(output, 'mdext-renderer/examples/archify-showcase.mdext')],
+      { encoding: 'utf8', windowsHide: true, cwd: output, timeout: 30000 })
+    assert.equal(valid.status, 0, valid.stderr + valid.stdout)
+    assert.match(valid.stdout, /\[mdext-validate\] OK: [1-9]\d* diagram/)
+    const broken = join(output, 'broken.mdext')
+    writeFileSync(broken, '# Broken\n\n```archify\n{ "schema_version": 1,\n```\n')
+    const invalid = spawnSync(process.execPath, [validator, broken],
+      { encoding: 'utf8', windowsHide: true, cwd: output, timeout: 30000 })
+    assert.equal(invalid.status, 1, invalid.stderr + invalid.stdout)
+    assert.match(invalid.stderr, /broken\.mdext:3 \[archify\]/)
+  } finally { rmSync(output, { recursive: true, force: true }) }
+})
+
 test('distributed wrappers keep arguments, process state and delayed exits without another Node process', () => {
   const root = resolve(import.meta.dirname, '../..')
   const output = mkdtempSync(join(tmpdir(), 'jamat wrapper contract '))

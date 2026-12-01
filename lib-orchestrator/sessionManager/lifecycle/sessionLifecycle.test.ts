@@ -1715,12 +1715,22 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       }))
       const ticket = await harness()
       successOf(await ticket.lifecycle.create({ ...worktreeSpec(), number: 'i34', worktree: { slug: 'Fix Login' } }))
+      const wave = await harness()
+      successOf(await wave.lifecycle.create({ ...worktreeSpec(), number: 'F1-9', worktree: { slug: 'Drop Concurrently' } }))
+      const leadingRefTitle = await harness()
+      successOf(await leadingRefTitle.lifecycle.create({
+        ...worktreeSpec(),
+        title: 'F1 Bun B1 rollout',
+        worktree: { slug: 'f1-drop-concurrently' },
+      }))
       const repeated = await harness()
       successOf(await repeated.lifecycle.create({ ...worktreeSpec(), worktree: { slug: '007-fix' } }))
 
       expect(launcher.worktrees.calls.map((call) => call.folder)).toEqual(['014-fix-login'])
       expect(launcher.numbers.calls).toEqual([])
       expect(ticket.worktrees.calls.map((call) => call.folder)).toEqual(['007-i34-fix-login'])
+      expect(wave.worktrees.calls.map((call) => call.folder)).toEqual(['007-f1-9-drop-concurrently'])
+      expect(leadingRefTitle.worktrees.calls.map((call) => call.folder)).toEqual(['007-f1-drop-concurrently'])
       expect(repeated.worktrees.calls.map((call) => call.folder)).toEqual(['007-fix'])
     })
 
@@ -1800,7 +1810,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
      * number in the fork slot (`015-i34 - fix the parser`); outside a catalog project (no counter)
      * it stands alone (`i35 - look around`).
      */
-    it('pairs a reference id with the allocated session number in a catalog project', async () => {
+    it('pairs a simple or compound reference id with the allocated session number in a catalog project', async () => {
       const context = await harness()
       context.numbers.issued = 14
       context.numbers.token = '015'
@@ -1813,6 +1823,32 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       }))
 
       expect(context.store.get(created.sessionId)?.title).toBe('015-i34 - fix the parser')
+      expect(context.numbers.calls).toEqual([{ projectPath: projectRoot }])
+
+      context.numbers.token = '016'
+      const compound = successOf(await context.lifecycle.create({
+        kind: 'shell',
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+        title: 'Bun B1 rollout',
+        number: 'F1-9',
+      }))
+      expect(context.store.get(compound.sessionId)?.title).toBe('016-F1-9 - Bun B1 rollout')
+    })
+
+    // A title starting with a reference-shaped word (`F1 ...`) has no allocated sessionNumber yet,
+    // so inside a catalog project it still receives its sequential `NNN` prefix instead of losing it.
+    it('still allocates the project number when a catalog title begins with a reference-shaped word', async () => {
+      const context = await harness()
+      context.numbers.issued = 137
+      context.numbers.token = '138'
+
+      const created = successOf(await context.lifecycle.create({
+        kind: 'shell',
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+        title: 'F1 Bun B1 rollout',
+      }))
+
+      expect(context.store.get(created.sessionId)?.title).toBe('138 - F1 Bun B1 rollout')
       expect(context.numbers.calls).toEqual([{ projectPath: projectRoot }])
     })
 

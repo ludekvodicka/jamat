@@ -25,7 +25,7 @@ export function ChoiceCard(props: {
   chosen: boolean
   refusal: string | null
   danger?: boolean
-  onChoose(): void
+  onChoose: () => void
 }): React.JSX.Element {
   return (
     <button

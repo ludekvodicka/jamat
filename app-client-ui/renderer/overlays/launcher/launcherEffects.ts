@@ -65,39 +65,39 @@ type RemoteResponseValue = Extract<RemoteControlResponse, { ok: true }>['value']
 type SubmitFailed = Extract<CreateScreenInput, { input: 'submitFailed' }>
 
 export interface LauncherPorts {
-  dispatch(input: LauncherInput): void
-  manage(input: ManageInput): void
-  create(input: CreateScreenInput): void
-  computers(input: ComputersScreenInput): void
-  flow(input: FlowScreenInput): void
+  dispatch: (input: LauncherInput) => void
+  manage: (input: ManageInput) => void
+  create: (input: CreateScreenInput) => void
+  computers: (input: ComputersScreenInput) => void
+  flow: (input: FlowScreenInput) => void
   /** A flow is configured before it starts, so its row opens a form rather than creating anything. */
-  openFlow(flowId: string, options: CreateScreenState): void
+  openFlow: (flowId: string, options: CreateScreenState) => void
   /** Back out of a flow: the create screen returns holding exactly what it was holding. */
-  showCreate(options: CreateScreenState): void
+  showCreate: (options: CreateScreenState) => void
   /**
    * Where a session would run, decided on the first screen and answered by the overlay. `prefill`
    * is what a SESSION row knew on top of that - the name, the agent, the conversation to fork - and
    * it is absent whenever the place is all anybody said.
    */
-  chooseBinding(binding: LauncherBinding, prefill?: LauncherPrefill): void
+  chooseBinding: (binding: LauncherBinding, prefill?: LauncherPrefill) => void
   /** Which computer the rest of the card is about, answered by its first screen. */
-  chooseComputer(target: LauncherRemoteTarget): void
-  showProjects(): void
-  showComputers(): void
+  chooseComputer: (target: LauncherRemoteTarget) => void
+  showProjects: () => void
+  showComputers: () => void
   /** Where a computer this card does NOT list is explained. Closes the card: one overlay at a time. */
-  openRemoteSettings(): void
+  openRemoteSettings: () => void
   /**
    * A created session is invisible until something draws it, and the tab is the only thing that
    * does. It takes a target rather than a session id, because a session founded on another computer
    * is drawn by the same tab and reached through that computer's endpoint.
    */
-  openTerminal(
+  openTerminal: (
     target: TerminalTarget,
     title: string,
     options?: { plain?: true; preview?: true },
-  ): Promise<PanelOpenOutcome>
-  markHandedOff(): void
-  close(): void
+  ) => Promise<PanelOpenOutcome>
+  markHandedOff: () => void
+  close: () => void
 }
 
 /**
@@ -408,26 +408,36 @@ export class LauncherEffects {
     if (!('agents' in value) || !Array.isArray(value.agents)) return null
     // An entry with no catalog would draw an empty picker as though it were a full one, so it is
     // dropped rather than trusted: an agent the target names is an agent it can list models for.
-    return value.agents.filter((agent) =>
-      (agent.agentId === 'claude' || agent.agentId === 'codex' || agent.agentId === 'antigravity')
-      && (agent.configuredModel === null || typeof agent.configuredModel === 'string')
-      && Array.isArray(agent.models))
+    return (value.agents as unknown[]).filter((entry): entry is RemoteControlAgentDto => {
+      if (entry === null || typeof entry !== 'object') return false
+      const agent = entry as Record<string, unknown>
+      return (agent.agentId === 'claude' || agent.agentId === 'codex' || agent.agentId === 'antigravity')
+        && (agent.configuredModel === null || typeof agent.configuredModel === 'string')
+        && Array.isArray(agent.models)
+    })
   }
 
   private static accountsOf(value: RemoteResponseValue): readonly AccountView[] {
     if (!Array.isArray(value)) return []
-    return value.filter((account): account is AccountView => account !== null && typeof account === 'object'
-      && (account.agentId === 'claude' || account.agentId === 'codex' || account.agentId === 'antigravity')
-      && typeof account.accountId === 'string' && typeof account.label === 'string'
-      && typeof account.isMain === 'boolean'
-      && ['active', 'disabled', 'needs-login', 'pending-login'].includes(account.state)
-      && (account.profileProblem === null || typeof account.profileProblem === 'string')
-      && (account.identity === null || typeof account.identity === 'object'
-        && typeof account.identity.key === 'string' && typeof account.identity.label === 'string')
-      && (account.quota === undefined || account.quota !== null && typeof account.quota === 'object'
-        && (account.quota.sessionUsedPercent === null || typeof account.quota.sessionUsedPercent === 'number')
-        && (account.quota.weeklyUsedPercent === null || typeof account.quota.weeklyUsedPercent === 'number')
-        && (account.quota.weeklyResetsAt === null || typeof account.quota.weeklyResetsAt === 'string')))
+    return (value as unknown[]).filter((entry): entry is AccountView => {
+      if (entry === null || typeof entry !== 'object') return false
+      const account = entry as Record<string, unknown>
+      const identity = account.identity !== null && typeof account.identity === 'object'
+        ? account.identity as Record<string, unknown> : null
+      const quota = account.quota !== undefined && account.quota !== null && typeof account.quota === 'object'
+        ? account.quota as Record<string, unknown> : null
+      return (account.agentId === 'claude' || account.agentId === 'codex' || account.agentId === 'antigravity')
+        && typeof account.accountId === 'string' && typeof account.label === 'string'
+        && typeof account.isMain === 'boolean'
+        && typeof account.state === 'string' && ['active', 'disabled', 'needs-login', 'pending-login'].includes(account.state)
+        && (account.profileProblem === null || typeof account.profileProblem === 'string')
+        && (account.identity === null || identity !== null
+          && typeof identity.key === 'string' && typeof identity.label === 'string')
+        && (account.quota === undefined || quota !== null
+          && (quota.sessionUsedPercent === null || typeof quota.sessionUsedPercent === 'number')
+          && (quota.weeklyUsedPercent === null || typeof quota.weeklyUsedPercent === 'number')
+          && (quota.weeklyResetsAt === null || typeof quota.weeklyResetsAt === 'string'))
+    })
   }
 
   /**

@@ -36,13 +36,13 @@ function fixture() {
     else if (request.kind === 'open') return { ok: true, value: document }
     else throw new Error('Unexpected request')
   })
-  const requestChanges = vi.fn(async (_endpoint: string, _view: string, request: RemoteChangesRequest) => {
+  const requestChanges = vi.fn((_endpoint: string, _view: string, request: RemoteChangesRequest) => {
     const transferId = String(values.size)
     values.set(transferId, new TextEncoder().encode(JSON.stringify(result(request))))
-    return page({ transferId, version: 'version', offset: 0 })
+    return Promise.resolve(page({ transferId, version: 'version', offset: 0 }))
   })
-  const readChangesPage = vi.fn(async (_endpoint: string, _view: string, cursor: RemoteContentCursor) => page(cursor))
-  const open = vi.fn(async () => view)
+  const readChangesPage = vi.fn((_endpoint: string, _view: string, cursor: RemoteContentCursor) => Promise.resolve(page(cursor)))
+  const open = vi.fn(() => Promise.resolve(view))
   const files = new RemoteFileViewerPorts(target, open, {} as AppClientUiBridge['remote'], vi.fn())
   const ports = new RemoteFileChangesPorts(target, open, { requestChanges, readChangesPage }, (value) => files.adoptDocument(value))
   return { ports, local, requestChanges, readChangesPage, result, open }
@@ -60,7 +60,7 @@ it('preserves source rename, external, SVN/Git/checkpoint and Unicode history se
   }
   expect(await f.ports.changes.history('snapshot', 'older')).toMatchObject({ value: { value: { nextCursor: null } } })
   expect(await f.ports.changes.diff({ snapshotId: 'snapshot', fileId: 'file', baselineId: 'base' })).toMatchObject({ value: { kind: 'binary', detail: 'Source binary' } })
-  expect(await f.ports.changes.openFile('snapshot', 'file')).toMatchObject({ value: { value: { documentKey: expect.stringContaining('source-peer'), source: document.source } } })
+  expect(await f.ports.changes.openFile('snapshot', 'file')).toMatchObject({ value: { value: { documentKey: expect.stringContaining('source-peer') as unknown, source: document.source } } })
   expect(await f.ports.changes.list('foreign', null)).toMatchObject({ ok: false })
   expect(f.requestChanges.mock.calls.every(([endpoint, viewId]) => endpoint === target.remoteEndpointId && viewId === view.viewId)).toBe(true)
   expect(f.local).not.toHaveBeenCalled()
@@ -71,7 +71,7 @@ it('renews an expired source snapshot before opening the matching file and keeps
   f.result.mockReturnValueOnce({ ok: false, code: 'snapshot-expired', detail: 'expired' })
   const fresh = { ...working, snapshotId: 'fresh', entries: [{ ...entry, fileId: 'fresh-file' }] }
   const opened = await FileChangesOpen.read({ snapshot: working, entry, baselineHint: { kind: baseline.kind, revision: baseline.revision, workingTreeSource: 'checkpoint' },
-    openFile: f.ports.changes.openFile, refresh: async () => fresh, isCurrent: () => true })
+    openFile: f.ports.changes.openFile, refresh: () => Promise.resolve(fresh), isCurrent: () => true })
   expect(opened.answer).toMatchObject({ value: { ok: true } })
   expect(opened.baselineHint).toEqual({ kind: 'git-head', revision: 'HEAD', workingTreeSource: 'checkpoint' })
   expect(f.requestChanges.mock.calls.map((call) => call[2])).toEqual([{ kind: 'open', snapshotId: 'snapshot', fileId: 'file' }, { kind: 'open', snapshotId: 'fresh', fileId: 'fresh-file' }])

@@ -8,18 +8,18 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
   afterEach(cleanup)
 
   const shownPorts = () => ({
-    loadShownWhenRemote: async () => ({ ok: true as const, value: [] as readonly string[] }),
-    setShownWhenRemote: vi.fn(async () => ({ ok: true as const, value: true })),
+    loadShownWhenRemote: () => Promise.resolve({ ok: true as const, value: [] as readonly string[] }),
+    setShownWhenRemote: vi.fn(() => Promise.resolve({ ok: true as const, value: true })),
   })
 
   it('reads and stores the Shown when remote marks', async () => {
     const ports = {
-      loadGroupDefinitions: async () => ({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
-      loadGroups: async () => ({ ok: true as const, value: [] }),
-      assignGroup: async () => ({ ok: true as const, value: true }),
+      loadGroupDefinitions: () => Promise.resolve({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
+      loadGroups: () => Promise.resolve({ ok: true as const, value: [] }),
+      assignGroup: () => Promise.resolve({ ok: true as const, value: true }),
       subscribeGroups: () => () => {},
       ...shownPorts(),
-      loadShownWhenRemote: async () => ({ ok: true as const, value: ['session:one'] }),
+      loadShownWhenRemote: () => Promise.resolve({ ok: true as const, value: ['session:one'] }),
     }
     const { result } = renderHook(() => useSessionsGroups(ports))
     await waitFor(() => expect(result.current.ready).toBe(true))
@@ -33,11 +33,11 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
 
   it('refuses changes after a failed initial read and restores saved groups on retry', async () => {
     const ports = {
-      loadGroupDefinitions: async () => ({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
+      loadGroupDefinitions: () => Promise.resolve({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
       loadGroups: vi.fn<() => Promise<IpcResult<readonly SessionGroupAssignment[]>>>()
         .mockRejectedValueOnce(new Error('Offline'))
         .mockResolvedValue({ ok: true, value: [{ key: 'category:work', group: 'pinned' as const }] }),
-      assignGroup: vi.fn(async () => ({ ok: true as const, value: true })),
+      assignGroup: vi.fn(() => Promise.resolve({ ok: true as const, value: true })),
       subscribeGroups: () => () => {},
       ...shownPorts(),
     }
@@ -54,8 +54,8 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
   it('prevents overlapping writes and keeps the saved groups after a rejected write', async () => {
     let settle!: (answer: IpcResult<boolean>) => void
     const ports = {
-      loadGroupDefinitions: async () => ({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
-      loadGroups: async () => ({ ok: true as const, value: [{ key: 'category:work', group: 'pinned' as const }] }),
+      loadGroupDefinitions: () => Promise.resolve({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
+      loadGroups: () => Promise.resolve({ ok: true as const, value: [{ key: 'category:work', group: 'pinned' as const }] }),
       assignGroup: vi.fn(() => new Promise<IpcResult<boolean>>((resolve) => { settle = resolve })),
       subscribeGroups: () => () => {},
       ...shownPorts(),
@@ -69,15 +69,15 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
     expect(ports.assignGroup).toHaveBeenCalledTimes(1)
     expect(ports.assignGroup).toHaveBeenCalledWith('session:one', 'priority')
     expect([...result.current.groups]).toEqual([['category:work', 'pinned']])
-    await act(async () => settle({ ok: false, error: 'Write failed' }))
+    await act(() => Promise.resolve(settle({ ok: false, error: 'Write failed' })))
     expect(result.current.saving).toBe(false)
     expect([...result.current.groups]).toEqual([['category:work', 'pinned']])
     expect(result.current.error).toContain('Write failed')
     act(() => result.current.assign('session:two', 'waiting'))
-    await act(async () => settle({ ok: true, value: true }))
+    await act(() => Promise.resolve(settle({ ok: true, value: true })))
     expect([...result.current.groups]).toEqual([['category:work', 'pinned'], ['session:two', 'waiting']])
     act(() => result.current.assign('session:two', 'none'))
-    await act(async () => settle({ ok: true, value: true }))
+    await act(() => Promise.resolve(settle({ ok: true, value: true })))
     expect([...result.current.groups]).toEqual([['category:work', 'pinned']])
   })
 
@@ -94,9 +94,9 @@ describe('app-client-ui/renderer/views/sessionsTree/useSessionsGroups', () => {
     let notify!: () => void
     let reads = 0
     const ports = {
-      loadGroupDefinitions: async () => ({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
-      loadGroups: async () => ({ ok: true as const, value: loaded[Math.min(reads++, 1)] }),
-      assignGroup: async () => ({ ok: true as const, value: true }),
+      loadGroupDefinitions: () => Promise.resolve({ ok: true as const, value: SessionsGroupsState.defaultsConst }),
+      loadGroups: () => Promise.resolve({ ok: true as const, value: loaded[Math.min(reads++, 1)] }),
+      assignGroup: () => Promise.resolve({ ok: true as const, value: true }),
       subscribeGroups: (onChanged: () => void) => {
         notify = onChanged
         return () => {}

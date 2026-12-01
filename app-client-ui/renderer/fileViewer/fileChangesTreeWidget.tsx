@@ -18,7 +18,7 @@ export function FileChangesTreeWidget(props: {
   openFile: AppClientUiBridge['fileChanges']['openFile']
   release: AppClientUiBridge['fileViewer']['release']
   model: FileChangesWorkingTreeViewModel
-  onOpen(value: FileViewerChangedOpen): void
+  onOpen: (value: FileViewerChangedOpen) => void
 }): React.JSX.Element {
   const snapshot = props.model.snapshot
   const tree = useMemo(() => FileChangesTree.of(snapshot?.entries ?? []), [snapshot?.entries])
@@ -160,8 +160,8 @@ function FileChangesTreeItem(props: {
   conventions: FileChangesMarkConventions
   collapsed: ReadonlySet<string>
   opening: string | null
-  onToggle(key: string): void
-  onOpen(entry: FileChangeEntry): Promise<void>
+  onToggle: (key: string) => void
+  onOpen: (entry: FileChangeEntry) => Promise<void>
 }): React.JSX.Element {
   const directory = props.node.kind === 'directory'
   const hasChildren = props.node.children.length > 0

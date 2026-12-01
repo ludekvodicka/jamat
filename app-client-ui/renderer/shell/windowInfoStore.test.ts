@@ -5,7 +5,7 @@ import type { WindowInfo } from '../../shared/windowInfo'
 import { WindowInfoStore } from './windowInfoStore'
 
 describe('app-client-ui/renderer/shell/windowInfoStore', () => {
-  function install(info: WindowInfo): { push(next: WindowInfo): Promise<void> } {
+  function install(info: WindowInfo): { push: (next: WindowInfo) => Promise<void> } {
     let current = info
     let changed: (() => void) | null = null
     const bridge = {

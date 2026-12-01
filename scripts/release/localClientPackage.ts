@@ -91,14 +91,11 @@ export class LocalClientPackage {
   protected async packageSnapshot(snapshot: string, release: string): Promise<void> {
     if (process.platform !== 'win32' || process.arch !== 'x64')
       throw new Error('automatic client packaging requires Windows x64')
-    const tsx = join(snapshot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
-    await this.runNode(tsx, ['scripts/setup/prepare-remarkable-sidecar.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-launcher.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-codex.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-gateway.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-orchestrator.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-host-bundle.ts'], snapshot)
-    await this.runNode(tsx, ['scripts/release/prepare-skills.ts'], snapshot)
+    await this.runScript('scripts/setup/prepare-remarkable-sidecar.ts', snapshot)
+    await this.runScript('scripts/release/prepare-launcher.ts', snapshot)
+    await this.runScript('scripts/release/prepare-codex.ts', snapshot)
+    await this.runScript('scripts/release/prepare-host-bundle.ts', snapshot)
+    await this.runScript('scripts/release/prepare-skills.ts', snapshot)
     const ui = join(snapshot, 'app-client-ui')
     await this.runNode(join(ui, 'node_modules', 'electron-vite', 'bin', 'electron-vite.js'), ['build'], ui)
     await this.runNode(join(ui, 'node_modules', 'electron-builder', 'out', 'cli', 'cli.js'), [
@@ -106,9 +103,21 @@ export class LocalClientPackage {
     ], ui)
   }
 
+  private runScript(script: string, snapshot: string): Promise<void> {
+    if ('bun' in process.versions) return this.runCommand(process.execPath, [script], snapshot, script)
+    const tsx = join(snapshot, 'node_modules', 'tsx', 'dist', 'cli.mjs')
+    return this.runNode(tsx, [script], snapshot)
+  }
+
   private runNode(script: string, args: string[], cwd: string): Promise<void> {
+    // electron-vite and electron-builder must stay on Node even when the outer script runs under Bun.
+    const nodeExecutable = 'bun' in process.versions ? 'node' : process.execPath
+    return this.runCommand(nodeExecutable, [script, ...args], cwd, script)
+  }
+
+  private runCommand(executable: string, args: string[], cwd: string, label: string): Promise<void> {
     return new Promise((accept, reject) => {
-      const child = spawn(process.execPath, [script, ...args], {
+      const child = spawn(executable, args, {
         cwd,
         env: { ...process.env, NODE_ENV: 'production' },
         stdio: ['ignore', process.stderr, process.stderr],
@@ -117,7 +126,7 @@ export class LocalClientPackage {
       child.once('error', reject)
       child.once('exit', (code, signal) => {
         if (code === 0) accept()
-        else reject(new Error(`${script} failed (${signal ?? String(code)})`))
+        else reject(new Error(`${label} failed (${signal ?? String(code)})`))
       })
     })
   }

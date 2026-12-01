@@ -18,23 +18,23 @@ export interface FinalizeAgreement {
 
 export interface SessionFinalizePorts {
   /** `acknowledgeSetup` is the hash of an agreement the target asked for, on the press that answers it. */
-  finalize(acknowledgeSetup?: string): Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
+  finalize: (acknowledgeSetup?: string) => Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
   /** One press of an SVN worktree's Finish, answered once its action is written; Discard of a Git one too. */
-  finishWorktree(
+  finishWorktree: (
     choice: 'commit' | 'discard' | 'keep',
     agreement: FinalizeAgreement,
-  ): Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
+  ) => Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
 }
 
 export interface SessionFinalizeQuestionSpec {
   id: string
   order: number
-  questionOf(session: SessionInfo, scope: FinalizeScope): SessionFinalizeQuestion | null
-  perform(
+  questionOf: (session: SessionInfo, scope: FinalizeScope) => SessionFinalizeQuestion | null
+  perform: (
     choiceId: string,
     ports: SessionFinalizePorts,
     agreement: FinalizeAgreement,
-  ): Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
+  ) => Promise<IpcResult<SessionsOpResult | RemoteControlResponse>>
 }
 
 export class FinalizeCatalog {

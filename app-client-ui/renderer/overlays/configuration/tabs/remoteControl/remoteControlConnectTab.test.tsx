@@ -25,15 +25,17 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
       .mount(<RemoteControlConnectTab onDirtyChange={vi.fn()} />)
 
     fireEvent.change(connectField(view), { target: { value: '{"schemaVersion":1,"identity":{}}' } })
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Connect'))
+return Promise.resolve()
     })
     expect(calls).toEqual(['connectPairing:{"schemaVersion":1,"identity":{}}'])
     expect(connectField(view).value).toBe('')
 
     fireEvent.change(connectField(view), { target: { value: '10.0.0.2:47150' } })
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Connect'))
+return Promise.resolve()
     })
     expect(calls).toEqual([
       'connectPairing:{"schemaVersion":1,"identity":{}}',
@@ -73,8 +75,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
     const { view, calls } = await RemoteControlSettingsFixtures
       .mount(<RemoteControlConnectTab onDirtyChange={vi.fn()} />)
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Connect'))
+return Promise.resolve()
     })
 
     expect(view.getByRole('alert').textContent).toContain('or type its host:port')
@@ -88,8 +91,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remoteControl/remot
     )
 
     fireEvent.change(connectField(view), { target: { value: '10.0.0.2:47150' } })
-    await act(async () => {
+    await act(() => {
       fireEvent.click(RemoteControlSettingsFixtures.buttonNamed(view.container, 'Connect'))
+return Promise.resolve()
     })
 
     expect(view.getByRole('alert').textContent)

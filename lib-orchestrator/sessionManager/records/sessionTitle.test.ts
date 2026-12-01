@@ -64,7 +64,16 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
       .toEqual({ number: '218-219-i8', sessionNumber: '218-219', reference: 'i8', name: 'fork' })
     expect(SessionTitle.partsOf('218-U12'))
       .toEqual({ number: '218-U12', sessionNumber: '218', reference: 'U12', name: '' })
+    expect(SessionTitle.partsOf('148-F1-9 - Bun B1 rollout'))
+      .toEqual({ number: '148-F1-9', sessionNumber: '148', reference: 'F1-9', name: 'Bun B1 rollout' })
+    expect(SessionTitle.partsOf('148-149-F1-9 - fork'))
+      .toEqual({ number: '148-149-F1-9', sessionNumber: '148-149', reference: 'F1-9', name: 'fork' })
+    expect(SessionTitle.partsOf('148-F2-0B - tooling'))
+      .toEqual({ number: '148-F2-0B', sessionNumber: '148', reference: 'F2-0B', name: 'tooling' })
+    expect(SessionTitle.partsOf('148-F1-9m - rollout'))
+      .toEqual({ number: '148-F1-9m', sessionNumber: '148', reference: 'F1-9m', name: 'rollout' })
     expect(SessionTitle.composeNumber('218', 'i8')).toBe('218-i8')
+    expect(SessionTitle.composeNumber('148', 'F1-9')).toBe('148-F1-9')
     expect(SessionTitle.composeNumber('218', null)).toBe('218')
     expect(SessionTitle.composeNumber(null, 'i8')).toBe('i8')
     expect(SessionTitle.composeNumber(null, null)).toBeNull()
@@ -75,10 +84,14 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
       .toEqual({ number: 'i34', sessionNumber: null, reference: 'i34', name: 'issue work' })
     expect(SessionTitle.partsOf('pr1200 - review'))
       .toEqual({ number: 'pr1200', sessionNumber: null, reference: 'pr1200', name: 'review' })
+    expect(SessionTitle.partsOf('F1-9 - wave work'))
+      .toEqual({ number: 'F1-9', sessionNumber: null, reference: 'F1-9', name: 'wave work' })
     expect(SessionTitle.partsOf('i34'))
       .toEqual({ number: 'i34', sessionNumber: null, reference: 'i34', name: '' })
     expect(SessionTitle.partsOf('i34-015 - fork'))
       .toEqual({ number: 'i34-015', sessionNumber: '015', reference: 'i34', name: 'fork' })
+    expect(SessionTitle.partsOf('F1-9-015 - fork'))
+      .toEqual({ number: 'F1-9-015', sessionNumber: '015', reference: 'F1-9', name: 'fork' })
   })
 
   it('leaves a name alone unless it is shaped exactly like one', () => {
@@ -91,20 +104,31 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
       '218-i8-i9 - two references',
       '218-i8-219 - digits after reference on allocated',
       '218-219-220 - three allocated segments',
+      '148-F1-015 - three-digit tail after reference on allocated',
+      '148-F1-9-10 - two sub-unit segments',
+      'F1-9-10 - two sub-unit segments standalone',
     ])
       expect(SessionTitle.partsOf(title)).toEqual({ number: null, sessionNumber: null, reference: null, name: title })
   })
 
   it('counts nothing for a standalone reference, and the allocated segment for dual-id and forks', () => {
     expect(SessionTitle.allocatedNumberOf('i34 - issue work')).toBeNull()
+    expect(SessionTitle.allocatedNumberOf('F1-9 - wave work')).toBeNull()
     expect(SessionTitle.allocatedNumberOf('i34-015 - fork')).toBe(15)
+    expect(SessionTitle.allocatedNumberOf('F1-9-015 - fork')).toBe(15)
     expect(SessionTitle.allocatedNumberOf('218-i34 - issue work')).toBe(218)
+    expect(SessionTitle.allocatedNumberOf('148-F1-9 - wave work')).toBe(148)
     expect(SessionTitle.allocatedNumberOf('218-219-i34 - fork')).toBe(219)
+    expect(SessionTitle.allocatedNumberOf('148-149-F1-9 - fork')).toBe(149)
   })
 
-  it('composes a fork of a standalone reference by keeping it on the left', () => {
+  it('composes a fork of a standalone or dual-id compound reference by keeping it intact', () => {
     expect(SessionTitle.composeFork('i34', '015', 'fork')).toBe('i34-015 - fork')
     expect(SessionTitle.composeFork('i34-015', '016', 'fork')).toBe('i34-016 - fork')
+    expect(SessionTitle.composeFork('F1-9', '015', 'fork')).toBe('F1-9-015 - fork')
+    expect(SessionTitle.composeFork('F1-9-015', '016', 'fork')).toBe('F1-9-016 - fork')
+    expect(SessionTitle.composeFork('148-F1-9', '149', 'fork')).toBe('148-149-F1-9 - fork')
+    expect(SessionTitle.composeFork('148-149-F1-9', '150', 'fork')).toBe('148-150-F1-9 - fork')
   })
 
   it('matches selectors against full prefix, sessionNumber, or reference', () => {
@@ -115,9 +139,17 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
     expect(SessionTitle.matchesSelector(dual, '219')).toBe(false)
     expect(SessionTitle.matchesSelector(dual, 'i9')).toBe(false)
 
+    const compound = SessionTitle.partsOf('148-F1-9 - Bun B1 rollout')
+    expect(SessionTitle.matchesSelector(compound, '148-F1-9')).toBe(true)
+    expect(SessionTitle.matchesSelector(compound, '148')).toBe(true)
+    expect(SessionTitle.matchesSelector(compound, 'F1-9')).toBe(true)
+    expect(SessionTitle.matchesSelector(compound, 'F1')).toBe(false)
+
     // Older peer snapshot without sessionNumber/reference still matches via reparsing.
     expect(SessionTitle.matchesSelector({ number: '218-i8' }, '218')).toBe(true)
     expect(SessionTitle.matchesSelector({ number: '218-i8' }, 'i8')).toBe(true)
+    expect(SessionTitle.matchesSelector({ number: '148-F1-9' }, '148')).toBe(true)
+    expect(SessionTitle.matchesSelector({ number: '148-F1-9' }, 'F1-9')).toBe(true)
 
     // A fork pair is not matched by its parent number alone.
     const fork = SessionTitle.partsOf('014-015 - fork')
@@ -127,15 +159,15 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
   })
 
   it('names what a caller may bring and what a caller may select by', () => {
-    for (const value of ['i34', 'pr1200', 'x64', 'i1'])
+    for (const value of ['i34', 'pr1200', 'x64', 'i1', 'F1-9', 'F1-12', 'F2-0B', 'W3-14a'])
       expect(SessionTitle.isCustomNumber(value)).toBe(true)
     // An allocated number is the answering computer's to hand out, so it is selectable and never
     // bringable; the shapes after it cannot be passed as a reference id either.
-    for (const value of ['014', '014-015', '218-i8', 'abcd12', 'i1234567', 'hotfix', 'i34-i35'])
+    for (const value of ['014', '014-015', '218-i8', '148-F1-9', 'abcd12', 'i1234567', 'hotfix', 'i34-i35', 'F1-015', 'F1-9-10'])
       expect(SessionTitle.isCustomNumber(value)).toBe(false)
-    for (const value of ['014', '0012', '014-015', '014-0015', '218-i8', '218-219-i8', 'i34', 'pr1200', 'i34-015'])
+    for (const value of ['014', '0012', '014-015', '014-0015', '218-i8', '218-219-i8', '148-F1-9', '148-149-F1-9', 'i34', 'pr1200', 'F1-9', 'i34-015', 'F1-9-015'])
       expect(SessionTitle.isSelectorNumber(value)).toBe(true)
-    for (const value of ['12', 'abc', 'abcd12', 'i1234567', '014-i1234567', '218-i8-i9', '218-i8-219', 'i34-i35', ''])
+    for (const value of ['12', 'abc', 'abcd12', 'i1234567', '014-i1234567', '218-i8-i9', '218-i8-219', '148-F1-015', '148-F1-9-10', 'i34-i35', ''])
       expect(SessionTitle.isSelectorNumber(value)).toBe(false)
   })
 

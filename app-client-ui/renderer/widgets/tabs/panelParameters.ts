@@ -2,8 +2,8 @@ import type { IDockviewPanelProps } from 'dockview'
 import { useCallback, useLayoutEffect, useRef } from 'react'
 
 export interface PanelParametersHandle {
-  current(): Record<string, unknown>
-  update(next: Record<string, unknown>): void
+  current: () => Record<string, unknown>
+  update: (next: Record<string, unknown>) => void
 }
 
 export function usePanelParameters(props: IDockviewPanelProps): PanelParametersHandle {

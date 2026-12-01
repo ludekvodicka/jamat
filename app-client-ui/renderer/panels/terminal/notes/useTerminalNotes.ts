@@ -15,15 +15,15 @@ export interface TerminalNotesModel {
   notice: string | null
   importing: boolean
   focusId: string | null
-  add(): void
-  update(id: string, text: string): void
-  removeOrClear(id: string): void
-  toggleSticky(id: string): void
-  toggleLarge(id: string): void
-  commitNow(): void
-  paste(id: string): void
-  importPrompt(): Promise<void>
-  retry(): void
+  add: () => void
+  update: (id: string, text: string) => void
+  removeOrClear: (id: string) => void
+  toggleSticky: (id: string) => void
+  toggleLarge: (id: string) => void
+  commitNow: () => void
+  paste: (id: string) => void
+  importPrompt: () => Promise<void>
+  retry: () => void
 }
 
 export interface TerminalNotesOptions {
@@ -32,9 +32,9 @@ export interface TerminalNotesOptions {
   /** The tab is on screen. The first true triggers the one lazy load. */
   enabled: boolean
   /** Writes the note into this panel's terminal; false when the terminal refused it. */
-  paste(text: string): boolean
+  paste: (text: string) => boolean
   /** The prompt was erased by main, which this window's draft count never saw. */
-  onTaken(): void
+  onTaken: () => void
 }
 
 /**

@@ -111,15 +111,15 @@ describe('app-client-ui/renderer/fileViewer/fileViewerScrollRestore', () => {
 
     body.scrollTop = 220
     fireEvent.scroll(body)
-    act(() => vi.advanceTimersByTime(FileViewerScrollTop.saveDebounceMillisecondsConst))
+    act(() => { vi.advanceTimersByTime(FileViewerScrollTop.saveDebounceMillisecondsConst) })
     expect(onSave).not.toHaveBeenCalled()
 
     view.rerender({ enabled: true })
     body.scrollTop = 410
     fireEvent.scroll(body)
-    act(() => vi.advanceTimersByTime(FileViewerScrollTop.saveDebounceMillisecondsConst - 1))
+    act(() => { vi.advanceTimersByTime(FileViewerScrollTop.saveDebounceMillisecondsConst - 1) })
     expect(onSave).not.toHaveBeenCalled()
-    act(() => vi.advanceTimersByTime(1))
+    act(() => { vi.advanceTimersByTime(1) })
     expect(onSave).toHaveBeenCalledWith(410)
 
     onSave.mockClear()

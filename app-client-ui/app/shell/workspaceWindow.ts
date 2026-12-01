@@ -8,8 +8,8 @@ import { ShellWindowBase, type ShellWindowDeps, type ShellWindowEntry } from './
 import { WindowIcon } from './windowIcon'
 
 export interface WorkspaceWindowDeps extends ShellWindowDeps {
-  onWindowCreated(window: BrowserWindow): void
-  onCloseRequested(event: ElectronEvent): void
+  onWindowCreated: (window: BrowserWindow) => void
+  onCloseRequested: (event: ElectronEvent) => void
 }
 
 /** One renderer window that can hold workspace panels. Its process identity is its window id. */
@@ -17,12 +17,18 @@ export class WorkspaceWindow extends ShellWindowBase {
   private static readonly defaultSizeConst = { width: 1440, height: 900 }
   private loadOutcome: Promise<void> | null = null
 
-  constructor(
-    private readonly context: AppContext,
-    readonly windowId: string,
-    private readonly workspaceDeps: WorkspaceWindowDeps,
+    private readonly context: AppContext
+  readonly windowId: string
+  private readonly workspaceDeps: WorkspaceWindowDeps
+constructor(
+    context: AppContext,
+    windowId: string,
+    workspaceDeps: WorkspaceWindowDeps,
   ) {
     super(workspaceDeps)
+    this.context = context
+    this.windowId = windowId
+    this.workspaceDeps = workspaceDeps
   }
 
   role(): WindowRole {

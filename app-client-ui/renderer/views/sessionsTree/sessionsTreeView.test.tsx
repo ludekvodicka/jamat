@@ -68,7 +68,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.contextMenu(rowOf(container, base.sessionId))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Continue on another account…' }))
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-    await act(async () => { ports.push({ ...snapshot, revision: snapshot.revision + 1, sessions: [{ ...base, completed: true }] }) })
+    await act(() => { ports.push({ ...snapshot, revision: snapshot.revision + 1, sessions: [{ ...base, completed: true }] }); return Promise.resolve() })
     await waitFor(() => expect(container.querySelector(`[data-session="${base.sessionId}"]`)).toBeNull())
     expect(screen.getByRole('dialog', { name: 'Continue on another account' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue' })).toBeDisabled()
@@ -186,6 +186,101 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     expect([...container.querySelectorAll('.jamat-sessions__stack > section')]
       .map((node) => node.getAttribute('aria-label')!)).toEqual(['Sessions'])
     expect(container.querySelector('section[aria-label="Sessions"] [data-session="one"]')).not.toBeNull()
+  })
+
+  it('collapses and expands both assigned groups and Sessions, persists the state, and skips hidden task polling', async () => {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, 's-working')
+    const snapshot = {
+      ...source,
+      sessions: [
+        { ...base, sessionId: 'main-s', title: 'main-s' },
+        { ...base, sessionId: 'side-s', title: 'side-s' },
+        { ...base, sessionId: 'later-s', title: 'later-s' },
+      ],
+    }
+    const { container, ports, taskCalls } = await mount(
+      snapshot, 'together', { revision: 1, outbound: [], inbound: [] }, [], [],
+      [
+        { key: 'session:side-s', group: 'sidequests' },
+        { key: 'session:later-s', group: 'not-now' },
+      ],
+      [
+        { id: 'pinned', title: 'Pinned' },
+        { id: 'none', title: 'Sessions' },
+        { id: 'sidequests', title: 'Sidequests' },
+        { id: 'not-now', title: 'Not now' },
+      ],
+    )
+
+    expect(container.querySelector('[data-session="main-s"]')).not.toBeNull()
+    expect(container.querySelector('[data-session="side-s"]')).not.toBeNull()
+    expect(container.querySelector('[data-session="later-s"]')).not.toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Sidequests' }))
+    expect(container.querySelector('[data-session="side-s"]')).toBeNull()
+    expect(container.querySelector('[data-session="later-s"]')).not.toBeNull()
+    expect(screen.getByRole('button', { name: 'Expand Sidequests' }).getAttribute('aria-expanded')).toBe('false')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Not now' }))
+    expect(container.querySelector('[data-session="later-s"]')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Sessions' }))
+    expect(container.querySelector('[data-session="main-s"]')).toBeNull()
+
+    expect(ports.savedCollapsedGroups).toEqual([
+      ['sidequests'],
+      ['sidequests', 'not-now'],
+      ['sidequests', 'not-now', 'none'],
+    ])
+    expect(taskCalls.at(-1) ?? []).not.toContain('side-s')
+    expect(taskCalls.at(-1) ?? []).not.toContain('later-s')
+    expect(taskCalls.at(-1) ?? []).not.toContain('main-s')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Sidequests' }))
+    expect(container.querySelector('[data-session="side-s"]')).not.toBeNull()
+    expect(ports.savedCollapsedGroups.at(-1)).toEqual(['not-now', 'none'])
+  })
+
+  it('restores collapsed groups without writing them back, and opens a collapsed group when a session asks a question', async () => {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, 's-working')
+    const snapshot = {
+      ...source,
+      sessions: [
+        { ...base, sessionId: 'main-s', title: 'main-s' },
+        { ...base, sessionId: 'side-s', title: 'side-s' },
+      ],
+    }
+    const { container, ports } = await mount(
+      snapshot, 'together', { revision: 1, outbound: [], inbound: [] }, [], [],
+      [{ key: 'session:side-s', group: 'sidequests' }],
+      [
+        { id: 'pinned', title: 'Pinned' },
+        { id: 'none', title: 'Sessions' },
+        { id: 'sidequests', title: 'Sidequests' },
+      ],
+      {}, undefined, {},
+      ['sidequests'],
+    )
+
+    await waitFor(() => expect(container.querySelector('[data-session="side-s"]')).toBeNull())
+    expect(container.querySelector('[data-session="main-s"]')).not.toBeNull()
+    expect(ports.savedCollapsedGroups).toEqual([])
+
+    await act(() => {
+      ports.push(withActivity(snapshot, ['side-s'], 'waiting'))
+      return Promise.resolve()
+    })
+    await waitFor(() => expect(container.querySelector('[data-session="side-s"]')).not.toBeNull())
+    expect(ports.savedCollapsedGroups).toEqual([[]])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse Sidequests' }))
+    expect(container.querySelector('[data-session="side-s"]')).toBeNull()
+    await act(() => {
+      ports.push(withActivity({ ...snapshot, revision: snapshot.revision + 2 }, ['side-s'], 'waiting'))
+      return Promise.resolve()
+    })
+    expect(container.querySelector('[data-session="side-s"]')).toBeNull()
   })
 
   it('draws an attached session only under Remote connections until it is unmarked Hidden when remote', async () => {
@@ -403,11 +498,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     readonly answers = new Map<string, IpcResult<SessionsOpResult>>()
     /** What the store holds before this panel is drawn; null is a client that never stored one. */
     storedView: SessionsTabsView | null = null
+    storedCollapsedGroups: readonly SessionGroup[] = []
+    readonly savedCollapsedGroups: (readonly SessionGroup[])[] = []
     private changed: (() => void) | null = null
     /** Held answers, for the tests that are about the window while a call is still out. */
     private held: (() => void)[] | null = null
 
-    constructor(private snapshot: SessionsSnapshot) {}
+        private snapshot: SessionsSnapshot
+constructor(snapshot: SessionsSnapshot) {
+      this.snapshot = snapshot
+    }
 
     loadView(): Promise<IpcResult<LoadSessionsViewResult>> {
       return Promise.resolve({ ok: true, value: { sessionsView: this.storedView } })
@@ -415,6 +515,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
 
     saveView(view: SessionsTabsView): Promise<IpcResult<boolean>> {
       this.savedViews.push(view)
+      return Promise.resolve({ ok: true, value: true })
+    }
+
+    loadCollapsedGroups(): Promise<IpcResult<readonly SessionGroup[]>> {
+      return Promise.resolve({ ok: true, value: this.storedCollapsedGroups })
+    }
+
+    saveCollapsedGroups(groups: readonly SessionGroup[]): Promise<IpcResult<boolean>> {
+      this.savedCollapsedGroups.push(groups)
+      this.storedCollapsedGroups = groups
       return Promise.resolve({ ok: true, value: true })
     }
 
@@ -548,9 +658,11 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     taskListings: Readonly<Record<string, SessionTaskListing>> = {},
     taskNavigation?: React.ComponentProps<typeof SessionsTreeView>['onOpenTask'],
     uncommittedSessions: Readonly<Record<string, SessionUncommittedEntry>> = {},
+    storedCollapsedGroups: readonly SessionGroup[] = [],
   ) {
     const ports = new Ports(snapshot)
     ports.storedView = storedView
+    ports.storedCollapsedGroups = storedCollapsedGroups
     ports.savedFilters = storedFilters
     ports.savedGroups = storedGroups
     ports.sections = sections
@@ -635,11 +747,11 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     stops.push(remoteSnapshotStore.start())
     const marks = new SessionsMarksStore(snapshotStore, remoteSnapshotStore)
     stops.push(marks.start())
-    const commitOpen = new CommitOpenStore({ read: async () => ({ ok: true, value: { revision: 1, sessionIds: commitSessionIds } }), subscribe: () => () => undefined, reportError: vi.fn() })
+    const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: commitSessionIds } }), subscribe: () => () => undefined, reportError: vi.fn() })
     stops.push(commitOpen.start())
     let uncommittedSnapshot = { revision: 1, sessions: uncommittedSessions }
     let uncommittedChanged: (() => void) | null = null
-    const uncommitted = new UncommittedStore({ read: async () => ({ ok: true, value: uncommittedSnapshot }),
+    const uncommitted = new UncommittedStore({ read: () => Promise.resolve({ ok: true, value: uncommittedSnapshot }),
       subscribe: (onChanged) => {
         uncommittedChanged = onChanged
         return () => { uncommittedChanged = null }
@@ -992,14 +1104,11 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const menu = screen.getByRole('menu', { name: 'Session filters' })
     expect([...menu.querySelectorAll(':scope > .jamat-context-menu__row > button')]
       .map((item) => item.querySelector('.jamat-context-menu__label')?.textContent))
-      .toEqual(['Filter by color', 'Filter by state', 'Filter by type', 'Filter by bot state', 'All', 'Last 6h closed', 'Save filter…'])
+      .toEqual(['Filter by color', 'Filter by state', 'Filter by type', 'Filter by bot state', 'All', 'Save filter…'])
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'Filter sessions' }), { target: { value: 'Beta' } })
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Last 6h closed' }))
-    // The shortcut stands for a whole filter, so the search box goes with it - a word left behind
-    // would hide the rows it was asked to show.
-    expect(screen.getByRole('textbox', { name: 'Filter sessions' }).getAttribute('value')).toBe('')
-    expect(container.querySelectorAll('[data-session]')).toHaveLength(1)
+    // V26: top-level "Last 6h closed" shortcut is gone, while state filter keeps compatibility.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Filter by state' }))
+    fireEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Last 6h closed' }))
     expect(container.querySelector('[data-session="s-done"]')).toBeTruthy()
   })
 
@@ -1729,14 +1838,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.click(twistyNamed(partOf(container, 0), 'AppJamatV3'))
     expect(container.querySelector('[data-session="s-working"]')).toBeNull()
 
-    await act(async () => {
+    await act(() => {
       ports.push(withActivity(SessionsFixtures.mixed(), ['s-working'], 'waiting'))
+return Promise.resolve()
     })
 
     await waitFor(() => expect(container.querySelector('[data-session="s-working"]')).toBeTruthy())
     fireEvent.click(twistyNamed(partOf(container, 0), 'AppJamatV3'))
-    await act(async () => {
+    await act(() => {
       ports.push(withActivity(SessionsFixtures.mixed(), ['s-working'], 'waiting'))
+return Promise.resolve()
     })
     expect(container.querySelector('[data-session="s-working"]')).toBeNull()
   })
@@ -1774,7 +1885,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { container, onCloseTerminal, setOpenTargets } = await mount(SessionsFixtures.mixed())
     setOpenTargets(['s-done'])
 
-    await waitFor(() => expect(labelsOf(container, 's-done')).toEqual(['Close', 'Remove']))
+    await waitFor(() => expect(labelsOf(container, 's-done')).toEqual(['Close', 'End session']))
     fireEvent.click(actionNamed(container, 's-done', 'Close'))
 
     expect(onCloseTerminal).toHaveBeenCalledWith({ kind: 'local', sessionId: 's-done' })
@@ -1836,16 +1947,16 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     finished.project = { kind: 'adHoc', path: 'C:/Projects/ApplicationsAi' }
     const { ports, container, onCloseTerminal } = await mount({ ...snapshot, sessions: [finished] })
 
-    expect(labelsOf(container, 's-done')).toEqual(['Remove'])
-    fireEvent.click(actionNamed(container, 's-done', 'Remove'))
+    expect(labelsOf(container, 's-done')).toEqual(['End session'])
+    fireEvent.click(actionNamed(container, 's-done', 'End session'))
     expect(ports.calls).toEqual([])
-    fireEvent.click(actionNamed(container, 's-done', 'Remove?'))
+    fireEvent.click(actionNamed(container, 's-done', 'End session?'))
 
     await waitFor(() => expect(ports.calls).toEqual(['remove:s-done']))
     expect(onCloseTerminal).toHaveBeenCalledWith({ kind: 'local', sessionId: 's-done' })
   })
 
-  it('names the worktree on the armed Remove of an SVN worktree session', async () => {
+  it('names the worktree on the armed End session of an SVN worktree session', async () => {
     const snapshot = SessionsFixtures.mixed()
     const finished = sessionOf(snapshot, 's-done')
     delete finished.completed
@@ -1860,8 +1971,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     }
     const { ports, container } = await mount({ ...snapshot, sessions: [finished] })
 
-    fireEvent.click(actionNamed(container, 's-done', 'Remove'))
-    fireEvent.click(actionNamed(container, 's-done', 'Remove with worktree?'))
+    fireEvent.click(actionNamed(container, 's-done', 'End session'))
+    fireEvent.click(actionNamed(container, 's-done', 'End & clean worktree?'))
 
     await waitFor(() => expect(ports.calls).toEqual(['remove:s-done']))
   })
@@ -1891,8 +2002,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { ports, container } = await mount(snapshot)
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-dirty', 'Remove…')
-    expect(actionNamed(container, 's-dirty', 'Remove?').textContent).toBe('Remove?')
+    chooseSessionMenuAction(container, 's-dirty', 'End session…')
+    expect(actionNamed(container, 's-dirty', 'End session?').textContent).toBe('End session?')
 
     const rerun: SessionsSnapshot = {
       ...snapshot,
@@ -1916,9 +2027,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     await waitFor(() => expect(labelsOf(container, 's-dirty'))
       .toEqual(['Finish…']))
 
-    chooseSessionMenuAction(container, 's-dirty', 'Remove…')
+    chooseSessionMenuAction(container, 's-dirty', 'End session…')
     expect(ports.calls).toEqual([])
-    expect(actionNamed(container, 's-dirty', 'Remove?').textContent).toBe('Remove?')
+    expect(actionNamed(container, 's-dirty', 'End session?').textContent).toBe('End session?')
   })
 
   // The tab was the only place that session was visible, and there is nothing left in it to read.
@@ -2060,7 +2171,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.click(actionNamed(container, 's-svn', 'Finish…'))
 
     await waitFor(() => expect(onFinalizeAsk).toHaveBeenCalledOnce())
-    expect(onFinalizeAsk.mock.calls[0][0].questions[0].question.choices.map((choice: { id: string }) => choice.id))
+    expect((onFinalizeAsk.mock.calls[0][0] as { questions: { question: { choices: { id: string }[] } }[] }).questions[0].question.choices.map((choice) => choice.id))
       .toEqual(['keep', 'discard'])
     expect(sent).not.toHaveBeenCalled()
     expect(opened).not.toHaveBeenCalled()
@@ -2137,8 +2248,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { ports, onFinalizeAsk, container } = await mount(SessionsFixtures.stoppedWorktree())
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-dirty', 'Remove…')
-    expect(actionNamed(container, 's-dirty', 'Remove?').textContent).toBe('Remove?')
+    chooseSessionMenuAction(container, 's-dirty', 'End session…')
+    expect(actionNamed(container, 's-dirty', 'End session?').textContent).toBe('End session?')
 
     fireEvent.click(rowOf(container, 's-dirty'))
     expect(labelsOf(container, 's-dirty')).toEqual(['Finish…'])
@@ -2191,12 +2302,12 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     fireEvent.click(actionNamed(remote, remoteKey, 'Finish…'))
 
     expect(onFinalizeAsk).toHaveBeenCalledTimes(1)
-    const ask = onFinalizeAsk.mock.calls[0]?.[0]
+    const ask = onFinalizeAsk.mock.calls[0]?.[0] as { questions: { question: { choices: { id: string }[] } }[] }
     expect(ask).toMatchObject({
       target: { kind: 'remote', remoteEndpointId: 'endpoint-a', sessionId: 's-dirty' },
       scope: 'remote',
     })
-    expect(ask.questions[0].question.choices.map((choice: { id: string }) => choice.id))
+    expect(ask.questions[0].question.choices.map((choice) => choice.id))
       .toEqual(['merge', 'keep'])
     expect(remoteCalls).toEqual([])
   })
@@ -2318,9 +2429,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
       pushRemote(remoteSnapshot([outboundEndpoint(ended, 'endpoint-a')], [], 3))
 
       await waitFor(() => expect(onFinalizeAsk).toHaveBeenCalledTimes(1))
-      const ask = onFinalizeAsk.mock.calls[0]?.[0]
+      const ask = onFinalizeAsk.mock.calls[0]?.[0] as { questions: { question: { choices: { id: string }[] } }[] }
       expect(ask).toMatchObject({ target, scope: 'remote' })
-      expect(ask.questions[0].question.choices.map((choice: { id: string }) => choice.id))
+      expect(ask.questions[0].question.choices.map((choice) => choice.id))
         .toEqual(['merge', 'keep'])
     })
 
@@ -2395,7 +2506,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { ports, onOpenTerminal, container } = await mount(SessionsFixtures.mixed())
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-ended', 'Remove…')
+    chooseSessionMenuAction(container, 's-ended', 'End session…')
 
     expect(onOpenTerminal.mock.calls).toEqual([[
       { kind: 'local', sessionId: 's-ended' },
@@ -2403,10 +2514,10 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
       'preview',
     ]])
     expect(ports.calls).toEqual([])
-    expect(actionNamed(container, 's-ended', 'Remove?').textContent).toBe('Remove?')
+    expect(actionNamed(container, 's-ended', 'End session?').textContent).toBe('End session?')
   })
 
-  it('arms Prune session from the menu and prunes on the second click', async () => {
+  it('arms Purge session from the menu and purges on the second click', async () => {
     const snapshot = SessionsFixtures.mixed()
     const { ports, container } = await mount({
       ...snapshot,
@@ -2415,9 +2526,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     })
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-ended', 'Prune session…')
+    chooseSessionMenuAction(container, 's-ended', 'Purge session…')
     expect(ports.calls).toEqual([])
-    fireEvent.click(actionNamed(container, 's-ended', 'Prune?'))
+    fireEvent.click(actionNamed(container, 's-ended', 'Purge?'))
 
     await waitFor(() => expect(ports.calls).toEqual(['erase:s-ended']))
   })
@@ -2534,14 +2645,14 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
       value: { ok: false, code: 'launch-pending', detail: 'a launch is already waiting' },
     })
 
-    chooseSessionMenuAction(container, 's-lost', 'Remove…')
-    fireEvent.click(actionNamed(container, 's-lost', 'Remove?'))
+    chooseSessionMenuAction(container, 's-lost', 'End session…')
+    fireEvent.click(actionNamed(container, 's-lost', 'End session?'))
     await waitFor(() =>
       expect(container.querySelector('.jamat-sessions__error')?.textContent)
         .toContain('a launch is already waiting'))
 
-    chooseSessionMenuAction(container, 's-ended', 'Remove…')
-    fireEvent.click(actionNamed(container, 's-ended', 'Remove?'))
+    chooseSessionMenuAction(container, 's-ended', 'End session…')
+    fireEvent.click(actionNamed(container, 's-ended', 'End session?'))
     await waitFor(() => expect(ports.calls).toContain('remove:s-ended'))
 
     expect(container.querySelector('.jamat-sessions__error')?.textContent)
@@ -2650,12 +2761,12 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { ports, container } = await mount(SessionsFixtures.mixed())
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-ended', 'Remove…')
+    chooseSessionMenuAction(container, 's-ended', 'End session…')
     expect(ports.calls).toEqual([])
     const row = rowOf(container, 's-ended')
     expect(row).toHaveClass('jamat-sessions__row--confirming')
 
-    fireEvent.click(actionNamed(container, 's-ended', 'Remove?'))
+    fireEvent.click(actionNamed(container, 's-ended', 'End session?'))
 
     expect(ports.calls).toEqual(['remove:s-ended'])
   })
@@ -2698,11 +2809,11 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     ports.answer = { ok: true, value: { ok: false, code: 'live-refused', detail: 'it is running' } }
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-ended', 'Remove…')
-    fireEvent.click(actionNamed(container, 's-ended', 'Remove?'))
+    chooseSessionMenuAction(container, 's-ended', 'End session…')
+    fireEvent.click(actionNamed(container, 's-ended', 'End session?'))
 
     await waitFor(() => expect(container.querySelector('.jamat-sessions__error')?.textContent)
-      .toBe('Remove failed: live-refused: it is running'))
+      .toBe('End session failed: live-refused: it is running'))
   })
 
   it('counts the orphans and adopts the one it lists', async () => {
@@ -3115,8 +3226,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
   })
 
   it.each([
-    ['s-primary', SessionsFixtures.setupPending],
-    ['s-installed', SessionsFixtures.setupCollapsed],
+    ['s-primary', () => SessionsFixtures.setupPending()],
+    ['s-installed', () => SessionsFixtures.setupCollapsed()],
   ] as const)('omits Scripts for local session %s', async (sessionId, snapshot) => {
     const { container } = await mount(snapshot())
     fireEvent.contextMenu(rowOf(container, sessionId))
@@ -3190,8 +3301,8 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const { ports, container } = await mount(SessionsFixtures.setupOutcomes())
     showAll(container)
 
-    chooseSessionMenuAction(container, 's-failed-install', 'Remove…')
-    fireEvent.click(actionNamed(container, 's-failed-install', 'Remove?'))
+    chooseSessionMenuAction(container, 's-failed-install', 'End session…')
+    fireEvent.click(actionNamed(container, 's-failed-install', 'End session?'))
     await waitFor(() => expect(ports.calls).toContain('remove:s-failed-install'))
   })
 
@@ -3215,7 +3326,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     expect(badge.tagName).toBe('BUTTON')
     fireEvent.click(badge)
     expect(onOpenTask).toHaveBeenLastCalledWith({ kind: 'remote', remoteEndpointId: 'endpoint-a', sessionId: 's-installed' },
-      { kind: 'script', runId: expect.any(String) }, expect.any(String))
+      { kind: 'script', runId: expect.any(String) as unknown }, expect.any(String))
     fireEvent.contextMenu(remote.querySelector('[data-session*="s-installed"] > .jamat-sessions__row')!)
     expect(menuTitles()).not.toContain('Scripts')
     expect(onOpenTask).toHaveBeenCalledTimes(1)
@@ -3346,7 +3457,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     const landing = rowOf('s-landed')?.querySelector('[data-landing]')
     expect(landing?.textContent).toBe('main copy 3 behind')
     expect(landing?.getAttribute('title')).toContain('does not hold r4131 yet')
-    expect(labelsOf(container, 's-landed')).toEqual(['Update main copy', 'Remove'])
+    expect(labelsOf(container, 's-landed')).toEqual(['Update main copy', 'End session'])
     expect(rowOf('s-landed-offline')?.querySelector('[data-landing]')?.textContent).toBe('main copy behind (unknown)')
     // An UPDATE that runs says so instead, and the row offers nothing beside it.
     const updating = rowOf('s-landed-updating')?.querySelector('[data-main-update="running"]')
@@ -3776,7 +3887,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     act(() => ports.pushShowHelperProcesses(true))
     expect(labelsOf(container, 'req-run')).toEqual(['Stop'])
     expect(labelsOf(container, 'svc-1')).toEqual(['Stop'])
-    expect(labelsOf(container, 'req-fail')).toEqual(['Remove'])
+    expect(labelsOf(container, 'req-fail')).toEqual(['End session'])
 
     // Stop on a running requested run requires a second click, then stops it.
     fireEvent.click(actionNamed(container, 'req-run', 'Stop'))
@@ -3792,9 +3903,9 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionsTreeView', () => {
     await waitFor(() => expect(ports.calls).toEqual(['finishMain:req-run', 'finishMain:svc-1']))
 
     // Remove on a failed requested run is offered inline and removes it after confirmation.
-    fireEvent.click(actionNamed(container, 'req-fail', 'Remove'))
-    expect(labelsOf(container, 'req-fail')).toEqual(['Remove?'])
-    fireEvent.click(actionNamed(container, 'req-fail', 'Remove?'))
+    fireEvent.click(actionNamed(container, 'req-fail', 'End session'))
+    expect(labelsOf(container, 'req-fail')).toEqual(['End session?'])
+    fireEvent.click(actionNamed(container, 'req-fail', 'End session?'))
     await waitFor(() => expect(ports.calls).toEqual(['finishMain:req-run', 'finishMain:svc-1', 'remove:req-fail']))
   })
 

@@ -63,7 +63,9 @@ describe('TokensSection', () => {
     expect(screen.getByLabelText('Period from')).toBeTruthy()
   })
   it('keeps totals, charts, agent legend and project/account/session tables visible during a refresh', async () => {
-    read.mockImplementation(async (_operation, query) => ({ ok: true, value: {
+    read.mockImplementation((_operation, rawQuery) => {
+      const query = rawQuery as { groupBy: string }
+      return Promise.resolve({ ok: true, value: {
       rows: [
         {
           key: 'a',
@@ -77,7 +79,8 @@ describe('TokensSection', () => {
         ...(query.groupBy === 'day' ? [{ key: 'b', label: 'Main', agentId: 'claude', input: 100, output: 10, cacheRead: 0, cacheWrite: 0 }] : []),
       ],
       progress: { running: true, completed: 3, total: 9, error: null, scannedAt: 1 },
-    } }))
+    } })
+    })
     render(<TokensSection />)
     expect(await screen.findByText('Jamat')).toBeTruthy()
     expect(screen.getByText('147 - agy')).toBeTruthy()

@@ -67,7 +67,7 @@ describe('app-client-ui/renderer/fileViewer/fileChangesTree', () => {
 
     expect(tree.nodes[0]).toEqual(expect.objectContaining({
       label: 'generated/assets',
-      entry: expect.objectContaining({ status: 'untracked' }),
+      entry: expect.objectContaining({ status: 'untracked' }) as unknown,
       children: [],
     }))
     expect(tree.leafCount).toBe(1)

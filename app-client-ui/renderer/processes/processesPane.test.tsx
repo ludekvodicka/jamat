@@ -41,10 +41,10 @@ function tasksOf(sessionId: string, rows: readonly SessionTaskRow[]): TasksReply
 
 function portsOf(over: Partial<ProcessesPanePorts> = {}): ProcessesPanePorts {
   return {
-    listTasks: vi.fn(async () => tasksOf('s1', [])),
-    scriptLastLines: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: [] } })),
-    stopRun: vi.fn(async () => null),
-    removeRun: vi.fn(async () => null),
+    listTasks: vi.fn(() => Promise.resolve(tasksOf('s1', []))),
+    scriptLastLines: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: [] } })),
+    stopRun: vi.fn(() => Promise.resolve(null)),
+    removeRun: vi.fn(() => Promise.resolve(null)),
     ...over,
   }
 }
@@ -141,14 +141,14 @@ describe('app-client-ui/renderer/processes/processesPane', () => {
     expect(rows[1].textContent).toContain('failed · exit 3 · 2 s')
     expect(rows[2].textContent).toContain('exited · exit 0 · 5 s')
     expect(rows[0].querySelector('button')?.textContent).toBe('Stop')
-    expect(rows[1].querySelector('button')?.textContent).toBe('Remove')
+    expect(rows[1].querySelector('button')?.textContent).toBe('Dismiss')
     expect(rows[2].querySelector('button')).toBeNull()
   })
 
-  it('opens a clicked item in the task pane and runs Stop and Remove without opening', async () => {
+  it('opens a clicked item in the task pane and runs Stop and Dismiss without opening', async () => {
     const onOpen = vi.fn()
-    const stopRun = vi.fn(async () => null)
-    const removeRun = vi.fn(async () => 'Remove failed: busy')
+    const stopRun = vi.fn(() => Promise.resolve(null))
+    const removeRun = vi.fn(() => Promise.resolve('Dismiss failed: busy'))
     const runs: SessionScriptRunInfo[] = [
       runOf({
         runId: 'r-service',
@@ -190,9 +190,9 @@ describe('app-client-ui/renderer/processes/processesPane', () => {
     await vi.waitFor(() => expect(stopRun).toHaveBeenCalledWith('r-service'))
     expect(onOpen).toHaveBeenCalledTimes(1)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     await vi.waitFor(() => expect(removeRun).toHaveBeenCalledWith('r-failed'))
-    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Remove failed: busy'))
+    await vi.waitFor(() => expect(screen.getByRole('alert').textContent).toBe('Dismiss failed: busy'))
     expect(onOpen).toHaveBeenCalledTimes(1)
   })
 
@@ -240,7 +240,7 @@ describe('app-client-ui/renderer/processes/processesPane', () => {
         sessionId="s1"
         runs={runs}
         visible
-        ports={portsOf({ listTasks: vi.fn(async () => tasksOf('s1', taskRows)) })}
+        ports={portsOf({ listTasks: vi.fn(() => Promise.resolve(tasksOf('s1', taskRows))) })}
         onOpen={onOpen}
       />,
     )
@@ -303,7 +303,7 @@ describe('app-client-ui/renderer/processes/processesPane', () => {
   })
 
   it('shows the last output line of a running service and makes no scriptLastLines call without one', async () => {
-    const scriptLastLines = vi.fn(async () => ({
+    const scriptLastLines = vi.fn(() => Promise.resolve({
       ok: true as const,
       value: { ok: true as const, value: [{ runId: 'r-service', line: 'Reply from 127.0.0.1: bytes=32 time<1ms' }] },
     }))

@@ -73,28 +73,28 @@ type LauncherScreenTab = 'category' | 'agent' | 'focus'
  */
 interface LauncherScreenDescriptor<K extends LauncherScreenKind> {
   /** What the header says while this screen is up, and which computer it is about. */
-  titleOf(screen: ScreenOf<K>, state: LauncherState): string
+  titleOf: (screen: ScreenOf<K>, state: LauncherState) => string
   /** The key line under it, which for one screen is drawn from the state rather than fixed. */
-  footKeysOf(screen: ScreenOf<K>, state: LauncherState, manage: ManageState): readonly FootHint[]
+  footKeysOf: (screen: ScreenOf<K>, state: LauncherState, manage: ManageState) => readonly FootHint[]
   /** What the body draws. */
-  render(screen: ScreenOf<K>, state: LauncherState, ports: LauncherPorts, computers: ComputersScreenState): React.JSX.Element
+  render: (screen: ScreenOf<K>, state: LauncherState, ports: LauncherPorts, computers: ComputersScreenState) => React.JSX.Element
   tab: LauncherScreenTab
   /** Escape, which on every screen but one is that screen's own input. */
-  escape(ports: LauncherPorts, manage: ManageState): void
+  escape: (ports: LauncherPorts, manage: ManageState) => void
   /** Enter, once the flow screen's textarea rule has been applied. */
-  enter(ports: LauncherPorts, manage: ManageState): void
+  enter: (ports: LauncherPorts, manage: ManageState) => void
   /**
    * The bare letters and arrows this screen answers, after Tab, Escape and Enter have been taken.
    * A screen that answers none of them says so by doing nothing - never by being the arm the others
    * fall through to, which is how one screen inherited another's `F2 a a` and archived a project it
    * was not showing.
    */
-  press(
+  press: (
     event: React.KeyboardEvent,
     screen: ScreenOf<K>,
     ports: LauncherPorts,
     context: { state: LauncherState; manage: ManageState; card: HTMLElement | null },
-  ): void
+  ) => void
 }
 
 /**
@@ -122,14 +122,14 @@ interface LauncherOverlayProps {
    * A target rather than a session id: a session founded on another computer is drawn by the same
    * tab, reached through that computer's endpoint.
    */
-  onOpenTerminal(
+  onOpenTerminal: (
     target: TerminalTarget,
     title: string,
     options?: { plain?: true; preview?: true },
-  ): Promise<PanelOpenOutcome>
+  ) => Promise<PanelOpenOutcome>
   /** Where a computer this card does not list is explained. It replaces this card. */
-  onOpenRemoteSettings(): void
-  onClose(): void
+  onOpenRemoteSettings: () => void
+  onClose: () => void
 }
 
 export function LauncherOverlay(props: LauncherOverlayProps): React.JSX.Element {
@@ -682,7 +682,7 @@ class LauncherScreens {
    * for - so the only thing unproven is the correlation, and the map is keyed BY that correlation.
    */
   private static of(screen: LauncherScreen): LauncherScreenDescriptor<LauncherScreenKind> {
-    return LauncherScreens.catalogConst[screen.kind]
+    return LauncherScreens.catalogConst[screen.kind] as unknown as LauncherScreenDescriptor<LauncherScreenKind>
   }
 
   static titleOf(screen: LauncherScreen, state: LauncherState): string {

@@ -60,7 +60,7 @@ function fixture(): string {
     'configs/remarkable-sidecar/manifest.json',
     'scripts/release/prepare-host-bundle.ts', 'scripts/release/prepare-launcher.ts',
     'scripts/release/start-packaged-client.ts', 'scripts/dev/validate-mdext.ts', 'scripts/smoke/finishUiScenario.ts', 'scripts/setup/prepare-remarkable-sidecar.ts',
-    'scripts/setup/install-launcher.ps1'])
+    'scripts/setup/remarkable-sidecar-bootstrap.ts', 'scripts/setup/install-launcher.ps1'])
     write(join(root, path), path)
   for (const directory of ['', 'app-client-ui', 'app-host', 'app-orchestrator', 'lib-orchestrator'])
     write(join(root, directory, 'node_modules', 'sentinel'), 'installed dependency')
@@ -110,7 +110,7 @@ test('launcher source, runtime recipe, setup and documentation invalidate captur
     for (const path of ['app-launcher/start.ts', 'app-launcher/app/app.ts', 'app-launcher/package.json',
       'app-launcher/README.md', 'scripts/setup/install-launcher.ps1',
       'scripts/release/prepare-launcher.ts', 'scripts/release/start-packaged-client.ts',
-      'configs/remarkable-sidecar/manifest.json']) {
+      'configs/remarkable-sidecar/manifest.json', 'scripts/setup/remarkable-sidecar-bootstrap.ts']) {
       write(join(root, path), 'changed launcher input')
       assert.notEqual(LocalPackageInputs.read(root).hash, initial, path)
       write(join(root, path), path)

@@ -10,13 +10,13 @@ import type { SnapshotStore } from '../ipc/snapshotStore'
 import { RateStatusModel } from './rateStatusModel'
 
 export interface RateStatusPorts {
-  reportError(message: string): void
+  reportError: (message: string) => void
   /**
    * The manual read. The library's floor under it is CLAUDE's - `flooredOut` returns false for
    * codex unconditionally - so on a Codex tab every click that lands after the last read settled is
    * a fresh app-server round trip. The gate below is what bounds that.
    */
-  refresh(): Promise<IpcResult<RateMonitorSnapshot>>
+  refresh: () => Promise<IpcResult<RateMonitorSnapshot>>
 }
 
 /**

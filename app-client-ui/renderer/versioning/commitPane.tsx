@@ -22,9 +22,9 @@ import './commitPane.css'
 
 export interface CommitPaneDraftState {
   repositories?: VersioningCommitDraftDto['repositories']
-  saveRepositoryMessage?(root: string, message: string): Promise<VersioningCommitDraftDto | null>
+  saveRepositoryMessage?: (root: string, message: string) => Promise<VersioningCommitDraftDto | null>
   /** Sends every edit still waiting for its typing pause; answers the draft the source accepted last (D9). */
-  flush(): Promise<VersioningCommitDraftDto | null>
+  flush: () => Promise<VersioningCommitDraftDto | null>
   /** The proof an approval sends, `lost` when the channel to the source refused the save before it, or null when the review changed. */
   review?: () => Promise<import('../workflow/workflowPane').WorkflowReviewProof | { lost: import('./commitPanePorts').CommitPaneChannelLoss } | null>
   checked: readonly string[]
@@ -50,21 +50,21 @@ export function CommitPane(props: {
    * at every start and froze the orchestrator. Absent means shown.
    */
   visible?: boolean
-  footer?(state: CommitPaneDraftState): React.ReactNode
+  footer?: (state: CommitPaneDraftState) => React.ReactNode
   /** Per-repository inline message editors rendered inside each repository group card. */
   repositoryMessages?: readonly CommitRepositoryMessageItem[]
   /** Absolute paths the selection equals; the person cannot change it (D12). */
   fixedSelection?: readonly string[]
-  onDraftState?(state: CommitPaneDraftState): void
+  onDraftState?: (state: CommitPaneDraftState) => void
   /** Reports the standalone Commit files primary action while this pane is open. */
-  onPrimaryAction?(action: SplitPrimaryAction | null): void
+  onPrimaryAction?: (action: SplitPrimaryAction | null) => void
   /** The host holds unsent text of its own, such as repository messages edited inline. */
   unsentText?: boolean
-  onReloadEdits?(): void
-  onClose(): void
-  onOpenChanged(value: FileViewerChangedOpen): string | null
-  onOpenSeparately(scopeRoot: string): void
-  onOpenReview?(review: { draftId: string; scopeRoot: string; title: string }): void
+  onReloadEdits?: () => void
+  onClose: () => void
+  onOpenChanged: (value: FileViewerChangedOpen) => string | null
+  onOpenSeparately: (scopeRoot: string) => void
+  onOpenReview?: (review: { draftId: string; scopeRoot: string; title: string }) => void
 }): React.JSX.Element {
   const ports = props.ports
   const shown = props.visible !== false
@@ -312,7 +312,7 @@ export function CommitPane(props: {
     } finally { if (mounted.current) setRunning(false) }
   }
   const phase = draft?.phase
-  let status: string | null = null
+  let status: string | null
   if (phase === undefined || phase.kind === 'editing') status = null
   else if (phase.kind === 'running') status = phase.detail ?? 'Committing...'
   else if (phase.kind === 'done') status = `Committed ${phase.revision}\n${phase.output}`
@@ -331,7 +331,7 @@ export function CommitPane(props: {
   const selectedIds = useMemo(() => JSON.stringify([...checked]), [checked])
   const review = useCallback(async () => {
     if (!snapshot) return null
-    const fileIds: string[] = JSON.parse(selectedIds)
+    const fileIds = JSON.parse(selectedIds) as string[]
     const { draft: saved, lost } = await model.reviewSelection(snapshot.snapshotId, fileIds)
     if (lost !== null) return { lost }
     return saved?.epoch ? { draftId: saved.draftId, epoch: saved.epoch, expectedRevision: saved.revision,

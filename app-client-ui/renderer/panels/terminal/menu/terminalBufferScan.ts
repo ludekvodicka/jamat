@@ -33,7 +33,7 @@ export interface TerminalBufferRow {
 }
 
 export interface TerminalBufferReader {
-  row(row: number): TerminalBufferRow | null
+  row: (row: number) => TerminalBufferRow | null
   cols: number
   rows: number
   viewportY: number

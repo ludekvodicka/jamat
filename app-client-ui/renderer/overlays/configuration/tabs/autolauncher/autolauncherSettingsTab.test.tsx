@@ -42,19 +42,19 @@ function fixture(initial = snapshot()) {
   const listeners = new Set<(value: AutolauncherSnapshot) => void>()
   const bridge = {
     autolauncher: {
-      inspect: vi.fn<AppClientUiBridge['autolauncher']['inspect']>(async () => ({ ok: true, value: current.currentTarget })),
-      get: vi.fn<AppClientUiBridge['autolauncher']['get']>(async () => ({ ok: true, value: current })),
-      enable: vi.fn<AppClientUiBridge['autolauncher']['enable']>(async () => {
+      inspect: vi.fn<AppClientUiBridge['autolauncher']['inspect']>(() => Promise.resolve({ ok: true, value: current.currentTarget })),
+      get: vi.fn<AppClientUiBridge['autolauncher']['get']>(() => Promise.resolve({ ok: true, value: current })),
+      enable: vi.fn<AppClientUiBridge['autolauncher']['enable']>(() => {
         current = {
           ...current, installed: true, installedForThisProfile: true,
           installedConfigDir: current.target.configDir, running: true, connectionReady: true,
           problem: null,
         }
-        return { ok: true, value: { ok: true, snapshot: current } }
+        return Promise.resolve({ ok: true, value: { ok: true, snapshot: current } })
       }),
-      disable: vi.fn<AppClientUiBridge['autolauncher']['disable']>(async () => {
+      disable: vi.fn<AppClientUiBridge['autolauncher']['disable']>(() => {
         current = { ...current, installed: false, installedForThisProfile: false, running: false }
-        return { ok: true, value: { ok: true, snapshot: current } }
+        return Promise.resolve({ ok: true, value: { ok: true, snapshot: current } })
       }),
     },
     onAutolauncherChanged: vi.fn<AppClientUiBridge['onAutolauncherChanged']>((listener) => {
@@ -75,7 +75,7 @@ function fixture(initial = snapshot()) {
       const onDirtyChange = vi.fn()
       const component = <AutolauncherSettingsTab onDirtyChange={onDirtyChange} />
       const view = render(strict ? <StrictMode>{component}</StrictMode> : component)
-      await act(async () => undefined)
+      await act(() => Promise.resolve(undefined))
       const invitation = view.getByLabelText('MiniWol invitation')
       if (!(invitation instanceof HTMLInputElement)) throw new Error('The tab drew no invitation input')
       return { view, invitation, onDirtyChange }
@@ -136,10 +136,10 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     bridge.autolauncher.inspect.mockResolvedValue({ ok: true, value: {
       ...snapshot().currentTarget, recipe: { kind: 'development', repositoryRoot: 'Q:/Jamat' },
     } })
-    await act(async () => { fireEvent.change(view.getByLabelText('Start target'), { target: { value: 'development' } }) })
-    await act(async () => { fireEvent.change(view.getByLabelText('Checkout directory'), { target: { value: 'Q:/Jamat' } }) })
+    await act(() => { fireEvent.change(view.getByLabelText('Start target'), { target: { value: 'development' } }); return Promise.resolve() })
+    await act(() => { fireEvent.change(view.getByLabelText('Checkout directory'), { target: { value: 'Q:/Jamat' } }); return Promise.resolve() })
     expect(view.getByText('Missing: D:/scratchpad/Jamat.exe')).toBeTruthy()
-    await act(async () => { fireEvent.click(apply) })
+    await act(() => { fireEvent.click(apply); return Promise.resolve() })
     expect(bridge.autolauncher.enable).toHaveBeenCalledExactlyOnceWith(null, {
       recipe: { kind: 'development', repositoryRoot: 'Q:/Jamat' }, temporaryPathConfirmed: false,
     })
@@ -154,7 +154,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     expect(apply).toBeDisabled()
     fireEvent.click(view.getByLabelText('Keep this exact temporary location'))
     expect(apply).not.toBeDisabled()
-    await act(async () => { fireEvent.change(view.getByLabelText('Start target'), { target: { value: 'custom' } }) })
+    await act(() => { fireEvent.change(view.getByLabelText('Start target'), { target: { value: 'custom' } }); return Promise.resolve() })
     expect(view.getByLabelText('Keep this exact temporary location')).not.toBeChecked()
     expect(apply).toBeDisabled()
     expect(bridge.autolauncher.enable).not.toHaveBeenCalled()
@@ -166,14 +166,14 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     const older = deferred<IpcResult<AutolauncherTargetView>>()
     bridge.autolauncher.inspect.mockReturnValueOnce(older.promise)
     act(() => { fireEvent.change(view.getByLabelText('Start target'), { target: { value: 'custom' } }) })
-    await act(async () => { fireEvent.change(view.getByLabelText('Arguments (JSON array)'), { target: { value: 'not JSON' } }) })
-    await act(async () => { older.resolve({ ok: true, value: snapshot().currentTarget }) })
+    await act(() => { fireEvent.change(view.getByLabelText('Arguments (JSON array)'), { target: { value: 'not JSON' } }); return Promise.resolve() })
+    await act(() => { older.resolve({ ok: true, value: snapshot().currentTarget }); return Promise.resolve() })
     const apply = view.getByRole('button', { name: 'Enable for this Jamat' })
     expect(apply).toBeDisabled()
-    await act(async () => { fireEvent.change(view.getByLabelText('Arguments (JSON array)'), { target: { value: '["entry.js"]' } }) })
+    await act(() => { fireEvent.change(view.getByLabelText('Arguments (JSON array)'), { target: { value: '["entry.js"]' } }); return Promise.resolve() })
     fireEvent.click(view.getByLabelText('Long-running process'))
-    await act(async () => undefined)
-    await act(async () => { fireEvent.click(apply) })
+    await act(() => Promise.resolve(undefined))
+    await act(() => { fireEvent.click(apply); return Promise.resolve() })
     expect(bridge.autolauncher.enable).toHaveBeenCalledWith(null, { recipe: {
       kind: 'detached-command', command: '', cwd: '', args: ['entry.js'], windowsVerbatimArguments: false,
     }, temporaryPathConfirmed: false })
@@ -186,7 +186,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     fireEvent.change(invitation, { target: { value: text } })
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
 
     expect(bridge.autolauncher.enable).toHaveBeenCalledExactlyOnceWith(text, { recipe: snapshot().currentTarget.recipe, temporaryPathConfirmed: false })
     expect(invitation.value).toBe('')
@@ -201,9 +201,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     }))
     const { view } = await mount()
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Apply target and update launcher' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Apply target and update launcher' })); return Promise.resolve() })
     expect(bridge.autolauncher.enable).toHaveBeenCalledExactlyOnceWith(null, { recipe: snapshot().currentTarget.recipe, temporaryPathConfirmed: false })
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Disable' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Disable' })); return Promise.resolve() })
     expect(bridge.autolauncher.disable).toHaveBeenCalledExactlyOnceWith()
     expect(view.getByText('Not installed')).toBeTruthy()
     expect(view.getByText('Stopped')).toBeTruthy()
@@ -221,8 +221,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     fireEvent.click(view.getByRole('button', { name: 'Disable' }))
     expect(bridge.autolauncher.disable).not.toHaveBeenCalled()
     expect(bridge.autolauncher.enable).not.toHaveBeenCalled()
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Replace other profile with this Jamat' }))
+return Promise.resolve()
     })
     expect(bridge.autolauncher.enable).toHaveBeenCalledExactlyOnceWith(null, { recipe: snapshot().currentTarget.recipe, temporaryPathConfirmed: false })
     expect(view.queryByRole('note')).toBeNull()
@@ -246,7 +247,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     expect(view.getByRole('status').textContent).toContain('Windows permission prompt')
     const enabled = snapshot({ installed: true, installedForThisProfile: true, connectionReady: true })
     setCurrent(enabled)
-    await act(async () => { setup.resolve({ ok: true, value: { ok: true, snapshot: enabled } }) })
+    await act(() => { setup.resolve({ ok: true, value: { ok: true, snapshot: enabled } }); return Promise.resolve() })
     expect(invitation.disabled).toBe(false)
     expect(invitation.value).toBe('')
   })
@@ -259,28 +260,28 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     const { view, invitation } = await mount()
     fireEvent.change(invitation, { target: { value: 'invitation' } })
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
     expect(view.getByRole('alert').textContent).toContain('Windows permission was cancelled')
     expect(invitation.value).toBe('invitation')
     expect(invitation.disabled).toBe(false)
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
     expect(bridge.autolauncher.enable).toHaveBeenCalledTimes(2)
     expect(invitation.value).toBe('')
   })
 
   it('retries with the saved connection after pairing consumed the invitation before UAC cancellation', async () => {
     const { bridge, mount, setCurrent } = fixture()
-    bridge.autolauncher.enable.mockImplementationOnce(async () => {
+    bridge.autolauncher.enable.mockImplementationOnce(() => {
       setCurrent(snapshot({ connectionReady: true, problem: 'Windows permission was cancelled.' }))
-      return { ok: true, value: { ok: false, problem: 'Windows permission was cancelled.' } }
+      return Promise.resolve({ ok: true, value: { ok: false, problem: 'Windows permission was cancelled.' } })
     })
     const { view, invitation } = await mount()
     fireEvent.change(invitation, { target: { value: 'one-time-invitation' } })
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
     expect(invitation.value).toBe('one-time-invitation')
     expect(view.getByRole('alert').textContent).toContain('Windows permission was cancelled')
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Retry with saved connection' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Retry with saved connection' })); return Promise.resolve() })
 
     expect(bridge.autolauncher.enable.mock.calls.map(call => call[0])).toEqual(['one-time-invitation', null])
     expect(invitation.value).toBe('')
@@ -302,7 +303,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     const { view, invitation } = await mount()
     fireEvent.change(invitation, { target: { value: secret } })
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
 
     expect(view.getByRole('alert').textContent).not.toContain(secret)
     expect(log).not.toHaveBeenCalled()
@@ -325,7 +326,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     })
     expect(view.getByText('Installed for this Jamat')).toBeTruthy()
     expect(bridge.autolauncher.get).toHaveBeenCalledTimes(1)
-    await act(async () => { oldRead.resolve({ ok: true, value: snapshot() }) })
+    await act(() => { oldRead.resolve({ ok: true, value: snapshot() }); return Promise.resolve() })
     expect(bridge.autolauncher.get).toHaveBeenCalledTimes(2)
     expect(view.getByText('Installed for this Jamat')).toBeTruthy()
     expect(view.queryByText('Not installed')).toBeNull()
@@ -336,11 +337,11 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     const { view } = await mount()
     const stale = deferred<IpcResult<AutolauncherSnapshot>>()
     bridge.autolauncher.get.mockReturnValueOnce(stale.promise)
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Refresh status' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Refresh status' })); return Promise.resolve() })
 
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Enable for this Jamat' })); return Promise.resolve() })
     expect(view.getByText('Installed for this Jamat')).toBeTruthy()
-    await act(async () => { stale.resolve({ ok: true, value: snapshot() }) })
+    await act(() => { stale.resolve({ ok: true, value: snapshot() }); return Promise.resolve() })
     expect(view.getByText('Installed for this Jamat')).toBeTruthy()
     expect(bridge.autolauncher.get).toHaveBeenCalledTimes(3)
   })
@@ -369,7 +370,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     onDirtyChange.mockClear()
     const readsBeforeResult = bridge.autolauncher.get.mock.calls.length
 
-    await act(async () => { setup.resolve({ ok: true, value: { ok: true, snapshot: snapshot() } }) })
+    await act(() => { setup.resolve({ ok: true, value: { ok: true, snapshot: snapshot() } }); return Promise.resolve() })
     expect(listeners.size).toBe(0)
     expect(onDirtyChange).not.toHaveBeenCalled()
     expect(bridge.autolauncher.get).toHaveBeenCalledTimes(readsBeforeResult)
@@ -386,7 +387,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/autolauncher/autola
     expect(view.getByRole('alert').textContent).toContain('stopped refreshing')
     expect(log.mock.calls.flat().join(' ')).not.toContain('private-invitation-data')
     bridge.autolauncher.get.mockResolvedValue({ ok: true, value: snapshot() })
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Refresh status' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Refresh status' })); return Promise.resolve() })
     expect(view.queryByRole('alert')).toBeNull()
     expect(view.getByText('Not installed')).toBeTruthy()
   })

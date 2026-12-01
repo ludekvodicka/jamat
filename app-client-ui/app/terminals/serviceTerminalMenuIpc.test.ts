@@ -147,21 +147,21 @@ describe('app-client-ui/app/terminals/serviceTerminalMenuIpc', () => {
       snapshot: () => ({ sessions: [{ sessionId: 'session-worktree', svnAction: { mergeBrief: join(workspace, 'a1-merge.md') } }, { sessionId: 'session-1' }] }),
     } as unknown as SessionManager
     const terminals = {
-      authorize: async (sender: WebContents, attachId: string) => {
+      authorize: (sender: WebContents, attachId: string) => { return Promise.resolve().then(() => {
         if (sender !== attachOwner.asSender()) throw new Error(`Terminal attach is not owned by this renderer: ${attachId}`)
         return attachId === 'a1' ? attachSession : null
-      },
+      }) },
     } as unknown as ServiceTerminalIpc
     viewer = new FileViewer()
     bindService(new ServiceTerminalMenuIpc(
-      { detect: (...args) => detector.detect(...args), pathOf: async (...args) => detector.pathOf(...args), markOpened: (...args) => detector.markOpened(...args) },
+      { detect: (...args) => detector.detect(...args), pathOf: (...args) => Promise.resolve(detector.pathOf(...args)), markOpened: (...args) => detector.markOpened(...args) },
       viewer,
-      { workingContext: (...args) => sessions.workingContext(...args), conflictRootOf: (...args) => sessions.conflictRootOf(...args), snapshot: async () => sessions.snapshot() },
+      { workingContext: (...args) => sessions.workingContext(...args), conflictRootOf: (...args) => sessions.conflictRootOf(...args), snapshot: () => Promise.resolve(sessions.snapshot()) },
       terminals,
       (sender) => sender === owner.asSender() ? 'window-1' : null,
-      { open: async (path: string) => {
+      { open: (path: string) => {
         editorOpens.push(path)
-        return editorRefusal === null ? { ok: true as const, closed: Promise.resolve() } : { ok: false as const, detail: editorRefusal }
+        return Promise.resolve(editorRefusal === null ? { ok: true as const, closed: Promise.resolve() } : { ok: false as const, detail: editorRefusal })
       } },
     )).initialize()
   })
@@ -171,23 +171,23 @@ describe('app-client-ui/app/terminals/serviceTerminalMenuIpc', () => {
     await Promise.all(roots.splice(0).map((path) => rm(path, { recursive: true, force: true })))
   })
 
-  async function invoke(
+  function invoke(
     channel: keyof AppClientUiIpcInvokeMap,
     sender: FakeSender,
     ...args: unknown[]
   ): Promise<unknown> {
     const handler = electronMock.handlers.get(channel)
-    if (!handler) throw new Error(`No handler for ${channel}`)
-    return handler({ sender: sender.asSender() }, ...args)
+    if (!handler) return Promise.reject(new Error(`No handler for ${channel}`))
+    return Promise.resolve(handler({ sender: sender.asSender() }, ...args))
   }
 
-  async function detect(sender: FakeSender): Promise<unknown> {
-    return invoke('terminal:menu-detect', sender, 'a1', {
+  function detect(sender: FakeSender): Promise<unknown> {
+    return Promise.resolve(invoke('terminal:menu-detect', sender, 'a1', {
       token: 'notes.md',
       selection: null,
       contextText: 'notes.md',
       fallbackToken: null,
-    })
+    }))
   }
 
   it('registers a handler for every channel it declares', () => {
@@ -216,7 +216,7 @@ describe('app-client-ui/app/terminals/serviceTerminalMenuIpc', () => {
       if (channel === 'terminal:menu-open-file') args = [requestIdConst, 'd1']
       else if (channel === 'terminal:menu-open-conflict-file') args = ['session-update', 'notes.md']
       else if (channel === 'terminal:menu-open-merge-brief') args = ['session-worktree']
-      else throw new Error(`Unexpected channel: ${channel}`)
+      else throw new Error(`Unexpected channel: ${String(channel)}`)
       const pending = invoke(channel, owner, ...args)
       await entered
       owner.fire('did-start-navigation', {}, '', false, true)
@@ -252,9 +252,10 @@ describe('app-client-ui/app/terminals/serviceTerminalMenuIpc', () => {
   })
 
   it('checks the caller again when asynchronous workspace selection reaches the launcher', async () => {
-    vi.spyOn(VsCodeWorkspace, 'open').mockImplementationOnce(async launcher => {
+    vi.spyOn(VsCodeWorkspace, 'open').mockImplementationOnce(launcher => {
       owner.fire('did-start-navigation', {}, '', false, true)
       launcher.open(workspace, null)
+      return Promise.resolve()
     })
     expect(await invoke('terminal:menu-open-project-vscode', owner, 'session-1'))
       .toEqual({ ok: false, error: 'The renderer is no longer available' })

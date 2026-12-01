@@ -26,7 +26,7 @@ interface FakeGroup {
   id: string
   panels: FakePanel[]
   /** Where the group sits, which is the only thing the direction search reads off dockview. */
-  element: { getBoundingClientRect(): { left: number; top: number; width: number; height: number } }
+  element: { getBoundingClientRect: () => { left: number; top: number; width: number; height: number } }
   bounds: { left: number; top: number; width: number; height: number }
   /** The tab this group shows, which dockview keeps per group beside the one panel in focus. */
   shownId: string | null
@@ -47,12 +47,12 @@ interface FakePanel {
   /** Where dockview keeps the panel's component key, and where the close hook reads it from. */
   view: { contentComponent: string }
   api: {
-    setActive(): void
-    setTitle(title: string): void
-    moveTo(options: { group?: FakeGroup; position?: string }): void
+    setActive: () => void
+    setTitle: (title: string) => void
+    moveTo: (options: { group?: FakeGroup; position?: string }) => void
     /** The real one merges the parameters and reaches the group model, which fires a layout change. */
-    updateParameters(params: Record<string, unknown>): void
-    onDidParametersChange(listener: () => void): DockviewIDisposable
+    updateParameters: (params: Record<string, unknown>) => void
+    onDidParametersChange: (listener: () => void) => DockviewIDisposable
   }
 }
 
@@ -118,7 +118,7 @@ class FakeDockview {
   }) => void)[] = []
   private dragOverListeners: ((event: {
     nativeEvent: { dataTransfer: FakeDataTransfer | null }
-    accept(): void
+    accept: () => void
   }) => void)[] = []
   private dropListeners: ((event: DockviewDidDropEvent) => void)[] = []
   private movePanelListeners: ((event: { panel: FakePanel; from: FakeGroup }) => void)[] = []
@@ -128,7 +128,10 @@ class FakeDockview {
   private nextGroupNumber = 0
   addFailure: Error | null = null
 
-  constructor(private readonly restoreThrows = false) {}
+    private readonly restoreThrows: boolean
+constructor(restoreThrows = false) {
+    this.restoreThrows = restoreThrows
+  }
 
   asApi(): DockviewApi {
     return this as unknown as DockviewApi
@@ -165,8 +168,10 @@ class FakeDockview {
       const reference = typeof position.referencePanel === 'string'
         ? this.getPanel(position.referencePanel)
         : position.referencePanel as unknown as FakePanel
-      if (!reference)
-        throw new Error(`Unknown fake reference panel: ${String(position.referencePanel)}`)
+      if (!reference) {
+        const refLabel = typeof position.referencePanel === 'string' ? position.referencePanel : position.referencePanel.id
+        throw new Error(`Unknown fake reference panel: ${refLabel}`)
+      }
       group = position.direction === undefined ? reference.group : this.createGroup()
     } else if (position && 'referenceGroup' in position) {
       const referenceId = typeof position.referenceGroup === 'string'
@@ -274,7 +279,7 @@ class FakeDockview {
 
   onUnhandledDragOverEvent(listener: (event: {
     nativeEvent: { dataTransfer: FakeDataTransfer | null }
-    accept(): void
+    accept: () => void
   }) => void): DockviewIDisposable {
     this.dragOverListeners.push(listener)
     return {
@@ -511,7 +516,9 @@ class TabsControllerHarness {
   readonly gonePanelIds = new Set<string>()
   readonly controller: TabsController
 
-  constructor(readonly dockview: FakeDockview) {
+    readonly dockview: FakeDockview
+constructor(dockview: FakeDockview) {
+    this.dockview = dockview
     const registry = new PanelRegistry()
     for (const key of [PanelKeysConst.welcome, PanelKeysConst.probe, PanelKeysConst.terminal] as const)
       registry.register({
@@ -1118,7 +1125,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsController', () => {
     const harness = TabsControllerHarness.fresh()
     harness.dockview.seed([['a']], 'a')
     await harness.controller.restoreAndReconcile('{"baseline":true}', false)
-    const pending: { layout: string; resolve(stored: boolean): void }[] = []
+    const pending: { layout: string; resolve: (stored: boolean) => void }[] = []
     harness.saveOperation = (layout) => new Promise<boolean>((resolve) => {
       pending.push({ layout, resolve })
     })
@@ -1150,7 +1157,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsController', () => {
     const harness = TabsControllerHarness.fresh()
     harness.dockview.seed([['a']], 'a')
     await harness.controller.restoreAndReconcile('{"baseline":true}', false)
-    const pending: { layout: string; resolve(stored: boolean): void }[] = []
+    const pending: { layout: string; resolve: (stored: boolean) => void }[] = []
     harness.saveOperation = (layout) => new Promise<boolean>((resolve) => {
       pending.push({ layout, resolve })
     })
@@ -1476,7 +1483,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsController', () => {
     const harness = TabsControllerHarness.fresh()
 
     expect(await harness.controller.openPanel('missing', 'claude'))
-      .toEqual({ kind: 'failed', detail: expect.stringMatching(/Unknown panel component/) })
+      .toEqual({ kind: 'failed', detail: expect.stringMatching(/Unknown panel component/) as unknown })
     expect(harness.dockview.added).toEqual([])
   })
 

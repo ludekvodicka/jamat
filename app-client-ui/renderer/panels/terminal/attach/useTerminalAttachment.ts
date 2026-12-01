@@ -51,9 +51,9 @@ interface TerminalMenuContextBase {
   position: { x: number; y: number }
   /** Read at the click: the menu is drawn once and does not ask again. */
   hasSelection: boolean
-  paste(): void
-  pasteAsText(): void
-  copySelection(): void
+  paste: () => void
+  pasteAsText: () => void
+  copySelection: () => void
 }
 
 export type TerminalMenuContext = TerminalMenuContextBase & (
@@ -62,26 +62,26 @@ export type TerminalMenuContext = TerminalMenuContextBase & (
    * click; the selection is read at the call, so a menu opened over one carries whatever it holds by
    * then. A remote screen whose peer offers no detector has only the clipboard items.
    */
-  | { kind: 'local'; detect(): Promise<IpcResult<TerminalDetectResult>> }
+  | { kind: 'local'; detect: () => Promise<IpcResult<TerminalDetectResult>> }
   | { kind: 'remote' }
 )
 
 export interface TerminalAttachmentHandle {
   state: TerminalSurfaceState
-  focus(): void
+  focus: () => void
   /**
    * Bytes into this attach that nobody typed - what the bar's Compact button sends. False is a
    * surface that is not `live`, and nothing is written for it: a read-only, connecting or lost
    * screen is one whose keystrokes are not travelling either.
    */
-  sendCommand(data: string): boolean
-  setActive(active: boolean): void
+  sendCommand: (data: string) => boolean
+  setActive: (active: boolean) => void
   /**
    * Whether anybody can see this panel, which is a different question from whether it is the active
    * one: a split holds two visible panels and only one of them is active. A panel nobody can see
    * holds its output instead of parsing it, and is handed the whole of it when it comes back.
    */
-  setVisible(visible: boolean): void
+  setVisible: (visible: boolean) => void
 }
 
 class TerminalSurfaceConst {
@@ -302,10 +302,15 @@ export function useTerminalAttachment(
     // it takes away is not this terminal's to spell at all.
     terminal.attachCustomKeyEventHandler((event) => {
       if (!TerminalKeyGate.allowXterm(event)) return false
-      const scrollPages = TerminalViewportScroll.pagesOf(event, terminal.buffer.active.type)
-      if (scrollPages !== null) {
+      const scrollLines = TerminalViewportScroll.linesOf(
+        event,
+        terminal.buffer.active.type,
+        readAgentRef.current(),
+        terminal.rows,
+      )
+      if (scrollLines !== null) {
         event.preventDefault()
-        terminal.scrollPages(scrollPages)
+        terminal.scrollLines(scrollLines)
         return false
       }
       // Taken from xterm rather than left to it: xterm spells Ctrl+V as the control byte \x16 and

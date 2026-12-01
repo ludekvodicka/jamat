@@ -56,12 +56,12 @@ describe('app-client-ui/renderer/panels/terminal/attach/useTerminalSessionInfo',
     let sessions: readonly SessionInfo[] = [infoOf('one', 'working'), infoOf('two', 'idle')]
     let revision = 1
     const local = new SnapshotStore<SessionsSnapshot>('The sessions snapshot', {
-      read: async () => ({ ok: true as const, value: snapshotOf(sessions, revision) }),
+      read: () => Promise.resolve({ ok: true as const, value: snapshotOf(sessions, revision) }),
       subscribe: () => () => undefined,
       reportError: () => undefined,
     })
     const remote = new SnapshotStore<RemoteConnectionsSnapshot>('The remote connections', {
-      read: async () => ({ ok: true as const, value: { revision: 1, outbound: [], inbound: [] } }),
+      read: () => Promise.resolve({ ok: true as const, value: { revision: 1, outbound: [], inbound: [] } }),
       subscribe: () => () => undefined,
       reportError: () => undefined,
     })
@@ -77,13 +77,13 @@ describe('app-client-ui/renderer/panels/terminal/attach/useTerminalSessionInfo',
     // Another session moved: a new snapshot, a new revision, and nothing about session one.
     sessions = [infoOf('one', 'working'), infoOf('two', 'working')]
     revision = 2
-    await act(async () => { await local.refresh() })
+    await act(async () => { local.refresh(); await Promise.resolve() })
     rerender()
     expect(result.current).toBe(first)
 
     sessions = [infoOf('one', 'idle'), infoOf('two', 'working')]
     revision = 3
-    await act(async () => { await local.refresh() })
+    await act(async () => { local.refresh(); await Promise.resolve() })
     rerender()
     expect(result.current).not.toBe(first)
     expect(result.current?.activity).toBe('idle')

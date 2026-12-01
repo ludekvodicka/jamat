@@ -17,7 +17,7 @@ function fixture(content = data, kind: FileViewerDocumentKind = { kind: 'text' }
   let transfer = Buffer.alloc(0)
   const page = (offset: number) => ({ transferId: 'transfer', version: 'page-version', offset,
     totalBytes: transfer.length, base64: transfer.subarray(offset, offset + 64 * 1024).toString('base64') })
-  const requestFiles = vi.fn(async (_endpoint: string, _view: string, request: RemoteFileRequest) => {
+  const requestFiles = vi.fn((_endpoint: string, _view: string, request: RemoteFileRequest) => {
     let value
     if (request.kind === 'restore' || request.kind === 'open-entry') value = { ok: true, value: { ...document, kind, size } }
     else if (request.kind === 'bytes') {
@@ -28,16 +28,16 @@ function fixture(content = data, kind: FileViewerDocumentKind = { kind: 'text' }
     else if (request.kind === 'root-directory') value = { ok: true, value: { directoryId: 'directory', path: 'C:/same', rootPath: 'C:/same', relativePath: '', canGoParent: false, truncated: false, entries: [{ entryId: 'file', name: 'source-only.txt', path: 'C:/same/source-only.txt', nodeKind: 'file', targetKind: 'file', size: 1, modifiedAt: null, openable: true, detail: null }] } }
     else value = null
     transfer = Buffer.from(JSON.stringify(value))
-    return { ok: true, value: { ok: true, value: page(0) } }
+    return Promise.resolve({ ok: true, value: { ok: true, value: page(0) } })
   })
-  const readFilePage = vi.fn(async (_endpoint: string, _view: string, cursor: { offset: number }) => ({ ok: true, value: { ok: true, value: page(cursor.offset) } }))
-  const ports = new RemoteFileViewerPorts(target, async () => view, { requestFiles, readFilePage } as unknown as AppClientUiBridge['remote'], vi.fn())
+  const readFilePage = vi.fn((_endpoint: string, _view: string, cursor: { offset: number }) => Promise.resolve({ ok: true, value: { ok: true, value: page(cursor.offset) } }))
+  const ports = new RemoteFileViewerPorts(target, () => Promise.resolve(view), { requestFiles, readFilePage } as unknown as AppClientUiBridge['remote'], vi.fn())
   return { ports, requestFiles, invalid: () => { invalid = true } }
 }
 
 it('reads source text, hex and directories without any local filesystem bridge', async () => {
   const f = fixture()
-  expect(await f.ports.viewer.restore(document.source as never, false)).toMatchObject({ value: { value: { documentKey: expect.stringContaining('source') } } })
+  expect(await f.ports.viewer.restore(document.source as never, false)).toMatchObject({ value: { value: { documentKey: expect.stringContaining('source') as unknown } } })
   expect(await f.ports.viewer.text('document')).toMatchObject({ value: { text: new TextDecoder().decode(data) } })
   const chunk = await f.ports.viewer.chunk('document', 0)
   expect(chunk.ok && chunk.value.ok && Array.from(chunk.value.value.bytes)).toEqual(Array.from(data))
@@ -68,8 +68,8 @@ it.each([{ kind: 'html' } as const, { kind: 'text' } as const])('refuses oversiz
 it('rejects discontinuous, non-progressing and changed result pages before assembly', async () => {
   const first = { transferId: 'a', version: 'v', offset: 0, totalBytes: 2, base64: 'YQ==' }
   for (const invalid of [{ offset: 0 }, { version: 'other' }, { totalBytes: 3 }, { base64: '' }])
-    await expect(RemoteContentRead.collect(first, async () => ({ ...first, offset: 1, base64: 'Yg==', ...invalid }))).rejects.toThrow('Invalid remote content page')
-  expect(await RemoteContentRead.collect(first, async () => ({ ...first, offset: 1, base64: 'Yg==' }))).toEqual(new Uint8Array([97, 98]))
+    await expect(RemoteContentRead.collect(first, () => Promise.resolve({ ...first, offset: 1, base64: 'Yg==', ...invalid }))).rejects.toThrow('Invalid remote content page')
+  expect(await RemoteContentRead.collect(first, () => Promise.resolve({ ...first, offset: 1, base64: 'Yg==' }))).toEqual(new Uint8Array([97, 98]))
 })
 
 

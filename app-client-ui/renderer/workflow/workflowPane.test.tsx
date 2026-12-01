@@ -43,9 +43,9 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
   }
 
   const conflictPorts = () => ({
-    resolve: vi.fn(async () => null), openFile: vi.fn(async () => null), openConflictEditor: vi.fn(async () => null), openBrief: vi.fn(async () => null),
+    resolve: vi.fn(() => Promise.resolve(null)), openFile: vi.fn(() => Promise.resolve(null)), openConflictEditor: vi.fn(() => Promise.resolve(null)), openBrief: vi.fn(() => Promise.resolve(null)),
   })
-  const portsOf = (): WorkflowPorts => ({ openStep: vi.fn(), press: vi.fn(async () => ({ kind: 'done' as const })), conflicts: conflictPorts() })
+  const portsOf = (): WorkflowPorts => ({ openStep: vi.fn(), press: vi.fn(() => Promise.resolve({ kind: 'done' as const })), conflicts: conflictPorts() })
 
   const session = (workflow?: SessionWorkflowInfo): SessionInfo =>
     ({ sessionId: 's1', ...workflow === undefined ? {} : { workflow } }) as unknown as SessionInfo
@@ -205,7 +205,7 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
   })
 
   it('opens the worktree in VS Code from the footer through the menu channel that reads the root off the session', async () => {
-    const openProjectVsCode = vi.fn(async () => ({ ok: true as const, value: true }))
+    const openProjectVsCode = vi.fn(() => Promise.resolve({ ok: true as const, value: true }))
     ;(window as unknown as { appClient: unknown }).appClient = { terminalMenu: { openProjectVsCode } }
     const open = { id: 'open-in-vscode' as const, label: 'Open in VS Code', primary: false }
     expect(await sourcePress('s1', open, {})).toEqual({ kind: 'done' })
@@ -231,8 +231,8 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
 
   it('opens a conflicted file beside the workflow and answers the refusals of both openers for the row', async () => {
     const document = { documentKey: 'k1', name: 'catalog.ts', source: { kind: 'workspace', sessionId: 's1', path: 'W:/catalog.ts' } }
-    const openConflictFile = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: document } }))
-    const openConflictEditor = vi.fn(async () => ({ ok: true as const, value: { ok: false as const, detail: 'TortoiseSVN is missing' } }))
+    const openConflictFile = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: document } }))
+    const openConflictEditor = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: false as const, detail: 'TortoiseSVN is missing' } }))
     ;(window as unknown as { appClient: unknown }).appClient = { terminalMenu: { openConflictFile, openConflictEditor } }
     const openInSplit = vi.fn(() => null)
     const ports = WorkflowPortsOf.conflictsOf('s1', openInSplit)
@@ -250,10 +250,10 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
         setup: { commands: ['after lint: pnpm lint'], hash: 'hash-1' } } } },
       { ok: true as const, value: { sessionId: 's1', actionId: 'a1' } },
     ]
-    const press = vi.fn(async (action: Parameters<WorkflowPorts['press']>[0], agreement: Parameters<WorkflowPorts['press']>[1]) => {
+    const press = vi.fn((action: Parameters<WorkflowPorts['press']>[0], agreement: Parameters<WorkflowPorts['press']>[1]) => {
       const control = new ControlBridgeFixture().on('sessions.finishWorktree', answers.shift()!)
       ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
-      return sourcePress('s1', action, agreement)
+      return Promise.resolve(sourcePress('s1', action, agreement))
     })
     render(<WorkflowPane session={session(workflowOf())} sessions={storeOf([])} visible ports={{ openStep: vi.fn(), press, conflicts: conflictPorts() }} />)
 
@@ -267,7 +267,7 @@ describe('app-client-ui/renderer/workflow/workflowPane', () => {
   })
 
   it('shows a refused press under the footer', async () => {
-    const ports: WorkflowPorts = { openStep: vi.fn(), press: vi.fn(async () => ({ kind: 'refused' as const, sentence: 'Keep worktree failed: no' })),
+    const ports: WorkflowPorts = { openStep: vi.fn(), press: vi.fn(() => Promise.resolve({ kind: 'refused' as const, sentence: 'Keep worktree failed: no' })),
       conflicts: conflictPorts() }
     render(<WorkflowPane session={session(workflowOf())} sessions={storeOf([])} visible ports={ports} />)
     fireEvent.click(screen.getByRole('button', { name: 'Keep worktree' }))

@@ -15,17 +15,17 @@ export interface ConflictListPorts {
    * One option on the path; `confirm` only after the person confirmed a loss of incoming work, never for Take incoming.
    * `kind` only where the path holds a text and a property conflict, each its own row.
    */
-  resolve(path: string, option: SvnConflictOption, confirm: boolean, kind?: SvnConflictKind): Promise<string | null>
+  resolve: (path: string, option: SvnConflictOption, confirm: boolean, kind?: SvnConflictKind) => Promise<string | null>
   /** One option for these conflicts in one press, `confirm` as `resolve` takes it; absent where the source cannot take it (a peer). */
-  resolveAll?(targets: readonly { path: string; kind: SvnConflictKind }[], option: SvnConflictOption, confirm: boolean): Promise<string | null>
+  resolveAll?: (targets: readonly { path: string; kind: SvnConflictKind }[], option: SvnConflictOption, confirm: boolean) => Promise<string | null>
   /** Delegate one open conflict to the session agent (Let agent decide); absent where unavailable (e.g. main-copy UPDATE or peer). */
-  delegateToAgent?(path: string, kind?: SvnConflictKind): Promise<string | null>
+  delegateToAgent?: (path: string, kind?: SvnConflictKind) => Promise<string | null>
   /** The worktree file in a further inner tab, beside the workflow item. */
-  openFile(path: string): Promise<string | null>
+  openFile: (path: string) => Promise<string | null>
   /** TortoiseSVN's conflict editor for the path. */
-  openConflictEditor(path: string): Promise<string | null>
+  openConflictEditor: (path: string) => Promise<string | null>
   /** The merger's brief of the set in a further inner tab. */
-  openBrief(): Promise<string | null>
+  openBrief: () => Promise<string | null>
 }
 
 type ConflictGroupId = 'fixed' | 'agent' | 'person'

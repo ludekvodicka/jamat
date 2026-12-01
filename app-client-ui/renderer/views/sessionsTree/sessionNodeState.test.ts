@@ -262,7 +262,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionNodeState', () => {
       .toEqual(['reopen', 'remove', 'erase'])
     expect(SessionNodeState.actionsOf({ life: 'starting', admits: ['remove', 'erase'] }, false))
       .toEqual(['remove', 'erase'])
-    expect(SessionNodeState.actionLabelOf('erase')).toBe('Prune session')
+    expect(SessionNodeState.actionLabelOf('erase')).toBe('Purge session')
   })
 
   it('offers remove on a starting session the Host never took', () => {
@@ -323,7 +323,7 @@ describe('app-client-ui/renderer/views/sessionsTree/sessionNodeState', () => {
     const actions: readonly SessionAction[] =
       ['finalize', 'close', 'retrySetup', 'reopen', 'remove', 'updateMain']
     expect(actions.map((action) => SessionNodeState.actionLabelOf(action)))
-      .toEqual(['Finish', 'Close', 'Retry setup', 'Rerun', 'Remove', 'Update main copy'])
+      .toEqual(['Finish', 'Close', 'Retry setup', 'Rerun', 'End session', 'Update main copy'])
     expect(() => SessionNodeState.actionLabelOf('discardWorktree' as SessionAction))
       .toThrow('Unknown session action: "discardWorktree"')
   })

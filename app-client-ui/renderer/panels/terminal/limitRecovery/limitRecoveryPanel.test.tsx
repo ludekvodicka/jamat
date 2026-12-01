@@ -54,11 +54,11 @@ describe('app-client-ui/renderer/panels/terminal/limitRecovery/limitRecoveryPane
   it('counts down once a second and sends the pressed answer, showing a refusal', async () => {
     const acts: LimitRecoveryAction[] = []
     const view = render(<LimitRecoveryPanel info={{ state: 'countdown', limit: limitConst, reason: 'switch', target: work, deadlineAt: nowConst + 60_000 }}
-      act={async (action) => { acts.push(action); return 'The switch is already running' }} />)
+      act={(action) => { acts.push(action); return Promise.resolve('The switch is already running') }} />)
     expect(view.getByText('Switching to Work in 60 s.')).toBeTruthy()
     await act(async () => { await vi.advanceTimersByTimeAsync(3_000) })
     expect(view.getByText('Switching to Work in 57 s.')).toBeTruthy()
-    await act(async () => { fireEvent.click(view.getByRole('button', { name: 'Switch now' })) })
+    await act(() => { fireEvent.click(view.getByRole('button', { name: 'Switch now' })); return Promise.resolve() })
     expect(acts).toEqual(['now'])
     expect(view.getByText('The switch is already running')).toBeTruthy()
   })

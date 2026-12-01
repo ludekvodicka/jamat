@@ -188,7 +188,7 @@ export class ProjectsSettingsModel {
   static isSavable(state: ProjectsSettingsState): boolean {
     if (state.buffer === null) return false
     return ProjectsSettingsModel.categoriesOf(state).every((category) =>
-      ProjectsSettingsModel.foldersOf(category).every(ProjectsSettingsModel.isComplete)
+      ProjectsSettingsModel.foldersOf(category).every((folder) => ProjectsSettingsModel.isComplete(folder))
       && ProjectsSettingsModel.subfoldersOf(category).every((name) => name.trim().length > 0))
   }
 

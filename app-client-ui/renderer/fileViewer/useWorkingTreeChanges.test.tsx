@@ -13,7 +13,7 @@ describe('app-client-ui/renderer/fileViewer/useWorkingTreeChanges', () => {
   interface Pending {
     sessionId: string
     source: FileChangesWorkingTreeSource | null
-    settle(value: unknown): void
+    settle: (value: unknown) => void
   }
 
   let calls: Pending[]
@@ -194,9 +194,9 @@ describe('app-client-ui/renderer/fileViewer/useWorkingTreeChanges', () => {
     let finish!: (value: unknown) => void
     const pending = new Promise((resolve) => { finish = resolve })
     const oldReader = (() => pending) as AppClientUiBridge['fileChanges']['workingTree']
-    const newReader: AppClientUiBridge['fileChanges']['workingTree'] = async () => ({ ok: true, value: { ok: true, value: snapshot('git', 'new') } })
+    const newReader: AppClientUiBridge['fileChanges']['workingTree'] = () => Promise.resolve({ ok: true, value: { ok: true, value: snapshot('git', 'new') } })
     const view = render(<Harness enabled reader={oldReader} />)
-    await act(async () => { view.rerender(<Harness enabled reader={newReader} />) })
+    await act(() => { view.rerender(<Harness enabled reader={newReader} />); return Promise.resolve() })
     expect(read().snapshot?.snapshotId).toBe('new')
     await act(async () => { finish(answer(snapshot('svn', 'old'))); await pending })
     expect(read().snapshot?.snapshotId).toBe('new')

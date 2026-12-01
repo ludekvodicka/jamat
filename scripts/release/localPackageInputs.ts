@@ -19,7 +19,8 @@ export class LocalPackageInputs {
     'skills', 'app-client-cli', 'configs/remarkable-sidecar', 'scripts/release',
     'scripts/dev/validate-mdext.ts',
     'scripts/smoke/finishUiScenario.ts',
-    'scripts/setup/prepare-remarkable-sidecar.ts', 'scripts/setup/install-launcher.ps1',
+    'scripts/setup/prepare-remarkable-sidecar.ts', 'scripts/setup/remarkable-sidecar-bootstrap.ts',
+    'scripts/setup/install-launcher.ps1',
   ]
   private static readonly skippedDirectoriesConst = new Set([
     '.git', '.svn', '.checkpoints', 'node_modules', 'out', 'dist', 'data',

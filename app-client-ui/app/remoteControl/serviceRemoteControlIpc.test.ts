@@ -15,9 +15,9 @@ describe('ServiceRemoteControlIpc native ownership', () => {
   beforeEach(() => {
     ipc.handlers.clear()
     lifetime = new AbortController()
-    deps = { authorizeView: vi.fn(async () => ({ view, signal: lifetime.signal })), acceptsRenderer: vi.fn(() => true),
-      startImageDrag: vi.fn(async () => true), exportFile: vi.fn(async () => true),
-      mediaResource: vi.fn(async () => ({ ok: false as const, code: 'not-found' as const, detail: 'missing' })) }
+    deps = { authorizeView: vi.fn(() => Promise.resolve({ view, signal: lifetime.signal })), acceptsRenderer: vi.fn(() => true),
+      startImageDrag: vi.fn(() => Promise.resolve(true)), exportFile: vi.fn(() => Promise.resolve(true)),
+      mediaResource: vi.fn(() => Promise.resolve({ ok: false as const, code: 'not-found' as const, detail: 'missing' })) }
     bindService(new ServiceRemoteControlIpc(deps)).initialize()
   })
 
@@ -36,9 +36,9 @@ describe('ServiceRemoteControlIpc native ownership', () => {
 
   it('rejects a lost view and a closing renderer before any native action', async () => {
     vi.mocked(deps.authorizeView).mockResolvedValue(null)
-    expect(await invoke('remote:start-image-drag', 'endpoint', 'view', 'document')).toMatchObject({ ok: false, error: expect.stringContaining('not owned') })
+    expect(await invoke('remote:start-image-drag', 'endpoint', 'view', 'document')).toMatchObject({ ok: false, error: expect.stringContaining('not owned') as unknown })
     vi.mocked(deps.acceptsRenderer).mockReturnValue(false)
-    expect(await invoke('remote:export-file', 'endpoint', 'view', 'document', 'name')).toMatchObject({ ok: false, error: expect.stringContaining('closing') })
+    expect(await invoke('remote:export-file', 'endpoint', 'view', 'document', 'name')).toMatchObject({ ok: false, error: expect.stringContaining('closing') as unknown })
     expect(deps.authorizeView).toHaveBeenCalledTimes(1)
     expect(deps.startImageDrag).not.toHaveBeenCalled()
     expect(deps.exportFile).not.toHaveBeenCalled()
@@ -50,7 +50,7 @@ describe('ServiceRemoteControlIpc native ownership', () => {
     const pending = invoke('remote:media-resource', 'endpoint', 'view', 'document', null)
     lifetime.abort(new Error('Navigated'))
     resolve({ view, signal: lifetime.signal })
-    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('not owned') })
+    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('not owned') as unknown })
     expect(deps.mediaResource).not.toHaveBeenCalled()
   })
 })

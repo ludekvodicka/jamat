@@ -24,7 +24,7 @@ import { ExistingSessions } from './existingSessions'
  */
 export function LauncherCreateScreen(props: {
   state: CreateScreenState
-  dispatch(input: CreateScreenInput): void
+  dispatch: (input: CreateScreenInput) => void
 }): React.JSX.Element {
   const { state, dispatch } = props
   const nameInput = useRef<HTMLInputElement | null>(null)
@@ -339,7 +339,7 @@ export function LauncherCreateScreen(props: {
  */
 function SetupAgreement(props: {
   setup: SessionSetupAgreement
-  dispatch(input: CreateScreenInput): void
+  dispatch: (input: CreateScreenInput) => void
 }): React.JSX.Element {
   const { setup, dispatch } = props
   return (

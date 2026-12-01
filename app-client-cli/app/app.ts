@@ -671,6 +671,20 @@ export class AppClientCli {
       return this.requestPlan(args, this.request('sessions.backToWork', { session: this.selfOrSelector(args) }, requestId, this.operationId(args)))
     else if (args.command === 'sessions solve-with-agent')
       return this.requestPlan(args, this.request('sessions.solveWithAgent', { session: this.selector(args) }, requestId, this.operationId(args)))
+    else if (args.command === 'sessions close')
+      return this.requestPlan(args, this.request(
+          'sessions.remove',
+          { session: this.selector(args) },
+          requestId,
+          this.operationId(args),
+        ))
+    else if (args.command === 'sessions purge')
+      return this.requestPlan(args, this.request(
+          'sessions.remove',
+          { session: this.selector(args), erase: true as const },
+          requestId,
+          this.operationId(args),
+        ))
     else if (args.command === 'sessions remove')
       return this.requestPlan(args, this.request(
           'sessions.remove',
@@ -1344,8 +1358,9 @@ export class AppClientCli {
     if (!SessionTitle.isCustomNumber(value))
       throw new AppClientCliError(
         'invalid-request',
-        '--number on a create must be a reference id of one to three letters then up to six digits, such as i34. '
-        + "In a catalog project it pairs with the project's session number as NNN-i34",
+        '--number on a create must be a reference id of 1-3 letters + 1-6 digits (optionally with '
+        + 'a hyphenated sub-unit of 1-2 digits and up to 2 letters), such as i34, U9, or F1-9. '
+        + "In a catalog project it pairs with the project's session number as NNN-i34 or NNN-F1-9",
       )
     return value
   }
@@ -1415,8 +1430,8 @@ export class AppClientCli {
     if (number !== null && SessionTitle.isSelectorNumber(number)) return { kind: 'number', number }
     throw new AppClientCliError(
       'invalid-request',
-      '--number must be a session number such as 014, a custom number such as i34, or two such '
-      + 'parts separated by a hyphen',
+      '--number must be a session number such as 014, a reference id such as i34 or F1-9, or '
+      + 'their hyphenated combination (e.g. 218-i34, 148-F1-9, 014-015)',
     )
   }
 

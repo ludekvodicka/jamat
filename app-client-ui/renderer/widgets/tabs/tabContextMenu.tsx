@@ -77,7 +77,7 @@ export function TabContextMenu(props: {
   facts: TabSessionFacts | null
   /** Whether this is the window's provisional tab, which is the only one worth keeping open. */
   preview: boolean
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const target = TerminalTargetCodec.read(props.params)?.target
   const endpoint = target ? TerminalTargetCodec.endpointOf(target) : null

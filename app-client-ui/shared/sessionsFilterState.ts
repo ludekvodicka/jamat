@@ -85,7 +85,7 @@ export class SessionsFilterState {
   }
 
   static isSavedList(value: unknown): value is readonly SavedSessionsFilter[] {
-    return Array.isArray(value) && value.every(SessionsFilterState.isSaved)
+    return Array.isArray(value) && value.every((entry) => SessionsFilterState.isSaved(entry))
       && new Set(value.map((item: SavedSessionsFilter) => item.id)).size === value.length
       && new Set(value.map((item: SavedSessionsFilter) => item.name.toLowerCase())).size === value.length
   }

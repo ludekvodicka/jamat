@@ -13,10 +13,10 @@ class ElapsedClock {
     return useSyncExternalStore(ElapsedClock.subscribe, ElapsedClock.snapshot, ElapsedClock.snapshot)
   }
 
-  private static subscribe(listener: () => void): () => void {
+  private static readonly subscribe = (listener: () => void): (() => void) => {
     if (ElapsedClock.listeners.size === 0) {
       ElapsedClock.now = Date.now()
-      ElapsedClock.timer = setInterval(ElapsedClock.tick, ElapsedClock.intervalMillisecondsConst)
+      ElapsedClock.timer = setInterval(() => ElapsedClock.tick(), ElapsedClock.intervalMillisecondsConst)
     }
     ElapsedClock.listeners.add(listener)
     return () => {
@@ -33,9 +33,7 @@ class ElapsedClock {
     for (const listener of ElapsedClock.listeners) listener()
   }
 
-  private static snapshot(): number {
-    return ElapsedClock.now
-  }
+  private static readonly snapshot = (): number => ElapsedClock.now
 }
 
 export function ElapsedText(props: { startedAt: number }): React.JSX.Element {

@@ -28,6 +28,8 @@ export class ServiceShellIpc extends ElectronServiceIpcBase<typeof ServiceShellI
     'state:assign-session-group': true,
     'state:load-shown-when-remote': true,
     'state:set-shown-when-remote': true,
+    'state:load-collapsed-session-groups': true,
+    'state:save-collapsed-session-groups': true,
     'state:load-split-pins': true,
     'state:save-split-pins': true,
     'state:load-new-session-agent': true,
@@ -112,6 +114,15 @@ export class ServiceShellIpc extends ElectronServiceIpcBase<typeof ServiceShellI
       if (this.requireWindowId(this.sender(event)) !== 'main')
         throw new Error('Only the main window can save Shown when remote marks')
       return this.store.setShownWhenRemote(key, shown)
+    })
+    this.register('state:load-collapsed-session-groups', (event) => {
+      this.requireWindowId(this.sender(event))
+      return this.store.loadCollapsedSessionGroups()
+    })
+    this.register('state:save-collapsed-session-groups', (event, groups) => {
+      if (this.requireWindowId(this.sender(event)) !== 'main')
+        throw new Error('Only the main window can save collapsed session groups')
+      return this.store.saveCollapsedSessionGroups(groups)
     })
     this.register('state:load-split-pins', (event, sessionId) => {
       this.requireWindowId(this.sender(event))

@@ -9,8 +9,8 @@ it('copies only bounded source images and removes its copies without touching un
   try {
     const data = Buffer.from('source-image')
     let mimeType = 'image/png', size = data.length
-    const read = vi.fn(async (_token: string, _version: string, offset: number, length: number) => data.subarray(offset, offset + length))
-    const source = { metadata: async () => ({ kind: 'ready' as const, mimeType, size, version: 'v' }), read }
+    const read = vi.fn((_token: string, _version: string, offset: number, length: number) => Promise.resolve(data.subarray(offset, offset + length)))
+    const source = { metadata: () => Promise.resolve({ kind: 'ready' as const, mimeType, size, version: 'v' }), read }
     const store = new FileViewerDragExport(root, source)
     await writeFile(join(root, 'user.txt'), 'preserve')
     const path = await store.copy('source', new AbortController().signal)
@@ -31,8 +31,8 @@ it('does not leave a partial copy after a revoked source read', async () => {
   const root = await mkdtemp(join(tmpdir(), 'remote-drag-revoked-'))
   try {
     const store = new FileViewerDragExport(root, {
-      metadata: async () => ({ kind: 'ready', mimeType: 'image/gif', size: 10, version: 'v' }),
-      read: async () => { throw new Error('View revoked') },
+      metadata: () => Promise.resolve({ kind: 'ready', mimeType: 'image/gif', size: 10, version: 'v' }),
+      read: () => { return Promise.reject(new Error('View revoked')) },
     })
     await expect(store.copy('source', new AbortController().signal)).rejects.toThrow('revoked')
     expect(await readdir(root)).toEqual([])

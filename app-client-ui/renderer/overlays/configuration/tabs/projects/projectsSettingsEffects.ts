@@ -7,7 +7,7 @@ import type { ProjectsSettingsEffect, ProjectsSettingsInput } from './projectsSe
 import { AppControl } from '../../../../ipc/appControl'
 
 export interface ProjectsSettingsPorts {
-  dispatch(input: ProjectsSettingsInput): void
+  dispatch: (input: ProjectsSettingsInput) => void
 }
 
 /**

@@ -49,12 +49,19 @@ describe('app-client-cli/app/sessionSelectorResolver', () => {
     const resolver = SessionSelectorResolverTest.resolver([
       SessionSelectorResolverTest.session('session-1', '218-i8', 'Q:/Apps/One'),
       SessionSelectorResolverTest.session('session-2', '219', 'Q:/Apps/One'),
+      SessionSelectorResolverTest.session('session-3', '148-F1-9', 'Q:/Apps/One'),
     ])
 
     for (const number of ['218-i8', '218', 'i8'])
       await expect(resolver.canonical({ kind: 'number', number })).resolves.toEqual({
         ok: true,
         value: { kind: 'sessionId', sessionId: 'session-1' },
+      })
+
+    for (const number of ['148-F1-9', '148', 'F1-9'])
+      await expect(resolver.canonical({ kind: 'number', number })).resolves.toEqual({
+        ok: true,
+        value: { kind: 'sessionId', sessionId: 'session-3' },
       })
 
     const duplicateRef = SessionSelectorResolverTest.resolver([

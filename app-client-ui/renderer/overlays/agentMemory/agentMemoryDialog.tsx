@@ -47,7 +47,7 @@ export function AgentMemoryDialog(props: {
   sessions: readonly AgentMemorySession[]
   /** The session the Session memory tab opens on; the first one when absent from the list. */
   initialSession: string | null
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element {
   const [tab, setTab] = useState<MemoryTab>('session')
   // Taken when the dialog opens: a list that changed identity on every render would reload the files.
@@ -95,7 +95,7 @@ export function AgentMemoryDialog(props: {
 }
 
 /** The files of one or more memory folders on the left, the chosen file on the right. */
-function MemoryBrowser(props: { sources: readonly MemorySource[]; onBusy(busy: boolean): void }): React.JSX.Element {
+function MemoryBrowser(props: { sources: readonly MemorySource[]; onBusy: (busy: boolean) => void }): React.JSX.Element {
   const [listings, setListings] = useState<Readonly<Record<string, AgentMemoryListing>>>({})
   const [selected, setSelected] = useState<{ source: string; name: string } | null>(null)
   const [file, setFile] = useState<OpenFile | null>(null)

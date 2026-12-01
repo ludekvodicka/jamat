@@ -286,6 +286,8 @@ export class ServiceTabsIpc extends ElectronServiceIpcBase<typeof ServiceTabsIpc
   private static reportPresenceFailure(error: unknown): void {
     try {
       console.error(`Tab presence could not be published: ${ErrorText.of(error)}`)
-    } catch {}
+    } catch {
+      return
+    }
   }
 }

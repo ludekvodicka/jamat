@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
+import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, unlinkSync } from 'node:fs'
 import { mkdir, open, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { FlushedFile } from './flushedFile'
 import { WindowsHeldFile } from './windowsHeldFile'
 
 /**
@@ -38,7 +39,7 @@ export class AtomicJsonFile {
     const temporaryFile = `${file}.${process.pid}.${randomUUID()}.tmp`
     let committed = false
     try {
-      writeFileSync(temporaryFile, compact ? JSON.stringify(value) : JSON.stringify(value, null, 2), { encoding: 'utf-8', mode, flush: true })
+      FlushedFile.writeSync(temporaryFile, compact ? JSON.stringify(value) : JSON.stringify(value, null, 2), mode)
       WindowsHeldFile.retriedSync(() => renameSync(temporaryFile, file))
       if (process.platform !== 'win32') {
         const directory = openSync(dirname(file), 'r')

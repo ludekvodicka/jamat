@@ -55,6 +55,7 @@ import { AutomationStates } from '../automationStates'
 import { WorkerHandoffs } from '../notifies/workerHandoffs'
 import { SessionLimits } from '../sessionLimits'
 import { SessionOutcomes } from '../records/sessionOutcomes'
+import { SessionRecordsArchive } from '../records/sessionRecordsArchive'
 import type { SessionRecordsStore } from '../records/sessionRecordsStore'
 import { SessionTitle } from '../records/sessionTitle'
 import { SessionScriptDefinitions, type SessionScriptGate } from '../scripts/sessionScriptDefinitions'
@@ -189,6 +190,8 @@ export interface SessionLifecycleDeps {
    * yet: its first phase write is still on the way. Absent means none ever begins.
    */
   finishing?: (sessionId: string) => boolean
+  /** Whether a Purge/erase is removing this session permanently, bypassing archival on close. */
+  erasing?: (sessionId: string) => boolean
   /** Injected by tests; the default answers Claude's trust dialog in the file it reads it from. */
   seedClaudeTrust?: (cwd: string, claudeJsonPath?: string) => ClaudeTrustSeedResult
   /** Called after session records are removed, for best-effort cleanup of ephemeral per-session files. */
@@ -277,6 +280,7 @@ export class SessionLifecycle {
   private readonly modelFor: (agentId: SessionRecordAgent['agentId']) => string | undefined
   private readonly effortFor: (agentId: SessionRecordAgent['agentId']) => string | undefined
   private readonly finishing: (sessionId: string) => boolean
+  private readonly erasing: (sessionId: string) => boolean
   private readonly seedClaudeTrust: (cwd: string, claudeJsonPath?: string) => ClaudeTrustSeedResult
   private readonly onRemoved: ((records: readonly SessionRecord[]) => Promise<void>) | undefined
   private readonly accounts: SessionAccountsPort | undefined
@@ -324,6 +328,7 @@ export class SessionLifecycle {
     this.modelFor = deps.modelFor ?? (() => undefined)
     this.effortFor = deps.effortFor ?? (() => undefined)
     this.finishing = deps.finishing ?? (() => false)
+    this.erasing = deps.erasing ?? (() => false)
     this.seedClaudeTrust = deps.seedClaudeTrust
       ?? ((cwd, file) => ClaudeTrustSeed.seed(cwd, file ?? ClaudeTrustSeed.defaultPath()))
     this.onRemoved = deps.onRemoved
@@ -787,14 +792,20 @@ export class SessionLifecycle {
     const problem = SessionLifecycle.historyOpenProblem(spec)
     if (problem) return { ok: false, code: 'invalid-spec', detail: problem }
     await this.captureProjectConfirmedIds(spec.directory.projectPath)
-    const matching = this.historyRecordsOf(spec)
-    const runningRecord = matching.find((record) =>
-      record.life === 'starting' || record.life === 'live')
-    const known = runningRecord ?? matching[matching.length - 1]
+    const activeMatching = this.records.list().filter((record) => SessionLifecycle.matchesHistorySpec(record, spec))
+    const archivedMatching = this.records.archived().filter((record) => SessionLifecycle.matchesHistorySpec(record, spec))
+    const runningRecord = activeMatching.find((record) => record.life === 'starting' || record.life === 'live')
+    const latestArchived = archivedMatching.reduce<SessionRecord | undefined>(
+      (best, record) => best === undefined || (record.endedAt ?? 0) >= (best.endedAt ?? 0) ? record : best,
+      undefined,
+    )
+    // Active ended records take precedence over archived ones; among archived matches, latest endedAt wins (V4).
+    const known = runningRecord ?? activeMatching.at(-1) ?? latestArchived
     if (spec.action === 'fork') return this.createHistoryRecord(spec, 'fork', known ?? null)
     if (spec.action === 'rerun' && (spec.providerActive || runningRecord !== undefined))
       return { ok: false, code: 'invalid-spec', detail: 'This session is running. Select Fork to start a separate session.' }
-    if (!spec.providerActive && runningRecord === undefined && known !== undefined) {
+    if (!spec.providerActive && runningRecord === undefined && known !== undefined && known.retiredWorktree === undefined) {
+      if (!await this.records.restore(known.sessionId)) return OperationOutcomes.archivedRestoreFailed(known.sessionId)
       const reopened = await this.reopen(known.sessionId)
       if (!reopened.ok) return reopened
       return { ok: true, value: { sessionId: known.sessionId } }
@@ -1391,7 +1402,11 @@ export class SessionLifecycle {
    */
   async remove(sessionId: string): Promise<SessionsOpResult> {
     const record = this.records.get(sessionId)
-    if (!record) return OperationOutcomes.notFound(sessionId)
+    if (!record) {
+      // Auto-archive may already have moved a cleanly stopped session out of the active records.
+      if (!this.erasing(sessionId) && this.records.getAny(sessionId) !== null) return { ok: true, value: undefined }
+      return OperationOutcomes.notFound(sessionId)
+    }
     // A run row's Remove keeps what the run left: its history entry and its log stay on the parent.
     if (record.scriptOf !== undefined) return this.scripts.dismiss(sessionId)
     const target = OperationOutcomes.targetOf(record)
@@ -1415,8 +1430,12 @@ export class SessionLifecycle {
       // Its runs were only ever working for THIS session, so they go with it in the same write. A
       // run still holding a process is stopped instead, and its record goes once it has ended.
       const { removeWith } = await this.scripts.cascadeOf(record)
-      const removedRecords = [record, ...removeWith.map((id) => this.records.get(id)).filter((item): item is SessionRecord => item !== null)]
-      if (!await this.records.remove([sessionId, ...removeWith])) return OperationOutcomes.latched()
+      const archiving = !this.erasing(sessionId)
+      const latest = archiving && (record.life === 'ended' || record.life === 'lost')
+        ? await this.withConfirmedId(record) : record
+      const archiveIds = archiving && SessionRecordsArchive.retainOnRemove(latest) ? new Set([sessionId]) : undefined
+      const removedRecords = [latest, ...removeWith.map((id) => this.records.get(id)).filter((item): item is SessionRecord => item !== null)]
+      if (!await this.records.remove([sessionId, ...removeWith], { archiveIds })) return OperationOutcomes.latched()
       await this.scripts.parentRemoved(sessionId)
       await this.onRemoved?.(removedRecords)
       if (record.worktree)
@@ -1717,11 +1736,10 @@ export class SessionLifecycle {
     for (const record of unnamed) await this.withConfirmedId(record)
   }
 
-  private historyRecordsOf(spec: SessionHistoryOpenSpec): SessionRecord[] {
-    return this.records.list().filter((record) =>
-      SessionLifecycle.isProjectRecord(record, spec.directory.projectPath)
+  private static matchesHistorySpec(record: SessionRecord, spec: SessionHistoryOpenSpec): boolean {
+    return SessionLifecycle.isProjectRecord(record, spec.directory.projectPath)
       && record.agent?.agentId === spec.agentId
-      && record.agent.nativeSessionId === spec.nativeSessionId)
+      && record.agent.nativeSessionId === spec.nativeSessionId
   }
 
   /**
@@ -2207,19 +2225,21 @@ export class SessionLifecycle {
 
   /**
    * The number prefix a create takes: a project-allocated session number (`218`), optionally paired
-   * with a caller-supplied reference id (`i34`) in the fork slot (`218-i34`).
+   * with a caller-supplied reference id (`i34`, `F1-9`) in the fork slot (`218-i34`, `148-F1-9`).
    *
    * Asked after every refusal that reads the spec and the project alone, and before the worktree is
    * cut, whose folder carries it. Inside a catalog project, a reference id still allocates the
-   * project's next session number so the session keeps both identities (`218-i34`); outside one
-   * (`counted === null`, or when the counter cannot answer), the reference id stands alone (`i34`).
-   * Without a reference id, a title that already carries a prefix is left alone so the launcher's
-   * pre-allocated number is not spent twice.
+   * project's next session number so the session keeps both identities (`218-i34`, `148-F1-9`);
+   * outside one (`counted === null`, or when the counter cannot answer), the reference id stands
+   * alone (`i34`, `F1-9`). Without a reference id, a title that already carries an allocated
+   * `sessionNumber` is left alone so the launcher's pre-allocated number is not spent twice; a
+   * title merely starting with a reference-shaped word (`F1 ...`) still allocates the project
+   * number so catalog sessions never lose their sequential index.
    */
   private async numberFor(spec: SessionCreateSpec, counted: string | null): Promise<string | null> {
     const reference = spec.number ?? null
     if (counted === null) return reference
-    if (reference === null && SessionTitle.partsOf(spec.title?.trim() ?? '').number !== null) return null
+    if (reference === null && SessionTitle.partsOf(spec.title?.trim() ?? '').sessionNumber !== null) return null
     const allocated = await this.numbers.allocate(counted, this.records.list())
     return SessionTitle.composeNumber(allocated, reference)
   }
@@ -2476,8 +2496,9 @@ export class SessionLifecycle {
     if (spec.number === undefined) return null
     if (!SessionTitle.isCustomNumber(spec.number))
       return `${JSON.stringify(spec.number)} is not a custom session number: one to three letters `
-        + 'then up to six digits, such as "i34". A number of digits alone is the project\'s to hand '
-        + 'out, and a title may claim one the project has already issued'
+        + 'then up to six digits, optionally followed by a hyphenated sub-unit (1-2 digits and up '
+        + 'to 2 letters), such as "i34" or "F1-9". A number of digits alone is the project\'s to '
+        + 'hand out, and a title may claim one the project has already issued'
     // Both say what the prefix is, and the title wins wherever it is parsed back. Refused rather
     // than ordered, because a caller holding two answers has not decided which one it meant.
     if (SessionTitle.partsOf(spec.title?.trim() ?? '').number !== null)

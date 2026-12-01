@@ -7,7 +7,7 @@ import type { TerminalNotesSaveOutcome } from './terminalNotesSaveQueue'
 describe('app-client-ui/renderer/panels/terminal/notes/terminalNotesSaveQueue', () => {
   interface Write {
     notes: readonly DirectoryNote[]
-    settle(outcome: TerminalNotesSaveOutcome): void
+    settle: (outcome: TerminalNotesSaveOutcome) => void
   }
 
   let writes: Write[]

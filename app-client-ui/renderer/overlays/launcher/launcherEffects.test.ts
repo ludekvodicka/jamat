@@ -31,7 +31,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
   it.each([true, false])('reads the target account offer and handles an old peer, offered=%s', async offered => {
     const accounts = [{ agentId: 'claude', accountId: 'second', label: 'Second', isMain: false,
       state: 'active', identity: null, profileProblem: null }]
-    const listAccounts = vi.fn(async () => ({ ok: true, value: offered ? { ok: true, value: accounts }
+    const listAccounts = vi.fn(() => Promise.resolve({ ok: true, value: offered ? { ok: true, value: accounts }
       : { ok: false, error: { code: 'forbidden', detail: 'Remote peer did not grant agents.accounts' } } }))
     ;(window as unknown as { appClient: unknown }).appClient = { remote: { listAccounts } }
     const create = vi.fn()
@@ -55,7 +55,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
     installControl(control)
     const createSession = vi.spyOn(AppControl, 'createSession')
       .mockResolvedValue({ ok: true, value: { ok: true, value: { sessionId: 's-new', tabTitle: 'AppJamatV3 - wire' } } })
-    const ports = { openTerminal: vi.fn(async () => ({ kind: 'opened', panelId: 'terminal:s-new' })), create: vi.fn(),
+    const ports = { openTerminal: vi.fn(() => Promise.resolve({ kind: 'opened', panelId: 'terminal:s-new' })), create: vi.fn(),
       markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
     const state = {
       ...CreateScreenModel.opened(
@@ -72,7 +72,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
         agentId: 'antigravity',
         mode: 'new',
         initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
-      }),
+      }) as unknown,
     }))
 
     const refusing = new ControlBridgeFixture()
@@ -103,7 +103,7 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
       },
     }
     const referenceText = 'AppJamatV3 session\nsession: "014 - wire"\njamat session id: "r-src"'
-    const ports = { openTerminal: vi.fn(async () => ({ kind: 'opened', panelId: 'terminal:r-new' })), create: vi.fn(),
+    const ports = { openTerminal: vi.fn(() => Promise.resolve({ kind: 'opened', panelId: 'terminal:r-new' })), create: vi.fn(),
       markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
     const state = CreateScreenModel.opened(
       { mode: 'project', categoryId: 'nodejs', projectName: 'AppJamatV3', projectPath: 'C:/Projects/AppJamatV3' },
@@ -123,16 +123,16 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
           agentId: 'codex',
           mode: 'new',
           initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
-        }),
-      }),
-      expect.any(String),
+        }) as unknown,
+      }) as unknown,
+      expect.any(String) as unknown,
     ]])
   })
 
   it('opens Session actions after a local worktree create and leaves ordinary creates alone', async () => {
     vi.spyOn(AppControl, 'createSession').mockResolvedValue({ ok: true, value: { ok: true, value: { sessionId: 's1', tabTitle: 'Work' } } })
     const open = vi.spyOn(WorkflowPortsOf, 'openWorkflow').mockImplementation(() => {})
-    const ports = { openTerminal: vi.fn(async () => ({ kind: 'opened', panelId: 'terminal:s1' })), create: vi.fn(),
+    const ports = { openTerminal: vi.fn(() => Promise.resolve({ kind: 'opened', panelId: 'terminal:s1' })), create: vi.fn(),
       markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
     const state = CreateScreenModel.opened({ mode: 'adHoc', path: 'Q:/Work' }, { name: 'task' }).state
     await LauncherEffects.runCreate({ effect: 'submit' }, state, ports)
@@ -379,15 +379,15 @@ describe('app-client-ui/renderer/overlays/launcher/launcherEffects', () => {
     it('opens a shared setup view after creating a remote worktree and releases its temporary lease', async () => {
       const record = { calls: [] as unknown[][] }
       installRemote({ createSession: { ok: true, value: { ok: true, value: { session: { sessionId: 'child', tabTitle: 'Child' } } } } }, record)
-      const openView = vi.fn(async () => ({ ok: true, value: { ok: true, value: { viewId: 'setup-view' } } }))
-      const openSharedItem = vi.fn(async () => ({ ok: true, value: { ok: true, value: {} } }))
-      const closeView = vi.fn(async () => ({ ok: true, value: { ok: true, value: null } }))
+      const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'setup-view' } } }))
+      const openSharedItem = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: {} } }))
+      const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
       Object.assign(window.appClient.remote, { openView, openSharedItem, closeView })
-      const opened = vi.fn(async (): Promise<PanelOpenOutcome> => ({ kind: 'opened', panelId: 'child' }))
+      const opened = vi.fn((): Promise<PanelOpenOutcome> => Promise.resolve({ kind: 'opened', panelId: 'child' }))
       await LauncherEffects.runCreate({ effect: 'submit' }, remoteState({ name: 'Child', worktree: true }), portsOf([], opened))
-      expect(record.calls[0]).toEqual(['createSession', 'endpoint-a', expect.objectContaining({ worktree: { slug: 'Child' }, deferSetupAgreement: true }), expect.any(String)])
+      expect(record.calls[0]).toEqual(['createSession', 'endpoint-a', expect.objectContaining({ worktree: { slug: 'Child' }, deferSetupAgreement: true }) as unknown, expect.any(String) as unknown])
       expect(openView).toHaveBeenCalledWith('endpoint-a', 'child')
-      expect(openSharedItem).toHaveBeenCalledWith('endpoint-a', 'setup-view', { openId: expect.any(String), item: { kind: 'workflow' } })
+      expect(openSharedItem).toHaveBeenCalledWith('endpoint-a', 'setup-view', { openId: expect.any(String) as unknown, item: { kind: 'workflow' } })
       expect(closeView).toHaveBeenCalledWith('endpoint-a', 'setup-view')
       expect(opened).toHaveBeenCalledWith({ kind: 'remote', remoteEndpointId: 'endpoint-a', sessionId: 'child' }, 'Child')
     })

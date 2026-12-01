@@ -33,11 +33,11 @@ import type { SessionDetailsUpdate, SessionDetailsSaved, SessionsOpResult } from
 export function SessionDetailsOverlay(props: {
   request: SessionDetailsOpenRequest
   snapshot: Pick<SnapshotStore<SessionsSnapshot>, 'current'>
-  save(sessionId: string, update: SessionDetailsUpdate): Promise<IpcResult<SessionsOpResult<SessionDetailsSaved>>>
+  save: (sessionId: string, update: SessionDetailsUpdate) => Promise<IpcResult<SessionsOpResult<SessionDetailsSaved>>>
   inputKey?: string
   sourceLabel?: string
   inputs: TerminalInputRegistry
-  onClose(): void
+  onClose: () => void
 }): React.JSX.Element | null {
   const name = useRef<HTMLInputElement | null>(null)
   const closeRef = useRef(props.onClose)
@@ -265,7 +265,7 @@ class SessionDetailsKeys {
    */
   static handle(
     event: React.KeyboardEvent,
-    surface: { save(): void; close(): void },
+    surface: { save: () => void; close: () => void },
   ): void {
     if (event.key === 'Tab') return event.preventDefault()
     if (event.key === 'Enter' && event.target instanceof HTMLTextAreaElement) {

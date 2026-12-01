@@ -23,7 +23,7 @@ export class ContextMenuReading {
   }
 
   titles(): string[] {
-    return this.items().map(ContextMenuReading.labelOf)
+    return this.items().map((item) => ContextMenuReading.labelOf(item))
   }
 
   /** The labels of one submenu, `---` for each separator, read after entering its row. */

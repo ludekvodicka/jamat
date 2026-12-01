@@ -58,7 +58,7 @@ describe('WindowGateway', () => {
     await flush()
     at = 31_000
     await vi.advanceTimersByTimeAsync(1_001)
-    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') })
+    expect(await pending).toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') as unknown })
     expect(port.closed).toBe(false)
     port.consume = message => { if (message.type === 'call') port.receive({ type: 'reply', id: message.id, ok: true, value: 'later' }) }
     expect(await gateway.invoke('terminal:resize', 'a1', 120, 40)).toEqual({ ok: true, value: 'later' })
@@ -159,15 +159,15 @@ describe('WindowGateway', () => {
     expect(await input).toEqual({ ok: true, value: undefined })
     const ordinary = gateway.invoke('terminal:resize', 'a1', 120, 40)
     await vi.advanceTimersByTimeAsync(30_001)
-    expect(await ordinary).toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') })
+    expect(await ordinary).toMatchObject({ ok: false, error: expect.stringContaining('30 seconds') as unknown })
     const disconnected = gateway.invoke('terminal:input', 'a1', 'never')
     await flush(); port.close()
-    expect(await disconnected).toMatchObject({ ok: false, error: expect.stringContaining('closed') })
+    expect(await disconnected).toMatchObject({ ok: false, error: expect.stringContaining('closed') as unknown })
   })
 
   it('bounds a missing initial port', async () => {
     const missing = new WindowGateway(), waiting = missing.invoke('terminal:attach', 'a1', {})
     await vi.advanceTimersByTimeAsync(30_001)
-    expect(await waiting).toMatchObject({ ok: false, error: expect.stringContaining('did not arrive') })
+    expect(await waiting).toMatchObject({ ok: false, error: expect.stringContaining('did not arrive') as unknown })
   })
 })

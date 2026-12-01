@@ -97,7 +97,7 @@ export class MainFinishFlow {
     if (current !== undefined && current.phase !== 'closed') return { ok: true, value: { outcome: 'choose' } }
     if (!MainFinishFlow.applies(info)) return this.stopped(sessionId)
     const changes = await this.port.changes(sessionId)
-    if (changes.ok && (changes.vcs === null || changes.paths.length === 0)) return this.stopped(sessionId)
+    if (changes.ok && (changes.vcs === null || changes.paths.length === 0)) return this.stopAndClose(sessionId)
     const at = this.sessions.now()
     const written = await this.sessions.write(sessionId, () => ({ startedAt: at, phase: 'choosing', ...MainFinishFlow.filesOf(changes),
       ...changes.ok ? {} : { note: `The changes of this session could not be read: ${changes.detail}` } }))
@@ -264,6 +264,14 @@ export class MainFinishFlow {
   private async stopped(sessionId: string): Promise<MainFinishAnswer> {
     const stopped = await this.sessions.stop(sessionId)
     return stopped.ok ? { ok: true, value: { outcome: 'stopped' } } : stopped
+  }
+
+  private async stopAndClose(sessionId: string): Promise<MainFinishAnswer> {
+    const stopped = await this.sessions.stop(sessionId)
+    if (!stopped.ok) return stopped
+    const removed = await this.sessions.remove(sessionId)
+    if (!removed.ok) this.sessions.report(`Session ${sessionId} stopped, but its row stays: ${removed.detail}`)
+    return { ok: true, value: { outcome: 'stopped' } }
   }
 
   /** The record without the marks that belong to one phase only. */

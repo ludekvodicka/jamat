@@ -99,7 +99,7 @@ export class MachineLoadSampler {
     }
     const generation = this.generation
     let rows: ProcessCpuRow[]
-    try { rows = await (this.deps.query ?? MachineLoadSampler.query)() }
+    try { rows = await (this.deps.query ? this.deps.query() : MachineLoadSampler.query()) }
     catch (error) {
       if (!this.stopped && !this.suspended && generation === this.generation)
         this.deps.emit({ kind: 'machine', cpu: busy, jamatCpu: null }, at)
@@ -162,11 +162,16 @@ export class MachineLoadSampler {
           if (error) { reject(new Error('Process CPU query failed')); return }
           try {
             const parsed: unknown = JSON.parse(stdout)
-            const rows = Array.isArray(parsed) ? parsed : [parsed]
-            resolve(rows.filter((row): row is ProcessCpuRow => row !== null && typeof row === 'object'
-              && Number.isSafeInteger(row.pid) && row.pid > 0 && Number.isSafeInteger(row.parent)
-              && Number.isFinite(row.startedAt) && row.startedAt > 0 && Number.isFinite(row.cpuSeconds) && row.cpuSeconds >= 0
-              && typeof row.image === 'string' && row.image.length <= 128 && /^[\p{L}\p{N}_. ()-]+$/u.test(row.image)))
+            const rows: unknown[] = Array.isArray(parsed) ? parsed : [parsed]
+            resolve(rows.filter((entry): entry is ProcessCpuRow => {
+              if (entry === null || typeof entry !== 'object') return false
+              const row = entry as Record<string, unknown>
+              return typeof row.pid === 'number' && Number.isSafeInteger(row.pid) && row.pid > 0
+                && typeof row.parent === 'number' && Number.isSafeInteger(row.parent)
+                && typeof row.startedAt === 'number' && Number.isFinite(row.startedAt) && row.startedAt > 0
+                && typeof row.cpuSeconds === 'number' && Number.isFinite(row.cpuSeconds) && row.cpuSeconds >= 0
+                && typeof row.image === 'string' && row.image.length <= 128 && /^[\p{L}\p{N}_. ()-]+$/u.test(row.image)
+            }))
           } catch { reject(new Error('Process CPU response was invalid')) }
         })
       // execFile's own timeout still waits for close when an inherited pipe stays open.

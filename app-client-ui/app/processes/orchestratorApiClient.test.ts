@@ -17,14 +17,14 @@ describe('native orchestration client', () => {
     const snapshot: ShellSnapshot = { groups: [], panels: [], lastFocusedWindowId: null }
     let notice!: Parameters<ShellPort['onNotice']>[0]
     let groups!: Parameters<ShellPort['sessionGroups']['onChanged']>[0]
-    const unsubscribed = vi.fn(), event = vi.fn(), invoked = vi.fn(async (_target: string, _method: string, _args: unknown[]): Promise<unknown> => ({ ok: true, path: 'verified' })), notices = vi.fn()
-    const assign = vi.fn<ShellPort['sessionGroups']['assign']>(async () => ({ ok: true, assignments: snapshot.groups }))
+    const unsubscribed = vi.fn(), event = vi.fn(), invoked = vi.fn((_target: string, _method: string, _args: unknown[]): Promise<unknown> => Promise.resolve({ ok: true, path: 'verified' })), notices = vi.fn()
+    const assign = vi.fn<ShellPort['sessionGroups']['assign']>(() => Promise.resolve({ ok: true, assignments: snapshot.groups }))
     const shell = { onNotice: (listener: typeof notice) => { notice = listener; return unsubscribed },
       sessionGroups: { onChanged: (listener: typeof groups) => { groups = listener; return unsubscribed },
         assignments: () => snapshot.groups, assign },
-      cipher: { available: async () => true, encrypt: async (text: string) => Buffer.from(text),
-        decrypt: async (bytes: Uint8Array) => ({ result: Buffer.from(bytes).toString(), shouldReEncrypt: false }) },
-      tabs: { request: async () => ({ ok: true }) }, confirm: async () => true,
+      cipher: { available: () => Promise.resolve(true), encrypt: (text: string) => Promise.resolve(Buffer.from(text)),
+        decrypt: (bytes: Uint8Array) => Promise.resolve({ result: Buffer.from(bytes).toString(), shouldReEncrypt: false }) },
+      tabs: { request: () => Promise.resolve({ ok: true }) }, confirm: () => Promise.resolve(true),
     } as unknown as ShellPort
     const native = new OrchestratorApiClient({ send: message => owner.receive(message), shell, shellSnapshot: () => snapshot,
       event, publish: vi.fn(), report: message => { throw new Error(message) } })
@@ -69,10 +69,10 @@ describe('native orchestration client', () => {
     try {
       const earlier = [{ key: 'session:one', group: 'waiting' }]
       const newer = [{ key: 'session:one', group: 'pinned' }]
-      f.assign.mockImplementationOnce(async () => {
+      f.assign.mockImplementationOnce(() => {
         f.snapshot.groups = earlier
         f.groups()
-        return { ok: true, assignments: structuredClone(earlier) }
+        return Promise.resolve({ ok: true, assignments: structuredClone(earlier) })
       })
       const write = f.bridge.sessionGroups.assign({ kind: 'assign', key: 'session:one', group: 'waiting' })
       f.snapshot.groups = newer
@@ -121,11 +121,11 @@ describe('native orchestration client', () => {
       if (!opened.ok) throw new Error(opened.detail)
       const grant = await viewer.exportResource('owner', opened.value.documentId)
       if (!grant.ok) throw new Error(grant.detail)
-      f.invoked.mockImplementation(async (_target, method, args) => {
+      f.invoked.mockImplementation((_target, method, args) => { return Promise.resolve().then(() => {
         if (method !== 'mediaOpen') throw new Error('Unexpected native method: ' + method)
         return media.open(args[0] as Parameters<FileViewerMediaView['open']>[0])
-      })
-      f.notices.mockImplementation((method, args) => { expect(method).toBe('mediaCancel'); media.cancel(args[0]) })
+      }) })
+      f.notices.mockImplementation((method, args) => { expect(method).toBe('mediaCancel'); media.cancel((args as [string])[0]) })
       f.owner.emit('orchestrator', 'event', { kind: 'projection', value: { processTree: {}, snapins: [] } })
       f.owner.emit('orchestrator', 'event', { kind: 'config', value: { ui: UiSettings.defaultValue() } })
       f.native.initialized()

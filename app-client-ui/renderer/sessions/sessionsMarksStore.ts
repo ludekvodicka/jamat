@@ -45,10 +45,15 @@ export class SessionsMarksStore {
     openTargetKeys: new Set(),
   }
 
-  constructor(
-    private readonly snapshots: SnapshotStore<SessionsSnapshot>,
-    private readonly remoteSnapshots?: SnapshotStore<RemoteConnectionsSnapshot>,
-  ) {}
+    private readonly snapshots: SnapshotStore<SessionsSnapshot>
+  private readonly remoteSnapshots?: SnapshotStore<RemoteConnectionsSnapshot>
+constructor(
+    snapshots: SnapshotStore<SessionsSnapshot>,
+    remoteSnapshots?: SnapshotStore<RemoteConnectionsSnapshot>,
+  ) {
+    this.snapshots = snapshots
+    this.remoteSnapshots = remoteSnapshots
+  }
 
   start(): () => void {
     const offLocal = this.snapshots.subscribe(() => this.apply(this.view.activeTargetKeys))

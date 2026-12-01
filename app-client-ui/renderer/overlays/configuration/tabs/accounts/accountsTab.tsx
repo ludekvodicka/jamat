@@ -65,10 +65,10 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element {
       return () => { listeners.delete(listener) }
     }
     const snapshot = new IpcSnapshotReader({ subject: 'Accounts', read: () => AppControl.value('accounts.list', {}),
-      subscribe, reportError: AppClientUiReport.error }, setAccounts, setReadProblem)
+      subscribe, reportError: (message) => AppClientUiReport.error(message) }, setAccounts, setReadProblem)
     const antigravitySnapshot = new IpcSnapshotReader({ subject: 'Antigravity logins',
       read: () => AppControl.value('accounts.antigravity.list', {}),
-      subscribe, reportError: AppClientUiReport.error },
+      subscribe, reportError: (message) => AppClientUiReport.error(message) },
       setAntigravityLogins, setAntigravityReadProblem)
     reader.current = snapshot
     antigravityReader.current = antigravitySnapshot
@@ -84,7 +84,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element {
     }
   }, [])
   useEffect(() => new IpcSnapshotReader({ subject: 'Account quota', read: () => AppControl.value('usage.get', {}),
-    subscribe: listener => window.appClient.onUsageChanged(listener), reportError: AppClientUiReport.error }, setUsage, setUsageProblem).start(), [])
+    subscribe: listener => window.appClient.onUsageChanged(listener), reportError: (message) => AppClientUiReport.error(message) }, setUsage, setUsageProblem).start(), [])
   const dirty = label !== '' || antigravityLabel !== '' || rename !== null
   useEffect(() => {
     if (dirty === reportedDirty.current) return

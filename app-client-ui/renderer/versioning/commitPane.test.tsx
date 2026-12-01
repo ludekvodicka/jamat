@@ -25,21 +25,21 @@ class CommitPaneTest {
     const emit = (): void => { for (const subscriber of subscribers) subscriber() }
     const ports: CommitPanePorts = {
       versioning: {
-        openTortoise: vi.fn(async () => ({ ok: true as const, value: { ok: true as const } })),
-        revertCommitFile: vi.fn(async () => ({ ok: true as const, value: { ok: true as const, reverted: true } })),
-        getSettings: vi.fn(async () => ({ ok: true as const, value: { mode: 'checkpoints' as const, diffTool: { kind: 'internal' as const } } })),
-        saveSettings: vi.fn(async () => ({ ok: true as const, value: { ok: true as const } })),
-        externalDiff: vi.fn(async () => ({ ok: true as const, value: { ok: true as const } })),
-        openDraft: vi.fn<CommitPanePorts['versioning']['openDraft']>(async () => ({ ok: true, value: { ok: true, value: { draftId: 'draft', scopeRoot: 'Q:/app', title: 'Commit SVN' }, messageApplied: false } })),
-        readCommit: vi.fn<CommitPanePorts['versioning']['readCommit']>(async () => ({ ok: true, value: structuredClone(draft) })),
-        commitFiles: vi.fn<CommitPanePorts['versioning']['commitFiles']>(async () => ({ ok: true, value: { ok: true, value: snapshot } })),
-        setCommitMessage: vi.fn<CommitPanePorts['versioning']['setCommitMessage']>(async (_id, message) => { draft = { ...draft, message, editedByPerson: true, revision: draft.revision + 1 }; emit(); return { ok: true, value: true } }),
-        runCommit: vi.fn<CommitPanePorts['versioning']['runCommit']>(async () => { draft = { ...draft, revision: draft.revision + 1, phase: { kind: 'done', revision: 'r4', output: 'Committed revision 4.', finishedAt: 2 } }; emit(); return { ok: true, value: { ok: true, revision: 'r4' } } }),
-        closeCommit: vi.fn<CommitPanePorts['versioning']['closeCommit']>(async () => ({ ok: true, value: undefined })),
+        openTortoise: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const } })),
+        revertCommitFile: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, reverted: true } })),
+        getSettings: vi.fn(() => Promise.resolve({ ok: true as const, value: { mode: 'checkpoints' as const, diffTool: { kind: 'internal' as const } } })),
+        saveSettings: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const } })),
+        externalDiff: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const } })),
+        openDraft: vi.fn<CommitPanePorts['versioning']['openDraft']>(() => Promise.resolve({ ok: true, value: { ok: true, value: { draftId: 'draft', scopeRoot: 'Q:/app', title: 'Commit SVN' }, messageApplied: false } })),
+        readCommit: vi.fn<CommitPanePorts['versioning']['readCommit']>(() => Promise.resolve({ ok: true, value: structuredClone(draft) })),
+        commitFiles: vi.fn<CommitPanePorts['versioning']['commitFiles']>(() => Promise.resolve({ ok: true, value: { ok: true, value: snapshot } })),
+        setCommitMessage: vi.fn<CommitPanePorts['versioning']['setCommitMessage']>((_id, message) => { draft = { ...draft, message, editedByPerson: true, revision: draft.revision + 1 }; emit(); return Promise.resolve({ ok: true, value: true }) }),
+        runCommit: vi.fn<CommitPanePorts['versioning']['runCommit']>(() => { draft = { ...draft, revision: draft.revision + 1, phase: { kind: 'done', revision: 'r4', output: 'Committed revision 4.', finishedAt: 2 } }; emit(); return Promise.resolve({ ok: true, value: { ok: true, revision: 'r4' } }) }),
+        closeCommit: vi.fn<CommitPanePorts['versioning']['closeCommit']>(() => Promise.resolve({ ok: true, value: undefined })),
       },
-      openFile: vi.fn<CommitPanePorts['openFile']>(async () => ({ ok: true, value: { ok: true, value: { documentId: 'document', documentKey: 'a', path: 'Q:/app/a.txt', name: 'a.txt',
+      openFile: vi.fn<CommitPanePorts['openFile']>(() => Promise.resolve({ ok: true, value: { ok: true, value: { documentId: 'document', documentKey: 'a', path: 'Q:/app/a.txt', name: 'a.txt',
         source: { kind: 'workspace', sessionId: 'session', path: 'Q:/app/a.txt' }, size: 1, contentVersion: 'v1', kind: { kind: 'text', language: 'plaintext' }, modes: ['raw', 'diff'] } } })),
-      releaseFile: vi.fn<CommitPanePorts['releaseFile']>(async () => ({ ok: true, value: undefined })),
+      releaseFile: vi.fn<CommitPanePorts['releaseFile']>(() => Promise.resolve({ ok: true, value: undefined })),
       subscribe: (fn) => { subscribers.add(fn); return () => { subscribers.delete(fn) } },
       reportError: vi.fn(),
     }
@@ -54,21 +54,21 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'epoch' })
     f.ports.subscribe = () => () => {}
-    vi.mocked(f.ports.versioning.commitFiles).mockImplementation(async () => {
+    vi.mocked(f.ports.versioning.commitFiles).mockImplementation(() => {
       if (f.getDraft().selection === undefined)
         f.setDraft({ ...f.getDraft(), revision: f.getDraft().revision + 1,
           selection: { snapshotId: f.snapshot.snapshotId, paths: f.snapshot.entries.map((entry) => entry.path) } })
-      return { ok: true as const, value: { ok: true as const, value: f.snapshot } }
+      return Promise.resolve({ ok: true as const, value: { ok: true as const, value: f.snapshot } })
     })
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((request) => {
       const current = f.getDraft()
       if (request.expectedRevision !== current.revision)
-        return { ok: true, value: { ok: false, code: 'stale', detail: 'Stale initial selection', current } }
+        return Promise.resolve({ ok: true, value: { ok: false, code: 'stale', detail: 'Stale initial selection', current } })
       const value = { ...current, revision: current.revision + 1, message: request.message ?? current.message }
       f.setDraft(value)
-      return { ok: true, value: { ok: true, value } }
+      return Promise.resolve({ ok: true, value: { ok: true, value } })
     })
-    const decide = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, revision: '42' } }))
+    const decide = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, revision: '42' } }))
     Object.assign(f.ports.versioning, { editCommit: edit, decideCommit: decide })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     const message = await screen.findByRole('textbox', { name: 'Commit message' })
@@ -85,7 +85,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const f = CommitPaneTest.fixture()
     let subscribed = 0
     const baseSubscribe = f.ports.subscribe
-    f.ports.subscribe = vi.fn((fn) => {
+    f.ports.subscribe = vi.fn((fn: () => void | Promise<void>) => {
       subscribed += 1
       const unsub = baseSubscribe(fn)
       return () => { subscribed -= 1; unsub() }
@@ -127,28 +127,28 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     f.snapshot.entries[0].origin = 'setup'
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     const setup = await screen.findByRole('checkbox', { name: 'Include a.txt' })
-    await waitFor(() => expect((screen.getByRole('checkbox', { name: 'Include b.txt' }) as HTMLInputElement).checked).toBe(true))
+    await waitFor(() => expect((screen.getByRole<HTMLInputElement>('checkbox', { name: 'Include b.txt' })).checked).toBe(true))
     expect((setup as HTMLInputElement).checked).toBe(false)
     expect(screen.getByText('(setup)')).toBeTruthy()
     fireEvent.click(setup)
     expect((setup as HTMLInputElement).checked).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Commit files' }))
-    await waitFor(() => expect(f.ports.versioning.runCommit).toHaveBeenCalledWith(expect.objectContaining({ fileIds: expect.arrayContaining(['a.txt']) })))
+    await waitFor(() => expect(f.ports.versioning.runCommit).toHaveBeenCalledWith(expect.objectContaining({ fileIds: expect.arrayContaining(['a.txt']) as unknown })))
   })
 
   it('saves restored buffer text with restored-draft provenance before Finish can approve it', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source-epoch', messageSource: 'agent-proposal' })
     localStorage.setItem(`commit-unsent:${JSON.stringify(['local', 'session', f.item.key])}`, 'Restored message')
-    const edit = vi.fn(async (request) => {
+    const edit = vi.fn((request: { message?: string; messageSource?: ReturnType<typeof f.getDraft>['messageSource'] }) => {
       const next = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message, messageSource: request.messageSource ?? f.getDraft().messageSource }
       f.setDraft(next)
-      return { ok: true as const, value: { ok: true as const, value: next } }
+      return Promise.resolve({ ok: true as const, value: { ok: true as const, value: next } })
     })
     Object.assign(f.ports.versioning, { editCommit: edit })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     expect(await screen.findByText('Source: restored-draft')).toBeTruthy()
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Use my text' })))
+    await act(() => Promise.resolve(fireEvent.click(screen.getByRole('button', { name: 'Use my text' }))))
     expect(edit).toHaveBeenCalledWith(expect.objectContaining({ message: 'Restored message', messageSource: 'restored-draft' }))
     expect(f.getDraft().messageSource).toBe('restored-draft')
     expect(screen.getByText('Source: restored-draft')).toBeTruthy()
@@ -157,10 +157,10 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('retains unsent conflicting human text and offers source comparison and explicit reload', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source-epoch' })
-    Object.assign(f.ports.versioning, { editCommit: vi.fn(async () => {
+    Object.assign(f.ports.versioning, { editCommit: vi.fn(() => {
       const current = { ...f.getDraft(), revision: 2, message: 'Other viewer message' }
       f.setDraft(current)
-      return { ok: true, value: { ok: false, code: 'stale', detail: 'Review changed', current } }
+      return Promise.resolve({ ok: true, value: { ok: false, code: 'stale', detail: 'Review changed', current } })
     }) })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     const message = await screen.findByRole('textbox', { name: 'Commit message' })
@@ -178,7 +178,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('ignores an older snapshot for subsequent edits but accepts a new source epoch', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'old', revision: 7, message: 'Current source message' })
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (change) => ({ ok: true, value: { ok: true,
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((change) => Promise.resolve({ ok: true, value: { ok: true,
       value: { ...f.getDraft(), epoch: change.epoch, revision: change.expectedRevision + 1, message: change.message ?? f.getDraft().message } } }))
     Object.assign(f.ports.versioning, { editCommit: edit })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -231,7 +231,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     b.ports.generation = 2
     a.setDraft({ ...a.getDraft(), epoch: 'old' })
     b.setDraft({ ...b.getDraft(), epoch: 'new' })
-    Object.assign(a.ports.versioning, { editCommit: vi.fn(async () => ({ ok: false, error: 'Disconnected' })) })
+    Object.assign(a.ports.versioning, { editCommit: vi.fn(() => Promise.resolve({ ok: false, error: 'Disconnected' })) })
     const props = { sessionId: 'session', item: { ...a.item, reviewId: 'review' }, onClose: vi.fn(), onOpenChanged: () => null, onOpenSeparately: vi.fn() }
     const mounted = render(<CommitPane {...props} ports={a.ports} />)
     fireEvent.change(await screen.findByRole('textbox'), { target: { value: 'Unsent human text' } })
@@ -257,7 +257,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
 
   it('remembers activation across a restored pane while admitting a fresh semantic open', async () => {
     const f = CommitPaneTest.fixture()
-    f.ports.projectReview = vi.fn(async () => {})
+    f.ports.projectReview = vi.fn(() => { return Promise.resolve() })
     const props = { sessionId: 'session', ports: f.ports, onClose: vi.fn(), onOpenChanged: () => null, onOpenSeparately: vi.fn() }
     const mounted = render(<CommitPane {...props} item={{ ...f.item, reviewId: 'review', openId: 'open-one' }} />)
     await waitFor(() => expect(f.ports.projectReview).toHaveBeenCalledTimes(1))
@@ -272,13 +272,13 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it.each(['cancel', 'revert', 'external-review', 'external-diff'] as const)('sends an explicit trusted %s with the displayed source revision', async (kind) => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source', externalDiffAvailable: true })
-    const decide = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, revision: '' } }))
-    f.ports.confirmRevert = vi.fn(async () => true)
+    const decide = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, revision: '' } }))
+    f.ports.confirmRevert = vi.fn(() => Promise.resolve(true))
     Object.assign(f.ports.versioning, { decideCommit: decide,
-      editCommit: vi.fn(async () => {
+      editCommit: vi.fn(() => {
         const value = { ...f.getDraft(), revision: f.getDraft().revision + 1 }
         f.setDraft(value)
-        return { ok: true, value: { ok: true, value } }
+        return Promise.resolve({ ok: true, value: { ok: true, value } })
       }) })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     await screen.findByLabelText('Include a.txt')
@@ -288,9 +288,9 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     else if (kind === 'external-diff') {
       fireEvent.contextMenu(screen.getByText('a.txt'))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Show external diff' }))
-    } else throw new Error(`Unknown action: ${kind satisfies never}`)
+    } else throw new Error(`Unknown action: ${String(kind satisfies never)}`)
     await waitFor(() => expect(decide).toHaveBeenCalledTimes(1))
-    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ kind, draftId: 'draft', epoch: 'source', expectedRevision: f.getDraft().revision, operationId: expect.any(String) }))
+    expect(decide).toHaveBeenCalledWith(expect.objectContaining({ kind, draftId: 'draft', epoch: 'source', expectedRevision: f.getDraft().revision, operationId: expect.any(String) as unknown }))
     if (kind === 'revert') {
       expect(f.ports.confirmRevert).toHaveBeenCalledWith(['Q:/app/a.txt', 'Q:/app/b.txt'], 'svn')
       expect(decide).toHaveBeenCalledWith(expect.objectContaining({ fileIds: ['a.txt', 'b.txt'], confirmed: true }))
@@ -352,7 +352,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     expect(f.ports.versioning.runCommit).not.toHaveBeenCalled()
     expect(close).not.toHaveBeenCalled()
     await act(async () => { await f.ports.versioning.runCommit({ draftId: 'draft', snapshotId: 'snapshot', fileIds: ['a.txt'], message: 'Land' }) })
-    await waitFor(() => expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ phase: expect.objectContaining({ kind: 'done' }) })))
+    await waitFor(() => expect(report).toHaveBeenLastCalledWith(expect.objectContaining({ phase: expect.objectContaining({ kind: 'done' }) as unknown })))
     expect(close).not.toHaveBeenCalled()
   })
   it('starts a single commit message open to read and collapses it to a one-line preview on toggle', async () => {
@@ -376,11 +376,11 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), message: '', proposedByAgent: false })
     let commitSplitRatio = 0.6
-    vi.mocked(f.ports.versioning.getSettings).mockImplementation(async () => ({ ok: true, value: { mode: 'checkpoints', diffTool: { kind: 'internal' }, commitSplitRatio } }))
-    vi.mocked(f.ports.versioning.saveSettings).mockImplementation(async (value, field) => {
+    vi.mocked(f.ports.versioning.getSettings).mockImplementation(() => Promise.resolve({ ok: true, value: { mode: 'checkpoints', diffTool: { kind: 'internal' }, commitSplitRatio } }))
+    vi.mocked(f.ports.versioning.saveSettings).mockImplementation((value, field) => {
       expect(field).toBe('commitSplitRatio')
       commitSplitRatio = value.commitSplitRatio!
-      return { ok: true, value: { ok: true } }
+      return Promise.resolve({ ok: true, value: { ok: true } })
     })
     const first = render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     await waitFor(() => expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '60'))
@@ -401,7 +401,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
     const separator = await screen.findByRole('separator')
     fireEvent.keyDown(separator, { key: 'ArrowDown' })
-    await act(async () => finish({ ok: true, value: { mode: 'checkpoints', diffTool: { kind: 'internal' }, commitSplitRatio: 0.3 } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { mode: 'checkpoints', diffTool: { kind: 'internal' }, commitSplitRatio: 0.3 } })))
     expect(separator).toHaveAttribute('aria-valuenow', '70')
     expect(f.ports.reportError).toHaveBeenCalledWith('Cannot save layout')
   })
@@ -409,7 +409,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('closes an agent-cancelled review without reopening or running a commit', async () => {
     const f = CommitPaneTest.fixture()
     const read = f.ports.versioning.readCommit
-    vi.mocked(read).mockImplementation(async () => ({ ok: true, value: { draftId: 'cancelled', sessionId: 'session', vcs: 'svn',
+    vi.mocked(read).mockImplementation(() => Promise.resolve({ ok: true, value: { draftId: 'cancelled', sessionId: 'session', vcs: 'svn',
       scopeRoot: 'Q:/app', scopeTooltip: 'Q:/app', source: 'svn', message: 'Keep this', editedByPerson: true,
       proposedByAgent: true, phase: { kind: 'cancelled' }, revision: 2 } }))
     const onClose = vi.fn()
@@ -429,7 +429,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const node = { ...CommitPaneTest.entry('', 'modified', 'directory'), fileId: 'node', path: 'Q:/app', displayPath: '' }
     const snapshot = { ...f.snapshot, entries: [node, ...f.snapshot.entries] }
     const paths = [{ path: 'Q:/app', depth: 'empty' as const }]
-    vi.mocked(f.ports.versioning.readCommit).mockImplementation(async () => ({ ok: true, value: { draftId: 'draft', sessionId: 'session',
+    vi.mocked(f.ports.versioning.readCommit).mockImplementation(() => Promise.resolve({ ok: true, value: { draftId: 'draft', sessionId: 'session',
       vcs: 'svn', source: 'svn', scopeRoot: 'Q:/app', scopeTooltip: 'Q:/app\n  . (this folder only)', paths, message: 'Ignore data',
       proposedByAgent: true, editedByPerson: false, phase: { kind: 'editing' }, revision: 1 } }))
     vi.mocked(f.ports.versioning.commitFiles).mockResolvedValue({ ok: true, value: { ok: true, value: snapshot, checkedPaths: ['Q:/app'] } })
@@ -448,7 +448,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('checks nothing in a named review whose list arrived without the rows main checks', async () => {
     const f = CommitPaneTest.fixture()
     const paths = ['Q:/app/a.txt']
-    vi.mocked(f.ports.versioning.readCommit).mockImplementation(async () => ({ ok: true, value: { draftId: 'draft', sessionId: 'session',
+    vi.mocked(f.ports.versioning.readCommit).mockImplementation(() => Promise.resolve({ ok: true, value: { draftId: 'draft', sessionId: 'session',
       vcs: 'svn', source: 'svn', scopeRoot: 'Q:/app', scopeTooltip: 'Q:/app', paths, message: 'One file',
       proposedByAgent: true, editedByPerson: false, phase: { kind: 'editing' }, revision: 1 } }))
     render(<CommitPane sessionId="session" item={{ ...f.item, paths }} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -575,7 +575,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     expect(screen.getByRole('progressbar', { name: 'Checking selected files...' })).not.toHaveAttribute('value')
     expect(screen.getByRole('button', { name: 'Close view' })).toBeDisabled()
     await waitFor(() => expect(f.ports.versioning.runCommit).toHaveBeenCalled())
-    await act(async () => finish({ ok: true, value: { ok: false, code: 'stale', detail: 'Review changed files' } }))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: false, code: 'stale', detail: 'Review changed files' } })))
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('Review changed files')
     expect(screen.getByRole('button', { name: 'Close view' })).toBeEnabled()
@@ -782,7 +782,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     expect(screen.getByRole('button', { name: 'Commit files' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Revert selected (2)…' })).toBeDisabled()
     expect(f.ports.versioning.commitFiles).toHaveBeenCalledTimes(reads)
-    await act(async () => { close() })
+    await act(() => { close(); return Promise.resolve() })
     await waitFor(() => expect(f.ports.versioning.commitFiles).toHaveBeenCalledTimes(reads + 1))
     expect(screen.getByRole('button', { name: 'Commit files' })).toBeEnabled()
     expect(f.ports.versioning.runCommit).not.toHaveBeenCalled()
@@ -801,11 +801,11 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     vi.mocked(f.ports.versioning.commitFiles).mockImplementation(() => new Promise((resolve) => { finishRead = resolve }))
     fireEvent.click(screen.getByRole('button', { name: 'Open in Tortoise' }))
     expect(close).not.toHaveBeenCalled()
-    await act(async () => { finishTortoise() })
+    await act(() => { finishTortoise(); return Promise.resolve() })
     expect(close).not.toHaveBeenCalled()
-    await act(async () => { finishRead({ ok: true, value: { ok: true, value: {
+    await act(() => { finishRead({ ok: true, value: { ok: true, value: {
       ...f.snapshot, snapshotId: 'empty', entries: [],
-    } } }) })
+    } } }); return Promise.resolve() })
     await waitFor(() => expect(close).toHaveBeenCalledOnce())
     expect(f.ports.versioning.runCommit).not.toHaveBeenCalled()
     view.unmount()
@@ -868,7 +868,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('cancels an empty review when the person closes it, so its waiting agent goes on', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source' })
-    const decide = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, revision: '' } }))
+    const decide = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, revision: '' } }))
     Object.assign(f.ports.versioning, { decideCommit: decide })
     const close = vi.fn()
     vi.mocked(f.ports.versioning.commitFiles).mockResolvedValue({ ok: true, value: { ok: true, value: { ...f.snapshot, entries: [] } } })
@@ -882,7 +882,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
 
   it('cancels a review that Reload emptied before it closes the pane', async () => {
     const f = CommitPaneTest.fixture()
-    const cancel = vi.fn(async () => ({ ok: true as const, value: { ok: true as const, value: {} } }))
+    const cancel = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: {} } }))
     Object.assign(f.ports.versioning, { cancelCommit: cancel })
     const close = vi.fn()
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={close} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -975,7 +975,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Reverted 1 of 2 files.')
   })
 
-  it('disables revert for conflicts and external rows and diff while a write is running', async () => {
+  it('disables revert for conflicts and external rows and diff while a write is running', () => {
     const f = CommitPaneTest.fixture()
     const { rerender } = render(<CommitTargetsList snapshot={f.snapshot} checked={new Set()} disabled={false}
       onChange={vi.fn()} onOpen={vi.fn()} onMenuOpen={vi.fn()} onOpenExternal={vi.fn()} onRevert={vi.fn()} onOpenSeparately={vi.fn()} />)
@@ -1160,7 +1160,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const refreshed = { ...f.snapshot, snapshotId: 'refreshed',
       entries: [...f.snapshot.entries.map((entry) => ({ ...entry, fileId: `${entry.fileId}-2` })), CommitPaneTest.entry('new.txt', 'untracked')],
       externalRoots: [{ ...f.snapshot.externalRoots[0], fileIds: ['shared/external.txt-2'] }] }
-    await act(async () => { finish({ ok: true, value: { ok: true, value: refreshed } }) })
+    await act(() => { finish({ ok: true, value: { ok: true, value: refreshed } }); return Promise.resolve() })
     expect(screen.getByRole('status')).toHaveTextContent('File list reloaded. Review the files and selection, then click Commit files again.')
     expect(screen.getByRole('textbox')).toHaveValue('Keep this review message')
     expect(screen.getByLabelText('Include a.txt')).toBeChecked()
@@ -1442,10 +1442,10 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('coalesces three keystrokes within 250 ms into one editCommit with the last text (D9)', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source' })
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((request) => {
       const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
       f.setDraft(value)
-      return { ok: true, value: { ok: true, value } }
+      return Promise.resolve({ ok: true, value: { ok: true, value } })
     })
     Object.assign(f.ports.versioning, { editCommit: edit })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -1467,10 +1467,10 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
   it('keeps queued local message text when a snapshot pushes before the typing pause ends (D9)', async () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source', revision: 1 })
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((request) => {
       const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
       f.setDraft(value)
-      return { ok: true, value: { ok: true, value } }
+      return Promise.resolve({ ok: true, value: { ok: true, value } })
     })
     Object.assign(f.ports.versioning, { editCommit: edit })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -1478,7 +1478,7 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     await waitFor(() => expect(message).not.toBeDisabled())
     fireEvent.change(message, { target: { value: '[app] Typing' } })
     expect(edit).not.toHaveBeenCalled()
-    await act(async () => { f.setDraft({ ...f.getDraft(), revision: 2, message: 'Server pushed text' }) })
+    await act(() => { f.setDraft({ ...f.getDraft(), revision: 2, message: 'Server pushed text' }); return Promise.resolve() })
     expect(message).toHaveValue('[app] Typing')
     await waitFor(() => expect(edit).toHaveBeenCalledTimes(1))
     expect(edit).toHaveBeenCalledWith(expect.objectContaining({ message: '[app] Typing' }))
@@ -1488,15 +1488,15 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
     const f = CommitPaneTest.fixture()
     f.setDraft({ ...f.getDraft(), epoch: 'source' })
     const order: string[] = []
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((request) => {
       order.push(`edit:${request.message}`)
       const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, message: request.message ?? f.getDraft().message }
       f.setDraft(value)
-      return { ok: true, value: { ok: true, value } }
+      return Promise.resolve({ ok: true, value: { ok: true, value } })
     })
-    vi.mocked(f.ports.versioning.closeCommit).mockImplementation(async (id) => {
+    vi.mocked(f.ports.versioning.closeCommit).mockImplementation((id) => {
       order.push(`close:${id}`)
-      return { ok: true, value: undefined }
+      return Promise.resolve({ ok: true, value: undefined })
     })
     Object.assign(f.ports.versioning, { editCommit: edit })
     const view = render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
@@ -1519,10 +1519,10 @@ describe('app-client-ui/renderer/versioning/commitPane', () => {
       CommitPaneTest.entry('shared/external.txt'),
     ]
     f.snapshot.externalRoots = [{ path: 'Q:/app/shared', displayPath: 'shared', fileIds: ['shared/external.txt'] }]
-    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>(async (request) => {
+    const edit = vi.fn<NonNullable<CommitPanePorts['versioning']['editCommit']>>((request) => {
       const value = { ...f.getDraft(), revision: f.getDraft().revision + 1, selection: request.selection ? { snapshotId: request.selection.snapshotId, paths: ['Q:/app/a.txt', 'Q:/app/shared/external.txt'] } : f.getDraft().selection }
       f.setDraft(value)
-      return { ok: true, value: { ok: true, value } }
+      return Promise.resolve({ ok: true, value: { ok: true, value } })
     })
     Object.assign(f.ports.versioning, { editCommit: edit, decideCommit: vi.fn() })
     let latestState: import('./commitPane').CommitPaneDraftState | null = null

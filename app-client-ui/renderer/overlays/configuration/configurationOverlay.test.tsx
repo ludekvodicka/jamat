@@ -40,7 +40,7 @@ describe('app-client-ui/renderer/overlays/configuration/configurationOverlay', (
         },
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+    ;(window as unknown as { appClient: unknown }).appClient = bridge
   }
 
   afterEach(() => {

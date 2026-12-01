@@ -85,7 +85,9 @@ const { FakeWindow, captured, updaterMock } = vi.hoisted(() => {
       },
     }
 
-    constructor(readonly options: Record<string, unknown>) {
+        readonly options: Record<string, unknown>
+constructor(options: Record<string, unknown>) {
+      this.options = options
       FakeWindow.created.push(this)
     }
 
@@ -395,25 +397,26 @@ vi.mock('../../lib-orchestrator/sessionManager/sessionManager', async (importOri
     }
 
     worktreeResultsStore(): unknown {
-      return { notifySource: () => ({ pending: () => [], note: async () => undefined }) }
+      return { notifySource: () => ({ pending: () => [], note: () => Promise.resolve(undefined) }) }
     }
 
     sessionNotifyStore(): unknown {
-      return { pending: () => [], note: async () => undefined, watched: () => [], observe: async () => [] }
+      return { pending: () => [], note: () => Promise.resolve(undefined), watched: () => [], observe: () => Promise.resolve([]) }
     }
 
     svnWaitNotices(): unknown {
-      return { pending: () => [], note: async () => undefined }
+      return { pending: () => [], note: () => Promise.resolve(undefined) }
     }
 
     workerHandoffs(): unknown {
-      return { pending: () => [], note: async () => undefined }
+      return { pending: () => [], note: () => Promise.resolve(undefined) }
     }
 
-    async start(): Promise<void> {}
+    start(): Promise<void> { return Promise.resolve() }
     recordsSettled(): boolean { return true }
-    async stop(): Promise<void> {
+    stop(): Promise<void> {
       captured.disposeOrder.push('sessions')
+return Promise.resolve()
     }
   },
 }))
@@ -452,7 +455,7 @@ vi.mock('../../lib-orchestrator/rateMonitor/rateMonitor', () => ({
       captured.rateVisible.push(visible)
     }
 
-    async start(): Promise<void> {}
+    start(): Promise<void> { return Promise.resolve() }
 
     stop(): void {
       captured.disposeOrder.push('rate')
@@ -464,7 +467,7 @@ vi.mock('../../lib-orchestrator/agentCliUpdates/agentCliUpdates', () => ({
   AgentCliUpdates: class {
     snapshot(): { revision: number; agents: never[] } { return { revision: 0, agents: [] } }
     start(): void {}
-    async stop(): Promise<void> {}
+    stop(): Promise<void> { return Promise.resolve() }
   },
 }))
 
@@ -473,7 +476,7 @@ vi.mock('../../lib-orchestrator/projectManager/projectManager', () => ({
     /** The memo-carrying view. Resolving a Codex rollout is not free, and this pair is POLLED. */
     readonly transcripts = { owner: 'the project manager' }
 
-    async start(): Promise<void> {}
+    start(): Promise<void> { return Promise.resolve() }
   },
 }))
 
@@ -504,8 +507,9 @@ vi.mock('../../app-orchestrator/app/remoteControl/remoteControlServer', () => ({
       captured.remoteBeginStops += 1
     }
 
-    async stop(): Promise<void> {
+    stop(): Promise<void> {
       captured.disposeOrder.push('control')
+return Promise.resolve()
     }
 
     publishEvent(kind: string): void {
@@ -527,21 +531,21 @@ vi.mock('../../app-orchestrator/app/skills/skillLinkInstaller', () => ({
 vi.mock('../../app-orchestrator/app/tokenUsage/tokenUsageWorker', () => ({ TokenUsageWorker: class {
   start(): void {}
   beginStop(): void {}
-  async stop(): Promise<void> {}
-  async refresh(): Promise<void> {}
+  stop(): Promise<void> { return Promise.resolve() }
+  refresh(): Promise<void> { return Promise.resolve() }
   snapshot() { return { buckets: [], labels: {}, accountLabels: {}, progress: { running: false, completed: 0, total: 0, error: null, scannedAt: null } } }
 } }))
 
 vi.mock('../../app-orchestrator/app/remoteControl/gatewayPeerClient', () => ({ GatewayPeerClient: class {
-  async initialize(): Promise<void> {}
+  initialize(): Promise<void> { return Promise.resolve() }
   runtime() { return { status: 'disabled' as const } }
   snapshot() { return [] }
-  async apply() { return { ok: true as const } }
-  async updateTrust(): Promise<void> {}
-  async closeEndpoint(): Promise<void> {}
+  apply() { return Promise.resolve({ ok: true as const }) }
+  updateTrust(): Promise<void> { return Promise.resolve() }
+  closeEndpoint(): Promise<void> { return Promise.resolve() }
   publishEvent(): void {}
   beginStop(): void {}
-  async stop(): Promise<void> {}
+  stop(): Promise<void> { return Promise.resolve() }
   event(): void {}
 } }))
 
@@ -554,11 +558,11 @@ vi.mock('./processes/childProcessSupervisor', () => ({ ChildProcessSupervisor: c
 
 vi.mock('../../lib-orchestrator/shared/processCalls', () => ({ ProcessCalls: class {
   constructor(deps: { event: (target: string, name: string, payload: unknown) => void; invoke: NonNullable<typeof captured.processInvoke> }) { captured.processEvent = deps.event; captured.processInvoke = deps.invoke }
-  async call(target: string, method: string): Promise<unknown> {
+  call(target: string, method: string): Promise<unknown> { return Promise.resolve().then(() => {
     if (target === 'outbound' && method === 'initialize') return
     if (target === 'outbound' && method === 'network-state') return { listener: { status: 'disabled' }, connections: { revision: 0, outbound: [], inbound: [] } }
     throw new Error(`Unexpected fixture call: ${target}/${method}`)
-  }
+  }) }
   emit(target: string, name: string): boolean {
     if (target === 'outbound' && ['profiles', 'retry', 'changed', 'stop'].includes(name)) return true
     throw new Error(`Unexpected fixture event: ${target}/${name}`)
@@ -615,7 +619,7 @@ describe('app-client-ui/app/appHub', () => {
     captured.orchestrator = owner
     captured.processEvent = (target, name, payload) => owner.transport.event(target, name, payload)
     const api: Record<string, unknown> = { processTree: () => owner.api.processTree(), snapinDefinitions: () => owner.api.snapinDefinitions() }
-    for (const name of OrchestratorRequestMethodsConst) api[name] = async (...args: unknown[]) => (owner.api[name] as (...values: unknown[]) => unknown)(...args)
+    for (const name of OrchestratorRequestMethodsConst) api[name] = (...args: unknown[]) => Promise.resolve((owner.api[name] as (...values: unknown[]) => unknown)(...args))
     for (const name of OrchestratorNoticeMethodsConst) api[name] = (...args: unknown[]) => (owner.api[name] as (...values: unknown[]) => unknown)(...args)
     Object.assign(hub, { orchestrator: api as unknown as OrchestratorNativeApi })
     orchestrators.set(hub, owner)
@@ -642,8 +646,8 @@ describe('app-client-ui/app/appHub', () => {
   interface RoutedWindow {
     sent: unknown[][]
     reloads: number
-    publish(channel: string, ...args: unknown[]): void
-    reload(): void
+    publish: (channel: string, ...args: unknown[]) => void
+    reload: () => void
   }
 
   function routedWindow(): RoutedWindow {
@@ -735,7 +739,7 @@ describe('app-client-ui/app/appHub', () => {
 
     await hub.initialize()
     const status = await captured.ipcHandlers.get(AutoUpdateConst.channelStatus)?.()
-    ;(hub as unknown as { runMainCommand(id: string): void }).runMainCommand('app.checkForUpdates')
+    ;(hub as unknown as { runMainCommand: (id: string) => void }).runMainCommand('app.checkForUpdates')
 
     expect(status).toMatchObject({ running: '0.0.0', mode: 'off', releasePage: true, state: { kind: 'off' } })
     expect(updaterMock.reads).toBe(0)
@@ -871,9 +875,9 @@ svnAssemblyWorker: {
     if (stalled === 'sessions') Object.assign(orchestratorOf(hub), {sessions: { stop: hanging }})
     else if (stalled === 'early-worker') Object.assign(orchestratorOf(hub), {remarkable: { beginStop() {}, stop: hanging }})
     else throw new Error('Unknown stalled owner')
-    Object.assign(orchestratorOf(hub), {svnAssemblyWorker: { stop: async () => { calls.push('assembly') } },
-tokenUsage: { beginStop() {}, stop: async () => { calls.push('token') } }})
-    Object.assign(hub, {perf: { stop: async () => { calls.push('perf') } },
+    Object.assign(orchestratorOf(hub), {svnAssemblyWorker: { stop: () => { calls.push('assembly'); return Promise.resolve() } },
+tokenUsage: { beginStop() {}, stop: () => { calls.push('token'); return Promise.resolve() } }})
+    Object.assign(hub, {perf: { stop: () => { calls.push('perf'); return Promise.resolve() } },
 children: { stopAll: async () => { await (orchestratorOf(hub) as OrchestratorHub).dispose(); calls.push('gateway'); await new Promise<void>(resolve => setTimeout(resolve, 3_000)) } }})
     try {
       let settled = false
@@ -912,8 +916,8 @@ children: { stopAll: async () => { await (orchestratorOf(hub) as OrchestratorHub
     const delays = new Set<() => void>()
     let work: Promise<unknown> | undefined, settled: Promise<void> | undefined, nativeSettled: Promise<void> | undefined
     const outbound = {
-      attachTerminal: async (_endpoint: string, id: string) => ({ ok: true, value: { attachId: id, sessionId: 'session' } }),
-      detachTerminal: async () => ({ ok: true, value: {} }),
+      attachTerminal: (_endpoint: string, id: string) => Promise.resolve({ ok: true, value: { attachId: id, sessionId: 'session' } }),
+      detachTerminal: () => Promise.resolve({ ok: true, value: {} }),
       terminalPasteFile: async (_endpoint: string, _id: string, chunk: { offset: number; data: string; size: number }) => {
         const bytes = Buffer.from(chunk.data, 'base64').length
         chunks.push({ offset: chunk.offset, bytes })
@@ -931,7 +935,7 @@ children: { stopAll: async () => { await (orchestratorOf(hub) as OrchestratorHub
       snapshot: () => ({ revision: 0, outbound: [], inbound: [] }), releaseMedia() {},
       clipboard: (endpoint, id, signal) => gateway.call('outbound-work', 'clipboard', ['window', 'epoch', endpoint, id], { signal }),
     }, output, { span: (_name, run) => run() }, message => { throw new Error(message) }, () => { throw new Error('Unexpected window failure') })
-    const unused = async () => { throw new Error('Unexpected reverse call') }
+    const unused = () => { return Promise.reject(new Error('Unexpected reverse call')) }
     const report = (message: string) => { throw new Error(message) }
     const gateway = new ProcessCalls({ send: message => main.receive(message), invoke: unused, event() {}, report })
     const main = new ProcessCalls({ send: message => { if (message.type === 'pending') pending.push('main'); gateway.receive(message) },
@@ -1052,7 +1056,7 @@ workspaceWindows: { acceptsRenderer: () => true }})
         if (owner === 'main') return !mainSources.some(source => source.includes(`'${channel}'`))
         else if (owner === 'gateway') return !portSources.some(source => source.includes(`'${channel}'`))
         else if (owner === 'orchestrator') return !mainSources.some(source => source.includes("'" + channel + "'"))
-        else throw new Error(`Unknown channel owner: ${owner}`)
+        else throw new Error(`Unknown channel owner: ${String(owner)}`)
       })
 
     expect(unpublished).toEqual([])
@@ -1106,9 +1110,9 @@ workspaceWindows: { acceptsRenderer: () => true }})
   })
 
   it('holds the final IPC parity counts', () => {
-    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(186)
+    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(188)
     expect(Object.keys(GatewayChannelsConst)).toHaveLength(41)
-    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(145)
+    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(147)
     expect(Object.keys(AppClientUiBridgeEventsConst)).toHaveLength(33)
     expect(AppClientUiBridgeEventsConst).toHaveProperty('onCommitOpenSessionsChanged', 'versioning:commit-open-sessions-changed')
     expect(AppClientUiBridgeEventsConst).toHaveProperty('onUsageChanged', 'usage:changed')
@@ -1134,7 +1138,7 @@ workspaceWindows: { acceptsRenderer: () => true }})
     const hub = hubUnderTest()
     // Read at the first window rather than after the boot: a renderer calls as soon as it loads.
     const workspace = (hub as unknown as {
-      workspaceWindows: { restoreAtStart(): void }
+      workspaceWindows: { restoreAtStart: () => void }
     }).workspaceWindows
     const restore = workspace.restoreAtStart.bind(workspace)
     let handledAtRestore: string[] = []
@@ -1225,8 +1229,8 @@ workspaceWindows: { acceptsRenderer: () => true }})
   it('finds an exact panel id in a durable layout rather than a prefix', () => {
     const hub = hubUnderTest()
     const internals = hub as unknown as {
-      store: { saveLayout(windowId: string, layout: string): boolean }
-      smokeLayoutContains(windowId: string, panelId: string): boolean
+      store: { saveLayout: (windowId: string, layout: string) => boolean }
+      smokeLayoutContains: (windowId: string, panelId: string) => boolean
     }
     internals.store.saveLayout('main', JSON.stringify({ grid: [{ id: 'probe:10' }] }))
 
@@ -1239,16 +1243,16 @@ workspaceWindows: { acceptsRenderer: () => true }})
     await hub.initialize()
     const internals = hub as unknown as {
       panelIndex: {
-        claimOpen(windowId: string, panel: {
+        claimOpen: (windowId: string, panel: {
           panelId: string
           key: string
           title: string
           params: Record<string, unknown>
           sessionId: string | null
-        }): unknown
-        setActivePanel(windowId: string, panelId: string | null): void
+        }) => unknown
+        setActivePanel: (windowId: string, panelId: string | null) => void
       }
-      refreshVisibilityConsumers(): void
+      refreshVisibilityConsumers: () => void
     }
     internals.panelIndex.claimOpen('main', {
       panelId: 'terminal:{"sessionId":"s1"}',
@@ -1282,7 +1286,7 @@ panelIndex: {
         snapshot: () => [],
       },
 workspaceWindows: { publishTo: () => undefined, broadcast: () => undefined, focusedWorkspace: () => null, lastFocusedWorkspace: () => null, acceptsWindow: () => false }})
-    const lifecycle = hub as unknown as { workspaceRendererGone(windowId: string): void }
+    const lifecycle = hub as unknown as { workspaceRendererGone: (windowId: string) => void }
 
     lifecycle.workspaceRendererGone('holder')
 
@@ -1301,7 +1305,7 @@ workspaceWindows: { publishTo: () => undefined, broadcast: () => undefined, focu
       },
       report: (message: string) => reports.push(message),
     })
-    const run = hub as unknown as { runMainCommand(id: string): void }
+    const run = hub as unknown as { runMainCommand: (id: string) => void }
 
     expect(() => run.runMainCommand('window.new')).not.toThrow()
 
@@ -1450,7 +1454,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
     await hub.initialize()
     const main = routedWindow()
     replaceWorkspaceRegistry(hub, main, routedWindow(), () => null)
-    const publish = (hub as unknown as { publishRendererCommand(id: CommandId): void })
+    const publish = (hub as unknown as { publishRendererCommand: (id: CommandId) => void })
       .publishRendererCommand.bind(hub)
 
     expect(() => publish('session.setColor')).toThrow(/needs a value/)
@@ -1493,7 +1497,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
     clickMenuItem('New Window')
 
     expect(FakeWindow.created).toHaveLength(2)
-    expect((hub as unknown as { workspaceWindows: { holderCount(): number } })
+    expect((hub as unknown as { workspaceWindows: { holderCount: () => number } })
       .workspaceWindows.holderCount()).toBe(1)
     expect(captured.menuBuilds).toBe(1)
   })
@@ -1630,7 +1634,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
     confirm()
     expect(await pending).toMatchObject({ ok: true, value: { ok: true } })
     expect(cache.read('ui')).toEqual(next)
-    const persisted = JSON.parse(readFileSync(join(stateRoot, 'config', 'config.json'), 'utf8'))
+    const persisted = JSON.parse(readFileSync(join(stateRoot, 'config', 'config.json'), 'utf8')) as { ui: unknown; [key: string]: unknown }
     expect(persisted.ui).toEqual(next)
 
     const save = vi.spyOn(owner.configStore, 'saveSection').mockReturnValueOnce({ ok: false, code: 'config-latched', detail: 'fixture refusal' })
@@ -1691,7 +1695,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
     expect(cache.read('ui')).toEqual(next)
     save.mockRestore()
     const configFile = join(stateRoot, 'config', 'config.json')
-    const persisted = JSON.parse(readFileSync(configFile, 'utf8'))
+    const persisted = JSON.parse(readFileSync(configFile, 'utf8')) as Record<string, unknown>
     const edited = { ...next, fontScalePercent: 135 }
     writeFileSync(configFile, JSON.stringify({ ...persisted, ui: edited }))
     const modified = new Date(Date.now() + 2_000)
@@ -1723,9 +1727,7 @@ workspaceWindows: { beginQuit: () => order.push('windows') }})
     // A channel claimed twice reaches only whichever service registered second, and the first
     // silently handles nothing. The merge is what makes that loud, and it names the channel.
     it('refuses two services that claim the same channel', () => {
-      const merge = ServiceChannels.merge
-
-      expect(() => merge([{ 'app:info': true }, { 'app:info': true }]))
+      expect(() => ServiceChannels.merge([{ 'app:info': true }, { 'app:info': true }]))
         .toThrow('Two IPC services claim the same channel: app:info')
     })
   })

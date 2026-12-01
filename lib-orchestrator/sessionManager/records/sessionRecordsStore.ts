@@ -105,8 +105,8 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
   private static readonly endedCache = new WeakMap<readonly SessionRecord[], ReadonlySet<string>>()
   private archive: SessionRecordsArchive | null = null
   private commitReceiptsStore: SessionCommitReceiptsStore | null = null
-  /** Records this process moved back out of the archive; see `restore`. */
-  private readonly restored = new Set<string>()
+  /** Records this process moved back out of the archive and the `endedAt` snapshot at restore time; see `restore`. */
+  private readonly restored = new Map<string, number>()
   private allCache: { active: readonly SessionRecord[]; archived: readonly SessionRecord[]; all: readonly SessionRecord[] } | null = null
   private readonly unreadableRecords = new Map<string, SessionRecord>()
   private readonly pendingUserInput = new Map<string, number>()
@@ -282,28 +282,49 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
   }
 
   /**
-   * Moves the ended records `eligible` accepts to the archive: the archive file first, then the records
-   * file as a destructive write with a recovery point. A refused second write takes them back out of the
-   * archive, so a record is in one file; a crash between the two leaves both, and load keeps the active
-   * copy. Logs a moved record names stay. Answers how many moved.
+   * Moves cleanly ended records `eligible` accepts to the archive: the archive file first, then the
+   * active records file without spending a recovery point (every moved record is preserved in the
+   * archive). A refused second write takes them back out of the archive, so a record stays in one
+   * file; a crash between the two leaves both, and load keeps the active copy. Logs a moved record
+   * names stay. Answers how many moved.
    */
-  async archiveEnded(now: number, eligible: (record: SessionRecord) => boolean): Promise<number> {
+  async archiveEnded(eligible: (record: SessionRecord) => boolean): Promise<number> {
     const archive = this.archive
     if (archive === null || this.latched || archive.latched) return 0
     let moved = 0
     await this.inTurn(async () => {
-      const referenced = new Set<string>()
-      for (const record of this.head) {
-        if (record.scriptOf !== undefined) referenced.add(record.scriptOf.sessionId)
-        if (record.parent !== undefined) referenced.add(record.parent.sessionId)
+      const movingIds = new Set<string>()
+      let grew = true
+      while (grew) {
+        grew = false
+        const referenced = new Set<string>()
+        for (const record of this.head) {
+          if (movingIds.has(record.sessionId)) continue
+          if (record.scriptOf !== undefined) referenced.add(record.scriptOf.sessionId)
+          if (record.parent !== undefined) referenced.add(record.parent.sessionId)
+        }
+        for (const record of this.head) {
+          if (movingIds.has(record.sessionId)) continue
+          if (this.unreadableRecords.has(record.sessionId)) continue
+          const restoredAt = this.restored.get(record.sessionId)
+          if (restoredAt !== undefined && (record.endedAt ?? 0) <= restoredAt) continue
+          if (!SessionRecordsArchive.eligible(record, referenced) || !eligible(record)) continue
+          movingIds.add(record.sessionId)
+          grew = true
+        }
       }
-      const moving = this.head.filter((record) => !this.unreadableRecords.has(record.sessionId) && !this.restored.has(record.sessionId)
-        && SessionRecordsArchive.eligible(record, now, referenced) && eligible(record))
+      const moving = this.head
+        .filter((record) => movingIds.has(record.sessionId))
+        .map((record) => this.withPendingUserInput(record))
       if (moving.length === 0) return true
       if (!await archive.add(moving)) return false
       const gone = new Set(moving.map((record) => record.sessionId))
-      const written = await this.commit(this.head.filter((record) => !gone.has(record.sessionId)), true, undefined, undefined, gone)
-      if (written === true) moved = moving.length
+      const staged = await this.commit(this.head.filter((record) => !gone.has(record.sessionId)), false, undefined, undefined, gone)
+      const written = typeof staged === 'boolean' ? staged : await staged.landed
+      if (written) {
+        moved = moving.length
+        for (const id of gone) this.restored.delete(id)
+      }
       else await archive.drop([...gone])
       return written
     }, true)
@@ -317,8 +338,8 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
    * could not be written back.
    *
    * One `alone` turn for both writes: an archive pass queued beside it would otherwise move the record
-   * it just put back, and the archive's drop would then remove the only copy. A record restored here is
-   * not archived again by this process, so the operation that asked for it still finds it.
+   * it just put back, and the archive's drop would then remove the only copy. Storing the record's
+   * `endedAt` at restore time keeps it out of immediate auto-archive until it runs and finishes again.
    */
   async restore(sessionId: string): Promise<boolean> {
     const archive = this.archive
@@ -328,7 +349,7 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       if (record === undefined || this.headById.has(sessionId)) return true
       const staged = await this.commit([...this.head, record], false)
       if (!(typeof staged === 'boolean' ? staged : await staged.landed)) return false
-      this.restored.add(sessionId)
+      this.restored.set(sessionId, record.endedAt ?? this.now())
       await archive.drop([sessionId])
       return true
     }, true)
@@ -503,24 +524,52 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
   }
 
   /**
-   * Records disappear for good, so the previous file is kept as a recovery point first. A caller
-   * whose removal is already recorded elsewhere may spend none; one write takes every id.
+   * Records leave the active file; ids named in `archiveIds` move to the archive first and roll back
+   * if the active write fails. A recovery point is spent when any removed id is deleted without
+   * landing in the archive, or when `recoveryPoint: true` is explicitly requested.
    */
   async remove(
     sessionIds: string | readonly string[],
-    options: { recoveryPoint: boolean } = { recoveryPoint: true },
+    options: { recoveryPoint?: boolean; archiveIds?: ReadonlySet<string> } = {},
   ): Promise<boolean> {
-    if ((typeof sessionIds === 'string' ? [sessionIds] : sessionIds).some((id) => this.unreadableRecords.has(id))) return false
+    const ids = typeof sessionIds === 'string' ? [sessionIds] : sessionIds
+    if (ids.some((id) => this.unreadableRecords.has(id))) return false
     // The latch is checked before the no-op short-circuit on purpose: after a failed read the
     // in-memory list is empty because nothing could be read, so "there was nothing to remove" is
     // exactly the answer this store cannot honestly give.
     if (!this.mayWrite()) return false
-    const gone = new Set(typeof sessionIds === 'string' ? [sessionIds] : sessionIds)
-    return this.inTurn(() => {
+    const gone = new Set(ids)
+    const archiveIds = options.archiveIds
+    const alone = options.recoveryPoint !== false || (archiveIds !== undefined && archiveIds.size > 0)
+    return this.inTurn(async () => {
+      const removedInHead = this.head.filter((record) => gone.has(record.sessionId))
+      if (removedInHead.length === 0) return true
+      const archive = this.archive
+      const toArchive = archiveIds !== undefined && archiveIds.size > 0 && archive !== null && !archive.latched
+        ? removedInHead.filter((record) => archiveIds.has(record.sessionId)).map((record) => this.withPendingUserInput(record))
+        : []
+      const archivedSet = new Set<string>()
+      if (toArchive.length > 0 && archive !== null) {
+        if (!await archive.add(toArchive)) return false
+        for (const record of toArchive) archivedSet.add(record.sessionId)
+      }
+      const allArchived = removedInHead.every((record) => archivedSet.has(record.sessionId))
+      const recoveryPoint = options.recoveryPoint ?? !allArchived
       const next = this.head.filter((record) => !gone.has(record.sessionId))
-      if (next.length === this.head.length) return Promise.resolve(true)
-      return this.commit(next, options.recoveryPoint)
-    }, options.recoveryPoint)
+      const staged = await this.commit(next, recoveryPoint, undefined, undefined, archivedSet)
+      const written = typeof staged === 'boolean' ? staged : await staged.landed
+      if (!written) {
+        if (archivedSet.size > 0 && archive !== null) await archive.drop([...archivedSet])
+        return false
+      }
+      for (const id of gone) this.restored.delete(id)
+      return true
+    }, alone)
+  }
+
+  private withPendingUserInput(record: SessionRecord): SessionRecord {
+    const at = Math.max(record.lastUserInputAt ?? 0, this.pendingUserInput.get(record.sessionId) ?? 0)
+    return at > 0 && at !== record.lastUserInputAt ? { ...record, lastUserInputAt: at } : record
   }
 
   /**
@@ -708,7 +757,10 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       return withoutReceipts
     })
     const document: SessionRecordsDocument = { schemaVersion: 1, savedAt: Date.now(), records: persistedRecords }
-    const effect = (): Promise<void> => this.afterWrite(records, removedLogs, ended, resetHistory)
+    const effect = (): Promise<void> => {
+      if (newLifetime !== undefined) this.restored.delete(newLifetime)
+      return this.afterWrite(records, removedLogs, ended, resetHistory)
+    }
     if (!destructive) {
       this.setHead(records)
       return { landed: this.enqueue(document, records, effect) }

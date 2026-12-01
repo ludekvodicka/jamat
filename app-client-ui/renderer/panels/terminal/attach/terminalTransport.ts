@@ -42,27 +42,27 @@ export type TerminalSize = { cols: number; rows: number } | null
  */
 export interface TerminalAttachTransport {
   /** Null means it worked. A refused attach publishes no frame, so this is all that is ever said. */
-  attach(size: TerminalSize): Promise<TerminalAttachRefusal | null>
-  input(data: string): void
-  resize(cols: number, rows: number): void
+  attach: (size: TerminalSize) => Promise<TerminalAttachRefusal | null>
+  input: (data: string) => void
+  resize: (cols: number, rows: number) => void
   /** Whether this attach is the one being looked at, which decides who owns the PTY's geometry. */
-  setActive(active: boolean): void
-  detach(): void
-  clipboardWrite(text: string): void
+  setActive: (active: boolean) => void
+  detach: () => void
+  clipboardWrite: (text: string) => void
   /**
    * This computer's clipboard, made ready to paste: text as it is, an image or a file as its path on
    * the computer the agent runs on. `refused` carries the sentence the person is shown.
    */
-  clipboardPaste(): Promise<TerminalClipboardPaste | { kind: 'refused'; detail: string }>
+  clipboardPaste: () => Promise<TerminalClipboardPaste | { kind: 'refused'; detail: string }>
   /**
    * Whether the agent behind this attach reads the same clipboard as the person typing. It does on
    * a local session; on a remote one its own image-paste key would read the other computer's.
    */
   readonly agentSharesClipboard: boolean
   /** What was under a right click, sent to be given meaning. */
-  detect?(capture: TerminalMenuCapture): Promise<IpcResult<TerminalDetectResult>>
+  detect?: (capture: TerminalMenuCapture) => Promise<IpcResult<TerminalDetectResult>>
   /** Frames for THIS attach only; the returned function stops them. */
-  onFrame(handler: (frame: TerminalFrame) => void | Promise<void>): () => void
+  onFrame: (handler: (frame: TerminalFrame) => void | Promise<void>) => () => void
 }
 
 /**
@@ -83,13 +83,13 @@ export interface TerminalTransport {
   /** What a screen reader is told this panel is. */
   readonly label: string
   /** Start the session again. The refusal sentence, or null where it worked. */
-  reopen(): Promise<string | null>
+  reopen: () => Promise<string | null>
   /**
    * Make the channel ready for a fresh attach of a session that runs on. The refusal sentence, or
    * null where the caller may attach again.
    */
-  reconnect(): Promise<string | null>
-  attachment(attachId: string): TerminalAttachTransport
+  reconnect: () => Promise<string | null>
+  attachment: (attachId: string) => TerminalAttachTransport
 }
 
 export class TerminalTransports {

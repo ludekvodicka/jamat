@@ -42,6 +42,7 @@ export class VersioningCommitMessageStore extends JsonDocumentStore<MessageDocum
   }
 
   protected get subject(): string { return 'Commit messages' }
+  protected get movesUnreadableAside(): boolean { return true }
   protected get refusalConsequence(): string { return 'commit messages cannot be saved until the file is repaired' }
   protected get readFailureConsequence(): string { return 'saved commit messages could not be restored' }
   protected emptyDocument(): MessageDocument { return { version: 1, messages: {} } }

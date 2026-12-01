@@ -20,7 +20,7 @@ import './tabs.css'
 export type CustomTabProps = IDockviewPanelHeaderProps & {
   controller: TabsController
   commands: CommandRegistry
-  sessionFacts(sessionId: string, remoteEndpointId?: string): TabSessionFacts | null
+  sessionFacts: (sessionId: string, remoteEndpointId?: string) => TabSessionFacts | null
   /** Where the panel behind this tab said its caret is, for the click below to hand it back. */
   panelFocus: PanelFocusRegistry
 }
@@ -131,7 +131,7 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
           position={menu.position}
           commands={props.commands}
           panelKey={props.controller.keyOf(api.id)}
-          params={props.params}
+          params={props.params as Record<string, unknown>}
           facts={menu.facts}
           preview={preview}
           onClose={closeMenu}

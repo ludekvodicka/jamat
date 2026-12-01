@@ -7,7 +7,7 @@ import type { FeatureRequestInput, FeatureRequestState } from './featureRequestF
 export function FeatureRequestForm(props: {
   state: FeatureRequestState
   problem: string | null
-  dispatch(input: FeatureRequestInput): void
+  dispatch: (input: FeatureRequestInput) => void
 }): React.JSX.Element {
   const { state, problem, dispatch } = props
   // Every problem this flow can have is about the summary, which is its only required field.

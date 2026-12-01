@@ -52,7 +52,7 @@ describe('FileViewerGetDocument', () => {
     render(<FileViewerGetDocumentControl document={markdown} text={text('# Title')} />)
     choose('Generate PDF beside the file')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Saved, path copied: C:/work/notes.pdf'))
-    const [documentId, format, page] = exportDocument.mock.calls[0]
+    const [documentId, format, page] = exportDocument.mock.calls[0] as [string, string, string]
     expect([documentId, format]).toEqual(['doc-1', 'pdf'])
     expect(page).toMatch(/^<!doctype html>/)
     expect(page).toContain('<title>notes.md</title>')

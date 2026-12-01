@@ -30,29 +30,29 @@ export interface FileViewerDocumentModel {
    */
   sourceMissing: boolean
   mode: FileViewerViewMode
-  setMode(mode: FileViewerViewMode): void
+  setMode: (mode: FileViewerViewMode) => void
   text: FileViewerTextResult | null
   textReady: boolean
   diff: FileDiffResult | null
   targets: readonly FileViewerDiffTarget[]
   diffTarget: FileViewerDiffTarget | null
-  setDiffTarget(target: FileViewerDiffTarget | null): void
+  setDiffTarget: (target: FileViewerDiffTarget | null) => void
   baselines: FileViewerBaselineState
   /** Takes ownership of a document grant already opened by File Changes or Explorer. */
-  adopt(document: FileViewerDocument, hint: FileViewerBaselineHint | undefined): void
+  adopt: (document: FileViewerDocument, hint: FileViewerBaselineHint | undefined) => void
   /**
    * The same file again, from disk, keeping the view mode, the chosen baseline and what is drawn
    * until the fresh text lands - so an automatic reload does not scroll a reader back to the top.
    */
-  reload(): void
+  reload: () => void
   /**
    * With no callback, replaces this viewer's document. With a callback, lends the restored
    * document for a synchronous source-only handoff and releases its grant immediately afterwards.
    */
-  openSource(
+  openSource: (
     source: FileViewerDocumentSource,
     onOpened?: (document: FileViewerDocument) => void,
-  ): void
+  ) => void
 }
 
 export function useFileViewerDocument(

@@ -134,6 +134,16 @@ describe('app-client-ui/app/shell/serviceShellIpc', () => {
     expect(store.loadShownWhenRemote()).toEqual(['session:one'])
   })
 
+  it('saves collapsed session groups for main alone and refuses invalid ids or unknown senders', async () => {
+    service.initialize()
+    expect(await invoke('state:save-collapsed-session-groups', ['not-now', 'sidequests'])).toEqual({ ok: true, value: true })
+    expect(await invokeFrom(holderSender, 'state:load-collapsed-session-groups')).toEqual({ ok: true, value: ['not-now', 'sidequests'] })
+    expect(await invokeFrom(holderSender, 'state:save-collapsed-session-groups', ['none'])).toMatchObject({ ok: false })
+    expect(await invokeFrom(unknownSender, 'state:load-collapsed-session-groups')).toMatchObject({ ok: false })
+    expect(await invoke('state:save-collapsed-session-groups', ['Not An Id'])).toMatchObject({ ok: false })
+    expect(store.loadCollapsedSessionGroups()).toEqual(['not-now', 'sidequests'])
+  })
+
   it('stores split pins from any workspace window and refuses an unknown sender or a bad list', async () => {
     service.initialize()
     const items = [{ kind: 'file', key: 'doc-a', title: 'a.ts', pinned: true }]
@@ -155,7 +165,7 @@ describe('app-client-ui/app/shell/serviceShellIpc', () => {
 
   it('fails the boot when one of its channels has no handler', () => {
     const internals = service as unknown as {
-      assertComplete(channels: typeof ServiceShellIpc.channelsConst): void
+      assertComplete: (channels: typeof ServiceShellIpc.channelsConst) => void
     }
     expect(() => internals.assertComplete(ServiceShellIpc.channelsConst))
       .toThrow(/IPC channel is not registered/)
@@ -164,7 +174,7 @@ describe('app-client-ui/app/shell/serviceShellIpc', () => {
   it('refuses to register the same channel twice', () => {
     service.initialize()
     const internals = service as unknown as {
-      register(channel: keyof AppClientUiIpcInvokeMap, handler: () => void): void
+      register: (channel: keyof AppClientUiIpcInvokeMap, handler: () => void) => void
     }
     expect(() => internals.register('app:info', () => {}))
       .toThrow(/IPC channel is already registered/)

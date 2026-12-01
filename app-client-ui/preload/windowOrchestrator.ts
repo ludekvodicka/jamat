@@ -1,11 +1,18 @@
-import { ipcRenderer, type IpcRendererEvent } from 'electron'
+import { ipcRenderer } from 'electron'
 import { ProcessCalls } from '../../lib-orchestrator/shared/processCalls'
 import type { ProcessMessage, ProcessPowerMessage } from '../../lib-orchestrator/shared/processWire.types'
 import { AppClientUiChannelOwnersConst } from '../shared/appClientUiIpc'
 import type { AppClientUiIpcEventMap, IpcResult } from '../shared/appClientUiIpc'
 
 type Listener = (...args: readonly unknown[]) => void | Promise<void>
-type Port = IpcRendererEvent['ports'][number]
+interface Port {
+  onmessage: ((event: { data: ProcessMessage }) => void) | null
+  onmessageerror: (() => void) | null
+  postMessage: (message: unknown) => void
+  addEventListener: (type: 'close', listener: () => void) => void
+  start: () => void
+  close: () => void
+}
 
 /**
  * The window's end of its private orchestration port. Like `WindowGateway`, each call waits up to 30 s
@@ -30,8 +37,12 @@ export class WindowOrchestrator {
     ipcRenderer.on('jamat:power', (_event, message: ProcessPowerMessage) => this.power(message))
     ipcRenderer.on('jamat:orchestrator-port', event => {
       if (event.ports.length !== 1) throw new Error('Orchestrator requires exactly one window endpoint')
-      this.connect(event.ports[0])
+      this.connect(WindowOrchestrator.asPort(event.ports[0]))
     })
+  }
+
+  private static asPort(port: unknown): Port {
+    return port as Port
   }
   async invoke(channel: string, ...args: readonly unknown[]): Promise<IpcResult<unknown>> {
     try {
@@ -53,10 +64,11 @@ export class WindowOrchestrator {
     this.closed = false
     this.port = port
     this.calls = new ProcessCalls({ send: message => port.postMessage(message),
-      invoke: async () => { throw new Error('Renderer requests are not accepted') },
+      invoke: () => Promise.reject(new Error('Renderer requests are not accepted')),
       event: (target, name, payload) => {
         if (target !== 'window' || !Array.isArray(payload) || AppClientUiChannelOwnersConst[name as keyof AppClientUiIpcEventMap] !== 'orchestrator') throw new Error('Unknown orchestration window event')
-        for (const listener of this.listeners.get(name) ?? []) void Promise.resolve().then(() => listener(...payload)).catch(error => console.error(error))
+        const eventArgs: readonly unknown[] = payload
+        for (const listener of this.listeners.get(name) ?? []) void Promise.resolve().then(() => listener(...eventArgs)).catch(error => console.error(error))
       }, report: message => console.error(message) })
     port.onmessage = ({ data }: { data: ProcessMessage }) => {
       if (this.port !== port) return

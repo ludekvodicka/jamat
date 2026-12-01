@@ -24,10 +24,10 @@ export function TabsHost(props: {
   controller: TabsController
   commands: CommandRegistry
   /** What a tab's session is, read when its menu opens. `null` where the tab has no session. */
-  sessionFacts(sessionId: string, remoteEndpointId?: string): TabSessionFacts | null
+  sessionFacts: (sessionId: string, remoteEndpointId?: string) => TabSessionFacts | null
   /** Where a clicked tab hands the caret back to the panel below it. */
   panelFocus: PanelFocusRegistry
-  onReady(): void
+  onReady: () => void
 }): React.JSX.Element {
   // Built once: dockview treats a new component map as new components and would remount every
   // panel, which for a terminal means dropping and re-establishing its attachment.

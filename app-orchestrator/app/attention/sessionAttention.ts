@@ -1,51 +1,63 @@
 import type { SessionManager } from '../../../lib-orchestrator/sessionManager/sessionManager'
+import type { SessionActivity } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { TabRequestPort } from '../../../lib-orchestrator/shared/tabRequestPort.types'
+import { SessionsAttentionModel } from '../../../lib-orchestrator/clientApi/sessionsAttentionModel'
 import type { AttentionQueue } from './attentionQueue'
 import type { CompletedAttention } from '../sessions/completedAttention'
-import type { FinishAttention, FinishAttentionNotice } from '../sessions/finishAttention'
-import type { SessionMarksAttention } from './sessionMarksAttention'
-import type { TabControlBroker } from '../tabs/tabControlBroker'
+import type { FinishAttention } from '../sessions/finishAttention'
 import { ErrorText } from '../../../lib-orchestrator/shared/errorText'
 
 export class SessionAttention {
   private readonly snapshot: SessionManager['snapshot']
-  private readonly finish: Pick<FinishAttention, 'seen' | 'waits'>
+  private readonly finish: Pick<FinishAttention, 'seen'>
   private readonly completed: Pick<CompletedAttention, 'seen'>
-  private readonly marks: Pick<SessionMarksAttention, 'seen'>
-  private readonly queue: Pick<AttentionQueue, 'add'>
-  private readonly openWorkflow: TabControlBroker['openWorkflow']
+  private readonly queue: Pick<AttentionQueue, 'refresh' | 'turnStarted'>
+  private readonly tabs: Pick<TabRequestPort, 'panelsOfSession'>
   private readonly report: (message: string) => void
+  private readonly previous = new Map<string, SessionActivity | null>()
 
-  constructor(snapshot: SessionManager['snapshot'], finish: Pick<FinishAttention, 'seen' | 'waits'>, completed: Pick<CompletedAttention, 'seen'>,
-    marks: Pick<SessionMarksAttention, 'seen'>, queue: Pick<AttentionQueue, 'add'>,
-    openWorkflow: TabControlBroker['openWorkflow'], report: (message: string) => void) {
+  constructor(
+    snapshot: SessionManager['snapshot'],
+    finish: Pick<FinishAttention, 'seen'>,
+    completed: Pick<CompletedAttention, 'seen'>,
+    queue: Pick<AttentionQueue, 'refresh' | 'turnStarted'>,
+    tabs: Pick<TabRequestPort, 'panelsOfSession'>,
+    report: (message: string) => void,
+  ) {
     this.snapshot = snapshot
     this.finish = finish
     this.completed = completed
-    this.marks = marks
     this.queue = queue
-    this.openWorkflow = openWorkflow
+    this.tabs = tabs
     this.report = report
   }
 
-  seen(seen: readonly string[]): void {
-    try { this.marks.seen(this.snapshot().sessions, new Set(seen)) }
-    catch (error) { this.report(`The attention queue could not read the sessions: ${ErrorText.of(error)}`) }
+  refresh(): void {
+    this.queue.refresh()
   }
 
-  notices(): void {
+  /** Called on every sessions change. */
+  seen(): void {
     try { this.finish.seen(this.snapshot()) }
     catch (error) { this.report(`A waiting Finish could not be told: ${ErrorText.of(error)}`) }
     try { this.completed.seen(this.snapshot()) }
     catch (error) { this.report(`A completed session could not be told: ${ErrorText.of(error)}`) }
+    try { this.turns() }
+    catch (error) { this.report(`A started agent turn could not be told: ${ErrorText.of(error)}`) }
   }
 
-  queueFinishWait(notice: FinishAttentionNotice): void {
-    const title = this.snapshot().sessions.find(session => session.sessionId === notice.sessionId)?.tabTitle ?? notice.title
-    this.queue.add({ key: `finish-wait:${notice.sessionId}:${notice.key}`, kind: 'finish-wait', sessionId: notice.sessionId,
-      title, automatic: true, holds: true, wanted: () => this.finish.waits(notice.sessionId, notice.key),
-      show: async () => {
-        const opened = await this.openWorkflow(notice.sessionId, title)
-        return opened.ok ? opened.value.panelId : null
-      } })
+  private turns(): void {
+    const snapshot = this.snapshot()
+    if (!snapshot.reconciled) return
+    const present = new Set<string>()
+    for (const session of snapshot.sessions) {
+      if (session.script !== undefined || session.kind !== 'agent' || session.life !== 'live') continue
+      present.add(session.sessionId)
+      const before = this.previous.get(session.sessionId)
+      this.previous.set(session.sessionId, session.activity)
+      if (SessionsAttentionModel.started(before, session.activity))
+        this.queue.turnStarted(this.tabs.panelsOfSession(session.sessionId).map(owner => owner.panel.panelId))
+    }
+    for (const sessionId of [...this.previous.keys()]) if (!present.has(sessionId)) this.previous.delete(sessionId)
   }
 }

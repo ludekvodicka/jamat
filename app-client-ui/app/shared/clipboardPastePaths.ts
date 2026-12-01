@@ -18,7 +18,7 @@ export class ClipboardPastePaths {
     const lines = text.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0)
     if (lines.length === 0 || lines.length > ClipboardPastePaths.linesMaxConst) return null
     const paths = lines.map((line) => line.replace(/^"(.*)"$/, '$1'))
-    return paths.every(ClipboardPastePaths.isFile) ? paths : null
+    return paths.every((path) => ClipboardPastePaths.isFile(path)) ? paths : null
   }
 
   /** Both agents read a pasted path as a file; one with a space is quoted the way a dropped file is. */

@@ -13,7 +13,7 @@ import type { RemarkableInput } from './remarkableModel'
 describe('app-client-ui/renderer/overlays/remarkable/remarkableEffects', () => {
   function deferred<T>(): {
     promise: Promise<T>
-    resolve(value: T): void
+    resolve: (value: T) => void
   } {
     let settle: ((value: T) => void) | null = null
     const promise = new Promise<T>((resolve) => { settle = resolve })
@@ -32,25 +32,25 @@ describe('app-client-ui/renderer/overlays/remarkable/remarkableEffects', () => {
 
   function harness() {
     const calls = {
-      startOperation: vi.fn<AppClientUiBridge['remarkable']['startOperation']>(async () =>
-        answer({ operationId: 'operation-1', storageNote: null, autoPreviewOnOpen: false })),
-      pages: vi.fn<AppClientUiBridge['remarkable']['pages']>(async () => answer<
+      startOperation: vi.fn<AppClientUiBridge['remarkable']['startOperation']>(() =>
+        Promise.resolve(answer({ operationId: 'operation-1', storageNote: null, autoPreviewOnOpen: false }))),
+      pages: vi.fn<AppClientUiBridge['remarkable']['pages']>(() => Promise.resolve(answer<
         RemarkableOpenDocumentPages
       >({
         operationId: 'operation-1',
         documentName: 'Sketch',
         currentPageNumber: 1,
         pages: [{ pageId: 'page-1', number: 1, template: null, modified: false }],
-      })),
-      render: vi.fn<AppClientUiBridge['remarkable']['render']>(async () => answer<
+      }))),
+      render: vi.fn<AppClientUiBridge['remarkable']['render']>(() => Promise.resolve(answer<
         RemarkableRenderedPage
       >({
         outputPath: 'Q:\\imports\\Sketch-page-1.png',
         insertText: 'Q:\\imports\\Sketch-page-1.png',
         pageNumber: 1,
         documentName: 'Sketch',
-      })),
-      release: vi.fn<AppClientUiBridge['remarkable']['release']>(async () => ({
+      }))),
+      release: vi.fn<AppClientUiBridge['remarkable']['release']>(() => Promise.resolve({
         ok: true,
         value: undefined,
       })),

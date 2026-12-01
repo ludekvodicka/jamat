@@ -19,11 +19,16 @@ describe('app-client-ui/renderer/ipc/snapshotStore', () => {
     private readonly listeners = new Set<() => void>()
     private readonly waiting: ((answer: Answer) => void)[] = []
 
-    constructor(
-      private readonly answer: Answer | null = null,
+        private readonly answer: Answer | null
+    private readonly refusal: Error | null
+constructor(
+      answer: Answer | null = null,
       /** The main process going away mid-call: `ipcRenderer.invoke` rejects, with no answer at all. */
-      private readonly refusal: Error | null = null,
-    ) {}
+      refusal: Error | null = null,
+    ) {
+      this.answer = answer
+      this.refusal = refusal
+    }
 
     read(): Promise<Answer> {
       this.reads += 1

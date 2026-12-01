@@ -9,13 +9,13 @@ import { ErrorText } from '../../shared/errorText'
 import { IpcSnapshotReader } from '../ipc/ipcSnapshotReader'
 
 export interface AgentSettingsStorePorts {
-  read(): Promise<IpcResult<AgentSettingsValue>>
-  subscribe(onChanged: () => void): () => void
-  setAutoCompact(
+  read: () => Promise<IpcResult<AgentSettingsValue>>
+  subscribe: (onChanged: () => void) => () => void
+  setAutoCompact: (
     agentId: AgentSettingsAgentId,
     enabled: boolean,
-  ): Promise<IpcResult<AgentSettingsSaveResult>>
-  reportError(message: string): void
+  ) => Promise<IpcResult<AgentSettingsSaveResult>>
+  reportError: (message: string) => void
 }
 
 export interface AgentSettingsStoreState {
@@ -32,7 +32,10 @@ export class AgentSettingsStore {
   private readonly subscribers = new Set<() => void>()
   private reader: IpcSnapshotReader<AgentSettingsValue> | null = null
 
-  constructor(private readonly ports: AgentSettingsStorePorts) {}
+    private readonly ports: AgentSettingsStorePorts
+constructor(ports: AgentSettingsStorePorts) {
+    this.ports = ports
+  }
 
   start(): () => void {
     if (this.reader !== null)

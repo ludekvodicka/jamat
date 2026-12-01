@@ -17,11 +17,11 @@ export interface SessionRowTooltipPosition {
 export interface SessionRowTooltipAnchorProps {
   ref: RefObject<HTMLButtonElement | null>
   'aria-describedby': string | undefined
-  onPointerEnter(): void
-  onPointerLeave(): void
-  onPointerDown(): void
-  onFocus(event: React.FocusEvent<HTMLButtonElement>): void
-  onBlur(): void
+  onPointerEnter: () => void
+  onPointerLeave: () => void
+  onPointerDown: () => void
+  onFocus: (event: React.FocusEvent<HTMLButtonElement>) => void
+  onBlur: () => void
 }
 
 export interface SessionRowTooltipState {

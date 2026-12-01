@@ -1322,21 +1322,287 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records).toEqual([])
     }, 20_000)
 
-    it('archives an ended session a week old on the first poll', async () => {
+    it('forks an archived agent session or re-runs a retired-worktree archived session without stranding the archived row in active records', async () => {
       const context = await world()
       context.publishDescriptor()
-      seedRecords(context, [recordOf(context, 'old', { endedAt: 1_000 }), recordOf(context, 'fresh', { endedAt: Date.now() })])
+      const directory = { mode: 'project' as const, categoryId: 'code', projectPath: join(context.categoryRoot, 'Alpha') }
+      seedRecords(context, [])
+      seedArchive(context, [
+        recordOf(context, 'archived-fork', {
+          kind: 'agent',
+          directory,
+          title: '008 - fork source',
+          endedAt: 2_000,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-fork-src' },
+        }),
+        recordOf(context, 'archived-retired', {
+          kind: 'agent',
+          directory,
+          title: '009 - retired worktree',
+          endedAt: 3_000,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-retired-wt' },
+          retiredWorktree: {
+            kind: 'svn',
+            worktreePath: join(context.categoryRoot, 'Alpha', '.worktrees', 'done'),
+            removedAt: 2_500,
+            revisions: ['r99'],
+          },
+        }),
+      ])
       const client = clientOf(context)
       await client.start()
       await writable(client)
 
-      // The records file lands inside the store's turn; the manager marks its snapshot changed only
-      // after that turn, so a poll between the two still reads the cached snapshot with `old`.
+      const forked = valueOf(await client.manager.openHistorySession({
+        directory,
+        agentId: 'claude',
+        nativeSessionId: 'native-fork-src',
+        providerName: 'Fork source',
+        providerActive: false,
+        action: 'fork',
+      }))
+      expect(forked.sessionId).not.toBe('archived-fork')
+      expect(storedRecord(context, 'archived-fork')).toBeUndefined()
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((r: SessionRecord) => r.sessionId)).toContain('archived-fork')
+
+      const rerunRetired = valueOf(await client.manager.openHistorySession({
+        directory,
+        agentId: 'claude',
+        nativeSessionId: 'native-retired-wt',
+        providerName: 'Retired worktree',
+        providerActive: false,
+        action: 'rerun',
+      }))
+      expect(rerunRetired.sessionId).not.toBe('archived-retired')
+      expect(storedRecord(context, 'archived-retired')).toBeUndefined()
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((r: SessionRecord) => r.sessionId)).toContain('archived-retired')
+    }, 20_000)
+
+    it('prefers an active ended match over an archived match and still refuses rerunning a running session (V4)', async () => {
+      const context = await world()
+      context.publishDescriptor()
+      const directory = { mode: 'project' as const, categoryId: 'code', projectPath: join(context.categoryRoot, 'Alpha') }
+      const hostId = context.host.descriptor().hostInstanceId
+      context.runtimes.set('live-match', runtime('live-match', { alive: true }))
+      seedRecords(context, [
+        recordOf(context, 'active-ended', {
+          kind: 'agent',
+          directory,
+          title: '015 - active ended',
+          endedAt: 4_000,
+          exitCode: 1,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'shared-native' },
+        }),
+        recordOf(context, 'live-match', {
+          kind: 'agent',
+          directory,
+          title: '016 - live',
+          life: 'live',
+          binding: { hostInstanceId: hostId, generation: 1 },
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'running-native' },
+        }),
+      ])
+      seedArchive(context, [
+        recordOf(context, 'archived-older', {
+          kind: 'agent',
+          directory,
+          title: '014 - archived older',
+          endedAt: 9_000,
+          completed: true,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'shared-native' },
+        }),
+      ])
+      const client = clientOf(context)
+      await client.start()
+      await writable(client)
+
+      const refused = await client.manager.openHistorySession({
+        directory,
+        agentId: 'claude',
+        nativeSessionId: 'running-native',
+        providerName: 'Running',
+        providerActive: false,
+        action: 'rerun',
+      })
+      expect(refused).toMatchObject({ ok: false, code: 'invalid-spec' })
+
+      const opened = valueOf(await client.manager.openHistorySession({
+        directory,
+        agentId: 'claude',
+        nativeSessionId: 'shared-native',
+        providerName: 'Shared',
+        providerActive: false,
+        action: 'rerun',
+      }))
+      expect(opened.sessionId).toBe('active-ended')
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((r: SessionRecord) => r.sessionId)).toEqual(['archived-older'])
+    }, 20_000)
+
+    it('migrates cleanly ended sessions on startup while keeping crashed and landed rows in the active snapshot', async () => {
+      const context = await world()
+      context.publishDescriptor()
+      seedRecords(context, [
+        recordOf(context, 'clean-legacy', { endedAt: Date.now() - 1_000, completed: true, stopRequested: true }),
+        recordOf(context, 'crashed', { endedAt: Date.now() - 1_000, exitCode: 1 }),
+        recordOf(context, 'landed-waiting', {
+          endedAt: Date.now() - 1_000,
+          completed: true,
+          stopRequested: true,
+          retiredWorktree: {
+            kind: 'svn',
+            worktreePath: join(context.categoryRoot, 'Alpha', '.worktrees', 'wt1'),
+            ownerDir: join(context.categoryRoot, 'Alpha'),
+            removedAt: Date.now() - 2_000,
+            revisions: ['r42'],
+            landed: [{ repository: 'http://svn.test/repo', revision: 42, label: 'receipt' }],
+          },
+        }),
+      ])
+      const client = clientOf(context)
+      await client.start()
+      await writable(client)
+
       await vi.waitFor(() => {
-        expect(storedRecord(context, 'old')).toBeUndefined()
-        expect(client.manager.snapshot().sessions.map((session) => session.sessionId)).toEqual(['fresh'])
+        expect(storedRecord(context, 'clean-legacy')).toBeUndefined()
+        expect(client.manager.snapshot().sessions.map((session) => session.sessionId)).toEqual(['crashed', 'landed-waiting'])
       }, { timeout: 5_000 })
-      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((record: SessionRecord) => record.sessionId)).toEqual(['old'])
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((record: SessionRecord) => record.sessionId)).toEqual(['clean-legacy'])
+
+      // Second restart moves 0 additional records.
+      await client.stop()
+      const restarted = clientOf(context)
+      await restarted.start()
+      await writable(restarted)
+      expect(restarted.manager.snapshot().sessions.map((session) => session.sessionId)).toEqual(['crashed', 'landed-waiting'])
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((record: SessionRecord) => record.sessionId)).toEqual(['clean-legacy'])
+    }, 20_000)
+
+    it('auto-archives a clean exit on reconcile, accepts removeSession/eraseSession on archived ids, and guards live eraseSession', async () => {
+      const context = await world()
+      context.publishDescriptor()
+      const directory = { mode: 'project' as const, categoryId: 'code', projectPath: join(context.categoryRoot, 'Alpha') }
+      const hostId = context.host.descriptor().hostInstanceId
+      context.host.handle('runtime.stop', (body) => {
+        const id = (body.target as { runtimeSessionId: string }).runtimeSessionId
+        context.runtimes.set(id, runtime(id, { alive: false, exitCode: 0, exitReason: 'stopped', exitedAt: Date.now() }))
+        return { body: { servedByHostInstanceId: hostId, target: body.target, diagnostic: 'stopped' } }
+      })
+      context.runtimes.set('clean-exit', runtime('clean-exit', { alive: false, exitCode: 0, exitReason: 'process-exit', exitedAt: Date.now() }))
+      context.runtimes.set('live-erase', runtime('live-erase', { alive: true }))
+      seedRecords(context, [
+        recordOf(context, 'clean-exit', {
+          kind: 'agent',
+          directory,
+          title: '020 - clean exit',
+          life: 'live',
+          binding: { hostInstanceId: hostId, generation: 1 },
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-clean-exit' },
+        }),
+        recordOf(context, 'live-erase', {
+          kind: 'agent',
+          directory,
+          title: '021 - live erase',
+          life: 'live',
+          binding: { hostInstanceId: hostId, generation: 1 },
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-live-erase' },
+        }),
+      ])
+      const client = clientOf(context)
+      await client.start()
+      await writable(client)
+
+      // Clean exit moves automatically to archive.
+      await vi.waitFor(() => {
+        expect(storedRecord(context, 'clean-exit')).toBeUndefined()
+      }, { timeout: 5_000 })
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((record: SessionRecord) => record.sessionId)).toEqual(['clean-exit'])
+
+      // V2: removeSession on an already-archived id succeeds without error.
+      expect(await client.manager.removeSession('clean-exit')).toEqual({ ok: true, value: undefined })
+
+      // V15: eraseSession on a live session stops it and erases cleanly without auto-archive racing it.
+      const erasedLive = await client.manager.eraseSession('live-erase')
+      expect(erasedLive).toMatchObject({ ok: true })
+      expect(storedRecord(context, 'live-erase')).toBeUndefined()
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records.map((record: SessionRecord) => record.sessionId)).toEqual(['clean-exit'])
+
+      // V2: eraseSession on an already-archived id restores and deletes it permanently.
+      const erasedArchived = await client.manager.eraseSession('clean-exit')
+      expect(erasedArchived).toMatchObject({ ok: true })
+      expect(storedRecord(context, 'clean-exit')).toBeUndefined()
+      expect(JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records).toEqual([])
+    }, 20_000)
+
+    it('re-archives a reopened archived session once it finishes cleanly again', async () => {
+      const context = await world()
+      context.publishDescriptor()
+      const hostId = context.host.descriptor().hostInstanceId
+      context.host.handle('runtime.stop', (body) => {
+        const id = (body.target as { runtimeSessionId: string }).runtimeSessionId
+        context.runtimes.set(id, runtime(id, { alive: false, exitCode: 0, exitReason: 'stopped', exitedAt: Date.now() }))
+        return { body: { servedByHostInstanceId: hostId, target: body.target, diagnostic: 'stopped' } }
+      })
+      const directory = { mode: 'project' as const, categoryId: 'code', projectPath: join(context.categoryRoot, 'Alpha') }
+      seedRecords(context, [])
+      seedArchive(context, [recordOf(context, 'reopened-agent', {
+        kind: 'agent',
+        directory,
+        title: '030 - reopen me',
+        endedAt: 2_000,
+        completed: true,
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-reopen-30' },
+      })])
+      const client = clientOf(context)
+      await client.start()
+      await writable(client)
+
+      expect(await client.manager.reopenSession('reopened-agent')).toMatchObject({ ok: true })
+      await vi.waitFor(() => expect(sessionOf(client, 'reopened-agent')?.life).toBe('live'), { timeout: 5_000 })
+      expect(await client.manager.finalizeSession('reopened-agent')).toMatchObject({ ok: true })
+
+      await vi.waitFor(() => {
+        expect(storedRecord(context, 'reopened-agent')).toBeUndefined()
+        const archived = JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records as SessionRecord[]
+        expect(archived.map((record) => record.sessionId)).toEqual(['reopened-agent'])
+      }, { timeout: 5_000 })
+    }, 20_000)
+
+    it('archives an ended agent session on removeSession and keeps it in localHistory while eraseSession leaves neither copy', async () => {
+      const context = await world()
+      context.publishDescriptor()
+      const directory = { mode: 'project' as const, categoryId: 'code', projectPath: join(context.categoryRoot, 'Alpha') }
+      const typedAt = Date.now() - 500
+      seedRecords(context, [
+        recordOf(context, 'closed-agent', {
+          kind: 'agent',
+          directory,
+          title: '011 - closed work',
+          endedAt: Date.now() - 1_000,
+          lastUserInputAt: typedAt,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-closed' },
+        }),
+        recordOf(context, 'erased-agent', {
+          kind: 'agent',
+          directory,
+          title: '012 - erased work',
+          endedAt: Date.now() - 1_000,
+          agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-erased' },
+        }),
+      ])
+      const client = clientOf(context)
+      await client.start()
+      await writable(client)
+
+      expect(await client.manager.removeSession('closed-agent')).toEqual({ ok: true, value: undefined })
+      expect(storedRecord(context, 'closed-agent')).toBeUndefined()
+      const archived = JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records as SessionRecord[]
+      expect(archived.map((record) => [record.sessionId, record.lastUserInputAt])).toEqual([['closed-agent', typedAt]])
+      expect((await client.manager.localHistory()).find((row) => row.nativeSessionId === 'native-closed')?.lastActivity).toBe(typedAt)
+
+      expect(await client.manager.eraseSession('erased-agent')).toMatchObject({ ok: true })
+      expect(storedRecord(context, 'erased-agent')).toBeUndefined()
+      const archivedAfterErase = JSON.parse(readFileSync(archiveFileOf(context), 'utf8')).records as SessionRecord[]
+      expect(archivedAfterErase.map((record) => record.sessionId)).toEqual(['closed-agent'])
     }, 20_000)
   })
 
@@ -5323,14 +5589,14 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       const agyStatusDir = OrchestratorPaths.antigravityStatusLineDirectory(context.configIdentity, 'development')
       const codexDir = join(OrchestratorPaths.codexSessionsDirectory(context.configIdentity, 'development'), 's-ended-cleanup')
 
-      const relay = seed(claudeStatusDir, 'relay.cjs', 30)
-      const staleOrphan = seed(claudeStatusDir, 'settings-orphan-old.json', 10)
-      const staleOrphanId = seed(claudeIdDir, 'orphan-old.json', 10)
-      const staleAgyOrphan = seed(agyStatusDir, 'settings-orphan-old.json', 10)
-      const knownSettings = seed(claudeStatusDir, 'settings-s-ended-cleanup.json', 10)
-      const knownId = seed(claudeIdDir, 's-ended-cleanup.json', 10)
-      const knownCtx = seed(claudeCtxDir, '11111111-1111-4111-8111-111111111111.json', 10)
-      const codexLaunch = seed(codexDir, 'launch.json', 10)
+      const relay = seed(claudeStatusDir, 'relay.cjs', 35)
+      const staleOrphan = seed(claudeStatusDir, 'settings-orphan-old.json', 35)
+      const staleOrphanId = seed(claudeIdDir, 'orphan-old.json', 35)
+      const staleAgyOrphan = seed(agyStatusDir, 'settings-orphan-old.json', 35)
+      const knownSettings = seed(claudeStatusDir, 'settings-s-ended-cleanup.json', 35)
+      const knownId = seed(claudeIdDir, 's-ended-cleanup.json', 35)
+      const knownCtx = seed(claudeCtxDir, '11111111-1111-4111-8111-111111111111.json', 35)
+      const codexLaunch = seed(codexDir, 'launch.json', 35)
 
       context.publishDescriptor()
       const client = clientOf(context)
@@ -5346,12 +5612,12 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       expect(existsSync(knownId)).toBe(true)
       expect(existsSync(knownCtx)).toBe(true)
 
-      // Removing the session removes its ephemeral files while preserving codex-sessions.
+      // Removing the ended agent session archives it, cleaning per-session files while preserving conversation context and codex-sessions.
       const removed = await client.manager.removeSession('s-ended-cleanup')
       expect(removed).toEqual({ ok: true, value: undefined })
       expect(existsSync(knownSettings)).toBe(false)
       expect(existsSync(knownId)).toBe(false)
-      expect(existsSync(knownCtx)).toBe(false)
+      expect(existsSync(knownCtx)).toBe(true)
       expect(existsSync(relay)).toBe(true)
       expect(existsSync(codexLaunch)).toBe(true)
     })

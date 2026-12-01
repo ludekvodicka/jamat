@@ -82,7 +82,7 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
           }),
         },
       }
-      ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+      ;(window as unknown as { appClient: unknown }).appClient = bridge
     }
   }
 
@@ -181,8 +181,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
       .toBe(true)
 
     stub.dependencyStatus = readyConst
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Install dependencies' }))
+return Promise.resolve()
     })
 
     expect(view.container.textContent).toContain('Enter a tablet host in step 2 and save it first.')
@@ -192,8 +193,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     })
     expect(view.container.textContent).toContain('Unsaved changes. Press Save below to continue.')
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Save' }))
+return Promise.resolve()
     })
 
     expect(view.container.textContent).toContain('Set the tablet password in step 3 first.')
@@ -204,8 +206,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     expect((view.getByRole('button', { name: 'Set or replace password' }) as HTMLButtonElement).disabled)
       .toBe(false)
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Set or replace password' }))
+return Promise.resolve()
     })
 
     expect((view.getByRole('button', { name: 'Detect fingerprint' }) as HTMLButtonElement).disabled)
@@ -253,8 +256,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
   it('pins a detected fingerprint only when it is explicitly used, and saves it then', async () => {
     const { onDirtyChange, stub, view } = await mount()
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Detect fingerprint' }))
+return Promise.resolve()
     })
 
     const use = await view.findByRole('button', { name: 'Use and save this fingerprint' })
@@ -264,8 +268,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     expect(stub.saved).toEqual([])
     expect(onDirtyChange).not.toHaveBeenCalled()
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(use)
+return Promise.resolve()
     })
 
     expect((view.getByLabelText('Pinned SSH fingerprint') as HTMLInputElement).value)
@@ -285,8 +290,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     const password = view.getByLabelText('Tablet password') as HTMLInputElement
     fireEvent.change(password, { target: { value: 'private-value' } })
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Set or replace password' }))
+return Promise.resolve()
     })
 
     expect(stub.passwords).toEqual(['private-value'])
@@ -294,8 +300,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     expect(view.container.textContent).toContain('Configured for 10.0.0.25.')
     expect(onDirtyChange).not.toHaveBeenCalled()
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Clear password' }))
+return Promise.resolve()
     })
     expect(view.container.textContent).toContain('Write-only: it never appears in config.json.')
     expect(onDirtyChange).not.toHaveBeenCalled()
@@ -341,8 +348,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     const timeout = view.getByLabelText('Connection timeout') as HTMLInputElement
     fireEvent.change(timeout, { target: { value: '90000' } })
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Install dependencies' }))
+return Promise.resolve()
     })
 
     expect(view.getByRole('alert').textContent)
@@ -364,8 +372,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     const password = view.getByLabelText('Tablet password') as HTMLInputElement
     fireEvent.change(password, { target: { value: 'must-not-remain' } })
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Set or replace password' }))
+return Promise.resolve()
     })
 
     expect(password.value).toBe('')
@@ -391,8 +400,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
       retryable: true,
     }
     const tested = await mount(testStub)
-    await act(async () => {
+    await act(() => {
       fireEvent.click(tested.view.getByRole('button', { name: 'Test connection' }))
+return Promise.resolve()
     })
     expect(tested.view.getByRole('alert').textContent)
       .toContain('Cannot reach the tablet. Check its Wi-Fi connection and that the saved host matches its current IP address.')
@@ -408,13 +418,15 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     stub.dependencyStatus = { kind: 'missing', detail: 'not installed' }
     const first = await mount(stub)
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(first.view.getByRole('button', { name: 'Install dependencies' }))
+return Promise.resolve()
     })
     const password = first.view.getByLabelText('Tablet password') as HTMLInputElement
     fireEvent.change(password, { target: { value: 'new-password' } })
-    await act(async () => {
+    await act(() => {
       fireEvent.click(first.view.getByRole('button', { name: 'Set or replace password' }))
+return Promise.resolve()
     })
     fireEvent.change(first.view.getByLabelText('Tablet host or IP address'), {
       target: { value: '10.0.0.99' },
@@ -440,8 +452,9 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/remarkable/remarkab
     const { onDirtyChange, view } = await mount(stub)
     fireEvent.change(view.getByLabelText('Connection timeout'), { target: { value: '120000' } })
 
-    await act(async () => {
+    await act(() => {
       fireEvent.click(view.getByRole('button', { name: 'Save' }))
+return Promise.resolve()
     })
 
     expect(stub.saved).toEqual([{

@@ -52,9 +52,9 @@ export type AppShellSessionPorts =
 export type AppShellRatePorts = RateStatusPorts & SnapshotStorePorts<RateMonitorSnapshot>
 
 export interface AppShellRemotePorts extends SnapshotStorePorts<RemoteConnectionsSnapshot> {
-  disconnect(remoteEndpointId: string, sessionIds?: readonly string[]): Promise<IpcResult<void>>
-  reopen(remoteEndpointId: string, sessionId: string): Promise<IpcResult<RemoteControlResponse>>
-  finalize(remoteEndpointId: string, sessionId: string): Promise<IpcResult<RemoteControlResponse>>
+  disconnect: (remoteEndpointId: string, sessionIds?: readonly string[]) => Promise<IpcResult<void>>
+  reopen: (remoteEndpointId: string, sessionId: string) => Promise<IpcResult<RemoteControlResponse>>
+  finalize: (remoteEndpointId: string, sessionId: string) => Promise<IpcResult<RemoteControlResponse>>
 }
 
 export type PanelOpenOutcome =
@@ -67,8 +67,8 @@ export type PanelOpenOutcome =
  * the command should run, and the shell's own composition is the only thing that opens one.
  */
 export interface LateBoundCommandPort<T> {
-  bind(target: (argument: T) => void): void
-  open(argument: T): void
+  bind: (target: (argument: T) => void) => void
+  open: (argument: T) => void
 }
 
 /** What the bar's Host item is drawn from; the bar's own file reads it too. */
@@ -150,16 +150,16 @@ export interface WorkspaceShellWiring {
   memoryCommands: LateBoundCommandPort<void>
   intents: LauncherIntentStore
   worktreeSetupIntents: WorktreeSetupIntentStore
-  openTerminal(
+  openTerminal: (
     target: TerminalTarget,
     title: string,
     options?: { plain?: true; preview?: true },
-  ): Promise<PanelOpenOutcome>
+  ) => Promise<PanelOpenOutcome>
   /**
    * What a tab's menu is drawn from, read when that menu opens. It is a function rather than the
    * store itself because a tab asks about ONE session, and the menu that asks lives for a moment.
    */
-  sessionFacts(sessionId: string, remoteEndpointId?: string): TabSessionFacts | null
+  sessionFacts: (sessionId: string, remoteEndpointId?: string) => TabSessionFacts | null
 }
 
 export interface MainShellWiring extends WorkspaceShellWiring {

@@ -2,7 +2,7 @@ import type { HostDebugEffect, HostDebugInput } from './hostDebugModel'
 import { AppControl } from '../../../ipc/appControl'
 
 export interface HostDebugPorts {
-  dispatch(input: HostDebugInput): void
+  dispatch: (input: HostDebugInput) => void
 }
 
 /**

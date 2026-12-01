@@ -16,7 +16,7 @@ export function SessionTaskRows(props: {
   processes: SessionProcessesNode
   renderRun?: (sessionId: string) => React.JSX.Element | null
   renderHistory?: (run: ScriptRunNode) => React.JSX.Element
-  onOpen(row: TaskRowNode, title: string): void
+  onOpen: (row: TaskRowNode, title: string) => void
   onOpenProcesses?: () => void
 }): React.JSX.Element {
   const { processes } = props
@@ -80,7 +80,7 @@ function MoreRow(props: {
   )
 }
 
-function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen(row: TaskRowNode, title: string): void }): React.JSX.Element {
+function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen: (row: TaskRowNode, title: string) => void }): React.JSX.Element {
   const { row } = props
   const open = (): void => props.onOpen(row, SessionTaskOpen.titleOf(row))
   return (

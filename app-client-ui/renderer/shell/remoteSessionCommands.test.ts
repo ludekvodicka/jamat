@@ -15,18 +15,18 @@ describe('source session commands', () => {
     const endpoint = { remoteEndpointId: 'source', displayName: 'Source PC', status: 'connected',
       sessions: { ...SessionsFixtures.mixed(), sessions: [info] }, workspaceCapabilities: ['session-workspace.commands'] }
     const snapshot = { revision: 1, inbound: [], outbound: [endpoint] } as unknown as RemoteConnectionsSnapshot
-    const command = vi.fn(async () => ({ ok: true, value: { ok: true, value: { sessionId: info.sessionId } } }))
+    const command = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { sessionId: info.sessionId } } }))
     const report = vi.spyOn(AppClientUiReport, 'error').mockImplementation(() => {})
     ;(window as unknown as { appClient: Partial<AppClientUiBridge> }).appClient = {
       remote: { sessionCommand: command,
-        selectSession: vi.fn(async () => ({ ok: true, value: { ok: true } })),
-        openView: vi.fn(async () => ({ ok: true, value: { ok: true, value: { viewId: 'details-view' } } })),
-        readView: vi.fn(async () => ({ ok: true, value: { ok: true, value: { session: { ...info, note: 'Full source note' } } } })),
-        closeView: vi.fn(async () => ({ ok: true })),
+        selectSession: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true } })),
+        openView: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'details-view' } } })),
+        readView: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { session: { ...info, note: 'Full source note' } } } })),
+        closeView: vi.fn(() => Promise.resolve({ ok: true })),
       } as unknown as AppClientUiBridge['remote'],
     }
     const ports = { active: () => target, snapshot: () => snapshot, details: vi.fn(), launch: vi.fn(),
-      open: vi.fn(async () => {}), folder: vi.fn(), compact: vi.fn(), review: vi.fn(async () => {}) }
+      open: vi.fn(() => { return Promise.resolve() }), folder: vi.fn(), compact: vi.fn(), review: vi.fn(() => { return Promise.resolve() }) }
     const dispatcher = new RemoteSessionCommands(ports)
     const commands = new CommandRegistry((id, arg) => dispatcher.dispatch(id, arg))
     const local = vi.fn()
@@ -48,7 +48,7 @@ describe('source session commands', () => {
     f.commands.execute('session.setColor', { sessionId: f.info.sessionId, remoteEndpointId: 'source', color: null })
     await vi.waitFor(() => expect(f.command).toHaveBeenCalledOnce())
     expect(f.command.mock.calls[0]).toEqual(['source', expect.objectContaining({ operation: 'sessions.color', body: {
-      session: { kind: 'sessionId', sessionId: f.info.sessionId }, color: null } })])
+      session: { kind: 'sessionId', sessionId: f.info.sessionId }, color: null } }) as unknown])
   })
 
   it('sends Clear bot state of a source row to its peer as sessions.automation with null', async () => {
@@ -57,7 +57,7 @@ describe('source session commands', () => {
     f.commands.execute('session.clearAutomationState', { sessionId: f.info.sessionId, remoteEndpointId: 'source' })
     await vi.waitFor(() => expect(f.command).toHaveBeenCalledOnce())
     expect(f.command.mock.calls[0]).toEqual(['source', expect.objectContaining({ operation: 'sessions.automation', body: {
-      session: { kind: 'sessionId', sessionId: f.info.sessionId }, state: null } })])
+      session: { kind: 'sessionId', sessionId: f.info.sessionId }, state: null } }) as unknown])
     expect(f.local).not.toHaveBeenCalled()
   })
 
@@ -99,9 +99,9 @@ describe('source session commands', () => {
         reference: expect.objectContaining({
           sessionId: f.info.sessionId,
           title: f.info.title,
-          referenceText: expect.stringContaining(`jamat session id: ${JSON.stringify(f.info.sessionId)}`),
-        }),
-      }),
+          referenceText: expect.stringContaining(`jamat session id: ${JSON.stringify(f.info.sessionId)}`) as unknown,
+        }) as unknown,
+      }) as unknown,
     }))
     expect(f.local).not.toHaveBeenCalled()
   })

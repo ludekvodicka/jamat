@@ -6,11 +6,11 @@ import type {
 import type { SnapshotStore, SnapshotStoreState } from '../../ipc/snapshotStore'
 
 export interface SessionsSnapshotHandle extends SnapshotStoreState<SessionsSnapshot> {
-  refresh(): void
+  refresh: () => void
 }
 
 export interface SnapshotStoreHandle<T extends { revision: number }> extends SnapshotStoreState<T> {
-  refresh(): void
+  refresh: () => void
 }
 
 /**

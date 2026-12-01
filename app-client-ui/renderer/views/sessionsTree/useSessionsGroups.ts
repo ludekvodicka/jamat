@@ -10,18 +10,18 @@ import {
 
 export interface SessionsGroupsPorts {
   /** Which sections this computer has, in the order they are drawn. A person edits them. */
-  loadGroupDefinitions(): Promise<IpcResult<readonly SessionGroupDefinition[]>>
-  loadGroups(): Promise<IpcResult<readonly SessionGroupAssignment[]>>
-  assignGroup(key: string, group: SessionGroup): Promise<IpcResult<boolean>>
-  loadShownWhenRemote(): Promise<IpcResult<readonly string[]>>
-  setShownWhenRemote(key: string, shown: boolean): Promise<IpcResult<boolean>>
+  loadGroupDefinitions: () => Promise<IpcResult<readonly SessionGroupDefinition[]>>
+  loadGroups: () => Promise<IpcResult<readonly SessionGroupAssignment[]>>
+  assignGroup: (key: string, group: SessionGroup) => Promise<IpcResult<boolean>>
+  loadShownWhenRemote: () => Promise<IpcResult<readonly string[]>>
+  setShownWhenRemote: (key: string, shown: boolean) => Promise<IpcResult<boolean>>
   /**
    * Somebody other than this tree wrote an assignment or changed the sections themselves - a fork
    * taking its parent's group, written in the main process, or a save in the settings window. The
    * whole picture is read back rather than patched from the event: a window that missed one still
    * ends up holding what is on disk.
    */
-  subscribeGroups(onChanged: () => void): () => void
+  subscribeGroups: (onChanged: () => void) => () => void
 }
 
 export function useSessionsGroups(ports: SessionsGroupsPorts) {

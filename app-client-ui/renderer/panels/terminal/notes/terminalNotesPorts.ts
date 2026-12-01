@@ -3,10 +3,10 @@ import type { DirectoryNote, DirectoryNotesGetResult, DirectoryNotesSaveResult, 
 import { AppControl } from '../../../ipc/appControl'
 
 export interface TerminalNotesPorts {
-  get(sessionId: string): Promise<IpcResult<DirectoryNotesGetResult>>
-  save(sessionId: string, notes: readonly DirectoryNote[]): Promise<IpcResult<DirectoryNotesSaveResult>>
-  importPrompt(sessionId: string): Promise<IpcResult<DirectoryNotesImportResult>>
-  subscribe(changed: (directory: string | null) => void): () => void
+  get: (sessionId: string) => Promise<IpcResult<DirectoryNotesGetResult>>
+  save: (sessionId: string, notes: readonly DirectoryNote[]) => Promise<IpcResult<DirectoryNotesSaveResult>>
+  importPrompt: (sessionId: string) => Promise<IpcResult<DirectoryNotesImportResult>>
+  subscribe: (changed: (directory: string | null) => void) => () => void
 }
 
 export const localTerminalNotesPorts: TerminalNotesPorts = {

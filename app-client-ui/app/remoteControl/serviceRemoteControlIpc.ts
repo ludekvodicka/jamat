@@ -4,11 +4,11 @@ import type { RemoteSessionView } from '../../../lib-orchestrator/remoteControl/
 import { ElectronServiceIpcBase } from '../shell/electronServiceIpcBase'
 
 export interface ServiceRemoteControlIpcDeps {
-  authorizeView(sender: WebContents, endpointId: string, viewId: string): Promise<{ view: RemoteSessionView; signal: AbortSignal } | null>
-  startImageDrag(sender: WebContents, endpointId: string, view: RemoteSessionView, documentId: string, signal: AbortSignal): Promise<boolean>
-  exportFile(sender: WebContents, endpointId: string, view: RemoteSessionView, documentId: string, name: string, signal: AbortSignal): Promise<boolean>
-  mediaResource(endpointId: string, view: RemoteSessionView, documentId: string, reference: string | null, signal: AbortSignal): Promise<FileViewerResourceResult>
-  acceptsRenderer(sender: WebContents): boolean
+  authorizeView: (sender: WebContents, endpointId: string, viewId: string) => Promise<{ view: RemoteSessionView; signal: AbortSignal } | null>
+  startImageDrag: (sender: WebContents, endpointId: string, view: RemoteSessionView, documentId: string, signal: AbortSignal) => Promise<boolean>
+  exportFile: (sender: WebContents, endpointId: string, view: RemoteSessionView, documentId: string, name: string, signal: AbortSignal) => Promise<boolean>
+  mediaResource: (endpointId: string, view: RemoteSessionView, documentId: string, reference: string | null, signal: AbortSignal) => Promise<FileViewerResourceResult>
+  acceptsRenderer: (sender: WebContents) => boolean
 }
 
 export class ServiceRemoteControlIpc extends ElectronServiceIpcBase<typeof ServiceRemoteControlIpc.channelsConst> {

@@ -76,7 +76,7 @@ class FinalizeClientStub {
         },
       },
     }
-    ;(window as unknown as { appClient: unknown }).appClient = bridge as unknown
+    ;(window as unknown as { appClient: unknown }).appClient = bridge
   }
 
   holdFinalize(): void {
@@ -199,7 +199,7 @@ describe('app-client-ui/renderer/overlays/finalize/finalizeOverlay', () => {
       id: 'first',
       order: 1,
       questionOf: () => null,
-      perform: vi.fn(async () => ({
+      perform: vi.fn(() => Promise.resolve({
         ok: true as const,
         value: { ok: true as const, value: undefined },
       })),
@@ -209,18 +209,18 @@ describe('app-client-ui/renderer/overlays/finalize/finalizeOverlay', () => {
       id: 'second',
       order: 2,
       questionOf: () => null,
-      perform: vi.fn(async () => {
+      perform: vi.fn(() => {
         secondAttempt += 1
         if (secondAttempt === 1)
-          return {
+          return Promise.resolve({
             ok: true as const,
             value: {
               ok: false as const,
               code: 'merge-pending' as const,
               detail: 'second question refused',
             },
-          }
-        return { ok: true as const, value: { ok: true as const, value: undefined } }
+          })
+        return Promise.resolve({ ok: true as const, value: { ok: true as const, value: undefined } })
       }),
     }
     vi.spyOn(FinalizeCatalog, 'byId').mockImplementation((id) => {
@@ -298,7 +298,7 @@ describe('app-client-ui/renderer/overlays/finalize/finalizeOverlay', () => {
     expect(client.finalized).toEqual(['s-dirty'])
     expect(onClose).not.toHaveBeenCalled()
 
-    await act(async () => client.finishFinalize())
+    await act(() => Promise.resolve(client.finishFinalize()))
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
@@ -308,7 +308,7 @@ describe('app-client-ui/renderer/overlays/finalize/finalizeOverlay', () => {
     fireEvent.click(FinalizeOverlayTest.primary(view.container))
 
     view.unmount()
-    await act(async () => client.finishFinalize())
+    await act(() => Promise.resolve(client.finishFinalize()))
 
     expect(onClose).not.toHaveBeenCalled()
   })

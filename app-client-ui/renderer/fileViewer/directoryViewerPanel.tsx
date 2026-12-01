@@ -9,12 +9,13 @@ import { DirectoryExplorer } from './directoryExplorer'
 
 export type DirectoryViewerPanelProps = IDockviewPanelProps & {
   ports: SessionDirectoryPorts
-  openFile(source: FileViewerDocumentSource, documentKey: string): void
+  openFile: (source: FileViewerDocumentSource, documentKey: string) => void
 }
 
 export function DirectoryViewerPanel(props: DirectoryViewerPanelProps): React.JSX.Element {
-  const sessionId = DirectoryViewerPanelState.sessionIdOf(props.params)
-  const targetPath = DirectoryViewerPanelState.pathOf(props.params)
+  const params = props.params as Record<string, unknown>
+  const sessionId = DirectoryViewerPanelState.sessionIdOf(params)
+  const targetPath = DirectoryViewerPanelState.pathOf(params)
   const openFile = (document: FileViewerDocument): void => {
     try {
       props.openFile(document.source, document.documentKey)
