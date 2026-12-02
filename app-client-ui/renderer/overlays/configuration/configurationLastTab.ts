@@ -1,4 +1,4 @@
-import type { ConfigurationTabId } from './configurationTab.types'
+import type { ConfigurationTabId } from "./configurationTab.types"
 
 /**
  * Which screen the settings window was last left on, for as long as this window is open.
@@ -12,20 +12,24 @@ import type { ConfigurationTabId } from './configurationTab.types'
  * it wants - the worktree setup of a project, the remote connections - is answered with that screen
  * and is not overruled by a screen somebody left open an hour ago.
  */
-export class ConfigurationLastTab {
+export class ConfigurationLastTab
+{
   private static tab: ConfigurationTabId | null = null
 
-  static remember(tab: ConfigurationTabId): void {
+  static remember(tab: ConfigurationTabId): void
+  {
     ConfigurationLastTab.tab = tab
   }
 
   /** `null` is "nowhere yet", which the frame answers with the first screen in its catalog. */
-  static read(): ConfigurationTabId | null {
+  static read(): ConfigurationTabId | null
+  {
     return ConfigurationLastTab.tab
   }
 
   /** Tests share one module, so without this one case opens where the previous one left off. */
-  static reset(): void {
+  static reset(): void
+  {
     ConfigurationLastTab.tab = null
   }
 }

@@ -5,22 +5,22 @@ import type {
   RemarkableRenderedPage,
   RemarkableRenderTarget,
   RemarkableResult,
-} from '../../../shared/remarkableApi.types'
+} from "../../../shared/remarkableApi.types"
 
-export type RemarkableOverlaySource = 'current' | 'listed-page'
+export type RemarkableOverlaySource = "current" | "listed-page"
 export type RemarkableOverlayPhase =
-  | 'starting'
-  | 'ready'
-  | 'loading-pages'
-  | 'rendering'
-  | 'failed'
-  | 'output-ready'
+  | "starting"
+  | "ready"
+  | "loading-pages"
+  | "rendering"
+  | "failed"
+  | "output-ready"
 export type RemarkableFailure = Extract<RemarkableResult<unknown>, { ok: false }>
-export type RemarkablePreviewPhase = 'idle' | 'loading' | 'ready' | 'failed'
-type RemarkableFailedAction = 'start' | 'pages' | 'render' | null
+export type RemarkablePreviewPhase = "idle" | "loading" | "ready" | "failed"
+type RemarkableFailedAction = "start" | "pages" | "render" | null
 
 /** What the preview pane is about: the tablet's own page, or one page of the listed document. */
-export const remarkableCurrentPreviewConst = 'current'
+export const remarkableCurrentPreviewConst = "current"
 
 export interface RemarkableOverlayState {
   operationId: string | null
@@ -49,51 +49,53 @@ export interface RemarkableOverlayState {
 }
 
 export type RemarkableInput =
-  | { input: 'started'; result: RemarkableResult<RemarkableOpenedOperation> }
-  | { input: 'auto-preview-toggled'; enabled: boolean }
-  | { input: 'source-selected'; source: RemarkableOverlaySource }
-  | { input: 'pages-loaded'; result: RemarkableResult<RemarkableOpenDocumentPages> }
-  | { input: 'page-selected'; pageId: string }
-  | { input: 'confirm' }
-  | { input: 'rendered'; result: RemarkableResult<RemarkableRenderedPage> }
-  | { input: 'inserted'; inserted: boolean }
-  | { input: 'retry' }
-  | { input: 'preview-requested' }
+  | { input: "started"; result: RemarkableResult<RemarkableOpenedOperation> }
+  | { input: "auto-preview-toggled"; enabled: boolean }
+  | { input: "source-selected"; source: RemarkableOverlaySource }
+  | { input: "pages-loaded"; result: RemarkableResult<RemarkableOpenDocumentPages> }
+  | { input: "page-selected"; pageId: string }
+  | { input: "confirm" }
+  | { input: "rendered"; result: RemarkableResult<RemarkableRenderedPage> }
+  | { input: "inserted"; inserted: boolean }
+  | { input: "retry" }
+  | { input: "preview-requested" }
   | {
-    input: 'previewed'
+    input: "previewed"
     previewFor: string
     result: RemarkableResult<RemarkablePagePreview>
   }
-  | { input: 'close' }
+  | { input: "close" }
 
 export type RemarkableEffect =
-  | { effect: 'start' }
-  | { effect: 'pages'; operationId: string }
-  | { effect: 'render'; operationId: string; target: RemarkableRenderTarget }
-  | { effect: 'insert'; path: string }
-  | { effect: 'save-auto-preview'; enabled: boolean }
+  | { effect: "start" }
+  | { effect: "pages"; operationId: string }
+  | { effect: "render"; operationId: string; target: RemarkableRenderTarget }
+  | { effect: "insert"; path: string }
+  | { effect: "save-auto-preview"; enabled: boolean }
   | {
-    effect: 'preview'
+    effect: "preview"
     operationId: string
     previewFor: string
     target: RemarkableRenderTarget
   }
-  | { effect: 'close' }
+  | { effect: "close" }
 
 export interface RemarkableStep {
   state: RemarkableOverlayState
   effects: readonly RemarkableEffect[]
 }
 
-export class RemarkableModel {
-  static initial(): RemarkableStep {
+export class RemarkableModel
+{
+  static initial(): RemarkableStep
+  {
     return {
       state: {
         operationId: null,
         storageNote: null,
         autoPreviewOnOpen: false,
-        source: 'current',
-        phase: 'starting',
+        source: "current",
+        phase: "starting",
         pages: null,
         selectedPageId: null,
         failure: null,
@@ -101,31 +103,32 @@ export class RemarkableModel {
         failedAction: null,
         currentPageRefused: false,
         previewFor: null,
-        previewPhase: 'idle',
+        previewPhase: "idle",
         preview: null,
         previewFailure: null,
       },
-      effects: [{ effect: 'start' }],
+      effects: [{ effect: "start" }],
     }
   }
 
-  static transition(state: RemarkableOverlayState, input: RemarkableInput): RemarkableStep {
-    if (input.input === 'started') return RemarkableModel.started(state, input.result)
-    else if (input.input === 'auto-preview-toggled')
+  static transition(state: RemarkableOverlayState, input: RemarkableInput): RemarkableStep
+  {
+    if (input.input === "started") return RemarkableModel.started(state, input.result)
+    else if (input.input === "auto-preview-toggled")
       return RemarkableModel.autoPreviewToggled(state, input.enabled)
-    else if (input.input === 'source-selected')
+    else if (input.input === "source-selected")
       return RemarkableModel.sourceSelected(state, input.source)
-    else if (input.input === 'pages-loaded') return RemarkableModel.pagesLoaded(state, input.result)
-    else if (input.input === 'page-selected')
+    else if (input.input === "pages-loaded") return RemarkableModel.pagesLoaded(state, input.result)
+    else if (input.input === "page-selected")
       return RemarkableModel.pageSelected(state, input.pageId)
-    else if (input.input === 'confirm') return RemarkableModel.confirmed(state)
-    else if (input.input === 'rendered') return RemarkableModel.rendered(state, input.result)
-    else if (input.input === 'inserted') return RemarkableModel.inserted(state, input.inserted)
-    else if (input.input === 'retry') return RemarkableModel.retried(state)
-    else if (input.input === 'preview-requested') return RemarkableModel.previewRequested(state)
-    else if (input.input === 'previewed')
+    else if (input.input === "confirm") return RemarkableModel.confirmed(state)
+    else if (input.input === "rendered") return RemarkableModel.rendered(state, input.result)
+    else if (input.input === "inserted") return RemarkableModel.inserted(state, input.inserted)
+    else if (input.input === "retry") return RemarkableModel.retried(state)
+    else if (input.input === "preview-requested") return RemarkableModel.previewRequested(state)
+    else if (input.input === "previewed")
       return RemarkableModel.previewed(state, input.previewFor, input.result)
-    else if (input.input === 'close') return RemarkableModel.step(state, { effect: 'close' })
+    else if (input.input === "close") return RemarkableModel.step(state, { effect: "close" })
     else throw new Error(`Unknown reMarkable input: ${JSON.stringify(input)}`)
   }
 
@@ -134,39 +137,44 @@ export class RemarkableModel {
    * until a page list arrives the current page is assumed usable and the first confirm is what
    * finds out.
    */
-  static canUseCurrentPage(state: RemarkableOverlayState): boolean {
+  static canUseCurrentPage(state: RemarkableOverlayState): boolean
+  {
     return state.pages === null || state.pages.currentPageNumber !== null
   }
 
-  static canConfirm(state: RemarkableOverlayState): boolean {
-    if (state.phase !== 'ready' || state.operationId === null) return false
-    if (state.source === 'current') return RemarkableModel.canUseCurrentPage(state)
-    else if (state.source === 'listed-page')
+  static canConfirm(state: RemarkableOverlayState): boolean
+  {
+    if (state.phase !== "ready" || state.operationId === null) return false
+    if (state.source === "current") return RemarkableModel.canUseCurrentPage(state)
+    else if (state.source === "listed-page")
       return state.pages !== null && state.selectedPageId !== null
     else throw new Error(`Unknown reMarkable source: ${JSON.stringify(state.source)}`)
   }
 
-  static canRetry(state: RemarkableOverlayState): boolean {
-    if (state.phase !== 'failed'
+  static canRetry(state: RemarkableOverlayState): boolean
+  {
+    if (state.phase !== "failed"
       || state.operationId === null
       || state.failure === null
       || state.failedAction === null
-      || state.failedAction === 'start'
+      || state.failedAction === "start"
       || !state.failure.retryable) return false
-    return state.failure.code === 'device-unreachable' || state.failure.code === 'device-busy'
+    return state.failure.code === "device-unreachable" || state.failure.code === "device-busy"
   }
 
-  static canChooseSource(state: RemarkableOverlayState): boolean {
-    return state.phase === 'ready'
+  static canChooseSource(state: RemarkableOverlayState): boolean
+  {
+    return state.phase === "ready"
   }
 
   private static started(
     state: RemarkableOverlayState,
     result: RemarkableResult<RemarkableOpenedOperation>,
-  ): RemarkableStep {
-    if (state.phase !== 'starting') return RemarkableModel.step(state)
+  ): RemarkableStep
+  {
+    if (state.phase !== "starting") return RemarkableModel.step(state)
     if (!result.ok)
-      return RemarkableModel.failed(state, 'start', result)
+      return RemarkableModel.failed(state, "start", result)
     const next = {
       ...state,
       operationId: result.value.operationId,
@@ -174,18 +182,19 @@ export class RemarkableModel {
       autoPreviewOnOpen: result.value.autoPreviewOnOpen,
       failure: null,
     }
-    if (state.source === 'current') {
-      const ready: RemarkableOverlayState = { ...next, phase: 'ready' }
+    if (state.source === "current")
+    {
+      const ready: RemarkableOverlayState = { ...next, phase: "ready" }
       // The one place the card touches the tablet without being asked, and only because the user
       // said it may. Everything else about the first render is unchanged.
       return next.autoPreviewOnOpen
-        ? RemarkableModel.previewStep(ready, remarkableCurrentPreviewConst, { kind: 'current' })
+        ? RemarkableModel.previewStep(ready, remarkableCurrentPreviewConst, { kind: "current" })
         : RemarkableModel.step(ready)
     }
-    else if (state.source === 'listed-page')
+    else if (state.source === "listed-page")
       return RemarkableModel.step(
-        { ...next, phase: 'loading-pages' },
-        { effect: 'pages', operationId: result.value.operationId },
+        { ...next, phase: "loading-pages" },
+        { effect: "pages", operationId: result.value.operationId },
       )
     else throw new Error(`Unknown reMarkable source: ${JSON.stringify(state.source)}`)
   }
@@ -193,38 +202,42 @@ export class RemarkableModel {
   private static sourceSelected(
     state: RemarkableOverlayState,
     source: RemarkableOverlaySource,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     if (!RemarkableModel.canChooseSource(state) || state.source === source)
       return RemarkableModel.step(state)
-    if (source === 'current')
+    if (source === "current")
       return RemarkableModel.canUseCurrentPage(state)
         ? RemarkableModel.step(RemarkableModel.previewCleared({ ...state, source }))
         : RemarkableModel.step(state)
-    else if (source === 'listed-page') {
+    else if (source === "listed-page")
+    {
       if (state.pages !== null)
         return RemarkableModel.previewing({ ...state, source }, state.selectedPageId)
       if (state.operationId === null) return RemarkableModel.step({ ...state, source })
       return RemarkableModel.step(
         RemarkableModel.previewCleared(
-          { ...state, source, phase: 'loading-pages', failure: null },
+          { ...state, source, phase: "loading-pages", failure: null },
         ),
-        { effect: 'pages', operationId: state.operationId },
+        { effect: "pages", operationId: state.operationId },
       )
-    } else throw new Error(`Unknown reMarkable source: ${JSON.stringify(source)}`)
+    }
+    else throw new Error(`Unknown reMarkable source: ${JSON.stringify(source)}`)
   }
 
   private static pagesLoaded(
     state: RemarkableOverlayState,
     result: RemarkableResult<RemarkableOpenDocumentPages>,
-  ): RemarkableStep {
-    if (state.phase !== 'loading-pages' || state.source !== 'listed-page')
+  ): RemarkableStep
+  {
+    if (state.phase !== "loading-pages" || state.source !== "listed-page")
       return RemarkableModel.step(state)
-    if (!result.ok) return RemarkableModel.failed(state, 'pages', result)
+    if (!result.ok) return RemarkableModel.failed(state, "pages", result)
     const current = result.value.pages.find((page) => page.number === result.value.currentPageNumber)
     const selectedPageId = current?.pageId ?? null
     return RemarkableModel.previewing({
       ...state,
-      phase: 'ready',
+      phase: "ready",
       pages: result.value,
       selectedPageId,
       failure: null,
@@ -240,31 +253,34 @@ export class RemarkableModel {
   private static previewing(
     state: RemarkableOverlayState,
     pageId: string | null,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     if (pageId === null || state.operationId === null)
       return RemarkableModel.step(RemarkableModel.previewCleared(state))
-    return RemarkableModel.previewStep(state, pageId, { kind: 'listed-page', pageId })
+    return RemarkableModel.previewStep(state, pageId, { kind: "listed-page", pageId })
   }
 
-  private static previewCleared(state: RemarkableOverlayState): RemarkableOverlayState {
-    return { ...state, previewFor: null, previewPhase: 'idle', preview: null, previewFailure: null }
+  private static previewCleared(state: RemarkableOverlayState): RemarkableOverlayState
+  {
+    return { ...state, previewFor: null, previewPhase: "idle", preview: null, previewFailure: null }
   }
 
   private static previewStep(
     state: RemarkableOverlayState,
     previewFor: string,
     target: RemarkableRenderTarget,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     if (state.operationId === null) return RemarkableModel.step(state)
     return RemarkableModel.step(
       {
         ...state,
         previewFor,
-        previewPhase: 'loading',
+        previewPhase: "loading",
         preview: null,
         previewFailure: null,
       },
-      { effect: 'preview', operationId: state.operationId, previewFor, target },
+      { effect: "preview", operationId: state.operationId, previewFor, target },
     )
   }
 
@@ -280,41 +296,47 @@ export class RemarkableModel {
   private static autoPreviewToggled(
     state: RemarkableOverlayState,
     enabled: boolean,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     if (state.autoPreviewOnOpen === enabled) return RemarkableModel.step(state)
     const next = { ...state, autoPreviewOnOpen: enabled }
-    const save: RemarkableEffect = { effect: 'save-auto-preview', enabled }
-    if (!enabled || state.previewPhase !== 'idle' || state.source !== 'current'
+    const save: RemarkableEffect = { effect: "save-auto-preview", enabled }
+    if (!enabled || state.previewPhase !== "idle" || state.source !== "current"
       || !RemarkableModel.canUseCurrentPage(state)
-      || state.phase !== 'ready'
+      || state.phase !== "ready"
       || state.operationId === null)
       return RemarkableModel.step(next, save)
     const previewed = RemarkableModel.previewStep(
       next,
       remarkableCurrentPreviewConst,
-      { kind: 'current' },
+      { kind: "current" },
     )
     return { state: previewed.state, effects: [save, ...previewed.effects] }
   }
 
-  private static previewRequested(state: RemarkableOverlayState): RemarkableStep {
-    if (state.phase !== 'ready'
+  private static previewRequested(state: RemarkableOverlayState): RemarkableStep
+  {
+    if (state.phase !== "ready"
       || state.operationId === null
-      || state.previewPhase === 'loading')
+      || state.previewPhase === "loading")
       return RemarkableModel.step(state)
     const asked = { ...state, currentPageRefused: false }
-    if (state.source === 'current') {
+    if (state.source === "current")
+    {
       if (!RemarkableModel.canUseCurrentPage(state)) return RemarkableModel.step(state)
       return RemarkableModel.previewStep(
         asked,
         remarkableCurrentPreviewConst,
-        { kind: 'current' },
+        { kind: "current" },
       )
-    } else if (state.source === 'listed-page') {
+    }
+    else if (state.source === "listed-page")
+    {
       const pageId = state.selectedPageId
       if (pageId === null) return RemarkableModel.step(state)
-      return RemarkableModel.previewStep(asked, pageId, { kind: 'listed-page', pageId })
-    } else throw new Error(`Unknown reMarkable source: ${JSON.stringify(state.source)}`)
+      return RemarkableModel.previewStep(asked, pageId, { kind: "listed-page", pageId })
+    }
+    else throw new Error(`Unknown reMarkable source: ${JSON.stringify(state.source)}`)
   }
 
   /** Late answers are dropped: the pane always draws the page the user is looking at now. */
@@ -322,19 +344,20 @@ export class RemarkableModel {
     state: RemarkableOverlayState,
     previewFor: string,
     result: RemarkableResult<RemarkablePagePreview>,
-  ): RemarkableStep {
-    if (state.previewFor !== previewFor || state.previewPhase !== 'loading')
+  ): RemarkableStep
+  {
+    if (state.previewFor !== previewFor || state.previewPhase !== "loading")
       return RemarkableModel.step(state)
     if (!result.ok)
       return RemarkableModel.step({
         ...state,
-        previewPhase: 'failed',
+        previewPhase: "failed",
         preview: null,
         previewFailure: result,
       })
     return RemarkableModel.step({
       ...state,
-      previewPhase: 'ready',
+      previewPhase: "ready",
       preview: result.value,
       previewFailure: null,
     })
@@ -343,102 +366,109 @@ export class RemarkableModel {
   private static currentPageUnavailable(
     state: RemarkableOverlayState,
     operationId: string,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     const next = RemarkableModel.previewCleared({
       ...state,
-      source: 'listed-page',
+      source: "listed-page",
       failure: null,
       failedAction: null,
       outputPath: null,
       currentPageRefused: true,
     })
     if (state.pages !== null)
-      return RemarkableModel.previewing({ ...next, phase: 'ready' }, next.selectedPageId)
+      return RemarkableModel.previewing({ ...next, phase: "ready" }, next.selectedPageId)
     return RemarkableModel.step(
-      { ...next, phase: 'loading-pages' },
-      { effect: 'pages', operationId },
+      { ...next, phase: "loading-pages" },
+      { effect: "pages", operationId },
     )
   }
 
-  private static pageSelected(state: RemarkableOverlayState, pageId: string): RemarkableStep {
-    if (state.phase !== 'ready'
-      || state.source !== 'listed-page'
+  private static pageSelected(state: RemarkableOverlayState, pageId: string): RemarkableStep
+  {
+    if (state.phase !== "ready"
+      || state.source !== "listed-page"
       || state.pages === null
       || !state.pages.pages.some((page) => page.pageId === pageId))
       return RemarkableModel.step(state)
     return RemarkableModel.previewing({ ...state, selectedPageId: pageId }, pageId)
   }
 
-  private static confirmed(state: RemarkableOverlayState): RemarkableStep {
+  private static confirmed(state: RemarkableOverlayState): RemarkableStep
+  {
     if (!RemarkableModel.canConfirm(state) || state.operationId === null)
       return RemarkableModel.step(state)
     const target = RemarkableModel.targetOf(state)
     return RemarkableModel.step(
       {
         ...state,
-        phase: 'rendering',
+        phase: "rendering",
         failure: null,
         outputPath: null,
         failedAction: null,
         currentPageRefused: false,
       },
-      { effect: 'render', operationId: state.operationId, target },
+      { effect: "render", operationId: state.operationId, target },
     )
   }
 
   private static rendered(
     state: RemarkableOverlayState,
     result: RemarkableResult<RemarkableRenderedPage>,
-  ): RemarkableStep {
-    if (state.phase !== 'rendering') return RemarkableModel.step(state)
+  ): RemarkableStep
+  {
+    if (state.phase !== "rendering") return RemarkableModel.step(state)
     // A document IS open, so this is not a dead end: the pages are still listable, only the tablet's
     // idea of a current page is missing. Move the user to the choice that still works rather than
     // showing an error they can do nothing about.
-    if (!result.ok && result.code === 'no-open-page' && state.operationId !== null)
+    if (!result.ok && result.code === "no-open-page" && state.operationId !== null)
       return RemarkableModel.currentPageUnavailable(state, state.operationId)
-    if (!result.ok) return RemarkableModel.failed(state, 'render', result)
+    if (!result.ok) return RemarkableModel.failed(state, "render", result)
     return RemarkableModel.step(
       {
         ...state,
-        phase: 'output-ready',
+        phase: "output-ready",
         failure: null,
         failedAction: null,
         outputPath: result.value.outputPath,
       },
-      { effect: 'insert', path: result.value.insertText },
+      { effect: "insert", path: result.value.insertText },
     )
   }
 
-  private static inserted(state: RemarkableOverlayState, inserted: boolean): RemarkableStep {
-    if (state.phase !== 'output-ready' || state.outputPath === null)
+  private static inserted(state: RemarkableOverlayState, inserted: boolean): RemarkableStep
+  {
+    if (state.phase !== "output-ready" || state.outputPath === null)
       return RemarkableModel.step(state)
-    return RemarkableModel.step(state, ...(inserted ? [{ effect: 'close' } as const] : []))
+    return RemarkableModel.step(state, ...(inserted ? [{ effect: "close" } as const] : []))
   }
 
-  private static retried(state: RemarkableOverlayState): RemarkableStep {
+  private static retried(state: RemarkableOverlayState): RemarkableStep
+  {
     if (!RemarkableModel.canRetry(state) || state.operationId === null)
       return RemarkableModel.step(state)
-    if (state.failedAction === 'pages')
+    if (state.failedAction === "pages")
       return RemarkableModel.step(
-        { ...state, phase: 'loading-pages', failure: null },
-        { effect: 'pages', operationId: state.operationId },
+        { ...state, phase: "loading-pages", failure: null },
+        { effect: "pages", operationId: state.operationId },
       )
-    else if (state.failedAction === 'render')
+    else if (state.failedAction === "render")
       return RemarkableModel.step(
-        { ...state, phase: 'rendering', failure: null },
-        { effect: 'render', operationId: state.operationId, target: RemarkableModel.targetOf(state) },
+        { ...state, phase: "rendering", failure: null },
+        { effect: "render", operationId: state.operationId, target: RemarkableModel.targetOf(state) },
       )
-    else if (state.failedAction === 'start' || state.failedAction === null)
+    else if (state.failedAction === "start" || state.failedAction === null)
       return RemarkableModel.step(state)
     else throw new Error(`Unknown failed reMarkable action: ${JSON.stringify(state.failedAction)}`)
   }
 
-  private static targetOf(state: RemarkableOverlayState): RemarkableRenderTarget {
-    if (state.source === 'current') return { kind: 'current' }
-    else if (state.source === 'listed-page' && state.selectedPageId !== null)
-      return { kind: 'listed-page', pageId: state.selectedPageId }
-    else if (state.source === 'listed-page')
-      throw new Error('A listed reMarkable page target requires a selected page ID')
+  private static targetOf(state: RemarkableOverlayState): RemarkableRenderTarget
+  {
+    if (state.source === "current") return { kind: "current" }
+    else if (state.source === "listed-page" && state.selectedPageId !== null)
+      return { kind: "listed-page", pageId: state.selectedPageId }
+    else if (state.source === "listed-page")
+      throw new Error("A listed reMarkable page target requires a selected page ID")
     else throw new Error(`Unknown reMarkable source: ${JSON.stringify(state.source)}`)
   }
 
@@ -446,10 +476,11 @@ export class RemarkableModel {
     state: RemarkableOverlayState,
     failedAction: Exclude<RemarkableFailedAction, null>,
     failure: RemarkableFailure,
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     return RemarkableModel.step({
       ...state,
-      phase: 'failed',
+      phase: "failed",
       failure,
       failedAction,
       outputPath: null,
@@ -459,7 +490,8 @@ export class RemarkableModel {
   private static step(
     state: RemarkableOverlayState,
     ...effects: readonly RemarkableEffect[]
-  ): RemarkableStep {
+  ): RemarkableStep
+  {
     return { state, effects }
   }
 }

@@ -1,29 +1,30 @@
-import { useState } from 'react'
+import { useState } from "react"
 
 import type {
   SessionSubagentEntry,
   SessionSubagentHeader,
   SessionSubagentTranscript,
-} from '../../../lib-orchestrator/sessionTasks/sessionTasksApi.types'
-import { SessionTaskGlyphs } from '../views/sessionsTree/sessionTaskRows'
-import { useFollowEnd } from './useFollowEnd'
-import './taskView.css'
+} from "../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import { SessionTaskGlyphs } from "../views/sessionsTree/sessionTaskRows"
+import { useFollowEnd } from "./useFollowEnd"
+import "./taskView.css"
 
 /**
  * One sub-agent's transcript. Every text in it is the agent's or a tool's own, so it is drawn as
  * plain text, never as Markdown or HTML, with terminal control sequences removed.
  */
 export function SubagentTranscriptView(props: {
-  transcript: Extract<SessionSubagentTranscript, { kind: 'transcript' }>
-}): React.JSX.Element {
+  transcript: Extract<SessionSubagentTranscript, { kind: "transcript" }>
+}): React.JSX.Element
+{
   const { transcript } = props
   const [entries, setEntries] = useState<HTMLDivElement | null>(null)
-  const running = transcript.header.state === 'running'
+  const running = transcript.header.state === "running"
   // A running agent opens at its latest step, a settled one at its prompt.
   useFollowEnd(entries, running)
 
-  const prompt = transcript.entries.filter((entry) => entry.kind === 'prompt')
-  const steps = transcript.entries.filter((entry) => entry.kind !== 'prompt')
+  const prompt = transcript.entries.filter((entry) => entry.kind === "prompt")
+  const steps = transcript.entries.filter((entry) => entry.kind !== "prompt")
   const step = running ? SubagentTranscriptText.stepOf(steps) : null
   return (
     <div className="task-view">
@@ -38,29 +39,32 @@ export function SubagentTranscriptView(props: {
   )
 }
 
-function SubagentTranscriptHeader(props: { header: SessionSubagentHeader }): React.JSX.Element {
+function SubagentTranscriptHeader(props: { header: SessionSubagentHeader }): React.JSX.Element
+{
   const { header } = props
   const facts = [
     SessionTaskGlyphs.titleOf(header.state),
     header.model,
-    header.contextTokens === null ? null : `${header.contextTokens.toLocaleString('en-US')} context tokens`,
+    header.contextTokens === null ? null : `${header.contextTokens.toLocaleString("en-US")} context tokens`,
   ].filter((fact): fact is string => fact !== null)
   return (
     <header className="task-view__header">
       <div className="task-view__title">
-        {header.description === '' || header.description === header.agentType
+        {header.description === "" || header.description === header.agentType
           ? header.agentType
           : `${header.agentType}: ${header.description}`}
       </div>
-      <div className="task-view__facts" data-state={header.state}>{facts.join(' · ')}</div>
+      <div className="task-view__facts" data-state={header.state}>{facts.join(" · ")}</div>
     </header>
   )
 }
 
-export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }): React.JSX.Element {
+export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }): React.JSX.Element
+{
   const { entry } = props
-  switch (entry.kind) {
-    case 'prompt':
+  switch (entry.kind)
+  {
+    case "prompt":
       return (
         <div className="task-view__entry task-view__entry--prompt">
           <div className="task-view__label">Prompt</div>
@@ -68,7 +72,7 @@ export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }):
           {entry.truncated && <div className="task-view__cut">The rest of this text is cut.</div>}
         </div>
       )
-    case 'message':
+    case "message":
       return (
         <div className="task-view__entry task-view__entry--message" data-role={entry.role}>
           <div className="task-view__label">{SubagentTranscriptText.roleOf(entry.role)}</div>
@@ -76,7 +80,7 @@ export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }):
           {entry.truncated && <div className="task-view__cut">The rest of this text is cut.</div>}
         </div>
       )
-    case 'tool':
+    case "tool":
       return (
         <div className="task-view__entry task-view__entry--tool" data-failed={entry.failed || undefined}>
           <div className="task-view__line">
@@ -88,7 +92,7 @@ export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }):
           {entry.outputTruncated && <div className="task-view__cut">The rest of this output is cut.</div>}
         </div>
       )
-    case 'edit':
+    case "edit":
       return (
         <div className="task-view__entry task-view__entry--edit">
           <div className="task-view__line">
@@ -97,18 +101,18 @@ export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }):
             <span className="task-view__added">+{entry.added}</span>
             <span className="task-view__removed">-{entry.removed}</span>
           </div>
-          {entry.preview !== '' && <SubagentEditPreview preview={SubagentTranscriptText.plainOf(entry.preview)} />}
+          {entry.preview !== "" && <SubagentEditPreview preview={SubagentTranscriptText.plainOf(entry.preview)} />}
         </div>
       )
-    case 'thinking':
+    case "thinking":
       return <div className="task-view__marker">Thinking</div>
-    case 'compact':
+    case "compact":
       return <div className="task-view__divider" role="separator">Context compacted</div>
-    case 'interrupted':
+    case "interrupted":
       return <div className="task-view__marker task-view__marker--stop">Interrupted by the user</div>
-    case 'encrypted':
+    case "encrypted":
       return <div className="task-view__marker">encrypted message</div>
-    case 'error':
+    case "error":
       return (
         <div className="task-view__entry task-view__entry--error">
           <div className="task-view__label">Error</div>
@@ -119,59 +123,66 @@ export function SubagentTranscriptEntry(props: { entry: SessionSubagentEntry }):
   }
 }
 
-function SubagentOutputPreview(props: { text: string }): React.JSX.Element {
+function SubagentOutputPreview(props: { text: string }): React.JSX.Element
+{
   const [all, setAll] = useState(false)
-  const lines = props.text.split('\n')
+  const lines = props.text.split("\n")
   const long = lines.length > SubagentTranscriptText.outputLinesConst
-  const shown = long && !all ? lines.slice(0, SubagentTranscriptText.outputLinesConst).join('\n') : props.text
+  const shown = long && !all ? lines.slice(0, SubagentTranscriptText.outputLinesConst).join("\n") : props.text
   return (
     <>
       <pre className="task-view__output">{shown}</pre>
       {long && (
         <button type="button" className="task-view__more" onClick={() => setAll(!all)}>
-          {all ? 'Show less' : `Show all ${lines.length} lines`}
+          {all ? "Show less" : `Show all ${lines.length} lines`}
         </button>
       )}
     </>
   )
 }
 
-function SubagentEditPreview(props: { preview: string }): React.JSX.Element {
+function SubagentEditPreview(props: { preview: string }): React.JSX.Element
+{
   return (
     <pre className="task-view__output task-view__output--diff">
-      {props.preview.split('\n').map((line, index) => (
-        <span key={index} className="task-view__diff-line" data-sign={SubagentTranscriptText.signOf(line)}>{line}{'\n'}</span>
+      {props.preview.split("\n").map((line, index) => (
+        <span key={index} className="task-view__diff-line" data-sign={SubagentTranscriptText.signOf(line)}>{line}{"\n"}</span>
       ))}
     </pre>
   )
 }
 
-export class SubagentTranscriptText {
+export class SubagentTranscriptText
+{
   static readonly outputLinesConst = 20
   // CSI, OSC and the two-character escapes: what a tool's coloured output leaves in its text.
   // eslint-disable-next-line no-control-regex -- strips ANSI escape sequences from tool output
   private static readonly controlPatternConst = /\u001b\[[0-?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|\u001b[@-Z\\-_]/g
 
-  static plainOf(text: string): string {
-    return text.replace(SubagentTranscriptText.controlPatternConst, '')
+  static plainOf(text: string): string
+  {
+    return text.replace(SubagentTranscriptText.controlPatternConst, "")
   }
 
-  static roleOf(role: Extract<SessionSubagentEntry, { kind: 'message' }>['role']): string {
-    if (role === 'assistant') return 'Agent'
-    else if (role === 'user') return 'User'
+  static roleOf(role: Extract<SessionSubagentEntry, { kind: "message" }>["role"]): string
+  {
+    if (role === "assistant") return "Agent"
+    else if (role === "user") return "User"
     else throw new Error(`Unknown message role: ${JSON.stringify(role satisfies never)}`)
   }
 
-  static signOf(line: string): 'added' | 'removed' | 'context' {
-    if (line.startsWith('+')) return 'added'
-    else if (line.startsWith('-')) return 'removed'
-    else return 'context'
+  static signOf(line: string): "added" | "removed" | "context"
+  {
+    if (line.startsWith("+")) return "added"
+    else if (line.startsWith("-")) return "removed"
+    else return "context"
   }
 
   /** What a running agent does now: the call still waiting for its result, else that it works. */
-  static stepOf(steps: readonly SessionSubagentEntry[]): string {
+  static stepOf(steps: readonly SessionSubagentEntry[]): string
+  {
     const last = steps.at(-1)
-    if (last?.kind === 'tool' && last.output === null) return `Now: ${last.tool} ${SubagentTranscriptText.plainOf(last.summary)}`
-    return 'Working…'
+    if (last?.kind === "tool" && last.output === null) return `Now: ${last.tool} ${SubagentTranscriptText.plainOf(last.summary)}`
+    return "Working…"
   }
 }

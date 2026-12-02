@@ -202,7 +202,7 @@ are refused; omit `--number` when no external reference applies.
 | Reopen/finalize | `sessions reopen\|finalize <session selector> [--working-directory PATH]`; `finalize` also takes `--expect stop` and `--acknowledge-setup HASH` |
 | Read a session's worktree | `sessions worktree <session selector>\|--self [--working-directory PATH]` |
 | Conflicts of an SVN Finish | `sessions conflicts <session selector>\|--self`; `sessions resolve-conflict ... --path\|--paths-file\|--all --option`; see Worktree sessions below |
-| Finish a worktree | `sessions finish-worktree <session selector>\|--self --choice commit\|discard\|keep [--acknowledge-setup HASH] [--confirm-working] [--agent] [--refresh-preparation]` |
+| Finish a worktree | `sessions finish-worktree <session selector>\|--self --choice commit\|discard\|keep [--acknowledge-setup HASH] [--confirm-working] [--agent] [--refresh-preparation] [--reason TEXT]` |
 | End a Finish, go on working | `sessions back-to-work <session selector>\|--self`; see Worktree sessions below |
 | Update a main copy | `sessions update-main <session selector>\|--self [--confirm-live ID,ID]` |
 | Worktree results | `sessions worktree-results [--tag TAG] [--session-id ID] [--unacknowledged]`, `sessions acknowledge-worktree-result --action-id ID` |
@@ -517,6 +517,34 @@ names the expected one: correct the first line and propose again. A stored propo
 `findings`, the hints the review shows under the text (for example a first line over 100
 characters); they do not stop it, but fix them and propose again when you can.
 
+**Take every Session action up to the person's click.** A worker prepares what Session actions can
+do and leaves only the final press to the person: the commit review below, or a Discard request. Never
+end with "press X in Session actions" when you can bring it there yourself.
+
+**Take your worktree to the commit button.** When your work in a worktree is done, bring it to the
+one press left to the person:
+
+1. `commit propose --self --message-file FILE`.
+2. `sessions finish-worktree --self --choice commit`. It answers once the Finish is saved; a
+   `worker-busy` wait goes on by itself after your turn ends, so end the turn instead of polling.
+3. Jamat updates the worktree, settles conflicts (it hands you any it cannot settle) and runs the
+   agreed checks. Failed checks come back to you with their log: fix, propose again and repeat step 2.
+4. It stops at `waiting-for-review` ("Ready for validation"). The person presses **Publish verified
+   changes** in Session actions; you never approve or commit.
+
+Follow it with `sessions worktree --self`. `"Worktree synced; Finish not started"` means an
+automatic sync after your proposal updated the worktree and nothing runs: step 2 starts the Finish.
+
+**Ask for Discard when the worktree is not needed.** When the work landed elsewhere (another session
+committed it, the ticket was solved another way) or the changes are worthless, run
+`sessions finish-worktree --self --choice discard --reason "Landed in r1234 from session 041"`. A
+worktree with changes is not removed: Jamat records the request as the wait `discard-requested`
+("Discard requested"), opens Session actions with **Discard** first and your reason in its summary,
+and the person confirms or chooses **Commit & merge** or **Keep worktree**. A clean worktree is
+discarded at once. `--reason` is one line of at most 800 characters and goes only with `--choice
+discard`. While a Finish runs, the request answers `conflict` (`merge-pending`); while the person holds
+the Finish, `person-only`.
+
 **SVN in a worktree.** A worker's `svn`, and the `svn` of a session started inside its worktree,
 runs through a Jamat shim. It passes reads (`status`, `info`, `log`, `diff`, `cat`, `list`, `blame`,
 `propget`, `proplist`, `export`, `help`) and the local writes below when every path, `--targets`
@@ -564,6 +592,14 @@ was asked for), and `receipts`, the SVN commits from this session's split or int
 `actions.sections` holds the complete retained history plus current sections, with timestamps,
 step bodies and admitted buttons. Closed sections have no executable controls. Legacy `workflow` remains beside it. Older peers can omit optional bodies/actions; do
 not infer an unsupported button from their absence.
+
+**Every button names its command.** Each action of `worktreeView.actions`, `workflow.actions` and
+`actions.sections[].actions` carries `command` (the operation and body the button sends) and, in a local
+answer, `cli`: the arguments to run after the same wrapper, for example `"sessions finish-worktree --self
+--choice commit"` for **Commit & merge**, **Inspect and resume saved operation** or **Try again**
+(`finish-again`). The label is for the person; run the `cli` line, never guess one from the label. An
+action without `cli` is the person's (Accept failed checks, Review corrective changes, Environment is
+ready, Open in VS Code): ask for it. An older build sends neither field.
 
 **Removal after the session's end.** A worktree also goes without Finish once its session's process
 ended, when a commit from the split went into it, or a Finish or Discard could not remove it because

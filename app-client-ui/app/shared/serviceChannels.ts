@@ -1,1 +1,1 @@
-export { ServiceChannels } from '../../../lib-orchestrator/clientApi/serviceChannels'
+export { ServiceChannels } from "../../../lib-orchestrator/clientApi/serviceChannels"

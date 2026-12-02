@@ -1,10 +1,10 @@
 import type {
   SessionAgentId,
   SessionInfo,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { AgentSettings, type AgentSettingsValue } from '../../shared/agentSettings'
-import { SessionContextUsage } from '../sessionModel/sessionContextUsage'
-import type { SessionModelHeld } from '../sessionModel/sessionModelStore'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { AgentSettings, type AgentSettingsValue } from "../../shared/agentSettings"
+import { SessionContextUsage } from "../sessionModel/sessionContextUsage"
+import type { SessionModelHeld } from "../sessionModel/sessionModelStore"
 
 export interface ContextCompactionPanelValue {
   agentId: SessionAgentId
@@ -17,14 +17,16 @@ export interface ContextCompactionPanelValue {
   message: string
 }
 
-export class ContextCompactionPanelModel {
+export class ContextCompactionPanelModel
+{
   static of(
     session: SessionInfo | null,
     reading: SessionModelHeld | null,
     settings: AgentSettingsValue | null,
     now = Date.now(),
-  ): ContextCompactionPanelValue | null {
-    if (session === null || session.kind !== 'agent' || session.life !== 'live') return null
+  ): ContextCompactionPanelValue | null
+  {
+    if (session === null || session.kind !== "agent" || session.life !== "live") return null
     if (session.agent === undefined || reading === null || settings === null) return null
     if (SessionContextUsage.isStale(now - reading.readAt)) return null
     const percent = SessionContextUsage.percentOf(reading.info)
@@ -46,10 +48,11 @@ export class ContextCompactionPanelModel {
     }
   }
 
-  private static agentLabel(agentId: SessionAgentId): string {
-    if (agentId === 'claude') return 'Claude'
-    else if (agentId === 'codex') return 'Codex'
-    else if (agentId === 'antigravity') return 'Antigravity'
+  private static agentLabel(agentId: SessionAgentId): string
+  {
+    if (agentId === "claude") return "Claude"
+    else if (agentId === "codex") return "Codex"
+    else if (agentId === "antigravity") return "Antigravity"
     else
       throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }

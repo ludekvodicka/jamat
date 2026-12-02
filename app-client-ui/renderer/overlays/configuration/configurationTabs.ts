@@ -1,20 +1,20 @@
-import { AccountsTab } from './tabs/accounts/accountsTab'
-import { CatalogEntries } from '../../../shared/catalogEntries'
-import type { ConfigurationTabDescriptor, ConfigurationTabId } from './configurationTab.types'
-import { AgentSettingsTab } from './tabs/agents/agentSettingsTab'
-import { AutolauncherSettingsTab } from './tabs/autolauncher/autolauncherSettingsTab'
-import { ProjectsSettingsTab } from './tabs/projects/projectsSettingsTab'
-import { RemarkableSettingsTab } from './tabs/remarkable/remarkableSettingsTab'
-import { RemarkableStorageSettingsTab } from './tabs/remarkableStorage/remarkableStorageSettingsTab'
-import { RemoteControlConnectTab } from './tabs/remoteControl/remoteControlConnectTab'
-import { RemoteControlConnectionsTab } from './tabs/remoteControl/remoteControlConnectionsTab'
-import { RemoteControlThisComputerTab } from './tabs/remoteControl/remoteControlThisComputerTab'
-import { SessionGroupsSettingsTab } from './tabs/sessionGroups/sessionGroupsSettingsTab'
-import { SnapinsSettingsTab } from './tabs/snapins/snapinsSettingsTab'
-import { UiSettingsTab } from './tabs/ui/uiSettingsTab'
-import { VersioningSettingsTab } from './tabs/versioning/versioningSettingsTab'
-import { WindowSettingsTab } from './tabs/window/windowSettingsTab'
-import { WorktreesSettingsTab } from './tabs/worktrees/worktreesSettingsTab'
+import { AccountsTab } from "./tabs/accounts/accountsTab"
+import { CatalogEntries } from "../../../shared/catalogEntries"
+import type { ConfigurationTabDescriptor, ConfigurationTabId } from "./configurationTab.types"
+import { AgentSettingsTab } from "./tabs/agents/agentSettingsTab"
+import { AutolauncherSettingsTab } from "./tabs/autolauncher/autolauncherSettingsTab"
+import { ProjectsSettingsTab } from "./tabs/projects/projectsSettingsTab"
+import { RemarkableSettingsTab } from "./tabs/remarkable/remarkableSettingsTab"
+import { RemarkableStorageSettingsTab } from "./tabs/remarkableStorage/remarkableStorageSettingsTab"
+import { RemoteControlConnectTab } from "./tabs/remoteControl/remoteControlConnectTab"
+import { RemoteControlConnectionsTab } from "./tabs/remoteControl/remoteControlConnectionsTab"
+import { RemoteControlThisComputerTab } from "./tabs/remoteControl/remoteControlThisComputerTab"
+import { SessionGroupsSettingsTab } from "./tabs/sessionGroups/sessionGroupsSettingsTab"
+import { SnapinsSettingsTab } from "./tabs/snapins/snapinsSettingsTab"
+import { UiSettingsTab } from "./tabs/ui/uiSettingsTab"
+import { VersioningSettingsTab } from "./tabs/versioning/versioningSettingsTab"
+import { WindowSettingsTab } from "./tabs/window/windowSettingsTab"
+import { WorktreesSettingsTab } from "./tabs/worktrees/worktreesSettingsTab"
 
 /**
  * The one source of settings groups, read the way `AppCommands` reads its commands: whoever owns a
@@ -27,30 +27,31 @@ import { WorktreesSettingsTab } from './tabs/worktrees/worktreesSettingsTab'
  * with several screens is. A third level is a change to this file and to the walk below, not to the
  * frame.
  */
-export class ConfigurationTabs {
+export class ConfigurationTabs
+{
   private static readonly catalogConst: readonly ConfigurationTabDescriptor[] = [
-    { id: 'projects', title: 'Projects', order: 0, Component: ProjectsSettingsTab },
-    { id: 'ui', title: 'UI', order: 1, Component: UiSettingsTab },
-    { id: 'sessionGroups', title: 'Session groups', order: 2, Component: SessionGroupsSettingsTab },
-    { id: 'snapins', title: 'Snap-ins', order: 3, Component: SnapinsSettingsTab },
-    { id: 'agents', title: 'AI agents', order: 4, Component: AgentSettingsTab },
-    { id: 'accounts', title: 'Accounts', order: 4.5, Component: AccountsTab },
-    { id: 'versioning', title: 'Versioning', order: 5, Component: VersioningSettingsTab },
-    { id: 'worktrees', title: 'Worktrees', order: 6, Component: WorktreesSettingsTab },
+    { id: "projects", title: "Projects", order: 0, Component: ProjectsSettingsTab },
+    { id: "ui", title: "UI", order: 1, Component: UiSettingsTab },
+    { id: "sessionGroups", title: "Session groups", order: 2, Component: SessionGroupsSettingsTab },
+    { id: "snapins", title: "Snap-ins", order: 3, Component: SnapinsSettingsTab },
+    { id: "agents", title: "AI agents", order: 4, Component: AgentSettingsTab },
+    { id: "accounts", title: "Accounts", order: 4.5, Component: AccountsTab },
+    { id: "versioning", title: "Versioning", order: 5, Component: VersioningSettingsTab },
+    { id: "worktrees", title: "Worktrees", order: 6, Component: WorktreesSettingsTab },
     {
-      id: 'remarkable',
-      title: 'reMarkable',
+      id: "remarkable",
+      title: "reMarkable",
       order: 7,
       children: [
         {
-          id: 'remarkableConnection',
-          title: 'Connection',
+          id: "remarkableConnection",
+          title: "Connection",
           order: 0,
           Component: RemarkableSettingsTab,
         },
         {
-          id: 'remarkableStorage',
-          title: 'Storage',
+          id: "remarkableStorage",
+          title: "Storage",
           order: 1,
           Component: RemarkableStorageSettingsTab,
         },
@@ -63,32 +64,32 @@ export class ConfigurationTabs {
      * code, and the group id is where the two meet.
      */
     {
-      id: 'remoteControl',
-      title: 'Network',
+      id: "remoteControl",
+      title: "Network",
       order: 8,
       children: [
         {
-          id: 'remoteControlThisComputer',
-          title: 'This computer',
+          id: "remoteControlThisComputer",
+          title: "This computer",
           order: 0,
           Component: RemoteControlThisComputerTab,
         },
         {
-          id: 'remoteControlConnect',
-          title: 'Connect computer',
+          id: "remoteControlConnect",
+          title: "Connect computer",
           order: 1,
           Component: RemoteControlConnectTab,
         },
         {
-          id: 'remoteControlConnections',
-          title: 'Remote connections',
+          id: "remoteControlConnections",
+          title: "Remote connections",
           order: 2,
           Component: RemoteControlConnectionsTab,
         },
       ],
     },
-    { id: 'autolauncher', title: 'Autolauncher', order: 9, Component: AutolauncherSettingsTab },
-    { id: 'window', title: 'Window', order: 10, Component: WindowSettingsTab },
+    { id: "autolauncher", title: "Autolauncher", order: 9, Component: AutolauncherSettingsTab },
+    { id: "window", title: "Window", order: 10, Component: WindowSettingsTab },
   ]
 
   /**
@@ -102,10 +103,11 @@ export class ConfigurationTabs {
    */
   static ordered(
     tabs: readonly ConfigurationTabDescriptor[] = ConfigurationTabs.catalogConst,
-  ): readonly ConfigurationTabDescriptor[] {
+  ): readonly ConfigurationTabDescriptor[]
+  {
     CatalogEntries.assertUnique(
-      'configuration tabs',
-      'id',
+      "configuration tabs",
+      "id",
       ConfigurationTabs.flatten(tabs).map((node) => node.id),
     )
     return ConfigurationTabs.sortLevel(tabs)
@@ -114,9 +116,11 @@ export class ConfigurationTabs {
   /** Every node of the tree, parents before their own children, in the order they are drawn. */
   static flatten(
     tabs: readonly ConfigurationTabDescriptor[] = ConfigurationTabs.ordered(),
-  ): readonly ConfigurationTabDescriptor[] {
+  ): readonly ConfigurationTabDescriptor[]
+  {
     const flat: ConfigurationTabDescriptor[] = []
-    for (const node of tabs) {
+    for (const node of tabs)
+    {
       flat.push(node)
       flat.push(...ConfigurationTabs.flatten(node.children ?? []))
     }
@@ -126,7 +130,8 @@ export class ConfigurationTabs {
   /** The nodes that draw something. The dirty set, the selection and the pane all speak in these. */
   static screens(
     tabs: readonly ConfigurationTabDescriptor[] = ConfigurationTabs.ordered(),
-  ): readonly Extract<ConfigurationTabDescriptor, { Component: unknown }>[] {
+  ): readonly Extract<ConfigurationTabDescriptor, { Component: unknown }>[]
+  {
     return ConfigurationTabs.flatten(tabs)
       .filter((node): node is Extract<ConfigurationTabDescriptor, { Component: unknown }> =>
         node.Component !== undefined)
@@ -139,9 +144,12 @@ export class ConfigurationTabs {
   static screenOf(
     id: ConfigurationTabId,
     tabs: readonly ConfigurationTabDescriptor[] = ConfigurationTabs.ordered(),
-  ): Extract<ConfigurationTabDescriptor, { Component: unknown }> | null {
-    for (const node of tabs) {
-      if (node.Component !== undefined) {
+  ): Extract<ConfigurationTabDescriptor, { Component: unknown }> | null
+  {
+    for (const node of tabs)
+    {
+      if (node.Component !== undefined)
+      {
         if (node.id === id) return node
         continue
       }
@@ -154,15 +162,17 @@ export class ConfigurationTabs {
 
   private static sortLevel(
     tabs: readonly ConfigurationTabDescriptor[],
-  ): readonly ConfigurationTabDescriptor[] {
+  ): readonly ConfigurationTabDescriptor[]
+  {
     CatalogEntries.assertUnique(
-      'configuration tabs',
-      'order',
+      "configuration tabs",
+      "order",
       tabs.map((node) => node.order),
     )
     return [...tabs]
       .sort((left, right) => left.order - right.order)
-      .map((node) => {
+      .map((node) =>
+      {
         if (node.Component !== undefined) return node
         if (node.children.length === 0)
           throw new Error(`The configuration group ${JSON.stringify(node.id)} holds no screen`)

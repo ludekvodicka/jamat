@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import { IpcFailure } from '../ipc/ipcFailure'
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import { IpcFailure } from "../ipc/ipcFailure"
 
 import type {
   FileChangeGroup,
   FileChangesSnapshot,
   FileChangesVcsId,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import type { FileChangesViewModel } from './fileViewerPanel.types'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import type { FileChangesViewModel } from "./fileViewerPanel.types"
 
-export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge['fileChanges'], 'list' | 'history'> | null, enabled = true): FileChangesViewModel {
+export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge["fileChanges"], "list" | "history"> | null, enabled = true): FileChangesViewModel
+{
   const [snapshot, setSnapshot] = useState<FileChangesSnapshot | null>(null)
   const [groups, setGroups] = useState<readonly FileChangeGroup[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -22,8 +23,9 @@ export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge[
   const loadedGroups = useRef(0)
   const previousContext = useRef({ sessionId, ports })
 
-  const reload = useCallback(async (requested?: FileChangesVcsId | null): Promise<FileChangesSnapshot | null> => {
-    if (!ports) { setLoading(false); setError('Changes are unavailable for this session.'); return null }
+  const reload = useCallback(async (requested?: FileChangesVcsId | null): Promise<FileChangesSnapshot | null> =>
+  {
+    if (!ports) { setLoading(false); setError("Changes are unavailable for this session."); return null }
     const selected = requested === undefined ? preferredVcs : requested
     const depth = requested === undefined ? loadedGroups.current : 0
     const current = ++generation.current
@@ -34,14 +36,16 @@ export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge[
     const answer = await ports.list(sessionId, selected)
     if (current !== generation.current) return null
     const refusal = IpcFailure.of(answer)
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setLoading(false)
       setError(refusal)
       return null
     }
     if (!answer.ok || !answer.value.ok) { setLoading(false); return null }
     let fresh = answer.value.value
-    while (fresh.history.groups.length < depth && fresh.history.nextCursor !== null) {
+    while (fresh.history.groups.length < depth && fresh.history.nextCursor !== null)
+    {
       const page = await ports.history(fresh.snapshotId, fresh.history.nextCursor)
       if (current !== generation.current) return null
       const failure = IpcFailure.of(page)
@@ -57,8 +61,10 @@ export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge[
     return fresh
   }, [preferredVcs, sessionId, ports])
 
-  useEffect(() => {
-    if (previousContext.current.sessionId !== sessionId || previousContext.current.ports !== ports) {
+  useEffect(() =>
+  {
+    if (previousContext.current.sessionId !== sessionId || previousContext.current.ports !== ports)
+    {
       setSnapshot(null); setGroups([]); setNextCursor(null); loadedGroups.current = 0
       previousContext.current = { sessionId, ports }
     }
@@ -71,7 +77,8 @@ export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge[
     return () => { generation.current += 1 }
   }, [enabled, sessionId, ports])
 
-  const loadMore = useCallback(async (): Promise<void> => {
+  const loadMore = useCallback(async (): Promise<void> =>
+  {
     if (!ports || !snapshot || !nextCursor || loadingMore) return
     // A page belongs to the snapshot it was asked of - cursors are kept per snapshot - so a reload
     // that lands first makes this answer meaningless. Appended anyway, it mixed two snapshots' groups
@@ -82,15 +89,17 @@ export function useFileChanges(sessionId: string, ports: Pick<AppClientUiBridge[
     const answer = await ports.history(snapshot.snapshotId, nextCursor)
     if (current !== generation.current) return
     setLoadingMore(false)
-    if (answer.ok && !answer.value.ok && answer.value.code === 'snapshot-expired') { await reload(); return }
+    if (answer.ok && !answer.value.ok && answer.value.code === "snapshot-expired") { await reload(); return }
     const refusal = IpcFailure.of(answer)
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setError(refusal)
       return
     }
     if (!answer.ok || !answer.value.ok) return
     const page = answer.value.value
-    setGroups((current) => {
+    setGroups((current) =>
+    {
       const existing = new Set(current.map((group) => group.groupId))
       const next = [...current, ...page.groups.filter((group) => !existing.has(group.groupId))]
       loadedGroups.current = next.length

@@ -27,11 +27,12 @@ export function SessionsTreeActionButton(props: {
    * ARMS one from a click that cancels it. Absent on a button that acts at once.
    */
   confirm?: string
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const armed = props.armed === true
   return (
     <button
-      className={`jamat-sessions__action${armed ? ' jamat-sessions__action--armed' : ''}`}
+      className={`jamat-sessions__action${armed ? " jamat-sessions__action--armed" : ""}`}
       type="button"
       aria-label={props.ariaLabel}
       title={props.title}

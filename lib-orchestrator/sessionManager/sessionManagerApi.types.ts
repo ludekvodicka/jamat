@@ -379,6 +379,8 @@ export interface SessionFinishPress {
   confirmWorking?: true
   /** Commit on a conflict wait only: start the merger for what is left (Resolve with agent). */
   agent?: true
+  /** Discard by an agent only: why it asks the person to discard a worktree with changes. */
+  reason?: string
   requestedBy: 'window' | 'cli' | 'peer'
 }
 

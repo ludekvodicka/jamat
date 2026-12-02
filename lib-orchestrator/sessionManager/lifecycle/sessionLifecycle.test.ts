@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type {
   RuntimeInspectResult,
@@ -53,6 +53,7 @@ import type { SvnActionPort } from '../../worktrees/worktreeFinish'
 import { type SvnCleanupPort, SvnWorktreeFinishFlow } from '../../worktrees/worktreeFinish'
 import type { SvnWorktreeRemoved } from '../../worktrees/worktreeRemoval'
 import { WorktreeCleanupPacing } from '../../worktrees/worktreeRemoval'
+import { WindowsHeldFile } from '../../shared/windowsHeldFile'
 
 describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
   const created: string[] = []
@@ -72,6 +73,15 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
   })
 
   afterAll(() => rmSync(projectParent, { recursive: true, force: true }))
+
+  /**
+   * A directory at the records path fails the rename with EPERM on Windows, which WindowsHeldFile
+   * retries for about 2.5 s; one attempt reaches the same refusal, as it does on other platforms.
+   */
+  function unretriedHeldFiles(): void {
+    const retried = vi.spyOn(WindowsHeldFile, 'retried').mockImplementation((operation) => operation())
+    onTestFinished(() => retried.mockRestore())
+  }
 
   interface HostCall {
     name: string
@@ -488,7 +498,10 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
     // A DIRECTORY at the records path, which is how the store's own test stages a file that cannot
     // be written: absent as far as reading goes, so nothing latches, and impossible to write on
     // every platform. The store, the commit and the failure are all the real ones.
-    if (options?.unwritableRecords) mkdirSync(file)
+    if (options?.unwritableRecords) {
+      mkdirSync(file)
+      unretriedHeldFiles()
+    }
     if (options?.seedRecords)
       writeFileSync(file, JSON.stringify({ schemaVersion: 1, savedAt: 1, records: options.seedRecords }), 'utf8')
     const snapshotsDirectory = join(root, 'session-snapshots')
@@ -5040,6 +5053,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       // the store's own test stages a file that cannot be written.
       rmSync(context.recordsFile, { force: true })
       mkdirSync(context.recordsFile)
+      unretriedHeldFiles()
       context.reports.length = 0
 
       expect(await context.lifecycle.stop('s1')).toEqual({ ok: true, value: undefined })
@@ -6099,6 +6113,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       const file = join(context.workDirectory, 'session-records.json')
       rmSync(file)
       mkdirSync(file)
+      unretriedHeldFiles()
 
       expect(failureOf(await context.lifecycle.setDetails('s1', {
         name: 'renamed',

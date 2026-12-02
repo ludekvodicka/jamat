@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
 
-import './contextMenu.css'
+import "./contextMenu.css"
 
 export interface ContextMenuPosition {
   x: number
@@ -10,7 +10,7 @@ export interface ContextMenuPosition {
 
 /** A line between two blocks of items. It carries a key because React needs one, and nothing else. */
 export interface ContextMenuSeparator {
-  kind: 'separator'
+  kind: "separator"
   key: string
 }
 
@@ -65,7 +65,8 @@ export function ContextMenu(props: {
   className?: string
   items: readonly ContextMenuEntry[]
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const element = useRef<HTMLDivElement>(null)
   const [placement, setPlacement] = useState(props.position)
   const [openKey, setOpenKey] = useState<string | null>(null)
@@ -74,7 +75,8 @@ export function ContextMenu(props: {
   // Measured again whenever the rows change, not only when the click moves. A menu whose contents
   // arrive after it opens - the terminal's detections do - was placed for the box it had at the
   // first paint and then grew past the edge it had just been fitted inside.
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     const box = element.current?.getBoundingClientRect()
     if (box)
       setPlacement(ContextMenuPlacement.inside(props.position, box.width, box.height))
@@ -82,41 +84,47 @@ export function ContextMenu(props: {
 
   // The keys are the menu's while it is up. Without this the surface underneath keeps focus, and
   // under a terminal that surface sends every keystroke - Escape included - to the agent as well.
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     const restore = document.activeElement
     element.current?.focus()
-    return () => {
+    return () =>
+    {
       if (restore instanceof HTMLElement)
         restore.focus()
     }
   }, [])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     const close = (): void => onClose()
-    const onMouseDown = (event: MouseEvent): void => {
+    const onMouseDown = (event: MouseEvent): void =>
+    {
       if (!(event.target instanceof Node) || !element.current?.contains(event.target))
         onClose()
     }
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape')
+    const onKeyDown = (event: KeyboardEvent): void =>
+    {
+      if (event.key === "Escape")
         onClose()
     }
     // Capture, so a press a surface below stops for its own reasons still dismisses this: the
     // terminal takes the right button off xterm in the capture phase, and that press never got here.
-    window.addEventListener('mousedown', onMouseDown, true)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('blur', close)
-    return () => {
-      window.removeEventListener('mousedown', onMouseDown, true)
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('blur', close)
+    window.addEventListener("mousedown", onMouseDown, true)
+    window.addEventListener("keydown", onKeyDown)
+    window.addEventListener("blur", close)
+    return () =>
+    {
+      window.removeEventListener("mousedown", onMouseDown, true)
+      window.removeEventListener("keydown", onKeyDown)
+      window.removeEventListener("blur", close)
     }
   }, [onClose])
 
   return createPortal(
     <div
       ref={element}
-      className={`jamat-context-menu${props.className ? ` ${props.className}` : ''}`}
+      className={`jamat-context-menu${props.className ? ` ${props.className}` : ""}`}
       role="menu"
       aria-label={props.ariaLabel}
       tabIndex={-1}
@@ -156,14 +164,16 @@ function ContextMenuRowView(props: {
   open: boolean
   onOpen: () => void
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const item = props.item
   const children = item.children
   const row = useRef<HTMLDivElement>(null)
   const flyout = useRef<HTMLDivElement>(null)
   const [flyoutPlacement, setFlyoutPlacement] = useState<ContextMenuPosition>({ x: 0, y: 0 })
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     if (!props.open) return
     const anchor = row.current?.getBoundingClientRect()
     const box = flyout.current?.getBoundingClientRect()
@@ -174,23 +184,26 @@ function ContextMenuRowView(props: {
   return (
     <div ref={row} className="jamat-context-menu__row" onMouseEnter={props.onOpen}>
       <button
-        className={`jamat-context-menu__item${item.className ? ` ${item.className}` : ''}`}
+        className={`jamat-context-menu__item${item.className ? ` ${item.className}` : ""}`}
         type="button"
-        role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+        role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
         aria-checked={item.checked}
         disabled={item.disabled}
         title={item.title}
-        aria-haspopup={children === undefined ? undefined : 'menu'}
+        aria-haspopup={children === undefined ? undefined : "menu"}
         aria-expanded={children === undefined ? undefined : props.open}
-        onClick={() => {
-          if (children !== undefined) {
+        onClick={() =>
+        {
+          if (children !== undefined)
+          {
             props.onOpen()
             return
           }
           item.onSelect?.()
           if (!item.keepOpenOnSelect) props.onClose()
         }}
-        onContextMenu={item.onContextMenu === undefined ? undefined : (event) => {
+        onContextMenu={item.onContextMenu === undefined ? undefined : (event) =>
+        {
           event.preventDefault()
           event.stopPropagation()
           item.onContextMenu?.()
@@ -198,7 +211,7 @@ function ContextMenuRowView(props: {
         }}
       >
         {item.checked !== undefined && (
-          <span className="jamat-context-menu__check" aria-hidden="true">{item.checked ? '✓' : ''}</span>
+          <span className="jamat-context-menu__check" aria-hidden="true">{item.checked ? "✓" : ""}</span>
         )}
         {item.swatchClassName !== undefined && (
           <span className={`jamat-context-menu__swatch ${item.swatchClassName}`} aria-hidden="true" />
@@ -231,18 +244,22 @@ function ContextMenuRowView(props: {
   )
 }
 
-class ContextMenuEntries {
-  static isSeparator(entry: ContextMenuEntry): entry is ContextMenuSeparator {
-    return 'kind' in entry
+class ContextMenuEntries
+{
+  static isSeparator(entry: ContextMenuEntry): entry is ContextMenuSeparator
+  {
+    return "kind" in entry
   }
 }
 
-class ContextMenuPlacement {
+class ContextMenuPlacement
+{
   static inside(
     position: ContextMenuPosition,
     width: number,
     height: number,
-  ): ContextMenuPosition {
+  ): ContextMenuPosition
+  {
     return {
       x: ContextMenuPlacement.axis(position.x, width, window.innerWidth),
       y: ContextMenuPlacement.axis(position.y, height, window.innerHeight),
@@ -253,7 +270,8 @@ class ContextMenuPlacement {
     anchor: DOMRect,
     width: number,
     height: number,
-  ): ContextMenuPosition {
+  ): ContextMenuPosition
+  {
     return {
       x: anchor.right + width <= window.innerWidth
         ? anchor.right
@@ -265,7 +283,8 @@ class ContextMenuPlacement {
     }
   }
 
-  private static axis(start: number, size: number, viewport: number): number {
+  private static axis(start: number, size: number, viewport: number): number
+  {
     if (start + size <= viewport)
       return start
     return Math.max(0, start - size)

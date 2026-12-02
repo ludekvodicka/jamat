@@ -1,13 +1,13 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef } from "react"
 
-import { AgentGlyph } from '../../../sessions/agentGlyph'
-import { LauncherTime } from '../launcherTime'
+import { AgentGlyph } from "../../../sessions/agentGlyph"
+import { LauncherTime } from "../launcherTime"
 import type {
   CreateScreenInput,
   CreateScreenState,
   ExistingRow,
-} from './createScreenModel'
-import { CreateScreenModel } from './createScreenModel'
+} from "./createScreenModel"
+import { CreateScreenModel } from "./createScreenModel"
 
 /**
  * The Continue list. What fills it depends on which computer the card is aimed at - this machine's
@@ -18,7 +18,8 @@ export function ExistingSessions(props: {
   state: CreateScreenState
   now: number
   dispatch: (input: CreateScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const rows = CreateScreenModel.existingDisplayRowsOf(props.state)
   const loaded = CreateScreenModel.existingLoaded(props.state)
   const emptyMessage = CreateScreenModel.existingEmptyMessage(props.state)
@@ -61,25 +62,27 @@ function ExistingSessionRow(props: {
   selected: boolean
   now: number
   dispatch: (input: CreateScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { row, index, selected, dispatch } = props
   const element = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    if (selected) element.current?.scrollIntoView({ block: 'nearest' })
+  useEffect(() =>
+  {
+    if (selected) element.current?.scrollIntoView({ block: "nearest" })
   }, [selected])
   return (
     <div
       ref={element}
       className={`jamat-launcher__row jamat-launcher-create__session-row${
-        selected ? ' jamat-launcher__row--selected' : ''}`}
+        selected ? " jamat-launcher__row--selected" : ""}`}
       role="option"
       aria-selected={selected}
-      onClick={() => dispatch({ input: 'setExistingCursor', index })}
-      onDoubleClick={() => dispatch({ input: 'activate' })}
+      onClick={() => dispatch({ input: "setExistingCursor", index })}
+      onDoubleClick={() => dispatch({ input: "activate" })}
     >
       <span
         className={`jamat-launcher__name${
-          row.untitled ? ' jamat-launcher-create__session-untitled' : ''}`}
+          row.untitled ? " jamat-launcher-create__session-untitled" : ""}`}
       >
         {row.label}
         {row.mark !== null && (

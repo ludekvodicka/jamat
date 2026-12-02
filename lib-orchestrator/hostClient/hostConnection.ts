@@ -83,10 +83,14 @@ export class LocalHostConnection implements HostConnectionSource {
   private onDescriptor(descriptor: HostDescriptor | null): void {
     // A descriptor read can land after stop; it must not acquire authority for a dead owner.
     if (!this.started) return
-    const work = descriptor === null ? this.lease.stop() : this.lease.start()
+    if (descriptor === null) {
+      this.lease.abandon()
+      this.changed()
+      return
+    }
+    const work = this.lease.start()
     this.changed()
-    void work.catch(error => this.deps.onError(
-      `${descriptor === null ? 'Releasing' : 'Taking'} the Host controller lease failed: ${ErrorText.of(error)}`))
+    void work.catch(error => this.deps.onError(`Taking the Host controller lease failed: ${ErrorText.of(error)}`))
   }
 
   private changed(): void {

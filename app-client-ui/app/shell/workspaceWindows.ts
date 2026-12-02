@@ -1,15 +1,15 @@
-import { randomUUID } from 'node:crypto'
+import { randomUUID } from "node:crypto"
 
-import type { BrowserWindow, Event as ElectronEvent, WebContents } from 'electron'
+import type { BrowserWindow, Event as ElectronEvent, WebContents } from "electron"
 
-import type { AppClientUiEventArgs, AppClientUiIpcEventMap } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
-import type { WindowRole } from '../../shared/windowInfo'
-import type { AppContext } from '../appContext'
-import type { ClientStateStore } from '../clientState/clientStateStore'
-import { WorkspaceWindow } from './workspaceWindow'
+import type { AppClientUiEventArgs, AppClientUiIpcEventMap } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
+import type { WindowRole } from "../../shared/windowInfo"
+import type { AppContext } from "../appContext"
+import type { ClientStateStore } from "../clientState/clientStateStore"
+import { WorkspaceWindow } from "./workspaceWindow"
 
-type WorkspaceWindowLifecycle = 'loading' | 'ready' | 'closing' | 'closed'
+type WorkspaceWindowLifecycle = "loading" | "ready" | "closing" | "closed"
 
 interface ReadinessSignal {
   promise: Promise<void>
@@ -44,7 +44,8 @@ export interface WorkspaceWindowsDeps {
 }
 
 /** Registry, renderer identity and readiness for every workspace window in this process. */
-export class WorkspaceWindows {
+export class WorkspaceWindows
+{
   private readonly windows = new Map<string, WorkspaceWindow>()
   private readonly senders = new Map<WebContents, string>()
   private readonly readyByWindow = new Map<string, ReadinessSignal>()
@@ -59,24 +60,29 @@ constructor(
     context: AppContext,
     store: ClientStateStore,
     deps: WorkspaceWindowsDeps,
-  ) {
+  )
+  {
     this.context = context
     this.store = store
     this.deps = deps
   }
 
-  createMain(): WorkspaceWindow {
-    const existing = this.windows.get('main')
-    if (existing && existing.windowHandle() !== null) {
+  createMain(): WorkspaceWindow
+  {
+    const existing = this.windows.get("main")
+    if (existing && existing.windowHandle() !== null)
+    {
       existing.focus()
       return existing
     }
-    return this.createWindow('main')
+    return this.createWindow("main")
   }
 
-  createHolder(windowId: string = randomUUID()): WorkspaceWindow {
+  createHolder(windowId: string = randomUUID()): WorkspaceWindow
+  {
     const existing = this.windows.get(windowId)
-    if (existing && existing.windowHandle() !== null) {
+    if (existing && existing.windowHandle() !== null)
+    {
       existing.focus()
       return existing
     }
@@ -85,20 +91,23 @@ constructor(
     return this.createWindow(windowId)
   }
 
-  restoreAtStart(): void {
+  restoreAtStart(): void
+  {
     this.createMain()
     for (const [windowId, state] of Object.entries(this.store.listExtraWindows()))
       if (state.closed !== true)
         this.createWindow(windowId)
   }
 
-  focusOrRecreate(windowId: string): void {
+  focusOrRecreate(windowId: string): void
+  {
     const existing = this.windows.get(windowId)
-    if (existing && existing.windowHandle() !== null) {
+    if (existing && existing.windowHandle() !== null)
+    {
       existing.focus()
       return
     }
-    if (windowId === 'main')
+    if (windowId === "main")
       this.createMain()
     else if (this.store.listExtraWindows()[windowId] !== undefined)
       this.createHolder(windowId)
@@ -106,36 +115,42 @@ constructor(
       throw new Error(`Unknown workspace window: ${JSON.stringify(windowId)}`)
   }
 
-  windowIdOf(sender: WebContents): string | null {
+  windowIdOf(sender: WebContents): string | null
+  {
     return this.senders.get(sender) ?? null
   }
 
-  roleOf(sender: WebContents): WindowRole | null {
+  roleOf(sender: WebContents): WindowRole | null
+  {
     const windowId = this.windowIdOf(sender)
     if (windowId === null)
       return null
-    return windowId === 'main' ? 'main' : 'holder'
+    return windowId === "main" ? "main" : "holder"
   }
 
-  main(): WorkspaceWindow {
-    const main = this.windows.get('main')
+  main(): WorkspaceWindow
+  {
+    const main = this.windows.get("main")
     if (!main)
-      throw new Error('The main workspace window does not exist')
+      throw new Error("The main workspace window does not exist")
     return main
   }
 
-  window(windowId: string): WorkspaceWindow | null {
+  window(windowId: string): WorkspaceWindow | null
+  {
     return this.windows.get(windowId) ?? null
   }
 
-  focusedWorkspace(): WorkspaceWindow | null {
+  focusedWorkspace(): WorkspaceWindow | null
+  {
     for (const window of this.windows.values())
       if (window.focused())
         return window
     return null
   }
 
-  lastFocusedWorkspace(): WorkspaceWindow | null {
+  lastFocusedWorkspace(): WorkspaceWindow | null
+  {
     return this.focusedWorkspace() ?? (this.lastFocusedWindowId === null ? null : this.windows.get(this.lastFocusedWindowId) ?? null)
   }
 
@@ -143,7 +158,8 @@ constructor(
     windowId: string,
     channel: K,
     ...args: AppClientUiEventArgs<K>
-  ): void {
+  ): void
+  {
     const window = this.windows.get(windowId)
     if (!window)
       throw new Error(`Unknown workspace window: ${JSON.stringify(windowId)}`)
@@ -154,13 +170,20 @@ constructor(
     windowId: string,
     channel: K,
     ...args: AppClientUiEventArgs<K>
-  ): void {
-    try {
+  ): void
+  {
+    try
+    {
       this.windows.get(windowId)?.publish(channel, ...args)
-    } catch (error) {
-      try {
+    }
+    catch (error)
+    {
+      try
+      {
         this.deps.report(`Workspace event could not be published: ${ErrorText.of(error)}`)
-      } catch {
+      }
+      catch
+      {
         return
       }
     }
@@ -169,30 +192,35 @@ constructor(
   broadcast<K extends keyof AppClientUiIpcEventMap>(
     channel: K,
     ...args: AppClientUiEventArgs<K>
-  ): void {
+  ): void
+  {
     for (const window of this.windows.values())
       window.publish(channel, ...args)
   }
 
-  webContentsId(windowId: string): number | null {
+  webContentsId(windowId: string): number | null
+  {
     return this.windows.get(windowId)?.windowHandle()?.webContents.id ?? null
   }
 
-  markRendererReady(sender: WebContents): void {
+  markRendererReady(sender: WebContents): void
+  {
     const windowId = this.windowIdOf(sender)
     if (windowId === null)
-      throw new Error('Renderer readiness came from an unknown workspace window')
+      throw new Error("Renderer readiness came from an unknown workspace window")
     if (this.quitting)
       throw new Error(`Workspace window is not accepting readiness: ${windowId}`)
     const state = this.lifecycle.get(windowId)
-    if (state === 'loading') {
-      this.lifecycle.set(windowId, 'ready')
+    if (state === "loading")
+    {
+      this.lifecycle.set(windowId, "ready")
       this.readyByWindow.get(windowId)?.release()
-    } else if (state === 'ready')
+    }
+    else if (state === "ready")
       return
-    else if (state === 'closing')
+    else if (state === "closing")
       throw new Error(`Workspace window is not accepting readiness: ${windowId}`)
-    else if (state === 'closed')
+    else if (state === "closed")
       throw new Error(`Workspace window is not accepting readiness: ${windowId}`)
     else if (state === undefined)
       throw new Error(`Workspace window has no lifecycle: ${windowId}`)
@@ -200,41 +228,48 @@ constructor(
       throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
   }
 
-  async whenRendererReady(windowId: string): Promise<void> {
-    while (true) {
+  async whenRendererReady(windowId: string): Promise<void>
+  {
+    while (true)
+    {
       const state = this.lifecycle.get(windowId)
-      if (state === 'ready' && !this.quitting)
+      if (state === "ready" && !this.quitting)
         return
-      else if (state === 'loading' && !this.quitting) {
+      else if (state === "loading" && !this.quitting)
+      {
         const signal = this.readyByWindow.get(windowId)
         if (!signal)
           throw new Error(`Workspace window has no readiness generation: ${windowId}`)
         await signal.promise
-      } else if (state === 'closing')
+      }
+      else if (state === "closing")
         throw new Error(`Workspace window cannot become ready: ${windowId}`)
-      else if (state === 'closed')
+      else if (state === "closed")
         throw new Error(`Workspace window cannot become ready: ${windowId}`)
       else if (state === undefined)
         throw new Error(`Workspace window cannot become ready: ${windowId}`)
-      else if (state === 'ready' || state === 'loading')
+      else if (state === "ready" || state === "loading")
         throw new Error(`Workspace window cannot become ready: ${windowId}`)
       else
         throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
     }
   }
 
-  beginClosing(windowId: string): boolean {
+  beginClosing(windowId: string): boolean
+  {
     if (this.quitting)
       return false
     const state = this.lifecycle.get(windowId)
-    if (state === 'loading' || state === 'ready') {
-      this.lifecycle.set(windowId, 'closing')
+    if (state === "loading" || state === "ready")
+    {
+      this.lifecycle.set(windowId, "closing")
       this.deps.onAcceptingChanged(windowId, false)
       this.readyByWindow.get(windowId)?.release()
       return true
-    } else if (state === 'closing')
+    }
+    else if (state === "closing")
       return false
-    else if (state === 'closed')
+    else if (state === "closed")
       return false
     else if (state === undefined)
       return false
@@ -242,19 +277,22 @@ constructor(
       throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
   }
 
-  cancelClosing(windowId: string): void {
+  cancelClosing(windowId: string): void
+  {
     if (this.quitting)
       return
     const state = this.lifecycle.get(windowId)
-    if (state === 'closing') {
-      this.lifecycle.set(windowId, 'ready')
+    if (state === "closing")
+    {
+      this.lifecycle.set(windowId, "ready")
       this.deps.onAcceptingChanged(windowId, true)
       this.readyByWindow.get(windowId)?.release()
-    } else if (state === 'loading')
+    }
+    else if (state === "loading")
       return
-    else if (state === 'ready')
+    else if (state === "ready")
       return
-    else if (state === 'closed')
+    else if (state === "closed")
       return
     else if (state === undefined)
       return
@@ -262,24 +300,26 @@ constructor(
       throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
   }
 
-  acceptsRenderer(sender: WebContents): boolean {
+  acceptsRenderer(sender: WebContents): boolean
+  {
     const windowId = this.windowIdOf(sender)
     if (windowId === null)
       return false
     return this.acceptsWindow(windowId)
   }
 
-  acceptsWindow(windowId: string): boolean {
+  acceptsWindow(windowId: string): boolean
+  {
     if (this.quitting)
       return false
     const state = this.lifecycle.get(windowId)
-    if (state === 'loading')
+    if (state === "loading")
       return true
-    else if (state === 'ready')
+    else if (state === "ready")
       return true
-    else if (state === 'closing')
+    else if (state === "closing")
       return false
-    else if (state === 'closed')
+    else if (state === "closed")
       return false
     else if (state === undefined)
       return false
@@ -287,43 +327,51 @@ constructor(
       throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
   }
 
-  beginQuit(): void {
+  beginQuit(): void
+  {
     this.quitting = true
     for (const signal of this.readyByWindow.values())
       signal.release()
   }
 
-  holderCount(): number {
+  holderCount(): number
+  {
     return [...this.lifecycle]
-      .filter(([windowId, state]) => windowId !== 'main' && state !== 'closed')
+      .filter(([windowId, state]) => windowId !== "main" && state !== "closed")
       .length
   }
 
-  namedWindows(): readonly { windowId: string; name: string }[] {
+  namedWindows(): readonly { windowId: string; name: string }[]
+  {
     const named: { windowId: string; name: string }[] = []
-    const mainName = this.store.loadWindowAppearance('main').name
+    const mainName = this.store.loadWindowAppearance("main").name
     if (mainName !== null)
-      named.push({ windowId: 'main', name: mainName })
+      named.push({ windowId: "main", name: mainName })
     for (const [windowId, state] of Object.entries(this.store.listExtraWindows()))
       if (state.name !== undefined)
         named.push({ windowId, name: state.name })
     return named
   }
 
-  private createWindow(windowId: string): WorkspaceWindow {
+  private createWindow(windowId: string): WorkspaceWindow
+  {
     let workspaceWindow = this.windows.get(windowId)
-    if (!workspaceWindow) {
+    if (!workspaceWindow)
+    {
       workspaceWindow = new WorkspaceWindow(this.context, windowId, {
         store: this.store,
-        onWindowCreated: (window) => {
-          window.on('blur', () => this.deps.onFocusChanged?.())
-          window.on('focus', () => {
+        onWindowCreated: (window) =>
+        {
+          window.on("blur", () => this.deps.onFocusChanged?.())
+          window.on("focus", () =>
+          {
             this.lastFocusedWindowId = windowId
             this.deps.onPersonActive()
           })
           // Main sees every key before the page does, the terminal's and the commit message's alike.
-          window.webContents.on('before-input-event', (_event, input) => {
-            if (input.type === 'keyDown') this.deps.onPersonActive()
+          window.webContents.on("before-input-event", (_event, input) =>
+          {
+            if (input.type === "keyDown") this.deps.onPersonActive()
           })
           this.windowCreated(windowId, window.webContents)
         },
@@ -338,58 +386,67 @@ constructor(
     return workspaceWindow
   }
 
-  private windowCreated(windowId: string, sender: WebContents): void {
+  private windowCreated(windowId: string, sender: WebContents): void
+  {
     this.senders.set(sender, windowId)
-    this.lifecycle.set(windowId, 'loading')
+    this.lifecycle.set(windowId, "loading")
     this.resetReadiness(windowId)
     // `isInPlace` is a same-document navigation - a fragment change, a `pushState`. Dropping a
     // window's panel ownership, its transfers and its file grants on one of those is not a
     // cleanup, and the document never comes back to `ready`, because the renderer announces
     // itself once at mount.
-    sender.on('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+    sender.on("did-start-navigation", (_event, _url, isInPlace, isMainFrame) =>
+    {
       if (isMainFrame !== false && isInPlace !== true)
         this.rendererNavigated(windowId)
     })
-    sender.on('did-fail-load', (_event, code, description, _url, isMainFrame) => {
+    sender.on("did-fail-load", (_event, code, description, _url, isMainFrame) =>
+    {
       if (isMainFrame !== false)
         this.rendererFailed(windowId, `${description} (${code})`)
     })
-    sender.on('preload-error', (_event, preloadPath, error) =>
+    sender.on("preload-error", (_event, preloadPath, error) =>
       this.rendererFailed(windowId, `preload failed at ${preloadPath}: ${error.message}`))
-    sender.on('render-process-gone', () => this.rendererNavigated(windowId))
-    sender.on('destroyed', () => this.deps.onRendererGone(windowId))
+    sender.on("render-process-gone", () => this.rendererNavigated(windowId))
+    sender.on("destroyed", () => this.deps.onRendererGone(windowId))
   }
 
-  private windowCloseRequested(windowId: string, event: ElectronEvent): void {
-    if (windowId === 'main')
+  private windowCloseRequested(windowId: string, event: ElectronEvent): void
+  {
+    if (windowId === "main")
       this.mainCloseRequested(event)
     else
       this.holderCloseRequested(windowId, event)
   }
 
-  private mainCloseRequested(event: ElectronEvent): void {
+  private mainCloseRequested(event: ElectronEvent): void
+  {
     if (this.quitting)
       return
     event.preventDefault()
-    if (!this.beginClosing('main'))
+    if (!this.beginClosing("main"))
       return
     const holderCount = this.holderCount()
-    if (holderCount === 0) {
-      this.deps.explicitlyClosing('main')
+    if (holderCount === 0)
+    {
+      this.deps.explicitlyClosing("main")
       this.deps.requestQuit()
       return
     }
     void this.deps.confirmMainWindowClose(this.main().windowHandle(), holderCount)
-      .then((confirmed) => {
-        if (confirmed) {
-          this.deps.explicitlyClosing('main')
+      .then((confirmed) =>
+      {
+        if (confirmed)
+        {
+          this.deps.explicitlyClosing("main")
           this.deps.requestQuit()
         }
         else
-          this.cancelClosing('main')
+          this.cancelClosing("main")
       })
-      .catch((error: unknown) => {
-        this.cancelClosing('main')
+      .catch((error: unknown) =>
+      {
+        this.cancelClosing("main")
         this.deps.report(ErrorText.of(error))
       })
   }
@@ -403,25 +460,30 @@ constructor(
    * `cancelClosing` had to be able to put the window back. Preventing a close nothing is waiting
    * for and closing again saves the window's bounds twice, once per close event.
    */
-  private holderCloseRequested(windowId: string, event: ElectronEvent): void {
+  private holderCloseRequested(windowId: string, event: ElectronEvent): void
+  {
     if (this.quitting)
       return
-    if (!this.beginClosing(windowId)) {
+    if (!this.beginClosing(windowId))
+    {
       event.preventDefault()
       return
     }
     this.deps.explicitlyClosing(windowId)
   }
 
-  private rendererNavigated(windowId: string): void {
+  private rendererNavigated(windowId: string): void
+  {
     this.deps.onRendererGone(windowId)
     const state = this.lifecycle.get(windowId)
-    if (state === 'loading' || state === 'ready') {
-      this.lifecycle.set(windowId, 'loading')
+    if (state === "loading" || state === "ready")
+    {
+      this.lifecycle.set(windowId, "loading")
       this.resetReadiness(windowId)
-    } else if (state === 'closing')
+    }
+    else if (state === "closing")
       return
-    else if (state === 'closed')
+    else if (state === "closed")
       return
     else if (state === undefined)
       return
@@ -429,11 +491,13 @@ constructor(
       throw new Error(`Unknown workspace lifecycle: ${JSON.stringify(state)}`)
   }
 
-  private resetReadiness(windowId: string): void {
+  private resetReadiness(windowId: string): void
+  {
     this.readyByWindow.get(windowId)?.release()
     let release = (): void => undefined
     let reject = (_reason: string): void => undefined
-    const promise = new Promise<void>((resolve, refuse) => {
+    const promise = new Promise<void>((resolve, refuse) =>
+    {
       release = resolve
       reject = (reason) => refuse(new Error(reason))
     })
@@ -448,32 +512,38 @@ constructor(
    * still loading" into an answer: the wait rejects rather than standing there. A reload afterwards
    * goes through `did-start-navigation` and mints a fresh signal, so this is not a terminal state.
    */
-  private rendererFailed(windowId: string, detail: string): void {
+  private rendererFailed(windowId: string, detail: string): void
+  {
     this.deps.report(`The window ${windowId} could not load its document: ${detail}`)
     this.readyByWindow.get(windowId)?.fail(`Workspace window could not load: ${windowId}`)
   }
 
-  private windowClosed(windowId: string): void {
+  private windowClosed(windowId: string): void
+  {
     for (const [sender, registeredWindowId] of this.senders)
       if (registeredWindowId === windowId)
         this.senders.delete(sender)
-    this.lifecycle.set(windowId, 'closed')
+    this.lifecycle.set(windowId, "closed")
     this.readyByWindow.get(windowId)?.release()
     // And then dropped. Three registries kept an entry for every window ever opened - every holder
     // gets a fresh `randomUUID`, so `broadcast` walked the dead ones on every event. `main` stays,
     // because it is recreated under the same id and its lifecycle is read while it is gone.
     this.readyByWindow.delete(windowId)
-    if (windowId !== 'main') {
+    if (windowId !== "main")
+    {
       this.windows.delete(windowId)
       this.lifecycle.delete(windowId)
     }
-    if (windowId !== 'main' && !this.quitting)
+    if (windowId !== "main" && !this.quitting)
       // Guarded, because everything after it is the teardown: the panel index still naming this
     // window as owner means its sessions can never be claimed again, and the grants it held are
     // never revoked. A locked or full state file is a report, not a reason to strand all that.
-    try {
+    try
+    {
       this.store.markExtraWindowClosed(windowId)
-    } catch (error) {
+    }
+    catch (error)
+    {
       this.deps.report(`The closed window ${windowId} could not be recorded: ${ErrorText.of(error)}`)
     }
     this.deps.onClosed(windowId)

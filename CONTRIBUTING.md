@@ -101,10 +101,8 @@ PTY and a real Host; they are not part of `pnpm test` because they spawn process
 Run the ones your change touches:
 
 ```bash
-pnpm smoke:host                # the Host end to end against a real PTY
-pnpm smoke:session-manager     # the session chain against a real Host
-pnpm smoke:project-manager     # the project chain over real files
-pnpm smoke:file-changes        # diffs against real working copies
+pnpm smoke:session-manager     # the session chain against a real Host and PTY
+pnpm smoke:terminal            # terminal attach over a real Host and PTY
 pnpm smoke:remote-control      # CLI to client to Host, with a real PTY at the end
 pnpm smoke:remote-app          # one client driving another
 pnpm smoke:ui                  # builds and boots a real window

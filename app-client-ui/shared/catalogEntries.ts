@@ -10,14 +10,16 @@
  * because the third catalog - the flows - refused neither, so its `order` decided nothing at all
  * while it held one entry.
  */
-export class CatalogEntries {
+export class CatalogEntries
+{
   /** Both refusals over one flat catalog. */
   static assertDistinct(
     subject: string,
     entries: readonly { id: string; order: number }[],
-  ): void {
-    CatalogEntries.assertUnique(subject, 'id', entries.map((entry) => entry.id))
-    CatalogEntries.assertUnique(subject, 'order', entries.map((entry) => entry.order))
+  ): void
+  {
+    CatalogEntries.assertUnique(subject, "id", entries.map((entry) => entry.id))
+    CatalogEntries.assertUnique(subject, "order", entries.map((entry) => entry.order))
   }
 
   /** One of them, for a catalog whose ids and orders are counted over different sets. */
@@ -25,7 +27,8 @@ export class CatalogEntries {
     subject: string,
     what: string,
     values: readonly (string | number)[],
-  ): void {
+  ): void
+  {
     if (new Set(values).size !== values.length)
       throw new Error(`Two ${subject} claim the same ${what}: ${JSON.stringify(values)}`)
   }

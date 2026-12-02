@@ -1,4 +1,4 @@
-import type { TreeResult } from './sessionsTreeModel'
+import type { TreeResult } from "./sessionsTreeModel"
 
 /**
  * What each section of the panel drew last time, so the next build can hand back the same node
@@ -14,19 +14,23 @@ import type { TreeResult } from './sessionsTreeModel'
  * it is a section drawing for the first time, which is exactly the case where there is nothing to
  * compare against.
  */
-export class SessionsTreeCursors {
+export class SessionsTreeCursors
+{
   private readonly local = new Map<string, TreeResult>()
   private readonly remote = new Map<string, ReadonlyMap<string, TreeResult>>()
 
-  localOf(key: string): TreeResult | null {
+  localOf(key: string): TreeResult | null
+  {
     return this.local.get(key) ?? null
   }
 
-  remoteOf(key: string): ReadonlyMap<string, TreeResult> {
+  remoteOf(key: string): ReadonlyMap<string, TreeResult>
+  {
     return this.remote.get(key) ?? SessionsTreeCursors.emptyRemoteConst
   }
 
-  record(key: string, tree: TreeResult, remote: ReadonlyMap<string, TreeResult> | null): void {
+  record(key: string, tree: TreeResult, remote: ReadonlyMap<string, TreeResult> | null): void
+  {
     this.local.set(key, tree)
     if (remote !== null) this.remote.set(key, remote)
   }
@@ -35,7 +39,8 @@ export class SessionsTreeCursors {
    * The remote half alone, which one view needs: with sessions and tabs drawn apart there are two
    * local trees and still one set of remote sections, because the remote builder takes no content.
    */
-  recordRemote(key: string, remote: ReadonlyMap<string, TreeResult>): void {
+  recordRemote(key: string, remote: ReadonlyMap<string, TreeResult>): void
+  {
     this.remote.set(key, remote)
   }
 

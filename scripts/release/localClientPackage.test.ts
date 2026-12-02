@@ -52,7 +52,7 @@ function fixture(): string {
     'app-launcher/README.md', 'app-codex/start.ts', 'app-codex/app/app.ts', 'app-codex/package.json',
     'app-gateway/start.ts', 'app-orchestrator/app/appHub.ts', 'app-orchestrator/package.json',
     'app-orchestrator/pnpm-lock.yaml', 'app-client-ui/scripts/gatewayBuildPlugin.ts',
-    'app-client-ui/scripts/restartPredecessor.ts',
+    'app-client-ui/scripts/restartPredecessor.ts', 'app-client-ui/scripts/devRestartQuiet.ts',
     'lib-orchestrator/index.ts', 'lib-orchestrator/pnpm-lock.yaml',
     'mdext-renderer/renderer/index.ts', 'mdext-renderer/USAGE.md', 'mdext-renderer/reference.md',
     'mdext-renderer/svg-style.md', 'mdext-renderer/validate.mjs', 'mdext-renderer/examples/example.md',

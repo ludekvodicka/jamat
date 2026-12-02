@@ -1,17 +1,17 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { SessionGroup, SessionGroupDefinition } from '../../../../../shared/sessionsGroupsState'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import './sessionGroupsSettings.css'
+import type { SessionGroup, SessionGroupDefinition } from "../../../../../shared/sessionsGroupsState"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import "./sessionGroupsSettings.css"
 import {
   SessionGroupsSettingsEffects,
   type SessionGroupsSettingsPorts,
-} from './sessionGroupsSettingsEffects'
+} from "./sessionGroupsSettingsEffects"
 import {
   SessionGroupsSettingsModel,
   type SessionGroupsSettingsModelState,
-} from './sessionGroupsSettingsModel'
+} from "./sessionGroupsSettingsModel"
 
 /**
  * The sections of the sessions tree: add one, name it, order it, take it away.
@@ -24,7 +24,8 @@ import {
  * It saves itself, and only when Save is pressed. Leaving the card discards, and the window asks
  * that question; this tab answers only the part it owns, which is whether there is anything to lose.
  */
-export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   const [start] = useState(() => SessionGroupsSettingsModel.initial())
   const [state, setState] = useState<SessionGroupsSettingsModelState>(start.state)
   const stateRef = useRef(start.state)
@@ -37,16 +38,19 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
    * second click rather than a state the card has to carry through a load or a save.
    */
   const [removing, setRemoving] = useState<SessionGroup | null>(null)
-  const [newTitle, setNewTitle] = useState('')
+  const [newTitle, setNewTitle] = useState("")
 
-  const [ports] = useState<SessionGroupsSettingsPorts>(() => {
+  const [ports] = useState<SessionGroupsSettingsPorts>(() =>
+  {
     const self: SessionGroupsSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = SessionGroupsSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         const modified = SessionGroupsSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -57,7 +61,8 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
     return self
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     for (const effect of start.effects)
       void SessionGroupsSettingsEffects.run(effect, ports)
   }, [ports, start.effects])
@@ -107,9 +112,10 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
             className="jamat-configuration__button"
             disabled={groups === null || newTitle.trim().length === 0}
             type="button"
-            onClick={() => {
-              ports.dispatch({ input: 'add', title: newTitle })
-              setNewTitle('')
+            onClick={() =>
+            {
+              ports.dispatch({ input: "add", title: newTitle })
+              setNewTitle("")
             }}
           >
             Add group
@@ -124,7 +130,7 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
           className="jamat-configuration__button"
           disabled={groups === null || state.saving !== null}
           type="button"
-          onClick={() => ports.dispatch({ input: 'reset' })}
+          onClick={() => ports.dispatch({ input: "reset" })}
         >
           Restore defaults
         </button>
@@ -134,9 +140,9 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
             || state.saving !== null
             || problem !== null}
           type="button"
-          onClick={() => ports.dispatch({ input: 'save' })}
+          onClick={() => ports.dispatch({ input: "save" })}
         >
-          {state.saving !== null ? 'Saving…' : 'Save'}
+          {state.saving !== null ? "Saving…" : "Save"}
         </button>
       </div>
     </div>
@@ -159,7 +165,8 @@ function SessionGroupRow(props: {
   ports: SessionGroupsSettingsPorts
   removing: boolean
   onRemoving: (id: SessionGroup | null) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { definition, ports } = props
   const fixed = SessionGroupsSettingsModel.isFixed(definition)
   return (
@@ -171,10 +178,10 @@ function SessionGroupRow(props: {
         aria-label={`Name of ${definition.id}`}
         title={fixed
           ? `${definition.title} is always a section and cannot be renamed or removed. Move it to `
-            + 'decide where the others sit around it.'
+            + "decide where the others sit around it."
           : undefined}
         onChange={(event) =>
-          ports.dispatch({ input: 'rename', id: definition.id, title: event.target.value })}
+          ports.dispatch({ input: "rename", id: definition.id, title: event.target.value })}
       />
       <code className="jamat-configuration-session-groups__id" title="--group on the command line">
         {definition.id}
@@ -184,7 +191,7 @@ function SessionGroupRow(props: {
         disabled={props.first}
         type="button"
         aria-label={`Move ${definition.title} up`}
-        onClick={() => ports.dispatch({ input: 'move', id: definition.id, delta: -1 })}
+        onClick={() => ports.dispatch({ input: "move", id: definition.id, delta: -1 })}
       >
         ↑
       </button>
@@ -193,7 +200,7 @@ function SessionGroupRow(props: {
         disabled={props.last}
         type="button"
         aria-label={`Move ${definition.title} down`}
-        onClick={() => ports.dispatch({ input: 'move', id: definition.id, delta: 1 })}
+        onClick={() => ports.dispatch({ input: "move", id: definition.id, delta: 1 })}
       >
         ↓
       </button>
@@ -202,19 +209,20 @@ function SessionGroupRow(props: {
         ? <span />
         : <button
             className={props.removing
-              ? 'jamat-configuration__button jamat-configuration__button--danger'
-              : 'jamat-configuration__button'}
+              ? "jamat-configuration__button jamat-configuration__button--danger"
+              : "jamat-configuration__button"}
             type="button"
             aria-label={props.removing
               ? `Remove ${definition.title} and unfile its sessions`
               : `Remove ${definition.title}`}
-            onClick={() => {
+            onClick={() =>
+            {
               if (!props.removing) return props.onRemoving(definition.id)
-              ports.dispatch({ input: 'remove', id: definition.id })
+              ports.dispatch({ input: "remove", id: definition.id })
               props.onRemoving(null)
             }}
           >
-            {props.removing ? 'Confirm' : 'Remove'}
+            {props.removing ? "Confirm" : "Remove"}
           </button>}
     </li>
   )

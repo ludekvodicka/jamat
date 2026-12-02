@@ -1,6 +1,6 @@
-import { Component, type ErrorInfo, type ReactNode } from 'react'
+import { Component, type ErrorInfo, type ReactNode } from "react"
 
-import './errorBoundary.css'
+import "./errorBoundary.css"
 
 export interface ErrorBoundaryProps {
   /** What broke, in the words of the surface it wraps: "The sessions tree", "The terminal". */
@@ -30,24 +30,29 @@ interface ErrorBoundaryState {
  * It renders the message rather than hiding it, and a Retry that clears the state: most of what
  * lands here is a bad value in ONE snapshot, so the next one usually draws.
  */
-export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
+export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState>
+{
   override state: ErrorBoundaryState = { message: null }
 
-  static getDerivedStateFromError(thrown: unknown): ErrorBoundaryState {
+  static getDerivedStateFromError(thrown: unknown): ErrorBoundaryState
+  {
     return { message: thrown instanceof Error ? thrown.message : String(thrown) }
   }
 
-  override componentDidCatch(thrown: unknown, info: ErrorInfo): void {
+  override componentDidCatch(thrown: unknown, info: ErrorInfo): void
+  {
     const message = thrown instanceof Error ? thrown.message : String(thrown)
     // The component stack is what says WHICH row of a long tree threw, and it exists nowhere else.
-    this.props.onError?.(`${this.props.what} could not be drawn: ${message}${info.componentStack ?? ''}`)
+    this.props.onError?.(`${this.props.what} could not be drawn: ${message}${info.componentStack ?? ""}`)
   }
 
-  private readonly retry = (): void => {
+  private readonly retry = (): void =>
+  {
     this.setState({ message: null })
   }
 
-  override render(): ReactNode {
+  override render(): ReactNode
+  {
     const message = this.state.message
     if (message === null) return this.props.children
     return (

@@ -18,7 +18,7 @@
  * 1.2.0-beta.12 ships N-API prebuilds, and an N-API binding is ABI-stable across Node versions and
  * across Electron alike, so the prebuild the package already carries loads under Electron's Node
  * unchanged - the packaged smoke spawns a real PTY through exactly that binding. Rebuilding it would
- * also break the source tree it was rebuilt in: `pnpm host` and `scripts/smoke/host.ts` run
+ * also break the source tree it was rebuilt in: `pnpm host` and `scripts/smoke/terminal.ts` run
  * `app-host` under plain Node, and a binding recompiled for one runtime cannot serve both if node-pty
  * ever stops being N-API. If that day comes, the rebuild belongs to a copy of the module, never to
  * `app-host/node_modules`.

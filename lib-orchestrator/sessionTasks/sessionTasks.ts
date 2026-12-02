@@ -101,13 +101,13 @@ export class SessionTasks {
   ): SessionTaskListing {
     const running = [
       ...rows.filter((row) => row.state === 'running'),
-      ...shells.rows.filter((row) => row.state === 'running').sort((a, b) => b.startedAt - a.startedAt),
+      ...shells.rows.filter((row) => row.state === 'running').sort((a, b) => b.startedAt - a.startedAt || a.shellId.localeCompare(b.shellId)),
     ]
     const settled = SessionTasks.merged(
       rows.filter((row) => row.state !== 'running'),
       shells.rows
         .filter((row) => row.state !== 'running')
-        .sort((a, b) => SessionTasks.movedAt(b) - SessionTasks.movedAt(a)),
+        .sort((a, b) => SessionTasks.movedAt(b) - SessionTasks.movedAt(a) || a.shellId.localeCompare(b.shellId)),
     )
     return {
       kind: 'tasks',

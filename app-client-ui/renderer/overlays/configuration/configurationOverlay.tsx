@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import './configuration.css'
+import "./configuration.css"
 import type {
   ConfigurationOpenRequest,
   ConfigurationTabDescriptor,
-} from './configurationTab.types'
+} from "./configurationTab.types"
 import {
   type ConfigurationInput,
   ConfigurationModel,
   type ConfigurationState,
-} from './configurationModel'
-import { ConfigurationLastTab } from './configurationLastTab'
-import { ConfigurationTabs } from './configurationTabs'
-import type { WorktreeSetupIntentStore } from './worktreeSetupIntentStore'
+} from "./configurationModel"
+import { ConfigurationLastTab } from "./configurationLastTab"
+import { ConfigurationTabs } from "./configurationTabs"
+import type { WorktreeSetupIntentStore } from "./worktreeSetupIntentStore"
 
 /**
  * The settings surface: the groups on the left, the chosen group's own screen on the right.
@@ -28,7 +28,8 @@ export function ConfigurationOverlay(props: {
   request: ConfigurationOpenRequest
   worktreeSetupIntents: WorktreeSetupIntentStore
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const card = useRef<HTMLDivElement | null>(null)
   // Where the card opens: what the opener named, and otherwise wherever this window was last left.
   const [start] = useState(() => ConfigurationModel.initial(
@@ -41,35 +42,41 @@ export function ConfigurationOverlay(props: {
   const closeRef = useRef(props.onClose)
   closeRef.current = props.onClose
 
-  const [dispatch] = useState(() => (input: ConfigurationInput): void => {
+  const [dispatch] = useState(() => (input: ConfigurationInput): void =>
+  {
     const step = ConfigurationModel.transition(stateRef.current, input)
     stateRef.current = step.state
     setState(step.state)
-    for (const effect of step.effects) {
-      if (effect.effect === 'close')
+    for (const effect of step.effects)
+    {
+      if (effect.effect === "close")
         closeRef.current()
       else
         throw new Error(`Unknown configuration effect: ${JSON.stringify(effect)}`)
     }
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (props.request.tab !== null)
-      dispatch({ input: 'select', tab: props.request.tab })
+      dispatch({ input: "select", tab: props.request.tab })
   }, [props.request.requestId, props.request.tab, dispatch])
 
   // The screen, never the group the opener may have asked for: reopening on a group would land on
   // its first screen and quietly lose which of its screens was being read.
-  useEffect(() => {
+  useEffect(() =>
+  {
     ConfigurationLastTab.remember(state.activeTab)
   }, [state.activeTab])
 
   // Whoever had focus gets it back: an overlay opened from a keystroke that returns focus nowhere
   // leaves a keyboard user at the top of the document.
-  useEffect(() => {
+  useEffect(() =>
+  {
     const restore = document.activeElement
     card.current?.focus()
-    return () => {
+    return () =>
+    {
       if (restore instanceof HTMLElement)
         restore.focus()
     }
@@ -84,9 +91,10 @@ export function ConfigurationOverlay(props: {
       // The backdrop asks to leave rather than leaving: a click outside a tab holding unsaved work
       // must reach the same question Escape reaches. mousedown, so a selection dragged out of the
       // card is not read as a request to close.
-      onMouseDown={(event) => {
+      onMouseDown={(event) =>
+      {
         if (event.target === event.currentTarget)
-          dispatch({ input: 'escape' })
+          dispatch({ input: "escape" })
       }}
     >
       <div
@@ -104,7 +112,7 @@ export function ConfigurationOverlay(props: {
             className="jamat-configuration__close"
             type="button"
             aria-label="Close Settings"
-            onClick={() => dispatch({ input: 'escape' })}
+            onClick={() => dispatch({ input: "escape" })}
           >
             ×
           </button>
@@ -123,7 +131,7 @@ export function ConfigurationOverlay(props: {
           </nav>
           <section className="jamat-configuration__pane" aria-label={active.title}>
             <ActiveTab
-              onDirtyChange={(dirty) => dispatch({ input: 'dirty', tab: active.id, dirty })}
+              onDirtyChange={(dirty) => dispatch({ input: "dirty", tab: active.id, dirty })}
               worktreeSetupIntents={props.worktreeSetupIntents}
             />
           </section>
@@ -137,14 +145,14 @@ export function ConfigurationOverlay(props: {
               <button
                 className="jamat-configuration__button"
                 type="button"
-                onClick={() => dispatch({ input: 'leave-answered', leave: false })}
+                onClick={() => dispatch({ input: "leave-answered", leave: false })}
               >
                 Stay
               </button>
               <button
                 className="jamat-configuration__button jamat-configuration__button--danger"
                 type="button"
-                onClick={() => dispatch({ input: 'leave-answered', leave: true })}
+                onClick={() => dispatch({ input: "leave-answered", leave: true })}
               >
                 Leave and discard
               </button>
@@ -169,7 +177,8 @@ function ConfigurationTreeNode(props: {
   state: ConfigurationState
   dispatch: (input: ConfigurationInput) => void
   level: number
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, state, dispatch, level } = props
   const selected = node.id === state.activeTab
   const dirty = ConfigurationCard.dirtyUnder(node, state)
@@ -177,15 +186,15 @@ function ConfigurationTreeNode(props: {
     <>
       <button
         className={selected
-          ? 'jamat-configuration__group jamat-configuration__group--active'
-          : 'jamat-configuration__group'}
+          ? "jamat-configuration__group jamat-configuration__group--active"
+          : "jamat-configuration__group"}
         style={{ paddingLeft: `calc(var(--space-3) * ${level})` }}
         type="button"
         role="treeitem"
         aria-level={level}
         aria-selected={selected}
-        {...(node.children === undefined ? {} : { 'aria-expanded': true })}
-        onClick={() => dispatch({ input: 'select', tab: node.id })}
+        {...(node.children === undefined ? {} : { "aria-expanded": true })}
+        onClick={() => dispatch({ input: "select", tab: node.id })}
       >
         {node.title}
         {dirty && <span className="jamat-configuration__dirty" aria-label="Unsaved changes">●</span>}
@@ -208,11 +217,13 @@ function ConfigurationTreeNode(props: {
 }
 
 /** What the frame reads out of the catalog for the state it is in. */
-class ConfigurationCard {
+class ConfigurationCard
+{
   static tabOf(
     tabs: readonly ConfigurationTabDescriptor[],
     state: ConfigurationState,
-  ): Extract<ConfigurationTabDescriptor, { Component: unknown }> {
+  ): Extract<ConfigurationTabDescriptor, { Component: unknown }>
+  {
     const found = ConfigurationTabs.screenOf(state.activeTab, tabs)
     if (found === null)
       throw new Error(`The configuration catalog holds no tab ${JSON.stringify(state.activeTab)}`)
@@ -220,37 +231,42 @@ class ConfigurationCard {
   }
 
   /** True when this node, or any screen under it, says it holds unsaved work. */
-  static dirtyUnder(node: ConfigurationTabDescriptor, state: ConfigurationState): boolean {
+  static dirtyUnder(node: ConfigurationTabDescriptor, state: ConfigurationState): boolean
+  {
     return ConfigurationTabs.flatten([node]).some((child) => state.dirty.has(child.id))
   }
 
   /** Names the group being left, because the answer discards what is in it. */
-  static askOf(tabs: readonly ConfigurationTabDescriptor[], state: ConfigurationState): string {
+  static askOf(tabs: readonly ConfigurationTabDescriptor[], state: ConfigurationState): string
+  {
     const leaving = state.leaving
     if (leaving === null)
-      throw new Error('The question was drawn with nothing being left')
+      throw new Error("The question was drawn with nothing being left")
     const from = ConfigurationTabs.flatten(tabs).find((tab) => tab.id === leaving.from)
     return `${from?.title ?? leaving.from} has unsaved changes. Leaving discards them.`
   }
 }
 
-class ConfigurationKeys {
+class ConfigurationKeys
+{
   /**
    * `:not([disabled])` is load-bearing here: a tab's Save button is disabled until there is
    * something to save, and a disabled control cannot take focus. Counted as the last stop, it makes
    * the wrap compare focus against an element that can never hold it, and the next Tab leaves the
    * card for the workspace behind it.
    */
-  private static readonly focusableConst = 'button:not([disabled]), [href], '
-    + 'input:not([disabled]), select:not([disabled]), textarea:not([disabled]), '
-    + '[tabindex]:not([tabindex="-1"])'
+  private static readonly focusableConst = "button:not([disabled]), [href], "
+    + "input:not([disabled]), select:not([disabled]), textarea:not([disabled]), "
+    + "[tabindex]:not([tabindex=\"-1\"])"
 
   static handle(
     event: React.KeyboardEvent,
     card: HTMLElement | null,
     dispatch: (input: ConfigurationInput) => void,
-  ): void {
-    if (event.key === 'Tab') {
+  ): void
+  {
+    if (event.key === "Tab")
+    {
       if (card)
         ConfigurationKeys.trap(event, card)
       return
@@ -259,9 +275,10 @@ class ConfigurationKeys {
       return
     // Escape belongs to the surface wherever focus sits, including inside a text field: it leaves
     // the layer rather than typing into it.
-    if (event.key === 'Escape') {
+    if (event.key === "Escape")
+    {
       event.preventDefault()
-      dispatch({ input: 'escape' })
+      dispatch({ input: "escape" })
     }
   }
 
@@ -269,18 +286,21 @@ class ConfigurationKeys {
    * Tab stays inside the card. Without this the next Tab from the last control lands on the
    * workspace behind an overlay the user cannot see they have left.
    */
-  private static trap(event: React.KeyboardEvent, card: HTMLElement): void {
+  private static trap(event: React.KeyboardEvent, card: HTMLElement): void
+  {
     const focusable = [...card.querySelectorAll<HTMLElement>(ConfigurationKeys.focusableConst)]
     if (focusable.length === 0)
       return event.preventDefault()
     const first = focusable[0]
     const last = focusable[focusable.length - 1]
     const active = document.activeElement
-    if (event.shiftKey && (active === first || active === card)) {
+    if (event.shiftKey && (active === first || active === card))
+    {
       event.preventDefault()
       last.focus()
     }
-    else if (!event.shiftKey && active === last) {
+    else if (!event.shiftKey && active === last)
+    {
       event.preventDefault()
       first.focus()
     }

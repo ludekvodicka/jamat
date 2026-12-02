@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from 'react'
-import type { IDockviewPanelProps } from 'dockview'
+import { useCallback, useEffect, useState } from "react"
+import type { IDockviewPanelProps } from "dockview"
 
-import { SidebarProbeView } from '../views/sidebarProbeView'
-import { SidebarDock } from '../widgets/sidebar/sidebarDock'
-import { PanelSidebarLayout, usePanelSidebar } from '../widgets/tabs/panelSidebar'
-import { useTabDecorationsPublisher } from '../widgets/tabs/tabDecorationsContext'
-import './probePanel.css'
+import { SidebarProbeView } from "../views/sidebarProbeView"
+import { SidebarDock } from "../widgets/sidebar/sidebarDock"
+import { PanelSidebarLayout, usePanelSidebar } from "../widgets/tabs/panelSidebar"
+import { useTabDecorationsPublisher } from "../widgets/tabs/tabDecorationsContext"
+import "./probePanel.css"
 
 export interface ProbeEntry {
   sequence: number
@@ -13,10 +13,11 @@ export interface ProbeEntry {
   text: string
 }
 
-class ProbePanelConst {
+class ProbePanelConst
+{
   static readonly logLimit = 50
   /** A tab's own sidebar sits on the right, away from the window's left column. */
-  static readonly sidebarSide = 'right' as const
+  static readonly sidebarSide = "right" as const
 }
 
 /**
@@ -25,17 +26,20 @@ class ProbePanelConst {
  * makes about a live panel - a terminal keeping its scrollback, a stream staying attached - rests
  * on that count staying at one for the life of the window.
  */
-class ProbeMountLedger {
+class ProbeMountLedger
+{
   private static readonly counts = new Map<string, number>()
 
-  static record(panelId: string): number {
+  static record(panelId: string): number
+  {
     const next = (ProbeMountLedger.counts.get(panelId) ?? 0) + 1
     ProbeMountLedger.counts.set(panelId, next)
     return next
   }
 }
 
-export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
+export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element
+{
   const api = props.api
   const sidebar = usePanelSidebar(props)
   const [mountCount, setMountCount] = useState(0)
@@ -50,7 +54,8 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
   const [readOnly, setReadOnly] = useState(false)
   const publishDecorations = useTabDecorationsPublisher(api.id)
 
-  const append = useCallback((text: string) => {
+  const append = useCallback((text: string) =>
+  {
     setEntries((current) => [
       ...current.slice(-(ProbePanelConst.logLimit - 1)),
       { sequence: (current[current.length - 1]?.sequence ?? 0) + 1, time: ProbeClock.now(), text },
@@ -61,25 +66,30 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
 
   // `api` and primitives only. Dockview hands a NEW params object on every updateParameters, so an
   // effect that depended on props.params would tear these subscriptions down on every write.
-  useEffect(() => {
+  useEffect(() =>
+  {
     const disposables = [
-      api.onDidVisibilityChange((event) => {
+      api.onDidVisibilityChange((event) =>
+      {
         setVisible(event.isVisible)
-        append(`visibility ${event.isVisible ? 'visible' : 'hidden'}`)
+        append(`visibility ${event.isVisible ? "visible" : "hidden"}`)
       }),
-      api.onDidActiveChange((event) => {
+      api.onDidActiveChange((event) =>
+      {
         setActive(event.isActive)
         append(`active ${event.isActive}`)
       }),
       // The width and height are logged, not just applied: a hidden panel reports 0x0, and that is
       // the reading a terminal must never fit itself to.
-      api.onDidDimensionsChange((event) => {
+      api.onDidDimensionsChange((event) =>
+      {
         setWidth(event.width)
         setHeight(event.height)
         append(`dimensions ${event.width}x${event.height}`)
       }),
     ]
-    return () => {
+    return () =>
+    {
       for (const disposable of disposables)
         disposable.dispose()
     }
@@ -88,17 +98,18 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
   // The probe is the only content this shell has, so it is also the proof that a tab draws what its
   // content publishes and nothing else: the dot follows the panel's own activity, the second slot
   // follows its sidebar, and the badge follows a button nobody outside this panel knows about.
-  useEffect(() => {
+  useEffect(() =>
+  {
     publishDecorations({
       primary: {
-        glyph: '●',
-        tone: active ? 'ok' : 'muted',
-        title: active ? 'Active panel' : 'Inactive panel',
+        glyph: "●",
+        tone: active ? "ok" : "muted",
+        title: active ? "Active panel" : "Inactive panel",
       },
       secondary: sidebar.state.visible
-        ? { glyph: '◧', tone: 'accent', title: 'Tab sidebar open' }
+        ? { glyph: "◧", tone: "accent", title: "Tab sidebar open" }
         : null,
-      badges: readOnly ? [{ key: 'ro', text: 'RO', tone: 'muted', title: 'Read only' }] : [],
+      badges: readOnly ? [{ key: "ro", text: "RO", tone: "muted", title: "Read only" }] : [],
     })
   }, [publishDecorations, active, sidebar.state.visible, readOnly])
 
@@ -126,7 +137,7 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
         <dl className="jamat-probe__facts">
           <div className="jamat-probe__fact">
             <dt>Mounts</dt>
-            <dd className={mountCount > 1 ? 'jamat-probe__alarm' : undefined}>{mountCount}</dd>
+            <dd className={mountCount > 1 ? "jamat-probe__alarm" : undefined}>{mountCount}</dd>
           </div>
           <div className="jamat-probe__fact">
             <dt>Visible</dt>
@@ -154,14 +165,14 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
             type="button"
             onClick={sidebar.toggle}
           >
-            {sidebar.state.visible ? 'Hide tab sidebar' : 'Show tab sidebar'}
+            {sidebar.state.visible ? "Hide tab sidebar" : "Show tab sidebar"}
           </button>
           <button
             className="jamat-probe__button"
             type="button"
             onClick={() => setReadOnly((current) => !current)}
           >
-            {readOnly ? 'Clear RO badge' : 'Set RO badge'}
+            {readOnly ? "Clear RO badge" : "Set RO badge"}
           </button>
         </div>
         <ol className="jamat-probe__log" aria-label="Lifecycle events">
@@ -177,9 +188,11 @@ export function ProbePanel(props: IDockviewPanelProps): React.JSX.Element {
   )
 }
 
-class ProbeClock {
+class ProbeClock
+{
   /** Wall clock trimmed to hh:mm:ss.mmm - the ordering of two events matters, the date does not. */
-  static now(): string {
+  static now(): string
+  {
     return new Date().toISOString().slice(11, 23)
   }
 }

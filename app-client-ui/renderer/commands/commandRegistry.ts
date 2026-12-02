@@ -4,7 +4,7 @@ import type {
   CommandArgOf,
   CommandDescriptor,
   CommandId,
-} from '../../shared/commands'
+} from "../../shared/commands"
 
 /**
  * 'passthrough' is not an error: a command this registry does not hold is a command with a main
@@ -15,10 +15,11 @@ import type {
  * this registry would call such a key unclaimed and let its byte reach the shell as well as the
  * window. Nothing about that needed this file to change, which was the point.
  */
-export type DispatchOutcome = 'handled' | 'passthrough'
+export type DispatchOutcome = "handled" | "passthrough"
 
 /** The renderer half of the one dispatch path: the menu names a command, this runs it. */
-export class CommandRegistry {
+export class CommandRegistry
+{
   private readonly handlers = new Map<CommandId, (arg?: unknown) => void>()
 
   private readonly dispatch: ((id: CommandId, arg: unknown) => boolean) | undefined
@@ -30,7 +31,8 @@ export class CommandRegistry {
    * command that declares nothing - so the commands that existed before the colour submenu are
    * unchanged in signature and at their call sites.
    */
-  register<K extends CommandId>(id: K, run: (arg: CommandArgOf<K>) => void): void {
+  register<K extends CommandId>(id: K, run: (arg: CommandArgOf<K>) => void): void
+  {
     if (this.handlers.has(id))
       throw new Error(`Command is already registered: ${id}`)
     this.handlers.set(id, run as (arg?: unknown) => void)
@@ -45,20 +47,22 @@ export class CommandRegistry {
    */
   execute(id: BareCommandId): DispatchOutcome
   execute<K extends keyof CommandArgById>(id: K, arg: CommandArgById[K]): DispatchOutcome
-  execute(id: CommandId, arg?: unknown): DispatchOutcome {
+  execute(id: CommandId, arg?: unknown): DispatchOutcome
+  {
     const handler = this.handlers.get(id)
     if (!handler)
-      return 'passthrough'
+      return "passthrough"
     if (!this.dispatch?.(id, arg)) handler(arg)
-    return 'handled'
+    return "handled"
   }
 
   /** Called at boot: a renderer command with no handler must fail the start, not a user's click. */
-  assertCovers(commands: readonly CommandDescriptor[]): void {
+  assertCovers(commands: readonly CommandDescriptor[]): void
+  {
     const missing = commands
-      .filter((descriptor) => descriptor.target === 'renderer' && !this.handlers.has(descriptor.id))
+      .filter((descriptor) => descriptor.target === "renderer" && !this.handlers.has(descriptor.id))
       .map((descriptor) => descriptor.id)
     if (missing.length > 0)
-      throw new Error(`Renderer commands without a handler: ${missing.join(', ')}`)
+      throw new Error(`Renderer commands without a handler: ${missing.join(", ")}`)
   }
 }

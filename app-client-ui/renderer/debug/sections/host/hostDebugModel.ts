@@ -1,13 +1,13 @@
 import type {
   HostDebugStatus,
   HostPingResult,
-} from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { type HostReading, HostStatusReading } from '../../../statusBar/hostStatusItem'
+} from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { type HostReading, HostStatusReading } from "../../../statusBar/hostStatusItem"
 
 /** Exact string match, and a missing version on either side is never read as a match. */
-export type HostVersionVerdict = 'current' | 'stale' | 'unknown'
+export type HostVersionVerdict = "current" | "stale" | "unknown"
 
-export type HostProtocolVerdict = 'match' | 'mismatch' | 'unknown'
+export type HostProtocolVerdict = "match" | "mismatch" | "unknown"
 
 export interface HostDebugState {
   /** Null until the first read answers; the reader is what fills it. */
@@ -20,18 +20,18 @@ export interface HostDebugState {
 }
 
 export type HostDebugInput =
-  | { input: 'status-arrived'; status: HostDebugStatus }
-  | { input: 'ping-started' }
+  | { input: "status-arrived"; status: HostDebugStatus }
+  | { input: "ping-started" }
   /**
    * The same input for a ping this section asked for and one the main process took on its own,
    * and `mine` is which. Reading them alike let a loop result arriving mid-ping clear the flag
    * and open the button for a second manual ping while the first was still out.
    */
-  | { input: 'ping-answered'; result: HostPingResult; mine?: true }
-  | { input: 'start-host' }
-  | { input: 'failed'; detail: string }
+  | { input: "ping-answered"; result: HostPingResult; mine?: true }
+  | { input: "start-host" }
+  | { input: "failed"; detail: string }
 
-export type HostDebugEffect = { effect: 'ping' } | { effect: 'start-host' }
+export type HostDebugEffect = { effect: "ping" } | { effect: "start-host" }
 
 export interface HostDebugStep {
   state: HostDebugState
@@ -46,26 +46,30 @@ export interface HostDebugStep {
  * a field like that would be a fourth opinion about presence, computed in the main process, out of
  * date by the time it is drawn, and impossible to disagree with when it is wrong.
  */
-export class HostDebugModel {
+export class HostDebugModel
+{
   /**
    * Nothing read and nothing asked. The ping is not started here on purpose: every node of the host
    * tree runs this machine, and only the one that DRAWS a ping should be asking for one - the same
    * line the auto-ping gate in the main process draws.
    */
-  static initial(): HostDebugState {
+  static initial(): HostDebugState
+  {
     return { status: null, pinging: false, lastPing: null, problem: null }
   }
 
-  static transition(state: HostDebugState, input: HostDebugInput): HostDebugStep {
-    if (input.input === 'status-arrived')
+  static transition(state: HostDebugState, input: HostDebugInput): HostDebugStep
+  {
+    if (input.input === "status-arrived")
       return { state: { ...state, status: input.status }, effects: [] }
-    else if (input.input === 'ping-started')
+    else if (input.input === "ping-started")
       // A ping that is still out is not asked again from here either: the loop in the main process
       // holds the same rule, and the two must not add up to two requests.
       return state.pinging
         ? { state, effects: [] }
-        : { state: { ...state, pinging: true }, effects: [{ effect: 'ping' }] }
-    else if (input.input === 'ping-answered') {
+        : { state: { ...state, pinging: true }, effects: [{ effect: "ping" }] }
+    else if (input.input === "ping-answered")
+    {
       // Only this section's own ping clears its own flag.
       const pinging = input.mine === true ? false : state.pinging
       // And the drawn ping is the LATEST one, not the last to arrive: a loop result can be
@@ -76,9 +80,9 @@ export class HostDebugModel {
         : input.result
       return { state: { ...state, pinging, lastPing }, effects: [] }
     }
-    else if (input.input === 'start-host')
-      return { state: { ...state, problem: null }, effects: [{ effect: 'start-host' }] }
-    else if (input.input === 'failed')
+    else if (input.input === "start-host")
+      return { state: { ...state, problem: null }, effects: [{ effect: "start-host" }] }
+    else if (input.input === "failed")
       // The latch goes with it. `pinging` is cleared only by `ping-answered`, so a rejected invoke -
       // which skips that dispatch entirely - left the button `disabled` for the life of the window
       // with nothing said. The terminal panel fixed the same shape and wrote it up.
@@ -92,18 +96,20 @@ export class HostDebugModel {
    * side is `unknown`. The honest limit is that both sides read the same `app-host/package.json`, so
    * this catches a version that moved, not an edit to a source file.
    */
-  static versionVerdict(status: HostDebugStatus): HostVersionVerdict {
+  static versionVerdict(status: HostDebugStatus): HostVersionVerdict
+  {
     const running = status.descriptor?.hostVersion ?? null
     if (running === null || status.expectedHostVersion === null)
-      return 'unknown'
-    return running === status.expectedHostVersion ? 'current' : 'stale'
+      return "unknown"
+    return running === status.expectedHostVersion ? "current" : "stale"
   }
 
   /** Major only: the minor is what a compatible addition moves. */
-  static protocolVerdict(status: HostDebugStatus): HostProtocolVerdict {
+  static protocolVerdict(status: HostDebugStatus): HostProtocolVerdict
+  {
     if (status.descriptor === null)
-      return 'unknown'
-    return status.descriptor.protocol.major === status.clientProtocol.major ? 'match' : 'mismatch'
+      return "unknown"
+    return status.descriptor.protocol.major === status.clientProtocol.major ? "match" : "mismatch"
   }
 
   /**
@@ -111,7 +117,8 @@ export class HostDebugModel {
    * `HostStatusReading`, and a third switch on the same three-valued field is a third answer waiting
    * to disagree with the other two.
    */
-  static headline(status: HostDebugStatus): HostReading {
+  static headline(status: HostDebugStatus): HostReading
+  {
     return HostStatusReading.of({
       presence: status.presence,
       hostVersion: status.descriptor?.hostVersion ?? null,

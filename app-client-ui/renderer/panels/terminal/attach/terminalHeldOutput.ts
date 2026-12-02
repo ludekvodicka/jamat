@@ -15,7 +15,7 @@
  */
 export type TerminalHeldFlush =
   | {
-    kind: 'data'
+    kind: "data"
     /** Clear the terminal before writing: what is held does not continue what is on screen. */
     reset: boolean
     /** Resize before writing, where a snapshot arrived while hidden and named a new geometry. */
@@ -24,10 +24,11 @@ export type TerminalHeldFlush =
   }
   | {
     /** Raw hidden output outgrew the bound; ask the Host for a clean serialized snapshot instead. */
-    kind: 'overflow'
+    kind: "overflow"
   }
 
-export class TerminalHeldOutput {
+export class TerminalHeldOutput
+{
   /**
    * 256 KB: enough for normal hidden output to replay on reveal without re-attaching, while bounding
    * synchronous `xterm.write` parse stalls on reveal before falling back to a clean Host snapshot.
@@ -41,7 +42,8 @@ export class TerminalHeldOutput {
   private overflowed = false
 
   /** Everything before a snapshot is superseded by it: that is what a snapshot means. */
-  holdSnapshot(cols: number, rows: number, screen: string): void {
+  holdSnapshot(cols: number, rows: number, screen: string): void
+  {
     this.chunks = screen.length > 0 ? [screen] : []
     this.chars = screen.length
     this.reset = true
@@ -50,38 +52,45 @@ export class TerminalHeldOutput {
     this.checkBound()
   }
 
-  holdData(data: string): void {
+  holdData(data: string): void
+  {
     if (this.overflowed || data.length === 0) return
     this.chars += data.length
-    if (this.chars > TerminalHeldOutput.maxCharsConst) {
+    if (this.chars > TerminalHeldOutput.maxCharsConst)
+    {
       this.overflow()
       return
     }
     this.chunks.push(data)
   }
 
-  get empty(): boolean {
+  get empty(): boolean
+  {
     return !this.overflowed && this.chars === 0 && !this.reset && this.size === null
   }
 
-  get isOverflowed(): boolean {
+  get isOverflowed(): boolean
+  {
     return this.overflowed
   }
 
   /** What to do to the terminal now that somebody is looking. Null when nothing arrived. */
-  take(): TerminalHeldFlush | null {
+  take(): TerminalHeldFlush | null
+  {
     if (this.empty) return null
-    if (this.overflowed) {
+    if (this.overflowed)
+    {
       this.clear()
-      return { kind: 'overflow' }
+      return { kind: "overflow" }
     }
-    const data = this.chunks.length === 0 ? '' : this.chunks.length === 1 ? this.chunks[0] : this.chunks.join('')
-    const flush: TerminalHeldFlush = { kind: 'data', reset: this.reset, size: this.size, data }
+    const data = this.chunks.length === 0 ? "" : this.chunks.length === 1 ? this.chunks[0] : this.chunks.join("")
+    const flush: TerminalHeldFlush = { kind: "data", reset: this.reset, size: this.size, data }
     this.clear()
     return flush
   }
 
-  private clear(): void {
+  private clear(): void
+  {
     this.chunks = []
     this.chars = 0
     this.reset = false
@@ -89,12 +98,14 @@ export class TerminalHeldOutput {
     this.overflowed = false
   }
 
-  private checkBound(): void {
+  private checkBound(): void
+  {
     if (this.chars <= TerminalHeldOutput.maxCharsConst) return
     this.overflow()
   }
 
-  private overflow(): void {
+  private overflow(): void
+  {
     this.chunks = []
     this.chars = 0
     this.reset = false

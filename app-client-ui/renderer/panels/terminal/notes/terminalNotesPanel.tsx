@@ -1,44 +1,46 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from "react"
 
-import { DirectoryNotes } from '../../../../shared/directoryNotes'
-import type { TerminalNotesModel } from './useTerminalNotes'
+import { DirectoryNotes } from "../../../../shared/directoryNotes"
+import type { TerminalNotesModel } from "./useTerminalNotes"
 
-import './terminalNotesPanel.css'
+import "./terminalNotesPanel.css"
 
 /** Draws the Notes model and nothing else: what may be pasted or imported arrives as props. */
 export function TerminalNotesPanel(props: {
   model: TerminalNotesModel
   canPaste: boolean
   canImport: boolean
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const model = props.model
   const editors = useRef(new Map<string, HTMLTextAreaElement>())
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     if (model.focusId !== null) editors.current.get(model.focusId)?.focus()
   }, [model.focusId])
 
-  if (model.phase === 'idle' || model.phase === 'loading')
+  if (model.phase === "idle" || model.phase === "loading")
     return <div className="terminal-notes"><p className="terminal-notes__status">Loading notes…</p></div>
-  else if (model.phase === 'failed')
+  else if (model.phase === "failed")
     return (
       <div className="terminal-notes">
         <p className="terminal-notes__error">
-          {model.error}{' '}
+          {model.error}{" "}
           <button type="button" onClick={model.retry}>Retry</button>
         </p>
       </div>
     )
-  else if (model.phase !== 'ready')
+  else if (model.phase !== "ready")
     throw new Error(`Unknown notes phase: ${JSON.stringify(model.phase)}`)
 
   const single = model.entries.length <= 1
   return (
     <div className="terminal-notes">
-      <p className="terminal-notes__scope" title={model.directory ?? ''}>{model.directory}</p>
+      <p className="terminal-notes__scope" title={model.directory ?? ""}>{model.directory}</p>
       {model.error !== null && (
         <p className="terminal-notes__error">
-          {model.error}{' '}
+          {model.error}{" "}
           <button type="button" onClick={model.retry}>Retry</button>
         </p>
       )}
@@ -50,8 +52,8 @@ export function TerminalNotesPanel(props: {
               <button
                 type="button"
                 className="terminal-notes__paste"
-                disabled={!props.canPaste || model.importing || entry.text.trim() === ''}
-                title={entry.sticky ? 'Paste into the prompt and keep the note' : 'Paste into the prompt and drop the note'}
+                disabled={!props.canPaste || model.importing || entry.text.trim() === ""}
+                title={entry.sticky ? "Paste into the prompt and keep the note" : "Paste into the prompt and drop the note"}
                 aria-label="Paste"
                 onClick={() => model.paste(entry.id)}
               >
@@ -80,8 +82,8 @@ export function TerminalNotesPanel(props: {
               <button
                 type="button"
                 className="terminal-notes__remove"
-                aria-label={single ? 'Clear note' : 'Remove note'}
-                title={single ? 'Clear note' : 'Remove note'}
+                aria-label={single ? "Clear note" : "Remove note"}
+                title={single ? "Clear note" : "Remove note"}
                 disabled={model.importing}
                 onClick={() => model.removeOrClear(entry.id)}
               >
@@ -89,11 +91,12 @@ export function TerminalNotesPanel(props: {
               </button>
             </div>
             <textarea
-              ref={(element) => {
+              ref={(element) =>
+              {
                 if (element === null) editors.current.delete(entry.id)
                 else editors.current.set(entry.id, element)
               }}
-              className={entry.large ? 'terminal-notes__text terminal-notes__text--large' : 'terminal-notes__text'}
+              className={entry.large ? "terminal-notes__text terminal-notes__text--large" : "terminal-notes__text"}
               aria-label={`Note ${index + 1}`}
               value={entry.text}
               readOnly={model.importing}
@@ -121,7 +124,7 @@ export function TerminalNotesPanel(props: {
             title="Save the unsent prompt as a note, then erase it from the prompt"
             onClick={() => { void model.importPrompt() }}
           >
-            {model.importing ? 'Importing…' : 'Import from prompt'}
+            {model.importing ? "Importing…" : "Import from prompt"}
           </button>
         )}
         {model.notice !== null && <span className="terminal-notes__notice" role="status">{model.notice}</span>}
@@ -131,26 +134,27 @@ export function TerminalNotesPanel(props: {
 }
 
 /** Text glyphs draw as colour emoji on Windows, so each control icon is a path in the button's colour. */
-function TerminalNotesIcon(props: { kind: 'paste' | 'sticky' | 'large' | 'remove' }): React.JSX.Element {
-  if (props.kind === 'sticky')
+function TerminalNotesIcon(props: { kind: "paste" | "sticky" | "large" | "remove" }): React.JSX.Element
+{
+  if (props.kind === "sticky")
     return (
       <svg className="terminal-notes__icon" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
         <path d="M10 1.5 14.5 6l-1.4 1.4-1-.6-2.6 2.6.4 3-1.4 1.4-2.6-2.6L2 15l-1-1 3.8-3.9-2.6-2.6L3.6 6l3 .4 2.6-2.6-.6-1z" />
       </svg>
     )
-  else if (props.kind === 'paste')
+  else if (props.kind === "paste")
     return (
       <svg className="terminal-notes__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <path d="M5.5 3H3.5v11.5h9V3h-2M6 1.75h4v2.5H6zM6 8h4M6 11h4" />
       </svg>
     )
-  else if (props.kind === 'large')
+  else if (props.kind === "large")
     return (
       <svg className="terminal-notes__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <path d="M8 1.75v12.5M4.75 5 8 1.75 11.25 5M4.75 11 8 14.25 11.25 11" />
       </svg>
     )
-  else if (props.kind === 'remove')
+  else if (props.kind === "remove")
     return (
       <svg className="terminal-notes__icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">
         <path d="M2.5 4.25h11M6.25 4.25V2.5h3.5v1.75M4 4.25l.75 10h6.5l.75-10M6.75 7v4.5M9.25 7v4.5" />

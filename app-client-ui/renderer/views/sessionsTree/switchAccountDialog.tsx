@@ -1,43 +1,51 @@
-import { useEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
-import type { AccountView } from '../../../../lib-orchestrator/agentAccounts/agentAccountsApi.types'
-import { AppControl } from '../../ipc/appControl'
-import { ErrorText } from '../../../shared/errorText'
-import '../../overlays/sessionDetails/sessionDetails.css'
+import { useEffect, useRef, useState } from "react"
+import { createPortal } from "react-dom"
+import type { AccountView } from "../../../../lib-orchestrator/agentAccounts/agentAccountsApi.types"
+import { AppControl } from "../../ipc/appControl"
+import { ErrorText } from "../../../shared/errorText"
+import "../../overlays/sessionDetails/sessionDetails.css"
 
-export function SwitchAccountDialog(props: { sessionId: string; accounts: readonly AccountView[]; onClose: () => void }): React.JSX.Element {
-  const [accountId, setAccountId] = useState(() => props.accounts.find(account => account.defaultChoice)?.accountId ?? props.accounts[0]?.accountId ?? '')
+export function SwitchAccountDialog(props: { sessionId: string; accounts: readonly AccountView[]; onClose: () => void }): React.JSX.Element
+{
+  const [accountId, setAccountId] = useState(() => props.accounts.find(account => account.defaultChoice)?.accountId ?? props.accounts[0]?.accountId ?? "")
   const [problem, setProblem] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const running = useRef(false)
   const active = useRef(true)
-  useEffect(() => {
+  useEffect(() =>
+  {
     active.current = true
     return () => { active.current = false }
   }, [])
-  const submit = async (): Promise<void> => {
+  const submit = async (): Promise<void> =>
+  {
     if (running.current || !accountId) return
     running.current = true
     setBusy(true)
     setProblem(null)
-    try {
-      const result = await AppControl.value('sessions.switchAccount', { session: AppControl.sessionOf(props.sessionId), accountId })
+    try
+    {
+      const result = await AppControl.value("sessions.switchAccount", { session: AppControl.sessionOf(props.sessionId), accountId })
       if (!active.current) return
       if (result.ok) props.onClose()
       else setProblem(result.error)
-    } catch (error) { if (active.current) setProblem(ErrorText.of(error)) }
+    }
+    catch (error) { if (active.current) setProblem(ErrorText.of(error)) }
     finally { running.current = false; if (active.current) setBusy(false) }
   }
   const close = (): void => { if (!running.current) props.onClose() }
   return createPortal(<div className="jamat-session-details" onMouseDown={event => { if (event.target === event.currentTarget) close() }}>
     <div className="jamat-session-details__card" role="dialog" aria-modal="true" aria-label="Continue on another account"
-      onKeyDown={event => {
+      onKeyDown={event =>
+      {
         event.stopPropagation()
-        if (event.key === 'Escape') { event.preventDefault(); close() }
-        else if (event.key === 'Tab') {
-          const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('select:not(:disabled), button:not(:disabled)')]
+        if (event.key === "Escape") { event.preventDefault(); close() }
+        else if (event.key === "Tab")
+        {
+          const controls = [...event.currentTarget.querySelectorAll<HTMLElement>("select:not(:disabled), button:not(:disabled)")]
           const index = controls.indexOf(document.activeElement as HTMLElement)
-          if (controls.length > 0) {
+          if (controls.length > 0)
+          {
             event.preventDefault()
             controls[(index + (event.shiftKey ? controls.length - 1 : 1)) % controls.length]?.focus()
           }

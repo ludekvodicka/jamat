@@ -1,14 +1,16 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from "vitest"
 
-import type { WorkspacePanelPresence } from '../../shared/tabTransfer'
-import { TerminalTargetCodec } from '../../shared/terminalTarget'
-import { WorkspacePanelIndex } from './workspacePanelIndex'
+import type { WorkspacePanelPresence } from "../../shared/tabTransfer"
+import { TerminalTargetCodec } from "../../shared/terminalTarget"
+import { WorkspacePanelIndex } from "./workspacePanelIndex"
 
-describe('app-client-ui/app/tabs/workspacePanelIndex', () => {
-  function panel(panelId: string, sessionId: string | null = null): WorkspacePanelPresence {
+describe("app-client-ui/app/tabs/workspacePanelIndex", () =>
+{
+  function panel(panelId: string, sessionId: string | null = null): WorkspacePanelPresence
+  {
     return {
       panelId,
-      key: sessionId === null ? 'probe' : 'terminal',
+      key: sessionId === null ? "probe" : "terminal",
       title: panelId,
       params: sessionId === null ? {} : { sessionId },
       sessionId,
@@ -19,190 +21,202 @@ describe('app-client-ui/app/tabs/workspacePanelIndex', () => {
     panelId: string,
     remoteEndpointId: string,
     sessionId: string,
-  ): WorkspacePanelPresence {
+  ): WorkspacePanelPresence
+  {
     return {
       panelId,
-      key: 'terminal',
+      key: "terminal",
       title: panelId,
-      params: { target: { kind: 'remote', remoteEndpointId, sessionId } },
+      params: { target: { kind: "remote", remoteEndpointId, sessionId } },
       sessionId: null,
     }
   }
 
-  it('grants an idempotent claim to its owner and reports the owner to another window', () => {
+  it("grants an idempotent claim to its owner and reports the owner to another window", () =>
+  {
     const index = new WorkspacePanelIndex()
-    expect(index.claimOpen('one', panel('probe:1'))).toEqual({ kind: 'granted' })
-    expect(index.claimOpen('one', panel('probe:1'))).toEqual({ kind: 'granted' })
+    expect(index.claimOpen("one", panel("probe:1"))).toEqual({ kind: "granted" })
+    expect(index.claimOpen("one", panel("probe:1"))).toEqual({ kind: "granted" })
 
-    expect(index.claimOpen('two', panel('probe:1'))).toEqual({
-      kind: 'owned',
-      windowId: 'one',
-      panelId: 'probe:1',
+    expect(index.claimOpen("two", panel("probe:1"))).toEqual({
+      kind: "owned",
+      windowId: "one",
+      panelId: "probe:1",
     })
-    expect(index.entries()).toEqual([{ panelId: 'probe:1', windowId: 'one' }])
+    expect(index.entries()).toEqual([{ panelId: "probe:1", windowId: "one" }])
   })
 
-  it('refreshes what it holds when the same window claims the panel again', () => {
+  it("refreshes what it holds when the same window claims the panel again", () =>
+  {
     const index = new WorkspacePanelIndex()
-    index.claimOpen('main', panel('terminal:1', 'session-1'))
+    index.claimOpen("main", panel("terminal:1", "session-1"))
 
-    expect(index.claimOpen('main', { ...panel('terminal:1', 'session-1'), title: 'Renamed' }))
-      .toEqual({ kind: 'granted' })
+    expect(index.claimOpen("main", { ...panel("terminal:1", "session-1"), title: "Renamed" }))
+      .toEqual({ kind: "granted" })
 
-    expect(index.snapshot().map((entry) => entry.title)).toEqual(['Renamed'])
+    expect(index.snapshot().map((entry) => entry.title)).toEqual(["Renamed"])
   })
 
-  it('keeps one session to one panel, whichever window asks for the second', () => {
+  it("keeps one session to one panel, whichever window asks for the second", () =>
+  {
     const index = new WorkspacePanelIndex()
-    index.claimOpen('one', panel('terminal:regular-1', 'session-1'))
+    index.claimOpen("one", panel("terminal:regular-1", "session-1"))
 
-    expect(index.claimOpen('two', panel('terminal:regular-2', 'session-1')))
-      .toEqual({ kind: 'owned', windowId: 'one', panelId: 'terminal:regular-1' })
-    expect(index.claimOpen('three', panel('terminal:regular-3', 'session-1')))
-      .toEqual({ kind: 'owned', windowId: 'one', panelId: 'terminal:regular-1' })
+    expect(index.claimOpen("two", panel("terminal:regular-2", "session-1")))
+      .toEqual({ kind: "owned", windowId: "one", panelId: "terminal:regular-1" })
+    expect(index.claimOpen("three", panel("terminal:regular-3", "session-1")))
+      .toEqual({ kind: "owned", windowId: "one", panelId: "terminal:regular-1" })
   })
 
-  it('deduplicates a remote target while keeping the same session id distinct across endpoints', () => {
+  it("deduplicates a remote target while keeping the same session id distinct across endpoints", () =>
+  {
     const index = new WorkspacePanelIndex()
-    const first = remotePanel('remote-a', 'endpoint-a', 'same-session')
-    const duplicate = remotePanel('remote-a-copy', 'endpoint-a', 'same-session')
-    const second = remotePanel('remote-b', 'endpoint-b', 'same-session')
-    index.claimOpen('one', first)
+    const first = remotePanel("remote-a", "endpoint-a", "same-session")
+    const duplicate = remotePanel("remote-a-copy", "endpoint-a", "same-session")
+    const second = remotePanel("remote-b", "endpoint-b", "same-session")
+    index.claimOpen("one", first)
 
-    expect(index.claimOpen('two', duplicate))
-      .toEqual({ kind: 'owned', windowId: 'one', panelId: 'remote-a' })
-    expect(index.claimOpen('two', second)).toEqual({ kind: 'granted' })
-    index.setActivePanel('one', 'remote-a')
-    index.setActivePanel('two', 'remote-b')
+    expect(index.claimOpen("two", duplicate))
+      .toEqual({ kind: "owned", windowId: "one", panelId: "remote-a" })
+    expect(index.claimOpen("two", second)).toEqual({ kind: "granted" })
+    index.setActivePanel("one", "remote-a")
+    index.setActivePanel("two", "remote-b")
 
     const firstKey = TerminalTargetCodec.key({
-      kind: 'remote', remoteEndpointId: 'endpoint-a', sessionId: 'same-session',
+      kind: "remote", remoteEndpointId: "endpoint-a", sessionId: "same-session",
     })
     const secondKey = TerminalTargetCodec.key({
-      kind: 'remote', remoteEndpointId: 'endpoint-b', sessionId: 'same-session',
+      kind: "remote", remoteEndpointId: "endpoint-b", sessionId: "same-session",
     })
-    expect(index.panelsOfTerminalTarget(firstKey)).toEqual([{ windowId: 'one', panel: first }])
-    expect(index.visibleTerminalTargetKeys(new Set(['one', 'two'])))
+    expect(index.panelsOfTerminalTarget(firstKey)).toEqual([{ windowId: "one", panel: first }])
+    expect(index.visibleTerminalTargetKeys(new Set(["one", "two"])))
       .toEqual([firstKey, secondKey])
   })
 
-  it('lets the first reconcile win and rejects later copies in bulk', () => {
+  it("lets the first reconcile win and rejects later copies in bulk", () =>
+  {
     const index = new WorkspacePanelIndex()
-    expect(index.reconcile('one', [
-      panel('probe:1'),
-      panel('terminal:1', 'session-1'),
+    expect(index.reconcile("one", [
+      panel("probe:1"),
+      panel("terminal:1", "session-1"),
     ])).toEqual({
-      acceptedPanelIds: ['probe:1', 'terminal:1'],
+      acceptedPanelIds: ["probe:1", "terminal:1"],
       rejectedPanelIds: [],
     })
 
-    expect(index.reconcile('two', [
-      panel('probe:1'),
-      panel('terminal:2', 'session-1'),
-      panel('probe:2'),
+    expect(index.reconcile("two", [
+      panel("probe:1"),
+      panel("terminal:2", "session-1"),
+      panel("probe:2"),
     ])).toEqual({
-      acceptedPanelIds: ['probe:2'],
-      rejectedPanelIds: ['probe:1', 'terminal:2'],
+      acceptedPanelIds: ["probe:2"],
+      rejectedPanelIds: ["probe:1", "terminal:2"],
     })
   })
 
-  it('releases only from the current owner and clears a whole renderer generation', () => {
+  it("releases only from the current owner and clears a whole renderer generation", () =>
+  {
     const index = new WorkspacePanelIndex()
-    index.claimOpen('one', panel('probe:1'))
-    index.claimOpen('one', panel('probe:2'))
-    index.claimOpen('two', panel('probe:3'))
+    index.claimOpen("one", panel("probe:1"))
+    index.claimOpen("one", panel("probe:2"))
+    index.claimOpen("two", panel("probe:3"))
 
-    index.release('probe:1', 'two')
-    index.release('probe:2', 'one')
-    index.releaseWindow('one')
+    index.release("probe:1", "two")
+    index.release("probe:2", "one")
+    index.releaseWindow("one")
 
-    expect(index.entries()).toEqual([{ panelId: 'probe:3', windowId: 'two' }])
+    expect(index.entries()).toEqual([{ panelId: "probe:3", windowId: "two" }])
   })
 
-  it('moves a panel from its expected owner and can recover one whose source vanished', () => {
+  it("moves a panel from its expected owner and can recover one whose source vanished", () =>
+  {
     const index = new WorkspacePanelIndex()
-    const live = panel('probe:1')
-    index.claimOpen('one', live)
-    index.transfer('one', 'two', live)
-    expect(index.ownerOf('probe:1')).toBe('two')
+    const live = panel("probe:1")
+    index.claimOpen("one", live)
+    index.transfer("one", "two", live)
+    expect(index.ownerOf("probe:1")).toBe("two")
 
-    const vanished = panel('probe:2')
-    index.transfer('gone', 'two', vanished)
-    expect(index.ownerOf('probe:2')).toBe('two')
-    expect(() => index.transfer('one', 'three', live)).toThrow(/different owner/)
+    const vanished = panel("probe:2")
+    index.transfer("gone", "two", vanished)
+    expect(index.ownerOf("probe:2")).toBe("two")
+    expect(() => index.transfer("one", "three", live)).toThrow(/different owner/)
   })
 
-  it('keeps the transferred id while replacing its indexed payload with live parameters', () => {
+  it("keeps the transferred id while replacing its indexed payload with live parameters", () =>
+  {
     const index = new WorkspacePanelIndex()
-    const original = panel('terminal:stable-id', 'session-1')
-    index.claimOpen('one', original)
+    const original = panel("terminal:stable-id", "session-1")
+    index.claimOpen("one", original)
     const transferred = {
       ...original,
-      title: 'Renamed',
-      params: { sessionId: 'session-1', sidebar: { width: 360 } },
+      title: "Renamed",
+      params: { sessionId: "session-1", sidebar: { width: 360 } },
     }
 
-    index.transfer('one', 'two', transferred)
+    index.transfer("one", "two", transferred)
 
-    expect(index.panelsOfSession('session-1')).toEqual([
-      { windowId: 'two', panel: transferred },
+    expect(index.panelsOfSession("session-1")).toEqual([
+      { windowId: "two", panel: transferred },
     ])
-    expect(index.ownerOf('terminal:stable-id')).toBe('two')
+    expect(index.ownerOf("terminal:stable-id")).toBe("two")
   })
 
-  it('reports session presence and the active sessions of visible windows', () => {
+  it("reports session presence and the active sessions of visible windows", () =>
+  {
     const index = new WorkspacePanelIndex()
-    index.claimOpen('main', panel('regular', 'session-1'))
-    index.claimOpen('holder', panel('second', 'session-2'))
-    index.claimOpen('hidden', panel('other', 'session-3'))
-    index.setActivePanel('main', 'regular')
-    index.setActivePanel('holder', 'second')
-    index.setActivePanel('hidden', 'other')
+    index.claimOpen("main", panel("regular", "session-1"))
+    index.claimOpen("holder", panel("second", "session-2"))
+    index.claimOpen("hidden", panel("other", "session-3"))
+    index.setActivePanel("main", "regular")
+    index.setActivePanel("holder", "second")
+    index.setActivePanel("hidden", "other")
 
-    expect(index.openSessionIds()).toEqual(['session-1', 'session-2', 'session-3'])
-    expect(index.panelsOfSession('session-1')).toEqual([
-      { windowId: 'main', panel: panel('regular', 'session-1') },
+    expect(index.openSessionIds()).toEqual(["session-1", "session-2", "session-3"])
+    expect(index.panelsOfSession("session-1")).toEqual([
+      { windowId: "main", panel: panel("regular", "session-1") },
     ])
-    expect(index.visibleTerminalTargetKeys(new Set(['main', 'holder']))).toEqual([
-      'session-1',
-      'session-2',
+    expect(index.visibleTerminalTargetKeys(new Set(["main", "holder"]))).toEqual([
+      "session-1",
+      "session-2",
     ])
   })
 
-  it('refuses to mark a foreign or unknown panel active', () => {
+  it("refuses to mark a foreign or unknown panel active", () =>
+  {
     const index = new WorkspacePanelIndex()
-    index.claimOpen('one', panel('probe:1'))
+    index.claimOpen("one", panel("probe:1"))
 
-    expect(() => index.setActivePanel('two', 'probe:1')).toThrow(/not owned/)
-    expect(() => index.setActivePanel('one', 'missing')).toThrow(/not owned/)
+    expect(() => index.setActivePanel("two", "probe:1")).toThrow(/not owned/)
+    expect(() => index.setActivePanel("one", "missing")).toThrow(/not owned/)
   })
 
-  it('returns every panel field with its owner and active flag', () => {
+  it("returns every panel field with its owner and active flag", () =>
+  {
     const index = new WorkspacePanelIndex()
     const terminal = {
-      ...panel('terminal:session-1', 'session-1'),
-      title: 'Project - 001',
-      params: { sessionId: 'session-1', nested: { value: 1 } },
+      ...panel("terminal:session-1", "session-1"),
+      title: "Project - 001",
+      params: { sessionId: "session-1", nested: { value: 1 } },
     }
-    index.claimOpen('main', terminal)
-    index.claimOpen('holder', panel('probe:1'))
-    index.setActivePanel('main', terminal.panelId)
+    index.claimOpen("main", terminal)
+    index.claimOpen("holder", panel("probe:1"))
+    index.setActivePanel("main", terminal.panelId)
 
     expect(index.snapshot()).toEqual([
       {
-        panelId: 'terminal:session-1',
-        windowId: 'main',
-        key: 'terminal',
-        title: 'Project - 001',
-        params: { sessionId: 'session-1', nested: { value: 1 } },
-        sessionId: 'session-1',
+        panelId: "terminal:session-1",
+        windowId: "main",
+        key: "terminal",
+        title: "Project - 001",
+        params: { sessionId: "session-1", nested: { value: 1 } },
+        sessionId: "session-1",
         active: true,
       },
       {
-        panelId: 'probe:1',
-        windowId: 'holder',
-        key: 'probe',
-        title: 'probe:1',
+        panelId: "probe:1",
+        windowId: "holder",
+        key: "probe",
+        title: "probe:1",
         params: {},
         sessionId: null,
           active: false,

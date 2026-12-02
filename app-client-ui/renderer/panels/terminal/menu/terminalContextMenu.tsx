@@ -1,24 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react"
 
 import type {
   FileViewerDocument,
   FileViewerLocation,
-} from '../../../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+} from "../../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type {
   TerminalDetection,
   TerminalDetectResult,
-} from '../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../../shared/appClientUiIpc'
-import { AppClientUiReport } from '../../../../shared/appClientUiReport'
-import { ErrorText } from '../../../../shared/errorText'
-import { IpcFailure } from '../../../ipc/ipcFailure'
+} from "../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
+import type { AppClientUiBridge, IpcResult } from "../../../../shared/appClientUiIpc"
+import { AppClientUiReport } from "../../../../shared/appClientUiReport"
+import { ErrorText } from "../../../../shared/errorText"
+import { IpcFailure } from "../../../ipc/ipcFailure"
 import {
   ContextMenu,
   type ContextMenuAction,
   type ContextMenuEntry,
   type ContextMenuItem,
-} from '../../../widgets/contextMenu'
-import type { TerminalMenuContext } from '../attach/useTerminalAttachment'
+} from "../../../widgets/contextMenu"
+import type { TerminalMenuContext } from "../attach/useTerminalAttachment"
 
 /**
  * What a detection item does when it is chosen. Every one of them names a detection rather than a
@@ -41,12 +41,12 @@ interface TerminalDetectionMenuItems {
   copies: ContextMenuAction[]
 }
 export interface TerminalMenuPorts {
-  openFile: AppClientUiBridge['terminalMenu']['openFile']
-  openDirectory: AppClientUiBridge['terminalMenu']['openDirectory']
-  release: AppClientUiBridge['fileViewer']['release']
-  copyText: AppClientUiBridge['clipboard']['writeText']
-  openUrl: AppClientUiBridge['fileViewer']['openExternal']
-  native?: Pick<AppClientUiBridge['terminalMenu'], 'openExternal' | 'openVsCode' | 'openProjectVsCode'>
+  openFile: AppClientUiBridge["terminalMenu"]["openFile"]
+  openDirectory: AppClientUiBridge["terminalMenu"]["openDirectory"]
+  release: AppClientUiBridge["fileViewer"]["release"]
+  copyText: AppClientUiBridge["clipboard"]["writeText"]
+  openUrl: AppClientUiBridge["fileViewer"]["openExternal"]
+  native?: Pick<AppClientUiBridge["terminalMenu"], "openExternal" | "openVsCode" | "openProjectVsCode">
 }
 
 /**
@@ -58,7 +58,7 @@ export interface TerminalMenuPorts {
  * items are built by the class below, which needs no portal to be read.
  */
 export function TerminalContextMenu(props: {
-  context: Extract<TerminalMenuContext, { kind: 'local' }>
+  context: Extract<TerminalMenuContext, { kind: "local" }>
   sessionId: string
   ports: TerminalMenuPorts
   openInSplit: (document: FileViewerDocument, location?: FileViewerLocation) => string | null
@@ -70,12 +70,14 @@ export function TerminalContextMenu(props: {
    */
   onRefused: (reason: string) => void
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   /** Null while `detect()` is still out; `refused` where it answered with one, which settles it too. */
-  const [found, setFound] = useState<TerminalDetectResult | 'refused' | null>(null)
+  const [found, setFound] = useState<TerminalDetectResult | "refused" | null>(null)
   const detect = props.context.detect
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     /*
      * The menu is on screen before this answers, and the detections drop in when it does. That is
      * the deal the second detection tier buys: it waits on a VCS status, and a menu that waited with
@@ -85,27 +87,31 @@ export function TerminalContextMenu(props: {
      * resolved promise writing into a component nobody is looking at any more.
      */
     let open = true
-    void detect().then((answer) => {
+    void detect().then((answer) =>
+    {
       if (!open) return
       if (answer.ok) setFound(answer.value)
-      else {
+      else
+      {
         AppClientUiReport.error(`${answer.error}`)
-        setFound('refused')
+        setFound("refused")
       }
-    }, (reason: unknown) => {
+    }, (reason: unknown) =>
+    {
       // The channel itself failed rather than the handler refusing: a torn-down frame, a handler
       // that is not there. Without this arm the rejection is unhandled and the menu waits for an
       // answer that can no longer come.
       if (!open) return
       AppClientUiReport.error(`${ErrorText.of(reason)}`)
-      setFound('refused')
+      setFound("refused")
     })
     return () => { open = false }
   }, [detect])
 
   const refused = props.onRefused
   const handlers: TerminalMenuHandlers = {
-    openFile: (requestId, detectionId, location) => {
+    openFile: (requestId, detectionId, location) =>
+    {
       void TerminalMenuActions.openFile(
         requestId,
         detectionId,
@@ -116,31 +122,38 @@ export function TerminalContextMenu(props: {
         props.ports.release,
       )
     },
-    openExternal: (requestId, detectionId) => {
+    openExternal: (requestId, detectionId) =>
+    {
       if (props.ports.native) void TerminalMenuActions.openExternal(requestId, detectionId, refused, props.ports.native.openExternal)
     },
-    openDirectory: (requestId, detectionId) => {
+    openDirectory: (requestId, detectionId) =>
+    {
       void TerminalMenuActions.openDirectory(requestId, detectionId, props.openDirectoryAt, refused, props.ports.openDirectory)
     },
-    openVsCode: (requestId, detectionId) => {
+    openVsCode: (requestId, detectionId) =>
+    {
       if (props.ports.native) void TerminalMenuActions.run(
         props.ports.native.openVsCode(requestId, detectionId),
         refused,
       )
     },
-    openProjectVsCode: () => {
+    openProjectVsCode: () =>
+    {
       if (props.ports.native) void TerminalMenuActions.run(
         props.ports.native.openProjectVsCode(props.sessionId),
         refused,
       )
     },
-    copyPath: (path) => {
+    copyPath: (path) =>
+    {
       void TerminalMenuActions.run(props.ports.copyText(path), refused)
     },
-    copyUrl: (url) => {
+    copyUrl: (url) =>
+    {
       void TerminalMenuActions.run(props.ports.copyText(url), refused)
     },
-    openUrl: (url) => {
+    openUrl: (url) =>
+    {
       void TerminalMenuActions.run(props.ports.openUrl(url), refused)
     },
   }
@@ -159,7 +172,8 @@ export function TerminalContextMenu(props: {
  * The entries, built out of what came back. Pure on purpose: which rows a set of detections becomes
  * is the part worth testing, and none of it needs a portal.
  */
-export class TerminalMenuItems {
+export class TerminalMenuItems
+{
   /**
    * How much of a value becomes a label before it is elided; a menu row is not a place for a query
    * string or for every directory between the drive and the one that was clicked.
@@ -168,27 +182,28 @@ export class TerminalMenuItems {
 
   /** The whole menu appears in its final order only after the detections have settled. */
   static entriesOf(
-    found: TerminalDetectResult | 'refused' | null,
+    found: TerminalDetectResult | "refused" | null,
     context: TerminalMenuContext,
     handlers: TerminalMenuHandlers,
     native = true,
-  ): ContextMenuEntry[] {
+  ): ContextMenuEntry[]
+  {
     if (found === null)
-      return [{ key: 'loading', label: 'Loading…', disabled: true, onSelect: () => undefined }]
+      return [{ key: "loading", label: "Loading…", disabled: true, onSelect: () => undefined }]
 
-    const result = found === 'refused' ? null : found
+    const result = found === "refused" ? null : found
     const detections = TerminalMenuItems.ofDetections(result, handlers, native)
     return [
       ...detections.openings,
       ...(native ? [{
-        key: 'project-vscode',
-        label: 'Open project in VS Code',
+        key: "project-vscode",
+        label: "Open project in VS Code",
         onSelect: () => handlers.openProjectVsCode(),
       }] : []),
       ...(detections.copies.length === 0
         ? []
-        : [{ kind: 'separator', key: 'copies' } as ContextMenuEntry, ...detections.copies]),
-      { kind: 'separator', key: 'clipboard' },
+        : [{ kind: "separator", key: "copies" } as ContextMenuEntry, ...detections.copies]),
+      { kind: "separator", key: "clipboard" },
       ...TerminalMenuItems.documentHalf(context),
     ]
   }
@@ -198,13 +213,15 @@ export class TerminalMenuItems {
     result: TerminalDetectResult | null,
     handlers: TerminalMenuHandlers,
     native = true,
-  ): TerminalDetectionMenuItems {
+  ): TerminalDetectionMenuItems
+  {
     const items: TerminalDetectionMenuItems = { openings: [], copies: [] }
     if (result === null) return items
-    for (const detection of result.detections) {
-      const candidate = !native && detection.kind === 'file' ? { ...detection, opensExternally: false } : !native && detection.kind === 'directory' ? { ...detection, children: detection.children.map((child) => ({ ...child, opensExternally: false })) } : detection
+    for (const detection of result.detections)
+    {
+      const candidate = !native && detection.kind === "file" ? { ...detection, opensExternally: false } : !native && detection.kind === "directory" ? { ...detection, children: detection.children.map((child) => ({ ...child, opensExternally: false })) } : detection
       const detected = TerminalMenuItems.itemsOf(result.requestId, candidate, handlers)
-      if (!native) detected.openings = detected.openings.filter((item) => !item.key.startsWith('vscode:'))
+      if (!native) detected.openings = detected.openings.filter((item) => !item.key.startsWith("vscode:"))
       items.openings.push(...detected.openings)
       items.copies.push(...detected.copies)
     }
@@ -212,14 +229,15 @@ export class TerminalMenuItems {
   }
 
   /** Copy where available, paste as text, and finally the ordinary paste action. */
-  static documentHalf(context: TerminalMenuContext): ContextMenuItem[] {
+  static documentHalf(context: TerminalMenuContext): ContextMenuItem[]
+  {
     const entries: ContextMenuItem[] = [
-      { key: 'paste-as-text', label: 'Paste as text', onSelect: () => context.pasteAsText() },
-      { key: 'paste', label: 'Paste', onSelect: () => context.paste() },
+      { key: "paste-as-text", label: "Paste as text", onSelect: () => context.pasteAsText() },
+      { key: "paste", label: "Paste", onSelect: () => context.paste() },
     ]
     // Absent rather than greyed out, the way the tab's menu leaves out what a session does not admit.
     if (context.hasSelection)
-      entries.unshift({ key: 'copy', label: 'Copy', onSelect: () => context.copySelection() })
+      entries.unshift({ key: "copy", label: "Copy", onSelect: () => context.copySelection() })
     return entries
   }
 
@@ -227,9 +245,11 @@ export class TerminalMenuItems {
     requestId: string,
     detection: TerminalDetection,
     handlers: TerminalMenuHandlers,
-  ): TerminalDetectionMenuItems {
-    if (detection.kind === 'file') {
-      const at = detection.line === null ? '' : `:${detection.line}`
+  ): TerminalDetectionMenuItems
+  {
+    if (detection.kind === "file")
+    {
+      const at = detection.line === null ? "" : `:${detection.line}`
       const location = detection.line !== null
         && Number.isSafeInteger(detection.line)
         && detection.line > 0
@@ -262,7 +282,8 @@ export class TerminalMenuItems {
         }],
       }
     }
-    else if (detection.kind === 'directory') {
+    else if (detection.kind === "directory")
+    {
       const openings: ContextMenuItem[] = [
         {
           key: `open-directory:${detection.detectionId}`,
@@ -291,7 +312,8 @@ export class TerminalMenuItems {
         }],
       }
     }
-    else if (detection.kind === 'url') {
+    else if (detection.kind === "url")
+    {
       const label = TerminalMenuItems.shortened(detection.url)
       return {
         openings: [{
@@ -312,9 +334,10 @@ export class TerminalMenuItems {
 
   private static childrenOf(
     requestId: string,
-    detection: Extract<TerminalDetection, { kind: 'directory' }>,
+    detection: Extract<TerminalDetection, { kind: "directory" }>,
     handlers: TerminalMenuHandlers,
-  ): ContextMenuAction[] {
+  ): ContextMenuAction[]
+  {
     // A listed child gets the same treatment as a detected file, and says so: the rows sit under one
     // another, and one of them silently going somewhere else is the part a person cannot see coming.
     const items: ContextMenuAction[] = detection.children.map((child) => child.opensExternally
@@ -332,13 +355,14 @@ export class TerminalMenuItems {
     if (detection.childrenTruncated)
       items.push({
         key: `more:${detection.detectionId}`,
-        label: '… more files',
+        label: "… more files",
         onSelect: () => handlers.openDirectory(requestId, detection.detectionId),
       })
     return items
   }
 
-  private static shortened(url: string): string {
+  private static shortened(url: string): string
+  {
     if (url.length <= TerminalMenuItems.labelValueCharactersMaxConst) return url
     return `${url.slice(0, TerminalMenuItems.labelValueCharactersMaxConst - 1)}…`
   }
@@ -348,10 +372,11 @@ export class TerminalMenuItems {
    * stays: which drive or share this is is the other half of telling two paths apart. The cut lands
    * on a separator, so no row ever shows half a directory name.
    */
-  private static shortenedPath(path: string): string {
+  private static shortenedPath(path: string): string
+  {
     if (path.length <= TerminalMenuItems.labelValueCharactersMaxConst) return path
     const rootEnd = path.search(/[/\\]/)
-    const root = rootEnd < 0 ? '' : path.slice(0, rootEnd + 1)
+    const root = rootEnd < 0 ? "" : path.slice(0, rootEnd + 1)
     const tail = path.slice(-Math.max(TerminalMenuItems.labelValueCharactersMaxConst - root.length - 1, 1))
     const separator = tail.search(/[/\\]/)
     return `${root}…${separator < 0 ? tail : tail.slice(separator)}`
@@ -359,7 +384,8 @@ export class TerminalMenuItems {
 }
 
 /** What a chosen item actually does, and where a refusal is said out loud. */
-class TerminalMenuActions {
+class TerminalMenuActions
+{
   /**
    * Two unwraps in order, the channel and then the library - the same shape the File Changes open
    * flow uses. The document is handed synchronously to the split and let go of straight away: the
@@ -371,20 +397,24 @@ class TerminalMenuActions {
     location: FileViewerLocation | undefined,
     open: (document: FileViewerDocument, location?: FileViewerLocation) => string | null,
     refused: (reason: string) => void,
-    openFile: TerminalMenuPorts['openFile'],
-    release: TerminalMenuPorts['release'],
-  ): Promise<void> {
+    openFile: TerminalMenuPorts["openFile"],
+    release: TerminalMenuPorts["release"],
+  ): Promise<void>
+  {
     const answer = await openFile(requestId, detectionId)
     const document = answer.ok && answer.value.ok ? answer.value.value : null
-    if (document === null) {
+    if (document === null)
+    {
       TerminalMenuActions.report(IpcFailure.of(answer), refused)
       return
     }
     let refusal: string | null
-    try {
+    try
+    {
       refusal = open(document, location)
     }
-    finally {
+    finally
+    {
       void release(document.documentId)
     }
     if (refusal !== null) refused(refusal)
@@ -398,8 +428,9 @@ class TerminalMenuActions {
     requestId: string,
     detectionId: string,
     refused: (reason: string) => void,
-    openExternal: AppClientUiBridge['terminalMenu']['openExternal'],
-  ): Promise<void> {
+    openExternal: AppClientUiBridge["terminalMenu"]["openExternal"],
+  ): Promise<void>
+  {
     const answer = await openExternal(requestId, detectionId)
     TerminalMenuActions.report(IpcFailure.of(answer), refused)
   }
@@ -409,11 +440,13 @@ class TerminalMenuActions {
     detectionId: string,
     open: (sessionId: string, path: string, directoryKey: string) => void,
     refused: (reason: string) => void,
-    openDirectory: TerminalMenuPorts['openDirectory'],
-  ): Promise<void> {
+    openDirectory: TerminalMenuPorts["openDirectory"],
+  ): Promise<void>
+  {
     const answer = await openDirectory(requestId, detectionId)
     const opened = answer.ok && answer.value.ok ? answer.value.value : null
-    if (opened === null) {
+    if (opened === null)
+    {
       TerminalMenuActions.report(IpcFailure.of(answer), refused)
       return
     }
@@ -424,13 +457,15 @@ class TerminalMenuActions {
   static async run(
     call: Promise<IpcResult<unknown>>,
     refused: (reason: string) => void,
-  ): Promise<void> {
+  ): Promise<void>
+  {
     const answer = await call
     if (!answer.ok) TerminalMenuActions.report(answer.error, refused)
   }
 
   /** Both: the console for whoever is debugging, and the panel for whoever clicked. */
-  private static report(reason: string | null, refused: (reason: string) => void): void {
+  private static report(reason: string | null, refused: (reason: string) => void): void
+  {
     if (reason === null) return
     AppClientUiReport.error(`${reason}`)
     refused(reason)

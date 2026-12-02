@@ -30,7 +30,7 @@ export class CatalogView {
   static load(configDir: string, options?: { report?: (message: string) => void }): CatalogView {
     // No `legacySnapshotSection` here on purpose: with no snapshots directory this store refuses
     // every save, so it never rotates a ring and has nothing to claim. Whoever builds the WRITING
-    // store says whose the key-less names are - `appHub.ts` and `scripts/smoke/project-manager.ts`.
+    // store says whose the key-less names are - `appHub.ts`.
     return new CatalogView(new CatalogStore(ConfigStore.load(configDir, { report: options?.report })))
   }
 

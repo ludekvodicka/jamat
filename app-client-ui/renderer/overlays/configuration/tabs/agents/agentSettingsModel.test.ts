@@ -1,30 +1,34 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from "vitest"
 
-import type { AgentSettingsValue } from '../../../../../shared/agentSettings'
-import { AgentSettingsModel, type AgentSettingsModelState } from './agentSettingsModel'
+import type { AgentSettingsValue } from "../../../../../shared/agentSettings"
+import { AgentSettingsModel, type AgentSettingsModelState } from "./agentSettingsModel"
 
-describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSettingsModel', () => {
+describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSettingsModel", () =>
+{
   const storedConst = { claude: { yolo: false }, codex: { yolo: true }, antigravity: { yolo: false } }
 
-  function loaded(): AgentSettingsModelState {
+  function loaded(): AgentSettingsModelState
+  {
     return AgentSettingsModel.transition(AgentSettingsModel.initial().state, {
-      input: 'loaded',
+      input: "loaded",
       value: storedConst,
     }).state
   }
 
-  it('asks for the stored value before it can show anything', () => {
+  it("asks for the stored value before it can show anything", () =>
+  {
     const start = AgentSettingsModel.initial()
 
     expect(start.state).toEqual({ loaded: null, buffer: null, saving: null, problem: null })
-    expect(start.effects).toEqual([{ effect: 'load' }])
+    expect(start.effects).toEqual([{ effect: "load" }])
     expect(AgentSettingsModel.isModified(start.state)).toBe(false)
   })
 
-  it('moves one agent at a time and leaves the other where it was', () => {
+  it("moves one agent at a time and leaves the other where it was", () =>
+  {
     const flipped = AgentSettingsModel.transition(loaded(), {
-      input: 'yolo',
-      agentId: 'claude',
+      input: "yolo",
+      agentId: "claude",
       value: true,
     }).state
 
@@ -33,23 +37,25 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(AgentSettingsModel.isModified(flipped)).toBe(true)
   })
 
-  it('reads a flip back to the stored value as unmodified', () => {
+  it("reads a flip back to the stored value as unmodified", () =>
+  {
     const there = AgentSettingsModel.transition(loaded(), {
-      input: 'yolo',
-      agentId: 'codex',
+      input: "yolo",
+      agentId: "codex",
       value: false,
     }).state
     const back = AgentSettingsModel.transition(there, {
-      input: 'yolo',
-      agentId: 'codex',
+      input: "yolo",
+      agentId: "codex",
       value: true,
     }).state
 
     expect(AgentSettingsModel.isModified(back)).toBe(false)
   })
 
-  it('resets all agents without writing anything', () => {
-    const reset = AgentSettingsModel.transition(loaded(), { input: 'reset' })
+  it("resets all agents without writing anything", () =>
+  {
+    const reset = AgentSettingsModel.transition(loaded(), { input: "reset" })
 
     expect(reset.state.buffer).toEqual({
       claude: { yolo: false },
@@ -59,82 +65,87 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(reset.effects).toEqual([])
   })
 
-  it('keeps a key written inside an agent while resetting the fields it owns', () => {
+  it("keeps a key written inside an agent while resetting the fields it owns", () =>
+  {
     // The read path returns a usable entry as it found it, so a hand-written key reaches the
     // buffer. Reset used to replace the whole entry, and the next save took the key with it.
     const stored = {
-      claude: { yolo: true, model: 'opus', note: 'for merge sessions' },
+      claude: { yolo: true, model: "opus", note: "for merge sessions" },
       codex: { yolo: true },
       antigravity: { yolo: true },
     } as unknown as AgentSettingsValue
     const start = AgentSettingsModel.transition(AgentSettingsModel.initial().state, {
-      input: 'loaded',
+      input: "loaded",
       value: stored,
     }).state
 
-    const reset = AgentSettingsModel.transition(start, { input: 'reset' }).state
+    const reset = AgentSettingsModel.transition(start, { input: "reset" }).state
 
     expect(reset.buffer).toEqual({
-      claude: { yolo: false, note: 'for merge sessions' },
+      claude: { yolo: false, note: "for merge sessions" },
       codex: { yolo: false },
       antigravity: { yolo: false },
     })
   })
 
-  it('saves the buffer once and holds the second ask off until it answers', () => {
+  it("saves the buffer once and holds the second ask off until it answers", () =>
+  {
     const dirty = AgentSettingsModel.transition(loaded(), {
-      input: 'yolo',
-      agentId: 'claude',
+      input: "yolo",
+      agentId: "claude",
       value: true,
     }).state
-    const saving = AgentSettingsModel.transition(dirty, { input: 'save' })
+    const saving = AgentSettingsModel.transition(dirty, { input: "save" })
 
-    expect(saving.effects).toEqual([{ effect: 'save', value: dirty.buffer }])
+    expect(saving.effects).toEqual([{ effect: "save", value: dirty.buffer }])
     expect(AgentSettingsModel.isModified(saving.state)).toBe(false)
-    expect(AgentSettingsModel.transition(saving.state, { input: 'save' }).effects).toEqual([])
+    expect(AgentSettingsModel.transition(saving.state, { input: "save" }).effects).toEqual([])
 
-    const done = AgentSettingsModel.transition(saving.state, { input: 'saved', ok: true }).state
+    const done = AgentSettingsModel.transition(saving.state, { input: "saved", ok: true }).state
     expect(done.loaded).toEqual(dirty.buffer)
     expect(done.problem).toBeNull()
   })
 
-  it('keeps the buffer and shows why when the save is refused', () => {
+  it("keeps the buffer and shows why when the save is refused", () =>
+  {
     const saving = AgentSettingsModel.transition(
-      AgentSettingsModel.transition(loaded(), { input: 'yolo', agentId: 'claude', value: true })
+      AgentSettingsModel.transition(loaded(), { input: "yolo", agentId: "claude", value: true })
         .state,
-      { input: 'save' },
+      { input: "save" },
     ).state
     const refused = AgentSettingsModel.transition(saving, {
-      input: 'saved',
+      input: "saved",
       ok: false,
-      detail: 'section-damaged: repair it by hand',
+      detail: "section-damaged: repair it by hand",
     }).state
 
-    expect(refused.problem).toBe('section-damaged: repair it by hand')
+    expect(refused.problem).toBe("section-damaged: repair it by hand")
     expect(refused.buffer).toEqual({ claude: { yolo: true }, codex: { yolo: true }, antigravity: { yolo: false } })
     expect(refused.loaded).toEqual(storedConst)
     expect(AgentSettingsModel.isModified(refused)).toBe(true)
   })
 
-  it('refuses an input it does not know', () => {
-    expect(() => AgentSettingsModel.transition(loaded(), { input: 'nope' } as never))
-      .toThrow('Unknown agent settings input')
+  it("refuses an input it does not know", () =>
+  {
+    expect(() => AgentSettingsModel.transition(loaded(), { input: "nope" } as never))
+      .toThrow("Unknown agent settings input")
   })
 
-  it('edits the context policy of one provider and makes every field part of dirty state', () => {
+  it("edits the context policy of one provider and makes every field part of dirty state", () =>
+  {
     const panel = AgentSettingsModel.transition(loaded(), {
-      input: 'contextPanelPercent',
-      agentId: 'claude',
+      input: "contextPanelPercent",
+      agentId: "claude",
       value: 70,
     }).state
     const automatic = AgentSettingsModel.transition(panel, {
-      input: 'autoCompactPercent',
-      agentId: 'claude',
+      input: "autoCompactPercent",
+      agentId: "claude",
       value: 90,
     }).state
     const enabled = AgentSettingsModel.transition(automatic, {
-      input: 'autoCompactEnabled',
-      agentId: 'claude',
+      input: "autoCompactEnabled",
+      agentId: "claude",
       value: true,
     }).state
 
@@ -152,29 +163,32 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(AgentSettingsModel.isModified({ ...enabled, loaded: enabled.buffer })).toBe(false)
   })
 
-  describe('default model', () => {
+  describe("default model", () =>
+  {
     const withModelConst = {
-      claude: { yolo: false, model: 'opus' },
-      codex: { yolo: true, model: 'gpt-5.5' },
+      claude: { yolo: false, model: "opus" },
+      codex: { yolo: true, model: "gpt-5.5" },
       antigravity: { yolo: false },
     }
 
-    function loadedWith(value: typeof withModelConst): AgentSettingsModelState {
+    function loadedWith(value: typeof withModelConst): AgentSettingsModelState
+    {
       return AgentSettingsModel.transition(AgentSettingsModel.initial().state, {
-        input: 'loaded',
+        input: "loaded",
         value,
       }).state
     }
 
-    it('types a model into one agent and leaves the other where it was', () => {
+    it("types a model into one agent and leaves the other where it was", () =>
+    {
       const typed = AgentSettingsModel.transition(loaded(), {
-        input: 'model',
-        agentId: 'claude',
-        value: 'claude-fable-5',
+        input: "model",
+        agentId: "claude",
+        value: "claude-fable-5",
       }).state
 
       expect(typed.buffer).toEqual({
-        claude: { yolo: false, model: 'claude-fable-5' },
+        claude: { yolo: false, model: "claude-fable-5" },
         codex: { yolo: true },
         antigravity: { yolo: false },
       })
@@ -183,57 +197,61 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     })
 
     // Save would have stayed grey without the model in the comparison, which is the whole point.
-    it('reports itself modified by a model and unmodified again on the way back', () => {
+    it("reports itself modified by a model and unmodified again on the way back", () =>
+    {
       const typed = AgentSettingsModel.transition(loadedWith(withModelConst), {
-        input: 'model',
-        agentId: 'codex',
-        value: 'gpt-5.6-sol',
+        input: "model",
+        agentId: "codex",
+        value: "gpt-5.6-sol",
       }).state
       expect(AgentSettingsModel.isModified(typed)).toBe(true)
 
       const back = AgentSettingsModel.transition(typed, {
-        input: 'model',
-        agentId: 'codex',
-        value: 'gpt-5.5',
+        input: "model",
+        agentId: "codex",
+        value: "gpt-5.5",
       }).state
       expect(AgentSettingsModel.isModified(back)).toBe(false)
     })
 
     // An empty field is the absence of an opinion, and config.json must hold no key for it at all.
-    it('clears a stored model to an absence rather than to an empty string', () => {
+    it("clears a stored model to an absence rather than to an empty string", () =>
+    {
       const cleared = AgentSettingsModel.transition(loadedWith(withModelConst), {
-        input: 'model',
-        agentId: 'claude',
-        value: '   ',
+        input: "model",
+        agentId: "claude",
+        value: "   ",
       }).state
 
       expect(cleared.buffer?.claude).toEqual({ yolo: false })
-      expect('model' in (cleared.buffer?.claude ?? {})).toBe(false)
+      expect("model" in (cleared.buffer?.claude ?? {})).toBe(false)
       expect(AgentSettingsModel.isModified(cleared)).toBe(true)
 
-      const saved = AgentSettingsModel.transition(cleared, { input: 'save' })
-      expect(saved.effects).toEqual([{ effect: 'save', value: cleared.buffer }])
+      const saved = AgentSettingsModel.transition(cleared, { input: "save" })
+      expect(saved.effects).toEqual([{ effect: "save", value: cleared.buffer }])
     })
 
     // Typing is never fought: a value off the shape reaches the section, which refuses it by name.
-    it('keeps an unusable value exactly as typed and offers it to the save', () => {
+    it("keeps an unusable value exactly as typed and offers it to the save", () =>
+    {
       const typed = AgentSettingsModel.transition(loaded(), {
-        input: 'model',
-        agentId: 'claude',
-        value: 'gpt 5',
+        input: "model",
+        agentId: "claude",
+        value: "gpt 5",
       }).state
-      expect(typed.buffer?.claude.model).toBe('gpt 5')
+      expect(typed.buffer?.claude.model).toBe("gpt 5")
 
       const refused = AgentSettingsModel.transition(
-        AgentSettingsModel.transition(typed, { input: 'save' }).state,
-        { input: 'saved', ok: false, detail: 'agents must hold ...' },
+        AgentSettingsModel.transition(typed, { input: "save" }).state,
+        { input: "saved", ok: false, detail: "agents must hold ..." },
       ).state
-      expect(refused.problem).toBe('agents must hold ...')
-      expect(refused.buffer?.claude.model).toBe('gpt 5')
+      expect(refused.problem).toBe("agents must hold ...")
+      expect(refused.buffer?.claude.model).toBe("gpt 5")
     })
 
-    it('drops the model along with the switch when reset says default', () => {
-      const reset = AgentSettingsModel.transition(loadedWith(withModelConst), { input: 'reset' })
+    it("drops the model along with the switch when reset says default", () =>
+    {
+      const reset = AgentSettingsModel.transition(loadedWith(withModelConst), { input: "reset" })
         .state
 
       expect(reset.buffer).toEqual({
@@ -244,11 +262,12 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       expect(AgentSettingsModel.isModified(reset)).toBe(true)
     })
 
-    it('ignores a model typed before the stored value has arrived', () => {
+    it("ignores a model typed before the stored value has arrived", () =>
+    {
       const early = AgentSettingsModel.transition(AgentSettingsModel.initial().state, {
-        input: 'model',
-        agentId: 'claude',
-        value: 'opus',
+        input: "model",
+        agentId: "claude",
+        value: "opus",
       })
 
       expect(early.state.buffer).toBeNull()
@@ -256,26 +275,28 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     })
   })
 
-  it('switches the process priority for every agent and reads a switch back as unmodified', () => {
-    const normal = AgentSettingsModel.transition(loaded(), { input: 'processPriority', value: 'normal' }).state
-    expect(normal.buffer).toEqual({ ...storedConst, processPriority: 'normal' })
+  it("switches the process priority for every agent and reads a switch back as unmodified", () =>
+  {
+    const normal = AgentSettingsModel.transition(loaded(), { input: "processPriority", value: "normal" }).state
+    expect(normal.buffer).toEqual({ ...storedConst, processPriority: "normal" })
     expect(AgentSettingsModel.isModified(normal)).toBe(true)
 
-    const back = AgentSettingsModel.transition(normal, { input: 'processPriority', value: 'below-normal' }).state
+    const back = AgentSettingsModel.transition(normal, { input: "processPriority", value: "below-normal" }).state
     expect(back.buffer).toEqual(storedConst)
     expect(AgentSettingsModel.isModified(back)).toBe(false)
   })
 
-  it('edits antigravity settings independently and marks dirty', () => {
+  it("edits antigravity settings independently and marks dirty", () =>
+  {
     const moved = AgentSettingsModel.transition(
-      AgentSettingsModel.transition(loaded(), { input: 'yolo', agentId: 'antigravity', value: true }).state,
-      { input: 'model', agentId: 'antigravity', value: 'gemini-3-pro' },
+      AgentSettingsModel.transition(loaded(), { input: "yolo", agentId: "antigravity", value: true }).state,
+      { input: "model", agentId: "antigravity", value: "gemini-3-pro" },
     ).state
 
     expect(moved.buffer).toEqual({
       claude: { yolo: false },
       codex: { yolo: true },
-      antigravity: { yolo: true, model: 'gemini-3-pro' },
+      antigravity: { yolo: true, model: "gemini-3-pro" },
     })
     expect(AgentSettingsModel.isModified(moved)).toBe(true)
   })

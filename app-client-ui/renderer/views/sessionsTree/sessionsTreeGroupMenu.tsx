@@ -3,15 +3,15 @@ import {
   type CommandDescriptor,
   type CommandId,
   type NewSessionPlace,
-} from '../../../shared/commands'
-import type { CommandRegistry } from '../../commands/commandRegistry'
-import type { SessionGroup } from '../../../shared/sessionsGroupsState'
-import { CommandMenuEntries } from '../../widgets/commandMenuEntries'
+} from "../../../shared/commands"
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import type { SessionGroup } from "../../../shared/sessionsGroupsState"
+import { CommandMenuEntries } from "../../widgets/commandMenuEntries"
 import {
   ContextMenu,
   type ContextMenuEntry,
   type ContextMenuPosition,
-} from '../../widgets/contextMenu'
+} from "../../widgets/contextMenu"
 
 /**
  * What a group row is, as far as its menu needs to know: a place a session could be started in, and
@@ -41,7 +41,8 @@ export function SessionsTreeGroupMenu(props: {
   facts: GroupRowFacts
   groupItem?: ContextMenuEntry
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const items = SessionsTreeGroupItems.forRow(props.commands, props.facts)
   return (
     <ContextMenu
@@ -49,7 +50,7 @@ export function SessionsTreeGroupMenu(props: {
       ariaLabel="Project actions"
       className="jamat-tab-menu"
       items={[...items, ...(props.groupItem === undefined ? [] : [
-        ...(items.length === 0 ? [] : [{ kind: 'separator' as const, key: 'tree-groups' }]),
+        ...(items.length === 0 ? [] : [{ kind: "separator" as const, key: "tree-groups" }]),
         props.groupItem,
       ])]}
       onClose={props.onClose}
@@ -57,58 +58,65 @@ export function SessionsTreeGroupMenu(props: {
   )
 }
 
-export class SessionsTreeGroupItems {
+export class SessionsTreeGroupItems
+{
   static forRow(
     commands: CommandRegistry,
     facts: GroupRowFacts,
-  ): readonly ContextMenuEntry[] {
+  ): readonly ContextMenuEntry[]
+  {
     return CommandMenuEntries.of(
       SessionsTreeGroupItems.applicable(facts),
       // No row here carries a colour: a colour belongs to a session, and this menu has none.
       null,
       {
         run: (id) => SessionsTreeGroupItems.run(commands, id, facts),
-        setColor: () => {
-          throw new Error('A group row has no colour to set')
+        setColor: () =>
+        {
+          throw new Error("A group row has no colour to set")
         },
       },
     )
   }
 
-  static any(facts: GroupRowFacts): boolean {
+  static any(facts: GroupRowFacts): boolean
+  {
     return facts.groupKey !== undefined || SessionsTreeGroupItems.applicable(facts).length > 0
   }
 
-  private static applicable(facts: GroupRowFacts): readonly CommandDescriptor[] {
-    return AppCommands.forSurface('sessionsTreeGroup')
-      .filter((descriptor) => descriptor.id !== 'session.newHere' || facts.place !== null)
-      .filter((descriptor) => descriptor.id !== 'project.openFolder' || facts.folder !== null)
-      .filter((descriptor) => descriptor.id !== 'project.copyFolderPath' || facts.folder !== null)
+  private static applicable(facts: GroupRowFacts): readonly CommandDescriptor[]
+  {
+    return AppCommands.forSurface("sessionsTreeGroup")
+      .filter((descriptor) => descriptor.id !== "session.newHere" || facts.place !== null)
+      .filter((descriptor) => descriptor.id !== "project.openFolder" || facts.folder !== null)
+      .filter((descriptor) => descriptor.id !== "project.copyFolderPath" || facts.folder !== null)
       // A category row names no project, and a project's own setup is a file inside one.
       .filter((descriptor) =>
-        descriptor.id !== 'project.worktreeSetup' || facts.place?.kind === 'project')
+        descriptor.id !== "project.worktreeSetup" || facts.place?.kind === "project")
   }
 
-  private static run(commands: CommandRegistry, id: CommandId, facts: GroupRowFacts): void {
-    switch (id) {
-      case 'session.newHere':
+  private static run(commands: CommandRegistry, id: CommandId, facts: GroupRowFacts): void
+  {
+    switch (id)
+    {
+      case "session.newHere":
         if (facts.place === null)
-          throw new Error('A new session was asked for in a row that names no place')
+          throw new Error("A new session was asked for in a row that names no place")
         commands.execute(id, { place: facts.place })
         return
-      case 'project.openFolder':
+      case "project.openFolder":
         if (facts.folder === null)
-          throw new Error('A project folder was asked for in a row that holds none')
+          throw new Error("A project folder was asked for in a row that holds none")
         commands.execute(id, facts.folder)
         return
-      case 'project.copyFolderPath':
+      case "project.copyFolderPath":
         if (facts.folder === null)
-          throw new Error('A project folder was asked for in a row that holds none')
+          throw new Error("A project folder was asked for in a row that holds none")
         commands.execute(id, { path: facts.folder.path })
         return
-      case 'project.worktreeSetup':
-        if (facts.place?.kind !== 'project')
-          throw new Error('Worktree setup was asked for in a row that names no project')
+      case "project.worktreeSetup":
+        if (facts.place?.kind !== "project")
+          throw new Error("Worktree setup was asked for in a row that names no project")
         commands.execute(id, { project: facts.place.project })
         return
       default:

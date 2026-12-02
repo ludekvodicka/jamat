@@ -1,10 +1,12 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { CatalogSection } from './catalog/catalogSection'
 import { CatalogView } from './catalogView'
+import type { CatalogCategoryDto } from './projectManagerApi.types'
 
 describe('lib-orchestrator/projectManager/catalogView', () => {
   const created: string[] = []
@@ -47,6 +49,20 @@ describe('lib-orchestrator/projectManager/catalogView', () => {
     expect(CatalogView.load(directory, { report: (m) => reports.push(m) }).read().categories)
       .toEqual([])
     expect(reports).toEqual([])
+  })
+
+  it('reads every category of the shipped config.example.json and accepts it for a save', () => {
+    const example = JSON.parse(readFileSync(new URL('../../configs/config.example.json', import.meta.url), 'utf8')) as
+      { categories: CatalogCategoryDto[] }
+    const reports: string[] = []
+    const directory = mkdtempSync(join(tmpdir(), 'jamat-v3-catalog-view-'))
+    created.push(directory)
+    writeFileSync(join(directory, 'config.json'), JSON.stringify(example), 'utf8')
+
+    expect(CatalogView.load(directory, { report: (m) => reports.push(m) }).read().categories.map((category) => category.id))
+      .toEqual(example.categories.map((category) => category.id))
+    expect(reports).toEqual([])
+    expect(CatalogSection.spec.validate(example.categories)).toBeNull()
   })
 
   it('hands back the id, label and path of every category', () => {

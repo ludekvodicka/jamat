@@ -8,6 +8,7 @@
  * hook used to import the 900-line tabs controller to read this number, which pulled the whole
  * dockview module graph into the sidebar's own graph for a `350`.
  */
-export class WorkspaceSaveLimits {
+export class WorkspaceSaveLimits
+{
   static readonly debounceMilliseconds = 350
 }

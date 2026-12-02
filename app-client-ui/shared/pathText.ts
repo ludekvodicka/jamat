@@ -1,1 +1,1 @@
-export { PathText } from '../../lib-orchestrator/clientApi/pathText'
+export { PathText } from "../../lib-orchestrator/clientApi/pathText"

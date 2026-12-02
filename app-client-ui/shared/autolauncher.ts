@@ -1,1 +1,1 @@
-export type { AutolauncherTargetView, AutolauncherSelection, AutolauncherSnapshot, AutolauncherResult } from '../../lib-orchestrator/clientApi/autolauncher'
+export type { AutolauncherTargetView, AutolauncherSelection, AutolauncherSnapshot, AutolauncherResult } from "../../lib-orchestrator/clientApi/autolauncher"

@@ -744,6 +744,8 @@ export interface RemoteControlOperationMap {
       message?: string
       confirmWorking?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true
       agent?: true
+      /** Discard only: why the worker asks the person to discard the worktree. */
+      reason?: string
     }
     response: { sessionId: string; actionId: string | null }
   }

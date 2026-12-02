@@ -784,8 +784,13 @@ class SmokeRemoteApp extends SmokeHarness {
     this.check('CLI terminal peek reads the target PTY and marks its output untrusted', peeked)
   }
 
+  /**
+   * A clean stop of a session nothing else names moves its record to the archive at once (r1871), so
+   * the ended row is never something the active snapshot is sure to show: it is the archive that
+   * answers whether the session ended, and the Host listing that answers why.
+   */
   private async finalizeRemoteSession(sessionId: string): Promise<void> {
-    await this.cli(
+    CliClient.valueOf(await this.cli(
       'sessions',
       'finalize',
       '--computer',
@@ -794,12 +799,17 @@ class SmokeRemoteApp extends SmokeHarness {
       sessionId,
       '--operation-id',
       'remote-app-session-finalize',
-    )
+    ), 'sessions.finalize')
     await this.checkWaiting(
       'CLI finalize stops the target runtime without stopping AppHost',
-      () => this.requiredTarget().sessions.snapshot().sessions.some((session) =>
-        session.sessionId === sessionId && session.life === 'ended'),
-      'the remotely finalized session never ended',
+      () => this.requiredTarget().sessions.debugStatus().runtimes.some((runtime) =>
+        runtime.runtimeSessionId === sessionId && !runtime.alive && runtime.exitReason === 'stopped'),
+      'the remotely finalized session runtime never stopped',
+    )
+    await this.checkWaiting(
+      'the remotely finalized session ended and moved to the archive',
+      () => this.requiredTarget().sessions.hasArchivedSession(sessionId),
+      'the remotely finalized session never reached the archive',
     )
   }
 

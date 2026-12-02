@@ -1,15 +1,15 @@
-import type { SessionDirectoryPorts } from '../../shared/sessionWorkspace'
-import { Fragment, useEffect, useRef, useState } from 'react'
+import type { SessionDirectoryPorts } from "../../shared/sessionWorkspace"
+import { Fragment, useEffect, useRef, useState } from "react"
 
 import type {
   FileViewerDirectory,
   FileViewerDirectoryEntry,
   FileViewerDocument,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import { DirectoryEntryContextMenu } from './directoryEntryContextMenu'
-import { FileImageSource } from './fileImageSource'
-import { useImageViewer } from './imageViewer'
-import './fileTools.css'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { DirectoryEntryContextMenu } from "./directoryEntryContextMenu"
+import { FileImageSource } from "./fileImageSource"
+import { useImageViewer } from "./imageViewer"
+import "./fileTools.css"
 
 interface DirectoryEntryMenuState {
   entry: FileViewerDirectoryEntry
@@ -17,15 +17,15 @@ interface DirectoryEntryMenuState {
   origin: HTMLButtonElement
 }
 
-export type DirectoryExplorerPathMode = 'relative' | 'absolute'
-export type DirectoryExplorerRootMode = 'workspace' | 'project'
+export type DirectoryExplorerPathMode = "relative" | "absolute"
+export type DirectoryExplorerRootMode = "workspace" | "project"
 
 /** Where this explorer is drawn. The two places want different answers to the same three questions. */
-export type DirectoryExplorerPlace = 'panel' | 'sidebar'
+export type DirectoryExplorerPlace = "panel" | "sidebar"
 
 interface DirectoryExplorerPlaceSettings {
   entryContextMenu: boolean
-  fileActivation: 'click' | 'doubleClick'
+  fileActivation: "click" | "doubleClick"
   pathMode: DirectoryExplorerPathMode
   rootMode: DirectoryExplorerRootMode
 }
@@ -40,20 +40,21 @@ interface DirectoryExplorerPlaceSettings {
  */
 export function directoryExplorerSettingsOf(
   place: DirectoryExplorerPlace,
-): DirectoryExplorerPlaceSettings {
-  if (place === 'panel')
+): DirectoryExplorerPlaceSettings
+{
+  if (place === "panel")
     return {
       entryContextMenu: true,
-      fileActivation: 'doubleClick',
-      pathMode: 'absolute',
-      rootMode: 'project',
+      fileActivation: "doubleClick",
+      pathMode: "absolute",
+      rootMode: "project",
     }
-  else if (place === 'sidebar')
+  else if (place === "sidebar")
     return {
       entryContextMenu: false,
-      fileActivation: 'click',
-      pathMode: 'relative',
-      rootMode: 'workspace',
+      fileActivation: "click",
+      pathMode: "relative",
+      rootMode: "workspace",
     }
   else
     throw new Error(`Unknown directory explorer place: ${JSON.stringify(place)}`)
@@ -73,7 +74,8 @@ export function DirectoryExplorer(props: {
   targetPath: string | null
   place: DirectoryExplorerPlace
   onOpen: (document: FileViewerDocument) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const settings = directoryExplorerSettingsOf(props.place)
   const image = useImageViewer()
   const [directory, setDirectory] = useState<FileViewerDirectory | null>(null)
@@ -84,7 +86,8 @@ export function DirectoryExplorer(props: {
   const mounted = useRef(true)
   const [entryMenu, setEntryMenu] = useState<DirectoryEntryMenuState | null>(null)
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     // The effect joins the same generation as the three navigations below, so a fresh mount retires
     // whatever a click had in flight - and a click cannot outrank the mount either.
     const current = ++navigation.current
@@ -96,28 +99,32 @@ export function DirectoryExplorer(props: {
       read = props.ports.documentDirectory(props.documentId)
     else if (props.targetPath !== null)
       read = props.ports.directoryAt(props.sessionId, props.targetPath)
-    else if (settings.rootMode === 'workspace')
+    else if (settings.rootMode === "workspace")
       read = props.ports.rootDirectory(props.sessionId)
-    else if (settings.rootMode === 'project')
+    else if (settings.rootMode === "project")
       read = props.ports.projectDirectory(props.sessionId)
     else
       throw new Error(`Unknown directory root mode: ${JSON.stringify(settings.rootMode)}`)
-    void read.then((answer) => {
+    void read.then((answer) =>
+    {
       if (!alive || current !== navigation.current) return
       setLoading(false)
       if (!answer.ok) setError(answer.error)
       else if (!answer.value.ok) setError(`${answer.value.code}: ${answer.value.detail}`)
       else setDirectory(answer.value.value)
     })
-    return () => {
+    return () =>
+    {
       alive = false
       navigation.current += 1
     }
   }, [props.documentId, props.place, props.sessionId, props.targetPath, props.ports])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     mounted.current = true
-    return () => {
+    return () =>
+    {
       mounted.current = false
       navigation.current += 1
     }
@@ -134,7 +141,8 @@ export function DirectoryExplorer(props: {
    */
   const walk = async (
     run: () => Promise<void>,
-  ): Promise<void> => {
+  ): Promise<void> =>
+  {
     const current = ++navigation.current
     setLoading(true)
     setError(null)
@@ -144,8 +152,9 @@ export function DirectoryExplorer(props: {
 
   const settle = (
     current: number,
-    answer: Awaited<ReturnType<SessionDirectoryPorts['directoryEntry']>>,
-  ): void => {
+    answer: Awaited<ReturnType<SessionDirectoryPorts["directoryEntry"]>>,
+  ): void =>
+  {
     if (current !== navigation.current) return
     if (!answer.ok) setError(answer.error)
     else if (!answer.value.ok) setError(`${answer.value.code}: ${answer.value.detail}`)
@@ -153,27 +162,34 @@ export function DirectoryExplorer(props: {
   }
 
   const update = async (
-    operation: ReturnType<SessionDirectoryPorts['directoryEntry']>,
-  ): Promise<void> => {
-    await walk(async () => {
+    operation: ReturnType<SessionDirectoryPorts["directoryEntry"]>,
+  ): Promise<void> =>
+  {
+    await walk(async () =>
+    {
       const current = navigation.current
       settle(current, await operation)
     })
   }
 
-  const navigateParents = async (parents: number): Promise<void> => {
+  const navigateParents = async (parents: number): Promise<void> =>
+  {
     if (!directory || loading || parents === 0) return
-    await walk(async () => {
+    await walk(async () =>
+    {
       const current = navigation.current
       let next = directory
-      for (let index = 0; index < parents; index += 1) {
+      for (let index = 0; index < parents; index += 1)
+      {
         const answer = await props.ports.parentDirectory(next.directoryId)
         if (current !== navigation.current) return
-        if (!answer.ok) {
+        if (!answer.ok)
+        {
           setError(answer.error)
           return
         }
-        if (!answer.value.ok) {
+        if (!answer.value.ok)
+        {
           setError(`${answer.value.code}: ${answer.value.detail}`)
           return
         }
@@ -183,16 +199,20 @@ export function DirectoryExplorer(props: {
     })
   }
 
-  const open = async (entry: FileViewerDirectoryEntry): Promise<void> => {
+  const open = async (entry: FileViewerDirectoryEntry): Promise<void> =>
+  {
     if (!directory || !entry.openable) return
-    if (entry.targetKind === 'directory') {
+    if (entry.targetKind === "directory")
+    {
       await update(props.ports.directoryEntry(directory.directoryId, entry.entryId))
       return
     }
-    if (entry.targetKind === 'file') {
+    if (entry.targetKind === "file")
+    {
       const current = ++navigation.current
       const answer = await props.ports.openEntry(directory.directoryId, entry.entryId)
-      if (!mounted.current || current !== navigation.current) {
+      if (!mounted.current || current !== navigation.current)
+      {
         if (answer.ok && answer.value.ok)
           await props.ports.release(answer.value.value.documentId)
         return
@@ -212,7 +232,8 @@ export function DirectoryExplorer(props: {
           type="button"
           disabled={!directory?.canGoParent || loading}
           aria-label="Parent directory"
-          onClick={() => {
+          onClick={() =>
+          {
             if (directory)
               void update(props.ports.parentDirectory(directory.directoryId))
           }}
@@ -232,7 +253,7 @@ export function DirectoryExplorer(props: {
                   <button
                     type="button"
                     disabled={loading}
-                    aria-current={breadcrumb.current ? 'page' : undefined}
+                    aria-current={breadcrumb.current ? "page" : undefined}
                     onClick={() => void navigateParents(breadcrumb.parents)}
                   >
                     {breadcrumb.label}
@@ -243,7 +264,7 @@ export function DirectoryExplorer(props: {
           )
           : (
             <span className="file-tools-explorer-path-display" title={directory?.path}>
-              {directory ? DirectoryExplorerPresentation.path(directory, settings.pathMode) : ''}
+              {directory ? DirectoryExplorerPresentation.path(directory, settings.pathMode) : ""}
             </span>
           )}
       </div>
@@ -260,7 +281,8 @@ export function DirectoryExplorer(props: {
                 type="button"
                 disabled={!entry.openable}
                 title={entry.detail ?? entry.path}
-                onContextMenu={(event) => {
+                onContextMenu={(event) =>
+                {
                   if (!entry.openable || (!settings.entryContextMenu && !FileImageSource.supports(entry))) return
                   event.preventDefault()
                   setEntryMenu({
@@ -269,14 +291,16 @@ export function DirectoryExplorer(props: {
                     origin: event.currentTarget,
                   })
                 }}
-                onDoubleClick={() => {
-                  if (entry.targetKind === 'file' && settings.fileActivation === 'doubleClick')
+                onDoubleClick={() =>
+                {
+                  if (entry.targetKind === "file" && settings.fileActivation === "doubleClick")
                     void open(entry)
                 }}
-                onClick={(event) => {
+                onClick={(event) =>
+                {
                   if (event.detail > 1) return
-                  if (entry.targetKind === 'directory'
-                    || (entry.targetKind === 'file' && settings.fileActivation === 'click'))
+                  if (entry.targetKind === "directory"
+                    || (entry.targetKind === "file" && settings.fileActivation === "click"))
                     void open(entry)
                 }}
               >
@@ -292,7 +316,8 @@ export function DirectoryExplorer(props: {
           entry={entryMenu.entry}
           position={entryMenu.position}
           onView={() => void open(entryMenu.entry)}
-          onImageFullScreen={() => {
+          onImageFullScreen={() =>
+          {
             entryMenu.origin.focus()
             if (directory) image.open(FileImageSource.directory(props.ports, directory.directoryId, entryMenu.entry))
           }}
@@ -305,28 +330,33 @@ export function DirectoryExplorer(props: {
   )
 }
 
-export class DirectoryExplorerPresentation {
-  static icon(entry: FileViewerDirectoryEntry): string {
-    if (entry.nodeKind === 'symlink') return entry.targetKind === 'directory' ? '↪▸' : '↪'
-    else if (entry.targetKind === 'directory') return '▸'
-    else if (entry.targetKind === 'file') return '·'
-    else return '?'
+export class DirectoryExplorerPresentation
+{
+  static icon(entry: FileViewerDirectoryEntry): string
+  {
+    if (entry.nodeKind === "symlink") return entry.targetKind === "directory" ? "↪▸" : "↪"
+    else if (entry.targetKind === "directory") return "▸"
+    else if (entry.targetKind === "file") return "·"
+    else return "?"
   }
 
-  static path(directory: FileViewerDirectory, mode: DirectoryExplorerPathMode): string {
-    if (mode === 'absolute') return directory.path
-    else if (mode === 'relative') return directory.relativePath || '/'
+  static path(directory: FileViewerDirectory, mode: DirectoryExplorerPathMode): string
+  {
+    if (mode === "absolute") return directory.path
+    else if (mode === "relative") return directory.relativePath || "/"
     else throw new Error(`Unknown directory path mode: ${JSON.stringify(mode)}`)
   }
 
-  static usesBreadcrumb(mode: DirectoryExplorerPathMode): boolean {
-    if (mode === 'absolute') return true
-    else if (mode === 'relative') return false
+  static usesBreadcrumb(mode: DirectoryExplorerPathMode): boolean
+  {
+    if (mode === "absolute") return true
+    else if (mode === "relative") return false
     else throw new Error(`Unknown directory path mode: ${JSON.stringify(mode)}`)
   }
 
-  static breadcrumbs(directory: FileViewerDirectory): readonly DirectoryExplorerBreadcrumb[] {
-    const parts = directory.relativePath.split('/').filter(Boolean)
+  static breadcrumbs(directory: FileViewerDirectory): readonly DirectoryExplorerBreadcrumb[]
+  {
+    const parts = directory.relativePath.split("/").filter(Boolean)
     return [
       {
         label: directory.rootPath,

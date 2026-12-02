@@ -1,4 +1,5 @@
 import { Worker } from 'node:worker_threads'
+import { ErrorText } from '../../../lib-orchestrator/shared/errorText'
 import { WorkerPerfSampler, type WorkerPerfSample } from '../perf/workerPerfSampler'
 import type { TokenBucket, TokenScanProgress, TokenSessionBucket } from '../../../lib-orchestrator/tokenUsage/tokenUsageApi.types'
 import type { TokenUsageWorkerRequest, TokenUsageWorkerResponse } from './tokenUsageWorker.types'
@@ -98,7 +99,7 @@ export class TokenUsageWorker {
     this.worker = worker
     this.ready = false
     worker.on('message', (message: TokenUsageWorkerResponse) => this.message(worker, message))
-    worker.on('error', error => { if (worker === this.worker) this.fail(error.message) })
+    worker.on('error', error => { if (worker === this.worker) this.fail(ErrorText.of(error)) })
     worker.on('exit', code => { if (worker === this.worker) this.fail(`Token worker exited before answering (${code})`) })
   }
 

@@ -1,5 +1,5 @@
-import { UiSettings } from '../../shared/uiSettings'
-import { UiSettingsStore } from './uiSettingsStore'
+import { UiSettings } from "../../shared/uiSettings"
+import { UiSettingsStore } from "./uiSettingsStore"
 
 /**
  * The wheel, multiplied, for everything in this window except the terminal.
@@ -18,17 +18,20 @@ import { UiSettingsStore } from './uiSettingsStore'
  * widget with a wheel of its own - runs first and, if it acted, has already cancelled the event;
  * this then leaves it alone. Capturing would take the wheel away from all of them.
  */
-export class WheelSpeed {
+export class WheelSpeed
+{
   /** One handler per document, installed where the settings store is started. */
-  static install(): () => void {
+  static install(): () => void
+  {
     const onWheel = (event: WheelEvent): void => WheelSpeed.scrolled(event)
     // Not passive: the whole point is that this event can be cancelled, and a passive listener
     // cannot. Chromium treats a `wheel` listener on the window as passive unless it is told.
-    window.addEventListener('wheel', onWheel, { passive: false })
-    return () => window.removeEventListener('wheel', onWheel)
+    window.addEventListener("wheel", onWheel, { passive: false })
+    return () => window.removeEventListener("wheel", onWheel)
   }
 
-  private static scrolled(event: WheelEvent): void {
+  private static scrolled(event: WheelEvent): void
+  {
     const factor = UiSettings.scrollFactorOf(UiSettingsStore.current().scrollSpeedPercent)
     if (factor === 1) return
     // Somebody else's wheel: a zoom (Ctrl, and the same gesture under Meta), a horizontal scroll
@@ -44,7 +47,7 @@ export class WheelSpeed {
     // The terminal has its own speed and its own scrolling. Its wheel does not always end in a
     // cancelled event - at the end of the buffer xterm lets the page have it - and a screen that
     // suddenly scrolled the panel behind it at four times the speed would read as a bug.
-    if (target.closest('.xterm') !== null) return
+    if (target.closest(".xterm") !== null) return
     const element = WheelSpeed.scrollableFrom(target, event.deltaX, event.deltaY)
     if (element === null) return
     event.preventDefault()
@@ -53,7 +56,7 @@ export class WheelSpeed {
     element.scrollBy({
       left: event.deltaX * factor,
       top: event.deltaY * factor,
-      behavior: 'instant',
+      behavior: "instant",
     })
   }
 
@@ -63,9 +66,11 @@ export class WheelSpeed {
    * scrolled to its end hands the wheel to the panel around it, which is what the browser does and
    * what this would otherwise break.
    */
-  private static scrollableFrom(target: Element, deltaX: number, deltaY: number): Element | null {
+  private static scrollableFrom(target: Element, deltaX: number, deltaY: number): Element | null
+  {
     let node: Element | null = target
-    while (node !== null) {
+    while (node !== null)
+    {
       if (WheelSpeed.moves(node, deltaX, deltaY)) return node
       node = node.parentElement
     }
@@ -78,7 +83,8 @@ export class WheelSpeed {
   }
 
   /** A box inside the page: it scrolls only if it was styled to, and only while it has room. */
-  private static moves(element: Element, deltaX: number, deltaY: number): boolean {
+  private static moves(element: Element, deltaX: number, deltaY: number): boolean
+  {
     const style = getComputedStyle(element)
     if (deltaY !== 0 && WheelSpeed.overflows(style.overflowY)
       && WheelSpeed.room(element.scrollTop, element.scrollHeight, element.clientHeight, deltaY))
@@ -87,7 +93,8 @@ export class WheelSpeed {
       && WheelSpeed.room(element.scrollLeft, element.scrollWidth, element.clientWidth, deltaX)
   }
 
-  private static hasRoom(element: Element, deltaX: number, deltaY: number): boolean {
+  private static hasRoom(element: Element, deltaX: number, deltaY: number): boolean
+  {
     if (deltaY !== 0
       && WheelSpeed.room(element.scrollTop, element.scrollHeight, element.clientHeight, deltaY))
       return true
@@ -95,8 +102,9 @@ export class WheelSpeed {
       && WheelSpeed.room(element.scrollLeft, element.scrollWidth, element.clientWidth, deltaX)
   }
 
-  private static overflows(value: string): boolean {
-    return value === 'auto' || value === 'scroll' || value === 'overlay'
+  private static overflows(value: string): boolean
+  {
+    return value === "auto" || value === "scroll" || value === "overlay"
   }
 
   /**
@@ -104,7 +112,8 @@ export class WheelSpeed {
    * one every zoomed layout has: without it a list sitting a third of a pixel from its end is read
    * as able to move, and the wheel stops there instead of reaching the panel behind it.
    */
-  private static room(offset: number, scrollSize: number, clientSize: number, delta: number): boolean {
+  private static room(offset: number, scrollSize: number, clientSize: number, delta: number): boolean
+  {
     if (delta > 0) return offset < scrollSize - clientSize - 1
     return offset > 0
   }

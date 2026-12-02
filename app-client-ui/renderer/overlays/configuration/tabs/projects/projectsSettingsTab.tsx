@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { CatalogCategoryDto } from '../../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import './projectsSettings.css'
-import { ProjectsSettingsEffects, type ProjectsSettingsPorts } from './projectsSettingsEffects'
+import type { CatalogCategoryDto } from "../../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import "./projectsSettings.css"
+import { ProjectsSettingsEffects, type ProjectsSettingsPorts } from "./projectsSettingsEffects"
 import {
   ProjectsSettingsModel,
   type ProjectsSettingsQuestion,
   type ProjectsSettingsState,
-} from './projectsSettingsModel'
+} from "./projectsSettingsModel"
 
 /**
  * The roots of the project catalog: add one, name it, order it, take it away.
@@ -19,7 +19,8 @@ import {
  * is whether there is anything to lose. Order is the order of the list, because the order of
  * `categories` in the file already drives the launcher's tabs and its 1-9 keys.
  */
-export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   const [start] = useState(() => ProjectsSettingsModel.initial())
   const [state, setState] = useState<ProjectsSettingsState>(start.state)
   // Read through a ref rather than through the rendered state: a load answering while an edit is in
@@ -29,16 +30,19 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
   const dirtyChange = useRef(props.onDirtyChange)
   dirtyChange.current = props.onDirtyChange
 
-  const [ports] = useState<ProjectsSettingsPorts>(() => {
+  const [ports] = useState<ProjectsSettingsPorts>(() =>
+  {
     const self: ProjectsSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = ProjectsSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         // The one fact the window is told, and only when it changes: it draws a mark and it asks
         // before leaving, and both are about whether anything would be lost.
         const modified = ProjectsSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -49,7 +53,8 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
     return self
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     for (const effect of start.effects)
       void ProjectsSettingsEffects.run(effect, ports)
   }, [start, ports])
@@ -64,7 +69,7 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
           <button
             className="jamat-configuration__button"
             type="button"
-            onClick={() => ports.dispatch({ input: 'reload-requested' })}
+            onClick={() => ports.dispatch({ input: "reload-requested" })}
           >
             Reload from disk
           </button>
@@ -106,7 +111,7 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
           className="jamat-configuration__button"
           disabled={state.buffer === null}
           type="button"
-          onClick={() => ports.dispatch({ input: 'add-requested' })}
+          onClick={() => ports.dispatch({ input: "add-requested" })}
         >
           Add root…
         </button>
@@ -115,7 +120,7 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
           className="jamat-configuration__button"
           disabled={state.saving !== null || state.reloading}
           type="button"
-          onClick={() => ports.dispatch({ input: 'reload-requested' })}
+          onClick={() => ports.dispatch({ input: "reload-requested" })}
         >
           Reload
         </button>
@@ -127,9 +132,9 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
             || state.saving !== null
             || !ProjectsSettingsModel.isSavable(state)}
           type="button"
-          onClick={() => ports.dispatch({ input: 'save' })}
+          onClick={() => ports.dispatch({ input: "save" })}
         >
-          {state.saving !== null ? 'Saving…' : 'Save'}
+          {state.saving !== null ? "Saving…" : "Save"}
         </button>
       </div>
       {state.asking !== null && (
@@ -145,14 +150,14 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
             <button
               className="jamat-configuration__button"
               type="button"
-              onClick={() => ports.dispatch({ input: 'answered', yes: false })}
+              onClick={() => ports.dispatch({ input: "answered", yes: false })}
             >
               Keep editing
             </button>
             <button
               className="jamat-configuration__button jamat-configuration__button--danger"
               type="button"
-              onClick={() => ports.dispatch({ input: 'answered', yes: true })}
+              onClick={() => ports.dispatch({ input: "answered", yes: true })}
             >
               {ProjectsSettingsAsk.confirmOf(state.asking)}
             </button>
@@ -164,17 +169,20 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
 }
 
 /** What each question says. Both cost the user something the file cannot show them afterwards. */
-class ProjectsSettingsAsk {
-  static titleOf(asking: ProjectsSettingsQuestion): string {
-    if (asking.ask === 'remove') return 'Remove root'
-    else if (asking.ask === 'discard-and-reload') return 'Discard changes'
+class ProjectsSettingsAsk
+{
+  static titleOf(asking: ProjectsSettingsQuestion): string
+  {
+    if (asking.ask === "remove") return "Remove root"
+    else if (asking.ask === "discard-and-reload") return "Discard changes"
     else
       throw new Error(`Unknown projects settings question: ${JSON.stringify(asking)}`)
   }
 
-  static confirmOf(asking: ProjectsSettingsQuestion): string {
-    if (asking.ask === 'remove') return 'Remove root'
-    else if (asking.ask === 'discard-and-reload') return 'Discard and reload'
+  static confirmOf(asking: ProjectsSettingsQuestion): string
+  {
+    if (asking.ask === "remove") return "Remove root"
+    else if (asking.ask === "discard-and-reload") return "Discard and reload"
     else
       throw new Error(`Unknown projects settings question: ${JSON.stringify(asking)}`)
   }
@@ -182,16 +190,18 @@ class ProjectsSettingsAsk {
   static textOf(
     asking: ProjectsSettingsQuestion,
     categories: readonly CatalogCategoryDto[],
-  ): string {
-    if (asking.ask === 'remove') {
+  ): string
+  {
+    if (asking.ask === "remove")
+    {
       const name = categories.find((category) => category.id === asking.id)?.label ?? asking.id
       return `Removing ${name} deletes nothing on disk. It takes the root out of the catalog, and `
         + `everything bound to ${asking.id} - sessions, projects, the launcher's keys - stops `
-        + 'resolving once this is saved.'
+        + "resolving once this is saved."
     }
-    else if (asking.ask === 'discard-and-reload')
-      return 'Reading config.json back takes every change on this screen away. Nothing here has '
-        + 'been written yet.'
+    else if (asking.ask === "discard-and-reload")
+      return "Reading config.json back takes every change on this screen away. Nothing here has "
+        + "been written yet."
     else
       throw new Error(`Unknown projects settings question: ${JSON.stringify(asking)}`)
   }
@@ -205,7 +215,8 @@ function ProjectsSettingsRow(props: {
   first: boolean
   last: boolean
   ports: ProjectsSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { category, ports } = props
   return (
     <li className="jamat-configuration-projects__entry">
@@ -215,7 +226,7 @@ function ProjectsSettingsRow(props: {
           value={category.label}
           aria-label={`Name of ${category.path}`}
           onChange={(event) =>
-            ports.dispatch({ input: 'rename', id: category.id, label: event.target.value })}
+            ports.dispatch({ input: "rename", id: category.id, label: event.target.value })}
         />
         <span className="jamat-configuration-projects__path" title={category.path}>
           {category.path}
@@ -225,7 +236,7 @@ function ProjectsSettingsRow(props: {
           disabled={props.first}
           type="button"
           aria-label={`Move ${category.label} up`}
-          onClick={() => ports.dispatch({ input: 'move', id: category.id, delta: -1 })}
+          onClick={() => ports.dispatch({ input: "move", id: category.id, delta: -1 })}
         >
           ↑
         </button>
@@ -234,7 +245,7 @@ function ProjectsSettingsRow(props: {
           disabled={props.last}
           type="button"
           aria-label={`Move ${category.label} down`}
-          onClick={() => ports.dispatch({ input: 'move', id: category.id, delta: 1 })}
+          onClick={() => ports.dispatch({ input: "move", id: category.id, delta: 1 })}
         >
           ↓
         </button>
@@ -242,7 +253,7 @@ function ProjectsSettingsRow(props: {
           className="jamat-configuration__button"
           type="button"
           aria-label={`Remove ${category.label}`}
-          onClick={() => ports.dispatch({ input: 'remove', id: category.id })}
+          onClick={() => ports.dispatch({ input: "remove", id: category.id })}
         >
           Remove
         </button>
@@ -271,7 +282,8 @@ function ProjectsSettingsFolders(props: {
   category: CatalogCategoryDto
   expanded: boolean
   ports: ProjectsSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { category, ports } = props
   const folders = ProjectsSettingsModel.foldersOf(category)
   const problems = ProjectsSettingsModel.folderProblemsOf(category)
@@ -281,22 +293,22 @@ function ProjectsSettingsFolders(props: {
         className="jamat-configuration-projects__block-toggle"
         type="button"
         aria-expanded={props.expanded}
-        onClick={() => ports.dispatch({ input: 'folders-toggled', id: category.id })}
+        onClick={() => ports.dispatch({ input: "folders-toggled", id: category.id })}
       >
-        {`${props.expanded ? '▾' : '▸'} Virtual folders (${folders.length})`}
+        {`${props.expanded ? "▾" : "▸"} Virtual folders (${folders.length})`}
       </button>
       {props.expanded && (
         <>
           {folders.length === 0 && (
             <p className="jamat-configuration-projects__note">
               A folder groups the projects of this root whose name starts with its prefix.
-              {' '}
+              {" "}
               <code>house</code>
-              {' groups '}
+              {" groups "}
               <code>houseBazen</code>
-              {' but not '}
+              {" but not "}
               <code>housebazen</code>
-              {'; a prefix ending in - or _ matches without the capital letter.'}
+              {"; a prefix ending in - or _ matches without the capital letter."}
             </p>
           )}
           {folders.map((folder, index) => (
@@ -307,10 +319,10 @@ function ProjectsSettingsFolders(props: {
                 placeholder="prefix"
                 aria-label={`Prefix of folder ${index + 1} in ${category.label}`}
                 onChange={(event) => ports.dispatch({
-                  input: 'folder-changed',
+                  input: "folder-changed",
                   id: category.id,
                   index,
-                  field: 'prefix',
+                  field: "prefix",
                   value: event.target.value,
                 })}
               />
@@ -322,10 +334,10 @@ function ProjectsSettingsFolders(props: {
                 placeholder="name"
                 aria-label={`Name of folder ${index + 1} in ${category.label}`}
                 onChange={(event) => ports.dispatch({
-                  input: 'folder-changed',
+                  input: "folder-changed",
                   id: category.id,
                   index,
-                  field: 'title',
+                  field: "title",
                   value: event.target.value,
                 })}
               />
@@ -339,9 +351,10 @@ function ProjectsSettingsFolders(props: {
                 className="jamat-configuration__button"
                 type="button"
                 aria-label={`Remove folder ${index + 1} from ${category.label}`}
-                onClick={(event) => {
+                onClick={(event) =>
+                {
                   event.currentTarget.blur()
-                  ports.dispatch({ input: 'folder-removed', id: category.id, index })
+                  ports.dispatch({ input: "folder-removed", id: category.id, index })
                 }}
               >
                 Remove
@@ -356,7 +369,7 @@ function ProjectsSettingsFolders(props: {
           <button
             className="jamat-configuration__button"
             type="button"
-            onClick={() => ports.dispatch({ input: 'folder-added', id: category.id })}
+            onClick={() => ports.dispatch({ input: "folder-added", id: category.id })}
           >
             {`Add folder to ${category.label}`}
           </button>
@@ -375,7 +388,8 @@ function ProjectsSettingsSubfolders(props: {
   category: CatalogCategoryDto
   expanded: boolean
   ports: ProjectsSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { category, ports } = props
   const subfolders = ProjectsSettingsModel.subfoldersOf(category)
   const problems = ProjectsSettingsModel.subfolderProblemsOf(category)
@@ -385,9 +399,9 @@ function ProjectsSettingsSubfolders(props: {
         className="jamat-configuration-projects__block-toggle"
         type="button"
         aria-expanded={props.expanded}
-        onClick={() => ports.dispatch({ input: 'subfolders-toggled', id: category.id })}
+        onClick={() => ports.dispatch({ input: "subfolders-toggled", id: category.id })}
       >
-        {`${props.expanded ? '▾' : '▸'} Subfolders (${subfolders.length})`}
+        {`${props.expanded ? "▾" : "▸"} Subfolders (${subfolders.length})`}
       </button>
       {props.expanded && (
         <>
@@ -406,7 +420,7 @@ function ProjectsSettingsSubfolders(props: {
                 placeholder="directory"
                 aria-label={`Subfolder ${index + 1} in ${category.label}`}
                 onChange={(event) => ports.dispatch({
-                  input: 'subfolder-changed',
+                  input: "subfolder-changed",
                   id: category.id,
                   index,
                   value: event.target.value,
@@ -418,9 +432,10 @@ function ProjectsSettingsSubfolders(props: {
                 className="jamat-configuration__button"
                 type="button"
                 aria-label={`Remove subfolder ${index + 1} from ${category.label}`}
-                onClick={(event) => {
+                onClick={(event) =>
+                {
                   event.currentTarget.blur()
-                  ports.dispatch({ input: 'subfolder-removed', id: category.id, index })
+                  ports.dispatch({ input: "subfolder-removed", id: category.id, index })
                 }}
               >
                 Remove
@@ -435,7 +450,7 @@ function ProjectsSettingsSubfolders(props: {
           <button
             className="jamat-configuration__button"
             type="button"
-            onClick={() => ports.dispatch({ input: 'subfolder-added', id: category.id })}
+            onClick={() => ports.dispatch({ input: "subfolder-added", id: category.id })}
           >
             {`Add subfolder to ${category.label}`}
           </button>

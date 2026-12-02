@@ -15,5 +15,5 @@ export interface LauncherRemoteTarget {
  * one, and "local" is the case where sending to the wrong machine is silent.
  */
 export type LauncherTarget =
-  | { kind: 'local' }
-  | ({ kind: 'remote' } & LauncherRemoteTarget)
+  | { kind: "local" }
+  | ({ kind: "remote" } & LauncherRemoteTarget)

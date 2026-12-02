@@ -23,14 +23,17 @@ export interface SplitPrimaryActionView {
  * split pane (such as `Commit files` in `CommitPane` or `Publish verified changes` in the full
  * Session actions review). Keyed by `TerminalTargetCodec.key(target)`.
  */
-export class SplitPrimaryActionRegistry {
+export class SplitPrimaryActionRegistry
+{
   private readonly entries = new Map<string, SplitPrimaryAction>()
   private readonly listeners = new Set<() => void>()
   private snapshot: ReadonlyMap<string, SplitPrimaryActionView> = new Map()
 
-  set(targetKey: string, action: SplitPrimaryAction | null): void {
+  set(targetKey: string, action: SplitPrimaryAction | null): void
+  {
     const previous = this.entries.get(targetKey)
-    if (action === null) {
+    if (action === null)
+    {
       if (previous === undefined) return
       this.entries.delete(targetKey)
       this.publish()
@@ -41,7 +44,8 @@ export class SplitPrimaryActionRegistry {
     this.publish()
   }
 
-  delete(targetKey: string, key?: string): void {
+  delete(targetKey: string, key?: string): void
+  {
     const previous = this.entries.get(targetKey)
     if (previous === undefined) return
     if (key !== undefined && previous.key !== key) return
@@ -49,23 +53,27 @@ export class SplitPrimaryActionRegistry {
     this.publish()
   }
 
-  run(targetKey: string, key: string): boolean {
+  run(targetKey: string, key: string): boolean
+  {
     const entry = this.entries.get(targetKey)
     if (entry === undefined || entry.key !== key || entry.disabled) return false
     entry.run()
     return true
   }
 
-  current(): ReadonlyMap<string, SplitPrimaryActionView> {
+  current(): ReadonlyMap<string, SplitPrimaryActionView>
+  {
     return this.snapshot
   }
 
-  subscribe(listener: () => void): () => void {
+  subscribe(listener: () => void): () => void
+  {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
 
-  private publish(): void {
+  private publish(): void
+  {
     const next = new Map<string, SplitPrimaryActionView>()
     for (const [targetKey, entry] of this.entries)
       next.set(targetKey, { key: entry.key, label: entry.label, title: entry.title, disabled: entry.disabled })
@@ -73,7 +81,8 @@ export class SplitPrimaryActionRegistry {
     for (const listener of this.listeners) listener()
   }
 
-  private static sameView(left: SplitPrimaryActionView, right: SplitPrimaryActionView): boolean {
+  private static sameView(left: SplitPrimaryActionView, right: SplitPrimaryActionView): boolean
+  {
     return left.key === right.key && left.label === right.label
       && left.title === right.title && left.disabled === right.disabled
   }

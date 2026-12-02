@@ -1,24 +1,24 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
 import type {
   SessionColorName,
   SessionsSnapshot,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { SessionLimits } from '../../../../lib-orchestrator/sessionManager/sessionLimits'
-import { AppClientUiReport } from '../../../shared/appClientUiReport'
-import { IpcFailure } from '../../ipc/ipcFailure'
-import type { SnapshotStore } from '../../ipc/snapshotStore'
-import type { TerminalInputRegistry } from '../../shell/terminalInputRegistry'
-import { SessionPalette } from '../../../shared/sessionPalette'
-import './sessionDetails.css'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { SessionLimits } from "../../../../lib-orchestrator/sessionManager/sessionLimits"
+import { AppClientUiReport } from "../../../shared/appClientUiReport"
+import { IpcFailure } from "../../ipc/ipcFailure"
+import type { SnapshotStore } from "../../ipc/snapshotStore"
+import type { TerminalInputRegistry } from "../../shell/terminalInputRegistry"
+import { SessionPalette } from "../../../shared/sessionPalette"
+import "./sessionDetails.css"
 import {
   type SessionDetailsBaseline,
   type SessionDetailsDraft,
   SessionDetailsModel,
   type SessionDetailsOpenRequest,
-} from './sessionDetailsModel'
-import type { IpcResult } from '../../../shared/appClientUiIpc'
-import type { SessionDetailsUpdate, SessionDetailsSaved, SessionsOpResult } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "./sessionDetailsModel"
+import type { IpcResult } from "../../../shared/appClientUiIpc"
+import type { SessionDetailsUpdate, SessionDetailsSaved, SessionsOpResult } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /**
  * The third overlay of this shell, and the same shape as the other two: no registry key, nothing
@@ -32,54 +32,62 @@ import type { SessionDetailsUpdate, SessionDetailsSaved, SessionsOpResult } from
  */
 export function SessionDetailsOverlay(props: {
   request: SessionDetailsOpenRequest
-  snapshot: Pick<SnapshotStore<SessionsSnapshot>, 'current'>
+  snapshot: Pick<SnapshotStore<SessionsSnapshot>, "current">
   save: (sessionId: string, update: SessionDetailsUpdate) => Promise<IpcResult<SessionsOpResult<SessionDetailsSaved>>>
   inputKey?: string
   sourceLabel?: string
   inputs: TerminalInputRegistry
   onClose: () => void
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const name = useRef<HTMLInputElement | null>(null)
   const closeRef = useRef(props.onClose)
   closeRef.current = props.onClose
-  const [baseline] = useState<SessionDetailsBaseline | null>(() => {
+  const [baseline] = useState<SessionDetailsBaseline | null>(() =>
+  {
     const info = props.request.session ?? props.snapshot.current().snapshot?.sessions
       .find((session) => session.sessionId === props.request.sessionId)
     return info === undefined ? null : SessionDetailsModel.baselineOf(info)
   })
   const [draft, setDraft] = useState<SessionDetailsDraft>(() => (baseline === null
-    ? { name: '', note: '', color: null }
+    ? { name: "", note: "", color: null }
     : { name: baseline.name, note: baseline.note, color: baseline.color }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
   // A session gone between the menu and the click has nothing to edit, so the card never opens.
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (baseline === null) closeRef.current()
   }, [baseline])
 
   // Whoever had focus gets it back when the card goes. The caret lands in the name with the text
   // selected, because renaming is what the menu item says this card is for.
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (baseline === null) return
     const restore = document.activeElement
     name.current?.focus()
     name.current?.select()
-    return () => {
+    return () =>
+    {
       if (restore instanceof HTMLElement) restore.focus()
     }
   }, [baseline])
 
   if (baseline === null) return null
 
-  const close = (): void => {
+  const close = (): void =>
+  {
     if (!saving) props.onClose()
   }
 
-  const save = async (): Promise<void> => {
+  const save = async (): Promise<void> =>
+  {
     if (saving) return
     const update = SessionDetailsModel.updateOf(baseline, draft)
-    if (update === null) {
+    if (update === null)
+    {
       props.onClose()
       return
     }
@@ -87,8 +95,9 @@ export function SessionDetailsOverlay(props: {
     const answer = await props.save(baseline.sessionId, update)
     // ONE branch for both refusals, the channel's and the library's: `IpcFailure.of` reads them
     // both, and a failed answer always carries a reason - the fallback is for the type alone.
-    if (!answer.ok || !answer.value.ok) {
-      setError(IpcFailure.of(answer) ?? 'The save was refused with no reason')
+    if (!answer.ok || !answer.value.ok)
+    {
+      setError(IpcFailure.of(answer) ?? "The save was refused with no reason")
       setSaving(false)
       return
     }
@@ -105,10 +114,11 @@ export function SessionDetailsOverlay(props: {
      * The card stays open instead, saying which half did not happen. Closing it is the person's,
      * and the sentence has to survive being read after the fact: it says the save is done.
      */
-    if (notice !== null && !props.inputs.submit(props.inputKey ?? baseline.sessionId, notice.text)) {
+    if (notice !== null && !props.inputs.submit(props.inputKey ?? baseline.sessionId, notice.text))
+    {
       setError(
-        'Saved. Codex was not told the new name: this session has no terminal open in this window. '
-        + 'Open its tab and type the rename there, or rename it again from that window.',
+        "Saved. Codex was not told the new name: this session has no terminal open in this window. "
+        + "Open its tab and type the rename there, or rename it again from that window.",
       )
       setSaving(false)
       return
@@ -122,7 +132,8 @@ export function SessionDetailsOverlay(props: {
       // The backdrop closes and the card does not, so the press must have landed on the backdrop
       // itself. mousedown rather than click: a drag that starts inside the card and ends outside it
       // is a text selection, not a request to close. Not while a save is in flight.
-      onMouseDown={(event) => {
+      onMouseDown={(event) =>
+      {
         if (event.target === event.currentTarget) close()
       }}
     >
@@ -137,7 +148,7 @@ export function SessionDetailsOverlay(props: {
         onKeyDown={(event) => SessionDetailsKeys.handle(event, { save: () => void save(), close })}
       >
         <header className="jamat-session-details__head">
-          <span className="jamat-session-details__title">Session details{props.sourceLabel ? ` · ${props.sourceLabel}` : ''}</span>
+          <span className="jamat-session-details__title">Session details{props.sourceLabel ? ` · ${props.sourceLabel}` : ""}</span>
           <button
             className="jamat-session-details__close"
             type="button"
@@ -181,7 +192,7 @@ export function SessionDetailsOverlay(props: {
             <div className="jamat-session-details__swatches">
               {SessionDetailsSwatches.choicesConst.map((choice) => (
                 <button
-                  key={choice ?? 'none'}
+                  key={choice ?? "none"}
                   className={SessionDetailsSwatches.classOf(choice, draft.color)}
                   type="button"
                   title={SessionPalette.labelOf(choice)}
@@ -211,7 +222,7 @@ export function SessionDetailsOverlay(props: {
             <span className="jamat-session-details__meta-value">{baseline.projectLabel}</span>
             <span className="jamat-session-details__meta-label">Folder</span>
             <span className="jamat-session-details__meta-value jamat-session-details__meta-value--mono">
-              {baseline.folderPath ?? 'Default'}
+              {baseline.folderPath ?? "Default"}
             </span>
             <span className="jamat-session-details__meta-label">Agent</span>
             <span className="jamat-session-details__meta-value">{baseline.agentLabel}</span>
@@ -226,7 +237,7 @@ export function SessionDetailsOverlay(props: {
               disabled={saving}
               onClick={() => void save()}
             >
-              {saving ? 'Saving…' : 'Save'}
+              {saving ? "Saving…" : "Save"}
             </button>
             <button
               className="jamat-session-details__button"
@@ -243,20 +254,23 @@ export function SessionDetailsOverlay(props: {
   )
 }
 
-class SessionDetailsSwatches {
+class SessionDetailsSwatches
+{
   /** None first, then the twelve the library names - the same row the colour submenu offers. */
   static readonly choicesConst: readonly (SessionColorName | null)[] =
     [null, ...SessionPalette.namesConst]
 
-  static classOf(choice: SessionColorName | null, current: SessionColorName | null): string {
+  static classOf(choice: SessionColorName | null, current: SessionColorName | null): string
+  {
     const base = choice === null
-      ? 'jamat-session-details__swatch jamat-session-details__swatch--none'
+      ? "jamat-session-details__swatch jamat-session-details__swatch--none"
       : `jamat-session-details__swatch jamat-session-details__swatch--${choice}`
     return choice === current ? `${base} is-current` : base
   }
 }
 
-class SessionDetailsKeys {
+class SessionDetailsKeys
+{
   /**
    * Escape and Enter belong to the surface wherever focus sits. Enter saves from the name and
    * Ctrl+Enter from the note, where a plain Enter is a newline being typed. Tab is swallowed, not
@@ -266,28 +280,34 @@ class SessionDetailsKeys {
   static handle(
     event: React.KeyboardEvent,
     surface: { save: () => void; close: () => void },
-  ): void {
-    if (event.key === 'Tab') return event.preventDefault()
-    if (event.key === 'Enter' && event.target instanceof HTMLTextAreaElement) {
+  ): void
+  {
+    if (event.key === "Tab") return event.preventDefault()
+    if (event.key === "Enter" && event.target instanceof HTMLTextAreaElement)
+    {
       if (!event.ctrlKey) return
       event.preventDefault()
       return surface.save()
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return
-    if (event.key === 'Escape') {
+    if (event.key === "Escape")
+    {
       event.preventDefault()
       return surface.close()
     }
-    if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+    if (event.key === "Enter" && event.target instanceof HTMLInputElement)
+    {
       event.preventDefault()
       surface.save()
     }
   }
 }
 
-class SessionDetailsCopy {
+class SessionDetailsCopy
+{
   /** A copy that failed says so in the console; the card has no room for a sentence about it. */
-  static async copy(text: string): Promise<void> {
+  static async copy(text: string): Promise<void>
+  {
     const written = await window.appClient.clipboard.writeText(text)
     if (!written.ok)
       AppClientUiReport.error(`Copying the session id failed: ${written.error}`)

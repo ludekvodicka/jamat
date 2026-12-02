@@ -1,21 +1,21 @@
-import { TerminalTargetCodec } from '../../../shared/terminalTarget'
-import type { IDockviewPanelHeaderProps } from 'dockview'
-import { useCallback, useState, useSyncExternalStore } from 'react'
+import { TerminalTargetCodec } from "../../../shared/terminalTarget"
+import type { IDockviewPanelHeaderProps } from "dockview"
+import { useCallback, useState, useSyncExternalStore } from "react"
 
-import { AppClientUiReport } from '../../../shared/appClientUiReport'
-import { ErrorText } from '../../../shared/errorText'
-import type { CommandRegistry } from '../../commands/commandRegistry'
-import type { PanelFocusRegistry } from '../../shell/panelFocusRegistry'
-import { SignalGlyph } from '../signalGlyph'
+import { AppClientUiReport } from "../../../shared/appClientUiReport"
+import { ErrorText } from "../../../shared/errorText"
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import type { PanelFocusRegistry } from "../../shell/panelFocusRegistry"
+import { SignalGlyph } from "../signalGlyph"
 import {
   TabContextMenu,
   type TabContextMenuPosition,
   type TabSessionFacts,
-} from './tabContextMenu'
-import type { TabBadge, TabSignal } from './tabDecorations'
-import { useTabDecorations } from './tabDecorationsContext'
-import type { TabsController } from './tabsController'
-import './tabs.css'
+} from "./tabContextMenu"
+import type { TabBadge, TabSignal } from "./tabDecorations"
+import { useTabDecorations } from "./tabDecorationsContext"
+import type { TabsController } from "./tabsController"
+import "./tabs.css"
 
 export type CustomTabProps = IDockviewPanelHeaderProps & {
   controller: TabsController
@@ -37,7 +37,8 @@ interface TabMenuState {
  * closing means lives in the controller, which is also why the cross goes through it rather than
  * through the container api: one closing path, one neighbour to activate.
  */
-export function CustomTab(props: CustomTabProps): React.JSX.Element {
+export function CustomTab(props: CustomTabProps): React.JSX.Element
+{
   const api = props.api
   const [menu, setMenu] = useState<TabMenuState | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -45,7 +46,8 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
   // Subscribed rather than read while rendering: dockview hands the same api object to every render,
   // so a tab that lost the activity would never re-draw and would keep the mark.
   const active = useSyncExternalStore(
-    useCallback((onStoreChange) => {
+    useCallback((onStoreChange) =>
+    {
       const subscription = api.onDidActiveChange(onStoreChange)
       return () => subscription.dispose()
     }, [api]),
@@ -54,7 +56,8 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
   // The title for the same reason: `applySessionTitles` renames panels in place, and a tab that
   // read `api.title` at render would keep the name it opened under.
   const title = useSyncExternalStore(
-    useCallback((onStoreChange) => {
+    useCallback((onStoreChange) =>
+    {
       const subscription = api.onDidTitleChange(onStoreChange)
       return () => subscription.dispose()
     }, [api]),
@@ -70,7 +73,7 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
 
   return (
     <div
-      className={`jamat-tab${active ? ' is-active' : ''}${preview ? ' is-preview' : ''}`}
+      className={`jamat-tab${active ? " is-active" : ""}${preview ? " is-preview" : ""}`}
       data-session-color={decorations.color}
       onDoubleClick={() => controller.keepOpen(api.id)}
       /*
@@ -84,11 +87,13 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
        * this element in the DOM while React still bubbles their clicks through here. An item that
        * opens another panel would otherwise leave the caret in a terminal nobody is looking at.
        */
-      onClick={(event) => {
+      onClick={(event) =>
+      {
         if (event.currentTarget.contains(event.target as Node))
           props.panelFocus.focus(api.id)
       }}
-      onContextMenu={(event) => {
+      onContextMenu={(event) =>
+      {
         event.preventDefault()
         // Activated BEFORE the menu opens: every command in the menu acts on the active panel, so a
         // menu opened on an inactive tab would otherwise close or split a different tab.
@@ -116,7 +121,8 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
         className="jamat-tab__close"
         type="button"
         title="Close panel"
-        onClick={(event) => {
+        onClick={(event) =>
+        {
           event.stopPropagation()
           // Reported rather than dropped: a close that rejects left the tab standing and said
           // nothing at all.
@@ -141,10 +147,12 @@ export function CustomTab(props: CustomTabProps): React.JSX.Element {
   )
 }
 
-class TabSignalSlot {
+class TabSignalSlot
+{
   /** An empty slot is still in the DOM and collapsed by CSS: the markup says a slot exists, and
    * `tabs.css` decides what an empty one costs. */
-  static render(signal: TabSignal | null): React.JSX.Element {
+  static render(signal: TabSignal | null): React.JSX.Element
+  {
     if (!signal)
       return <span className="jamat-tab__signal is-empty" aria-hidden="true" />
     return (

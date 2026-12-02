@@ -1,10 +1,10 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef } from "react"
 
-import { LauncherTime } from '../launcherTime'
-import './projects.css'
-import { LauncherLabels } from '../launcherLabels'
-import type { LauncherInput, LauncherRow, LauncherState } from './launcherModel'
-import { LauncherModel } from './launcherModel'
+import { LauncherTime } from "../launcherTime"
+import "./projects.css"
+import { LauncherLabels } from "../launcherLabels"
+import type { LauncherInput, LauncherRow, LauncherState } from "./launcherModel"
+import { LauncherModel } from "./launcherModel"
 
 /**
  * The list of projects, and the one thing typed into it: a filter.
@@ -18,7 +18,8 @@ export function LauncherProjectsScreen(props: {
   state: LauncherState
   now: number
   dispatch: (input: LauncherInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { state, dispatch } = props
   const rows = LauncherModel.rowsOf(state)
   const searchResults = LauncherModel.searchResultsOf(state)
@@ -31,17 +32,19 @@ export function LauncherProjectsScreen(props: {
       : LauncherModel.activeListingOf(state)
   const loadError = LauncherModel.loadErrorOf(state)
   const activeCategoryLabel = state.activeCategoryId === null
-    ? 'Current folder'
+    ? "Current folder"
     : LauncherRows.categoryLabel(state, state.activeCategoryId)
   const search = useRef<HTMLInputElement | null>(null)
   // `autoFocus` only fires on mount, and this has to answer every time the filter is opened - Up
   // from the first row opens it, and the field is no use to anybody it does not put the caret in.
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (state.search.active)
       search.current?.focus()
   }, [state.search.active])
 
-  const renderRows = (items: readonly LauncherRow[], offset: number) => items.map((row, index) => {
+  const renderRows = (items: readonly LauncherRow[], offset: number) => items.map((row, index) =>
+  {
     const globalIndex = offset + index
     return (
       <Row
@@ -62,12 +65,12 @@ export function LauncherProjectsScreen(props: {
           <button
             key={category.id}
             className={`jamat-launcher-projects__tab${
-              category.id === state.activeCategoryId ? ' jamat-launcher-projects__tab--active' : ''}`}
+              category.id === state.activeCategoryId ? " jamat-launcher-projects__tab--active" : ""}`}
             type="button"
             role="tab"
             aria-selected={category.id === state.activeCategoryId}
             title={category.available ? category.path : `${category.path} (unavailable)`}
-            onClick={() => dispatch({ input: 'selectCategory', categoryId: category.id })}
+            onClick={() => dispatch({ input: "selectCategory", categoryId: category.id })}
           >
             <span className="jamat-launcher-projects__tab-number">{index + 1}</span>
             {category.label}
@@ -86,12 +89,12 @@ export function LauncherProjectsScreen(props: {
         // Autofocus only while search is on: with the field holding focus the whole time, a letter
         // could never mean "jump to the project starting with it".
         autoFocus={state.search.active}
-        onFocus={() => dispatch({ input: 'searchOpen' })}
+        onFocus={() => dispatch({ input: "searchOpen" })}
         // Whatever took the caret away - the arrow back into the list, a click on a row - the state
         // has to hear about it. Without this the model still believed the field held focus, and the
         // next Up changed nothing, so the effect above never fired and the field was reachable once.
-        onBlur={() => dispatch({ input: 'searchLeave' })}
-        onChange={(event) => dispatch({ input: 'searchChanged', text: event.target.value })}
+        onBlur={() => dispatch({ input: "searchLeave" })}
+        onChange={(event) => dispatch({ input: "searchChanged", text: event.target.value })}
       />
 
       {loadError !== null && (
@@ -163,7 +166,8 @@ export function NewProjectEdit(props: {
   name: string
   place: string
   onChanged: (name: string) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div className="jamat-launcher-manage jamat-launcher-manage--bar">
       <div className="jamat-launcher-manage__row">
@@ -189,29 +193,31 @@ function Row(props: {
   state: LauncherState
   now: number
   dispatch: (input: LauncherInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { row, index, state, dispatch } = props
   const selected = index === state.cursor
   const element = useRef<HTMLDivElement | null>(null)
   // The list is taller than the card, so the cursor can stand on a row nobody can see: with the
   // arrows, and after a create, which lands the cursor on a name that sorted itself to the end.
   // `nearest` moves the list the least that makes the row visible, and not at all when it is.
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (selected)
-      element.current?.scrollIntoView({ block: 'nearest' })
+      element.current?.scrollIntoView({ block: "nearest" })
   }, [selected])
 
   return (
     <div
       ref={element}
       className={`jamat-launcher__row${
-        selected ? ' jamat-launcher__row--selected' : ''}`}
+        selected ? " jamat-launcher__row--selected" : ""}`}
       role="option"
       aria-selected={selected}
       // Selecting is a click, activating is a second one. A double click would put opening a project
       // on the same gesture as picking it, and every destructive action lives one keystroke away.
-      onClick={() => dispatch({ input: 'setCursor', index })}
-      onDoubleClick={() => dispatch({ input: 'openRow', index })}
+      onClick={() => dispatch({ input: "setCursor", index })}
+      onDoubleClick={() => dispatch({ input: "openRow", index })}
     >
       <RowContent row={row} state={state} now={props.now} />
     </div>
@@ -223,10 +229,11 @@ function RowContent(props: {
   row: LauncherRow
   state: LauncherState
   now: number
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { row, state } = props
 
-  if (row.kind === 'pickFolder' || row.kind === 'categoryRoot' || row.kind === 'groupRoot')
+  if (row.kind === "pickFolder" || row.kind === "categoryRoot" || row.kind === "groupRoot")
     return (
       <span className="jamat-launcher-projects__label">
         <span className="jamat-launcher__name jamat-launcher__name--tail">
@@ -234,7 +241,7 @@ function RowContent(props: {
         </span>
       </span>
     )
-  else if (row.kind === 'virtualFolder' || row.kind === 'group')
+  else if (row.kind === "virtualFolder" || row.kind === "group")
     return (
       <>
         <span className="jamat-launcher-projects__label">
@@ -244,7 +251,7 @@ function RowContent(props: {
         <span className="jamat-launcher__meta">{`${row.count} projects`}</span>
       </>
     )
-  else if (row.kind === 'project')
+  else if (row.kind === "project")
     return (
       <>
         <span className="jamat-launcher-projects__label">
@@ -282,31 +289,34 @@ function LastAgent(props: {
   state: LauncherState
   categoryId: string
   name: string
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const agent = props.state.summaries
     .get(LauncherModel.summaryKeyOf(props.categoryId, props.name))?.lastAgentId ?? null
   if (agent === null)
     return <span className="jamat-launcher__agent" />
-  else if (agent === 'claude')
+  else if (agent === "claude")
     return <span className="jamat-launcher__agent jamat-launcher__agent--claude">C</span>
-  else if (agent === 'codex')
+  else if (agent === "codex")
     return <span className="jamat-launcher__agent jamat-launcher__agent--codex">X</span>
-  else if (agent === 'antigravity')
+  else if (agent === "antigravity")
     return <span className="jamat-launcher__agent jamat-launcher__agent--antigravity">A</span>
   else
     throw new Error(`Unknown agent: ${JSON.stringify(agent satisfies never)}`)
 }
 
-class LauncherRows {
+class LauncherRows
+{
   /**
    * Empty until the count is known, and only then a number. Drawing a zero for a row nobody has read
    * yet says "no sessions" about a project that may have a hundred.
    */
-  static sessionsOf(state: LauncherState, categoryId: string, name: string): string {
+  static sessionsOf(state: LauncherState, categoryId: string, name: string): string
+  {
     const summary = state.summaries.get(LauncherModel.summaryKeyOf(categoryId, name))
     if (!summary)
-      return ''
-    return summary.sessionCount === 1 ? '1 session' : `${summary.sessionCount} sessions`
+      return ""
+    return summary.sessionCount === 1 ? "1 session" : `${summary.sessionCount} sessions`
   }
 
   /**
@@ -315,36 +325,39 @@ class LauncherRows {
    * and two children under one key is a React list that draws one of them. A project row keeps a key
    * made of what it is, so it survives the list being sorted or filtered around it.
    */
-  static keyOf(row: LauncherRow, index: number): string {
-    if (row.kind === 'project')
+  static keyOf(row: LauncherRow, index: number): string
+  {
+    if (row.kind === "project")
       return `project:${row.categoryId}/${row.project.name}`
-    else if (row.kind === 'virtualFolder')
+    else if (row.kind === "virtualFolder")
       return `folder:${index}:${row.prefix}`
-    else if (row.kind === 'group')
+    else if (row.kind === "group")
       return `group:${row.name}`
-    else if (row.kind === 'groupRoot')
-      return 'groupRoot'
-    else if (row.kind === 'pickFolder')
-      return 'pickFolder'
-    else if (row.kind === 'categoryRoot')
-      return 'categoryRoot'
+    else if (row.kind === "groupRoot")
+      return "groupRoot"
+    else if (row.kind === "pickFolder")
+      return "pickFolder"
+    else if (row.kind === "categoryRoot")
+      return "categoryRoot"
     else
       throw new Error(`Unknown launcher row: ${JSON.stringify(row)}`)
   }
 
   /** The root row names the category it belongs to: under a filter the list is flat over all of them. */
-  static tailLabelOf(row: Extract<LauncherRow, { kind: 'pickFolder' | 'categoryRoot' | 'groupRoot' }>): string {
-    if (row.kind === 'pickFolder')
-      return 'Pick folder…'
-    else if (row.kind === 'categoryRoot')
+  static tailLabelOf(row: Extract<LauncherRow, { kind: "pickFolder" | "categoryRoot" | "groupRoot" }>): string
+  {
+    if (row.kind === "pickFolder")
+      return "Pick folder…"
+    else if (row.kind === "categoryRoot")
       return `Root project (${row.label})`
-    else if (row.kind === 'groupRoot')
+    else if (row.kind === "groupRoot")
       return `Whole group (${LauncherLabels.groupTitleOf(row.name)})`
     else
       throw new Error(`Unknown tail row: ${JSON.stringify(row)}`)
   }
 
-  static categoryLabel(state: LauncherState, categoryId: string): string {
+  static categoryLabel(state: LauncherState, categoryId: string): string
+  {
     return state.categories.find((category) => category.id === categoryId)?.label ?? categoryId
   }
 }

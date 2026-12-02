@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -14,6 +15,7 @@ import type {
 } from './projectManagerApi.types'
 import { ConfigStore } from '../configStore/configStore'
 import { ProjectManager } from './projectManager'
+import { ClaudeProjectsLocator } from './providers/claude/claudeProjectsLocator'
 
 describe('lib-orchestrator/projectManager/projectManager', () => {
   const created: string[] = []
@@ -355,6 +357,43 @@ describe('lib-orchestrator/projectManager/projectManager', () => {
     expect(again.ok).toBe(true)
     if (!again.ok) return
     expect(again.value.projects.find((project) => project.name === 'Alpha')?.lastActivity).toBe(900)
+  })
+
+  it('lists the sessions of the Claude and Codex homes it was handed, newest first', async () => {
+    const { root, projectsRoot, manager } = harness()
+    await manager.saveConfig(categoriesFor(projectsRoot))
+    seedProjects(projectsRoot, ['Alpha'])
+    const project = join(projectsRoot, 'Alpha'), cwd = JSON.stringify(project).slice(1, -1)
+    const claudeId = randomUUID(), codexId = randomUUID()
+    const store = join(root, 'claude', 'projects', ClaudeProjectsLocator.encodeProjectDir(project))
+    mkdirSync(store, { recursive: true })
+    const transcript = join(store, `${claudeId}.jsonl`)
+    writeFileSync(transcript, [
+      `{"type":"summary","sessionId":"${claudeId}","slug":"alpha-session"}`,
+      `{"type":"user","sessionId":"${claudeId}","cwd":"${cwd}","message":{"content":"Prompt"}}`,
+      '',
+    ].join('\n'), 'utf8')
+    const now = new Date(), day = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((part) => String(part).padStart(2, '0'))
+    const rollout = join(root, 'codex', 'sessions', ...day, `rollout-${day.join('-')}T10-15-00-${codexId}.jsonl`)
+    mkdirSync(join(rollout, '..'), { recursive: true })
+    const stamp = '2026-01-02T09:30:00.000Z'
+    writeFileSync(rollout, [
+      `{"timestamp":"${stamp}","type":"session_meta","payload":{"id":"${codexId}","timestamp":"${stamp}","cwd":"${cwd}"}}`,
+      `{"timestamp":"${stamp}","type":"event_msg","payload":{"type":"user_message","message":"Prompt"}}`,
+      '',
+    ].join('\n'), 'utf8')
+    writeFileSync(join(root, 'codex', 'session_index.jsonl'), `{"id":"${codexId}","thread_name":"Alpha thread"}\n`, 'utf8')
+    utimesSync(rollout, new Date(2026, 0, 2), new Date(2026, 0, 2))
+    utimesSync(transcript, new Date(2026, 0, 3), new Date(2026, 0, 3))
+
+    const sessions = await manager.listProjectSessions('apps', 'Alpha')
+    const limited = await manager.listProjectSessions('apps', 'Alpha', { limit: 1 })
+
+    if (!sessions.ok || !limited.ok) throw new Error('the session listing was refused')
+    expect(sessions.value.claude.map((session) => [session.nativeSessionId, session.title])).toEqual([[claudeId, 'alpha-session']])
+    expect(sessions.value.codex.map((session) => [session.nativeSessionId, session.title])).toEqual([[codexId, 'Alpha thread']])
+    expect(sessions.value.merged.map((session) => session.agentId)).toEqual(['claude', 'codex'])
+    expect(limited.value.merged).toHaveLength(1)
   })
 
   // Every other entry point validates the name; this one turned it straight into a path to read from.

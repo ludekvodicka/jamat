@@ -1,6 +1,6 @@
-import { useLayoutEffect, useRef, useState } from 'react'
-import { SessionsFilterState, type SavedSessionsFilter, type SessionsFilterValue } from '../../../shared/sessionsFilterState'
-import type { ContextMenuPosition } from '../../widgets/contextMenu'
+import { useLayoutEffect, useRef, useState } from "react"
+import { SessionsFilterState, type SavedSessionsFilter, type SessionsFilterValue } from "../../../shared/sessionsFilterState"
+import type { ContextMenuPosition } from "../../widgets/contextMenu"
 
 export function SessionsSavedFilters(props: {
   saved: readonly SavedSessionsFilter[]
@@ -13,7 +13,8 @@ export function SessionsSavedFilters(props: {
   onMenu: (id: string, position: ContextMenuPosition) => void
   onSave: (name: string) => void
   onCancel: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return <>
     {props.saved.length > 0 && <div className="jamat-sessions__chips" role="group" aria-label="Saved session filters">
       <button type="button" className="jamat-sessions__chip"
@@ -24,7 +25,8 @@ export function SessionsSavedFilters(props: {
       {props.saved.map((saved) => <button key={saved.id} type="button" className="jamat-sessions__chip" title={saved.name}
         aria-pressed={SessionsFilterState.equal(saved.filters, props.filters) && saved.filterText === props.filterText}
         onClick={() => props.onApply(saved)}
-        onContextMenu={(event) => {
+        onContextMenu={(event) =>
+        {
           event.preventDefault()
           props.onMenu(saved.id, { x: event.clientX, y: event.clientY })
         }}
@@ -39,20 +41,23 @@ function SaveFilterName(props: {
   saving: boolean
   onSave: (name: string) => void
   onCancel: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const input = useRef<HTMLInputElement>(null)
-  const [name, setName] = useState('')
+  const [name, setName] = useState("")
   const [submitted, setSubmitted] = useState(false)
   const error = SessionsFilterState.nameError(name.trim(), props.saved)
   useLayoutEffect(() => { input.current?.focus() }, [])
 
   return <form className="jamat-sessions__save-filter" aria-label="Save session filter"
     onClick={(event) => event.stopPropagation()}
-    onKeyDown={(event) => {
+    onKeyDown={(event) =>
+    {
       event.stopPropagation()
-      if (event.key === 'Escape' && !props.saving) props.onCancel()
+      if (event.key === "Escape" && !props.saving) props.onCancel()
     }}
-    onSubmit={(event) => {
+    onSubmit={(event) =>
+    {
       event.preventDefault()
       setSubmitted(true)
       if (error === null && !props.saving) props.onSave(name.trim())

@@ -172,7 +172,7 @@ export class CodexRolloutIndex {
       if (read !== null && CodexRolloutIndex.normalizedCwd(read.cwd) === wanted)
         found.push({ ...candidate, forkedFromId: read.forkedFromId, interactive: read.interactive })
     })
-    return found.sort((left, right) => right.createdAt - left.createdAt)
+    return found.sort(CodexRolloutIndex.newestFirst)
   }
 
   /**
@@ -229,6 +229,10 @@ export class CodexRolloutIndex {
     } finally {
       await handle.close()
     }
+  }
+
+  private static newestFirst(left: CodexRolloutRef, right: CodexRolloutRef): number {
+    return right.createdAt - left.createdAt || left.sessionId.localeCompare(right.sessionId)
   }
 
   /**
@@ -292,7 +296,7 @@ export class CodexRolloutIndex {
     })
     this.remember(candidates, reads, scope, generation)
     for (const refs of byCwd.values())
-      refs.sort((left, right) => right.createdAt - left.createdAt)
+      refs.sort(CodexRolloutIndex.newestFirst)
     return byCwd
   }
 

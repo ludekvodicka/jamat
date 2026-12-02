@@ -1,5 +1,5 @@
-import { ErrorText } from '../../shared/errorText'
-import type { PanelOpenOutcome } from './appShell.types'
+import { ErrorText } from "../../shared/errorText"
+import type { PanelOpenOutcome } from "./appShell.types"
 
 export type OpenTerminalPort = (
   sessionId: string,
@@ -18,18 +18,20 @@ export type OpenTerminalPort = (
  * only caller: the tab menu creates sessions too, and one sequence with two callers is better than
  * two sequences that agree today.
  */
-export class SessionTabOpener {
+export class SessionTabOpener
+{
   /** `null` when the tab is up. Otherwise the sentence to report. */
   static async open(
     openTerminal: OpenTerminalPort,
     sessionId: string,
     title: string,
-  ): Promise<string | null> {
+  ): Promise<string | null>
+  {
     const outcome = await openTerminal(sessionId, title)
-      .catch((error: unknown): PanelOpenOutcome => ({ kind: 'failed', detail: ErrorText.of(error) }))
-    if (outcome.kind === 'opened' || outcome.kind === 'focusedExisting')
+      .catch((error: unknown): PanelOpenOutcome => ({ kind: "failed", detail: ErrorText.of(error) }))
+    if (outcome.kind === "opened" || outcome.kind === "focusedExisting")
       return null
-    else if (outcome.kind === 'failed')
+    else if (outcome.kind === "failed")
       return outcome.detail
     else
       throw new Error(`Unknown panel open outcome: ${JSON.stringify(outcome)}`)

@@ -146,6 +146,10 @@ export class FinishDriver {
         if (press.choice === 'commit' || changed.value.length > 0 || (prior.conflictMemory?.paths.length ?? 0) > 0)
           return { ok: false, code: 'person-only', detail: 'The person holds this Finish' }
       }
+      if (press.choice === 'discard' && press.requestedBy !== 'window' && prior !== null) {
+        const requested = await this.requestDiscard(sessionId, initial.worktree!.worktreePath, prior, press.reason)
+        if (requested !== null) return requested
+      }
       if (press.choice === 'commit') {
         // A removal that failed past its rename left only `<name>.deleting`: Retry resumes it, and the
         // removal proves the identity of that aside itself.
@@ -356,6 +360,30 @@ export class FinishDriver {
       catch (error) { return { ok: false, code: 'merge-pending', detail: ErrorText.of(error) } }
       return { ok: true, value: null }
     })
+  }
+
+  /**
+   * An agent's Discard of a worktree with changes: the worker cannot prove they are worthless, so
+   * Jamat records its request as a wait and the person confirms Discard in Session actions. A clean
+   * worktree answers null and is discarded as before.
+   */
+  private async requestDiscard(sessionId: string, root: string, prior: WorktreeLifecycle, reason: string | undefined)
+    : Promise<SessionsOpResult<{ actionId: string | null }> | null> {
+    const changes = await this.deps.svn.present(root) ? await this.deps.svn.changes(root) : { ok: true as const, value: [] }
+    if (!changes.ok) return { ok: false, code: 'svn-failed', detail: changes.detail }
+    if (changes.value.length === 0 && (prior.conflictMemory?.paths.length ?? 0) === 0) return null
+    const event: WorktreeEvent = { kind: 'request-discard', at: this.deps.now(),
+      reason: reason ?? 'The worker asks to discard this worktree and its uncommitted changes.' }
+    const refused = WorktreeTransitions.next(prior, event, 'agent')
+    if (!refused.ok) return { ok: false, code: 'merge-pending', detail: refused.refusal }
+    if (!await this.deps.records.update(sessionId, (record) => {
+      const current = record.worktreeLifecycle
+      if (current === undefined || current.version !== prior.version) return null
+      const next = WorktreeTransitions.next(current, event, 'agent')
+      return next.ok ? { ...record, worktreeLifecycle: next.state } : null
+    })) return { ok: false, code: 'review-stale', detail: 'The worktree changed while the Discard request was written; read it again' }
+    this.deps.changed()
+    return { ok: true, value: { actionId: prior.actionId } }
   }
 
   private static confirmationRefusal(state: WorktreeLifecycle, actor: 'person' | 'agent', runId: string): SessionsOpResult<never> | null {

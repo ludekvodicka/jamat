@@ -1,8 +1,8 @@
-import { Slug } from '../../../../../../lib-orchestrator/shared/slug'
+import { Slug } from "../../../../../../lib-orchestrator/shared/slug"
 import type {
   CatalogCategoryDto,
   VirtualFolderDef,
-} from '../../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
+} from "../../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
 
 export interface ProjectsSettingsState {
   /** What the section held when it was last read or written. The yardstick for "modified". */
@@ -41,39 +41,39 @@ export interface ProjectsSettingsState {
 
 export type ProjectsSettingsQuestion =
   /** Removing a root orphans everything bound to its id, and nothing on disk shows that it did. */
-  | { ask: 'remove'; id: string }
+  | { ask: "remove"; id: string }
   /** Reading the file back throws every edit away, which is the same loss the window asks about. */
-  | { ask: 'discard-and-reload' }
+  | { ask: "discard-and-reload" }
 
 export type ProjectsSettingsInput =
-  | { input: 'loaded'; categories: readonly CatalogCategoryDto[] }
+  | { input: "loaded"; categories: readonly CatalogCategoryDto[] }
   /** A read, a save or the picker failed; the buffer survives all three. */
-  | { input: 'failed'; detail: string }
-  | { input: 'add-requested' }
-  | { input: 'add'; path: string }
-  | { input: 'rename'; id: string; label: string }
-  | { input: 'move'; id: string; delta: -1 | 1 }
-  | { input: 'remove'; id: string }
+  | { input: "failed"; detail: string }
+  | { input: "add-requested" }
+  | { input: "add"; path: string }
+  | { input: "rename"; id: string; label: string }
+  | { input: "move"; id: string; delta: -1 | 1 }
+  | { input: "remove"; id: string }
   /** View only: which root's folder block is open. */
-  | { input: 'folders-toggled'; id: string }
-  | { input: 'folder-added'; id: string }
-  | { input: 'folder-changed'; id: string; index: number; field: 'prefix' | 'title'; value: string }
-  | { input: 'folder-removed'; id: string; index: number }
+  | { input: "folders-toggled"; id: string }
+  | { input: "folder-added"; id: string }
+  | { input: "folder-changed"; id: string; index: number; field: "prefix" | "title"; value: string }
+  | { input: "folder-removed"; id: string; index: number }
   /** View only: which root's Subfolders block is open. */
-  | { input: 'subfolders-toggled'; id: string }
-  | { input: 'subfolder-added'; id: string }
-  | { input: 'subfolder-changed'; id: string; index: number; value: string }
-  | { input: 'subfolder-removed'; id: string; index: number }
+  | { input: "subfolders-toggled"; id: string }
+  | { input: "subfolder-added"; id: string }
+  | { input: "subfolder-changed"; id: string; index: number; value: string }
+  | { input: "subfolder-removed"; id: string; index: number }
   /** The answer to whichever question stands; only the question knows what "yes" costs. */
-  | { input: 'answered'; yes: boolean }
-  | { input: 'save' }
-  | { input: 'saved'; ok: boolean; detail?: string }
-  | { input: 'reload-requested' }
+  | { input: "answered"; yes: boolean }
+  | { input: "save" }
+  | { input: "saved"; ok: boolean; detail?: string }
+  | { input: "reload-requested" }
 
 export type ProjectsSettingsEffect =
-  | { effect: 'load' }
-  | { effect: 'save'; categories: readonly CatalogCategoryDto[] }
-  | { effect: 'pick-directory' }
+  | { effect: "load" }
+  | { effect: "save"; categories: readonly CatalogCategoryDto[] }
+  | { effect: "pick-directory" }
 
 export interface ProjectsSettingsStep {
   state: ProjectsSettingsState
@@ -93,8 +93,10 @@ export interface ProjectsSettingsStep {
  * already drives the launcher's tabs and its 1-9 keys, so a second notion of order would be a second
  * answer to a question the file already answers.
  */
-export class ProjectsSettingsModel {
-  static initial(): ProjectsSettingsStep {
+export class ProjectsSettingsModel
+{
+  static initial(): ProjectsSettingsStep
+  {
     return {
       state: {
         loaded: null,
@@ -107,22 +109,25 @@ export class ProjectsSettingsModel {
         expanded: new Set(),
         subfoldersExpanded: new Set(),
       },
-      effects: [{ effect: 'load' }],
+      effects: [{ effect: "load" }],
     }
   }
 
   /** Measured against the roots that were loaded, never against an empty list. */
-  static isModified(state: ProjectsSettingsState): boolean {
+  static isModified(state: ProjectsSettingsState): boolean
+  {
     if (state.buffer === null)
       return false
     return JSON.stringify(state.buffer) !== JSON.stringify(state.loaded)
   }
 
-  static categoriesOf(state: ProjectsSettingsState): readonly CatalogCategoryDto[] {
+  static categoriesOf(state: ProjectsSettingsState): readonly CatalogCategoryDto[]
+  {
     return state.buffer ?? []
   }
 
-  static foldersOf(category: CatalogCategoryDto): readonly VirtualFolderDef[] {
+  static foldersOf(category: CatalogCategoryDto): readonly VirtualFolderDef[]
+  {
     return category.virtualFolders ?? []
   }
 
@@ -130,7 +135,8 @@ export class ProjectsSettingsModel {
    * The directories directly below the root that the launcher opens like a folder, each child of
    * one listed as its own project. Stored as `flattenFolders`, the key's name since V1.
    */
-  static subfoldersOf(category: CatalogCategoryDto): readonly string[] {
+  static subfoldersOf(category: CatalogCategoryDto): readonly string[]
+  {
     return category.flattenFolders ?? []
   }
 
@@ -143,12 +149,15 @@ export class ProjectsSettingsModel {
    * the grouping puts such a project in both folders - so it is a thing worth pointing at and not a
    * thing this one screen gets to forbid.
    */
-  static folderProblemsOf(category: CatalogCategoryDto): ReadonlyMap<number, string> {
+  static folderProblemsOf(category: CatalogCategoryDto): ReadonlyMap<number, string>
+  {
     const problems = new Map<number, string>()
     const seen = new Map<string, number>()
-    ProjectsSettingsModel.foldersOf(category).forEach((folder, index) => {
-      if (!ProjectsSettingsModel.isComplete(folder)) {
-        problems.set(index, 'A folder needs both a prefix and a name; this one cannot be saved.')
+    ProjectsSettingsModel.foldersOf(category).forEach((folder, index) =>
+    {
+      if (!ProjectsSettingsModel.isComplete(folder))
+      {
+        problems.set(index, "A folder needs both a prefix and a name; this one cannot be saved.")
         return
       }
       // Trimmed, so a hand-written `"house "` beside a `"house"` is the pair it actually is.
@@ -168,13 +177,16 @@ export class ProjectsSettingsModel {
    * The same two answers for Subfolders. An empty name mirrors `CatalogSection.nameListProblem`,
    * which refuses it; a repeated one is harmless and only pointed at.
    */
-  static subfolderProblemsOf(category: CatalogCategoryDto): ReadonlyMap<number, string> {
+  static subfolderProblemsOf(category: CatalogCategoryDto): ReadonlyMap<number, string>
+  {
     const problems = new Map<number, string>()
     const seen = new Map<string, number>()
-    ProjectsSettingsModel.subfoldersOf(category).forEach((subfolder, index) => {
+    ProjectsSettingsModel.subfoldersOf(category).forEach((subfolder, index) =>
+    {
       const name = subfolder.trim()
-      if (name.length === 0) {
-        problems.set(index, 'A subfolder needs a directory name; this one cannot be saved.')
+      if (name.length === 0)
+      {
+        problems.set(index, "A subfolder needs a directory name; this one cannot be saved.")
         return
       }
       const first = seen.get(name)
@@ -185,7 +197,8 @@ export class ProjectsSettingsModel {
   }
 
   /** Every folder of every root has to be savable, because a save writes the whole section. */
-  static isSavable(state: ProjectsSettingsState): boolean {
+  static isSavable(state: ProjectsSettingsState): boolean
+  {
     if (state.buffer === null) return false
     return ProjectsSettingsModel.categoriesOf(state).every((category) =>
       ProjectsSettingsModel.foldersOf(category).every((folder) => ProjectsSettingsModel.isComplete(folder))
@@ -193,55 +206,57 @@ export class ProjectsSettingsModel {
   }
 
   /** The one spelling of the store's rule, so what disables Save and what marks the row cannot part. */
-  private static isComplete(folder: VirtualFolderDef): boolean {
+  private static isComplete(folder: VirtualFolderDef): boolean
+  {
     return folder.prefix.trim().length > 0 && folder.title.trim().length > 0
   }
 
   static transition(
     state: ProjectsSettingsState,
     input: ProjectsSettingsInput,
-  ): ProjectsSettingsStep {
-    if (input.input === 'loaded') return ProjectsSettingsModel.arrived(state, input.categories)
-    else if (input.input === 'failed')
+  ): ProjectsSettingsStep
+  {
+    if (input.input === "loaded") return ProjectsSettingsModel.arrived(state, input.categories)
+    else if (input.input === "failed")
       return ProjectsSettingsModel.step({
         ...state,
         reloading: false,
         saving: null,
         problem: input.detail,
       })
-    else if (input.input === 'add-requested')
-      return ProjectsSettingsModel.step(state, { effect: 'pick-directory' })
-    else if (input.input === 'add') return ProjectsSettingsModel.added(state, input.path)
-    else if (input.input === 'rename') return ProjectsSettingsModel.renamed(state, input.id, input.label)
-    else if (input.input === 'move') return ProjectsSettingsModel.moved(state, input.id, input.delta)
-    else if (input.input === 'remove')
-      return ProjectsSettingsModel.step({ ...state, asking: { ask: 'remove', id: input.id } })
-    else if (input.input === 'folders-toggled') return ProjectsSettingsModel.toggled(state, input.id)
-    else if (input.input === 'folder-added') return ProjectsSettingsModel.folderAdded(state, input.id)
-    else if (input.input === 'folder-changed')
+    else if (input.input === "add-requested")
+      return ProjectsSettingsModel.step(state, { effect: "pick-directory" })
+    else if (input.input === "add") return ProjectsSettingsModel.added(state, input.path)
+    else if (input.input === "rename") return ProjectsSettingsModel.renamed(state, input.id, input.label)
+    else if (input.input === "move") return ProjectsSettingsModel.moved(state, input.id, input.delta)
+    else if (input.input === "remove")
+      return ProjectsSettingsModel.step({ ...state, asking: { ask: "remove", id: input.id } })
+    else if (input.input === "folders-toggled") return ProjectsSettingsModel.toggled(state, input.id)
+    else if (input.input === "folder-added") return ProjectsSettingsModel.folderAdded(state, input.id)
+    else if (input.input === "folder-changed")
       return ProjectsSettingsModel.folderChanged(state, input)
-    else if (input.input === 'folder-removed')
+    else if (input.input === "folder-removed")
       return ProjectsSettingsModel.folderRemoved(state, input.id, input.index)
-    else if (input.input === 'subfolders-toggled')
+    else if (input.input === "subfolders-toggled")
       return ProjectsSettingsModel.subfoldersToggled(state, input.id)
-    else if (input.input === 'subfolder-added')
+    else if (input.input === "subfolder-added")
       return ProjectsSettingsModel.subfolderAdded(state, input.id)
-    else if (input.input === 'subfolder-changed')
+    else if (input.input === "subfolder-changed")
       return ProjectsSettingsModel.step(ProjectsSettingsModel.withSubfolders(
         state,
         input.id,
         (names) => names.map((name, index) => (index === input.index ? input.value : name)),
       ))
-    else if (input.input === 'subfolder-removed')
+    else if (input.input === "subfolder-removed")
       return ProjectsSettingsModel.step(ProjectsSettingsModel.withSubfolders(
         state,
         input.id,
         (names) => names.filter((_name, at) => at !== input.index),
       ))
-    else if (input.input === 'answered') return ProjectsSettingsModel.answered(state, input.yes)
-    else if (input.input === 'save') return ProjectsSettingsModel.saveRequested(state)
-    else if (input.input === 'saved') return ProjectsSettingsModel.saved(state, input.ok, input.detail)
-    else if (input.input === 'reload-requested') return ProjectsSettingsModel.reloadRequested(state)
+    else if (input.input === "answered") return ProjectsSettingsModel.answered(state, input.yes)
+    else if (input.input === "save") return ProjectsSettingsModel.saveRequested(state)
+    else if (input.input === "saved") return ProjectsSettingsModel.saved(state, input.ok, input.detail)
+    else if (input.input === "reload-requested") return ProjectsSettingsModel.reloadRequested(state)
     else
       throw new Error(`Unknown projects settings input: ${JSON.stringify(input)}`)
   }
@@ -253,7 +268,8 @@ export class ProjectsSettingsModel {
   private static arrived(
     state: ProjectsSettingsState,
     categories: readonly CatalogCategoryDto[],
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     if (state.reloading || !ProjectsSettingsModel.isModified(state))
       return ProjectsSettingsModel.step({
         ...state,
@@ -271,11 +287,12 @@ export class ProjectsSettingsModel {
    * forward slashes, the spelling every hand-written root in `config.json` uses, so a root added
    * here does not read differently from the ones beside it. A path typed into the file is left alone.
    */
-  private static added(state: ProjectsSettingsState, picked: string): ProjectsSettingsStep {
+  private static added(state: ProjectsSettingsState, picked: string): ProjectsSettingsStep
+  {
     const buffer = state.buffer
     if (!buffer)
       return ProjectsSettingsModel.step(state)
-    const path = picked.replaceAll('\\', '/')
+    const path = picked.replaceAll("\\", "/")
     const category: CatalogCategoryDto = {
       id: ProjectsSettingsModel.idFor(path, new Set(buffer.map((entry) => entry.id))),
       label: ProjectsSettingsModel.labelFor(path),
@@ -289,7 +306,8 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     id: string,
     label: string,
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     const buffer = state.buffer
     if (!buffer)
       return ProjectsSettingsModel.step(state)
@@ -300,7 +318,8 @@ export class ProjectsSettingsModel {
   }
 
   /** Nothing of the document's; a block left open is not a change anybody could lose. */
-  private static toggled(state: ProjectsSettingsState, id: string): ProjectsSettingsStep {
+  private static toggled(state: ProjectsSettingsState, id: string): ProjectsSettingsStep
+  {
     const expanded = new Set(state.expanded)
     if (!expanded.delete(id)) expanded.add(id)
     return ProjectsSettingsModel.step({ ...state, expanded })
@@ -310,13 +329,14 @@ export class ProjectsSettingsModel {
    * An empty pair, which is exactly what the row then asks the user to fill in. Save is disabled
    * until they do, because the store refuses a folder without both halves.
    */
-  private static folderAdded(state: ProjectsSettingsState, id: string): ProjectsSettingsStep {
+  private static folderAdded(state: ProjectsSettingsState, id: string): ProjectsSettingsStep
+  {
     const expanded = new Set(state.expanded).add(id)
     return ProjectsSettingsModel.step({
       ...ProjectsSettingsModel.withFolders(
         state,
         id,
-        (folders) => [...folders, { prefix: '', title: '' }],
+        (folders) => [...folders, { prefix: "", title: "" }],
       ),
       expanded,
     })
@@ -324,8 +344,9 @@ export class ProjectsSettingsModel {
 
   private static folderChanged(
     state: ProjectsSettingsState,
-    input: Extract<ProjectsSettingsInput, { input: 'folder-changed' }>,
-  ): ProjectsSettingsStep {
+    input: Extract<ProjectsSettingsInput, { input: "folder-changed" }>,
+  ): ProjectsSettingsStep
+  {
     const value = ProjectsSettingsModel.folderValueOf(input.field, input.value)
     return ProjectsSettingsModel.step(ProjectsSettingsModel.withFolders(
       state,
@@ -344,9 +365,10 @@ export class ProjectsSettingsModel {
    * space between "House" and "projects" as it is typed, so the two halves are trimmed together at
    * the save instead - see `normalised`.
    */
-  private static folderValueOf(field: 'prefix' | 'title', value: string): string {
-    if (field === 'prefix') return value.trim()
-    else if (field === 'title') return value
+  private static folderValueOf(field: "prefix" | "title", value: string): string
+  {
+    if (field === "prefix") return value.trim()
+    else if (field === "title") return value
     else
       throw new Error(`Unknown folder field: ${JSON.stringify(field)}`)
   }
@@ -360,7 +382,8 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     id: string,
     index: number,
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     return ProjectsSettingsModel.step(ProjectsSettingsModel.withFolders(
       state,
       id,
@@ -377,12 +400,14 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     id: string,
     change: (folders: readonly VirtualFolderDef[]) => readonly VirtualFolderDef[],
-  ): ProjectsSettingsState {
+  ): ProjectsSettingsState
+  {
     const buffer = state.buffer
     if (!buffer) return state
     return {
       ...state,
-      buffer: buffer.map((category) => {
+      buffer: buffer.map((category) =>
+      {
         if (category.id !== id) return category
         const folders = change(ProjectsSettingsModel.foldersOf(category))
         if (folders.length > 0) return { ...category, virtualFolders: [...folders] }
@@ -392,17 +417,19 @@ export class ProjectsSettingsModel {
     }
   }
 
-  private static subfoldersToggled(state: ProjectsSettingsState, id: string): ProjectsSettingsStep {
+  private static subfoldersToggled(state: ProjectsSettingsState, id: string): ProjectsSettingsStep
+  {
     const subfoldersExpanded = new Set(state.subfoldersExpanded)
     if (!subfoldersExpanded.delete(id)) subfoldersExpanded.add(id)
     return ProjectsSettingsModel.step({ ...state, subfoldersExpanded })
   }
 
   /** An empty name for the row to fill in, and the block opened so the row can be seen. */
-  private static subfolderAdded(state: ProjectsSettingsState, id: string): ProjectsSettingsStep {
+  private static subfolderAdded(state: ProjectsSettingsState, id: string): ProjectsSettingsStep
+  {
     const subfoldersExpanded = new Set(state.subfoldersExpanded).add(id)
     return ProjectsSettingsModel.step({
-      ...ProjectsSettingsModel.withSubfolders(state, id, (names) => [...names, '']),
+      ...ProjectsSettingsModel.withSubfolders(state, id, (names) => [...names, ""]),
       subfoldersExpanded,
     })
   }
@@ -416,12 +443,14 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     id: string,
     change: (names: readonly string[]) => readonly string[],
-  ): ProjectsSettingsState {
+  ): ProjectsSettingsState
+  {
     const buffer = state.buffer
     if (!buffer) return state
     return {
       ...state,
-      buffer: buffer.map((category) => {
+      buffer: buffer.map((category) =>
+      {
         if (category.id !== id) return category
         const names = change(ProjectsSettingsModel.subfoldersOf(category))
         if (names.length > 0) return { ...category, flattenFolders: [...names] }
@@ -436,7 +465,8 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     id: string,
     delta: -1 | 1,
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     const buffer = state.buffer
     if (!buffer)
       return ProjectsSettingsModel.step(state)
@@ -455,25 +485,27 @@ export class ProjectsSettingsModel {
    * config.json by hand with the window open work. While there is, it asks: a button that throws an
    * edit away without a word is the loss this whole model exists to prevent.
    */
-  private static reloadRequested(state: ProjectsSettingsState): ProjectsSettingsStep {
+  private static reloadRequested(state: ProjectsSettingsState): ProjectsSettingsStep
+  {
     if (ProjectsSettingsModel.isModified(state))
-      return ProjectsSettingsModel.step({ ...state, asking: { ask: 'discard-and-reload' } })
+      return ProjectsSettingsModel.step({ ...state, asking: { ask: "discard-and-reload" } })
     return ProjectsSettingsModel.step(
       { ...state, reloading: true, asking: null, problem: null },
-      { effect: 'load' },
+      { effect: "load" },
     )
   }
 
   /** Every question is two steps, and a "no" always costs nothing. */
-  private static answered(state: ProjectsSettingsState, yes: boolean): ProjectsSettingsStep {
+  private static answered(state: ProjectsSettingsState, yes: boolean): ProjectsSettingsStep
+  {
     const asking = state.asking
     if (asking === null || !yes)
       return ProjectsSettingsModel.step({ ...state, asking: null })
-    if (asking.ask === 'remove') return ProjectsSettingsModel.removed(state, asking.id)
-    else if (asking.ask === 'discard-and-reload')
+    if (asking.ask === "remove") return ProjectsSettingsModel.removed(state, asking.id)
+    else if (asking.ask === "discard-and-reload")
       return ProjectsSettingsModel.step(
         { ...state, reloading: true, asking: null, problem: null },
-        { effect: 'load' },
+        { effect: "load" },
       )
     else
       throw new Error(`Unknown projects settings question: ${JSON.stringify(asking)}`)
@@ -483,7 +515,8 @@ export class ProjectsSettingsModel {
    * Destructive in a way the file does not show: nothing on disk is deleted, and everything bound to
    * the category through its id is left pointing at nothing.
    */
-  private static removed(state: ProjectsSettingsState, id: string): ProjectsSettingsStep {
+  private static removed(state: ProjectsSettingsState, id: string): ProjectsSettingsStep
+  {
     const buffer = state.buffer
     if (!buffer)
       return ProjectsSettingsModel.step({ ...state, asking: null })
@@ -495,7 +528,8 @@ export class ProjectsSettingsModel {
   }
 
   /** A second save while the first is in flight would race two writers over one file. */
-  private static saveRequested(state: ProjectsSettingsState): ProjectsSettingsStep {
+  private static saveRequested(state: ProjectsSettingsState): ProjectsSettingsStep
+  {
     const buffer = state.buffer
     if (!buffer || state.saving !== null)
       return ProjectsSettingsModel.step(state)
@@ -505,7 +539,7 @@ export class ProjectsSettingsModel {
     // would stay dirty over a space nobody can see.
     return ProjectsSettingsModel.step(
       { ...state, buffer: categories, saving: categories, problem: null },
-      { effect: 'save', categories },
+      { effect: "save", categories },
     )
   }
 
@@ -515,8 +549,10 @@ export class ProjectsSettingsModel {
    * `"House projects"`, and a trailing space is invisible in the field that produced it. A subfolder
    * name is trimmed here for the same reason.
    */
-  private static normalised(categories: readonly CatalogCategoryDto[]): CatalogCategoryDto[] {
-    return categories.map((category) => {
+  private static normalised(categories: readonly CatalogCategoryDto[]): CatalogCategoryDto[]
+  {
+    return categories.map((category) =>
+    {
       const folders = ProjectsSettingsModel.foldersOf(category)
       const subfolders = ProjectsSettingsModel.subfoldersOf(category)
       return {
@@ -541,9 +577,10 @@ export class ProjectsSettingsModel {
     state: ProjectsSettingsState,
     ok: boolean,
     detail?: string,
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     if (!ok)
-      return ProjectsSettingsModel.step({ ...state, saving: null, problem: detail ?? 'Save refused' })
+      return ProjectsSettingsModel.step({ ...state, saving: null, problem: detail ?? "Save refused" })
     return ProjectsSettingsModel.step({
       ...state,
       saving: null,
@@ -560,36 +597,42 @@ export class ProjectsSettingsModel {
    * suffix, so the store's refusal of duplicate ids cannot be reached by adding two roots that end
    * in the same folder name.
    */
-  private static idFor(path: string, taken: ReadonlySet<string>): string {
+  private static idFor(path: string, taken: ReadonlySet<string>): string
+  {
     const base = ProjectsSettingsModel.slug(ProjectsSettingsModel.leafOf(path))
     let candidate = base
     let suffix = 2
-    while (taken.has(candidate)) {
+    while (taken.has(candidate))
+    {
       candidate = `${base}-${suffix}`
       suffix++
     }
     return candidate
   }
 
-  private static labelFor(path: string): string {
+  private static labelFor(path: string): string
+  {
     return ProjectsSettingsModel.leafOf(path) || path
   }
 
-  private static leafOf(path: string): string {
+  private static leafOf(path: string): string
+  {
     const segments = path.split(/[\\/]/).filter((segment) => segment.length > 0)
-    return segments[segments.length - 1] ?? ''
+    return segments[segments.length - 1] ?? ""
   }
 
   /** A name written in a script that folds to nothing still needs a non-empty id of some sort. */
-  private static slug(name: string): string {
+  private static slug(name: string): string
+  {
     const slug = Slug.of(name)
-    return slug.length > 0 ? slug : 'root'
+    return slug.length > 0 ? slug : "root"
   }
 
   private static step(
     state: ProjectsSettingsState,
     ...effects: readonly ProjectsSettingsEffect[]
-  ): ProjectsSettingsStep {
+  ): ProjectsSettingsStep
+  {
     return { state, effects }
   }
 }

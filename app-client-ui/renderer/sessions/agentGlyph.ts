@@ -1,6 +1,6 @@
 import type {
   SessionAgentId,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /**
  * The one-letter mark an agent gets on screen, in the one place that decides it.
@@ -11,11 +11,13 @@ import type {
  * comment is what stopped anybody checking, which is why the mark now lives beside the other
  * session-domain helpers of this renderer rather than inside either surface.
  */
-export class AgentGlyph {
-  static markOf(agentId: SessionAgentId): string {
-    if (agentId === 'claude') return 'C'
-    else if (agentId === 'codex') return 'X'
-    else if (agentId === 'antigravity') return 'A'
+export class AgentGlyph
+{
+  static markOf(agentId: SessionAgentId): string
+  {
+    if (agentId === "claude") return "C"
+    else if (agentId === "codex") return "X"
+    else if (agentId === "antigravity") return "A"
     else
       throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }

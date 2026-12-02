@@ -2,8 +2,8 @@ import type {
   HostDebugRuntimeRow,
   HostDebugStatus,
   HostPingResult,
-} from '../../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { ControlBridgeFixture } from '../../../../ipc/fixtures/controlBridgeFixture'
+} from "../../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { ControlBridgeFixture } from "../../../../ipc/fixtures/controlBridgeFixture"
 
 /** What a test can ask the stubbed bridge about afterwards, and the one push it can make. */
 export interface HostBridgeStub {
@@ -18,35 +18,41 @@ export interface HostBridgeStub {
  * A Host that is running and reachable, with one live runtime, one dead one and one orphan. Every
  * test starts from this and overrides the one fact it is about.
  */
-export class HostDebugFixtures {
+export class HostDebugFixtures
+{
   static readonly nowConst = 1_770_000_000_000
 
   /**
    * The bridge every host node reads through, stubbed. One installer rather than one per test file:
    * four nodes ask the same four questions, and four copies of the answers would drift.
    */
-  static installBridge(status: HostDebugStatus = HostDebugFixtures.status()): HostBridgeStub {
+  static installBridge(status: HostDebugStatus = HostDebugFixtures.status()): HostBridgeStub
+  {
     const stub: HostBridgeStub = { pings: 0, startHosts: 0, sections: [], pushPing: () => {} }
     const control = new ControlBridgeFixture()
-      .on('host.status', { ok: true, value: status })
-      .on('host.ping', () => {
+      .on("host.status", { ok: true, value: status })
+      .on("host.ping", () =>
+      {
         stub.pings += 1
-        return { ok: true, value: { at: 1, ok: false, detail: 'nothing there' } satisfies HostPingResult }
+        return { ok: true, value: { at: 1, ok: false, detail: "nothing there" } satisfies HostPingResult }
       })
-      .on('host.start', () => {
+      .on("host.start", () =>
+      {
         stub.startHosts += 1
         return ControlBridgeFixture.done()
       })
     const bridge = {
       control: control.bridge(),
       debug: {
-        sectionActive: (section: string | null) => {
+        sectionActive: (section: string | null) =>
+        {
           stub.sections.push(section)
           return Promise.resolve({ ok: true as const, value: undefined })
         },
       },
       onSessionsChanged: () => () => undefined,
-      onHostPingResult: (callback: (result: HostPingResult) => void) => {
+      onHostPingResult: (callback: (result: HostPingResult) => void) =>
+      {
         stub.pushPing = callback
         return () => { stub.pushPing = () => {} }
       },
@@ -55,22 +61,24 @@ export class HostDebugFixtures {
     return stub
   }
 
-  static removeBridge(): void {
+  static removeBridge(): void
+  {
     delete (window as unknown as { appClient?: unknown }).appClient
   }
 
-  static status(overrides: Partial<HostDebugStatus> = {}): HostDebugStatus {
+  static status(overrides: Partial<HostDebugStatus> = {}): HostDebugStatus
+  {
     return {
       capturedAt: HostDebugFixtures.nowConst,
-      presence: 'running',
+      presence: "running",
       descriptor: HostDebugFixtures.descriptor(),
       clientProtocol: { major: 1, minor: 0 },
-      expectedHostVersion: '2026.08.10.1',
+      expectedHostVersion: "2026.08.10.1",
       controller: { launching: false, autoStartAttempted: true, lastStartError: null },
       watcher: {
-        descriptorFile: 'C:/state/jamat-v3/host/descriptor.json',
+        descriptorFile: "C:/state/jamat-v3/host/descriptor.json",
         pollMilliseconds: 500,
-        identity: 'host-1:51234',
+        identity: "host-1:51234",
       },
       eventsSocket: {
         connected: true,
@@ -85,13 +93,13 @@ export class HostDebugFixtures {
         },
       },
       lease: {
-        controllerId: 'jamat-client-1',
-        leaseId: 'lease-1',
+        controllerId: "jamat-client-1",
+        leaseId: "lease-1",
         expiresAt: HostDebugFixtures.nowConst + 15_000,
       },
       reconcile: {
         lastAt: HostDebugFixtures.nowConst - 2_000,
-        lastReason: 'poll',
+        lastReason: "poll",
         lastListingOk: true,
         refreshPending: false,
       },
@@ -102,48 +110,50 @@ export class HostDebugFixtures {
       },
       launch: {
         ok: true,
-        command: 'C:/tools/electron.exe',
-        args: ['--import', 'tsx', 'Q:/tree/app-host/start.ts'],
-        cwd: 'Q:/tree',
+        command: "C:/tools/electron.exe",
+        args: ["--import", "tsx", "Q:/tree/app-host/start.ts"],
+        cwd: "Q:/tree",
         refusal: null,
       },
       runtimes: [
-        HostDebugFixtures.row({ runtimeSessionId: 'live-1', sessionTitle: 'A recorded session' }),
+        HostDebugFixtures.row({ runtimeSessionId: "live-1", sessionTitle: "A recorded session" }),
         HostDebugFixtures.row({
-          runtimeSessionId: 'dead-1',
-          sessionTitle: 'An ended session',
+          runtimeSessionId: "dead-1",
+          sessionTitle: "An ended session",
           alive: false,
           exitedAt: HostDebugFixtures.nowConst - 30_000,
           exitCode: 3,
-          exitReason: 'process-exit',
+          exitReason: "process-exit",
         }),
-        HostDebugFixtures.row({ runtimeSessionId: 'stray-1', orphan: true }),
+        HostDebugFixtures.row({ runtimeSessionId: "stray-1", orphan: true }),
       ],
       counts: { live: 2, dead: 1, orphans: 1 },
       ...overrides,
     }
   }
 
-  static descriptor(): NonNullable<HostDebugStatus['descriptor']> {
+  static descriptor(): NonNullable<HostDebugStatus["descriptor"]>
+  {
     return {
       pid: 4_242,
       port: 51_234,
       protocol: { major: 1, minor: 0 },
-      capabilities: ['events.replay.v1', 'runtime.lifecycle.v1'],
-      hostVersion: '2026.08.10.1',
-      payloadHash: 'abc123',
-      configIdentity: 'identity-1',
-      runtimeChannel: 'development',
-      hostInstanceId: 'host-1',
-      hostGeneration: 'generation-1',
+      capabilities: ["events.replay.v1", "runtime.lifecycle.v1"],
+      hostVersion: "2026.08.10.1",
+      payloadHash: "abc123",
+      configIdentity: "identity-1",
+      runtimeChannel: "development",
+      hostInstanceId: "host-1",
+      hostGeneration: "generation-1",
       startedAt: HostDebugFixtures.nowConst - 3_600_000,
       processStartedAt: HostDebugFixtures.nowConst - 3_600_500,
     }
   }
 
-  static row(overrides: Partial<HostDebugRuntimeRow> = {}): HostDebugRuntimeRow {
+  static row(overrides: Partial<HostDebugRuntimeRow> = {}): HostDebugRuntimeRow
+  {
     return {
-      runtimeSessionId: 'live-1',
+      runtimeSessionId: "live-1",
       sessionTitle: null,
       orphan: false,
       alive: true,

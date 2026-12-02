@@ -202,15 +202,16 @@ describe('WorktreeLifecycle', () => {
     expect(h.deps.dirty).not.toHaveBeenCalled()
     expect(h.deps.withControl).not.toHaveBeenCalled()
   })
-  it.each([false, true])('requires a fresh clean proof for agent Discard (dirty=%s)', async (dirty) => {
+  // A dirty agent Discard reaches the driver, which records it as a request for the person.
+  it.each([false, true])('hands an agent Discard to the finisher, clean or as a request (dirty=%s)', async (dirty) => {
     const current = record({ worktreeLifecycle: { version: 1, actionId: null, phase: 'active', outOfDate: 0,
       journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } } })
     const h = harness(current)
     h.deps.dirty = async () => dirty
     h.deps.withControl = async (_record, work) => work()
     const result = await new WorktreeLifecycle(h.deps).press('worker', { choice: 'discard', requestedBy: 'cli' })
-    expect(result.ok).toBe(!dirty)
-    expect(h.finish).toHaveBeenCalledTimes(dirty ? 0 : 1)
+    expect(result.ok).toBe(true)
+    expect(h.finish).toHaveBeenCalledOnce()
   })
 
   it.each(['cli', 'peer'] as const)('refuses %s agent Keep and Discard while the person owns a dirty Finish', async (requestedBy) => {

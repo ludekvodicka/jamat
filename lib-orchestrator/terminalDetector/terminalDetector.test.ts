@@ -166,6 +166,19 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     expect(found.kind === 'file' ? found.path : null).to.equal(join(root, 'src', 'report.md'))
   })
 
+  it('carries a :line:col reference into the detection and the hit behind it', async () => {
+    const root = workspace(['src/report.md'])
+    const subject = detector(root)
+
+    const result = await subject.detect('s1', capture(`${join(root, 'src', 'report.md')}:42:7`))
+
+    expect(result.detections).to.have.length(1)
+    const detection = result.detections[0]
+    if (detection.kind !== 'file') throw new Error('expected a file detection')
+    expect([detection.path, detection.line, detection.column]).to.deep.equal([join(root, 'src', 'report.md'), 42, 7])
+    expect(subject.pathOf(result.requestId, detection.detectionId)?.line).to.equal(42)
+  })
+
   it('offers a URL from the surrounding text beside the path detections', async () => {
     const root = workspace(['a.md'])
     const subject = detector(root)

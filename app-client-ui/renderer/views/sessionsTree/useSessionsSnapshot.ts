@@ -1,9 +1,9 @@
-import { useCallback, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 
 import type {
   SessionsSnapshot,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SnapshotStore, SnapshotStoreState } from '../../ipc/snapshotStore'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SnapshotStore, SnapshotStoreState } from "../../ipc/snapshotStore"
 
 export interface SessionsSnapshotHandle extends SnapshotStoreState<SessionsSnapshot> {
   refresh: () => void
@@ -19,7 +19,8 @@ export interface SnapshotStoreHandle<T extends { revision: number }> extends Sna
  */
 export function useSessionsSnapshot(
   store: SnapshotStore<SessionsSnapshot>,
-): SessionsSnapshotHandle {
+): SessionsSnapshotHandle
+{
   return useSnapshotStore(store)
 }
 
@@ -30,7 +31,8 @@ export function useSessionsSnapshot(
 export function useSnapshotStore<T extends { revision: number }>(
   store: SnapshotStore<T>,
   subscribed = true,
-): SnapshotStoreHandle<T> {
+): SnapshotStoreHandle<T>
+{
   const subscribe = useCallback((onChanged: () => void) => subscribed ? store.subscribe(onChanged) : () => {}, [store, subscribed])
   const current = useCallback(() => store.current(), [store])
   const state = useSyncExternalStore(subscribe, current, current)

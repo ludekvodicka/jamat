@@ -1,7 +1,7 @@
-import type { SessionColorName } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionColorName } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /** A tone is a meaning, not a colour: the colour is in tabs.css. */
-export type TabTone = 'ok' | 'attention' | 'danger' | 'accent' | 'idle' | 'muted'
+export type TabTone = "ok" | "attention" | "danger" | "accent" | "idle" | "muted"
 
 export interface TabSignal {
   glyph: string
@@ -37,7 +37,8 @@ export interface TabDecorations {
   color?: SessionColorName
 }
 
-export class TabDecorationsConst {
+export class TabDecorationsConst
+{
   /**
    * One shared instance for every tab that publishes nothing. useSyncExternalStore compares
    * snapshots by reference and re-renders forever on a getSnapshot that builds a new object.
@@ -54,44 +55,52 @@ export class TabDecorationsConst {
  * the saved layout, so a work-state dot written there would rewrite the layout file on every tick
  * and come back stale after a restart. These readings are live, so they stay out of persistence.
  */
-export class TabDecorationsStore {
+export class TabDecorationsStore
+{
   private readonly byPanel = new Map<string, TabDecorations>()
   private readonly listeners = new Map<string, Set<() => void>>()
 
-  set(panelId: string, decorations: TabDecorations): void {
+  set(panelId: string, decorations: TabDecorations): void
+  {
     TabDecorationsStore.assertBadges(decorations.badges)
     this.byPanel.set(panelId, decorations)
     this.notify(panelId)
   }
 
   /** A closed tab keeps nothing here; the next panel to take its id starts from empty. */
-  clear(panelId: string): void {
+  clear(panelId: string): void
+  {
     if (this.byPanel.delete(panelId))
       this.notify(panelId)
   }
 
-  get(panelId: string): TabDecorations {
+  get(panelId: string): TabDecorations
+  {
     return this.byPanel.get(panelId) ?? TabDecorationsConst.empty
   }
 
   /** Per panel, so one tab's tick re-renders one tab rather than the whole strip. */
-  subscribe(panelId: string, listener: () => void): () => void {
+  subscribe(panelId: string, listener: () => void): () => void
+  {
     const listeners = this.listeners.get(panelId) ?? new Set<() => void>()
     this.listeners.set(panelId, listeners)
     listeners.add(listener)
-    return () => {
+    return () =>
+    {
       listeners.delete(listener)
       if (listeners.size === 0)
         this.listeners.delete(panelId)
     }
   }
 
-  private notify(panelId: string): void {
+  private notify(panelId: string): void
+  {
     for (const listener of [...this.listeners.get(panelId) ?? []])
       listener()
   }
 
-  private static assertBadges(badges: readonly TabBadge[]): void {
+  private static assertBadges(badges: readonly TabBadge[]): void
+  {
     if (badges.length > TabDecorationsConst.badgeLimit)
       throw new Error(
         `A tab carries at most ${TabDecorationsConst.badgeLimit} badges, got ${badges.length}`,

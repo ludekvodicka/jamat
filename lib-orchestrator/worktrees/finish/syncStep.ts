@@ -88,6 +88,9 @@ export class SyncStep {
       return { ok: false, code: 'invalid-spec', detail: record.worktreeLifecycle.unreadable }
     if (record?.worktree?.kind !== 'svn') return { ok: false, code: 'invalid-spec', detail: 'Sync requires an SVN worktree' }
     if (record.pendingSetup !== undefined) return { ok: false, code: 'merge-pending', detail: 'Sync waits for setup to finish' }
+    // The person's answer to a Discard request comes first; a ready sync would replace the wait.
+    if (trigger !== 'finish' && record.worktreeLifecycle?.wait?.kind === 'discard-requested')
+      return { ok: false, code: 'merge-pending', detail: 'A Discard request waits for the person' }
     if (record.svnAction !== undefined && record.svnAction.stage !== 'changes' && record.svnAction.needs === undefined)
       return { ok: false, code: 'merge-pending', detail: 'The current SVN action must finish before sync' }
     const root = record.worktree.worktreePath

@@ -3,30 +3,30 @@ import {
   UiSettings,
   type UiSettingsNestingKey,
   type UiSettingsValue,
-} from '../../../../../shared/uiSettings'
+} from "../../../../../shared/uiSettings"
 import {
   SettingsCard,
   type SettingsCardEffect,
   type SettingsCardInput,
   type SettingsCardState,
   type SettingsCardStep,
-} from '../../settingsCard'
+} from "../../settingsCard"
 
 export type UiSettingsModelState = SettingsCardState<UiSettingsValue>
 
 export type UiSettingsInput =
   | SettingsCardInput<UiSettingsValue>
-  | { input: 'ui-scale'; percent: number }
-  | { input: 'file-viewer-scale'; percent: number }
-  | { input: 'terminal-scale'; percent: number }
-  | { input: 'terminal-theme'; name: TerminalThemeName }
-  | { input: 'scroll-speed'; percent: number }
-  | { input: 'terminal-scroll-speed'; percent: number }
-  | { input: 'activate-session-on-document'; value: boolean }
-  | { input: 'sessions-nest'; key: UiSettingsNestingKey; value: boolean }
-  | { input: 'sessions-show-helper-processes'; value: boolean }
-  | { input: 'session-completed-notice'; value: boolean }
-  | { input: 'session-completed-notice-sound'; value: boolean }
+  | { input: "ui-scale"; percent: number }
+  | { input: "file-viewer-scale"; percent: number }
+  | { input: "terminal-scale"; percent: number }
+  | { input: "terminal-theme"; name: TerminalThemeName }
+  | { input: "scroll-speed"; percent: number }
+  | { input: "terminal-scroll-speed"; percent: number }
+  | { input: "activate-session-on-document"; value: boolean }
+  | { input: "sessions-nest"; key: UiSettingsNestingKey; value: boolean }
+  | { input: "sessions-show-helper-processes"; value: boolean }
+  | { input: "session-completed-notice"; value: boolean }
+  | { input: "session-completed-notice-sound"; value: boolean }
 
 export type UiSettingsEffect = SettingsCardEffect<UiSettingsValue>
 
@@ -48,8 +48,10 @@ export type UiSettingsStep = SettingsCardStep<UiSettingsValue, UiSettingsEffect>
  * The load, the save, the reset and the rule that a save in flight is not unsaved work are
  * `SettingsCard`'s - three cards share them.
  */
-export class UiSettingsModel {
-  static initial(): UiSettingsStep {
+export class UiSettingsModel
+{
+  static initial(): UiSettingsStep
+  {
     return SettingsCard.initial()
   }
 
@@ -57,7 +59,8 @@ export class UiSettingsModel {
    * Field by field rather than through `JSON.stringify`: comparing the text of two objects compares
    * key order too, which is the mistake `SidebarsState` carries the note about.
    */
-  static isModified(state: UiSettingsModelState): boolean {
+  static isModified(state: UiSettingsModelState): boolean
+  {
     return SettingsCard.isModified(state, (loaded, buffer) =>
       buffer.fontScalePercent === loaded.fontScalePercent
       && buffer.fileViewerFontScalePercent === loaded.fileViewerFontScalePercent
@@ -72,7 +75,8 @@ export class UiSettingsModel {
       && (buffer.sessionCompletedNoticeSound === true) === (loaded.sessionCompletedNoticeSound === true))
   }
 
-  static transition(state: UiSettingsModelState, input: UiSettingsInput): UiSettingsStep {
+  static transition(state: UiSettingsModelState, input: UiSettingsInput): UiSettingsStep
+  {
     const shared = SettingsCard.transition<UiSettingsValue, UiSettingsEffect>(
       state,
       input,
@@ -82,45 +86,45 @@ export class UiSettingsModel {
       (buffer) => ({ ...buffer, ...UiSettings.defaultValue() }),
     )
     if (shared !== null) return shared
-    if (input.input === 'ui-scale')
+    if (input.input === "ui-scale")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         fontScalePercent: UiSettings.snap(input.percent, UiSettings.fontRangeConst),
       }))
-    else if (input.input === 'file-viewer-scale')
+    else if (input.input === "file-viewer-scale")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         fileViewerFontScalePercent: UiSettings.snap(input.percent, UiSettings.fontRangeConst),
       }))
-    else if (input.input === 'terminal-scale')
+    else if (input.input === "terminal-scale")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         terminalFontScalePercent: UiSettings.snap(input.percent, UiSettings.fontRangeConst),
       }))
-    else if (input.input === 'terminal-theme')
+    else if (input.input === "terminal-theme")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         terminalTheme: input.name,
       }))
-    else if (input.input === 'scroll-speed')
+    else if (input.input === "scroll-speed")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         scrollSpeedPercent: UiSettings.snap(input.percent, UiSettings.scrollRangeConst),
       }))
-    else if (input.input === 'terminal-scroll-speed')
+    else if (input.input === "terminal-scroll-speed")
       return UiSettingsModel.edited(state, (buffer) => ({
         ...buffer,
         terminalScrollSpeedPercent: UiSettings.snap(input.percent, UiSettings.scrollRangeConst),
       }))
-    else if (input.input === 'activate-session-on-document')
+    else if (input.input === "activate-session-on-document")
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, activateSessionOnDocument: input.value }))
-    else if (input.input === 'sessions-nest')
+    else if (input.input === "sessions-nest")
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, [input.key]: input.value }))
-    else if (input.input === 'sessions-show-helper-processes')
+    else if (input.input === "sessions-show-helper-processes")
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, sessionsShowHelperProcesses: input.value }))
-    else if (input.input === 'session-completed-notice')
+    else if (input.input === "session-completed-notice")
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, sessionCompletedNotice: input.value }))
-    else if (input.input === 'session-completed-notice-sound')
+    else if (input.input === "session-completed-notice-sound")
       return UiSettingsModel.edited(state, (buffer) => ({ ...buffer, sessionCompletedNoticeSound: input.value }))
     else
       throw new Error(`Unknown ui settings input: ${JSON.stringify(input)}`)
@@ -134,7 +138,8 @@ export class UiSettingsModel {
   private static edited(
     state: UiSettingsModelState,
     change: (buffer: UiSettingsValue) => UiSettingsValue,
-  ): UiSettingsStep {
+  ): UiSettingsStep
+  {
     const buffer = state.buffer
     if (buffer === null)
       return SettingsCard.step(state)

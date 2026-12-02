@@ -18,7 +18,7 @@ package, and one that has neither fails the generator, so nothing reaches this l
 
 | Component | Version | License | What it is |
 | --- | --- | --- | --- |
-| Electron | 43.8.4 | MIT | the application runtime the installer carries. Electron embeds Chromium (BSD-3-Clause and the licenses named in its own credits), Node.js (MIT) and V8 (BSD-3-Clause). |
+| Electron | 45.3.0 | MIT | the application runtime the installer carries. Electron embeds Chromium (BSD-3-Clause and the licenses named in its own credits), Node.js (MIT) and V8 (BSD-3-Clause). |
 | Node.js | 22.23.4 | MIT | the runtime the reMarkable sidecar runs on. The installer carries a sha256-pinned official build from nodejs.org, unmodified. |
 | remarkable-cli | 0.3.0 | MIT | the reMarkable command line tool the sidecar invokes. Its own dependency tree is installed beside it at seed time and pinned in `configs/remarkable-sidecar/package-lock.json`, which names each of those licenses. |
 
@@ -100,7 +100,7 @@ the package declares none in its manifest and the id was read from its license f
 | `@types/hast` | 3.0.5 | MIT | app-client-ui |
 | `@types/mdast` | 4.0.4 | MIT | app-client-ui |
 | `@types/ms` | 2.1.0 | MIT | app-client-ui |
-| `@types/react` | 19.2.17 | MIT | app-client-ui |
+| `@types/react` | 19.3.0 | MIT | app-client-ui |
 | `@types/unist` | 2.0.11 | MIT | app-client-ui |
 | `@types/unist` | 3.0.3 | MIT | app-client-ui |
 | `@ungap/structured-clone` | 1.3.3 | ISC | app-client-ui |
@@ -117,7 +117,7 @@ the package declares none in its manifest and the id was read from its license f
 | `anynum` | 1.0.1 | MIT | app-client-ui, lib-orchestrator |
 | `argparse` | 2.0.1 | Python-2.0 | app-client-ui |
 | `bail` | 2.0.2 | MIT | app-client-ui |
-| `builder-util-runtime` | 9.7.0 | MIT | app-client-ui |
+| `builder-util-runtime` | 9.7.1 | MIT | app-client-ui |
 | `ccount` | 2.0.1 | MIT | app-client-ui |
 | `character-entities` | 2.0.2 | MIT | app-client-ui |
 | `character-entities-html4` | 2.1.0 | MIT | app-client-ui |
@@ -181,7 +181,7 @@ the package declares none in its manifest and the id was read from its license f
 | `dockview` | 4.13.1 | MIT | app-client-ui |
 | `dockview-core` | 4.13.1 | MIT | app-client-ui |
 | `dompurify` | 3.4.13 | (MPL-2.0 OR Apache-2.0) | app-client-ui |
-| `electron-updater` | 6.8.9 | MIT | app-client-ui |
+| `electron-updater` | 6.8.12 | MIT | app-client-ui |
 | `emoji-regex` | 10.6.0 | MIT | app-client-ui |
 | `es-toolkit` | 1.50.0 | MIT | app-client-ui |
 | `escalade` | 3.2.0 | MIT | app-client-ui |
@@ -285,8 +285,8 @@ the package declares none in its manifest and the id was read from its license f
 | `points-on-curve` | 0.2.0 | MIT | app-client-ui |
 | `points-on-path` | 0.2.1 | MIT | app-client-ui |
 | `property-information` | 7.2.0 | MIT | app-client-ui |
-| `react` | 19.2.7 | MIT | app-client-ui |
-| `react-dom` | 19.2.7 | MIT | app-client-ui |
+| `react` | 19.3.1 | MIT | app-client-ui |
+| `react-dom` | 19.3.1 | MIT | app-client-ui |
 | `react-markdown` | 10.1.0 | MIT | app-client-ui |
 | `regex` | 6.1.0 | MIT | app-client-ui |
 | `regex-recursion` | 6.0.2 | MIT | app-client-ui |
@@ -302,7 +302,7 @@ the package declares none in its manifest and the id was read from its license f
 | `rw` | 1.3.3 | BSD-3-Clause | app-client-ui |
 | `safer-buffer` | 2.1.2 | MIT | app-client-ui |
 | `sax` | 1.6.1 | BlueOak-1.0.0 | app-client-ui |
-| `scheduler` | 0.27.0 | MIT | app-client-ui |
+| `scheduler` | 0.28.0 | MIT | app-client-ui |
 | `semver` | 7.7.4 | ISC | app-client-ui |
 | `shiki` | 4.4.3 | MIT | app-client-ui |
 | `space-separated-tokens` | 2.0.2 | MIT | app-client-ui |
@@ -372,5 +372,5 @@ the package declares none in its manifest and the id was read from its license f
 | `yaml` | 2.9.0 | ISC | app-client-ui |
 | `yargs` | 18.0.0 | MIT | app-client-ui |
 | `yargs-parser` | 22.0.0 | ISC | app-client-ui |
-| `zod` | 4.6.5 | MIT | app-client-ui, lib-orchestrator |
+| `zod` | 4.6.7 | MIT | app-client-ui, lib-orchestrator |
 | `zwitch` | 2.0.4 | MIT | app-client-ui |

@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from 'react'
+import { createContext, useCallback, useContext, useEffect, useSyncExternalStore } from "react"
 
-import type { TabDecorations, TabDecorationsStore } from './tabDecorations'
+import type { TabDecorations, TabDecorationsStore } from "./tabDecorations"
 
 const tabDecorationsContext = createContext<TabDecorationsStore | null>(null)
 
@@ -11,7 +11,8 @@ const tabDecorationsContext = createContext<TabDecorationsStore | null>(null)
 export function TabDecorationsProvider(props: {
   store: TabDecorationsStore
   children: React.ReactNode
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <tabDecorationsContext.Provider value={props.store}>
       {props.children}
@@ -20,7 +21,8 @@ export function TabDecorationsProvider(props: {
 }
 
 /** What a tab draws. Subscribed per panel id, so a tick on one tab re-renders that one tab. */
-export function useTabDecorations(panelId: string): TabDecorations {
+export function useTabDecorations(panelId: string): TabDecorations
+{
   const store = useTabDecorationsStore()
   return useSyncExternalStore(
     useCallback((listener) => store.subscribe(panelId, listener), [store, panelId]),
@@ -34,7 +36,8 @@ export function useTabDecorations(panelId: string): TabDecorations {
  */
 export function useTabDecorationsPublisher(
   panelId: string,
-): (decorations: TabDecorations) => void {
+): (decorations: TabDecorations) => void
+{
   const store = useTabDecorationsStore()
   useEffect(() => () => store.clear(panelId), [store, panelId])
   return useCallback(
@@ -44,9 +47,10 @@ export function useTabDecorationsPublisher(
 }
 
 /** Missing provider is a wiring mistake, and a silent one costs a tab that never updates. */
-function useTabDecorationsStore(): TabDecorationsStore {
+function useTabDecorationsStore(): TabDecorationsStore
+{
   const store = useContext(tabDecorationsContext)
   if (!store)
-    throw new Error('Tab decorations are read outside TabDecorationsProvider')
+    throw new Error("Tab decorations are read outside TabDecorationsProvider")
   return store
 }

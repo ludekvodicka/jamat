@@ -1,5 +1,5 @@
-import type { SessionsTabsView } from '../../lib-orchestrator/clientApi/sessionsViewState.types'
-export type { SessionsTabsView } from '../../lib-orchestrator/clientApi/sessionsViewState.types'
+import type { SessionsTabsView } from "../../lib-orchestrator/clientApi/sessionsViewState.types"
+export type { SessionsTabsView } from "../../lib-orchestrator/clientApi/sessionsViewState.types"
 
 /**
  * The rules of the sessions panel's grouping choice, with no React and no DOM. It lives in `shared/`
@@ -8,11 +8,12 @@ export type { SessionsTabsView } from '../../lib-orchestrator/clientApi/sessions
  * sidebars, because the two are written at different cadences: a sidebar width lands on every drag
  * of the splitter, and this lands when somebody presses the button.
  */
-export class SessionsViewState {
+export class SessionsViewState
+{
   /** One tree, which is what the panel holds now that a session is a session wherever it is drawn. */
-  static readonly defaultConst: SessionsTabsView = 'together'
+  static readonly defaultConst: SessionsTabsView = "together"
   static readonly labelsConst: Record<SessionsTabsView, string> = {
-    together: 'All together', states: 'States separated',
+    together: "All together", states: "States separated",
   }
 
   /**
@@ -24,8 +25,9 @@ export class SessionsViewState {
    * tree of their own. It is silent as well, because a file that still says it was written by the
    * build before that one rather than by something that cannot write this file.
    */
-  static coerce(value: unknown, report: (message: string) => void): SessionsTabsView {
-    if (value === undefined || value === null || value === 'separated')
+  static coerce(value: unknown, report: (message: string) => void): SessionsTabsView
+  {
+    if (value === undefined || value === null || value === "separated")
       return SessionsViewState.defaultConst
     if (SessionsViewState.isValid(value))
       return value
@@ -39,8 +41,9 @@ export class SessionsViewState {
    * coerced value against the raw one, which called the same data damaged for having its keys in
    * another order; a check that looks at the value cannot be fooled that way.
    */
-  static isValid(value: unknown): value is SessionsTabsView {
-    return typeof value === 'string'
+  static isValid(value: unknown): value is SessionsTabsView
+  {
+    return typeof value === "string"
       && Object.hasOwn(SessionsViewState.labelsConst, value)
   }
 }

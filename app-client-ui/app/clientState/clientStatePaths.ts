@@ -1,1 +1,1 @@
-export { ClientStatePaths } from '../../../lib-orchestrator/shared/clientStatePaths'
+export { ClientStatePaths } from "../../../lib-orchestrator/shared/clientStatePaths"

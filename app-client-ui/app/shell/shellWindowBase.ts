@@ -1,14 +1,14 @@
-import { BrowserWindow, screen, type Rectangle, type WebContents } from 'electron'
+import { BrowserWindow, screen, type Rectangle, type WebContents } from "electron"
 
-import type { AppClientUiEventArgs, AppClientUiIpcEventMap } from '../../shared/appClientUiIpc'
-import { AppClientUiReport } from '../../shared/appClientUiReport'
-import { ErrorText } from '../../shared/errorText'
-import { FileViewerProtocolUrl } from '../../shared/fileViewerProtocol'
+import type { AppClientUiEventArgs, AppClientUiIpcEventMap } from "../../shared/appClientUiIpc"
+import { AppClientUiReport } from "../../shared/appClientUiReport"
+import { ErrorText } from "../../shared/errorText"
+import { FileViewerProtocolUrl } from "../../shared/fileViewerProtocol"
 import type {
   ClientStateStore,
   WindowBounds,
   WindowBoundsKey,
-} from '../clientState/clientStateStore'
+} from "../clientState/clientStateStore"
 
 interface RestoredBounds {
   /** null = no usable stored rectangle; Electron places a default-sized window itself. */
@@ -40,9 +40,10 @@ export interface ShellWindowDeps {
  * What a subclass adds is what differs between windows: which document it loads, what it is called,
  * how big it opens and under which key its bounds are stored.
  */
-export abstract class ShellWindowBase {
+export abstract class ShellWindowBase
+{
   /** Held equal to the background token: a different value flashes through until the first paint. */
-  protected static readonly backgroundColorConst = '#101318'
+  protected static readonly backgroundColorConst = "#101318"
   private static readonly minimumSizeConst = { width: 820, height: 560 }
   private static readonly boundsDebounceMillisecondsConst = 400
   private window: BrowserWindow | null = null
@@ -50,12 +51,14 @@ export abstract class ShellWindowBase {
 
   private readonly deps: ShellWindowDeps
 
-  constructor(deps: ShellWindowDeps) {
+  constructor(deps: ShellWindowDeps)
+  {
     this.deps = deps
   }
 
   /** The second instance's answer: this process owns the state, so it shows the window it already has. */
-  focus(): void {
+  focus(): void
+  {
     const window = this.window
     if (!window || window.isDestroyed())
       return
@@ -66,18 +69,21 @@ export abstract class ShellWindowBase {
   }
 
   /** Closing is a window going away, not a client detaching: nothing else is stopped by it. */
-  close(): void {
+  close(): void
+  {
     if (this.window && !this.window.isDestroyed())
       this.window.close()
   }
 
   /** Whether this is the window the user is in, which is what a reload is asked about. */
-  focused(): boolean {
+  focused(): boolean
+  {
     return this.liveWindow()?.isFocused() ?? false
   }
 
   /** Debug → Reload. Deliberately not Electron's reload role, which would take Ctrl+R from the shell. */
-  reload(): void {
+  reload(): void
+  {
     this.liveWindow()?.webContents.reload()
   }
 
@@ -91,12 +97,16 @@ export abstract class ShellWindowBase {
   publish<K extends keyof AppClientUiIpcEventMap>(
     channel: K,
     ...args: AppClientUiEventArgs<K>
-  ): void {
+  ): void
+  {
     if (!this.window || this.window.isDestroyed() || this.window.webContents.isDestroyed())
       return
-    try {
+    try
+    {
       this.window.webContents.send(channel, ...args)
-    } catch (error) {
+    }
+    catch (error)
+    {
       AppClientUiReport.error(`${channel} did not reach a window: ${ErrorText.of(error)}`)
     }
   }
@@ -114,7 +124,8 @@ export abstract class ShellWindowBase {
    * bounds save with its flush on close, and the visibility reporting. A subclass calls this and
    * gets a window every rule above already applies to.
    */
-  protected createWindow(): BrowserWindow {
+  protected createWindow(): BrowserWindow
+  {
     const restored = ShellWindowBase.restoreBounds(
       this.deps.store.loadWindowBounds(this.boundsKey()),
       screen.getAllDisplays().map((display) => display.workArea),
@@ -136,40 +147,43 @@ export abstract class ShellWindowBase {
     this.window = window
     if (restored.maximized)
       window.maximize()
-    window.webContents.on('render-process-gone', (_event, details) =>
+    window.webContents.on("render-process-gone", (_event, details) =>
       AppClientUiReport.error(
         `renderer gone: ${details.reason} (exitCode ${details.exitCode})`,
       ))
-    window.webContents.on('preload-error', (_event, path, error) =>
+    window.webContents.on("preload-error", (_event, path, error) =>
       AppClientUiReport.error(`preload failed: ${path}: ${error.message}`))
-    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-    window.webContents.on('will-navigate', (event, url) => {
+    window.webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    window.webContents.on("will-navigate", (event, url) =>
+    {
       if (!ShellWindowBase.sameOrigin(url, entry.devUrl))
         event.preventDefault()
     })
-    window.webContents.on('will-frame-navigate', (details) => {
+    window.webContents.on("will-frame-navigate", (details) =>
+    {
       if (details.isMainFrame) return
       if (!ShellWindowBase.allowedSubframeUrl(details.url))
         details.preventDefault()
     })
-    window.on('resize', () => this.scheduleBoundsSave())
-    window.on('move', () => this.scheduleBoundsSave())
-    window.on('maximize', () => this.scheduleBoundsSave())
-    window.on('unmaximize', () => this.scheduleBoundsSave())
+    window.on("resize", () => this.scheduleBoundsSave())
+    window.on("move", () => this.scheduleBoundsSave())
+    window.on("maximize", () => this.scheduleBoundsSave())
+    window.on("unmaximize", () => this.scheduleBoundsSave())
     // Only the four events that change whether anything of the window is on screen. Focus is not
     // among them: a window behind another one is still being looked at, and treating an alt-tab as
     // hidden would stall every reading the user came back to read.
-    window.on('show', () => this.reportVisibility())
-    window.on('hide', () => this.reportVisibility())
-    window.on('minimize', () => this.reportVisibility())
-    window.on('restore', () => this.reportVisibility())
+    window.on("show", () => this.reportVisibility())
+    window.on("hide", () => this.reportVisibility())
+    window.on("minimize", () => this.reportVisibility())
+    window.on("restore", () => this.reportVisibility())
     // Once for the state the window is already in. Electron shows it inside the constructor
     // above, so the first `show` fired before any of these listeners existed - and the Debug
     // window has no second path to say it is on screen, which left its own ping loop shut.
     this.reportVisibility()
     // The last drag before the window closes would otherwise die with the pending timer.
-    window.on('close', () => this.flushBoundsSave())
-    window.on('closed', () => {
+    window.on("close", () => this.flushBoundsSave())
+    window.on("closed", () =>
+    {
       if (this.window !== window)
         return
       this.window = null
@@ -193,7 +207,8 @@ export abstract class ShellWindowBase {
   }
 
   /** Null once the window is gone, which is the only state a caller must handle. */
-  protected liveWindow(): BrowserWindow | null {
+  protected liveWindow(): BrowserWindow | null
+  {
     if (!this.window || this.window.isDestroyed())
       return null
     return this.window
@@ -203,7 +218,8 @@ export abstract class ShellWindowBase {
   private static restoreBounds(
     stored: WindowBounds | null,
     workAreas: readonly Rectangle[],
-  ): RestoredBounds {
+  ): RestoredBounds
+  {
     if (!stored) return { rectangle: null, maximized: false }
     const rectangle: Rectangle = {
       x: stored.x,
@@ -221,7 +237,8 @@ export abstract class ShellWindowBase {
   private static intersectsAny(
     rectangle: Rectangle,
     workAreas: readonly Rectangle[],
-  ): boolean {
+  ): boolean
+  {
     return workAreas.some((workArea) =>
       rectangle.x < workArea.x + workArea.width
       && workArea.x < rectangle.x + rectangle.width
@@ -230,55 +247,69 @@ export abstract class ShellWindowBase {
   }
 
   /** Minimized is asked separately: Windows reports a minimized window as visible. */
-  private reportVisibility(): void {
+  private reportVisibility(): void
+  {
     const window = this.window
     if (!window || window.isDestroyed())
       return
     this.deps.onVisibilityChanged?.(window.isVisible() && !window.isMinimized())
   }
 
-  private scheduleBoundsSave(): void {
+  private scheduleBoundsSave(): void
+  {
     if (this.boundsTimer)
       clearTimeout(this.boundsTimer)
-    this.boundsTimer = setTimeout(() => {
+    this.boundsTimer = setTimeout(() =>
+    {
       this.boundsTimer = null
       this.saveBounds()
     }, ShellWindowBase.boundsDebounceMillisecondsConst)
   }
 
-  private flushBoundsSave(): void {
-    if (this.boundsTimer) {
+  private flushBoundsSave(): void
+  {
+    if (this.boundsTimer)
+    {
       clearTimeout(this.boundsTimer)
       this.boundsTimer = null
     }
     this.saveBounds()
   }
 
-  private saveBounds(): void {
+  private saveBounds(): void
+  {
     const window = this.window
     if (!window || window.isDestroyed())
       return
     const maximized = window.isMaximized()
     // A maximized window reports the screen rectangle; storing it would lose the restored size.
     const bounds = maximized ? window.getNormalBounds() : window.getBounds()
-    try {
+    try
+    {
       this.deps.store.saveWindowBounds(this.boundsKey(), { ...bounds, maximized })
-    } catch (error) {
+    }
+    catch (error)
+    {
       AppClientUiReport.error(`window bounds not stored: ${ErrorText.of(error)}`)
     }
   }
 
-  private static sameOrigin(url: string, allowed: string | undefined): boolean {
+  private static sameOrigin(url: string, allowed: string | undefined): boolean
+  {
     if (!allowed)
       return false
-    try {
+    try
+    {
       return new URL(url).origin === new URL(allowed).origin
-    } catch {
+    }
+    catch
+    {
       return false
     }
   }
 
-  private static allowedSubframeUrl(url: string): boolean {
-    return url === 'about:blank' || url === 'about:srcdoc' || FileViewerProtocolUrl.isHtmlUrl(url)
+  private static allowedSubframeUrl(url: string): boolean
+  {
+    return url === "about:blank" || url === "about:srcdoc" || FileViewerProtocolUrl.isHtmlUrl(url)
   }
 }

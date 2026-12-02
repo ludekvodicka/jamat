@@ -1,5 +1,5 @@
-import type { SessionFilePorts } from '../../shared/sessionWorkspace'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { SessionFilePorts } from "../../shared/sessionWorkspace"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
 export interface FileViewerFreshnessModel {
   /** The file behind the open document is gone; what is drawn is the last copy that was read. */
@@ -22,20 +22,24 @@ export interface FileViewerFreshnessModel {
 export function useFileViewerFreshness(
   documentId: string | null,
   reload: () => void,
-  ports: Pick<SessionFilePorts['viewer'], 'version'>,
+  ports: Pick<SessionFilePorts["viewer"], "version">,
   /** False while the tab holding the file is hidden: it asks nothing then, and asks once when shown. */
   visible = true,
-): FileViewerFreshnessModel {
+): FileViewerFreshnessModel
+{
   const [missing, setMissing] = useState(false)
   const reloadRef = useRef(reload)
   const hidden = useRef(false)
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     reloadRef.current = reload
   })
 
-  useEffect(() => {
-    if (documentId === null) {
+  useEffect(() =>
+  {
+    if (documentId === null)
+    {
       setMissing(false)
       return
     }
@@ -45,12 +49,14 @@ export function useFileViewerFreshness(
     let alive = true
     let asking = false
     let reloadedVersion: string | null = null
-    const ask = async (): Promise<void> => {
+    const ask = async (): Promise<void> =>
+    {
       // A hidden window is a window nobody is reading. The listener below asks again the moment it
       // comes back, so nothing is missed - it is only not asked for while it cannot be seen.
-      if (!alive || asking || document.visibilityState !== 'visible') return
+      if (!alive || asking || document.visibilityState !== "visible") return
       asking = true
-      try {
+      try
+      {
         // The call is invoked as `void ask()` on a timer, so nothing downstream would catch a
         // rejection and it would surface as an unhandled one. A poll that loses its answer is not
         // worth that: the main-process handler can be gone while the window is being torn down, and
@@ -59,9 +65,10 @@ export function useFileViewerFreshness(
         const answer = await ports.version(documentId).catch(() => null)
         if (!alive || answer === null || !answer.ok || !answer.value.ok) return
         const value = answer.value
-        if (value.kind === 'unchanged') setMissing(false)
-        else if (value.kind === 'missing') setMissing(true)
-        else if (value.kind === 'changed') {
+        if (value.kind === "unchanged") setMissing(false)
+        else if (value.kind === "missing") setMissing(true)
+        else if (value.kind === "changed")
+        {
           setMissing(false)
           if (reloadedVersion === value.contentVersion) return
           reloadedVersion = value.contentVersion
@@ -78,18 +85,20 @@ export function useFileViewerFreshness(
       FileViewerFreshness.pollMillisecondsConst,
     )
     const onVisibility = (): void => { void ask() }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
+    document.addEventListener("visibilitychange", onVisibility)
+    return () =>
+    {
       alive = false
       window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener("visibilitychange", onVisibility)
     }
   }, [documentId, ports, visible])
 
   return { missing }
 }
 
-export class FileViewerFreshness {
+export class FileViewerFreshness
+{
   /**
    * Close enough that a file an agent just wrote is on screen before the next sentence is read, and
    * far enough apart that a window of open files is a handful of `stat` calls a second.

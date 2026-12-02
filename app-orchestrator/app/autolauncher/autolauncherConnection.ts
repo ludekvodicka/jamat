@@ -13,6 +13,15 @@ export interface AutolauncherPairing {
 }
 
 export class AutolauncherConnection {
+  /** One budget for the headers and the whole body, so a body that keeps trickling still ends. */
+  static readonly timeoutMillisecondsConst = 3000
+
+  private readonly deadline: (milliseconds: number) => AbortSignal
+
+  constructor(deadline: (milliseconds: number) => AbortSignal = (milliseconds) => AbortSignal.timeout(milliseconds)) {
+    this.deadline = deadline
+  }
+
   async pair(invitation: unknown): Promise<AutolauncherPairing> {
     if (typeof invitation !== 'string' || invitation.length > 1024)
       throw new AutolauncherProblem('Paste the setup invitation from the Jamat relay.')
@@ -70,7 +79,7 @@ export class AutolauncherConnection {
 
   private read(url: URL, method: 'GET' | 'POST', headers: Record<string, string>, body?: string): Promise<unknown> {
     return new Promise((resolve, reject) => {
-      const req = request(url, { method, headers, agent: false, signal: AbortSignal.timeout(3000) }, response => {
+      const req = request(url, { method, headers, agent: false, signal: this.deadline(AutolauncherConnection.timeoutMillisecondsConst) }, response => {
         if (response.statusCode !== 200 || response.headers['content-encoding']
           || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers['content-type'] ?? '')) {
           response.destroy()

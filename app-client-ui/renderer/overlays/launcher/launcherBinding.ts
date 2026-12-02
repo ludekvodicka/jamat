@@ -6,5 +6,5 @@
  * to, `Home (no project)`, now names the active category's root and binds it as an ad-hoc path.
  */
 export type LauncherBinding =
-  | { mode: 'project'; categoryId: string; projectName: string; projectPath: string }
-  | { mode: 'adHoc'; path: string }
+  | { mode: "project"; categoryId: string; projectName: string; projectPath: string }
+  | { mode: "adHoc"; path: string }

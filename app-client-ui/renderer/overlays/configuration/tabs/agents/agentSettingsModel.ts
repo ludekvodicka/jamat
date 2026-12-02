@@ -1,28 +1,28 @@
-import type { SessionProcessPriorityLevel } from '../../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionProcessPriorityLevel } from "../../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import {
   AgentSettings,
   type AgentSettingsAgentId,
   type AgentSettingsValue,
-} from '../../../../../shared/agentSettings'
+} from "../../../../../shared/agentSettings"
 import {
   SettingsCard,
   type SettingsCardEffect,
   type SettingsCardInput,
   type SettingsCardState,
   type SettingsCardStep,
-} from '../../settingsCard'
+} from "../../settingsCard"
 
 export type AgentSettingsModelState = SettingsCardState<AgentSettingsValue>
 
 export type AgentSettingsInput =
   | SettingsCardInput<AgentSettingsValue>
-  | { input: 'yolo'; agentId: AgentSettingsAgentId; value: boolean }
-  | { input: 'model'; agentId: AgentSettingsAgentId; value: string }
-  | { input: 'effort'; agentId: AgentSettingsAgentId; value: string }
-  | { input: 'contextPanelPercent'; agentId: AgentSettingsAgentId; value: number }
-  | { input: 'autoCompactPercent'; agentId: AgentSettingsAgentId; value: number }
-  | { input: 'autoCompactEnabled'; agentId: AgentSettingsAgentId; value: boolean }
-  | { input: 'processPriority'; value: SessionProcessPriorityLevel }
+  | { input: "yolo"; agentId: AgentSettingsAgentId; value: boolean }
+  | { input: "model"; agentId: AgentSettingsAgentId; value: string }
+  | { input: "effort"; agentId: AgentSettingsAgentId; value: string }
+  | { input: "contextPanelPercent"; agentId: AgentSettingsAgentId; value: number }
+  | { input: "autoCompactPercent"; agentId: AgentSettingsAgentId; value: number }
+  | { input: "autoCompactEnabled"; agentId: AgentSettingsAgentId; value: boolean }
+  | { input: "processPriority"; value: SessionProcessPriorityLevel }
 
 export type AgentSettingsEffect = SettingsCardEffect<AgentSettingsValue>
 
@@ -35,12 +35,15 @@ export type AgentSettingsStep = SettingsCardStep<AgentSettingsValue, AgentSettin
  * defaults at the TOP level left foreign keys beside `claude` and `codex` standing while anything
  * written INSIDE one of them went with the next save. The shape's owner knows its own fields.
  */
-export class AgentSettingsModel {
-  static initial(): AgentSettingsStep {
+export class AgentSettingsModel
+{
+  static initial(): AgentSettingsStep
+  {
     return SettingsCard.initial()
   }
 
-  static isModified(state: AgentSettingsModelState): boolean {
+  static isModified(state: AgentSettingsModelState): boolean
+  {
     return SettingsCard.isModified(state, (loaded, buffer) =>
       loaded.claude.yolo === buffer.claude.yolo
       && loaded.codex.yolo === buffer.codex.yolo
@@ -66,17 +69,18 @@ export class AgentSettingsModel {
   static transition(
     state: AgentSettingsModelState,
     input: AgentSettingsInput,
-  ): AgentSettingsStep {
+  ): AgentSettingsStep
+  {
     const shared = SettingsCard.transition<AgentSettingsValue, AgentSettingsEffect>(
       state,
       input,
       (buffer) => AgentSettings.resetAgents(buffer),
     )
     if (shared !== null) return shared
-    if (input.input === 'yolo')
+    if (input.input === "yolo")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withYolo(buffer, input.agentId, input.value))
-    else if (input.input === 'model')
+    else if (input.input === "model")
       // An empty field is the ABSENCE of an opinion rather than an empty model, so the key goes out
       // of config.json entirely. What is typed is otherwise kept exactly as typed: a value off the
       // shape is refused by the section with its own message at save, which says more than a field
@@ -84,26 +88,26 @@ export class AgentSettingsModel {
       return AgentSettingsModel.edited(state, (buffer) => AgentSettings.withModel(
         buffer,
         input.agentId,
-        input.value.trim() === '' ? undefined : input.value,
+        input.value.trim() === "" ? undefined : input.value,
       ))
-    else if (input.input === 'effort')
+    else if (input.input === "effort")
       // The empty option of the select is the ABSENCE of an opinion, exactly as an empty model
       // field is, so it takes the key out of config.json rather than storing a blank.
       return AgentSettingsModel.edited(state, (buffer) => AgentSettings.withEffort(
         buffer,
         input.agentId,
-        input.value === '' ? undefined : input.value,
+        input.value === "" ? undefined : input.value,
       ))
-    else if (input.input === 'contextPanelPercent')
+    else if (input.input === "contextPanelPercent")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withContextPanelPercent(buffer, input.agentId, input.value))
-    else if (input.input === 'autoCompactPercent')
+    else if (input.input === "autoCompactPercent")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withAutoCompactPercent(buffer, input.agentId, input.value))
-    else if (input.input === 'autoCompactEnabled')
+    else if (input.input === "autoCompactEnabled")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withAutoCompactEnabled(buffer, input.agentId, input.value))
-    else if (input.input === 'processPriority')
+    else if (input.input === "processPriority")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withProcessPriority(buffer, input.value))
     else
@@ -113,7 +117,8 @@ export class AgentSettingsModel {
   private static edited(
     state: AgentSettingsModelState,
     change: (buffer: AgentSettingsValue) => AgentSettingsValue,
-  ): AgentSettingsStep {
+  ): AgentSettingsStep
+  {
     const buffer = state.buffer
     if (buffer === null) return SettingsCard.step(state)
     return SettingsCard.step({ ...state, buffer: change(buffer) })

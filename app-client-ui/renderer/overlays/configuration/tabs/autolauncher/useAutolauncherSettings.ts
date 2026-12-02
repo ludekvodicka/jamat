@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { IpcResult } from '../../../../../shared/appClientUiIpc'
-import { AppClientUiReport } from '../../../../../shared/appClientUiReport'
-import type { AutolauncherResult, AutolauncherSnapshot, AutolauncherSelection, AutolauncherTargetView } from '../../../../../shared/autolauncher'
-import { IpcSnapshotReader } from '../../../../ipc/ipcSnapshotReader'
+import type { IpcResult } from "../../../../../shared/appClientUiIpc"
+import { AppClientUiReport } from "../../../../../shared/appClientUiReport"
+import type { AutolauncherResult, AutolauncherSnapshot, AutolauncherSelection, AutolauncherTargetView } from "../../../../../shared/autolauncher"
+import { IpcSnapshotReader } from "../../../../ipc/ipcSnapshotReader"
 
-type AutolauncherCommand = 'enable' | 'disable'
+type AutolauncherCommand = "enable" | "disable"
 
 interface AutolauncherSettingsState {
   snapshot: AutolauncherSnapshot | null
@@ -26,10 +26,11 @@ interface AutolauncherSettingsLifetime {
   reader: IpcSnapshotReader<{ snapshot: AutolauncherSnapshot; revision: number }>
 }
 
-export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void) {
+export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
+{
   const [state, setState] = useState<AutolauncherSettingsState>({
     snapshot: null,
-    invitation: '',
+    invitation: "",
     pending: null,
     failedCommand: null,
     problem: null,
@@ -43,10 +44,13 @@ export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
   const inspectionRevision = useRef(0)
   dirtyChange.current = onDirtyChange
 
-  function update(change: Partial<AutolauncherSettingsState>): void {
-    if (stateRef.current.selection === null && !stateRef.current.targetDirty && change.snapshot) {
+  function update(change: Partial<AutolauncherSettingsState>): void
+  {
+    if (stateRef.current.selection === null && !stateRef.current.targetDirty && change.snapshot)
+    {
       const view = change.snapshot.installedTarget?.recipe ? change.snapshot.installedTarget : change.snapshot.currentTarget
-      if (view.recipe) {
+      if (view.recipe)
+      {
         change.selection = { recipe: view.recipe, temporaryPathConfirmed: false }
         change.inspection = view
       }
@@ -55,28 +59,35 @@ export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
     setState(stateRef.current)
   }
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     dirtyChange.current((state.invitation.trim().length > 0 || state.targetDirty) && state.pending === null)
   }, [state.invitation, state.targetDirty, state.pending])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     const current: AutolauncherSettingsLifetime = {
       revision: 0,
       reader: new IpcSnapshotReader(
         {
-          subject: 'The Autolauncher status',
-          read: async () => {
+          subject: "The Autolauncher status",
+          read: async () =>
+          {
             const revision = current.revision
-            try {
+            try
+            {
               const answer = await window.appClient.autolauncher.get()
               if (!answer.ok)
-                return { ok: false, error: 'The main process did not answer' }
+                return { ok: false, error: "The main process did not answer" }
               return { ok: true, value: { snapshot: answer.value, revision } }
-            } catch {
-              return { ok: false, error: 'The main process did not answer' }
+            }
+            catch
+            {
+              return { ok: false, error: "The main process did not answer" }
             }
           },
-          subscribe: (onChanged) => window.appClient.onAutolauncherChanged((snapshot) => {
+          subscribe: (onChanged) => window.appClient.onAutolauncherChanged((snapshot) =>
+          {
             if (lifetime.current !== current) return
             current.revision += 1
             update({ snapshot })
@@ -84,12 +95,14 @@ export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
           }),
           reportError: (message) => AppClientUiReport.error(message),
         },
-        (answer) => {
+        (answer) =>
+        {
           // A push or command may have overtaken the read before it answered.
           if (lifetime.current === current && answer.revision === current.revision)
             update({ snapshot: answer.snapshot })
         },
-        (readProblem) => {
+        (readProblem) =>
+        {
           if (lifetime.current === current)
             update({ readProblem })
         },
@@ -97,60 +110,77 @@ export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
     }
     lifetime.current = current
     const dispose = current.reader.start()
-    return () => {
+    return () =>
+    {
       lifetime.current = null
       inspectionRevision.current++
       dispose()
     }
   }, [])
 
-  async function run(command: AutolauncherCommand, reuseSavedConnection = false): Promise<void> {
+  async function run(command: AutolauncherCommand, reuseSavedConnection = false): Promise<void>
+  {
     const current = lifetime.current
     const { snapshot, pending, invitation, selection, inspection, checking } = stateRef.current
     if (current === null || snapshot === null || !snapshot.supported
-      || pending !== null || snapshot.operation !== 'idle') return
-    if (command === 'enable') {
-      if (checking || !selection || inspection?.availability.state !== 'available'
+      || pending !== null || snapshot.operation !== "idle") return
+    if (command === "enable")
+    {
+      if (checking || !selection || inspection?.availability.state !== "available"
         || inspection.warning && !selection.temporaryPathConfirmed) return
       if (!snapshot.connectionReady && invitation.trim().length === 0) return
       if (reuseSavedConnection && !snapshot.connectionReady) return
-    } else if (command === 'disable') {
+    }
+    else if (command === "disable")
+    {
       if (!snapshot.installed || !snapshot.installedForThisProfile) return
-    } else throw new Error('Unknown Autolauncher command')
+    }
+    else throw new Error("Unknown Autolauncher command")
 
     current.revision += 1
     const revision = current.revision
     update({ pending: command, failedCommand: null, problem: null, outcome: null })
-    try {
+    try
+    {
       let answer: IpcResult<AutolauncherResult>
       let outcome: string
-      if (command === 'enable') {
+      if (command === "enable")
+      {
         answer = await window.appClient.autolauncher.enable(
           !reuseSavedConnection && invitation.trim().length > 0 ? invitation : null,
           selection!,
         )
-        outcome = 'Autolauncher enabled for this Jamat.'
-      } else if (command === 'disable') {
+        outcome = "Autolauncher enabled for this Jamat."
+      }
+      else if (command === "disable")
+      {
         answer = await window.appClient.autolauncher.disable()
-        outcome = 'Autolauncher disabled.'
-      } else throw new Error('Unknown Autolauncher command')
+        outcome = "Autolauncher disabled."
+      }
+      else throw new Error("Unknown Autolauncher command")
       if (lifetime.current !== current) return
       if (!answer.ok)
-        update({ failedCommand: command, problem: 'The main process did not answer. Refresh the status before trying again.' })
+        update({ failedCommand: command, problem: "The main process did not answer. Refresh the status before trying again." })
       else if (!answer.value.ok)
         update({ failedCommand: command, problem: safeProblem(answer.value.problem, invitation) })
-      else {
+      else
+      {
         update({
           ...(revision === current.revision ? { snapshot: answer.value.snapshot } : {}),
-          ...(command === 'enable' ? { invitation: '', targetDirty: false } : {}),
+          ...(command === "enable" ? { invitation: "", targetDirty: false } : {}),
           outcome,
         })
       }
-    } catch {
+    }
+    catch
+    {
       if (lifetime.current === current)
-        update({ failedCommand: command, problem: 'The main process did not answer. Refresh the status before trying again.' })
-    } finally {
-      if (lifetime.current === current) {
+        update({ failedCommand: command, problem: "The main process did not answer. Refresh the status before trying again." })
+    }
+    finally
+    {
+      if (lifetime.current === current)
+      {
         // Also invalidate reads started during a command, including commands that failed.
         current.revision += 1
         update({ pending: null })
@@ -159,47 +189,56 @@ export function useAutolauncherSettings(onDirtyChange: (dirty: boolean) => void)
     }
   }
 
-  async function inspect(recipe: AutolauncherSelection['recipe'] | null): Promise<void> {
+  async function inspect(recipe: AutolauncherSelection["recipe"] | null): Promise<void>
+  {
     const revision = ++inspectionRevision.current
     update({ checking: true, inspection: null })
-    try {
+    try
+    {
       const answer = await window.appClient.autolauncher.inspect(recipe)
       if (lifetime.current && inspectionRevision.current === revision)
         update({ checking: false, inspection: answer.ok ? answer.value : null,
-          problem: answer.ok ? null : 'Could not check the target. Refresh status before applying it.' })
-    } catch {
+          problem: answer.ok ? null : "Could not check the target. Refresh status before applying it." })
+    }
+    catch
+    {
       if (lifetime.current && inspectionRevision.current === revision)
-        update({ checking: false, problem: 'Could not check the target. Refresh status before applying it.' })
+        update({ checking: false, problem: "Could not check the target. Refresh status before applying it." })
     }
   }
 
   return {
     state,
-    setRecipe: (recipe: AutolauncherSelection['recipe'] | null): void => {
+    setRecipe: (recipe: AutolauncherSelection["recipe"] | null): void =>
+    {
       if (stateRef.current.pending !== null) return
       update({ selection: recipe ? { recipe, temporaryPathConfirmed: false } : null, targetDirty: true, outcome: null })
       void inspect(recipe)
     },
-    confirmTemporary: (temporaryPathConfirmed: boolean): void => {
+    confirmTemporary: (temporaryPathConfirmed: boolean): void =>
+    {
       if (stateRef.current.selection && stateRef.current.pending === null)
         update({ selection: { ...stateRef.current.selection, temporaryPathConfirmed } })
     },
-    setInvitation: (invitation: string): void => {
+    setInvitation: (invitation: string): void =>
+    {
       if (stateRef.current.pending === null)
         update({ invitation, failedCommand: null, problem: null, outcome: null })
     },
-    enable: (): void => { void run('enable') },
-    retrySavedConnection: (): void => { void run('enable', true) },
-    disable: (): void => { void run('disable') },
-    refresh: (): void => {
+    enable: (): void => { void run("enable") },
+    retrySavedConnection: (): void => { void run("enable", true) },
+    disable: (): void => { void run("disable") },
+    refresh: (): void =>
+    {
       lifetime.current?.reader.refresh()
       if (stateRef.current.selection) void inspect(stateRef.current.selection.recipe)
     },
   }
 }
 
-function safeProblem(problem: string, invitation: string): string {
+function safeProblem(problem: string, invitation: string): string
+{
   if (invitation.trim().length > 0 && problem.includes(invitation.trim()))
-    return 'Autolauncher setup failed. Check the invitation and try again.'
+    return "Autolauncher setup failed. Check the invitation and try again."
   return problem
 }

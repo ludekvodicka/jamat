@@ -1,4 +1,4 @@
-export type PanelFocusTarget = 'primary' | 'content'
+export type PanelFocusTarget = "primary" | "content"
 export type PanelSurfaceFocus = (target: PanelFocusTarget) => void
 
 /**
@@ -15,19 +15,23 @@ export type PanelSurfaceFocus = (target: PanelFocusTarget) => void
  * what a tab click knows about itself is its panel id, and a plain tab and a session tab of one
  * session are two panels.
  */
-export class PanelFocusRegistry {
+export class PanelFocusRegistry
+{
   private readonly surfaces = new Map<string, PanelSurfaceFocus>()
 
   /** The returned function retires THIS registration alone: a late unmount cannot delete a newer one. */
-  register(panelId: string, focus: PanelSurfaceFocus): () => void {
+  register(panelId: string, focus: PanelSurfaceFocus): () => void
+  {
     this.surfaces.set(panelId, focus)
-    return () => {
+    return () =>
+    {
       if (this.surfaces.get(panelId) === focus) this.surfaces.delete(panelId)
     }
   }
 
   /** False is a panel with nothing to type into: a file viewer, the welcome tab, or no tab at all. */
-  focus(panelId: string | null, target: PanelFocusTarget = 'primary'): boolean {
+  focus(panelId: string | null, target: PanelFocusTarget = "primary"): boolean
+  {
     if (panelId === null)
       return false
     const surface = this.surfaces.get(panelId)

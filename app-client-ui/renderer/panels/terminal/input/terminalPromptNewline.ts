@@ -1,6 +1,6 @@
-import type { SessionInfo } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionInfo } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
-export type TerminalAgentId = NonNullable<SessionInfo['agent']>['agentId']
+export type TerminalAgentId = NonNullable<SessionInfo["agent"]>["agentId"]
 
 /**
  * `Shift+Enter` puts a line into an agent's prompt instead of submitting it.
@@ -31,14 +31,16 @@ export type TerminalAgentId = NonNullable<SessionInfo['agent']>['agentId']
  * **Registered trigger (`CLAUDE.md` rule 4):** the Codex form is ConPTY's. A platform without it
  * delivers a bare LF as the line feed it is, and Codex's newline there is `'\n'` again.
  */
-export class TerminalPromptNewline {
+export class TerminalPromptNewline
+{
   /** Claude reads `ESC [ 13 ; 2 u`: the CSI-u spelling of Enter with the shift modifier. */
-  private static readonly claudeSequenceConst = '\x1b[13;2u'
+  private static readonly claudeSequenceConst = "\x1b[13;2u"
   /** Codex binds its prompt newline to `Ctrl+J`, as a win32 input record: `KeyJ` + `LeftCtrl`. */
-  private static readonly codexSequenceConst = '\x1b[74;36;10;1;8;1_'
+  private static readonly codexSequenceConst = "\x1b[74;36;10;1;8;1_"
 
   /** Whether these bytes are one of the two sequences above rather than characters somebody typed. */
-  static isSequence(data: string): boolean {
+  static isSequence(data: string): boolean
+  {
     return data === TerminalPromptNewline.claudeSequenceConst
       || data === TerminalPromptNewline.codexSequenceConst
   }
@@ -48,13 +50,14 @@ export class TerminalPromptNewline {
    * every keystroke in a session with no agent behind it, where Shift+Enter is the shell's own Enter
    * and submitting the line is what it is for.
    */
-  static sequenceOf(event: KeyboardEvent, agentId: TerminalAgentId | null): string | null {
-    if (event.type !== 'keydown' || event.key !== 'Enter' || !event.shiftKey) return null
+  static sequenceOf(event: KeyboardEvent, agentId: TerminalAgentId | null): string | null
+  {
+    if (event.type !== "keydown" || event.key !== "Enter" || !event.shiftKey) return null
     // Ctrl+Shift+Enter and its like are somebody else's key, and not one this may answer for.
     if (event.ctrlKey || event.altKey || event.metaKey) return null
     if (agentId === null) return null
-    else if (agentId === 'claude' || agentId === 'antigravity') return TerminalPromptNewline.claudeSequenceConst
-    else if (agentId === 'codex') return TerminalPromptNewline.codexSequenceConst
+    else if (agentId === "claude" || agentId === "antigravity") return TerminalPromptNewline.claudeSequenceConst
+    else if (agentId === "codex") return TerminalPromptNewline.codexSequenceConst
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 }

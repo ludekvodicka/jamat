@@ -1,7 +1,7 @@
-import type { SessionCreateSpec, SessionSetupAgreement } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { CreateScreenState } from '../create/createScreenModel'
-import { CreateScreenModel } from '../create/createScreenModel'
-import { FlowCatalog } from './flowCatalog'
+import type { SessionCreateSpec, SessionSetupAgreement } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { CreateScreenState } from "../create/createScreenModel"
+import { CreateScreenModel } from "../create/createScreenModel"
+import { FlowCatalog } from "./flowCatalog"
 
 export interface FlowScreenState {
   flowId: string
@@ -29,21 +29,21 @@ export interface FlowScreenState {
 }
 
 export type FlowScreenInput =
-  | { input: 'formInput'; value: unknown }
-  | { input: 'activate' }
+  | { input: "formInput"; value: unknown }
+  | { input: "activate" }
   | {
-      input: 'submitFailed'
+      input: "submitFailed"
       code: string
       detail: string
       setup?: SessionSetupAgreement
     }
-  | { input: 'acknowledgeSetup' }
-  | { input: 'escape' }
+  | { input: "acknowledgeSetup" }
+  | { input: "escape" }
 
 export type FlowScreenEffect =
   /** As on the create screen, the number is taken in the effect and not carried in it. */
-  | { effect: 'submit' }
-  | { effect: 'back' }
+  | { effect: "submit" }
+  | { effect: "back" }
 
 export interface FlowScreenStep {
   state: FlowScreenState
@@ -57,7 +57,8 @@ export interface FlowScreenStep {
  * A flow decides what to ASK. What to do with the answer is the same for all of them - compose a
  * first instruction, merge it with what the create screen already chose, and start one session.
  */
-export class FlowScreenModel {
+export class FlowScreenModel
+{
   /**
    * `form` is what was typed into this flow before, where the card has been open once already.
    *
@@ -69,8 +70,9 @@ export class FlowScreenModel {
   static opened(
     flowId: string,
     options: CreateScreenState,
-    form?: FlowScreenState['form'],
-  ): FlowScreenStep {
+    form?: FlowScreenState["form"],
+  ): FlowScreenStep
+  {
     return FlowScreenModel.step({
       flowId,
       form: form ?? FlowCatalog.byId(flowId).initial(),
@@ -81,8 +83,9 @@ export class FlowScreenModel {
     })
   }
 
-  static transition(state: FlowScreenState, input: FlowScreenInput): FlowScreenStep {
-    if (input.input === 'formInput')
+  static transition(state: FlowScreenState, input: FlowScreenInput): FlowScreenStep
+  {
+    if (input.input === "formInput")
       // Typing clears the problem it was told about: a message about an empty field that is no
       // longer empty is a message about the past.
       return FlowScreenModel.step({
@@ -90,22 +93,23 @@ export class FlowScreenModel {
         form: FlowCatalog.byId(state.flowId).transition(state.form, input.value),
         problem: null,
       })
-    else if (input.input === 'activate') return FlowScreenModel.activated(state)
-    else if (input.input === 'submitFailed')
+    else if (input.input === "activate") return FlowScreenModel.activated(state)
+    else if (input.input === "submitFailed")
       return FlowScreenModel.step({
         ...state,
         submitting: false,
         submitError: { code: input.code, detail: input.detail, setup: input.setup },
       })
-    else if (input.input === 'acknowledgeSetup') return FlowScreenModel.acknowledged(state)
-    else if (input.input === 'escape') {
+    else if (input.input === "acknowledgeSetup") return FlowScreenModel.acknowledged(state)
+    else if (input.input === "escape")
+    {
       // Nothing while a submit is out. The success path calls `openTerminal` and `close` whatever
       // screen is up, so backing out of a slow create - a worktree plus an install, with nothing
       // apparently happening - opened a tab for a session the person believed they had cancelled,
       // and a second Enter in that window made it two sessions with two numbers. The footer
       // already says "Starting…", which is what a screen that cannot be left has to say.
       if (state.submitting) return FlowScreenModel.step(state)
-      return FlowScreenModel.step(state, { effect: 'back' })
+      return FlowScreenModel.step(state, { effect: "back" })
     }
     else
       throw new Error(`Unknown flow screen input: ${JSON.stringify(input)}`)
@@ -116,14 +120,15 @@ export class FlowScreenModel {
    * a name the person typed and an isolation they chose both win, because they said it later and
    * about this session rather than about the shape of the work.
    */
-  static specOf(state: FlowScreenState, token: string | null): SessionCreateSpec {
+  static specOf(state: FlowScreenState, token: string | null): SessionCreateSpec
+  {
     const flow = FlowCatalog.byId(state.flowId)
     const composed = flow.composeOf(state.form)
-    if ('problem' in composed)
+    if ("problem" in composed)
       throw new Error(`Refusing to build a spec from an unfinished flow: ${composed.problem}`)
     const named: CreateScreenState = {
       ...state.options,
-      name: state.options.name.trim().length > 0 ? state.options.name : composed.title ?? '',
+      name: state.options.name.trim().length > 0 ? state.options.name : composed.title ?? "",
       worktree: state.options.worktree || composed.worktreeSuggested,
     }
     // The isolation the flow suggested is still subject to this screen's own refusals: a suggestion
@@ -132,19 +137,21 @@ export class FlowScreenModel {
     const base = CreateScreenModel.specOf({ ...named, worktree }, token)
     return {
       ...base,
-      kind: 'agent',
+      kind: "agent",
       flowId: flow.id,
-      agent: { ...base.agent, agentId: named.agentId, mode: 'new', initialPrompt: composed.initialPrompt },
+      agent: { ...base.agent, agentId: named.agentId, mode: "new", initialPrompt: composed.initialPrompt },
     }
   }
 
   /** Null when the form is finished. Otherwise the reason, in the flow's own words. */
-  static problemOf(state: FlowScreenState): string | null {
+  static problemOf(state: FlowScreenState): string | null
+  {
     const composed = FlowCatalog.byId(state.flowId).composeOf(state.form)
-    return 'problem' in composed ? composed.problem : null
+    return "problem" in composed ? composed.problem : null
   }
 
-  private static acknowledged(state: FlowScreenState): FlowScreenStep {
+  private static acknowledged(state: FlowScreenState): FlowScreenStep
+  {
     const hash = state.submitError?.setup?.hash
     if (hash === undefined) return FlowScreenModel.step(state)
     return FlowScreenModel.activated({
@@ -158,20 +165,22 @@ export class FlowScreenModel {
    * Enter is never blocked by the form being unfinished - it reports the problem instead, which is
    * the same invariant the two screens beside this one keep.
    */
-  private static activated(state: FlowScreenState): FlowScreenStep {
+  private static activated(state: FlowScreenState): FlowScreenStep
+  {
     if (state.submitting) return FlowScreenModel.step(state)
     const problem = FlowScreenModel.problemOf(state)
     if (problem !== null) return FlowScreenModel.step({ ...state, problem })
     return FlowScreenModel.step(
       { ...state, submitting: true, problem: null, submitError: null },
-      { effect: 'submit' },
+      { effect: "submit" },
     )
   }
 
   private static step(
     state: FlowScreenState,
     ...effects: readonly FlowScreenEffect[]
-  ): FlowScreenStep {
+  ): FlowScreenStep
+  {
     return { state, effects }
   }
 }

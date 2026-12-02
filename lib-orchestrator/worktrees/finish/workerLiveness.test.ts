@@ -69,6 +69,19 @@ describe('WorkerLiveness', () => {
     expect(h.redeliver).not.toHaveBeenCalled()
   })
 
+  // 027-i111 (2026-12-02): a coordinator's `sessions finalize` stopped the worker, and it was back 1.8 s later.
+  it.each([
+    ['the Host reports the stop', { exitReason: 'stopped' as const }],
+    ['this client asked for the stop', { stopRequested: true as const }],
+  ])('leaves a stopped worker stopped when %s', async (_name, ending) => {
+    const h = await fixture('checking')
+    await h.records.update('worker', (record) => ({ ...record, ...ending, life: 'ended', endedAt: h.clock.now }))
+    await h.worker.observe(h.records.list(), () => {})
+    expect(h.resume).not.toHaveBeenCalled()
+    expect(h.notify).not.toHaveBeenCalled()
+    expect(h.records.get('worker')?.worktreeLifecycle?.facts.worker.liveness).toBe('alive')
+  })
+
   it('uses launch eligibility to refuse unconfirmed Codex identity and stops after two failures', async () => {
     const h = await fixture()
     const problem = AgentPresets.reopenProblem({ agentId: 'codex', launchMode: 'new' })!

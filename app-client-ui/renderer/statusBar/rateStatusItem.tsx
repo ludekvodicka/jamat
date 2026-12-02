@@ -1,13 +1,13 @@
-import { useCallback, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useState, useSyncExternalStore } from "react"
 
 import type {
   RateAgentId,
   RateMonitorSnapshot,
-} from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
-import type { SnapshotStore } from '../ipc/snapshotStore'
-import { RateStatusModel } from './rateStatusModel'
+} from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
+import type { SnapshotStore } from "../ipc/snapshotStore"
+import { RateStatusModel } from "./rateStatusModel"
 
 export interface RateStatusPorts {
   reportError: (message: string) => void
@@ -32,7 +32,8 @@ export function RateStatusItem(props: {
   accountId?: string
   ports: RateStatusPorts
   store: SnapshotStore<RateMonitorSnapshot>
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { agentId, ports, store } = props
   const subscribe = useCallback((onChanged: () => void) => store.subscribe(onChanged), [store])
   const current = useCallback(() => store.current(), [store])
@@ -43,19 +44,22 @@ export function RateStatusItem(props: {
 
   // The answer is not read: a read that moved anything comes back as `rate:changed`, and one that
   // moved nothing is exactly what the monitor's revision gate exists to swallow.
-  const refresh = (): void => {
+  const refresh = (): void =>
+  {
     if (outstanding.current)
       return
     outstanding.current = true
     setRefreshing(true)
     void ports.refresh()
-      .then((answer) => {
+      .then((answer) =>
+      {
         if (!answer.ok)
           ports.reportError(`The rate limits could not be refreshed: ${answer.error}`)
       })
       .catch((thrown: unknown) =>
         ports.reportError(`The rate limits could not be refreshed: ${ErrorText.of(thrown)}`))
-      .finally(() => {
+      .finally(() =>
+      {
         outstanding.current = false
         setRefreshing(false)
       })
@@ -83,7 +87,7 @@ export function RateStatusItem(props: {
   return (
     <span className="jamat-rate" title={reading.tooltip}>
       <button
-        className={reading.dim ? 'jamat-rate__line jamat-rate__line--dim' : 'jamat-rate__line'}
+        className={reading.dim ? "jamat-rate__line jamat-rate__line--dim" : "jamat-rate__line"}
         type="button"
         aria-label={`${reading.name} usage, click to refresh`}
         disabled={refreshing}

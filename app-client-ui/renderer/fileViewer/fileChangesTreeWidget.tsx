@@ -1,25 +1,26 @@
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import type {
   FileChangeEntry,
   FileChangesWorkingTreeSource,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import { IpcFailure } from '../ipc/ipcFailure'
-import { FileChangesOpen } from './fileChangesOpen'
-import { FileChangesStatusMark, type FileChangesMarkConventions } from './fileChangesStatusMark'
-import { FileChangesTree, type FileChangesTreeNode } from './fileChangesTree'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import { IpcFailure } from "../ipc/ipcFailure"
+import { FileChangesOpen } from "./fileChangesOpen"
+import { FileChangesStatusMark, type FileChangesMarkConventions } from "./fileChangesStatusMark"
+import { FileChangesTree, type FileChangesTreeNode } from "./fileChangesTree"
 import type {
   FileChangesWorkingTreeViewModel,
   FileViewerChangedOpen,
-} from './fileViewerPanel.types'
+} from "./fileViewerPanel.types"
 
 export function FileChangesTreeWidget(props: {
-  openFile: AppClientUiBridge['fileChanges']['openFile']
-  release: AppClientUiBridge['fileViewer']['release']
+  openFile: AppClientUiBridge["fileChanges"]["openFile"]
+  release: AppClientUiBridge["fileViewer"]["release"]
   model: FileChangesWorkingTreeViewModel
   onOpen: (value: FileViewerChangedOpen) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const snapshot = props.model.snapshot
   const tree = useMemo(() => FileChangesTree.of(snapshot?.entries ?? []), [snapshot?.entries])
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
@@ -28,21 +29,25 @@ export function FileChangesTreeWidget(props: {
   const openings = useRef(0)
   const latestSnapshot = useRef(snapshot)
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     latestSnapshot.current = snapshot
     setOpening(null)
     setOpenError(null)
   }, [snapshot?.snapshotId])
   useEffect(() => () => { openings.current += 1 }, [])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     setCollapsed((current) => new Set(
       [...current].filter((key) => tree.directoryKeys.has(key)),
     ))
   }, [tree.directoryKeys])
 
-  const toggle = (key: string): void => {
-    setCollapsed((current) => {
+  const toggle = (key: string): void =>
+  {
+    setCollapsed((current) =>
+    {
       const next = new Set(current)
       if (next.has(key)) next.delete(key)
       else next.add(key)
@@ -50,27 +55,30 @@ export function FileChangesTreeWidget(props: {
     })
   }
 
-  const open = async (entry: FileChangeEntry): Promise<void> => {
-    if (snapshot === null || entry.nodeKind !== 'file') return
+  const open = async (entry: FileChangeEntry): Promise<void> =>
+  {
+    if (snapshot === null || entry.nodeKind !== "file") return
     const current = ++openings.current
     setOpening(entry.fileId)
     setOpenError(null)
     const baseline = snapshot.defaultBaseline
     const source = snapshot.source.selected
-    const isCurrent = (fresh: FileViewerChangedOpen['snapshot']): boolean => current === openings.current
+    const isCurrent = (fresh: FileViewerChangedOpen["snapshot"]): boolean => current === openings.current
       && (latestSnapshot.current?.snapshotId === snapshot.snapshotId || latestSnapshot.current?.snapshotId === fresh.snapshotId)
     const opened = await FileChangesOpen.read({ snapshot, entry, openFile: props.openFile,
       baselineHint: baseline === null || source === null ? null : { kind: baseline.kind, revision: baseline.revision, workingTreeSource: source },
       refresh: () => props.model.reload(source ?? undefined), isCurrent })
     const { answer } = opened
-    if (!isCurrent(opened.snapshot)) {
+    if (!isCurrent(opened.snapshot))
+    {
       if (answer.ok && answer.value.ok)
         await props.release(answer.value.value.documentId)
       return
     }
     setOpening(null)
     const refusal = IpcFailure.of(answer)
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setOpenError(refusal)
       return
     }
@@ -90,7 +98,7 @@ export function FileChangesTreeWidget(props: {
       <div className="file-tools-controls">
         <select
           aria-label="Change source"
-          value={selected ?? ''}
+          value={selected ?? ""}
           disabled={available.length === 0}
           onChange={(event) => props.model.select(FileChangesTreeSources.read(event.target.value))}
         >
@@ -119,17 +127,17 @@ export function FileChangesTreeWidget(props: {
       {snapshot && (
         <>
           <div className="file-tools-summary">
-            <span>{selected === null ? 'No source' : FileChangesTreeSources.labelOf(selected)}</span>
+            <span>{selected === null ? "No source" : FileChangesTreeSources.labelOf(selected)}</span>
             <span>{tree.leafCount} changed</span>
           </div>
           {tree.nodes.length === 0
             ? (
               <p className="file-tools-note">
                 {snapshot.warnings.length > 0
-                  ? 'Changes could not be measured.'
+                  ? "Changes could not be measured."
                   : available.length === 0
-                    ? 'No change source is available.'
-                    : 'No changed files.'}
+                    ? "No change source is available."
+                    : "No changed files."}
               </p>
             )
             : (
@@ -162,8 +170,9 @@ function FileChangesTreeItem(props: {
   opening: string | null
   onToggle: (key: string) => void
   onOpen: (entry: FileChangeEntry) => Promise<void>
-}): React.JSX.Element {
-  const directory = props.node.kind === 'directory'
+}): React.JSX.Element
+{
+  const directory = props.node.kind === "directory"
   const hasChildren = props.node.children.length > 0
   const expanded = directory && hasChildren && !props.collapsed.has(props.node.key)
   const entry = props.node.entry
@@ -171,13 +180,13 @@ function FileChangesTreeItem(props: {
     ? `${entry.previousDisplayPath} → ${entry.displayPath}`
     : entry?.path ?? props.node.label
   const accessibleLabel = entry?.previousDisplayPath
-    ? `${props.node.label}, ${entry.status === 'renamed' ? 'renamed' : 'moved'} from ${entry.previousDisplayPath}, ${entry.status}`
+    ? `${props.node.label}, ${entry.status === "renamed" ? "renamed" : "moved"} from ${entry.previousDisplayPath}, ${entry.status}`
     : entry === null ? props.node.label : `${props.node.label}, ${entry.status}`
   return (
     <li
       role="treeitem"
       aria-label={accessibleLabel}
-      {...(directory && hasChildren ? { 'aria-expanded': expanded } : {})}
+      {...(directory && hasChildren ? { "aria-expanded": expanded } : {})}
     >
       <button
         type="button"
@@ -186,15 +195,17 @@ function FileChangesTreeItem(props: {
         title={title}
         aria-label={accessibleLabel}
         disabled={!directory && entry?.fileId === props.opening}
-        onClick={() => {
-          if (directory) {
+        onClick={() =>
+        {
+          if (directory)
+          {
             if (hasChildren) props.onToggle(props.node.key)
           }
           else if (entry !== null) void props.onOpen(entry)
         }}
       >
         <span className="file-tools-tree-chevron" aria-hidden="true">
-          {directory ? hasChildren ? expanded ? '⌄' : '›' : '·' : ''}
+          {directory ? hasChildren ? expanded ? "⌄" : "›" : "·" : ""}
         </span>
         <span className="file-tools-tree-label">{props.node.label}</span>
         {entry !== null && (!directory || !hasChildren) && (
@@ -226,17 +237,20 @@ function FileChangesTreeItem(props: {
   )
 }
 
-class FileChangesTreeSources {
-  static read(value: string): FileChangesWorkingTreeSource {
-    if (value === 'checkpoint' || value === 'svn' || value === 'worktree-base' || value === 'git') return value
+class FileChangesTreeSources
+{
+  static read(value: string): FileChangesWorkingTreeSource
+  {
+    if (value === "checkpoint" || value === "svn" || value === "worktree-base" || value === "git") return value
     else throw new Error(`Unknown working tree source: ${JSON.stringify(value)}`)
   }
 
-  static labelOf(source: FileChangesWorkingTreeSource): string {
-    if (source === 'checkpoint') return 'Checkpoint'
-    else if (source === 'svn') return 'SVN BASE'
-    else if (source === 'worktree-base') return 'Worktree base'
-    else if (source === 'git') return 'Git HEAD'
+  static labelOf(source: FileChangesWorkingTreeSource): string
+  {
+    if (source === "checkpoint") return "Checkpoint"
+    else if (source === "svn") return "SVN BASE"
+    else if (source === "worktree-base") return "Worktree base"
+    else if (source === "git") return "Git HEAD"
     else throw new Error(`Unknown working tree source: ${JSON.stringify(source)}`)
   }
 }

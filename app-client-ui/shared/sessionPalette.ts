@@ -1,6 +1,6 @@
 import type {
   SessionColorName,
-} from '../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /**
  * What is missing from the list below, expressed as a type. It exists so that a colour added to the
@@ -24,23 +24,26 @@ type MissingSessionColor = Exclude<SessionColorName, (typeof SessionPalette.name
  * not drift: `SessionColors.namesConst` decides what may be STORED and is asked `includes`, where
  * order means nothing, while this one decides what a person SEES, where order is the whole point.
  */
-export class SessionPalette {
+export class SessionPalette
+{
   static readonly namesConst = [
-    'green',
-    'red', 'orange', 'amber', 'teal', 'cyan',
-    'sky', 'blue', 'indigo', 'violet', 'magenta', 'rose',
+    "green",
+    "red", "orange", "amber", "teal", "cyan",
+    "sky", "blue", "indigo", "violet", "magenta", "rose",
   ] as const satisfies readonly SessionColorName[]
 
   /** Public only so it counts as read: its whole job is to be a type that stops compiling. */
   static readonly completeConst: [MissingSessionColor] extends [never] ? true : never = true
 
   /** `null` is None: the absence of a colour, which is a choice a person makes and so needs a word. */
-  static labelOf(name: SessionColorName | null): string {
-    if (name === null) return 'None'
+  static labelOf(name: SessionColorName | null): string
+  {
+    if (name === null) return "None"
     return `${name.charAt(0).toUpperCase()}${name.slice(1)}`
   }
 
-  static swatchClassOf(name: SessionColorName): string {
+  static swatchClassOf(name: SessionColorName): string
+  {
     return `jamat-tab-menu__swatch--${name}`
   }
 }

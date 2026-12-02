@@ -1,16 +1,16 @@
-import { CatalogEntries } from '../../shared/catalogEntries'
-import type { DebugSectionId } from '../../shared/debugSections.types'
-import type { DebugSectionDescriptor } from './debugSection.types'
-import { HostConnectionSection } from './sections/host/hostConnectionSection'
-import { HostDebugSection } from './sections/host/hostDebugSection'
-import { HostLaunchSection } from './sections/host/hostLaunchSection'
-import { HostRuntimesSection } from './sections/host/hostRuntimesSection'
+import { CatalogEntries } from "../../shared/catalogEntries"
+import type { DebugSectionId } from "../../shared/debugSections.types"
+import type { DebugSectionDescriptor } from "./debugSection.types"
+import { HostConnectionSection } from "./sections/host/hostConnectionSection"
+import { HostDebugSection } from "./sections/host/hostDebugSection"
+import { HostLaunchSection } from "./sections/host/hostLaunchSection"
+import { HostRuntimesSection } from "./sections/host/hostRuntimesSection"
 import {
   RateAntigravitySection,
   RateClaudeSection,
   RateCodexSection,
   RateDebugSection,
-} from './sections/rate/rateDebugSection'
+} from "./sections/rate/rateDebugSection"
 
 /**
  * The one source of Debug nodes, read the way `ConfigurationTabs` reads its groups: whoever owns a
@@ -22,28 +22,29 @@ import {
  * The tree is two levels because that is what the data is: a subsystem, and the parts of it somebody
  * goes looking for. A third level is a change to this file and to the walk below, not to the frame.
  */
-export class DebugSections {
+export class DebugSections
+{
   private static readonly catalogConst: readonly DebugSectionDescriptor[] = [
     {
-      id: 'host',
-      title: 'Host',
+      id: "host",
+      title: "Host",
       order: 0,
       Component: HostDebugSection,
       children: [
-        { id: 'host-runtimes', title: 'Runtimes', order: 0, Component: HostRuntimesSection },
-        { id: 'host-connection', title: 'Connection', order: 1, Component: HostConnectionSection },
-        { id: 'host-launch', title: 'Launch', order: 2, Component: HostLaunchSection },
+        { id: "host-runtimes", title: "Runtimes", order: 0, Component: HostRuntimesSection },
+        { id: "host-connection", title: "Connection", order: 1, Component: HostConnectionSection },
+        { id: "host-launch", title: "Launch", order: 2, Component: HostLaunchSection },
       ],
     },
     {
-      id: 'rate',
-      title: 'Rate limits',
+      id: "rate",
+      title: "Rate limits",
       order: 1,
       Component: RateDebugSection,
       children: [
-        { id: 'rate-codex', title: 'Codex', order: 0, Component: RateCodexSection },
-        { id: 'rate-claude', title: 'Claude', order: 1, Component: RateClaudeSection },
-        { id: 'rate-antigravity', title: 'Antigravity', order: 2, Component: RateAntigravitySection },
+        { id: "rate-codex", title: "Codex", order: 0, Component: RateCodexSection },
+        { id: "rate-claude", title: "Claude", order: 1, Component: RateClaudeSection },
+        { id: "rate-antigravity", title: "Antigravity", order: 2, Component: RateAntigravitySection },
       ],
     },
   ]
@@ -58,10 +59,11 @@ export class DebugSections {
    */
   static ordered(
     sections: readonly DebugSectionDescriptor[] = DebugSections.catalogConst,
-  ): readonly DebugSectionDescriptor[] {
+  ): readonly DebugSectionDescriptor[]
+  {
     CatalogEntries.assertUnique(
-      'debug sections',
-      'id',
+      "debug sections",
+      "id",
       DebugSections.flatten(sections).map((node) => node.id),
     )
     return DebugSections.sortLevel(sections)
@@ -70,9 +72,11 @@ export class DebugSections {
   /** Every node of the tree, parents before their own children, in the order they are drawn. */
   static flatten(
     sections: readonly DebugSectionDescriptor[] = DebugSections.ordered(),
-  ): readonly DebugSectionDescriptor[] {
+  ): readonly DebugSectionDescriptor[]
+  {
     const flat: DebugSectionDescriptor[] = []
-    for (const node of sections) {
+    for (const node of sections)
+    {
       flat.push(node)
       flat.push(...DebugSections.flatten(node.children ?? []))
     }
@@ -83,7 +87,8 @@ export class DebugSections {
   static nodeOf(
     id: DebugSectionId,
     sections: readonly DebugSectionDescriptor[] = DebugSections.ordered(),
-  ): DebugSectionDescriptor {
+  ): DebugSectionDescriptor
+  {
     const found = DebugSections.flatten(sections).find((node) => node.id === id)
     if (!found)
       throw new Error(`The debug catalog holds no section ${JSON.stringify(id)}`)
@@ -92,10 +97,11 @@ export class DebugSections {
 
   private static sortLevel(
     sections: readonly DebugSectionDescriptor[],
-  ): readonly DebugSectionDescriptor[] {
+  ): readonly DebugSectionDescriptor[]
+  {
     CatalogEntries.assertUnique(
-      'debug sections',
-      'order',
+      "debug sections",
+      "order",
       sections.map((section) => section.order),
     )
     return [...sections]

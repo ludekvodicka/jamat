@@ -1,4 +1,4 @@
-import type { SidebarSide } from '../../../shared/sidebarsState'
+import type { SidebarSide } from "../../../shared/sidebarsState"
 
 export interface SidebarViewProps {
   side: SidebarSide
@@ -31,28 +31,33 @@ export interface SidebarViewDescriptor {
  * Only the GLOBAL sidebars need this. A tab sidebar has no registry because the panel composes its
  * own content and never resolves a key.
  */
-export class SidebarRegistry {
+export class SidebarRegistry
+{
   private readonly descriptors = new Map<string, SidebarViewDescriptor>()
 
-  register(descriptor: SidebarViewDescriptor): void {
+  register(descriptor: SidebarViewDescriptor): void
+  {
     if (this.descriptors.has(descriptor.key))
       throw new Error(`Sidebar view key ${JSON.stringify(descriptor.key)} is already registered`)
     this.descriptors.set(descriptor.key, descriptor)
   }
 
-  assertView(key: string): SidebarViewDescriptor {
+  assertView(key: string): SidebarViewDescriptor
+  {
     const descriptor = this.descriptors.get(key)
     if (!descriptor)
       throw new Error(`Unknown sidebar view: ${JSON.stringify(key)}`)
     return descriptor
   }
 
-  private forSide(side: SidebarSide): readonly SidebarViewDescriptor[] {
+  private forSide(side: SidebarSide): readonly SidebarViewDescriptor[]
+  {
     return [...this.descriptors.values()].filter((descriptor) => descriptor.side === side)
   }
 
   /** Registration order, which is what makes the first registered view a side's default. */
-  keysOf(side: SidebarSide): readonly string[] {
+  keysOf(side: SidebarSide): readonly string[]
+  {
     return this.forSide(side).map((descriptor) => descriptor.key)
   }
 }

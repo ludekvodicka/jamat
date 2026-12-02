@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer } from "electron"
 
 import type {
   AppClientUiBridge,
@@ -7,17 +7,17 @@ import type {
   AppClientUiBridgeListeners,
   AppClientUiIpcEventMap,
   AppClientUiIpcInvokeMap,
-} from '../shared/appClientUiIpc'
+} from "../shared/appClientUiIpc"
 import {
   AppClientUiBridgeCallsConst,
   AppClientUiBridgeEventsConst,
   AppClientUiChannelOwnersConst,
-} from '../shared/appClientUiIpc'
-import type { AutoUpdateApi } from '../shared/electron/autoUpdate/common/autoUpdateApi'
-import { AutoUpdateBridge } from '../shared/electron/autoUpdate/preload/autoUpdateBridge'
-import { invokeAppClientUi, onAppClientUiEvent } from '../shared/typedIpc'
-import { WindowGateway } from './windowGateway'
-import { WindowOrchestrator } from './windowOrchestrator'
+} from "../shared/appClientUiIpc"
+import type { AutoUpdateApi } from "../shared/electron/autoUpdate/common/autoUpdateApi"
+import { AutoUpdateBridge } from "../shared/electron/autoUpdate/preload/autoUpdateBridge"
+import { invokeAppClientUi, onAppClientUiEvent } from "../shared/typedIpc"
+import { WindowGateway } from "./windowGateway"
+import { WindowOrchestrator } from "./windowOrchestrator"
 
 const gateway = new WindowGateway()
 const orchestrator = new WindowOrchestrator()
@@ -38,16 +38,19 @@ type AppClientUiInvokeLoose = (channel: string, ...args: readonly unknown[]) => 
 type AppClientUiSubscribeLoose =
   (channel: string, callback: (...args: readonly unknown[]) => void | Promise<void>) => () => void
 
-class AppClientUiBridgeBuild {
-  static calls<T extends AppClientUiBridgeCallTable>(table: T): AppClientUiBridgeCalls<T> {
+class AppClientUiBridgeBuild
+{
+  static calls<T extends AppClientUiBridgeCallTable>(table: T): AppClientUiBridgeCalls<T>
+  {
     const built: Record<string, unknown> = {}
-    for (const [member, entry] of Object.entries(table)) {
-      if (typeof entry === 'string')
+    for (const [member, entry] of Object.entries(table))
+    {
+      if (typeof entry === "string")
         // `Object.entries` loses which channel the string is, so the wrapper is called in the shape
         // the walk holds. Which channels exist is checked where the table is declared.
         built[member] = (...args: readonly unknown[]) =>
           AppClientUiBridgeBuild.invoke(entry, args)
-      else if (entry !== null && typeof entry === 'object')
+      else if (entry !== null && typeof entry === "object")
         built[member] = AppClientUiBridgeBuild.calls(entry)
       else
         throw new Error(`Bridge table holds neither a channel nor a group at ${member}`)
@@ -59,27 +62,32 @@ class AppClientUiBridgeBuild {
 
   static listeners<T extends Readonly<Record<string, keyof AppClientUiIpcEventMap>>>(
     table: T,
-  ): AppClientUiBridgeListeners<T> {
+  ): AppClientUiBridgeListeners<T>
+  {
     const built: Record<string, unknown> = {}
     for (const [member, channel] of Object.entries(table))
-      built[member] = (callback: (...args: readonly unknown[]) => void | Promise<void>) => {
-        const owner = AppClientUiChannelOwnersConst[channel] ?? 'main'
-        switch (owner) {
-          case 'main': return (onAppClientUiEvent as AppClientUiSubscribeLoose)(channel, callback)
-          case 'gateway': return gateway.subscribe(channel, callback)
-          case 'orchestrator': return orchestrator.subscribe(channel, callback)
+      built[member] = (callback: (...args: readonly unknown[]) => void | Promise<void>) =>
+      {
+        const owner = AppClientUiChannelOwnersConst[channel] ?? "main"
+        switch (owner)
+        {
+          case "main": return (onAppClientUiEvent as AppClientUiSubscribeLoose)(channel, callback)
+          case "gateway": return gateway.subscribe(channel, callback)
+          case "orchestrator": return orchestrator.subscribe(channel, callback)
           default: throw new Error(`Unknown channel owner: ${String(owner)}`)
         }
       }
     return built as AppClientUiBridgeListeners<T>
   }
 
-  private static invoke(channel: keyof AppClientUiIpcInvokeMap, args: readonly unknown[]): Promise<unknown> {
-    const owner = AppClientUiChannelOwnersConst[channel] ?? 'main'
-    switch (owner) {
-      case 'main': return (invokeAppClientUi as AppClientUiInvokeLoose)(channel, ...args)
-      case 'gateway': return gateway.invoke(channel, ...args)
-      case 'orchestrator': return orchestrator.invoke(channel, ...args)
+  private static invoke(channel: keyof AppClientUiIpcInvokeMap, args: readonly unknown[]): Promise<unknown>
+  {
+    const owner = AppClientUiChannelOwnersConst[channel] ?? "main"
+    switch (owner)
+    {
+      case "main": return (invokeAppClientUi as AppClientUiInvokeLoose)(channel, ...args)
+      case "gateway": return gateway.invoke(channel, ...args)
+      case "orchestrator": return orchestrator.invoke(channel, ...args)
       default: throw new Error(`Unknown channel owner: ${String(owner)}`)
     }
   }
@@ -95,4 +103,4 @@ export const appClientUiBridge: AppClientUiBridge & { readonly autoUpdate: AutoU
   autoUpdate: AutoUpdateBridge.create(ipcRenderer),
 }
 
-contextBridge.exposeInMainWorld('appClient', appClientUiBridge)
+contextBridge.exposeInMainWorld("appClient", appClientUiBridge)

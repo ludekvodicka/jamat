@@ -1,4 +1,4 @@
-export type { WindowRole, WindowAppearance, WindowInfo } from '../../lib-orchestrator/clientApi/windowInfo.types'
+export type { WindowRole, WindowAppearance, WindowInfo } from "../../lib-orchestrator/clientApi/windowInfo.types"
 
 /**
  * What a window's name and colour may be. Both ends of this wire have to agree: the card offers
@@ -7,7 +7,8 @@ export type { WindowRole, WindowAppearance, WindowInfo } from '../../lib-orchest
  * pattern leaves the palette throwing. The same shape as the `*Limits` classes the library shares
  * with the renderer, in the package-level `shared/` both programs here already read.
  */
-export class WindowAppearanceLimits {
+export class WindowAppearanceLimits
+{
   static readonly nameCharacters = 80
   static readonly colorPattern = /^#[0-9a-f]{6}$/i
 }

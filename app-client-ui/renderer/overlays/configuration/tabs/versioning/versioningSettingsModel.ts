@@ -1,29 +1,29 @@
-import type { VersioningMode } from '../../../../../../lib-orchestrator/git/git.types'
+import type { VersioningMode } from "../../../../../../lib-orchestrator/git/git.types"
 import {
   VersioningSettings,
   type VersioningSettingsField,
   type VersioningSettingsValue,
-} from '../../../../../shared/versioningSettings'
+} from "../../../../../shared/versioningSettings"
 import {
   SettingsCard,
   type SettingsCardEffect,
   type SettingsCardInput,
   type SettingsCardState,
   type SettingsCardStep,
-} from '../../settingsCard'
+} from "../../settingsCard"
 
 export type VersioningSettingsModelState = SettingsCardState<VersioningSettingsValue>
 
 export type VersioningSettingsInput =
   | SettingsCardInput<VersioningSettingsValue>
-  | { input: 'mode'; value: VersioningMode }
-  | { input: 'diffTool'; value: VersioningSettingsValue['diffTool'] }
-  | { input: 'activateSessionOnCommit'; value: boolean }
-  | { input: 'returnToPreviousSessionAfterCommit'; value: boolean }
-  | { input: 'returnToPreviousSessionWithinMinutes'; value: number }
-  | { input: 'switchAfterIdleSeconds'; value: number }
-  | { input: 'closeCommitOnSuccess'; value: boolean }
-  | { input: 'finishCommitCommands'; value: VersioningSettingsValue['finishCommitCommands'] }
+  | { input: "mode"; value: VersioningMode }
+  | { input: "diffTool"; value: VersioningSettingsValue["diffTool"] }
+  | { input: "activateSessionOnCommit"; value: boolean }
+  | { input: "returnToPreviousSessionAfterCommit"; value: boolean }
+  | { input: "returnToPreviousSessionWithinMinutes"; value: number }
+  | { input: "switchAfterIdleSeconds"; value: number }
+  | { input: "closeCommitOnSuccess"; value: boolean }
+  | { input: "finishCommitCommands"; value: VersioningSettingsValue["finishCommitCommands"] }
 
 export type VersioningSettingsEffect = SettingsCardEffect<VersioningSettingsValue>
 
@@ -36,12 +36,15 @@ export type VersioningSettingsStep =
  * What is this file's own is the one control and how two values compare. The load, the save, the
  * "a save in flight is not unsaved work" rule and the reset are `SettingsCard`'s.
  */
-export class VersioningSettingsModel {
-  static initial(): VersioningSettingsStep {
+export class VersioningSettingsModel
+{
+  static initial(): VersioningSettingsStep
+  {
     return SettingsCard.initial()
   }
 
-  static isModified(state: VersioningSettingsModelState, field: VersioningSettingsField = 'mode'): boolean {
+  static isModified(state: VersioningSettingsModelState, field: VersioningSettingsField = "mode"): boolean
+  {
     return SettingsCard.isModified(state, (loaded, buffer) => VersioningSettings.fieldsOf(field)
       .every((key) => JSON.stringify(loaded[key]) === JSON.stringify(buffer[key])))
   }
@@ -49,8 +52,9 @@ export class VersioningSettingsModel {
   static transition(
     state: VersioningSettingsModelState,
     input: VersioningSettingsInput,
-    field: VersioningSettingsField = 'mode',
-  ): VersioningSettingsStep {
+    field: VersioningSettingsField = "mode",
+  ): VersioningSettingsStep
+  {
     const shared = SettingsCard.transition<VersioningSettingsValue, VersioningSettingsEffect>(
       state,
       input,
@@ -58,9 +62,9 @@ export class VersioningSettingsModel {
         .map((key) => [key, VersioningSettings.defaultValue()[key]])) }),
     )
     if (shared !== null) return shared
-    if (input.input === 'mode' || input.input === 'diffTool' || input.input === 'activateSessionOnCommit'
-      || input.input === 'returnToPreviousSessionAfterCommit' || input.input === 'returnToPreviousSessionWithinMinutes'
-      || input.input === 'switchAfterIdleSeconds' || input.input === 'closeCommitOnSuccess' || input.input === 'finishCommitCommands')
+    if (input.input === "mode" || input.input === "diffTool" || input.input === "activateSessionOnCommit"
+      || input.input === "returnToPreviousSessionAfterCommit" || input.input === "returnToPreviousSessionWithinMinutes"
+      || input.input === "switchAfterIdleSeconds" || input.input === "closeCommitOnSuccess" || input.input === "finishCommitCommands")
       return state.buffer === null
         ? SettingsCard.step(state)
         : SettingsCard.step({ ...state, buffer: { ...state.buffer, [input.input]: input.value } })

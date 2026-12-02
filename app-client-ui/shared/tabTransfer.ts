@@ -1,4 +1,4 @@
-export type { WorkspacePanelPresence, WorkspacePanelSnapshot, TabTransferPayload, TabMoveTarget, ClaimPanelResult, ReconcilePanelsResult, TabTransferLease } from '../../lib-orchestrator/clientApi/tabTransfer.types'
+export type { WorkspacePanelPresence, WorkspacePanelSnapshot, TabTransferPayload, TabMoveTarget, ClaimPanelResult, ReconcilePanelsResult, TabTransferLease } from "../../lib-orchestrator/clientApi/tabTransfer.types"
 /**
  * The panel keys, in the one file both processes read. They are SERIALIZED into saved layouts, so
  * changing the value of a member is a migration, while renaming the member itself is a compile
@@ -9,20 +9,21 @@ export type { WorkspacePanelPresence, WorkspacePanelSnapshot, TabTransferPayload
  * `terminal` panel's params. Renaming a key on the renderer's side alone left both of those quietly
  * answering about a key nobody registers any more.
  */
-export class PanelKeysConst {
-  static readonly welcome = 'welcome'
-  static readonly terminal = 'terminal'
-  static readonly fileViewer = 'fileViewer'
-  static readonly directoryViewer = 'directoryViewer'
-  static readonly probe = 'probe'
-  static readonly snapin = 'snapin'
-  static readonly usage = 'usage'
-  static readonly debug = 'debug'
+export class PanelKeysConst
+{
+  static readonly welcome = "welcome"
+  static readonly terminal = "terminal"
+  static readonly fileViewer = "fileViewer"
+  static readonly directoryViewer = "directoryViewer"
+  static readonly probe = "probe"
+  static readonly snapin = "snapin"
+  static readonly usage = "usage"
+  static readonly debug = "debug"
 }
 
 /** `prototype` is excluded because a class carries one and it is not a panel. */
 export type PanelKey =
-  typeof PanelKeysConst[Exclude<keyof typeof PanelKeysConst, 'prototype'>]
+  typeof PanelKeysConst[Exclude<keyof typeof PanelKeysConst, "prototype">]
 
 export interface TabTransferData {
   readonly types: readonly string[]
@@ -31,21 +32,23 @@ export interface TabTransferData {
 }
 
 export type TabDropPlacement =
-  | { kind: 'tab'; referencePanelId: string; index: number }
-  | { kind: 'group'; referenceGroupId: string }
+  | { kind: "tab"; referencePanelId: string; index: number }
+  | { kind: "group"; referenceGroupId: string }
   | {
-      kind: 'split'
+      kind: "split"
       referenceGroupId: string | null
-      direction: 'above' | 'below' | 'left' | 'right'
+      direction: "above" | "below" | "left" | "right"
     }
-  | { kind: 'empty' }
+  | { kind: "empty" }
 
-export class TabTransferDrag {
-  private static readonly customMimeConst = 'application/x-jamat-tab'
-  private static readonly textMimeConst = 'text/plain'
-  private static readonly textPrefixConst = 'jamat-tab:'
+export class TabTransferDrag
+{
+  private static readonly customMimeConst = "application/x-jamat-tab"
+  private static readonly textMimeConst = "text/plain"
+  private static readonly textPrefixConst = "jamat-tab:"
 
-  static write(dataTransfer: Pick<TabTransferData, 'setData'>, token: string): void {
+  static write(dataTransfer: Pick<TabTransferData, "setData">, token: string): void
+  {
     dataTransfer.setData(TabTransferDrag.customMimeConst, token)
     dataTransfer.setData(
       TabTransferDrag.textMimeConst,
@@ -54,8 +57,9 @@ export class TabTransferDrag {
   }
 
   static mayContainToken(
-    dataTransfer: Pick<TabTransferData, 'types'> | null,
-  ): boolean {
+    dataTransfer: Pick<TabTransferData, "types"> | null,
+  ): boolean
+  {
     if (dataTransfer === null)
       return false
     return dataTransfer.types.includes(TabTransferDrag.customMimeConst)
@@ -63,16 +67,19 @@ export class TabTransferDrag {
   }
 
   static tokenOf(
-    dataTransfer: Pick<TabTransferData, 'types' | 'getData'> | null,
-  ): string | null {
+    dataTransfer: Pick<TabTransferData, "types" | "getData"> | null,
+  ): string | null
+  {
     if (dataTransfer === null)
       return null
-    if (dataTransfer.types.includes(TabTransferDrag.customMimeConst)) {
+    if (dataTransfer.types.includes(TabTransferDrag.customMimeConst))
+    {
       const custom = dataTransfer.getData(TabTransferDrag.customMimeConst)
       if (custom.length > 0)
         return custom
     }
-    if (dataTransfer.types.includes(TabTransferDrag.textMimeConst)) {
+    if (dataTransfer.types.includes(TabTransferDrag.textMimeConst))
+    {
       const text = dataTransfer.getData(TabTransferDrag.textMimeConst)
       if (text.startsWith(TabTransferDrag.textPrefixConst)
         && text.length > TabTransferDrag.textPrefixConst.length)

@@ -1,5 +1,5 @@
-import type { CommandId } from '../../shared/commands'
-import type { CommandRegistry } from './commandRegistry'
+import type { CommandId } from "../../shared/commands"
+import type { CommandRegistry } from "./commandRegistry"
 
 /**
  * Running a menu command AT a named session, rather than at whatever is active when it is clicked.
@@ -12,68 +12,72 @@ import type { CommandRegistry } from './commandRegistry'
  * The items were drawn for one session and the confirm dialog names none, so nothing on screen says
  * otherwise.
  */
-export class SessionCommandRun {
+export class SessionCommandRun
+{
   /**
    * Every command whose target is a session. All of them take an id and nothing else: the one that
    * took a PLACE, `session.newHere`, belongs to a project row now, and the row's own menu runs it.
    */
   private static readonly targetedConst: ReadonlySet<CommandId> = new Set<CommandId>([
-    'session.details',
-    'session.clearAutomationState',
-    'session.newBeside',
-    'session.newInClaude',
-    'session.newInCodex',
-    'session.newInAntigravity',
-    'session.newReferenceBeside',
-    'session.newReferenceInClaude',
-    'session.newReferenceInCodex',
-    'session.newReferenceInAntigravity',
-    'session.fork',
-    'session.resume',
-    'session.restart',
-    'session.compact',
-    'session.showActions',
-    'session.showTodos',
-    'session.showProcesses',
-    'session.finish',
-    'session.commitSvn',
-    'session.commitGit',
-    'tab.openProjectFolder',
-    'session.openInVsCode',
-    'tab.copyProjectFolder',
-    'session.copyReference',
+    "session.details",
+    "session.clearAutomationState",
+    "session.newBeside",
+    "session.newInClaude",
+    "session.newInCodex",
+    "session.newInAntigravity",
+    "session.newReferenceBeside",
+    "session.newReferenceInClaude",
+    "session.newReferenceInCodex",
+    "session.newReferenceInAntigravity",
+    "session.fork",
+    "session.resume",
+    "session.restart",
+    "session.compact",
+    "session.showActions",
+    "session.showTodos",
+    "session.showProcesses",
+    "session.finish",
+    "session.commitSvn",
+    "session.commitGit",
+    "tab.openProjectFolder",
+    "session.openInVsCode",
+    "tab.copyProjectFolder",
+    "session.copyReference",
   ])
 
-  static targets(id: CommandId): boolean {
+  static targets(id: CommandId): boolean
+  {
     return SessionCommandRun.targetedConst.has(id)
   }
 
-  static at(commands: CommandRegistry, id: CommandId, sessionId: string, remoteEndpointId?: string): void {
-    switch (id) {
-      case 'session.details':
-      case 'session.clearAutomationState':
-      case 'session.newBeside':
-      case 'session.newInClaude':
-      case 'session.newInCodex':
-      case 'session.newInAntigravity':
-      case 'session.newReferenceBeside':
-      case 'session.newReferenceInClaude':
-      case 'session.newReferenceInCodex':
-      case 'session.newReferenceInAntigravity':
-      case 'session.fork':
-      case 'session.resume':
-      case 'session.restart':
-      case 'session.compact':
-      case 'session.showActions':
-      case 'session.showTodos':
-      case 'session.showProcesses':
-      case 'session.finish':
-      case 'session.commitSvn':
-      case 'session.commitGit':
-      case 'tab.openProjectFolder':
-      case 'session.openInVsCode':
-      case 'tab.copyProjectFolder':
-      case 'session.copyReference':
+  static at(commands: CommandRegistry, id: CommandId, sessionId: string, remoteEndpointId?: string): void
+  {
+    switch (id)
+    {
+      case "session.details":
+      case "session.clearAutomationState":
+      case "session.newBeside":
+      case "session.newInClaude":
+      case "session.newInCodex":
+      case "session.newInAntigravity":
+      case "session.newReferenceBeside":
+      case "session.newReferenceInClaude":
+      case "session.newReferenceInCodex":
+      case "session.newReferenceInAntigravity":
+      case "session.fork":
+      case "session.resume":
+      case "session.restart":
+      case "session.compact":
+      case "session.showActions":
+      case "session.showTodos":
+      case "session.showProcesses":
+      case "session.finish":
+      case "session.commitSvn":
+      case "session.commitGit":
+      case "tab.openProjectFolder":
+      case "session.openInVsCode":
+      case "tab.copyProjectFolder":
+      case "session.copyReference":
         commands.execute(id, { sessionId, ...(remoteEndpointId ? { remoteEndpointId } : {}) })
         return
       default:

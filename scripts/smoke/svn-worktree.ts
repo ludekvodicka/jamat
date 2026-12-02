@@ -869,11 +869,6 @@ class SmokeSvnWorktree extends SmokeHarness {
     if (process.argv.includes('--matrix-externals')) { await this.checkExternalCarrier(); await this.checkExternalMoves(); await this.checkNestedPins(); return }
     if (process.argv.includes('--external-carrier')) { await this.checkExternalCarrier(); return }
     if (process.argv.includes('--matrix-conflicts')) { await this.checkTextAndProperty(); await this.checkNewFlow(['NF02'], 60); await this.checkIncidentSameName(); return }
-    if (process.argv.includes('--matrix-moves')) {
-      await new ConflictShapesSpike({ root: join(this.root, 'conflict-moves'), svn: this.svn, check: (description, condition) => this.check(description, condition),
-        anonymized: (text, placeholders) => this.anonymized(text, placeholders) }).moves()
-      return
-    }
     if (process.argv.includes('--matrix-scope')) { await this.checkCreateOwners(); return }
     if (process.argv.includes('--matrix-seed')) { await SvnSeedScenarios.run(this.root); return }
     if (process.argv.includes('--matrix-recovery')) { await this.checkNewFlow(['E07', 'E08']); return }

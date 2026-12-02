@@ -1,10 +1,10 @@
 import type {
   HostDebugRuntimeRow,
   HostDebugStatus,
-} from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { DebugTimeFormat } from '../debugTimeFormat'
-import { HostDebugFormat } from './hostDebugFacts'
-import { HostDebugModel } from './hostDebugModel'
+} from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { DebugTimeFormat } from "../debugTimeFormat"
+import { HostDebugFormat } from "./hostDebugFacts"
+import { HostDebugModel } from "./hostDebugModel"
 
 /**
  * What every node of the host tree draws the same way. The header is on all of them on purpose:
@@ -15,12 +15,13 @@ export function HostHeader(props: {
   onRefresh: () => void
   /** Whatever else this node offers, which is the ping and the start on the overview alone. */
   children?: React.ReactNode
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { status } = props
   return (
     <header className="jamat-debug-host__head">
       <span className="jamat-debug-host__headline">
-        {status ? HostDebugModel.headline(status).text : 'Reading the Host…'}
+        {status ? HostDebugModel.headline(status).text : "Reading the Host…"}
       </span>
       {status && (
         <>
@@ -41,12 +42,13 @@ export function HostHeader(props: {
 /** A verdict reads as a word, and the one word that is not the good one is marked as such. */
 export function HostVerdict(
   props: { label: string; value: string; good: string },
-): React.JSX.Element {
+): React.JSX.Element
+{
   return (
     <span
       className={props.value === props.good
-        ? 'jamat-debug-host__verdict'
-        : 'jamat-debug-host__verdict jamat-debug-host__verdict--off'}
+        ? "jamat-debug-host__verdict"
+        : "jamat-debug-host__verdict jamat-debug-host__verdict--off"}
     >
       {`${props.label}: ${props.value}`}
     </span>
@@ -55,7 +57,8 @@ export function HostVerdict(
 
 export function HostFacts(
   props: { title: string; facts: readonly [string, string][] },
-): React.JSX.Element {
+): React.JSX.Element
+{
   return (
     <section className="jamat-debug-host__block">
       <h2 className="jamat-debug-host__title">{props.title}</h2>
@@ -77,7 +80,8 @@ export function HostFacts(
  */
 export function HostRuntimesTable(
   props: { rows: readonly HostDebugRuntimeRow[] },
-): React.JSX.Element {
+): React.JSX.Element
+{
   if (props.rows.length === 0)
     return <p className="jamat-debug-host__empty">The Host is holding no runtime.</p>
   return (
@@ -99,7 +103,7 @@ export function HostRuntimesTable(
         {props.rows.map((row) => (
           <tr key={`${row.runtimeSessionId}:${row.generation}`}>
             <td>{row.runtimeSessionId}</td>
-            <td>{row.orphan ? 'orphan' : row.sessionTitle ?? '—'}</td>
+            <td>{row.orphan ? "orphan" : row.sessionTitle ?? "—"}</td>
             <td>{HostDebugFormat.life(row)}</td>
             <td>{HostDebugFormat.number(row.pid)}</td>
             <td>{row.generation}</td>
@@ -115,7 +119,8 @@ export function HostRuntimesTable(
 }
 
 /** What a node draws before the first read answers, so no screen is blank without saying why. */
-export function HostWaiting(props: { problem: string | null }): React.JSX.Element {
+export function HostWaiting(props: { problem: string | null }): React.JSX.Element
+{
   if (props.problem !== null)
     return <p className="jamat-debug-host__problem" role="alert">{props.problem}</p>
   return <p className="jamat-debug-host__empty">Reading the Host…</p>

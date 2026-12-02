@@ -13,13 +13,11 @@
     "test:relay": "pnpm -C app-relay test",
     "typecheck:relay": "pnpm -C app-relay typecheck",
     "typecheck": "bun check --no-script -p app-host && bun check --no-script -p lib-orchestrator && bun check --no-script -p app-codex && bun check --no-script -p tsconfig.json && pnpm -C app-client-ui run typecheck && pnpm -C app-client-cli run typecheck && bun scripts/checks/skills-adapters-identical.ts && bun check --no-script -p MiniWolService && bun check --no-script -p app-launcher && bun check --no-script -p app-gateway && bun check --no-script -p app-orchestrator",
-    "test": "pnpm -C app-host run test && pnpm -C lib-orchestrator run test && pnpm -C app-client-ui run test && pnpm -C app-client-cli run test && pnpm -C MiniWolService run test && node --import ./scripts/checks/test-tmpdir.mjs --import tsx --test app-codex/app/*.test.ts app-launcher/app/*.test.ts scripts/dev/*.test.ts scripts/release/*.test.ts scripts/setup/*.test.ts scripts/smoke/*.test.ts && node --import ./scripts/checks/test-tmpdir.mjs --test scripts/checks/session-automation-groups.test.mjs && pnpm -C app-gateway test && pnpm -C app-orchestrator test",
-    "smoke:host": "tsx scripts/smoke/host.ts",
+    "test": "bun scripts/checks/test-all.ts",
+    "test:affected": "bun scripts/checks/test-affected.ts",
+    "smoke:all": "tsx scripts/smoke/smokeAll.ts",
     "smoke:codex-identity": "tsx scripts/smoke/codex-identity.ts",
     "smoke:packaged-host": "tsx scripts/smoke/packaged-host.ts",
-    "smoke:file-changes": "tsx scripts/smoke/file-changes.ts",
-    "smoke:file-viewer": "tsx scripts/smoke/file-viewer.ts",
-    "smoke:project-manager": "tsx scripts/smoke/project-manager.ts",
     "smoke:rate-monitor": "tsx scripts/smoke/rate-monitor.ts",
     "smoke:remote-app": "tsx scripts/smoke/remote-app.ts",
     "smoke:remote-control": "tsx scripts/smoke/remote-control.ts",
@@ -27,7 +25,6 @@
     "smoke:svn-worktree": "tsx scripts/smoke/svn-worktree.ts",
     "smoke:worktrees-acceptance": "tsx scripts/smoke/worktreesAcceptance.ts",
     "smoke:terminal": "tsx scripts/smoke/terminal.ts",
-    "smoke:terminal-detector": "tsx scripts/smoke/terminal-detector.ts",
     "smoke:ui": "tsx scripts/smoke/ui.ts",
     "smoke:latency": "tsx scripts/smoke/latency.ts",
     "setup:remarkable-sidecar": "bun scripts/setup/prepare-remarkable-sidecar.ts",
@@ -43,6 +40,7 @@
     "package:ui:win:dir": "pnpm release:resources && pnpm -C app-client-ui run dist:dir && pnpm check:packaged-resources",
     "package:ui:win:when-stale": "bun scripts/release/package-when-stale.ts",
     "smoke:remarkable-sidecar-package": "tsx scripts/smoke/remarkable-sidecar-package.ts",
+    "test:times": "bun scripts/dev/test-times.ts",
     "dev:capture-workstate": "bun scripts/dev/capture-workstate.ts",
     "dev:conflict-testbed": "bun scripts/dev/make-conflict-testbed.ts",
     "dev:demo": "bun scripts/dev/make-demo-profile.ts",
@@ -55,11 +53,11 @@
     "node": ">=22.19.0"
   },
   "dependencies": {
-    "tsx": "4.22.0",
-    "typescript": "5.9.3"
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
   },
   "devDependencies": {
-    "@types/node": "22.16.5",
+    "@types/node": "26.6.11",
     "@types/ws": "8.18.1",
     "bun": "1.4.5",
     "ws": "8.21.1"

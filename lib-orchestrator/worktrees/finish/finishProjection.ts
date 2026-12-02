@@ -53,8 +53,11 @@ export class FinishProjection {
     const removed: SvnActionPass[] = execution.removal === 'removed' && state.step !== 'removing' && removedAt !== undefined && removedAt >= execution.startedAt
       ? [{ stage: 'removing', startedAt: Math.min(removedAt, execution.removalAt ?? Math.max(execution.startedAt, state.approvedAt ?? 0, FinishProjection.permittedAt(state),
         ...verified.map((pass) => pass.endedAt))), endedAt: removedAt, result: 'done' }] : []
+    // A pass has no id of its own: of two passes that began together, the one that ended first leads,
+    // then its stage and run tell them apart.
     return [...journal, ...FinishProjection.fixingPasses(state, execution.startedAt), ...checks, ...approved, ...verified, ...removed]
-      .sort((a, b) => a.startedAt - b.startedAt)
+      .sort((a, b) => a.startedAt - b.startedAt || a.endedAt - b.endedAt || a.stage.localeCompare(b.stage)
+        || (a.runId ?? '').localeCompare(b.runId ?? ''))
   }
 
   /**
@@ -205,6 +208,8 @@ export class FinishProjection {
       case 'worker-lost': case 'host-unhealthy': return 'not-stopped'
       case 'changed-outside': case 'auth': case 'never-started': case 'svn-failed': return 'svn-failed'
       case 'worker-busy': return 'worker-busy'
+      // A Discard request stands only where no Finish runs, so no SVN action shows it.
+      case 'discard-requested': throw new Error('A Discard request has no SVN action')
       case 'removal-blocked': case 'locked': case 'pinned-external': return kind
       default: throw new Error(`Unknown worktree wait: ${JSON.stringify(kind satisfies never)}`)
     }

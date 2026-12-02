@@ -1,27 +1,28 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { SessionSetupAgreement } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { ErrorText } from '../../../shared/errorText'
-import type { TerminalTarget } from '../../../shared/terminalTarget'
-import { IpcFailure } from '../../ipc/ipcFailure'
-import { SessionNodeState } from '../../views/sessionsTree/sessionNodeState'
-import { ChoiceCard, ChoiceRow } from '../../widgets/choiceCards'
-import { type FinalizeAgreement, FinalizeCatalog, type SessionFinalizePorts } from './finalizeCatalog'
+import type { SessionSetupAgreement } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { ErrorText } from "../../../shared/errorText"
+import type { TerminalTarget } from "../../../shared/terminalTarget"
+import { IpcFailure } from "../../ipc/ipcFailure"
+import { SessionNodeState } from "../../views/sessionsTree/sessionNodeState"
+import { ChoiceCard, ChoiceRow } from "../../widgets/choiceCards"
+import { type FinalizeAgreement, FinalizeCatalog, type SessionFinalizePorts } from "./finalizeCatalog"
 import {
   FinalizeAgreements,
   FinalizeAsks,
   FinalizeWorking,
   type FinalizeOpenRequest,
   type FinalizeSessionFacts,
-} from './finalizeModel'
-import './finalize.css'
-import { AppControl } from '../../ipc/appControl'
-import { WorkflowPortsOf } from '../../workflow/workflowPorts'
+} from "./finalizeModel"
+import "./finalize.css"
+import { AppControl } from "../../ipc/appControl"
+import { WorkflowPortsOf } from "../../workflow/workflowPorts"
 
 export function FinalizeOverlay(props: {
   request: FinalizeOpenRequest
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const card = useRef<HTMLDivElement | null>(null)
   const inFlight = useRef(false)
   const mounted = useRef(false)
@@ -45,26 +46,31 @@ export function FinalizeOverlay(props: {
     questions: ask.questions.filter((entry) => !completed.current.has(entry.specId)),
   }
   const submitLabel = FinalizeAsks.submitLabelOf(remainingAsk, chosen)
-  const danger = remainingAsk.questions.some((entry) => {
+  const danger = remainingAsk.questions.some((entry) =>
+  {
     const choiceId = chosen.get(entry.specId) ?? entry.question.chosenDefault
     return entry.question.choices.find((choice) => choice.id === choiceId)?.danger === true
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     mounted.current = true
     const restore = document.activeElement
     card.current?.focus()
-    return () => {
+    return () =>
+    {
       mounted.current = false
       if (restore instanceof HTMLElement) restore.focus()
     }
   }, [])
 
-  const close = (): void => {
+  const close = (): void =>
+  {
     if (!inFlight.current) props.onClose()
   }
 
-  const choose = (specId: string, choiceId: string): void => {
+  const choose = (specId: string, choiceId: string): void =>
+  {
     if (inFlight.current || completed.current.has(specId)) return
     setChosen((current) => new Map(current).set(specId, choiceId))
     setError(null)
@@ -72,40 +78,46 @@ export function FinalizeOverlay(props: {
     setWorking(null)
   }
 
-  const submit = async (agreed?: { specId: string; agreement: FinalizeAgreement }): Promise<void> => {
+  const submit = async (agreed?: { specId: string; agreement: FinalizeAgreement }): Promise<void> =>
+  {
     if (inFlight.current) return
     inFlight.current = true
     setBusy(true)
     setError(null)
     setAgreement(null)
     setWorking(null)
-    for (const entry of ask.questions) {
+    for (const entry of ask.questions)
+    {
       if (completed.current.has(entry.specId)) continue
       const choiceId = chosen.get(entry.specId) ?? entry.question.chosenDefault
       const choice = entry.question.choices.find((candidate) => candidate.id === choiceId)
       if (choice === undefined)
         throw new Error(`Unknown finalize choice: ${JSON.stringify(choiceId)}`)
       if (choice.submitLabel === null) continue
-      try {
+      try
+      {
         const answer = await FinalizeCatalog.byId(entry.specId)
           .perform(choiceId, ports, agreed?.specId === entry.specId ? agreed.agreement : {})
         if (!mounted.current) return
         const asked = FinalizeAgreements.of(answer)
-        if (asked !== null) {
+        if (asked !== null)
+        {
           inFlight.current = false
           setBusy(false)
           setAgreement({ specId: entry.specId, setup: asked })
           return
         }
         const stillWorking = FinalizeWorking.of(answer)
-        if (stillWorking !== null) {
+        if (stillWorking !== null)
+        {
           inFlight.current = false
           setBusy(false)
           setWorking({ specId: entry.specId, detail: stillWorking })
           return
         }
         const failure = IpcFailure.of(answer, choice.title)
-        if (failure !== null) {
+        if (failure !== null)
+        {
           inFlight.current = false
           setBusy(false)
           setError(failure)
@@ -113,9 +125,11 @@ export function FinalizeOverlay(props: {
         }
         completed.current = new Set(completed.current).add(entry.specId)
         // A press of this window that started an action brings its workflow forward; a peer's or the CLI's opens nothing.
-        if (ask.target.kind === 'local' && entry.question.startsWorkflow?.includes(choiceId) === true)
+        if (ask.target.kind === "local" && entry.question.startsWorkflow?.includes(choiceId) === true)
           WorkflowPortsOf.openWorkflow(ask.target.sessionId)
-      } catch (thrown: unknown) {
+      }
+      catch (thrown: unknown)
+      {
         inFlight.current = false
         if (!mounted.current) return
         setBusy(false)
@@ -129,7 +143,8 @@ export function FinalizeOverlay(props: {
   return (
     <div
       className="jamat-finalize"
-      onMouseDown={(event) => {
+      onMouseDown={(event) =>
+      {
         if (event.target === event.currentTarget) close()
       }}
     >
@@ -173,7 +188,7 @@ export function FinalizeOverlay(props: {
                     note={choice.note}
                     glyph={choice.glyph}
                     chosen={(chosen.get(entry.specId) ?? entry.question.chosenDefault) === choice.id}
-                    refusal={completed.current.has(entry.specId) ? 'Already completed' : null}
+                    refusal={completed.current.has(entry.specId) ? "Already completed" : null}
                     danger={choice.danger}
                     onChoose={() => choose(entry.specId, choice.id)}
                   />
@@ -210,12 +225,12 @@ export function FinalizeOverlay(props: {
               ? (
                   <button
                     className={`jamat-finalize__button jamat-finalize__button--primary${
-                      danger ? ' jamat-finalize__button--danger' : ''}`}
+                      danger ? " jamat-finalize__button--danger" : ""}`}
                     type="button"
                     disabled={busy}
                     onClick={() => void submit()}
                   >
-                    {busy ? 'Working…' : submitLabel}
+                    {busy ? "Working…" : submitLabel}
                   </button>
                 )
               : (
@@ -244,7 +259,8 @@ export function FinalizeOverlay(props: {
 }
 
 /** Read-only: the dialog shows where the session stands and never moves it between groups. */
-function FinalizeSessionFactsLine(props: { facts: FinalizeSessionFacts }): React.JSX.Element {
+function FinalizeSessionFactsLine(props: { facts: FinalizeSessionFacts }): React.JSX.Element
+{
   const { glyph, group, note } = props.facts
   return (
     <dl className="jamat-finalize__facts" aria-label="Session state">
@@ -274,22 +290,24 @@ function FinalizeSessionFactsLine(props: { facts: FinalizeSessionFacts }): React
   )
 }
 
-export class FinalizePorts {
-  static of(target: TerminalTarget): SessionFinalizePorts {
-    if (target.kind === 'local')
+export class FinalizePorts
+{
+  static of(target: TerminalTarget): SessionFinalizePorts
+  {
+    if (target.kind === "local")
       return {
-        finalize: (acknowledgeSetup) => AppControl.sessionsDone('sessions.finalize', {
+        finalize: (acknowledgeSetup) => AppControl.sessionsDone("sessions.finalize", {
           session: AppControl.sessionOf(target.sessionId),
           ...(acknowledgeSetup === undefined ? {} : { acknowledgeSetup }),
         }),
-        finishWorktree: (choice, agreement) => AppControl.sessionsDone('sessions.finishWorktree', {
+        finishWorktree: (choice, agreement) => AppControl.sessionsDone("sessions.finishWorktree", {
           session: AppControl.sessionOf(target.sessionId),
           choice,
           ...(agreement.acknowledgeSetup === undefined ? {} : { acknowledgeSetup: agreement.acknowledgeSetup }),
           ...(agreement.confirmWorking === true ? { confirmWorking: true } : {}),
         }),
       }
-    else if (target.kind === 'remote')
+    else if (target.kind === "remote")
       return {
         finalize: (acknowledgeSetup) => window.appClient.remote.finalizeSession(
           target.remoteEndpointId,
@@ -297,8 +315,9 @@ export class FinalizePorts {
           acknowledgeSetup,
         ),
         // A peer finishes through `sessions.finalize`: Commit is its only worktree press.
-        finishWorktree: (choice, agreement) => {
-          if (choice !== 'commit') throw new Error(`A remote finalize ask cannot ${choice} a worktree`)
+        finishWorktree: (choice, agreement) =>
+        {
+          if (choice !== "commit") throw new Error(`A remote finalize ask cannot ${choice} a worktree`)
           return window.appClient.remote.finalizeSession(target.remoteEndpointId, target.sessionId, agreement.acknowledgeSetup)
         },
       }
@@ -307,18 +326,22 @@ export class FinalizePorts {
   }
 }
 
-class FinalizeKeys {
+class FinalizeKeys
+{
   static handle(
     event: React.KeyboardEvent,
     surface: { submit: () => void; close: () => void },
-  ): void {
-    if (event.key === 'Tab') return event.preventDefault()
+  ): void
+  {
+    if (event.key === "Tab") return event.preventDefault()
     if (event.ctrlKey || event.altKey || event.metaKey) return
-    if (event.key === 'Escape') {
+    if (event.key === "Escape")
+    {
       event.preventDefault()
       return surface.close()
     }
-    if (event.key === 'Enter') {
+    if (event.key === "Enter")
+    {
       event.preventDefault()
       surface.submit()
     }

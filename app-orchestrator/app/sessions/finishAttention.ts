@@ -92,7 +92,7 @@ export class FinishAttention {
     return {
       sessionId: session.sessionId,
       key,
-      title: `${FinishAttention.titleOf(action?.kind)}: ${session.title}`,
+      title: `${FinishAttention.titleOf(session.worktreeView?.wait?.kind === 'discard-requested' ? 'discard' : action?.kind)}: ${session.title}`,
       // An `update-main` notice body reads only the UPDATE action; a lifecycle reason beside it belongs to the Finish.
       body: action?.kind === 'update-main'
         ? action.summary ?? action.needs ?? ''

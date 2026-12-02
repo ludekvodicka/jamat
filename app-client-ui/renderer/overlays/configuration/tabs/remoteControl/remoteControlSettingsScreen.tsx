@@ -1,18 +1,18 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import { AppClientUiReport } from '../../../../../shared/appClientUiReport'
-import type { RemoteSettingsSnapshotDto } from '../../../../../shared/remoteSettingsSnapshot'
-import { IpcSnapshotReader } from '../../../../ipc/ipcSnapshotReader'
-import './remoteControlSettings.css'
+import { AppClientUiReport } from "../../../../../shared/appClientUiReport"
+import type { RemoteSettingsSnapshotDto } from "../../../../../shared/remoteSettingsSnapshot"
+import { IpcSnapshotReader } from "../../../../ipc/ipcSnapshotReader"
+import "./remoteControlSettings.css"
 import {
   RemoteControlSettingsEffects,
   type RemoteControlSettingsPorts,
-} from './remoteControlSettingsEffects'
+} from "./remoteControlSettingsEffects"
 import {
   RemoteControlSettingsModel,
   type RemoteControlSettingsModelState,
   type RemoteControlSettingsOutcome,
-} from './remoteControlSettingsModel'
+} from "./remoteControlSettingsModel"
 
 /** What a screen's own body is handed, once there is a document to draw at all. */
 export interface RemoteControlBodyProps {
@@ -32,7 +32,8 @@ export interface RemoteControlBodyProps {
 export function RemoteControlSettingsScreen(props: {
   onDirtyChange: (dirty: boolean) => void
   Body: (body: RemoteControlBodyProps) => React.JSX.Element
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [start] = useState(() => RemoteControlSettingsModel.initial())
   const [state, setState] = useState<RemoteControlSettingsModelState>(start.state)
   const stateRef = useRef(start.state)
@@ -40,19 +41,23 @@ export function RemoteControlSettingsScreen(props: {
   const dirtyChange = useRef(props.onDirtyChange)
   const mounted = useRef(true)
   dirtyChange.current = props.onDirtyChange
-  useEffect(() => {
+  useEffect(() =>
+  {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const [ports] = useState<RemoteControlSettingsPorts>(() => {
+  const [ports] = useState<RemoteControlSettingsPorts>(() =>
+  {
     const self: RemoteControlSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         if (!mounted.current) return
         const step = RemoteControlSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         const modified = RemoteControlSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -69,16 +74,17 @@ export function RemoteControlSettingsScreen(props: {
    * coalesces them. A command's own answer says only whether it was taken; what it CHANGED arrives
    * here.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     const reader = new IpcSnapshotReader<RemoteSettingsSnapshotDto>(
       {
-        subject: 'The remote control settings',
+        subject: "The remote control settings",
         read: () => window.appClient.remoteSettings.get(),
         subscribe: (onChanged) => window.appClient.onRemoteChanged(onChanged),
         reportError: (message) => AppClientUiReport.error(message),
       },
-      (snapshot) => ports.dispatch({ input: 'snapshot', value: snapshot }),
-      (problem) => ports.dispatch({ input: 'read-problem', problem }),
+      (snapshot) => ports.dispatch({ input: "snapshot", value: snapshot }),
+      (problem) => ports.dispatch({ input: "read-problem", problem }),
     )
     return reader.start()
   }, [ports])
@@ -106,7 +112,8 @@ export function RemoteControlSettingsScreen(props: {
 
 export function RemoteOutcomeLine(props: {
   outcome: RemoteControlSettingsOutcome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { outcome } = props
   return outcome.failed
     ? <p className="jamat-configuration__problem" role="alert">{outcome.text}</p>

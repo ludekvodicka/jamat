@@ -9,16 +9,17 @@ import { WindowsHeldFile } from './windowsHeldFile'
  * Canonical home of the helper both app-host and app-client-ui carried a copy of. The Host's version
  * used to differ by an ACL half that guarded its token; that mechanism was deleted on 2026-08-10.
  *
- * **Four differences are left, and a fix here reaches the Host only by hand**, since no import may
+ * **Three differences are left, and a fix here reaches the Host only by hand**, since no import may
  * leave that package. This copy takes a file mode per call, which the Host has no use for; the
  * Host's copy instead pins `0o700` on the directory it creates and exposes `ownerOnlyFileMode()`,
  * which two of its files call. This copy also has the asynchronous pair below, which the client's
  * main process needs and the Host does not: the Host writes its descriptor once per boot, while the
- * client rewrites the session records from a timer that shares a loop with every keystroke. That
- * rewrite rate is also why this copy retries a rename onto a file a scanner still holds
- * (`WindowsHeldFile`): the Host's single boot write has not met that refusal. None of the four is
- * accidental, and this paragraph is the only thing keeping the two in step - so it is the first
- * thing to update when any of them changes.
+ * client rewrites the session records from a timer that shares a loop with every keystroke. Both
+ * copies retry a rename onto a file a scanner still holds, this one through `WindowsHeldFile`, the
+ * Host's through its own copy of the same pauses, because no import may leave that package; the
+ * Host's synchronous write gained it on 2026-12-01, when a held file was first proven to refuse it.
+ * None of the three is accidental, and this paragraph is the only thing keeping the two in step - so
+ * it is the first thing to update when any of them changes.
  */
 export class AtomicJsonFile {
   /** Machine state: nobody but this user has any business reading it. */

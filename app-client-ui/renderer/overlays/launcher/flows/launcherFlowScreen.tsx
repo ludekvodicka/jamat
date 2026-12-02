@@ -1,9 +1,9 @@
-import type { SessionSetupAgreement } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { CreateScreenModel } from '../create/createScreenModel'
-import { LauncherLabels } from '../launcherLabels'
-import { FlowCatalog } from './flowCatalog'
-import './flows.css'
-import type { FlowScreenInput, FlowScreenState } from './flowScreenModel'
+import type { SessionSetupAgreement } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { CreateScreenModel } from "../create/createScreenModel"
+import { LauncherLabels } from "../launcherLabels"
+import { FlowCatalog } from "./flowCatalog"
+import "./flows.css"
+import type { FlowScreenInput, FlowScreenState } from "./flowScreenModel"
 
 /**
  * The frame a flow's form is drawn in.
@@ -15,7 +15,8 @@ import type { FlowScreenInput, FlowScreenState } from './flowScreenModel'
 export function LauncherFlowScreen(props: {
   state: FlowScreenState
   dispatch: (input: FlowScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { state, dispatch } = props
   const flow = FlowCatalog.byId(state.flowId)
   // No cast: `SessionFlowSpec` defaults both its parameters to `unknown`, so `flow.Form` already
@@ -39,7 +40,7 @@ export function LauncherFlowScreen(props: {
       <Form
         state={state.form}
         problem={state.problem}
-        dispatch={(value: unknown) => dispatch({ input: 'formInput', value })}
+        dispatch={(value: unknown) => dispatch({ input: "formInput", value })}
       />
 
       <div className="jamat-launcher-flows__start">
@@ -47,7 +48,7 @@ export function LauncherFlowScreen(props: {
           className="jamat-launcher__start-button"
           type="button"
           disabled={state.submitting}
-          onClick={() => dispatch({ input: 'activate' })}
+          onClick={() => dispatch({ input: "activate" })}
         >
           Start session
           <span className="jamat-launcher__key"> Enter</span>
@@ -76,7 +77,8 @@ export function LauncherFlowScreen(props: {
 function SetupAgreement(props: {
   setup: SessionSetupAgreement
   dispatch: (input: FlowScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { setup, dispatch } = props
   return (
     <div className="jamat-launcher__agreement">
@@ -91,7 +93,7 @@ function SetupAgreement(props: {
       <button
         className="jamat-launcher__acknowledge"
         type="button"
-        onClick={() => dispatch({ input: 'acknowledgeSetup' })}
+        onClick={() => dispatch({ input: "acknowledgeSetup" })}
       >
         I understand, run them
       </button>
@@ -99,33 +101,37 @@ function SetupAgreement(props: {
   )
 }
 
-class FlowScreenText {
+class FlowScreenText
+{
   /** What was already decided one screen back, read-only here so it is visible but not re-asked. */
-  static carriedOf(state: FlowScreenState): string {
+  static carriedOf(state: FlowScreenState): string
+  {
     const options = state.options
     const title = CreateScreenModel.titleOf(options, options.token)
     const parts = [
-      title ?? 'unnamed',
+      title ?? "unnamed",
       LauncherLabels.agentLabelOf(options.agentId),
       FlowScreenText.isolationOf(state),
     ]
-    return parts.join(' · ')
+    return parts.join(" · ")
   }
 
-  private static isolationOf(state: FlowScreenState): string {
+  private static isolationOf(state: FlowScreenState): string
+  {
     const options = state.options
     const suggested = FlowScreenText.suggestsWorktree(state)
-    if (!options.worktree && !suggested) return 'no worktree'
+    if (!options.worktree && !suggested) return "no worktree"
     const preview = CreateScreenModel.worktreePreviewOf(
       { ...options, worktree: true },
       options.token,
     )
-    if (preview === null) return 'no worktree'
+    if (preview === null) return "no worktree"
     return `Worktree ${preview.slug}`
   }
 
-  private static suggestsWorktree(state: FlowScreenState): boolean {
+  private static suggestsWorktree(state: FlowScreenState): boolean
+  {
     const composed = FlowCatalog.byId(state.flowId).composeOf(state.form)
-    return 'problem' in composed ? false : composed.worktreeSuggested
+    return "problem" in composed ? false : composed.worktreeSuggested
   }
 }

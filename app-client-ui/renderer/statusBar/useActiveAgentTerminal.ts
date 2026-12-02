@@ -1,21 +1,21 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from "react"
 
 import type {
   SessionAgentId,
   SessionInfo,
   SessionsSnapshot,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { RemoteConnectionsSnapshot } from '../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import { TerminalTargetCodec } from '../../shared/terminalTarget'
-import type { SnapshotStore } from '../ipc/snapshotStore'
-import type { ActiveTerminalReading, ActiveTerminalStore } from '../shell/activeTerminalStore'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { RemoteConnectionsSnapshot } from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import { TerminalTargetCodec } from "../../shared/terminalTarget"
+import type { SnapshotStore } from "../ipc/snapshotStore"
+import type { ActiveTerminalReading, ActiveTerminalStore } from "../shell/activeTerminalStore"
 
 export interface ActiveAgentTerminal {
   accountId?: string
   remoteEndpointId?: string
   sessionId: string
   agentId: SessionAgentId
-  life: 'starting' | 'live' | 'ended' | 'lost'
+  life: "starting" | "live" | "ended" | "lost"
 }
 
 /**
@@ -32,12 +32,15 @@ export function useActiveAgentTerminal(
   active: ActiveTerminalStore,
   sessions: SnapshotStore<SessionsSnapshot>,
   remote?: SnapshotStore<RemoteConnectionsSnapshot>,
-): ActiveAgentTerminal | null {
-  const subscribe = useCallback((onChanged: () => void) => {
+): ActiveAgentTerminal | null
+{
+  const subscribe = useCallback((onChanged: () => void) =>
+  {
     const stopActive = active.subscribe(onChanged)
     const stopSessions = sessions.subscribe(onChanged)
     const stopRemote = remote?.subscribe(onChanged)
-    return () => {
+    return () =>
+    {
       stopActive()
       stopSessions()
       stopRemote?.()
@@ -47,7 +50,8 @@ export function useActiveAgentTerminal(
   // fresh object on every read would be a fresh identity - the bar would then re-render for every
   // revision, including the ones that said nothing about this tab.
   const held = useRef<ActiveAgentTerminal | null>(null)
-  const read = useCallback((): ActiveAgentTerminal | null => {
+  const read = useCallback((): ActiveAgentTerminal | null =>
+  {
     const next = ActiveAgentTerminals.of(active.current(), sessions.current().snapshot, remote?.current().snapshot)
     if (!ActiveAgentTerminals.same(held.current, next))
       held.current = next
@@ -56,16 +60,18 @@ export function useActiveAgentTerminal(
   return useSyncExternalStore(subscribe, read, read)
 }
 
-export class ActiveAgentTerminals {
+export class ActiveAgentTerminals
+{
   static of(
     reading: ActiveTerminalReading | null,
     snapshot: SessionsSnapshot | null,
     remote?: RemoteConnectionsSnapshot | null,
-  ): ActiveAgentTerminal | null {
+  ): ActiveAgentTerminal | null
+  {
     if (reading === null) return null
     const endpointId = TerminalTargetCodec.endpointOf(reading.target)
     const endpoint = endpointId === null ? null : remote?.outbound.find((entry) => entry.remoteEndpointId === endpointId)
-    const source = endpointId === null ? snapshot : endpoint?.status === 'connected' ? endpoint.sessions : null
+    const source = endpointId === null ? snapshot : endpoint?.status === "connected" ? endpoint.sessions : null
     const info = source?.sessions.find((session) => session.sessionId === reading.target.sessionId)
     if (info === undefined)
       return null
@@ -73,20 +79,24 @@ export class ActiveAgentTerminals {
     return agent === null ? null : { ...agent, ...(endpointId ? { remoteEndpointId: endpointId } : {}) }
   }
 
-  private static agentOf(info: SessionInfo): ActiveAgentTerminal | null {
-    if (info.kind === 'shell')
+  private static agentOf(info: SessionInfo): ActiveAgentTerminal | null
+  {
+    if (info.kind === "shell")
       return null
-    else if (info.kind === 'agent') {
+    else if (info.kind === "agent")
+    {
       // A record that names no agent is one nothing can be drawn about, the same as a shell.
       if (info.agent === undefined)
         return null
       return { sessionId: info.sessionId, agentId: info.agent.agentId, life: info.life,
-        ...(info.agent.accountId && info.agent.accountId !== 'main' ? { accountId: info.agent.accountId } : {}) }
-    } else
+        ...(info.agent.accountId && info.agent.accountId !== "main" ? { accountId: info.agent.accountId } : {}) }
+    }
+    else
       throw new Error(`Unknown session kind: ${JSON.stringify(info)}`)
   }
 
-  static same(left: ActiveAgentTerminal | null, right: ActiveAgentTerminal | null): boolean {
+  static same(left: ActiveAgentTerminal | null, right: ActiveAgentTerminal | null): boolean
+  {
     if (left === null || right === null)
       return left === right
     return left.sessionId === right.sessionId && left.remoteEndpointId === right.remoteEndpointId

@@ -10,10 +10,10 @@
     "test": "vitest run"
   },
   "devDependencies": {
-    "@types/node": "22.16.5",
-    "tsx": "4.22.0",
-    "typescript": "5.9.3",
-    "vitest": "5.1.1"
+    "@types/node": "26.6.11",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
   },
   "packageManager": "pnpm@12.8.1"
 }

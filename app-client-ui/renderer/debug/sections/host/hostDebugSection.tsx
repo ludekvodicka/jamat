@@ -1,9 +1,9 @@
-import { useEffect } from 'react'
+import { useEffect } from "react"
 
-import { HostDebugFacts } from './hostDebugFacts'
-import { HostDebugModel } from './hostDebugModel'
-import { HostFacts, HostHeader } from './hostDebugParts'
-import { useHostDebugStatus } from './useHostDebugStatus'
+import { HostDebugFacts } from "./hostDebugFacts"
+import { HostDebugModel } from "./hostDebugModel"
+import { HostFacts, HostHeader } from "./hostDebugParts"
+import { useHostDebugStatus } from "./useHostDebugStatus"
 
 /**
  * The root of the host tree: whether the Host is there, whether it is the one this tree would run,
@@ -13,12 +13,14 @@ import { useHostDebugStatus } from './useHostDebugStatus'
  * This is the one node that draws a ping, which is why it is the one that asks for one - on mount,
  * and on the button. The main process's own loop pings only while this node is the one on screen.
  */
-export function HostDebugSection(): React.JSX.Element {
+export function HostDebugSection(): React.JSX.Element
+{
   const host = useHostDebugStatus()
   const { dispatch } = host
 
-  useEffect(() => {
-    dispatch({ input: 'ping-started' })
+  useEffect(() =>
+  {
+    dispatch({ input: "ping-started" })
   }, [dispatch])
 
   const status = host.state.status
@@ -29,7 +31,7 @@ export function HostDebugSection(): React.JSX.Element {
           className="jamat-debug-host__button"
           type="button"
           disabled={host.state.pinging}
-          onClick={() => dispatch({ input: 'ping-started' })}
+          onClick={() => dispatch({ input: "ping-started" })}
         >
           Ping
         </button>
@@ -37,7 +39,7 @@ export function HostDebugSection(): React.JSX.Element {
           <button
             className="jamat-debug-host__button"
             type="button"
-            onClick={() => dispatch({ input: 'start-host' })}
+            onClick={() => dispatch({ input: "start-host" })}
           >
             Start Host
           </button>
@@ -54,9 +56,9 @@ export function HostDebugSection(): React.JSX.Element {
         <HostFacts
           title="Counts"
           facts={[
-            ['Live runtimes', String(status.counts.live)],
-            ['Dead runtimes', String(status.counts.dead)],
-            ['Orphaned', String(status.counts.orphans)],
+            ["Live runtimes", String(status.counts.live)],
+            ["Dead runtimes", String(status.counts.dead)],
+            ["Orphaned", String(status.counts.orphans)],
           ]}
         />
       )}

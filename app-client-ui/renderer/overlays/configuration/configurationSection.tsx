@@ -19,11 +19,12 @@ export function ConfigurationSection(props: {
   title: string
   className?: string
   children: React.ReactNode
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <section
       className={props.className === undefined
-        ? 'jamat-configuration__section'
+        ? "jamat-configuration__section"
         : `jamat-configuration__section ${props.className}`}
     >
       <h3 className="jamat-configuration__section-title">{props.title}</h3>

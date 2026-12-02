@@ -7,19 +7,23 @@
  * Opening twice is opening once: the shell holds one flag per overlay, so a second Ctrl+N cannot
  * stack a second card. That is the binding's own business, not this class's.
  */
-export class LateBoundCommand<T = void> {
+export class LateBoundCommand<T = void>
+{
   private target: ((argument: T) => void) | null = null
 
     private readonly subject: string
-constructor(subject: string) {
+constructor(subject: string)
+{
     this.subject = subject
   }
 
-  bind(target: (argument: T) => void): void {
+  bind(target: (argument: T) => void): void
+  {
     this.target = target
   }
 
-  open(argument: T): void {
+  open(argument: T): void
+  {
     if (!this.target)
       throw new Error(`The ${this.subject} command ran before the shell bound it`)
     this.target(argument)

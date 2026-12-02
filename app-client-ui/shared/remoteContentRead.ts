@@ -1,1 +1,1 @@
-export { RemoteContentRead } from '../../lib-orchestrator/clientApi/remoteContentRead'
+export { RemoteContentRead } from "../../lib-orchestrator/clientApi/remoteContentRead"

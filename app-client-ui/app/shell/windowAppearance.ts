@@ -1,15 +1,18 @@
-import { type WindowAppearance, WindowAppearanceLimits } from '../../shared/windowInfo'
+import { type WindowAppearance, WindowAppearanceLimits } from "../../shared/windowInfo"
 
-export class WindowAppearanceRules {
+export class WindowAppearanceRules
+{
   private static readonly controlPatternConst = /\p{Cc}/u
 
   /** The one rule for what a window colour is, so a stored one can be checked before it is used. */
-  static isColor(value: string): boolean {
+  static isColor(value: string): boolean
+  {
     return WindowAppearanceLimits.colorPattern.test(value.trim())
   }
 
-  static normalize(value: WindowAppearance): WindowAppearance {
-    if (typeof value !== 'object' || value === null)
+  static normalize(value: WindowAppearance): WindowAppearance
+  {
+    if (typeof value !== "object" || value === null)
       throw new Error(`Invalid window appearance: ${JSON.stringify(value)}`)
     return {
       name: WindowAppearanceRules.normalizeName(value.name),
@@ -17,8 +20,9 @@ export class WindowAppearanceRules {
     }
   }
 
-  private static normalizeName(value: string | null): string | null {
-    if (value !== null && typeof value !== 'string')
+  private static normalizeName(value: string | null): string | null
+  {
+    if (value !== null && typeof value !== "string")
       throw new Error(`Invalid window name: ${JSON.stringify(value)}`)
     if (value === null)
       return null
@@ -28,12 +32,13 @@ export class WindowAppearanceRules {
     if (trimmed.length > WindowAppearanceLimits.nameCharacters)
       throw new Error(`Window name exceeds ${WindowAppearanceLimits.nameCharacters} characters`)
     if (WindowAppearanceRules.controlPatternConst.test(trimmed))
-      throw new Error('Window name contains control characters')
+      throw new Error("Window name contains control characters")
     return trimmed
   }
 
-  private static normalizeColor(value: string | null): string | null {
-    if (value !== null && typeof value !== 'string')
+  private static normalizeColor(value: string | null): string | null
+  {
+    if (value !== null && typeof value !== "string")
       throw new Error(`Invalid window color: ${JSON.stringify(value)}`)
     if (value === null)
       return null

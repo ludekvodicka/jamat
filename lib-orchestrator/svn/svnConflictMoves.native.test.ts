@@ -1,36 +1,36 @@
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
 
-import { CommandInvoker } from '../shared/commandInvoker'
 import type { SvnConflictApply } from './svn.types'
 import { SvnConflictResolutions } from './svnConflictResolutions'
 import { SvnConflictShapes } from './svnConflictShapes'
 import { SvnInvoker } from './svnInvoker'
 import { SvnWorktreeManager } from './svnWorktreeManager'
+import { SvnTestRepository } from './fixtures/svnTestRepository'
 
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
 const lines = (marks: Record<number, string> = {}): string => Array.from({ length: 9 }, (_, index) => `l${index + 1}${marks[index + 1] ?? ''}\n`).join('')
 
 /**
  * UA1-J05-6 on real svn: r1 the base, the session's side written into `wc`, the other commit's side
  * committed from `main` as r2, then the update of the Finish.
  */
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN moves against edits', () => {
+describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('real SVN moves against edits', SvnTestRepository.missing), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   const created: string[] = []
   afterEach(async () => { for (const directory of created.splice(0)) await rm(directory, { recursive: true, force: true }) })
 
   async function updated(name: string, mine: (wc: string) => Promise<void>, theirs: (main: string) => Promise<void>) {
-    const root = await mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+    const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
     created.push(root)
     const run = async (cwd: string, args: string[]): Promise<void> => {
       const result = await svn.run(cwd, args)
       expect(result.code, result.stderr).toBe(0)
     }
     const repo = join(root, 'repo'), main = join(root, 'main'), wc = join(root, 'wc')
-    expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+    await SvnTestRepository.create(repo)
     await run(root, ['checkout', pathToFileURL(repo).href, main])
     await mkdir(join(main, 'src'))
     await writeFile(join(main, 'src', 'a.txt'), lines())

@@ -1,18 +1,18 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from "react"
 
-import { SetupFamilies } from '../../../../../../lib-orchestrator/projectSetup/setupFamilies'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import './worktreesSettings.css'
+import { SetupFamilies } from "../../../../../../lib-orchestrator/projectSetup/setupFamilies"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import "./worktreesSettings.css"
 import {
   WorktreesSettingsEffects,
   type WorktreesSettingsPorts,
-} from './worktreesSettingsEffects'
+} from "./worktreesSettingsEffects"
 import {
   WorktreesSettingsModel,
   type WorktreesSettingsModelState,
   type WorktreesProjectState,
-} from './worktreesSettingsModel'
+} from "./worktreesSettingsModel"
 
 /**
  * What a session installs after its worktree is cut, and the one tier of it this machine owns.
@@ -21,7 +21,8 @@ import {
  * the whole reason that class exists: a command typed into this JSX would disagree with the one that
  * actually runs the first time a default moves.
  */
-export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   const [start] = useState(() => WorktreesSettingsModel.initial())
   const [state, setState] = useState<WorktreesSettingsModelState>(start.state)
   const stateRef = useRef(start.state)
@@ -32,19 +33,23 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
   const pnpmId = useId()
   // Through a ref so a re-render with a new store object cannot re-run the consume above.
   const intents = useRef(props.worktreeSetupIntents)
-  useEffect(() => {
+  useEffect(() =>
+  {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
-  const [ports] = useState<WorktreesSettingsPorts>(() => {
+  const [ports] = useState<WorktreesSettingsPorts>(() =>
+  {
     const self: WorktreesSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         if (!mounted.current) return
         const step = WorktreesSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         const modified = WorktreesSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -55,12 +60,13 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
     return self
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     for (const effect of start.effects)
       void WorktreesSettingsEffects.run(effect, ports)
     // Consumed once, on the mount that followed the right-click: an intent is what ONE click meant.
     const intent = intents.current?.consume() ?? null
-    if (intent !== null) ports.dispatch({ input: 'project-opened', intent })
+    if (intent !== null) ports.dispatch({ input: "project-opened", intent })
   }, [intents, ports, start.effects])
 
   const saving = state.saving !== null
@@ -108,11 +114,11 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
                   <td>
                     {family.tools.map((tool) => <code key={tool.toolId}>{tool.command}</code>)
                       .reduce<React.ReactNode[]>(
-                      (all, entry, index) => index === 0 ? [entry] : [...all, ' | ', entry],
+                      (all, entry, index) => index === 0 ? [entry] : [...all, " | ", entry],
                       [],
                     )}
                   </td>
-                  <td>{family.tools.map((tool) => tool.marker).join(', ')}</td>
+                  <td>{family.tools.map((tool) => tool.marker).join(", ")}</td>
                 </tr>
               ))}
             </tbody>
@@ -131,7 +137,7 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
             disabled={state.buffer === null || saving}
             checked={globalVirtualStore}
             onChange={(event) => ports.dispatch({
-              input: 'pnpm-global-virtual-store',
+              input: "pnpm-global-virtual-store",
               value: event.currentTarget.checked,
             })}
           />
@@ -158,14 +164,14 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
           className="jamat-configuration__button"
           type="button"
           disabled={state.buffer === null || saving}
-          onClick={() => ports.dispatch({ input: 'reset' })}
+          onClick={() => ports.dispatch({ input: "reset" })}
         >Reset to default</button>
         <button
           className="jamat-configuration__button jamat-configuration__button--primary"
           type="button"
           disabled={!WorktreesSettingsModel.machineModified(state) || saving}
-          onClick={() => ports.dispatch({ input: 'save' })}
-        >{saving ? 'Saving…' : 'Save'}</button>
+          onClick={() => ports.dispatch({ input: "save" })}
+        >{saving ? "Saving…" : "Save"}</button>
       </div>
     </div>
   )
@@ -180,22 +186,23 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
  * changes the command list a project declares, which withdraws this machine's agreement to run it -
  * the line under the button says so rather than letting the next session surprise anybody.
  */
-const newlineConst = '\n'
+const newlineConst = "\n"
 
 function ProjectSetupCard(props: {
   project: WorktreesProjectState
   ports: WorktreesSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { project, ports } = props
   const saving = project.saving !== null
-  const lines = project.buffer === null ? '' : project.buffer.join(newlineConst)
+  const lines = project.buffer === null ? "" : project.buffer.join(newlineConst)
   return (
     <ConfigurationSection title={`This project: ${project.intent.projectName}`}>
       <p className="jamat-configuration-worktrees__note">
         <code>{project.intent.projectPath}</code>
-        {' holds the '}
+        {" holds the "}
         <code>.worktree.json</code>
-        {' this edits.'}
+        {" this edits."}
       </p>
       {project.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{project.problem}</p>
@@ -213,25 +220,25 @@ function ProjectSetupCard(props: {
             disabled={saving}
             value={lines}
             onChange={(event) => ports.dispatch({
-              input: 'project-edited',
+              input: "project-edited",
               // An empty box is an empty array, which is the project saying it needs nothing.
               setup: event.currentTarget.value.split(newlineConst)
-                .map((line) => line.trim()).filter((line) => line !== ''),
+                .map((line) => line.trim()).filter((line) => line !== ""),
             })}
           />
           <p className="jamat-configuration-worktrees__note">
             {project.loaded === null
-              ? 'This project declares nothing of its own; the family default installs it.'
-              : 'Saving changes what this project declares, so the next session in it asks once '
-                + 'whether these commands may run.'}
+              ? "This project declares nothing of its own; the family default installs it."
+              : "Saving changes what this project declares, so the next session in it asks once "
+                + "whether these commands may run."}
           </p>
           <div className="jamat-configuration__actions">
             <button
               className="jamat-configuration__button jamat-configuration__button--primary"
               type="button"
               disabled={saving}
-              onClick={() => ports.dispatch({ input: 'project-save' })}
-            >{saving ? 'Saving…' : 'Save .worktree.json'}</button>
+              onClick={() => ports.dispatch({ input: "project-save" })}
+            >{saving ? "Saving…" : "Save .worktree.json"}</button>
           </div>
         </>
       )}

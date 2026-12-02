@@ -1,30 +1,41 @@
-import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises'
+import { mkdir, rm, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
-import { CommandInvoker } from '../shared/commandInvoker'
 import { ContentHashCache } from './svnContentHash'
 import { SvnIgnoreRules } from './svnIgnoreRules'
 import { SvnInvoker } from './svnInvoker'
 import { SvnPathStates } from './svnPathStates'
 import { SvnProps } from './svnProps'
+import { SvnTestRepository } from './fixtures/svnTestRepository'
 
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
 const ignores = SvnIgnoreRules.fromRuntimeConfig(process.env.APPDATA ?? '')
+
+/** The busy timeout of every connection as it closes: zero means a locked database is answered, never waited on. */
+const closed = vi.hoisted(() => ({ busyTimeouts: [] as number[] }))
+vi.mock('node:sqlite', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:sqlite')>()
+  class RecordedDatabase extends actual.DatabaseSync {
+    override close(): void {
+      if (this.isOpen) closed.busyTimeouts.push((this.prepare('PRAGMA busy_timeout').get() as { timeout: number }).timeout)
+      super.close()
+    }
+  }
+  return { ...actual, DatabaseSync: RecordedDatabase }
+})
 
 /** A working copy with one committed file per rule of D3, a directory external and a text conflict. */
 async function fixture(name: string) {
-  const root = await mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+  const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
   const run = async (cwd: string, args: string[]) => {
     const result = await svn.run(cwd, args)
     expect(result.code, result.stderr).toBe(0)
     return result.stdout
   }
   const repo = join(root, 'repo'), wc = join(root, 'wc'), other = join(root, 'other'), seed = join(root, 'seed')
-  expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+  await SvnTestRepository.create(repo)
   const url = pathToFileURL(repo).href
   await run(root, ['mkdir', '--parents', '-m', 'Layout', `${url}/trunk`, `${url}/shared/lib`])
   await run(root, ['checkout', `${url}/shared/lib`, seed])
@@ -73,7 +84,10 @@ async function statusOf(svn: SvnInvoker, wc: string): Promise<StatusOf> {
   }
 }
 
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('SvnPathStates on a real working copy', () => {
+const skipped = process.platform === 'win32' ? SvnTestRepository.missing : 'Windows only: it reads Windows paths and Windows case rules'
+
+describe.skipIf(skipped !== null)(SvnTestRepository.titled('SvnPathStates on a real working copy', skipped), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   it('decides every D3 rule as svn status does', async () => {
     const { root, wc, svn } = await fixture('native-path-states')
     try {
@@ -190,9 +204,9 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('SvnPathS
         expect(states.read(wc, [file]).get(file)!.state).toEqual({ kind: 'unknown', detail: 'work queue or lock' })
         writer.exec('DELETE FROM WC_LOCK')
         writer.exec('BEGIN EXCLUSIVE')
-        const started = Date.now()
+        closed.busyTimeouts.length = 0
         expect(states.read(wc, [file]).get(file)!.state).toEqual({ kind: 'unknown', detail: 'busy' })
-        expect(Date.now() - started).toBeLessThan(1_000)
+        expect(closed.busyTimeouts).toEqual([0])
         writer.exec('ROLLBACK')
       } finally { writer.close() }
       expect(states.read(wc, [file]).get(file)!.state).toEqual({ kind: 'clean' })

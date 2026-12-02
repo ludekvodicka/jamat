@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useEffect, useLayoutEffect, useRef } from "react"
 
 /**
  * How much larger one open document is drawn than every other one in the window.
@@ -11,21 +11,24 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
  * A ladder, not a step: the same one browsers zoom on, so one press is a visible change at every
  * size instead of five presses at the small end and a jump at the large one.
  */
-export class FileViewerZoom {
+export class FileViewerZoom
+{
   static readonly defaultPercentConst = 100
   static readonly stepsConst: readonly number[] = [
     50, 67, 75, 90, 100, 110, 125, 150, 175, 200, 250, 300,
   ]
 
   /** Read out of saved panel parameters, which anyone may have edited by hand. */
-  static read(value: unknown): number {
-    if (typeof value !== 'number' || !Number.isFinite(value))
+  static read(value: unknown): number
+  {
+    if (typeof value !== "number" || !Number.isFinite(value))
       return FileViewerZoom.defaultPercentConst
     return FileViewerZoom.snap(value)
   }
 
   /** Onto the ladder, so a value between two rungs keeps the intent instead of falling to 100 %. */
-  static snap(percent: number): number {
+  static snap(percent: number): number
+  {
     const steps = FileViewerZoom.stepsConst
     let nearest = steps[0]
     for (const step of steps)
@@ -33,28 +36,33 @@ export class FileViewerZoom {
     return nearest
   }
 
-  static larger(percent: number): number {
+  static larger(percent: number): number
+  {
     const steps = FileViewerZoom.stepsConst
     const current = FileViewerZoom.snap(percent)
     return steps.find((step) => step > current) ?? steps[steps.length - 1]
   }
 
-  static smaller(percent: number): number {
+  static smaller(percent: number): number
+  {
     const steps = FileViewerZoom.stepsConst
     const current = FileViewerZoom.snap(percent)
     return steps.findLast((step) => step < current) ?? steps[0]
   }
 
-  static isLargest(percent: number): boolean {
+  static isLargest(percent: number): boolean
+  {
     return FileViewerZoom.snap(percent) >= FileViewerZoom.stepsConst[FileViewerZoom.stepsConst.length - 1]
   }
 
-  static isSmallest(percent: number): boolean {
+  static isSmallest(percent: number): boolean
+  {
     return FileViewerZoom.snap(percent) <= FileViewerZoom.stepsConst[0]
   }
 
   /** The CSS multiplier both the text tokens and the media frame are built from. */
-  static scaleOf(percent: number): string {
+  static scaleOf(percent: number): string
+  {
     return String(FileViewerZoom.snap(percent) / 100)
   }
 }
@@ -69,28 +77,32 @@ export class FileViewerZoom {
 export function useFileViewerZoomWheel(
   percent: number,
   onChange: (percent: number) => void,
-): React.RefObject<HTMLDivElement | null> {
+): React.RefObject<HTMLDivElement | null>
+{
   const body = useRef<HTMLDivElement | null>(null)
   const percentRef = useRef(percent)
   const onChangeRef = useRef(onChange)
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     percentRef.current = percent
     onChangeRef.current = onChange
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     const element = body.current
     if (element === null) return
-    const onWheel = (event: WheelEvent): void => {
+    const onWheel = (event: WheelEvent): void =>
+    {
       if (!event.ctrlKey || event.deltaY === 0) return
       event.preventDefault()
       onChangeRef.current(event.deltaY < 0
         ? FileViewerZoom.larger(percentRef.current)
         : FileViewerZoom.smaller(percentRef.current))
     }
-    element.addEventListener('wheel', onWheel, { passive: false })
-    return () => element.removeEventListener('wheel', onWheel)
+    element.addEventListener("wheel", onWheel, { passive: false })
+    return () => element.removeEventListener("wheel", onWheel)
   }, [])
 
   return body

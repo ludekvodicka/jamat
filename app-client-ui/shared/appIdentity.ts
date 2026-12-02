@@ -10,11 +10,13 @@
  * `renderer/index.html` holds a fourth copy that cannot import this one: it is the title the window
  * wears for the moment between the document loading and the first `WindowInfo` arriving.
  */
-export class AppIdentity {
-  static readonly nameConst = 'Jamat V3'
+export class AppIdentity
+{
+  static readonly nameConst = "Jamat V3"
 
   /** Null is a window with no name of its own, which wears the application's. */
-  static titleOf(windowName: string | null): string {
+  static titleOf(windowName: string | null): string
+  {
     return windowName === null ? AppIdentity.nameConst : `${AppIdentity.nameConst} - ${windowName}`
   }
 }

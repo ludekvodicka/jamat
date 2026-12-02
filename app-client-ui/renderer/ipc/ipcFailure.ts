@@ -1,4 +1,4 @@
-import type { IpcResult } from '../../shared/appClientUiIpc'
+import type { IpcResult } from "../../shared/appClientUiIpc"
 
 /**
  * Every library answer that can refuse, seen from here. The subsystems disagree about what rides on
@@ -17,7 +17,8 @@ type LibraryRefusal<TCode extends string> =
 type LibraryAnswer<TCode extends string = string> =
   { ok: true; value?: unknown } | LibraryRefusal<TCode>
 
-export class IpcFailure {
+export class IpcFailure
+{
   /**
    * Two unwraps in order: the channel first, and only then what the library decided.
    *
@@ -31,7 +32,8 @@ export class IpcFailure {
    * flight and would otherwise report a reason without saying what it is about; a surface whose
    * whole job is one operation leaves it out.
    */
-  static of(answer: IpcResult<LibraryAnswer>, label?: string): string | null {
+  static of(answer: IpcResult<LibraryAnswer>, label?: string): string | null
+  {
     const reason = IpcFailure.reasonOf(answer)
     if (reason === null) return null
     return label === undefined ? reason : `${label} failed: ${reason}`
@@ -46,7 +48,8 @@ export class IpcFailure {
    * sentence; this one asks whether the call reached the main process at all, and throws when it
    * did not. A surface reading only one of them goes silent on the other.
    */
-  static unwrap<T>(result: IpcResult<T>): T {
+  static unwrap<T>(result: IpcResult<T>): T
+  {
     if (!result.ok)
       throw new Error(result.error)
     return result.value
@@ -58,27 +61,30 @@ export class IpcFailure {
    * too. Null when nothing was refused, and null for a call that never reached the main process:
    * there is no code, for the reason `of` gives above.
    */
-  static codeOf<TCode extends string>(answer: IpcResult<LibraryAnswer<TCode>>): TCode | null {
+  static codeOf<TCode extends string>(answer: IpcResult<LibraryAnswer<TCode>>): TCode | null
+  {
     if (!answer.ok || answer.value.ok) return null
-    return 'error' in answer.value ? answer.value.error.code : answer.value.code
+    return "error" in answer.value ? answer.value.error.code : answer.value.code
   }
 
   /**
    * The refusal's sentence alone, for a surface whose reader is the person and whose library sentence
    * already says what was refused and why; the code is for programs. Null means it worked.
    */
-  static sentenceOf(answer: IpcResult<LibraryAnswer>, label?: string): string | null {
+  static sentenceOf(answer: IpcResult<LibraryAnswer>, label?: string): string | null
+  {
     let sentence: string
     if (!answer.ok) sentence = answer.error
     else if (answer.value.ok) return null
-    else sentence = 'error' in answer.value ? answer.value.error.detail : answer.value.detail
+    else sentence = "error" in answer.value ? answer.value.error.detail : answer.value.detail
     return label === undefined ? sentence : `${label} failed: ${sentence}`
   }
 
-  private static reasonOf(answer: IpcResult<LibraryAnswer>): string | null {
+  private static reasonOf(answer: IpcResult<LibraryAnswer>): string | null
+  {
     if (!answer.ok) return answer.error
     if (answer.value.ok) return null
-    const refusal = 'error' in answer.value ? answer.value.error : answer.value
+    const refusal = "error" in answer.value ? answer.value.error : answer.value
     return `${refusal.code}: ${refusal.detail}`
   }
 }

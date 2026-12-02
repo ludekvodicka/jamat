@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PathCompare } from './pathCompare'
 import { PathSet } from './pathSet'
 
@@ -27,8 +27,15 @@ describe('PathSet', () => {
   it('stays fast for thousands of members', () => {
     const paths = Array.from({ length: 5_000 }, (_, index) => `Q:/app/dir${index % 50}/file-${index}.ts`)
     const many = new PathSet(paths)
-    const at = performance.now()
-    expect(paths.every((path) => many.hasAncestorOrSelf(path) && many.hasDescendantOrSelf(path))).toBe(true)
-    expect(performance.now() - at).toBeLessThan(2_000)
+    // Counted, not timed: one lookup per asked directory level, never one per member.
+    const lookups = vi.spyOn(Set.prototype, 'has')
+    const found = paths.every((path) => many.hasAncestorOrSelf(path) && many.hasDescendantOrSelf(path))
+    const absent = many.hasAncestorOrSelf('Q:/app/dir0/x/y/z.ts')
+    const counted = lookups.mock.calls.length
+    lookups.mockRestore()
+    expect(found).toBe(true)
+    expect(absent).toBe(false)
+    // Two per member path, then `q:/app/dir0/x/y/z.ts` up to `q:`: six levels.
+    expect(counted).toBe(2 * paths.length + 6)
   })
 })

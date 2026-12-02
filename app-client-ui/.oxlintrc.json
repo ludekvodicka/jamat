@@ -2,6 +2,12 @@
   "plugins": [
     "typescript"
   ],
+  "jsPlugins": [
+    {
+      "name": "@stylistic",
+      "specifier": "@stylistic/eslint-plugin"
+    }
+  ],
   "categories": {
     "correctness": "off",
     "suspicious": "off",
@@ -24,6 +30,21 @@
     "shared/electron/**"
   ],
   "rules": {
+    "@stylistic/brace-style": [
+      "error",
+      "allman",
+      {
+        "allowSingleLine": true
+      }
+    ],
+    "@stylistic/no-trailing-spaces": "warn",
+    "@stylistic/quotes": [
+      "error",
+      "double",
+      {
+        "allowTemplateLiterals": "always"
+      }
+    ],
     "complexity": [
       "warn",
       {

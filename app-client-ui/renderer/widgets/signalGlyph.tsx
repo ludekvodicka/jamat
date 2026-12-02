@@ -1,9 +1,10 @@
-import './signalGlyph.css'
+import "./signalGlyph.css"
 
-export function SignalGlyph(props: { glyph: string }): React.JSX.Element {
-  if (props.glyph === '■' || props.glyph === '□')
-    return <span className="jamat-signal-square" data-filled={props.glyph === '■'}>{props.glyph}</span>
-  if (props.glyph === '🧹')
+export function SignalGlyph(props: { glyph: string }): React.JSX.Element
+{
+  if (props.glyph === "■" || props.glyph === "□")
+    return <span className="jamat-signal-square" data-filled={props.glyph === "■"}>{props.glyph}</span>
+  if (props.glyph === "🧹")
     return <span className="jamat-signal-broom">
       {props.glyph}
       <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true">

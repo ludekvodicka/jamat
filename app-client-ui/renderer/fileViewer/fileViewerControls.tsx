@@ -3,18 +3,18 @@ import type {
   FileChangeGroup,
   FileChangesSnapshot,
   FileChangesWorkingTreeSnapshot,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type {
   FileViewerDocument,
   FileViewerViewMode,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import { useState } from 'react'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { useState } from "react"
 
-import { ContextMenu, type ContextMenuPosition } from '../widgets/contextMenu'
-import { FileViewerIcon } from './fileViewerIcons'
-import type { FileViewerBaselineHint } from './fileViewerPanel.types'
-import { FileViewerPath } from './fileViewerPath'
-import { FileViewerZoom } from './fileViewerZoom'
+import { ContextMenu, type ContextMenuPosition } from "../widgets/contextMenu"
+import { FileViewerIcon } from "./fileViewerIcons"
+import type { FileViewerBaselineHint } from "./fileViewerPanel.types"
+import { FileViewerPath } from "./fileViewerPath"
+import { FileViewerZoom } from "./fileViewerZoom"
 
 export interface FileViewerDiffTarget {
   snapshotId: string
@@ -31,7 +31,8 @@ export function FileViewerViewControl(props: {
   modes: readonly FileViewerViewMode[]
   value: FileViewerViewMode
   onChange: (mode: FileViewerViewMode) => void
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const [menu, setMenu] = useState<ContextMenuPosition | null>(null)
   if (props.modes.length < 2) return null
   return (
@@ -43,7 +44,8 @@ export function FileViewerViewControl(props: {
         aria-haspopup="menu"
         aria-expanded={menu !== null}
         title="Choose how the file is shown"
-        onClick={(event) => {
+        onClick={(event) =>
+        {
           const box = event.currentTarget.getBoundingClientRect()
           setMenu({ x: box.left, y: box.bottom })
         }}
@@ -71,7 +73,8 @@ export function FileViewerDiffControl(props: {
   targets: readonly FileViewerDiffTarget[]
   value: FileViewerDiffTarget | null
   onChange: (value: FileViewerDiffTarget | null) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   if (props.targets.length === 0)
     return <span className="file-viewer-diff-empty">No recorded baseline</span>
   return (
@@ -79,8 +82,9 @@ export function FileViewerDiffControl(props: {
       <span>vs</span>
       <select
         aria-label="Diff against"
-        value={props.value === null ? '' : FileViewerDiffTargets.identityOf(props.value.hint)}
-        onChange={(event) => {
+        value={props.value === null ? "" : FileViewerDiffTargets.identityOf(props.value.hint)}
+        onChange={(event) =>
+        {
           const target = props.targets.find((item) =>
             FileViewerDiffTargets.identityOf(item.hint) === event.target.value) ?? null
           props.onChange(target)
@@ -108,7 +112,8 @@ export function FileViewerDiffControl(props: {
 export function FileViewerZoomControl(props: {
   percent: number
   onChange: (percent: number) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div className="file-viewer-zoom-control" aria-label="File zoom">
       <button
@@ -148,14 +153,15 @@ export function FileViewerZoomControl(props: {
 export function FileViewerWrapControl(props: {
   wrap: boolean
   onChange: (wrap: boolean) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <button
       type="button"
       className="file-viewer-wrap file-viewer-icon-button"
       aria-label="Wrap"
       aria-pressed={props.wrap}
-      title={props.wrap ? 'Long lines wrap; press to scroll them instead' : 'Wrap long lines'}
+      title={props.wrap ? "Long lines wrap; press to scroll them instead" : "Wrap long lines"}
       onClick={() => props.onChange(!props.wrap)}
     >
       <FileViewerIcon kind="wrap" />
@@ -171,7 +177,8 @@ export function FileViewerWrapControl(props: {
 export function FileViewerReloadControl(props: {
   missing: boolean
   onReload: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <>
       {props.missing && <FileViewerGoneNote />}
@@ -188,7 +195,8 @@ export function FileViewerReloadControl(props: {
   )
 }
 
-export function FileViewerFindButton(props: { onFind: () => void }): React.JSX.Element {
+export function FileViewerFindButton(props: { onFind: () => void }): React.JSX.Element
+{
   return (
     <button type="button" className="file-viewer-icon-button" aria-label="Find" title="Find in file (Ctrl+F)" onClick={props.onFind}>
       <FileViewerIcon kind="find" />
@@ -196,14 +204,16 @@ export function FileViewerFindButton(props: { onFind: () => void }): React.JSX.E
   )
 }
 
-export function FileViewerGoneNote(): React.JSX.Element {
+export function FileViewerGoneNote(): React.JSX.Element
+{
   return <span className="file-viewer-gone" role="status">File is gone from disk</span>
 }
 
 export function FileViewerPathControl(props: {
   document: FileViewerDocument
   onExplorer: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div className="file-viewer-path-control">
       <span title={props.document.path}>{props.document.path}</span>
@@ -213,7 +223,8 @@ export function FileViewerPathControl(props: {
   )
 }
 
-export function FileViewerCopyPathButton(props: { documentId: string }): React.JSX.Element {
+export function FileViewerCopyPathButton(props: { documentId: string }): React.JSX.Element
+{
   return (
     <button
       type="button"
@@ -226,7 +237,8 @@ export function FileViewerCopyPathButton(props: { documentId: string }): React.J
   )
 }
 
-export class FileViewerDiffTargets {
+export class FileViewerDiffTargets
+{
   /**
    * What a baseline IS, rather than which listing it came from.
    *
@@ -239,7 +251,8 @@ export class FileViewerDiffTargets {
    * The kind and the revision are the fact the baseline names, and they are unique per baseline in
    * one listing - a chat message carries its own group id as its revision.
    */
-  static identityOf(baseline: FileViewerBaselineHint): string {
+  static identityOf(baseline: FileViewerBaselineHint): string
+  {
     return JSON.stringify([
       baseline.kind,
       baseline.revision,
@@ -252,20 +265,23 @@ export class FileViewerDiffTargets {
     groups: readonly FileChangeGroup[],
     path: string,
     workingSnapshots: readonly FileChangesWorkingTreeSnapshot[] = [],
-  ): readonly FileViewerDiffTarget[] {
+  ): readonly FileViewerDiffTarget[]
+  {
     const targets: FileViewerDiffTarget[] = []
-    if (snapshot !== null) {
+    if (snapshot !== null)
+    {
       const current = snapshot.entries.find((entry) =>
-        entry.nodeKind === 'file' && FileViewerPath.equal(entry.path, path))
+        entry.nodeKind === "file" && FileViewerPath.equal(entry.path, path))
       if (current && snapshot.defaultBaseline)
         targets.push(FileViewerDiffTargets.target(
           snapshot.snapshotId,
           current.fileId,
           snapshot.defaultBaseline,
         ))
-      for (const group of groups) {
+      for (const group of groups)
+      {
         const entry = group.entries.find((item) =>
-          item.nodeKind === 'file' && FileViewerPath.equal(item.path, path))
+          item.nodeKind === "file" && FileViewerPath.equal(item.path, path))
         if (entry)
           targets.push(FileViewerDiffTargets.target(
             snapshot.snapshotId,
@@ -274,10 +290,11 @@ export class FileViewerDiffTargets {
           ))
       }
     }
-    for (const working of workingSnapshots) {
+    for (const working of workingSnapshots)
+    {
       const source = working.source.selected
       const entry = working.entries.find((item) =>
-        item.nodeKind === 'file' && FileViewerPath.equal(item.path, path))
+        item.nodeKind === "file" && FileViewerPath.equal(item.path, path))
       if (source !== null && entry && working.defaultBaseline)
         targets.push(FileViewerDiffTargets.target(
           working.snapshotId,
@@ -287,7 +304,8 @@ export class FileViewerDiffTargets {
         ))
     }
     const seen = new Set<string>()
-    return targets.filter((target) => {
+    return targets.filter((target) =>
+    {
       const identity = FileViewerDiffTargets.identityOf(target.hint)
       if (seen.has(identity)) return false
       seen.add(identity)
@@ -298,8 +316,10 @@ export class FileViewerDiffTargets {
   static initial(
     targets: readonly FileViewerDiffTarget[],
     hint: FileViewerBaselineHint | undefined,
-  ): FileViewerDiffTarget | null {
-    if (hint) {
+  ): FileViewerDiffTarget | null
+  {
+    if (hint)
+    {
       const matched = FileViewerDiffTargets.sameAs(targets, hint)
       if (matched) return matched
     }
@@ -310,20 +330,22 @@ export class FileViewerDiffTargets {
   static sameAs(
     targets: readonly FileViewerDiffTarget[],
     baseline: FileViewerBaselineHint,
-  ): FileViewerDiffTarget | null {
+  ): FileViewerDiffTarget | null
+  {
     const identity = FileViewerDiffTargets.identityOf(baseline)
     return targets.find((target) =>
       FileViewerDiffTargets.identityOf(target.hint) === identity) ?? null
   }
 
-  static afterExpiry(current: FileViewerDiffTarget, targets: readonly FileViewerDiffTarget[]): FileViewerDiffTarget | null {
+  static afterExpiry(current: FileViewerDiffTarget, targets: readonly FileViewerDiffTarget[]): FileViewerDiffTarget | null
+  {
     const matched = FileViewerDiffTargets.sameAs(targets, current.hint)
     if (matched !== null) return matched
     const kind = current.baseline.kind
-    if (kind === 'git-head' || kind === 'svn-base')
+    if (kind === "git-head" || kind === "svn-base")
       return targets.find((target) => target.baseline.kind === kind
         && target.hint.workingTreeSource === current.hint.workingTreeSource) ?? null
-    else if (kind === 'git-commit' || kind === 'svn-revision' || kind === 'chat-message')
+    else if (kind === "git-commit" || kind === "svn-revision" || kind === "chat-message")
       return null
     else throw new Error(`Unknown baseline kind: ${JSON.stringify(kind)}`)
   }
@@ -340,7 +362,8 @@ export class FileViewerDiffTargets {
     current: FileViewerDiffTarget | null,
     targets: readonly FileViewerDiffTarget[],
     hint: FileViewerBaselineHint | undefined,
-  ): FileViewerDiffTarget | null {
+  ): FileViewerDiffTarget | null
+  {
     const matched = current === null ? null : FileViewerDiffTargets.sameAs(targets, current.hint)
     return matched ?? FileViewerDiffTargets.initial(targets, hint)
   }
@@ -349,8 +372,9 @@ export class FileViewerDiffTargets {
     snapshotId: string,
     fileId: string,
     baseline: FileChangeBaseline,
-    workingTreeSource?: FileViewerBaselineHint['workingTreeSource'],
-  ): FileViewerDiffTarget {
+    workingTreeSource?: FileViewerBaselineHint["workingTreeSource"],
+  ): FileViewerDiffTarget
+  {
     return {
       snapshotId,
       fileId,
@@ -364,22 +388,25 @@ export class FileViewerDiffTargets {
   }
 }
 
-export class FileViewerControls {
-  static label(mode: FileViewerViewMode): string {
-    if (mode === 'rendered') return 'Rendered'
-    else if (mode === 'raw') return 'Raw'
-    else if (mode === 'diff') return 'Diff'
-    else if (mode === 'preview') return 'Preview'
-    else if (mode === 'hex') return 'Hex'
+export class FileViewerControls
+{
+  static label(mode: FileViewerViewMode): string
+  {
+    if (mode === "rendered") return "Rendered"
+    else if (mode === "raw") return "Raw"
+    else if (mode === "diff") return "Diff"
+    else if (mode === "preview") return "Preview"
+    else if (mode === "hex") return "Hex"
     else throw new Error(`Unknown file viewer mode: ${JSON.stringify(mode)}`)
   }
 
-  static baselineLabel(baseline: FileChangeBaseline): string {
-    if (baseline.kind === 'git-head') return 'Git HEAD'
-    else if (baseline.kind === 'svn-base') return 'SVN BASE'
-    else if (baseline.kind === 'git-commit') return 'Git commit'
-    else if (baseline.kind === 'svn-revision') return 'SVN revision'
-    else if (baseline.kind === 'chat-message') return 'chat message'
+  static baselineLabel(baseline: FileChangeBaseline): string
+  {
+    if (baseline.kind === "git-head") return "Git HEAD"
+    else if (baseline.kind === "svn-base") return "SVN BASE"
+    else if (baseline.kind === "git-commit") return "Git commit"
+    else if (baseline.kind === "svn-revision") return "SVN revision"
+    else if (baseline.kind === "chat-message") return "chat message"
     else throw new Error(`Unknown baseline kind: ${JSON.stringify(baseline.kind)}`)
   }
 }

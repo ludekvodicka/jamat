@@ -19,11 +19,13 @@ export interface PanelFocusEntry {
  * it: a person who previews B from A and then finishes B expects A back. Every other way a panel
  * leaves drops it, so a tab someone closed on purpose never returns by itself.
  */
-export class PanelFocusHistory {
+export class PanelFocusHistory
+{
   private static readonly lengthMaxConst = 32
   private entries: readonly PanelFocusEntry[] = []
 
-  visited(panelId: string): void {
+  visited(panelId: string): void
+  {
     this.entries = [
       { panelId, reopen: null },
       ...this.entries.filter((entry) => entry.panelId !== panelId),
@@ -31,24 +33,29 @@ export class PanelFocusHistory {
   }
 
   /** Called before the replaced preview goes, so `removed` keeps it. */
-  replaced(panelId: string, reopen: PanelReopen): void {
+  replaced(panelId: string, reopen: PanelReopen): void
+  {
     this.entries = this.entries.map((entry) => entry.panelId === panelId ? { panelId, reopen } : entry)
   }
 
-  removed(panelId: string): void {
+  removed(panelId: string): void
+  {
     this.entries = this.entries.filter((entry) => entry.panelId !== panelId || entry.reopen !== null)
   }
 
-  forget(panelId: string): void {
+  forget(panelId: string): void
+  {
     this.entries = this.entries.filter((entry) => entry.panelId !== panelId)
   }
 
   /** Most recent first, without the panel that is leaving. */
-  before(panelId: string): readonly PanelFocusEntry[] {
+  before(panelId: string): readonly PanelFocusEntry[]
+  {
     return this.entries.filter((entry) => entry.panelId !== panelId)
   }
 
-  clear(): void {
+  clear(): void
+  {
     this.entries = []
   }
 }

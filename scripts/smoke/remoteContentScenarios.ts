@@ -87,7 +87,7 @@ export class RemoteContentScenarios {
       const parts: Buffer[] = []
       const transfer = (async () => {
         for (let offset = 0; offset < expected.length; offset += 65536) {
-          const answer = await client.read<{ ok: true; value: RemoteFileBytes } | { ok: false }>(endpointId, view, { kind: 'bytes', documentId: document.documentId,
+          const answer: { ok: true; value: RemoteFileBytes } | { ok: false } = await client.read(endpointId, view, { kind: 'bytes', documentId: document.documentId,
             version, offset, length: Math.min(65536, expected.length - offset) })
           assert(answer.ok)
           parts.push(Buffer.from(answer.value.base64, 'base64'))

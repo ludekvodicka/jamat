@@ -1,5 +1,5 @@
-import { Unicode11Addon } from '@xterm/addon-unicode11'
-import type { Terminal } from '@xterm/xterm'
+import { Unicode11Addon } from "@xterm/addon-unicode11"
+import type { Terminal } from "@xterm/xterm"
 
 /**
  * How wide a character is, decided once for every terminal this client opens.
@@ -14,10 +14,12 @@ import type { Terminal } from '@xterm/xterm'
  * attach is served is serialized out of that buffer and written into this one, so a table registered
  * on one side alone moves the damage rather than removing it.
  */
-export class TerminalUnicode {
-  private static readonly versionConst = '11'
+export class TerminalUnicode
+{
+  private static readonly versionConst = "11"
 
-  static apply(terminal: Terminal): void {
+  static apply(terminal: Terminal): void
+  {
     terminal.loadAddon(new Unicode11Addon())
     terminal.unicode.activeVersion = TerminalUnicode.versionConst
   }

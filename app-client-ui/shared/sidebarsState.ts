@@ -1,5 +1,5 @@
-import type { SidebarSide, SidebarSideState, SidebarsStateValue } from '../../lib-orchestrator/clientApi/sidebarsState.types'
-export type { SidebarSide, SidebarSideState, SidebarsStateValue } from '../../lib-orchestrator/clientApi/sidebarsState.types'
+import type { SidebarSide, SidebarSideState, SidebarsStateValue } from "../../lib-orchestrator/clientApi/sidebarsState.types"
+export type { SidebarSide, SidebarSideState, SidebarsStateValue } from "../../lib-orchestrator/clientApi/sidebarsState.types"
 
 /**
  * The rules of the sidebars, with no React and no DOM: what the default is, what an unknown
@@ -7,14 +7,16 @@ export type { SidebarSide, SidebarSideState, SidebarsStateValue } from '../../li
  * processes need it - the renderer to apply it and the main process to validate what it is asked
  * to store - and it is pure so the widget can be tested without mounting anything.
  */
-export class SidebarsState {
+export class SidebarsState
+{
   static readonly minWidthConst = 160
   static readonly maxWidthConst = 640
   private static readonly defaultWidthConst = 260
-  private static readonly sidesConst: readonly SidebarSide[] = ['left', 'right']
+  private static readonly sidesConst: readonly SidebarSide[] = ["left", "right"]
 
   /** Left open, right closed: the same first-run answer VSCode gives, and one surface is enough. */
-  static default(): SidebarsStateValue {
+  static default(): SidebarsStateValue
+  {
     return {
       left: { visible: true, width: SidebarsState.defaultWidthConst, activeView: null },
       right: { visible: false, width: SidebarsState.defaultWidthConst, activeView: null },
@@ -25,8 +27,9 @@ export class SidebarsState {
    * Shape only. The view key survives whatever it is, because this runs in the main process too and
    * only the renderer's registry knows which keys exist; `withKnownViews` is where a stale key dies.
    */
-  static coerce(value: unknown): SidebarsStateValue {
-    if (!value || typeof value !== 'object')
+  static coerce(value: unknown): SidebarsStateValue
+  {
+    if (!value || typeof value !== "object")
       return SidebarsState.default()
     const document = value as Partial<Record<SidebarSide, unknown>>
     const fallback = SidebarsState.default()
@@ -43,9 +46,11 @@ export class SidebarsState {
   static withKnownViews(
     state: SidebarsStateValue,
     knownOf: (side: SidebarSide) => readonly string[],
-  ): SidebarsStateValue {
+  ): SidebarsStateValue
+  {
     const next = { ...state }
-    for (const side of SidebarsState.sidesConst) {
+    for (const side of SidebarsState.sidesConst)
+    {
       const known = knownOf(side)
       const active = state[side].activeView
       if (active !== null && known.includes(active))
@@ -59,11 +64,13 @@ export class SidebarsState {
     state: SidebarsStateValue,
     side: SidebarSide,
     width: number,
-  ): SidebarsStateValue {
+  ): SidebarsStateValue
+  {
     return { ...state, [side]: { ...state[side], width: SidebarsState.clamp(width) } }
   }
 
-  static toggled(state: SidebarsStateValue, side: SidebarSide): SidebarsStateValue {
+  static toggled(state: SidebarsStateValue, side: SidebarSide): SidebarsStateValue
+  {
     return { ...state, [side]: { ...state[side], visible: !state[side].visible } }
   }
 
@@ -72,40 +79,44 @@ export class SidebarsState {
    * the raw value, which is a TEXT comparison: the same data with its keys in another order would
    * have been refused as damaged.
    */
-  static isValid(value: unknown): value is SidebarsStateValue {
-    if (!value || typeof value !== 'object')
+  static isValid(value: unknown): value is SidebarsStateValue
+  {
+    if (!value || typeof value !== "object")
       return false
     const document = value as Partial<Record<SidebarSide, unknown>>
     return SidebarsState.sidesConst.every((side) => SidebarsState.isValidSide(document[side]))
   }
 
-  private static isValidSide(value: unknown): boolean {
-    if (!value || typeof value !== 'object')
+  private static isValidSide(value: unknown): boolean
+  {
+    if (!value || typeof value !== "object")
       return false
     const side = value as Partial<SidebarSideState>
-    if (typeof side.visible !== 'boolean')
+    if (typeof side.visible !== "boolean")
       return false
-    if (typeof side.width !== 'number' || !Number.isFinite(side.width))
+    if (typeof side.width !== "number" || !Number.isFinite(side.width))
       return false
     if (side.width < SidebarsState.minWidthConst || side.width > SidebarsState.maxWidthConst)
       return false
-    return side.activeView === null || typeof side.activeView === 'string'
+    return side.activeView === null || typeof side.activeView === "string"
   }
 
-  static clamp(width: number): number {
+  static clamp(width: number): number
+  {
     if (!Number.isFinite(width))
       return SidebarsState.defaultWidthConst
     return Math.min(SidebarsState.maxWidthConst, Math.max(SidebarsState.minWidthConst, Math.round(width)))
   }
 
-  private static coerceSide(value: unknown, fallback: SidebarSideState): SidebarSideState {
-    if (!value || typeof value !== 'object')
+  private static coerceSide(value: unknown, fallback: SidebarSideState): SidebarSideState
+  {
+    if (!value || typeof value !== "object")
       return fallback
     const side = value as Partial<SidebarSideState>
     return {
-      visible: typeof side.visible === 'boolean' ? side.visible : fallback.visible,
-      width: typeof side.width === 'number' ? SidebarsState.clamp(side.width) : fallback.width,
-      activeView: typeof side.activeView === 'string' ? side.activeView : null,
+      visible: typeof side.visible === "boolean" ? side.visible : fallback.visible,
+      width: typeof side.width === "number" ? SidebarsState.clamp(side.width) : fallback.width,
+      activeView: typeof side.activeView === "string" ? side.activeView : null,
     }
   }
 }

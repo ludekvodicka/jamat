@@ -1,42 +1,46 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { useState } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
 import type {
   FileChangeBaseline,
   FileChangeEntry,
   FileChangesWorkingTreeSnapshot,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import type { FileViewerDocument } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import { PanelSplitParams, type PanelSplitFileItem } from '../widgets/tabs/panelSplit'
-import { FileViewerPane } from './fileViewerPane'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import type { FileViewerDocument } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import { PanelSplitParams, type PanelSplitFileItem } from "../widgets/tabs/panelSplit"
+import { FileViewerPane } from "./fileViewerPane"
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
-} from './fileViewerPanel.types'
+} from "./fileViewerPanel.types"
 
-class FileViewerPaneHarness {
-  static document(overrides: Partial<FileViewerDocument> = {}): FileViewerDocument {
+class FileViewerPaneHarness
+{
+  static document(overrides: Partial<FileViewerDocument> = {}): FileViewerDocument
+  {
     return {
-      documentId: 'document-a',
-      documentKey: 'key-a',
-      source: { kind: 'workspace', sessionId: 'session-1', path: 'C:/work/a.md' },
-      path: 'C:/work/a.md',
-      name: 'a.md',
+      documentId: "document-a",
+      documentKey: "key-a",
+      source: { kind: "workspace", sessionId: "session-1", path: "C:/work/a.md" },
+      path: "C:/work/a.md",
+      name: "a.md",
       size: 10,
-      contentVersion: '10:1',
-      kind: { kind: 'markdown', flavor: 'markdown' },
-      modes: ['rendered', 'raw'],
+      contentVersion: "10:1",
+      kind: { kind: "markdown", flavor: "markdown" },
+      modes: ["rendered", "raw"],
       ...overrides,
     }
   }
 
-  static item(document = FileViewerPaneHarness.document()): PanelSplitFileItem {
-    return { kind: 'file', key: document.documentKey, title: document.name, source: document.source }
+  static item(document = FileViewerPaneHarness.document()): PanelSplitFileItem
+  {
+    return { kind: "file", key: document.documentKey, title: document.name, source: document.source }
   }
 
-  static changes(): FileChangesViewModel {
+  static changes(): FileChangesViewModel
+  {
     return {
       snapshot: null,
       groups: [],
@@ -50,7 +54,8 @@ class FileViewerPaneHarness {
     }
   }
 
-  static workingTree(snapshot?: FileChangesWorkingTreeSnapshot): FileChangesWorkingTreeViewModel {
+  static workingTree(snapshot?: FileChangesWorkingTreeSnapshot): FileChangesWorkingTreeViewModel
+  {
     return {
       snapshot: snapshot ?? null,
       snapshots: snapshot ? [snapshot] : [],
@@ -65,7 +70,8 @@ class FileViewerPaneHarness {
     }
   }
 
-  static install(documents: readonly FileViewerDocument[], text = 'body') {
+  static install(documents: readonly FileViewerDocument[], text = "body")
+  {
     const queue = [...documents]
     const fileViewer = {
       restore: vi.fn(() => Promise.resolve({
@@ -74,7 +80,7 @@ class FileViewerPaneHarness {
       })),
       text: vi.fn(() => Promise.resolve({
         ok: true as const,
-        value: { ok: true as const, kind: 'text' as const, text, contentVersion: '10:1' },
+        value: { ok: true as const, kind: "text" as const, text, contentVersion: "10:1" },
       })),
       release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
       relativeResource: vi.fn(),
@@ -84,7 +90,7 @@ class FileViewerPaneHarness {
     const fileChanges = {
       diff: vi.fn(() => Promise.resolve({
         ok: true as const,
-        value: { ok: false as const, code: 'source-unavailable' as const, detail: 'not needed' },
+        value: { ok: false as const, code: "source-unavailable" as const, detail: "not needed" },
       })),
     }
     ;(window as unknown as { appClient: AppClientUiBridge }).appClient = {
@@ -94,39 +100,41 @@ class FileViewerPaneHarness {
     return { fileViewer, fileChanges }
   }
 
-  static entry(): FileChangeEntry {
+  static entry(): FileChangeEntry
+  {
     return {
-      fileId: 'file-a',
-      path: 'C:/work/a.md',
-      displayPath: 'a.md',
-      nodeKind: 'file',
-      location: 'workspace',
-      status: 'modified',
+      fileId: "file-a",
+      path: "C:/work/a.md",
+      displayPath: "a.md",
+      nodeKind: "file",
+      location: "workspace",
+      status: "modified",
       previousPath: null,
       previousDisplayPath: null,
       modifiedAt: null,
-      sources: ['vcs'],
+      sources: ["vcs"],
       gitState: null,
     }
   }
 
-  static workingSnapshot(): FileChangesWorkingTreeSnapshot {
+  static workingSnapshot(): FileChangesWorkingTreeSnapshot
+  {
     const baseline: FileChangeBaseline = {
-      baselineId: 'baseline-checkpoint',
-      kind: 'git-head',
-      label: 'Checkpoint HEAD',
-      revision: 'HEAD',
+      baselineId: "baseline-checkpoint",
+      kind: "git-head",
+      label: "Checkpoint HEAD",
+      revision: "HEAD",
       createdAt: null,
     }
     return {
-      snapshotId: 'snapshot-checkpoint',
-      sessionId: 'session-1',
+      snapshotId: "snapshot-checkpoint",
+      sessionId: "session-1",
       createdAt: 1,
       externalRoots: [],
       source: {
-        requested: 'checkpoint',
-        selected: 'checkpoint',
-        available: ['checkpoint'],
+        requested: "checkpoint",
+        selected: "checkpoint",
+        available: ["checkpoint"],
         fallbackReason: null,
       },
       defaultBaseline: baseline,
@@ -136,40 +144,44 @@ class FileViewerPaneHarness {
   }
 }
 
-describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
-  afterEach(() => {
+describe("app-client-ui/renderer/fileViewer/fileViewerPane", () =>
+{
+  afterEach(() =>
+  {
     cleanup()
     vi.restoreAllMocks()
     delete (window as unknown as { appClient?: unknown }).appClient
   })
 
-  it('asks about an opted-in item and explains a waiting-agent refusal in its owning session', async () => {
+  it("asks about an opted-in item and explains a waiting-agent refusal in its owning session", async () =>
+  {
     const document = FileViewerPaneHarness.document()
-    const controller = FileViewerPaneHarness.install([document], '---\njamat: interactive\n---\n# Check\n- [ ] Open page')
+    const controller = FileViewerPaneHarness.install([document], "---\njamat: interactive\n---\n# Check\n- [ ] Open page")
     Object.assign(controller.fileViewer, { toggleTask: vi.fn() })
-    const insertPrompt = vi.fn().mockReturnValueOnce({ ok: true }).mockReturnValueOnce({ ok: false, reason: 'agent-waiting' })
+    const insertPrompt = vi.fn().mockReturnValueOnce({ ok: true }).mockReturnValueOnce({ ok: false, reason: "agent-waiting" })
     render(<FileViewerPane ports={{ viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }}
       item={FileViewerPaneHarness.item(document)} changes={FileViewerPaneHarness.changes()}
       workingTree={FileViewerPaneHarness.workingTree()} backPath={null} reloadRequest={0}
       onBack={vi.fn()} onClose={vi.fn()} onOpenItem={vi.fn(() => null)} onRefused={vi.fn()} insertPrompt={insertPrompt} />)
-    const ask = await screen.findByRole('button', { name: 'Ask about this item: Open page' })
+    const ask = await screen.findByRole("button", { name: "Ask about this item: Open page" })
     fireEvent.click(ask)
-    expect(insertPrompt).toHaveBeenCalledExactlyOnceWith('Mám dotaz k C:/work/a.md:5, kapitola „Check“, bod „Open page“: ', 'insert')
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(insertPrompt).toHaveBeenCalledExactlyOnceWith("Mám dotaz k C:/work/a.md:5, kapitola „Check“, bod „Open page“: ", "insert")
+    expect(screen.queryByRole("alert")).toBeNull()
     fireEvent.click(ask)
-    expect(screen.getByRole('alert')).toHaveTextContent('session session-1: the agent is waiting for a choice or permission')
+    expect(screen.getByRole("alert")).toHaveTextContent("session session-1: the agent is waiting for a choice or permission")
   })
 
-  it('shows diff controls only for a diff-capable document and restores its working source hint', async () => {
+  it("shows diff controls only for a diff-capable document and restores its working source hint", async () =>
+  {
     const document = FileViewerPaneHarness.document({
-      kind: { kind: 'text' },
-      modes: ['raw', 'diff'],
+      kind: { kind: "text" },
+      modes: ["raw", "diff"],
     })
     FileViewerPaneHarness.install([document])
     const snapshot = FileViewerPaneHarness.workingSnapshot()
     const item = {
       ...FileViewerPaneHarness.item(document),
-      baselineHint: { kind: 'git-head' as const, revision: 'HEAD', workingTreeSource: 'checkpoint' as const },
+      baselineHint: { kind: "git-head" as const, revision: "HEAD", workingTreeSource: "checkpoint" as const },
     }
 
     render(
@@ -186,14 +198,15 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
       />,
     )
 
-    expect(await screen.findByRole('button', { name: 'View as Diff' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByLabelText('Diff against')).toHaveValue(
-      JSON.stringify(['git-head', 'HEAD', 'checkpoint']),
+    expect(await screen.findByRole("button", { name: "View as Diff" })).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText("Diff against")).toHaveValue(
+      JSON.stringify(["git-head", "HEAD", "checkpoint"]),
     ))
   })
 
-  it('does not draw a diff selector for a document without diff mode', async () => {
-    const document = FileViewerPaneHarness.document({ kind: { kind: 'text' }, modes: ['raw'] })
+  it("does not draw a diff selector for a document without diff mode", async () =>
+  {
+    const document = FileViewerPaneHarness.document({ kind: { kind: "text" }, modes: ["raw"] })
     FileViewerPaneHarness.install([document])
 
     render(
@@ -210,13 +223,14 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
       />,
     )
 
-    await screen.findByRole('button', { name: 'Get document ▾' })
-    expect(screen.queryByLabelText('Diff against')).toBeNull()
-    expect(screen.queryByRole('button', { name: /^View as/ })).toBeNull()
+    await screen.findByRole("button", { name: "Get document ▾" })
+    expect(screen.queryByLabelText("Diff against")).toBeNull()
+    expect(screen.queryByRole("button", { name: /^View as/ })).toBeNull()
   })
 
-  it('keeps line wrapping in its split item and draws the item it is handed', async () => {
-    const document = FileViewerPaneHarness.document({ kind: { kind: 'text' }, modes: ['raw'] })
+  it("keeps line wrapping in its split item and draws the item it is handed", async () =>
+  {
+    const document = FileViewerPaneHarness.document({ kind: { kind: "text" }, modes: ["raw"] })
     FileViewerPaneHarness.install([document])
     const onOpenItem = vi.fn(() => null)
     const item = FileViewerPaneHarness.item(document)
@@ -232,17 +246,18 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     )
     const view = render(pane(item))
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Wrap' }))
+    fireEvent.click(await screen.findByRole("button", { name: "Wrap" }))
     expect(onOpenItem).toHaveBeenCalledWith({ ...item, wrapLines: true })
-    expect(screen.getByLabelText('Split file')).not.toHaveAttribute('data-file-wrap')
+    expect(screen.getByLabelText("Split file")).not.toHaveAttribute("data-file-wrap")
 
     view.rerender(pane({ ...item, wrapLines: true }))
-    expect(screen.getByLabelText('Split file')).toHaveAttribute('data-file-wrap', 'true')
-    fireEvent.click(screen.getByRole('button', { name: 'Wrap' }))
+    expect(screen.getByLabelText("Split file")).toHaveAttribute("data-file-wrap", "true")
+    fireEvent.click(screen.getByRole("button", { name: "Wrap" }))
     expect(onOpenItem).toHaveBeenLastCalledWith({ ...item, wrapLines: undefined })
   })
 
-  it('reads the file from disk again for each new reload request, and not on mount', async () => {
+  it("reads the file from disk again for each new reload request, and not on mount", async () =>
+  {
     const document = FileViewerPaneHarness.document()
     const { fileViewer } = FileViewerPaneHarness.install([document])
     const pane = (reloadRequest: number) => (
@@ -260,21 +275,22 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     )
 
     const view = render(pane(3))
-    await screen.findByRole('button', { name: 'Get document ▾' })
+    await screen.findByRole("button", { name: "Get document ▾" })
     expect(fileViewer.restore).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Copy path' })).toBeNull()
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Copy path" })).toBeNull()
 
     view.rerender(pane(4))
     await waitFor(() => expect(fileViewer.restore).toHaveBeenCalledTimes(2))
   })
 
-  it('keeps a refused proof as readable pane text', async () => {
+  it("keeps a refused proof as readable pane text", async () =>
+  {
     const document = FileViewerPaneHarness.document()
     const { fileViewer } = FileViewerPaneHarness.install([document])
     fileViewer.restore.mockResolvedValue({
       ok: true,
-      value: { ok: false, code: 'proof-expired', detail: 'Open the path again.' },
+      value: { ok: false, code: "proof-expired", detail: "Open the path again." },
     } as never)
 
     const onBack = vi.fn()
@@ -293,8 +309,8 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
       />,
     )
 
-    expect(await screen.findByText('proof-expired: Open the path again.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Back to previous document' }))
+    expect(await screen.findByText("proof-expired: Open the path again.")).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Back to previous document" }))
     expect(onBack).toHaveBeenCalledOnce()
     expect(onClose).not.toHaveBeenCalled()
     view.rerender(
@@ -310,16 +326,17 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
         onRefused={vi.fn()}
       />,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Close document' }))
+    fireEvent.click(screen.getByRole("button", { name: "Close document" }))
     expect(onClose).toHaveBeenCalledOnce()
   })
 
-  it('closes its item when the file it restores is gone from disk', async () => {
+  it("closes its item when the file it restores is gone from disk", async () =>
+  {
     const document = FileViewerPaneHarness.document()
     const { fileViewer } = FileViewerPaneHarness.install([document])
     fileViewer.restore.mockResolvedValue({
       ok: true,
-      value: { ok: false, code: 'not-found', detail: 'The file does not exist' },
+      value: { ok: false, code: "not-found", detail: "The file does not exist" },
     } as never)
 
     const onClose = vi.fn()
@@ -340,18 +357,20 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
-  it('returns to the document replaced by a Markdown link where the reader left it, and releases both grants', async () => {
+  it("returns to the document replaced by a Markdown link where the reader left it, and releases both grants", async () =>
+  {
     const current = FileViewerPaneHarness.document()
     const linked = FileViewerPaneHarness.document({
-      documentId: 'document-b', documentKey: 'key-b', name: 'b.md', path: 'C:/work/b.md',
-      source: { kind: 'workspace', sessionId: 'session-1', path: 'C:/work/b.md' },
+      documentId: "document-b", documentKey: "key-b", name: "b.md", path: "C:/work/b.md",
+      source: { kind: "workspace", sessionId: "session-1", path: "C:/work/b.md" },
     })
-    const { fileViewer } = FileViewerPaneHarness.install([current, linked, linked, current], '[Other](b.md)')
+    const { fileViewer } = FileViewerPaneHarness.install([current, linked, linked, current], "[Other](b.md)")
     const initial = PanelSplitParams.opened(PanelSplitParams.default(), FileViewerPaneHarness.item(current))
     if (!initial.ok) throw new Error(initial.refusal)
     const initialState = initial.state
 
-    function Split(): React.JSX.Element {
+    function Split(): React.JSX.Element
+    {
       const [state, setState] = useState(initialState)
       const item = state.items.find((candidate) => candidate.key === state.active)
       if (item === undefined) return <p>Terminal</p>
@@ -359,17 +378,19 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
         <FileViewerPane ports={{ viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }}
           reloadRequest={0}
           key={item.key}
-          item={item.kind === 'file' ? item : (() => { throw new Error('Expected file') })()}
+          item={item.kind === "file" ? item : (() => { throw new Error("Expected file") })()}
           changes={FileViewerPaneHarness.changes()}
           workingTree={FileViewerPaneHarness.workingTree()}
           backPath={PanelSplitParams.backTargetOf(state)?.source.path ?? null}
-          onBack={() => {
+          onBack={() =>
+          {
             const step = PanelSplitParams.navigatedBack(state)
             if (!step.ok) throw new Error(step.refusal)
             setState(step.state)
           }}
           onClose={() => setState(PanelSplitParams.closed(state, item.key))}
-          onOpenItem={(next, reading) => {
+          onOpenItem={(next, reading) =>
+          {
             const step = PanelSplitParams.opened(state, next, reading)
             if (!step.ok) return step.refusal
             setState(step.state)
@@ -381,41 +402,42 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     }
 
     const view = render(<Split />)
-    expect(screen.getByRole('button', { name: 'Close document' })).toBeEnabled()
-    expect(screen.getByText('Opening file...')).toBeInTheDocument()
-    const link = await screen.findByRole('link', { name: 'Other' })
-    const bodyOf = () => view.container.querySelector<HTMLElement>('.file-viewer-body')!
+    expect(screen.getByRole("button", { name: "Close document" })).toBeEnabled()
+    expect(screen.getByText("Opening file...")).toBeInTheDocument()
+    const link = await screen.findByRole("link", { name: "Other" })
+    const bodyOf = () => view.container.querySelector<HTMLElement>(".file-viewer-body")!
     bodyOf().scrollTop = 640
     fireEvent.click(link)
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Back to previous document' })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole("button", { name: "Back to previous document" })).toBeEnabled())
     expect(bodyOf().scrollTop).toBe(0)
-    const back = screen.getByRole('button', { name: 'Back to previous document' })
-    expect(back).toHaveAttribute('title', 'Back to C:/work/a.md')
+    const back = screen.getByRole("button", { name: "Back to previous document" })
+    expect(back).toHaveAttribute("title", "Back to C:/work/a.md")
     await waitFor(() => expect(fileViewer.restore).toHaveBeenCalledTimes(3))
 
     fireEvent.click(back)
 
     await waitFor(() => expect(fileViewer.restore).toHaveBeenLastCalledWith(current.source, true))
     await waitFor(() => expect(bodyOf().scrollTop).toBe(640))
-    fireEvent.click(screen.getByRole('button', { name: 'Close document' }))
-    expect(screen.getByText('Terminal')).toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: 'Split file' })).toBeNull()
-    expect(fileViewer.release).toHaveBeenCalledWith('document-a')
-    expect(fileViewer.release).toHaveBeenCalledWith('document-b')
+    fireEvent.click(screen.getByRole("button", { name: "Close document" }))
+    expect(screen.getByText("Terminal")).toBeInTheDocument()
+    expect(screen.queryByRole("region", { name: "Split file" })).toBeNull()
+    expect(fileViewer.release).toHaveBeenCalledWith("document-a")
+    expect(fileViewer.release).toHaveBeenCalledWith("document-b")
     view.unmount()
   })
 
-  it('opens a rendered-document link as a new item and reports a split refusal', async () => {
+  it("opens a rendered-document link as a new item and reports a split refusal", async () =>
+  {
     const current = FileViewerPaneHarness.document()
     const linked = FileViewerPaneHarness.document({
-      documentId: 'document-b',
-      documentKey: 'key-b',
-      source: { kind: 'workspace', sessionId: 'session-1', path: 'C:/work/b.md' },
-      path: 'C:/work/b.md',
-      name: 'b.md',
+      documentId: "document-b",
+      documentKey: "key-b",
+      source: { kind: "workspace", sessionId: "session-1", path: "C:/work/b.md" },
+      path: "C:/work/b.md",
+      name: "b.md",
     })
-    const { fileViewer } = FileViewerPaneHarness.install([current, linked], '[Other](b.md)')
-    const onOpenItem = vi.fn(() => 'The split already holds 8 files.')
+    const { fileViewer } = FileViewerPaneHarness.install([current, linked], "[Other](b.md)")
+    const onOpenItem = vi.fn(() => "The split already holds 8 files.")
     const onRefused = vi.fn()
 
     render(
@@ -432,36 +454,38 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
       />,
     )
 
-    fireEvent.click(await screen.findByRole('link', { name: 'Other' }))
+    fireEvent.click(await screen.findByRole("link", { name: "Other" }))
     await waitFor(() => expect(onOpenItem).toHaveBeenCalledWith({
-      kind: 'file',
-      key: 'key-b',
-      title: 'b.md',
+      kind: "file",
+      key: "key-b",
+      title: "b.md",
       source: linked.source,
     }, { key: FileViewerPaneHarness.item(current).key, scrollTop: undefined }))
-    expect(onRefused).toHaveBeenCalledWith('The split already holds 8 files.')
-    expect(fileViewer.release).toHaveBeenCalledWith('document-b')
+    expect(onRefused).toHaveBeenCalledWith("The split already holds 8 files.")
+    expect(fileViewer.release).toHaveBeenCalledWith("document-b")
   })
-  it('uses injected document ports and releases their grant without a local bridge', async () => {
-    const document = FileViewerPaneHarness.document({ kind: { kind: 'text' }, modes: ['raw'] })
+  it("uses injected document ports and releases their grant without a local bridge", async () =>
+  {
+    const document = FileViewerPaneHarness.document({ kind: { kind: "text" }, modes: ["raw"] })
     const { fileViewer } = FileViewerPaneHarness.install([document])
     const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
-    vi.stubGlobal('appClient', undefined)
+    vi.stubGlobal("appClient", undefined)
     const view = render(<FileViewerPane ports={ports} item={FileViewerPaneHarness.item(document)}
       changes={FileViewerPaneHarness.changes()} workingTree={FileViewerPaneHarness.workingTree()}
       backPath={null} reloadRequest={0} onBack={vi.fn()} onClose={vi.fn()} onOpenItem={() => null} onRefused={vi.fn()} />)
-    await screen.findByText('body')
+    await screen.findByText("body")
     expect(fileViewer.restore).toHaveBeenCalledWith(document.source, true)
     view.unmount()
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)
   })
 
-  it('keeps the open sections and the offset when a reload draws the document again', async () => {
+  it("keeps the open sections and the offset when a reload draws the document again", async () =>
+  {
     const current = FileViewerPaneHarness.document()
-    const reloaded = FileViewerPaneHarness.document({ documentId: 'document-a2' })
+    const reloaded = FileViewerPaneHarness.document({ documentId: "document-a2" })
     const { fileViewer } = FileViewerPaneHarness.install([current, reloaded],
-      ':::details[Guide]\nStep one\n:::\n\n:::details[Other]\nStep two\n:::\n')
-    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
+      ":::details[Guide]\nStep one\n:::\n\n:::details[Other]\nStep two\n:::\n")
+    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: "unchanged" } })) })
     // Held across renders as the split holds them: a new callback is a new link handler, which
     // remounts the rendered tree on its own and would hide what the reload does.
     const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
@@ -477,31 +501,32 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
         item={item} changes={changes} workingTree={workingTree} onOpenItem={onOpenItem} onRefused={onRefused} />
     )
     const view = render(pane(0))
-    await screen.findByText('Guide')
-    const sections = () => [...view.container.querySelectorAll<HTMLDetailsElement>('details.mdext-details')]
+    await screen.findByText("Guide")
+    const sections = () => [...view.container.querySelectorAll<HTMLDetailsElement>("details.mdext-details")]
     const before = sections()
     before[0].open = true
-    const bodyOf = () => view.container.querySelector<HTMLElement>('.file-viewer-body')!
+    const bodyOf = () => view.container.querySelector<HTMLElement>(".file-viewer-body")!
     bodyOf().scrollTop = 320
 
     view.rerender(pane(1))
 
-    await waitFor(() => expect(fileViewer.release).toHaveBeenCalledWith('document-a'))
+    await waitFor(() => expect(fileViewer.release).toHaveBeenCalledWith("document-a"))
     // The new grant remounts the rendered tree, which is what used to close every section.
     await waitFor(() => expect(sections()[0]).not.toBe(before[0]))
     await waitFor(() => expect(sections().map((details) => details.open)).toEqual([true, false]))
     expect(bodyOf().scrollTop).toBe(320)
   })
 
-  it('restores the scroll offset across a reload even when keys are pressed in a sibling terminal while the reload is in flight', async () => {
+  it("restores the scroll offset across a reload even when keys are pressed in a sibling terminal while the reload is in flight", async () =>
+  {
     const current = FileViewerPaneHarness.document()
-    const reloaded = FileViewerPaneHarness.document({ documentId: 'document-a2' })
-    const { fileViewer } = FileViewerPaneHarness.install([current], 'body')
+    const reloaded = FileViewerPaneHarness.document({ documentId: "document-a2" })
+    const { fileViewer } = FileViewerPaneHarness.install([current], "body")
     let finishRestore!: (answer: Awaited<ReturnType<typeof fileViewer.restore>>) => void
     fileViewer.restore
       .mockResolvedValueOnce({ ok: true, value: { ok: true, value: current } })
       .mockImplementationOnce(() => new Promise((resolve) => { finishRestore = resolve }))
-    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: 'unchanged' } })) })
+    Object.assign(fileViewer, { version: vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, kind: "unchanged" } })) })
     const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
     const item = { ...FileViewerPaneHarness.item(current), location: { line: 1 } }
     const changes = FileViewerPaneHarness.changes()
@@ -510,7 +535,7 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
     const onClose = vi.fn()
     const onOpenItem = vi.fn(() => null)
     const onRefused = vi.fn()
-    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+    const scrollIntoView = vi.spyOn(Element.prototype, "scrollIntoView")
     const harness = (reloadRequest: number) => (
       <div>
         <div className="jamat-terminal" tabIndex={-1} data-testid="terminal" />
@@ -519,28 +544,30 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
       </div>
     )
     const view = render(harness(0))
-    await screen.findByText('body')
+    await screen.findByText("body")
     scrollIntoView.mockClear()
-    const body = view.container.querySelector<HTMLElement>('.file-viewer-body')!
+    const body = view.container.querySelector<HTMLElement>(".file-viewer-body")!
     body.scrollTop = 480
 
     view.rerender(harness(1))
     await waitFor(() => expect(fileViewer.restore).toHaveBeenCalledTimes(2))
     // Typing in the terminal next to the split file while reload IPC is in flight must not cancel restore.
-    fireEvent.keyDown(screen.getByTestId('terminal'), { key: 'a' })
+    fireEvent.keyDown(screen.getByTestId("terminal"), { key: "a" })
     // Simulate Chromium resetting scrollTop to 0 when the new document grant remounts the body tree.
     body.scrollTop = 0
 
     finishRestore({ ok: true, value: { ok: true, value: reloaded } })
-    await waitFor(() => expect(fileViewer.release).toHaveBeenCalledWith('document-a'))
+    await waitFor(() => expect(fileViewer.release).toHaveBeenCalledWith("document-a"))
     await waitFor(() => expect(body.scrollTop).toBe(480))
     expect(scrollIntoView).not.toHaveBeenCalled()
   })
 
-  it('persists the reader scroll offset via onRememberReading after scrolling settles', async () => {
+  it("persists the reader scroll offset via onRememberReading after scrolling settles", async () =>
+  {
     const current = FileViewerPaneHarness.document()
-    FileViewerPaneHarness.install([current], 'body')
+    FileViewerPaneHarness.install([current], "body")
     const onRememberReading = vi.fn()
+    const listen = vi.spyOn(EventTarget.prototype, "addEventListener")
     const view = render(
       <FileViewerPane ports={{ viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }}
         reloadRequest={0} backPath={null} onBack={vi.fn()} onClose={vi.fn()}
@@ -548,45 +575,50 @@ describe('app-client-ui/renderer/fileViewer/fileViewerPane', () => {
         workingTree={FileViewerPaneHarness.workingTree()} onOpenItem={vi.fn(() => null)}
         onRememberReading={onRememberReading} onRefused={vi.fn()} />,
     )
-    await screen.findByText('body')
-    const body = view.container.querySelector<HTMLElement>('.file-viewer-body')!
+    await screen.findByText("body")
+    const body = view.container.querySelector<HTMLElement>(".file-viewer-body")!
+    // The text is on screen one commit before the passive effect that listens for the scroll; under
+    // load a scroll fired in between reached no listener and nothing was saved.
+    await waitFor(() => expect(listen.mock.calls.some(([type], index) =>
+      type === "scrollend" && listen.mock.contexts[index] === body)).toBe(true))
     body.scrollTop = 720
     fireEvent.scroll(body)
-    fireEvent(body, new Event('scrollend'))
+    fireEvent(body, new Event("scrollend"))
 
     expect(onRememberReading).toHaveBeenCalledWith({ key: current.documentKey, scrollTop: 720 })
   })
 
-  it('scrolls the split viewer body with PageDown, PageUp, Home and End while keeping Find input keys intact', async () => {
+  it("scrolls the split viewer body with PageDown, PageUp, Home and End while keeping Find input keys intact", async () =>
+  {
     const current = FileViewerPaneHarness.document()
-    FileViewerPaneHarness.install([current], 'body')
+    FileViewerPaneHarness.install([current], "body")
     const view = render(
       <FileViewerPane ports={{ viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }}
         reloadRequest={0} backPath={null} onBack={vi.fn()} onClose={vi.fn()}
         item={FileViewerPaneHarness.item(current)} changes={FileViewerPaneHarness.changes()}
         workingTree={FileViewerPaneHarness.workingTree()} onOpenItem={vi.fn(() => null)} onRefused={vi.fn()} />,
     )
-    await screen.findByText('body')
-    const viewer = screen.getByLabelText('Split file')
-    const body = view.container.querySelector<HTMLElement>('.file-viewer-body')!
+    await screen.findByText("body")
+    const viewer = screen.getByLabelText("Split file")
+    const body = view.container.querySelector<HTMLElement>(".file-viewer-body")!
     Object.defineProperties(body, {
       clientHeight: { configurable: true, value: 400 },
       scrollHeight: { configurable: true, value: 2000 },
     })
 
     viewer.focus()
-    expect(fireEvent.keyDown(viewer, { key: 'PageDown' })).toBe(false)
+    expect(fireEvent.keyDown(viewer, { key: "PageDown" })).toBe(false)
     expect(body.scrollTop).toBe(360)
-    expect(fireEvent.keyDown(viewer, { key: 'End' })).toBe(false)
+    expect(fireEvent.keyDown(viewer, { key: "End" })).toBe(false)
     expect(body.scrollTop).toBe(1600)
-    expect(fireEvent.keyDown(viewer, { key: 'PageUp' })).toBe(false)
+    expect(fireEvent.keyDown(viewer, { key: "PageUp" })).toBe(false)
     expect(body.scrollTop).toBe(1240)
-    expect(fireEvent.keyDown(viewer, { key: 'Home' })).toBe(false)
+    expect(fireEvent.keyDown(viewer, { key: "Home" })).toBe(false)
     expect(body.scrollTop).toBe(0)
 
-    fireEvent.keyDown(viewer, { key: 'f', ctrlKey: true })
-    const search = screen.getByRole('textbox', { name: 'Find in file' })
-    expect(fireEvent.keyDown(search, { key: 'End' })).toBe(true)
+    fireEvent.keyDown(viewer, { key: "f", ctrlKey: true })
+    const search = screen.getByRole("textbox", { name: "Find in file" })
+    expect(fireEvent.keyDown(search, { key: "End" })).toBe(true)
     expect(body.scrollTop).toBe(0)
   })
 

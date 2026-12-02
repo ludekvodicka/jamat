@@ -1,5 +1,5 @@
-import { IpcFailure } from '../../ipc/ipcFailure'
-import type { IpcResult } from '../../../shared/appClientUiIpc'
+import { IpcFailure } from "../../ipc/ipcFailure"
+import type { IpcResult } from "../../../shared/appClientUiIpc"
 
 /**
  * What a settings card holds while it is open, whatever it is a card FOR.
@@ -18,16 +18,16 @@ export interface SettingsCardState<TValue> {
 
 /** The five inputs every card has. A card's own controls add to this union, they do not replace it. */
 export type SettingsCardInput<TValue> =
-  | { input: 'loaded'; value: TValue }
+  | { input: "loaded"; value: TValue }
   /** A read or a save failed; the buffer survives both. */
-  | { input: 'failed'; detail: string }
-  | { input: 'reset' }
-  | { input: 'save' }
-  | { input: 'saved'; ok: boolean; detail?: string }
+  | { input: "failed"; detail: string }
+  | { input: "reset" }
+  | { input: "save" }
+  | { input: "saved"; ok: boolean; detail?: string }
 
 export type SettingsCardEffect<TValue> =
-  | { effect: 'load' }
-  | { effect: 'save'; value: TValue }
+  | { effect: "load" }
+  | { effect: "save"; value: TValue }
 
 export interface SettingsCardStep<TValue, TEffect> {
   state: SettingsCardState<TValue>
@@ -45,12 +45,14 @@ export interface SettingsCardStep<TValue, TEffect> {
  * What each card keeps is what is genuinely its own: which controls it offers, what its defaults
  * are, and how two of its values compare.
  */
-export class SettingsCard {
+export class SettingsCard
+{
   static initial<TValue, TEffect extends SettingsCardEffect<TValue>>():
-  SettingsCardStep<TValue, TEffect> {
+  SettingsCardStep<TValue, TEffect>
+  {
     return {
       state: { loaded: null, buffer: null, saving: null, problem: null },
-      effects: [{ effect: 'load' } as TEffect],
+      effects: [{ effect: "load" } as TEffect],
     }
   }
 
@@ -63,26 +65,29 @@ export class SettingsCard {
     state: SettingsCardState<TValue>,
     input: { input: string; value?: unknown; detail?: string; ok?: boolean },
     defaultsOf: (buffer: TValue) => TValue,
-  ): SettingsCardStep<TValue, TEffect> | null {
-    if (input.input === 'loaded')
+  ): SettingsCardStep<TValue, TEffect> | null
+  {
+    if (input.input === "loaded")
       return SettingsCard.step({ ...state, loaded: input.value as TValue, buffer: input.value as TValue })
-    else if (input.input === 'failed')
-      return SettingsCard.step({ ...state, saving: null, problem: input.detail ?? 'Failed' })
-    else if (input.input === 'reset')
+    else if (input.input === "failed")
+      return SettingsCard.step({ ...state, saving: null, problem: input.detail ?? "Failed" })
+    else if (input.input === "reset")
       return state.buffer === null
         ? SettingsCard.step(state)
         : SettingsCard.step({ ...state, buffer: defaultsOf(state.buffer) })
-    else if (input.input === 'save') {
+    else if (input.input === "save")
+    {
       // A second save while the first is in flight would race two writers over one section.
       if (state.buffer === null || state.saving !== null) return SettingsCard.step(state)
       return SettingsCard.step<TValue, TEffect>(
         { ...state, saving: state.buffer, problem: null },
-        { effect: 'save', value: state.buffer } as TEffect,
+        { effect: "save", value: state.buffer } as TEffect,
       )
     }
-    else if (input.input === 'saved') {
+    else if (input.input === "saved")
+    {
       if (input.ok !== true)
-        return SettingsCard.step({ ...state, saving: null, problem: input.detail ?? 'Save refused' })
+        return SettingsCard.step({ ...state, saving: null, problem: input.detail ?? "Save refused" })
       // `loaded` becomes what the WRITE carried, not the buffer: anything moved since is still work.
       return SettingsCard.step({ ...state, saving: null, loaded: state.saving, problem: null })
     }
@@ -92,7 +97,8 @@ export class SettingsCard {
   static step<TValue, TEffect extends SettingsCardEffect<TValue>>(
     state: SettingsCardState<TValue>,
     ...effects: readonly TEffect[]
-  ): SettingsCardStep<TValue, TEffect> {
+  ): SettingsCardStep<TValue, TEffect>
+  {
     return { state, effects }
   }
 
@@ -104,7 +110,8 @@ export class SettingsCard {
   static isModified<TValue>(
     state: SettingsCardState<TValue>,
     same: (loaded: TValue, buffer: TValue) => boolean,
-  ): boolean {
+  ): boolean
+  {
     if (state.saving !== null || state.loaded === null || state.buffer === null) return false
     return !same(state.loaded, state.buffer)
   }
@@ -123,7 +130,8 @@ export interface SettingsCardPorts<TInput> {
  * that never reached the main process - and `value.ok` is the store's own decision; a card that read
  * only one of them goes silent on the other.
  */
-export class SettingsCardEffects {
+export class SettingsCardEffects
+{
   static async load<TValue, TInput>(
     read: () => Promise<IpcResult<TValue>>,
     ports: SettingsCardPorts<TInput>,
@@ -131,7 +139,8 @@ export class SettingsCardEffects {
       loaded: (value: TValue) => TInput
       failed: (detail: string) => TInput
     },
-  ): Promise<void> {
+  ): Promise<void>
+  {
     const answer = await read()
     if (!answer.ok)
       return ports.dispatch(input.failed(`The main process did not answer: ${answer.error}`))
@@ -146,7 +155,8 @@ export class SettingsCardEffects {
       failed: (detail: string) => TInput
       saved: (ok: boolean, detail?: string) => TInput
     },
-  ): Promise<void> {
+  ): Promise<void>
+  {
     const answer = await write(value)
     if (!answer.ok)
       return ports.dispatch(input.failed(`The main process did not answer: ${answer.error}`))

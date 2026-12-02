@@ -1,15 +1,15 @@
 import type {
   SessionShellState,
   SessionSubagentState,
-} from '../../../../lib-orchestrator/sessionTasks/sessionTasksApi.types'
-import { SignalGlyph } from '../../widgets/signalGlyph'
-import type { SessionPaint } from './sessionNodeState'
+} from "../../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import { SignalGlyph } from "../../widgets/signalGlyph"
+import type { SessionPaint } from "./sessionNodeState"
 import type {
   ScriptRunNode,
   SessionProcessesMore,
   SessionProcessesNode,
   TaskRowNode,
-} from './sessionsTreeModel'
+} from "./sessionsTreeModel"
 
 /** Retained processes (inner runs, their history, background shells and sub-agents), at most three rows. */
 export function SessionTaskRows(props: {
@@ -18,17 +18,20 @@ export function SessionTaskRows(props: {
   renderHistory?: (run: ScriptRunNode) => React.JSX.Element
   onOpen: (row: TaskRowNode, title: string) => void
   onOpenProcesses?: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { processes } = props
   return (
     <div className="jamat-sessions__tasks">
-      {processes.rows.map((item) => {
-        switch (item.kind) {
-          case 'run':
+      {processes.rows.map((item) =>
+      {
+        switch (item.kind)
+        {
+          case "run":
             return props.renderRun?.(item.sessionId) ?? null
-          case 'history':
+          case "history":
             return props.renderHistory?.(item.run) ?? null
-          case 'task':
+          case "task":
             return <TaskRow key={item.row.id} row={item.row} numberPrefix={processes.numberPrefix} onOpen={props.onOpen} />
           default:
             throw new Error(`Unknown process row: ${JSON.stringify(item satisfies never)}`)
@@ -49,7 +52,8 @@ function MoreRow(props: {
   more: SessionProcessesMore
   numberPrefix: string | null
   onOpenProcesses?: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { more, numberPrefix } = props
   const text = `and ${more.count} more…`
   if (!more.opens)
@@ -67,8 +71,9 @@ function MoreRow(props: {
       role="button"
       tabIndex={0}
       onClick={open}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown={(event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         open()
       }}
@@ -80,7 +85,8 @@ function MoreRow(props: {
   )
 }
 
-function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen: (row: TaskRowNode, title: string) => void }): React.JSX.Element {
+function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen: (row: TaskRowNode, title: string) => void }): React.JSX.Element
+{
   const { row } = props
   const open = (): void => props.onOpen(row, SessionTaskOpen.titleOf(row))
   return (
@@ -92,8 +98,9 @@ function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen:
       role="button"
       tabIndex={0}
       onClick={open}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown={(event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         open()
       }}
@@ -105,11 +112,13 @@ function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen:
   )
 }
 
-function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element {
+function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element
+{
   const { row } = props
   const task = row.task
-  switch (task.kind) {
-    case 'subagent':
+  switch (task.kind)
+  {
+    case "subagent":
       return (
         <>
           <span className="jamat-sessions__task-type">{row.label}</span>
@@ -119,13 +128,13 @@ function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element {
           )}
         </>
       )
-    case 'shell':
+    case "shell":
       return (
         <>
-          <span className="jamat-sessions__task-description" title={row.description === '' ? row.label : row.description}>
+          <span className="jamat-sessions__task-description" title={row.description === "" ? row.label : row.description}>
             {row.label}
           </span>
-          {row.runs === 'agent' && (
+          {row.runs === "agent" && (
             <span className="jamat-sessions__task-tag" title="Background shell running an agent">agent</span>
           )}
         </>
@@ -135,7 +144,8 @@ function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element {
   }
 }
 
-function TaskGlyph(props: { state: TaskRowNode['state'] }): React.JSX.Element {
+function TaskGlyph(props: { state: TaskRowNode["state"] }): React.JSX.Element
+{
   const paint = SessionTaskGlyphs.paintOf(props.state)
   const title = SessionTaskGlyphs.titleOf(props.state)
   return (
@@ -150,18 +160,21 @@ function TaskGlyph(props: { state: TaskRowNode['state'] }): React.JSX.Element {
   )
 }
 
-class SessionTaskOpen {
+class SessionTaskOpen
+{
   /** The operation refuses a longer title; a strip tab shows far less anyway. */
   private static readonly titleMaxConst = 200
 
   /** A sub-agent's `type: description`; a shell's `$ <command>`. */
-  static titleOf(row: TaskRowNode): string {
+  static titleOf(row: TaskRowNode): string
+  {
     let title: string
-    switch (row.task.kind) {
-      case 'subagent':
+    switch (row.task.kind)
+    {
+      case "subagent":
         title = `${row.label}: ${row.description}`
         break
-      case 'shell':
+      case "shell":
         title = row.label
         break
       default: throw new Error(`Unknown session task: ${JSON.stringify(row.task satisfies never)}`)
@@ -172,39 +185,46 @@ class SessionTaskOpen {
 }
 
 /** A sub-agent's or shell's state as one character and one paint, the shapes a script run's row uses. */
-export class SessionTaskGlyphs {
-  static characterOf(state: SessionSubagentState | SessionShellState): string {
-    switch (state) {
-      case 'running': return '●'
-      case 'done': return '✓'
-      case 'failed': return '×'
-      case 'stopped':
-      case 'killed': return '■'
-      case 'unfinished': return '?'
+export class SessionTaskGlyphs
+{
+  static characterOf(state: SessionSubagentState | SessionShellState): string
+  {
+    switch (state)
+    {
+      case "running": return "●"
+      case "done": return "✓"
+      case "failed": return "×"
+      case "stopped":
+      case "killed": return "■"
+      case "unfinished": return "?"
       default: throw new Error(`Unknown task state: ${JSON.stringify(state satisfies never)}`)
     }
   }
 
-  static paintOf(state: SessionSubagentState | SessionShellState): SessionPaint {
-    switch (state) {
-      case 'running': return 'accent'
-      case 'done': return 'ok'
-      case 'failed': return 'danger'
-      case 'stopped':
-      case 'killed':
-      case 'unfinished': return 'muted'
+  static paintOf(state: SessionSubagentState | SessionShellState): SessionPaint
+  {
+    switch (state)
+    {
+      case "running": return "accent"
+      case "done": return "ok"
+      case "failed": return "danger"
+      case "stopped":
+      case "killed":
+      case "unfinished": return "muted"
       default: throw new Error(`Unknown task state: ${JSON.stringify(state satisfies never)}`)
     }
   }
 
-  static titleOf(state: SessionSubagentState | SessionShellState): string {
-    switch (state) {
-      case 'running': return 'Running'
-      case 'done': return 'Done'
-      case 'failed': return 'Failed'
-      case 'stopped': return 'Stopped'
-      case 'killed': return 'Killed'
-      case 'unfinished': return 'Did not finish'
+  static titleOf(state: SessionSubagentState | SessionShellState): string
+  {
+    switch (state)
+    {
+      case "running": return "Running"
+      case "done": return "Done"
+      case "failed": return "Failed"
+      case "stopped": return "Stopped"
+      case "killed": return "Killed"
+      case "unfinished": return "Did not finish"
       default: throw new Error(`Unknown task state: ${JSON.stringify(state satisfies never)}`)
     }
   }

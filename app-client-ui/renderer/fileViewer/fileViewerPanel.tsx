@@ -1,18 +1,18 @@
-import { SessionWorkspaceTargets, type SessionFilePorts } from '../../shared/sessionWorkspace'
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import type { IDockviewPanelProps } from 'dockview'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { SessionWorkspaceTargets, type SessionFilePorts } from "../../shared/sessionWorkspace"
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import type { IDockviewPanelProps } from "dockview"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import type {
   FileViewerDocument,
   FileViewerDocumentSource,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import { ErrorText } from '../../shared/errorText'
-import { JsonShape } from '../../shared/jsonShape'
-import { SidebarDock } from '../widgets/sidebar/sidebarDock'
-import { PanelSidebarLayout, usePanelSidebar } from '../widgets/tabs/panelSidebar'
-import { usePanelParameters } from '../widgets/tabs/panelParameters'
-import { FileToolsSidebar } from './fileToolsSidebar'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { ErrorText } from "../../shared/errorText"
+import { JsonShape } from "../../shared/jsonShape"
+import { SidebarDock } from "../widgets/sidebar/sidebarDock"
+import { PanelSidebarLayout, usePanelSidebar } from "../widgets/tabs/panelSidebar"
+import { usePanelParameters } from "../widgets/tabs/panelParameters"
+import { FileToolsSidebar } from "./fileToolsSidebar"
 import {
   FileViewerDiffControl,
   FileViewerFindButton,
@@ -21,43 +21,44 @@ import {
   FileViewerViewControl,
   FileViewerWrapControl,
   FileViewerZoomControl,
-} from './fileViewerControls'
+} from "./fileViewerControls"
 import type {
   FileViewerBaselineHint,
   FileViewerChangedOpen,
   FileViewerPanelParams,
   FileViewerPanelVisit,
-} from './fileViewerPanel.types'
-import { FileViewerContent } from './fileViewerContent'
-import { FileViewerGetDocumentControl } from './fileViewerGetDocument'
-import type { TerminalInputRegistry } from '../shell/terminalInputRegistry'
-import type { PanelHistoryDirection, PanelHistoryRegistry } from '../shell/panelHistoryRegistry'
-import { FileViewerSourceShape } from './fileViewerSourceShape'
-import { PanelFileToolsRegistry } from './panelFileToolsRegistry'
-import { FileViewerZoom, useFileViewerZoomWheel } from './fileViewerZoom'
-import { useFileChanges } from './useFileChanges'
-import { FileViewerDocumentState, useFileViewerDocument } from './useFileViewerDocument'
-import { useFileViewerFreshness } from './useFileViewerFreshness'
-import { FileViewerSearchBar, useFileViewerSearch } from './fileViewerSearch'
-import { FileViewerKeyboardScroll } from './fileViewerKeyboardScroll'
+} from "./fileViewerPanel.types"
+import { FileViewerContent } from "./fileViewerContent"
+import { FileViewerGetDocumentControl } from "./fileViewerGetDocument"
+import type { TerminalInputRegistry } from "../shell/terminalInputRegistry"
+import type { PanelHistoryDirection, PanelHistoryRegistry } from "../shell/panelHistoryRegistry"
+import { FileViewerSourceShape } from "./fileViewerSourceShape"
+import { PanelFileToolsRegistry } from "./panelFileToolsRegistry"
+import { FileViewerZoom, useFileViewerZoomWheel } from "./fileViewerZoom"
+import { useFileChanges } from "./useFileChanges"
+import { FileViewerDocumentState, useFileViewerDocument } from "./useFileViewerDocument"
+import { useFileViewerFreshness } from "./useFileViewerFreshness"
+import { FileViewerSearchBar, useFileViewerSearch } from "./fileViewerSearch"
+import { FileViewerKeyboardScroll } from "./fileViewerKeyboardScroll"
 import {
   FileViewerPlace,
   FileViewerScrollTop,
   useFileViewerPlaceRestore,
   useFileViewerScrollSave,
-} from './fileViewerScrollRestore'
-import { useWorkingTreeChanges } from './useWorkingTreeChanges'
-import './fileViewerPanel.css'
+} from "./fileViewerScrollRestore"
+import { useWorkingTreeChanges } from "./useWorkingTreeChanges"
+import "./fileViewerPanel.css"
 
 export type FileViewerPanelProps = IDockviewPanelProps & {
   ports: SessionFilePorts
-  changesPorts: AppClientUiBridge['fileChanges'] | null
+  changesPorts: AppClientUiBridge["fileChanges"] | null
   fileTools: PanelFileToolsRegistry
   history: PanelHistoryRegistry
   inputs?: TerminalInputRegistry
 }
 
-export function FileViewerPanel(props: FileViewerPanelProps): React.JSX.Element {
+export function FileViewerPanel(props: FileViewerPanelProps): React.JSX.Element
+{
   // A panel is rebuilt from what the layout file holds, so its source can be one this build does
   // not know: a kind added later, a kind removed again, a hand-edited file. Throwing here would
   // take the whole window down and the layout brings the same panel back on every start, so the
@@ -74,33 +75,36 @@ export function FileViewerPanel(props: FileViewerPanelProps): React.JSX.Element 
 
 function FileViewerPanelBody(
   props: FileViewerPanelProps & { restored: FileViewerPanelParams },
-): React.JSX.Element {
+): React.JSX.Element
+{
   const params = props.restored
   const target = SessionWorkspaceTargets.panel(params)
   const insertPrompt = useSyncExternalStore(
     useCallback((changed) => props.inputs?.subscribePrompts(changed) ?? (() => {}), [props.inputs]),
-    useCallback(() => {
-      switch (target.kind) {
-        case 'local': return props.inputs?.promptTarget(params.sessionId)
-        case 'remote': return undefined
+    useCallback(() =>
+    {
+      switch (target.kind)
+      {
+        case "local": return props.inputs?.promptTarget(params.sessionId)
+        case "remote": return undefined
         default: throw new Error(`Unknown terminal target: ${String(target satisfies never)}`)
       }
     }, [props.inputs, target.kind, params.sessionId]),
   )
   const { current: currentParameters, update: updateParameters } = usePanelParameters(props)
-  const sidebar = usePanelSidebar(props, 'workingTree')
+  const sidebar = usePanelSidebar(props, "workingTree")
   const toolsTab = PanelFileToolsRegistry.tab(sidebar.state.activeView)
   const ports = props.ports
   const changes = useFileChanges(
     params.sessionId,
     props.changesPorts,
     params.baselineHint?.workingTreeSource === undefined
-      || (sidebar.state.visible && toolsTab === 'fileChanges'),
+      || (sidebar.state.visible && toolsTab === "fileChanges"),
   )
   const workingTree = useWorkingTreeChanges(
     params.sessionId,
     props.changesPorts?.workingTree ?? null,
-    sidebar.state.visible && toolsTab === 'workingTree',
+    sidebar.state.visible && toolsTab === "workingTree",
     params.baselineHint?.workingTreeSource,
   )
   // The document on screen, which a link, File Tools, Back or Forward leaves behind. It and the
@@ -111,7 +115,8 @@ function FileViewerPanelBody(
     next: FileViewerDocument,
     hint: FileViewerBaselineHint | undefined,
     persist: boolean,
-  ): void => {
+  ): void =>
+  {
     props.api.setTitle(next.name)
     if (!persist) return
     setConsumedRestore(null)
@@ -144,7 +149,8 @@ function FileViewerPanelBody(
   // restored layout, another writer - onto this panel.
   const [zoomPercent, setZoomPercent] = useState(params.zoomPercent)
   useEffect(() => { setZoomPercent(params.zoomPercent) }, [params.zoomPercent])
-  const changeZoom = useCallback((percent: number): void => {
+  const changeZoom = useCallback((percent: number): void =>
+  {
     setZoomPercent(percent)
     updateParameters({ ...currentParameters(), zoomPercent: percent })
   }, [currentParameters, updateParameters])
@@ -161,23 +167,25 @@ function FileViewerPanelBody(
     afterDocumentId: string | undefined
     place: FileViewerPlace
   } | undefined>(undefined)
-  const [dismissedLocation, setDismissedLocation] = useState<FileViewerPanelParams['location']>(undefined)
+  const [dismissedLocation, setDismissedLocation] = useState<FileViewerPanelParams["location"]>(undefined)
   const reloadReady = reloadPlace !== undefined
     && shownKey === reloadPlace.documentKey
     && shownDocumentId !== reloadPlace.afterDocumentId
   // A reload that never landed must not put a later document, or a later visit of this one, there.
   useEffect(() => { if (reloadPlace !== undefined && shownKey !== reloadPlace.documentKey) setReloadPlace(undefined) }, [reloadPlace, shownKey])
   const contentReady = model.document !== null && (
-    model.mode === 'diff'
+    model.mode === "diff"
       ? model.diff !== null
       : FileViewerDocumentState.hasText(model.document) ? model.textReady : true
   )
   const place = reloadPlace !== undefined ? (reloadReady ? reloadPlace.place : undefined) : visitReady ? visitPlace : undefined
-  useFileViewerPlaceRestore(body, place, contentReady, () => {
+  useFileViewerPlaceRestore(body, place, contentReady, () =>
+  {
     setReloadPlace(undefined)
     if (visitReady) setConsumedRestore(restoreKey)
   })
-  const rememberReading = useCallback((scrollTop: number | undefined): void => {
+  const rememberReading = useCallback((scrollTop: number | undefined): void =>
+  {
     if (shownKey === undefined) return
     const next = scrollTop === undefined ? undefined : { documentKey: shownKey, scrollTop }
     const nextKey = next === undefined ? null : `${next.documentKey}:${next.scrollTop}`
@@ -195,10 +203,12 @@ function FileViewerPanelBody(
   const modelReload = model.reload
   const paramLocation = params.location
   // A place still being restored on a newer grant is where the reader is: the body may not show it yet.
-  const reload = useCallback((): void => {
+  const reload = useCallback((): void =>
+  {
     if (paramLocation !== undefined) setDismissedLocation(paramLocation)
     if (shownKey === undefined) { modelReload(); return }
-    setReloadPlace((current) => {
+    setReloadPlace((current) =>
+    {
       const captured = current !== undefined && current.documentKey === shownKey && current.afterDocumentId !== shownDocumentId
         ? current.place
         : visitReady && visitPlace !== undefined
@@ -209,17 +219,20 @@ function FileViewerPanelBody(
     modelReload()
   }, [body, modelReload, paramLocation, shownDocumentId, shownKey, visitPlace, visitReady])
   const [panelVisible, setPanelVisible] = useState(props.api.isVisible)
-  useEffect(() => {
+  useEffect(() =>
+  {
     setPanelVisible(props.api.isVisible)
     const subscription = props.api.onDidVisibilityChange(event => setPanelVisible(event.isVisible))
     return () => subscription.dispose()
   }, [props.api])
   const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, ports.viewer, panelVisible)
-  const step = useCallback((direction: PanelHistoryDirection): void => {
+  const step = useCallback((direction: PanelHistoryDirection): void =>
+  {
     const current = currentParameters()
     const leaving = FileViewerPanelState.visitOf(current, shown.current, FileViewerScrollTop.of(body.current))
     const next = FileViewerPanelState.stepped(current, direction, leaving)
-    if (next !== null) {
+    if (next !== null)
+    {
       setConsumedRestore(null)
       updateParameters(next)
     }
@@ -230,12 +243,14 @@ function FileViewerPanelBody(
   const [wrapLines, setWrapLines] = useState(params.wrapLines)
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
   useEffect(() => { setWrapLines(params.wrapLines) }, [params.wrapLines])
-  const changeWrap = useCallback((wrap: boolean): void => {
+  const changeWrap = useCallback((wrap: boolean): void =>
+  {
     setWrapLines(wrap)
     updateParameters({ ...currentParameters(), wrapLines: wrap })
   }, [currentParameters, updateParameters])
-  const search = useFileViewerSearch(body, () => {
-    if (model.document?.kind.kind === 'html' && model.mode === 'rendered') model.setMode('raw')
+  const search = useFileViewerSearch(body, () =>
+  {
+    if (model.document?.kind.kind === "html" && model.mode === "rendered") model.setMode("raw")
   })
 
   useEffect(() => props.fileTools.register(props.api.id, {
@@ -243,11 +258,13 @@ function FileViewerPanelBody(
     open: sidebar.open,
   }), [props.api.id, props.fileTools, sidebar.open, sidebar.toggle])
 
-  const openChanged = (value: FileViewerChangedOpen): void => {
+  const openChanged = (value: FileViewerChangedOpen): void =>
+  {
     model.adopt(value.document, value.baselineHint ?? undefined)
   }
   const openDocument = (next: FileViewerDocument): void => model.adopt(next, undefined)
-  const openSource = useCallback((source: FileViewerDocumentSource): void => {
+  const openSource = useCallback((source: FileViewerDocumentSource): void =>
+  {
     model.openSource(source)
   }, [model.openSource])
 
@@ -284,12 +301,13 @@ function FileViewerPanelBody(
         tabIndex={-1}
         data-file-search-open={search.open || undefined}
         data-file-wrap={wrapLines || undefined}
-        onKeyDown={(event) => {
+        onKeyDown={(event) =>
+        {
           search.onKeyDown(event)
           FileViewerKeyboardScroll.handle(event, body.current)
         }}
         style={{
-          '--file-viewer-zoom': FileViewerZoom.scaleOf(zoomPercent),
+          "--file-viewer-zoom": FileViewerZoom.scaleOf(zoomPercent),
         } as React.CSSProperties}
       >
         {model.document && (
@@ -297,18 +315,19 @@ function FileViewerPanelBody(
             <div className="file-viewer-toolbar">
               {backTo !== undefined && (
                 <button type="button" className="file-viewer-back" aria-label="Back to previous document"
-                  title={`Back to ${backTo.source.path}`} onClick={() => step('back')}>← Back</button>
+                  title={`Back to ${backTo.source.path}`} onClick={() => step("back")}>← Back</button>
               )}
               <FileViewerViewControl
                 modes={model.document.modes}
                 value={model.mode}
                 onChange={model.setMode}
               />
-              {model.mode === 'diff' && (
+              {model.mode === "diff" && (
                 <FileViewerDiffControl
                   targets={model.targets}
                   value={model.diffTarget}
-                  onChange={(target) => {
+                  onChange={(target) =>
+                  {
                     model.setDiffTarget(target)
                     updateParameters({
                       ...currentParameters(),
@@ -326,8 +345,9 @@ function FileViewerPanelBody(
             </div>
             <FileViewerPathControl
               document={model.document}
-              onExplorer={() => {
-                sidebar.open('directoryExplorer')
+              onExplorer={() =>
+              {
+                sidebar.open("directoryExplorer")
               }}
             />
           </>
@@ -358,22 +378,26 @@ function FileViewerPanelBody(
   )
 }
 
-export class FileViewerPanelState {
+export class FileViewerPanelState
+{
   static readonly historyMaxConst = 50
 
   static read(value: Record<string, unknown>):
     | { ok: true; value: FileViewerPanelParams }
-    | { ok: false; detail: string } {
+    | { ok: false; detail: string }
+    {
     try { return { ok: true, value: FileViewerPanelState.params(value) } }
-    catch (reason) {
+    catch (reason)
+    {
       return { ok: false, detail: ErrorText.of(reason) }
     }
   }
 
-  static params(value: Record<string, unknown>): FileViewerPanelParams {
+  static params(value: Record<string, unknown>): FileViewerPanelParams
+  {
     const sessionId = value.sessionId
     const source = value.source
-    if (typeof sessionId !== 'string' || !sessionId)
+    if (typeof sessionId !== "string" || !sessionId)
       throw new Error(`File viewer has no session: ${JSON.stringify(value)}`)
     if (!JsonShape.isRecord(source))
       throw new Error(`File viewer has no source: ${JSON.stringify(value)}`)
@@ -404,7 +428,8 @@ export class FileViewerPanelState {
     value: Record<string, unknown>,
     shown: FileViewerDocument | null,
     scrollTop: number | undefined,
-  ): FileViewerPanelVisit | null {
+  ): FileViewerPanelVisit | null
+  {
     const source = FileViewerSourceShape.read(value.source)
     if (source === null)
       return null
@@ -425,7 +450,8 @@ export class FileViewerPanelState {
     shown: FileViewerDocument | null,
     next: FileViewerDocument,
     scrollTop: number | undefined,
-  ): { history: readonly FileViewerPanelVisit[]; forward: readonly FileViewerPanelVisit[] } {
+  ): { history: readonly FileViewerPanelVisit[]; forward: readonly FileViewerPanelVisit[] }
+  {
     const history = FileViewerPanelState.visits(value.history)
     if (shown?.documentKey === next.documentKey)
       return { history, forward: FileViewerPanelState.visits(value.forward) }
@@ -441,13 +467,14 @@ export class FileViewerPanelState {
     value: Record<string, unknown>,
     direction: PanelHistoryDirection,
     leaving: FileViewerPanelVisit | null,
-  ): Record<string, unknown> | null {
+  ): Record<string, unknown> | null
+  {
     const history = FileViewerPanelState.visits(value.history)
     const forward = FileViewerPanelState.visits(value.forward)
     let from: readonly FileViewerPanelVisit[]
     let to: readonly FileViewerPanelVisit[]
-    if (direction === 'back') { from = history; to = forward }
-    else if (direction === 'forward') { from = forward; to = history }
+    if (direction === "back") { from = history; to = forward }
+    else if (direction === "forward") { from = forward; to = history }
     else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
     const visit = from.at(-1)
     if (visit === undefined)
@@ -460,20 +487,23 @@ export class FileViewerPanelState {
       source: visit.source,
       baselineHint: visit.baselineHint,
       location: undefined,
-      history: direction === 'back' ? left : reached,
-      forward: direction === 'back' ? reached : left,
+      history: direction === "back" ? left : reached,
+      forward: direction === "back" ? reached : left,
       restoreScroll: visit.restoreScroll,
     }
   }
 
-  private static added(visits: readonly FileViewerPanelVisit[], visit: FileViewerPanelVisit): readonly FileViewerPanelVisit[] {
+  private static added(visits: readonly FileViewerPanelVisit[], visit: FileViewerPanelVisit): readonly FileViewerPanelVisit[]
+  {
     return [...visits, visit].slice(-FileViewerPanelState.historyMaxConst)
   }
 
-  private static visits(value: unknown): readonly FileViewerPanelVisit[] {
+  private static visits(value: unknown): readonly FileViewerPanelVisit[]
+  {
     if (!Array.isArray(value))
       return []
-    return value.slice(-FileViewerPanelState.historyMaxConst).flatMap((entry): FileViewerPanelVisit[] => {
+    return value.slice(-FileViewerPanelState.historyMaxConst).flatMap((entry): FileViewerPanelVisit[] =>
+    {
       if (!JsonShape.isRecord(entry))
         return []
       const source = FileViewerSourceShape.read(entry.source)
@@ -489,8 +519,9 @@ export class FileViewerPanelState {
     })
   }
 
-  private static restoreScroll(value: unknown): FileViewerPanelParams['restoreScroll'] {
-    if (!JsonShape.isRecord(value) || typeof value.documentKey !== 'string' || !value.documentKey)
+  private static restoreScroll(value: unknown): FileViewerPanelParams["restoreScroll"]
+  {
+    if (!JsonShape.isRecord(value) || typeof value.documentKey !== "string" || !value.documentKey)
       return undefined
     const scrollTop = FileViewerScrollTop.read(value.scrollTop)
     return scrollTop === undefined ? undefined : { documentKey: value.documentKey, scrollTop }

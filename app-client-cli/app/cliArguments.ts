@@ -151,7 +151,7 @@ export class CliArguments {
       mutation: true,
     },
     'sessions finish-worktree': {
-      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory', '--choice', '--acknowledge-setup'],
+      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory', '--choice', '--acknowledge-setup', '--reason'],
       flags: ['--self', '--confirm-working', '--agent', '--refresh-preparation'],
       mutation: true,
     },

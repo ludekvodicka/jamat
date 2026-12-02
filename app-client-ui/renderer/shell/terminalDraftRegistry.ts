@@ -1,4 +1,4 @@
-import { TerminalDraft } from '../panels/terminal/input/terminalDraft'
+import { TerminalDraft } from "../panels/terminal/input/terminalDraft"
 
 interface TerminalDraftEntry {
   characters: number
@@ -20,7 +20,8 @@ interface TerminalDraftEntry {
  * in that prompt is invisible there until the next keystroke. Both windows can hold the session, and
  * neither hears the other's keys.
  */
-export class TerminalDraftRegistry {
+export class TerminalDraftRegistry
+{
   /**
    * A keystroke that left no characters behind - a cursor key, a backspace that emptied the line -
    * still says where a person's hands are, so the last one counts for a while after it.
@@ -31,12 +32,14 @@ export class TerminalDraftRegistry {
   private readonly subscribers = new Set<() => void>()
 
     private readonly now: () => number
-constructor(now: () => number = Date.now) {
+constructor(now: () => number = Date.now)
+{
     this.now = now
   }
 
   /** Bytes this person's keys produced for one session, whatever they turn out to mean. */
-  typed(sessionId: string, data: string): void {
+  typed(sessionId: string, data: string): void
+  {
     if (TerminalDraft.isReport(data)) return
     const characters = TerminalDraft.after(this.entries.get(sessionId)?.characters ?? 0, data)
     this.entries.set(sessionId, { characters, touchedAt: this.now() })
@@ -48,17 +51,20 @@ constructor(now: () => number = Date.now) {
    * through main's own attach, which this window never saw. Touched as well, because the hands that
    * asked for the import are still at the prompt.
    */
-  cleared(sessionId: string): void {
+  cleared(sessionId: string): void
+  {
     this.entries.set(sessionId, { characters: 0, touchedAt: this.now() })
     for (const subscriber of this.subscribers) subscriber()
   }
 
-  subscribe(onChanged: () => void): () => void {
+  subscribe(onChanged: () => void): () => void
+  {
     this.subscribers.add(onChanged)
     return () => { this.subscribers.delete(onChanged) }
   }
 
-  status(sessionId: string): { characters: number; quietAt: number } {
+  status(sessionId: string): { characters: number; quietAt: number }
+  {
     const entry = this.entries.get(sessionId)
     return {
       characters: entry?.characters ?? 0,
@@ -67,7 +73,8 @@ constructor(now: () => number = Date.now) {
   }
 
   /** Whether somebody is writing into this session's prompt, or has left something standing in it. */
-  composing(sessionId: string): boolean {
+  composing(sessionId: string): boolean
+  {
     const status = this.status(sessionId)
     return status.characters > 0 || this.now() < status.quietAt
   }

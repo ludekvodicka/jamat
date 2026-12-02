@@ -1,12 +1,12 @@
 import type {
   RemoteControlError,
   RemoteControlStepResult,
-} from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
-import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SessionTaskListing } from '../../../lib-orchestrator/sessionTasks/sessionTasksApi.types'
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
-import type { SnapshotStore } from '../ipc/snapshotStore'
+} from "../../../lib-orchestrator/remoteControl/remoteControlApi.types"
+import type { SessionInfo, SessionsSnapshot } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SessionTaskListing } from "../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
+import type { SnapshotStore } from "../ipc/snapshotStore"
 
 export interface SessionTasksPorts {
   canRead?: (info: SessionInfo) => boolean
@@ -14,7 +14,7 @@ export interface SessionTasksPorts {
   reportError: (message: string) => void
 }
 
-export type SessionTasksSessions = Pick<SnapshotStore<SessionsSnapshot>, 'current' | 'subscribe'>
+export type SessionTasksSessions = Pick<SnapshotStore<SessionsSnapshot>, "current" | "subscribe">
 
 interface SessionTasksHeld {
   listing: SessionTaskListing | null
@@ -25,9 +25,9 @@ interface SessionTasksHeld {
 }
 
 type SessionTasksAnswer =
-  | { kind: 'listings'; value: Record<string, SessionTaskListing> }
-  | { kind: 'failed' }
-  | { kind: 'unavailable' }
+  | { kind: "listings"; value: Record<string, SessionTaskListing> }
+  | { kind: "failed" }
+  | { kind: "unavailable" }
 
 /**
  * The poll behind the task rows. It holds readings only: what a row means is
@@ -43,7 +43,8 @@ type SessionTasksAnswer =
  * A controller that does not know the operation is not asked again for the life of this renderer:
  * an older main process under a newer renderer is a state no retry changes.
  */
-export class SessionTasksStore {
+export class SessionTasksStore
+{
   static readonly fastMillisecondsConst = 3_000
   static readonly slowMillisecondsConst = 15_000
   /** The shortest wait between two asks, so a stream of snapshot changes cannot drive a busy loop. */
@@ -68,14 +69,16 @@ export class SessionTasksStore {
   private failedAt: number | null = null
   private unsubscribeSessions: (() => void) | null = null
 
-  constructor(sessions: SessionTasksSessions, ports: SessionTasksPorts, now: () => number = () => Date.now()) {
+  constructor(sessions: SessionTasksSessions, ports: SessionTasksPorts, now: () => number = () => Date.now())
+  {
     this.sessions = sessions
     this.ports = ports
     this.now = now
   }
 
   /** Arms the poll and hands back the one function that disarms it. A second start shares the first. */
-  start(): () => void {
+  start(): () => void
+  {
     if (!this.stopped)
       return () => this.stop()
     this.stopped = false
@@ -85,18 +88,21 @@ export class SessionTasksStore {
   }
 
   /** A window coming back asks at once what is due, rather than after a whole interval. */
-  setWindowVisible(visible: boolean): void {
+  setWindowVisible(visible: boolean): void
+  {
     if (this.visible === visible)
       return
     this.visible = visible
-    if (!visible) {
+    if (!visible)
+    {
       this.clearTimer()
       return
     }
     void this.tick()
   }
 
-  setDrawn(sessionIds: ReadonlySet<string>): void {
+  setDrawn(sessionIds: ReadonlySet<string>): void
+  {
     if (sessionIds.size === this.drawn.size && [...sessionIds].every((sessionId) => this.drawn.has(sessionId)))
       return
     this.drawn = new Set(sessionIds)
@@ -104,19 +110,23 @@ export class SessionTasksStore {
       this.arm()
   }
 
-  subscribe(onChanged: () => void): () => void {
+  subscribe(onChanged: () => void): () => void
+  {
     this.subscribers.add(onChanged)
-    return () => {
+    return () =>
+    {
       this.subscribers.delete(onChanged)
     }
   }
 
   /** Held rather than built per call: `useSyncExternalStore` reads this on every render. */
-  current(): ReadonlyMap<string, SessionTaskListing> {
+  current(): ReadonlyMap<string, SessionTaskListing>
+  {
     return this.listings
   }
 
-  invalidate(): void {
+  invalidate(): void
+  {
     this.generation++
     this.held.clear()
     this.failedAt = null
@@ -125,18 +135,21 @@ export class SessionTasksStore {
     if (!this.reading) this.arm()
   }
 
-  private stop(): void {
+  private stop(): void
+  {
     this.stopped = true
     this.clearTimer()
     this.unsubscribeSessions?.()
     this.unsubscribeSessions = null
   }
 
-  private sessionsChanged(): void {
+  private sessionsChanged(): void
+  {
     const present = new Set(this.agentSessions().map((info) => info.sessionId))
     let dropped = false
     for (const sessionId of [...this.held.keys()])
-      if (!present.has(sessionId)) {
+      if (!present.has(sessionId))
+      {
         this.held.delete(sessionId)
         dropped = true
       }
@@ -146,7 +159,8 @@ export class SessionTasksStore {
       this.arm()
   }
 
-  private async tick(): Promise<void> {
+  private async tick(): Promise<void>
+  {
     if (this.stopped || this.reading || !this.visible || this.unavailable)
       return
     this.clearTimer()
@@ -154,22 +168,24 @@ export class SessionTasksStore {
     const due = this.drawnSessions()
       .filter((info) => (this.dueAt(info) ?? Infinity) <= now)
       .slice(0, SessionTasksStore.sessionIdsPerCallConst)
-    if (due.length > 0) {
+    if (due.length > 0)
+    {
       this.reading = true
       const generation = this.generation
       const answer = await this.listOf(due.map((info) => info.sessionId))
       this.reading = false
       if (this.stopped) return
       if (generation !== this.generation) { this.arm(); return }
-      switch (answer.kind) {
-        case 'listings':
+      switch (answer.kind)
+      {
+        case "listings":
           this.failedAt = null
           this.accept(due, answer.value, now)
           break
-        case 'failed':
+        case "failed":
           this.failedAt = now
           break
-        case 'unavailable':
+        case "unavailable":
           this.unavailable = true
           this.clearTimer()
           return
@@ -179,22 +195,27 @@ export class SessionTasksStore {
     this.arm()
   }
 
-  private async listOf(sessionIds: readonly string[]): Promise<SessionTasksAnswer> {
-    try {
+  private async listOf(sessionIds: readonly string[]): Promise<SessionTasksAnswer>
+  {
+    try
+    {
       const answer = await this.ports.list(sessionIds)
-      if (!answer.ok) {
+      if (!answer.ok)
+      {
         this.ports.reportError(`Reading sub-agents: ${answer.error}`)
-        return { kind: 'failed' }
+        return { kind: "failed" }
       }
       if (answer.value.ok)
-        return { kind: 'listings', value: answer.value.value }
+        return { kind: "listings", value: answer.value.value }
       if (SessionTasksStore.unknownOperation(answer.value.error))
-        return { kind: 'unavailable' }
+        return { kind: "unavailable" }
       this.ports.reportError(`Reading sub-agents: ${answer.value.error.code}: ${answer.value.error.detail}`)
-      return { kind: 'failed' }
-    } catch (thrown) {
+      return { kind: "failed" }
+    }
+    catch (thrown)
+    {
       this.ports.reportError(`Reading sub-agents: ${ErrorText.of(thrown)}`)
-      return { kind: 'failed' }
+      return { kind: "failed" }
     }
   }
 
@@ -203,14 +224,17 @@ export class SessionTasksStore {
    * `invalid-request` with `Unknown operation: ...` from the envelope check, or `not-found` where a
    * caller resolves the name first. `sessionTasks.list` itself answers neither.
    */
-  private static unknownOperation(error: RemoteControlError): boolean {
-    return error.code === 'not-found'
-      || (error.code === 'invalid-request' && error.detail.startsWith('Unknown operation:'))
+  private static unknownOperation(error: RemoteControlError): boolean
+  {
+    return error.code === "not-found"
+      || (error.code === "invalid-request" && error.detail.startsWith("Unknown operation:"))
   }
 
-  private accept(asked: readonly SessionInfo[], answer: Record<string, SessionTaskListing>, now: number): void {
+  private accept(asked: readonly SessionInfo[], answer: Record<string, SessionTaskListing>, now: number): void
+  {
     let changed = false
-    for (const info of asked) {
+    for (const info of asked)
+    {
       const before = this.held.get(info.sessionId)
       const listing: SessionTaskListing | null = answer[info.sessionId] ?? null
       const print = listing === null ? null : JSON.stringify(listing)
@@ -229,7 +253,8 @@ export class SessionTasksStore {
   }
 
   /** When this session is next due, or null when it is never asked again. */
-  private dueAt(info: SessionInfo): number | null {
+  private dueAt(info: SessionInfo): number | null
+  {
     if (!this.canRead(info))
       return null
     const held = this.held.get(info.sessionId)
@@ -246,54 +271,64 @@ export class SessionTasksStore {
       : SessionTasksStore.slowMillisecondsConst)
   }
 
-  private static fast(info: SessionInfo, held: SessionTasksHeld): boolean {
-    if (info.activity === 'working')
+  private static fast(info: SessionInfo, held: SessionTasksHeld): boolean
+  {
+    if (info.activity === "working")
       return true
     const listing = held.listing
-    if (listing === null || listing.kind === 'none')
+    if (listing === null || listing.kind === "none")
       return false
-    else if (listing.kind === 'tasks')
-      return listing.catchingUp || listing.rows.some((row) => row.state === 'running')
+    else if (listing.kind === "tasks")
+      return listing.catchingUp || listing.rows.some((row) => row.state === "running")
     else
       throw new Error(`Unknown session task listing: ${JSON.stringify(listing satisfies never)}`)
   }
 
-  private static catchingUp(held: SessionTasksHeld): boolean {
-    return held.listing !== null && held.listing.kind === 'tasks' && held.listing.catchingUp
+  private static catchingUp(held: SessionTasksHeld): boolean
+  {
+    return held.listing !== null && held.listing.kind === "tasks" && held.listing.catchingUp
   }
 
-  private static endedKeyOf(info: SessionInfo): string | null {
-    switch (info.life) {
-      case 'starting':
-      case 'live': return null
-      case 'ended':
-      case 'lost': return `${info.life}:${info.endedAt ?? ''}`
+  private static endedKeyOf(info: SessionInfo): string | null
+  {
+    switch (info.life)
+    {
+      case "starting":
+      case "live": return null
+      case "ended":
+      case "lost": return `${info.life}:${info.endedAt ?? ""}`
       default: throw new Error(`Unknown session life: ${JSON.stringify(info.life satisfies never)}`)
     }
   }
 
-  private agentSessions(): readonly SessionInfo[] {
-    return this.sessions.current().snapshot?.sessions.filter((info) => this.ports.canRead ? this.ports.canRead(info) : info.kind === 'agent') ?? []
+  private agentSessions(): readonly SessionInfo[]
+  {
+    return this.sessions.current().snapshot?.sessions.filter((info) => this.ports.canRead ? this.ports.canRead(info) : info.kind === "agent") ?? []
   }
 
-  private canRead(info: SessionInfo): boolean {
-    return this.ports.canRead ? this.ports.canRead(info) : info.kind === 'agent' && info.agent?.nativeSessionId !== undefined
+  private canRead(info: SessionInfo): boolean
+  {
+    return this.ports.canRead ? this.ports.canRead(info) : info.kind === "agent" && info.agent?.nativeSessionId !== undefined
   }
 
-  private drawnSessions(): readonly SessionInfo[] {
+  private drawnSessions(): readonly SessionInfo[]
+  {
     return this.agentSessions().filter((info) => this.drawn.has(info.sessionId))
   }
 
-  private arm(): void {
+  private arm(): void
+  {
     if (this.stopped || !this.visible || this.unavailable)
       return
     let next = Infinity
-    for (const info of this.drawnSessions()) {
+    for (const info of this.drawnSessions())
+    {
       const due = this.dueAt(info)
       if (due !== null && due < next)
         next = due
     }
-    if (next === Infinity) {
+    if (next === Infinity)
+    {
       this.clearTimer()
       return
     }
@@ -307,13 +342,15 @@ export class SessionTasksStore {
       return
     this.clearTimer()
     this.timerAt = at
-    this.timer = setTimeout(() => {
+    this.timer = setTimeout(() =>
+    {
       this.timer = null
       void this.tick()
     }, at - now)
   }
 
-  private publish(): void {
+  private publish(): void
+  {
     const next = new Map<string, SessionTaskListing>()
     for (const [sessionId, held] of this.held)
       if (held.listing !== null)
@@ -323,7 +360,8 @@ export class SessionTasksStore {
       subscriber()
   }
 
-  private clearTimer(): void {
+  private clearTimer(): void
+  {
     if (this.timer !== null)
       clearTimeout(this.timer)
     this.timer = null

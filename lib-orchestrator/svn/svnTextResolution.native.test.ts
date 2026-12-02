@@ -1,42 +1,25 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { CommandInvoker } from '../shared/commandInvoker'
+import { afterAll, describe, expect, it } from 'vitest'
 import type { CommandRunner } from '../shared/commandInvoker.types'
 import { SvnInvoker } from './svnInvoker'
 import { SvnTextResolution } from './svnTextResolution'
 import { SvnConflictResolutions } from './svnConflictResolutions'
-
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
-
-/** A file opened by another process with the given sharing, until the returned release is awaited. */
-async function held(file: string, share = 'Read'): Promise<() => Promise<void>> {
-  const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
-    `$f=[System.IO.File]::Open($env:JAMAT_V3_HELD_FILE,'Open','Read','${share}'); try { [Console]::WriteLine('HELD'); [Console]::ReadLine() | Out-Null } finally { $f.Dispose() }`],
-  { windowsHide: true, env: { ...process.env, JAMAT_V3_HELD_FILE: file }, stdio: ['pipe', 'pipe', 'pipe'] })
-  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
-  const deadline = setTimeout(() => child.kill(), 60_000)
-  await new Promise<void>((resolve, reject) => {
-    child.once('error', reject)
-    child.once('close', () => reject(new Error('File holder ended before becoming ready')))
-    child.stdout.on('data', (data) => { if (String(data).includes('HELD')) resolve() })
-  })
-  return async () => { child.stdin.end('\n'); await closed; clearTimeout(deadline) }
-}
+import { WindowsFileHolder } from '../shared/fixtures/windowsFileHolder'
+import { SvnTestRepository } from './fixtures/svnTestRepository'
 
 /** A repository and a working copy whose update left each file conflicted: base, then local in `wc`, incoming committed from `main`. */
 async function conflicted(name: string, files: Record<string, { base: string | Buffer; local: string | Buffer; incoming: string | Buffer; mime?: string }>) {
-  const root = await mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+  const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
   const run = async (cwd: string, args: string[]) => {
     const result = await svn.run(cwd, args)
     expect(result.code, result.stderr).toBe(0)
     return result.stdout
   }
   const repo = join(root, 'repo'), main = join(root, 'main'), wc = join(root, 'wc'), message = join(root, 'message.txt')
-  expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+  await SvnTestRepository.create(repo)
   await writeFile(message, `[Fixture] Native ${name}`)
   await run(root, ['checkout', pathToFileURL(repo).href, main])
   for (const [path, file] of Object.entries(files)) {
@@ -58,16 +41,19 @@ async function conflicted(name: string, files: Record<string, { base: string | B
 const input = (root: string, savedDir: string, path: string, option: 'take-incoming' | 'keep-mine') =>
   ({ root, savedDir, path, kind: 'text' as const, option, journal: null, onStep: async () => {} })
 
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN text recovery on Windows', () => {
+const skipped = process.platform === 'win32' ? SvnTestRepository.missing : 'Windows only: it holds files open through PowerShell and reads Windows sharing refusals'
+
+describe.skipIf(skipped !== null)(SvnTestRepository.titled('real SVN text recovery on Windows', skipped), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   it('calls recoverLocked on a real interrupted working queue and refuses an unknown installation queue', async () => {
-    const root = await mkdtemp(join(testRoot, 'native-k8-unit-')), svn = new SvnInvoker()
+    const root = await SvnTestRepository.root('native-k8-unit'), svn = new SvnInvoker()
     const run = async (cwd: string, args: string[]) => {
       const result = await svn.run(cwd, args)
       expect(result.code, result.stderr).toBe(0)
       return result.stdout
     }
     const repo = join(root, 'repo'), main = join(root, 'main')
-    expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+    await SvnTestRepository.create(repo)
     const url = pathToFileURL(repo).href, message = join(root, 'message.txt')
     await writeFile(message, '[Fixture] Native recoverLocked regression')
     await run(root, ['checkout', url, main])
@@ -88,7 +74,7 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN
       expect(await readFile(join(wc, 'a.txt'), 'utf8')).toContain('<<<<<<<')
       const text = new SvnTextResolution(svn)
       if (name === 'owned') await text.choose(input(wc, savedDir, 'a.txt', 'keep-mine'), 'mine')
-      const release = await held(join(wc, name === 'owned' ? 'a.txt.mine' : 'a.txt'))
+      const release = await WindowsFileHolder.hold(join(wc, name === 'owned' ? 'a.txt.mine' : 'a.txt'))
       try {
         if (name === 'owned') expect((await text.resolve(wc, 'a.txt')).ok).toBe(false)
         else expect((await svn.run(wc, ['resolve', '--accept', 'mine-full', 'a.txt'])).code).not.toBe(0)
@@ -147,7 +133,7 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN
     const resolutions = new SvnConflictResolutions({ svn: fixture.svn, markersIn: async () => [], now: Date.now })
     const savedDir = join(fixture.root, 'saved')
     const resumed = { ...input(fixture.wc, savedDir, 'a.txt', 'keep-mine'), journal: { option: 'keep-mine' as const, done: 1 } }
-    const release = await held(join(fixture.wc, 'a.txt.r2'))
+    const release = await WindowsFileHolder.hold(join(fixture.wc, 'a.txt.r2'))
     let interrupted, retried
     try {
       interrupted = await resolutions.apply(input(fixture.wc, savedDir, 'a.txt', 'keep-mine'))
@@ -170,7 +156,7 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN
     const resolutions = new SvnConflictResolutions({ svn: fixture.svn, markersIn: async () => [], now: Date.now })
     const savedDir = join(fixture.root, 'saved')
     const before = await readFile(join(fixture.wc, 'a.txt'))
-    const release = await held(join(fixture.wc, 'a.txt'))
+    const release = await WindowsFileHolder.hold(join(fixture.wc, 'a.txt'))
     let refused
     try { refused = await resolutions.apply(input(fixture.wc, savedDir, 'a.txt', 'take-incoming')) } finally { await release() }
     expect(refused).toEqual({ ok: false, code: 'locked', detail: 'a.txt is open in another program; close it and choose the option again' })
@@ -183,7 +169,7 @@ describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN
     const fixture = await conflicted('native-gone', { 'a.txt': { base: 'base\n', local: 'local\n', incoming: 'incoming\n' } })
     const text = new SvnTextResolution(fixture.svn), savedDir = join(fixture.root, 'saved')
     await text.choose(input(fixture.wc, savedDir, 'a.txt', 'take-incoming'), 'theirs')
-    const release = await held(join(fixture.wc, 'a.txt'))
+    const release = await WindowsFileHolder.hold(join(fixture.wc, 'a.txt'))
     try { expect((await text.resolve(fixture.wc, 'a.txt')).ok).toBe(false) } finally { await release() }
     await rm(join(fixture.wc, 'a.txt'))
     const resolutions = new SvnConflictResolutions({ svn: fixture.svn, markersIn: async () => [], now: Date.now })

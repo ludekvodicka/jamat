@@ -1,1 +1,1 @@
-export { CommitTargets } from '../../lib-orchestrator/clientApi/commitTargets'
+export { CommitTargets } from "../../lib-orchestrator/clientApi/commitTargets"

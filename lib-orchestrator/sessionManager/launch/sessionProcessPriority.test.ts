@@ -62,6 +62,33 @@ describe('lib-orchestrator/sessionManager/launch/sessionProcessPriority', () => 
     expect(reports).toHaveLength(1)
   })
 
+  // The real os.setPriority throws code ERR_SYSTEM_ERROR with ESRCH in info.code, which a fake that
+  // throws { code: 'ESRCH' } does not show.
+  it('says nothing about a process the real os.setPriority no longer finds', async () => {
+    // Far above any PID Windows or Linux hands out; a spawned child that exited is not gone while
+    // its handle is open, so it cannot stand in for an ended process.
+    const absent = 2_147_483_644
+    expect(() => setPriority(absent, below)).toThrow(expect.objectContaining({ info: expect.objectContaining({ code: 'ESRCH' }) }))
+    const reports: string[] = []
+    await new SessionProcessPriority((text) => reports.push(text), setPriority, none)
+      .observe([runtime('agent', { pid: absent })], () => true, 'below-normal')
+    expect(reports).toEqual([])
+  })
+
+  // The fake above throws { code: 'EPERM' }; the real refusal is a SystemError whose errno is in info.code.
+  it.runIf(process.platform === 'win32')(`reports the real refusal of a process this user may not change, once${
+    process.platform === 'win32' ? '' : ' (skipped: Windows only, PID 4 is the Windows System process)'}`, async () => {
+    // PID 4 is the System process, which no user process may change on Windows.
+    const system = 4
+    expect(() => setPriority(system, below)).toThrow(expect.objectContaining({ code: 'ERR_SYSTEM_ERROR', info: expect.objectContaining({ code: 'EPERM' }) }))
+    const reports: string[] = []
+    const priority = new SessionProcessPriority((text) => reports.push(text), setPriority, none)
+    await priority.observe([runtime('agent', { pid: system })], () => true, 'below-normal')
+    await priority.observe([runtime('agent', { pid: system })], () => true, 'below-normal')
+    expect(reports).toEqual(['The priority of session process 4 could not be set to below-normal: '
+      + 'A system error occurred: uv_os_setpriority returned EPERM (operation not permitted)'])
+  })
+
   // The claim the class rests on: what a lowered process starts afterwards runs lowered too, and the
   // level can be taken back.
   it('lowers a real process, the child it starts afterwards inherits it, and normal restores it', async () => {

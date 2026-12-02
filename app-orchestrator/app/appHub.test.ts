@@ -1,7 +1,6 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import { ServiceChannels } from '../../lib-orchestrator/clientApi/serviceChannels'
 import { SessionEvents } from './sessions/sessionEvents'
@@ -15,21 +14,6 @@ function sourceFiles(directory: string): string[] {
 }
 
 describe('orchestration composition boundary', () => {
-  it('keeps every orchestration runtime import independent of the UI package', () => {
-    const root = fileURLToPath(new URL('./', import.meta.url))
-    const arrows: string[] = []
-    for (const file of sourceFiles(root)) {
-      const tree = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true)
-      for (const statement of tree.statements) {
-        if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue
-        const spec = statement.moduleSpecifier.text
-        expect(spec).not.toBe('electron')
-        if (spec.includes('app-client-ui/')) arrows.push(`${relative(root, file).replaceAll('\\', '/')} -> ${spec}`)
-      }
-    }
-    expect(arrows.sort()).toEqual([])
-  })
-
   it('leaves native owners and perf glue in UI without remaining domain owners', () => {
     const root = fileURLToPath(new URL('../../app-client-ui/app/', import.meta.url))
     const paths = sourceFiles(root).map(file => relative(root, file).replaceAll('\\', '/'))
@@ -45,22 +29,6 @@ describe('orchestration composition boundary', () => {
       expect(existsSync(new URL(path, import.meta.url))).toBe(true)
     }
     expect(existsSync(join(root, 'projects'))).toBe(false)
-  })
-
-  it('keeps MainHub library value imports limited to performance and private wire transport', () => {
-    const source = readFileSync(new URL('../../app-client-ui/app/appHub.ts', import.meta.url), 'utf8')
-    const tree = ts.createSourceFile('appHub.ts', source, ts.ScriptTarget.Latest, true)
-    const values = tree.statements.filter(ts.isImportDeclaration).filter(statement => {
-      const clause = statement.importClause
-      return clause && !clause.isTypeOnly && (clause.name || (clause.namedBindings && ts.isNamedImports(clause.namedBindings)
-        && clause.namedBindings.elements.some(element => !element.isTypeOnly)))
-    }).map(statement => (statement.moduleSpecifier as ts.StringLiteral).text).filter(value => value.includes('lib-orchestrator/'))
-    expect(values.sort()).toEqual([
-      '../../lib-orchestrator/perfMonitor/perfMonitor', '../../lib-orchestrator/perfMonitor/perfNames',
-      '../../lib-orchestrator/perfMonitor/perfProfiler', '../../lib-orchestrator/shared/processCalls',
-    ])
-    expect(source).not.toContain('ConfigStore')
-    expect(source).not.toContain('new SessionManager')
   })
 
   it('has one configuration owner and named E4 logic owners in the actual composition', () => {

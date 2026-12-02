@@ -1,24 +1,24 @@
-import type { RemoteTaskListing } from '../../../../lib-orchestrator/remoteControl/remoteTaskApi.types'
-import { SessionsGroupsState } from '../../../shared/sessionsGroupsState'
-import { TerminalTargetCodec } from '../../../shared/terminalTarget'
+import type { RemoteTaskListing } from "../../../../lib-orchestrator/remoteControl/remoteTaskApi.types"
+import { SessionsGroupsState } from "../../../shared/sessionsGroupsState"
+import { TerminalTargetCodec } from "../../../shared/terminalTarget"
 import type {
   RemoteConnectionsSnapshot,
   RemoteInboundConnectionDto,
   RemoteOutboundEndpointDto,
-} from '../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import type { SessionInfo, SessionsSnapshot } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SessionUncommittedEntry } from '../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
+} from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import type { SessionInfo, SessionsSnapshot } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SessionUncommittedEntry } from "../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types"
 import {
   SessionsTreeModel,
   type TreeResult,
   type TreeViewState,
-} from './sessionsTreeModel'
+} from "./sessionsTreeModel"
 
 export interface RemoteSessionsEndpointTree {
   id: string
   remoteEndpointId: string
   label: string
-  status: RemoteOutboundEndpointDto['status'] | 'connected'
+  status: RemoteOutboundEndpointDto["status"] | "connected"
   tree: TreeResult
 }
 
@@ -35,11 +35,12 @@ export interface RemoteSessionsSections {
   previous: ReadonlyMap<string, TreeResult>
 }
 
-export class RemoteSessionsTreeModel {
+export class RemoteSessionsTreeModel
+{
   static build(
     remote: RemoteConnectionsSnapshot,
     local: SessionsSnapshot,
-    view: Omit<TreeViewState, 'content'>,
+    view: Omit<TreeViewState, "content">,
     marks: ReadonlySet<string>,
     previous: ReadonlyMap<string, TreeResult>,
     tasks: ReadonlyMap<string, RemoteTaskListing> = new Map(),
@@ -47,7 +48,8 @@ export class RemoteSessionsTreeModel {
     commitOpen: ReadonlySet<string> = new Set(),
     /** Local session ids and remote target keys with uncommitted files, as `UncommittedStore.withRemote` merges them. */
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>> = {},
-  ): RemoteSessionsSections {
+  ): RemoteSessionsSections
+  {
     const next = new Map<string, TreeResult>()
     const outbound = RemoteSessionsTreeModel.outbound(
       remote.outbound,
@@ -74,26 +76,30 @@ export class RemoteSessionsTreeModel {
 
   private static outbound(
     entries: readonly RemoteOutboundEndpointDto[],
-    view: Omit<TreeViewState, 'content'>,
+    view: Omit<TreeViewState, "content">,
     marks: ReadonlySet<string>,
     previous: ReadonlyMap<string, TreeResult>,
     next: Map<string, TreeResult>,
     tasks: ReadonlyMap<string, RemoteTaskListing>,
     commitOpen: ReadonlySet<string>,
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>>,
-  ): readonly RemoteSessionsComputerTree[] {
+  ): readonly RemoteSessionsComputerTree[]
+  {
     const computers = new Map<string, RemoteSessionsComputerTree>()
-    for (const entry of entries) {
+    for (const entry of entries)
+    {
       const selected = new Set(entry.selectedSessionIds ?? [])
       if (selected.size === 0 || entry.sessions === null) continue
       const reachable = entry.reachableSessionIds === undefined ? null : new Set(entry.reachableSessionIds)
       const key = `remote:${entry.remoteEndpointId}`
-      const rows = entry.sessions.sessions.map((session) => {
-        const reading = tasks.get(TerminalTargetCodec.key({ kind: 'remote', remoteEndpointId: entry.remoteEndpointId, sessionId: session.sessionId }))
+      const rows = entry.sessions.sessions.map((session) =>
+      {
+        const reading = tasks.get(TerminalTargetCodec.key({ kind: "remote", remoteEndpointId: entry.remoteEndpointId, sessionId: session.sessionId }))
         return reading ? { ...session, scripts: reading.scripts ?? undefined } : session
       })
-      const listings = new Map(rows.flatMap((session) => {
-        const reading = tasks.get(TerminalTargetCodec.key({ kind: 'remote', remoteEndpointId: entry.remoteEndpointId, sessionId: session.sessionId }))
+      const listings = new Map(rows.flatMap((session) =>
+      {
+        const reading = tasks.get(TerminalTargetCodec.key({ kind: "remote", remoteEndpointId: entry.remoteEndpointId, sessionId: session.sessionId }))
         return reading ? [[session.sessionId, reading.listing] as const] : []
       }))
       const tree = SessionsTreeModel.build(
@@ -109,8 +115,8 @@ export class RemoteSessionsTreeModel {
         previous.get(key) ?? null,
         {
           namespace: key,
-          target: { kind: 'remote', remoteEndpointId: entry.remoteEndpointId },
-          operationScope: 'remote',
+          target: { kind: "remote", remoteEndpointId: entry.remoteEndpointId },
+          operationScope: "remote",
           interactive: true,
           allowLocalPaths: false,
         },
@@ -139,15 +145,17 @@ export class RemoteSessionsTreeModel {
   private static inbound(
     entries: readonly RemoteInboundConnectionDto[],
     local: SessionsSnapshot,
-    view: Omit<TreeViewState, 'content'>,
+    view: Omit<TreeViewState, "content">,
     marks: ReadonlySet<string>,
     previous: ReadonlyMap<string, TreeResult>,
     next: Map<string, TreeResult>,
     commitOpen: ReadonlySet<string>,
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>>,
-  ): readonly RemoteSessionsComputerTree[] {
+  ): readonly RemoteSessionsComputerTree[]
+  {
     const computers = new Map<string, RemoteSessionsComputerTree>()
-    for (const entry of entries) {
+    for (const entry of entries)
+    {
       const key = `inbound:${entry.identity.remoteEndpointId}`
       const active = new Set(entry.activeSessionIds)
       const tree = SessionsTreeModel.build(
@@ -157,8 +165,8 @@ export class RemoteSessionsTreeModel {
         previous.get(key) ?? null,
         {
           namespace: key,
-          target: { kind: 'local' },
-          operationScope: 'local',
+          target: { kind: "local" },
+          operationScope: "local",
           interactive: true,
           allowLocalPaths: true,
         },
@@ -176,7 +184,7 @@ export class RemoteSessionsTreeModel {
           id: `inbound-endpoint:${entry.identity.remoteEndpointId}`,
           remoteEndpointId: entry.identity.remoteEndpointId,
           label: `${entry.identity.configIdentity} (${entry.identity.runtimeChannel})`,
-          status: 'connected',
+          status: "connected",
           tree,
         }],
       })
@@ -193,10 +201,11 @@ export class RemoteSessionsTreeModel {
     local: SessionsSnapshot,
     remote: RemoteConnectionsSnapshot | null,
     shownWhenRemote: ReadonlySet<string>,
-  ): SessionsSnapshot {
+  ): SessionsSnapshot
+  {
     if (remote === null) return local
     const hidden = new Set(remote.inbound.flatMap((entry) => entry.activeSessionIds).filter((sessionId) =>
-      !shownWhenRemote.has(SessionsGroupsState.sessionKeyOf({ kind: 'local', sessionId }))))
+      !shownWhenRemote.has(SessionsGroupsState.sessionKeyOf({ kind: "local", sessionId }))))
     if (hidden.size === 0) return local
     return { ...local, sessions: local.sessions.filter((session) => !hidden.has(session.sessionId)
       && !(session.script !== undefined && hidden.has(session.script.parentId))) }
@@ -206,7 +215,8 @@ export class RemoteSessionsTreeModel {
    * The sessions named, and the script runs of those: a run is part of the session it runs for, so
    * it comes with it the way it is nested under it on the computer that runs both.
    */
-  private static shown(sessions: readonly SessionInfo[], named: ReadonlySet<string>): SessionInfo[] {
+  private static shown(sessions: readonly SessionInfo[], named: ReadonlySet<string>): SessionInfo[]
+  {
     return sessions.filter((session) => named.has(session.sessionId)
       || (session.script !== undefined && named.has(session.script.parentId)))
   }
@@ -214,7 +224,8 @@ export class RemoteSessionsTreeModel {
   private static push(
     computers: Map<string, RemoteSessionsComputerTree>,
     incoming: RemoteSessionsComputerTree,
-  ): void {
+  ): void
+  {
     const found = computers.get(incoming.remoteComputerId)
     if (found)
       computers.set(incoming.remoteComputerId, {
@@ -226,7 +237,8 @@ export class RemoteSessionsTreeModel {
 
   private static sortedComputers(
     computers: ReadonlyMap<string, RemoteSessionsComputerTree>,
-  ): readonly RemoteSessionsComputerTree[] {
+  ): readonly RemoteSessionsComputerTree[]
+  {
     return [...computers.values()]
       .map((computer) => ({
         ...computer,
@@ -238,7 +250,8 @@ export class RemoteSessionsTreeModel {
         || left.remoteComputerId.localeCompare(right.remoteComputerId))
   }
 
-  private static endpointLabel(entry: RemoteOutboundEndpointDto): string {
+  private static endpointLabel(entry: RemoteOutboundEndpointDto): string
+  {
     return `${entry.configIdentity} (${entry.runtimeChannel})`
   }
 

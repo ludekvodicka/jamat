@@ -1,12 +1,12 @@
 import type {
   SessionColorName,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { AppCommands, type CommandDescriptor, type CommandId } from '../../shared/commands'
-import type { ContextMenuAction, ContextMenuEntry, ContextMenuItem, ContextMenuSeparator } from './contextMenu'
-import { SessionPalette } from '../../shared/sessionPalette'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { AppCommands, type CommandDescriptor, type CommandId } from "../../shared/commands"
+import type { ContextMenuAction, ContextMenuEntry, ContextMenuItem, ContextMenuSeparator } from "./contextMenu"
+import { SessionPalette } from "../../shared/sessionPalette"
 // The classes this builder emits are styled there, so every menu drawn from it gets the look
 // without importing a stylesheet named after another widget.
-import './tabs/tabContextMenu.css'
+import "./tabs/tabContextMenu.css"
 
 /**
  * What a clicked item runs, supplied by the menu that owns the click: the tab menu executes bare
@@ -27,9 +27,10 @@ export interface CommandMenuActions {
  * between the menus stays with the caller - which commands apply is filtered before this runs, and
  * the callbacks are how each menu says what its execute carries.
  */
-export class CommandMenuEntries {
+export class CommandMenuEntries
+{
   /** The one item-class family; named for the tab menu because that menu existed first. */
-  private static readonly itemClassConst = 'jamat-tab-menu__item'
+  private static readonly itemClassConst = "jamat-tab-menu__item"
 
   /**
    * The descriptors as menu entries, with a separator wherever the block changes. Drawn from what
@@ -41,18 +42,21 @@ export class CommandMenuEntries {
     descriptors: readonly CommandDescriptor[],
     currentColor: SessionColorName | null,
     actions: CommandMenuActions,
-  ): readonly ContextMenuEntry[] {
+  ): readonly ContextMenuEntry[]
+  {
     const entries: ContextMenuEntry[] = []
     const placed = new Set<string>()
     let previousGroup: number | null = null
-    for (const descriptor of descriptors) {
+    for (const descriptor of descriptors)
+    {
       const submenu = descriptor.contextSubmenu
       if (submenu !== undefined && placed.has(submenu.id)) continue
       const group = descriptor.contextMenuGroup ?? 0
       if (previousGroup !== null && group !== previousGroup)
-        entries.push({ kind: 'separator', key: `separator:${group}` })
+        entries.push({ kind: "separator", key: `separator:${group}` })
       previousGroup = group
-      if (submenu === undefined) {
+      if (submenu === undefined)
+      {
         entries.push(CommandMenuEntries.itemOf(descriptor, currentColor, actions))
         continue
       }
@@ -70,13 +74,15 @@ export class CommandMenuEntries {
   private static submenuChildren(
     members: readonly CommandDescriptor[],
     actions: CommandMenuActions,
-  ): readonly (ContextMenuAction | ContextMenuSeparator)[] {
+  ): readonly (ContextMenuAction | ContextMenuSeparator)[]
+  {
     const children: (ContextMenuAction | ContextMenuSeparator)[] = []
     let previousGroup: number | null = null
-    for (const member of members) {
+    for (const member of members)
+    {
       const group = member.contextSubmenu?.group ?? 0
       if (previousGroup !== null && group !== previousGroup)
-        children.push({ kind: 'separator', key: `separator:${member.contextSubmenu?.id ?? ''}:${group}` })
+        children.push({ kind: "separator", key: `separator:${member.contextSubmenu?.id ?? ""}:${group}` })
       previousGroup = group
       children.push(CommandMenuEntries.actionOf(member, actions))
     }
@@ -87,8 +93,9 @@ export class CommandMenuEntries {
     descriptor: CommandDescriptor,
     currentColor: SessionColorName | null,
     actions: CommandMenuActions,
-  ): ContextMenuItem {
-    if (descriptor.id === 'session.setColor')
+  ): ContextMenuItem
+  {
+    if (descriptor.id === "session.setColor")
       return {
         key: descriptor.id,
         label: descriptor.title,
@@ -100,7 +107,8 @@ export class CommandMenuEntries {
     return CommandMenuEntries.actionOf(descriptor, actions)
   }
 
-  private static actionOf(descriptor: CommandDescriptor, actions: CommandMenuActions): ContextMenuAction {
+  private static actionOf(descriptor: CommandDescriptor, actions: CommandMenuActions): ContextMenuAction
+  {
     return {
       key: descriptor.id,
       label: actions.labelOf?.(descriptor.id) ?? descriptor.title,
@@ -112,10 +120,11 @@ export class CommandMenuEntries {
   private static colourChildren(
     currentColor: SessionColorName | null,
     actions: CommandMenuActions,
-  ): readonly ContextMenuAction[] {
+  ): readonly ContextMenuAction[]
+  {
     const choices: readonly (SessionColorName | null)[] = [null, ...SessionPalette.namesConst]
     return choices.map((name) => ({
-      key: `color:${name ?? 'none'}`,
+      key: `color:${name ?? "none"}`,
       label: SessionPalette.labelOf(name),
       swatchClassName: name === null ? undefined : SessionPalette.swatchClassOf(name),
       className: currentColor === name

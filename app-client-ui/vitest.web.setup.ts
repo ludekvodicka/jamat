@@ -1,6 +1,6 @@
-import '@testing-library/jest-dom/vitest'
-import { cleanup, configure } from '@testing-library/react'
-import { afterEach } from 'vitest'
+import "@testing-library/jest-dom/vitest"
+import { cleanup, configure } from "@testing-library/react"
+import { afterEach } from "vitest"
 
 // testing-library's 1 s waitFor default is an idle-machine number. This suite also runs inside the
 // publish build gate and on a CI runner, where a mount plus an async panel open regularly takes
@@ -31,10 +31,12 @@ if (!window.matchMedia)
 // never arrives, and a drag test silently measures a gesture of zero length instead of failing.
 const windowWithPointer = window as unknown as { PointerEvent?: unknown }
 if (!windowWithPointer.PointerEvent)
-  windowWithPointer.PointerEvent = class extends MouseEvent {
+  windowWithPointer.PointerEvent = class extends MouseEvent
+  {
     readonly pointerId: number
 
-    constructor(type: string, init: PointerEventInit = {}) {
+    constructor(type: string, init: PointerEventInit = {})
+    {
       super(type, init)
       this.pointerId = init.pointerId ?? 0
     }
@@ -50,7 +52,8 @@ Element.prototype.scrollIntoView = (): void => undefined
 // stub never reports a size, which is exactly right here: no test asserts on a measured layout.
 const windowWithObserver = window as unknown as { ResizeObserver?: unknown }
 if (!windowWithObserver.ResizeObserver)
-  windowWithObserver.ResizeObserver = class {
+  windowWithObserver.ResizeObserver = class
+  {
     observe(): void {}
     unobserve(): void {}
     disconnect(): void {}
@@ -63,15 +66,15 @@ const svgLayout = SVGElement.prototype as unknown as Record<string, unknown>
 svgLayout.getBBox = () => ({ x: 0, y: 0, width: 80, height: 20 })
 svgLayout.getComputedTextLength = () => 80
 
-HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === '2d'
+HTMLCanvasElement.prototype.getContext = ((kind: string) => kind === "2d"
   ? {
-      font: '',
+      font: "",
       measureText: (text: string) => ({ width: text.length * 8 }),
       fillText: () => undefined,
       clearRect: () => undefined,
       fillRect: () => undefined,
       save: () => undefined,
       restore: () => undefined,
-      canvas: document.createElement('canvas'),
+      canvas: document.createElement("canvas"),
     }
   : null) as typeof HTMLCanvasElement.prototype.getContext

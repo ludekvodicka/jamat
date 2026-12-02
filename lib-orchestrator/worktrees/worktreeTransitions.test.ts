@@ -18,7 +18,7 @@ const events: Record<WorktreeEvent['kind'], WorktreeEvent> = {
   keep: { kind: 'keep', dirty: true }, discard: { kind: 'discard', dirty: true, permit: { kind: 'discard', by: 'person', at: 2 } },
   wait: { kind: 'wait', wait: { kind: 'svn-failed', reason: 'retry', at: 2 } }, retry: { kind: 'retry' },
   'worker-died': { kind: 'worker-died', at: 2 }, 'worker-resumed': { kind: 'worker-resumed', at: 2 }, 'resume-failed': { kind: 'resume-failed', at: 2 },
-  'back-to-work': { kind: 'back-to-work' },
+  'back-to-work': { kind: 'back-to-work' }, 'request-discard': { kind: 'request-discard', reason: 'Landed in r10 from another session', at: 2 },
 }
 const phases: readonly string[] = ['active', 'kept', 'waiting', 'landed', 'removed']
 function at(key: string, event: WorktreeEvent): WorktreeLifecycle {
@@ -37,6 +37,7 @@ const destinations: Partial<Record<WorktreeEvent['kind'], string>> = {
   committed: 'verifying', 'out-of-date': 'waiting', verified: 'disposing', disposed: 'stopping-worker',
   'worker-stopped': 'removing', removed: 'recording', recorded: 'landed', keep: 'kept', discard: 'stopping-worker',
   wait: 'waiting', retry: 'syncing', 'worker-resumed': 'syncing', 'resume-failed': 'waiting', 'back-to-work': 'active',
+  'request-discard': 'waiting',
 }
 const actors: WorktreeActor[] = ['person', 'remote-person', 'worker', 'agent', 'jamat']
 
@@ -56,6 +57,21 @@ describe('WorktreeTransitions', () => {
         for (const actor of actors.filter((value) => !allowed.includes(value)))
           expect(WorktreeTransitions.next(state, event, actor)).toMatchObject({ ok: false })
       })
+
+  // A worker whose work landed elsewhere asks for Discard; the person confirms it in Session actions.
+  it('records the Discard request of a worker as a wait for the person, only where no Finish runs', () => {
+    const synced: WorktreeLifecycle = { ...initial(), phase: 'finishing', step: 'checking', owner: undefined, purpose: undefined }
+    const request = { kind: 'request-discard' as const, reason: 'Landed in r10 from another session', at: 9 }
+    expect(WorktreeTransitions.next(synced, request, 'agent')).toMatchObject({ ok: true,
+      state: { phase: 'waiting', step: undefined, purpose: undefined, wait: { kind: 'discard-requested', reason: 'Landed in r10 from another session', at: 9 } } })
+    expect(WorktreeTransitions.next(synced, request, 'person')).toMatchObject({ ok: false })
+    const running = { ...synced, execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'cli' as const, startedAt: 1 } }
+    expect(WorktreeTransitions.next(running, request, 'agent')).toMatchObject({ ok: false, refusal: expect.stringMatching(/A Finish of this worktree runs/) })
+    const requested = WorktreeTransitions.next(synced, request, 'agent')
+    if (!requested.ok) throw new Error(requested.refusal)
+    expect(WorktreeTransitions.next(requested.state, { kind: 'discard', dirty: true, permit: { kind: 'discard', by: 'person', at: 10 } }, 'person'))
+      .toMatchObject({ ok: true, state: { step: 'stopping-worker', purpose: 'discard' } })
+  })
 
   // A worker lost outside a Finish waits with no step; its resume goes back to work (UA1-J14R-1).
   it('takes a resumed worker out of worker-lost: to work outside a Finish, to its step inside one, starting its count again', () => {

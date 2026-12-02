@@ -2,7 +2,7 @@ import type {
   DeletePreview,
   DeleteReport,
   RelocationReport,
-} from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
+} from "../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
 
 export interface ManageTarget {
   categoryId: string
@@ -10,23 +10,23 @@ export interface ManageTarget {
 }
 
 export type DeletePhase =
-  | { phase: 'previewing' }
+  | { phase: "previewing" }
   /** The enumeration the token is bound to. It is shown; it is not what the delete call carries. */
-  | { phase: 'preview'; preview: DeletePreview }
-  | { phase: 'executing'; token: string }
-  | { phase: 'refused'; code: 'stale-preview' | 'preview-expired'; detail: string }
+  | { phase: "preview"; preview: DeletePreview }
+  | { phase: "executing"; token: string }
+  | { phase: "refused"; code: "stale-preview" | "preview-expired"; detail: string }
 
 export type ManageOperation =
-  | { op: 'rename'; name: string }
-  | { op: 'movePrefix' }
-  | { op: 'archive'; confirming: boolean }
+  | { op: "rename"; name: string }
+  | { op: "movePrefix" }
+  | { op: "archive"; confirming: boolean }
   /**
    * The one operation that names its own project. It is the only one whose answers can arrive after
    * it was cancelled and another one started elsewhere, and the only one that ends up carrying a
    * token: the ids that ride beside that token are read from here, never from wherever the cursor
    * has got to by then, so the two can never name different projects.
    */
-  | { op: 'delete'; categoryId: string; name: string; phase: DeletePhase }
+  | { op: "delete"; categoryId: string; name: string; phase: DeletePhase }
 
 export interface ManageState {
   /**
@@ -47,16 +47,16 @@ export interface ManageState {
 
 export type ManageInput =
   /** The cursor moved onto a project. Moving off an open operation is what cancels it. */
-  | { input: 'aim'; target: ManageTarget }
+  | { input: "aim"; target: ManageTarget }
   /** The cursor moved onto something that is not a project, so there is nothing to act on. */
-  | { input: 'untarget' }
-  | { input: 'renameStart' }
-  | { input: 'renameChanged'; name: string }
-  | { input: 'renameConfirm' }
-  | { input: 'movePrefixStart' }
-  | { input: 'movePrefixChosen'; targetPrefix: string | null }
-  | { input: 'archiveStart' }
-  | { input: 'deleteStart' }
+  | { input: "untarget" }
+  | { input: "renameStart" }
+  | { input: "renameChanged"; name: string }
+  | { input: "renameConfirm" }
+  | { input: "movePrefixStart" }
+  | { input: "movePrefixChosen"; targetPrefix: string | null }
+  | { input: "archiveStart" }
+  | { input: "deleteStart" }
   /**
    * The four answers, and every one of them names the project the call RAN on rather than leaving
    * the model to read the target: an answer can arrive after the cursor has moved off that row, or
@@ -64,25 +64,25 @@ export type ManageInput =
    * What the answer names decides whether it is still wanted - the listing to read again is the one
    * the call changed, and a preview that names something else is not this delete's preview.
    */
-  | { input: 'previewReady'; categoryId: string; name: string; preview: DeletePreview }
-  | { input: 'deleteConfirm' }
-  | { input: 'relocated'; categoryId: string; name: string; report: RelocationReport }
-  | { input: 'deleted'; categoryId: string; name: string; report: DeleteReport }
-  | { input: 'operationFailed'; categoryId: string; name: string; code: string; detail: string }
-  | { input: 'cancel' }
+  | { input: "previewReady"; categoryId: string; name: string; preview: DeletePreview }
+  | { input: "deleteConfirm" }
+  | { input: "relocated"; categoryId: string; name: string; report: RelocationReport }
+  | { input: "deleted"; categoryId: string; name: string; report: DeleteReport }
+  | { input: "operationFailed"; categoryId: string; name: string; code: string; detail: string }
+  | { input: "cancel" }
 
 export type ManageEffect =
-  | { effect: 'rename'; categoryId: string; oldName: string; newName: string }
-  | { effect: 'movePrefix'; categoryId: string; name: string; targetPrefix: string | null }
-  | { effect: 'archive'; categoryId: string; name: string }
-  | { effect: 'deletePreview'; categoryId: string; name: string }
+  | { effect: "rename"; categoryId: string; oldName: string; newName: string }
+  | { effect: "movePrefix"; categoryId: string; name: string; targetPrefix: string | null }
+  | { effect: "archive"; categoryId: string; name: string }
+  | { effect: "deletePreview"; categoryId: string; name: string }
   /**
    * The token is the whole of what the library is told: it re-enumerates and refuses what moved
    * underneath. The project rides along for this side only, so the answer can name the listing to
    * read again without asking where the cursor has got to by then.
    */
-  | { effect: 'deleteExecute'; token: string; categoryId: string; name: string }
-  | { effect: 'refetchProjects'; categoryId: string; name: string }
+  | { effect: "deleteExecute"; token: string; categoryId: string; name: string }
+  | { effect: "refetchProjects"; categoryId: string; name: string }
 
 export interface ManageStep {
   state: ManageState
@@ -96,8 +96,10 @@ export interface ManageStep {
  * destructive path here takes two steps, and the delete takes two calls - the preview binds a token
  * to a set of files, and execute carries the token rather than a yes.
  */
-export class ManageModel {
-  static initial(): ManageState {
+export class ManageModel
+{
+  static initial(): ManageState
+  {
     return {
       target: null,
       operation: null,
@@ -112,83 +114,91 @@ export class ManageModel {
    * The outcomes outlive their operation on purpose - what a relocation did to each provider, and how
    * many paths a delete took, are the only record of it - so this is not simply `operation !== null`.
    */
-  static hasStrip(state: ManageState): boolean {
+  static hasStrip(state: ManageState): boolean
+  {
     return state.operation !== null
       || state.error !== null
       || state.lastReport !== null
       || state.lastDelete !== null
   }
 
-  static transition(state: ManageState, input: ManageInput): ManageStep {
-    if (input.input === 'aim')
+  static transition(state: ManageState, input: ManageInput): ManageStep
+  {
+    if (input.input === "aim")
       return ManageModel.step(ManageModel.cleared({ ...state, target: input.target }))
-    else if (input.input === 'untarget')
+    else if (input.input === "untarget")
       return ManageModel.step(ManageModel.cleared({ ...state, target: null }))
-    else if (input.input === 'renameStart') return ManageModel.renameStarted(state)
-    else if (input.input === 'renameChanged') return ManageModel.renameChanged(state, input.name)
-    else if (input.input === 'renameConfirm') return ManageModel.renameConfirmed(state)
-    else if (input.input === 'movePrefixStart')
-      return ManageModel.step({ ...ManageModel.cleared(state), operation: { op: 'movePrefix' } })
-    else if (input.input === 'movePrefixChosen') return ManageModel.moveChosen(state, input.targetPrefix)
-    else if (input.input === 'archiveStart') return ManageModel.archiveStarted(state)
-    else if (input.input === 'deleteStart') return ManageModel.deleteStarted(state)
-    else if (input.input === 'previewReady') return ManageModel.previewReady(state, input)
-    else if (input.input === 'deleteConfirm') return ManageModel.deleteConfirmed(state)
-    else if (input.input === 'relocated') return ManageModel.relocated(state, input)
-    else if (input.input === 'deleted') return ManageModel.deleted(state, input)
-    else if (input.input === 'operationFailed') return ManageModel.failed(state, input)
-    else if (input.input === 'cancel') return ManageModel.step(ManageModel.cleared(state))
+    else if (input.input === "renameStart") return ManageModel.renameStarted(state)
+    else if (input.input === "renameChanged") return ManageModel.renameChanged(state, input.name)
+    else if (input.input === "renameConfirm") return ManageModel.renameConfirmed(state)
+    else if (input.input === "movePrefixStart")
+      return ManageModel.step({ ...ManageModel.cleared(state), operation: { op: "movePrefix" } })
+    else if (input.input === "movePrefixChosen") return ManageModel.moveChosen(state, input.targetPrefix)
+    else if (input.input === "archiveStart") return ManageModel.archiveStarted(state)
+    else if (input.input === "deleteStart") return ManageModel.deleteStarted(state)
+    else if (input.input === "previewReady") return ManageModel.previewReady(state, input)
+    else if (input.input === "deleteConfirm") return ManageModel.deleteConfirmed(state)
+    else if (input.input === "relocated") return ManageModel.relocated(state, input)
+    else if (input.input === "deleted") return ManageModel.deleted(state, input)
+    else if (input.input === "operationFailed") return ManageModel.failed(state, input)
+    else if (input.input === "cancel") return ManageModel.step(ManageModel.cleared(state))
     else
       throw new Error(`Unknown manage input: ${JSON.stringify(input)}`)
   }
 
   /** A started operation is the one thing on screen: switching away from it cancels it. */
-  private static cleared(state: ManageState): ManageState {
+  private static cleared(state: ManageState): ManageState
+  {
     return { ...state, operation: null, error: null }
   }
 
-  private static target(state: ManageState): ManageTarget {
+  private static target(state: ManageState): ManageTarget
+  {
     if (!state.target)
-      throw new Error('A manage operation ran with no project under it')
+      throw new Error("A manage operation ran with no project under it")
     return state.target
   }
 
-  private static renameStarted(state: ManageState): ManageStep {
+  private static renameStarted(state: ManageState): ManageStep
+  {
     const target = ManageModel.target(state)
     return ManageModel.step({
       ...ManageModel.cleared(state),
-      operation: { op: 'rename', name: target.projectName },
+      operation: { op: "rename", name: target.projectName },
     })
   }
 
-  private static renameChanged(state: ManageState, name: string): ManageStep {
-    if (state.operation?.op !== 'rename')
-      throw new Error('A rename edit changed with no rename open')
-    return ManageModel.step({ ...state, operation: { op: 'rename', name } })
+  private static renameChanged(state: ManageState, name: string): ManageStep
+  {
+    if (state.operation?.op !== "rename")
+      throw new Error("A rename edit changed with no rename open")
+    return ManageModel.step({ ...state, operation: { op: "rename", name } })
   }
 
   /** The same name is not a rename, and an empty one is not a name: both leave the edit standing. */
-  private static renameConfirmed(state: ManageState): ManageStep {
-    if (state.operation?.op !== 'rename')
-      throw new Error('A rename was confirmed with no rename open')
+  private static renameConfirmed(state: ManageState): ManageStep
+  {
+    if (state.operation?.op !== "rename")
+      throw new Error("A rename was confirmed with no rename open")
     const target = ManageModel.target(state)
     const newName = state.operation.name.trim()
     if (newName.length === 0 || newName === target.projectName)
       return ManageModel.step(state)
     return ManageModel.step(state, {
-      effect: 'rename',
+      effect: "rename",
       categoryId: target.categoryId,
       oldName: target.projectName,
       newName,
     })
   }
 
-  private static moveChosen(state: ManageState, targetPrefix: string | null): ManageStep {
-    if (state.operation?.op !== 'movePrefix')
-      throw new Error('A folder was chosen with no move open')
+  private static moveChosen(state: ManageState, targetPrefix: string | null): ManageStep
+  {
+    if (state.operation?.op !== "movePrefix")
+      throw new Error("A folder was chosen with no move open")
     const target = ManageModel.target(state)
     return ManageModel.step(state, {
-      effect: 'movePrefix',
+      effect: "movePrefix",
       categoryId: target.categoryId,
       name: target.projectName,
       targetPrefix,
@@ -196,33 +206,35 @@ export class ManageModel {
   }
 
   /** Two steps: the first asks, the second acts. Anything else in between cancels the ask. */
-  private static archiveStarted(state: ManageState): ManageStep {
+  private static archiveStarted(state: ManageState): ManageStep
+  {
     const target = ManageModel.target(state)
-    if (state.operation?.op === 'archive' && state.operation.confirming)
+    if (state.operation?.op === "archive" && state.operation.confirming)
       return ManageModel.step(state, {
-        effect: 'archive',
+        effect: "archive",
         categoryId: target.categoryId,
         name: target.projectName,
       })
     return ManageModel.step({
       ...ManageModel.cleared(state),
-      operation: { op: 'archive', confirming: true },
+      operation: { op: "archive", confirming: true },
     })
   }
 
-  private static deleteStarted(state: ManageState): ManageStep {
+  private static deleteStarted(state: ManageState): ManageStep
+  {
     const target = ManageModel.target(state)
     return ManageModel.step(
       {
         ...ManageModel.cleared(state),
         operation: {
-          op: 'delete',
+          op: "delete",
           categoryId: target.categoryId,
           name: target.projectName,
-          phase: { phase: 'previewing' },
+          phase: { phase: "previewing" },
         },
       },
-      { effect: 'deletePreview', categoryId: target.categoryId, name: target.projectName },
+      { effect: "deletePreview", categoryId: target.categoryId, name: target.projectName },
     )
   }
 
@@ -239,15 +251,16 @@ export class ManageModel {
    */
   private static previewReady(
     state: ManageState,
-    input: Extract<ManageInput, { input: 'previewReady' }>,
-  ): ManageStep {
+    input: Extract<ManageInput, { input: "previewReady" }>,
+  ): ManageStep
+  {
     const operation = state.operation
-    if (operation?.op !== 'delete' || operation.phase.phase !== 'previewing'
+    if (operation?.op !== "delete" || operation.phase.phase !== "previewing"
       || operation.categoryId !== input.categoryId || operation.name !== input.name)
       return ManageModel.step(state)
     return ManageModel.step({
       ...state,
-      operation: { ...operation, phase: { phase: 'preview', preview: input.preview } },
+      operation: { ...operation, phase: { phase: "preview", preview: input.preview } },
     })
   }
 
@@ -257,15 +270,16 @@ export class ManageModel {
    * user was shown. The ids come off the operation the preview was accepted into rather than off the
    * target, so the delete that runs and the listing that is read again are the same project.
    */
-  private static deleteConfirmed(state: ManageState): ManageStep {
+  private static deleteConfirmed(state: ManageState): ManageStep
+  {
     const operation = state.operation
-    if (operation?.op !== 'delete' || operation.phase.phase !== 'preview')
-      throw new Error('A delete was confirmed outside the preview phase')
+    if (operation?.op !== "delete" || operation.phase.phase !== "preview")
+      throw new Error("A delete was confirmed outside the preview phase")
     const token = operation.phase.preview.token
     return ManageModel.step(
-      { ...state, operation: { ...operation, phase: { phase: 'executing', token } } },
+      { ...state, operation: { ...operation, phase: { phase: "executing", token } } },
       {
-        effect: 'deleteExecute',
+        effect: "deleteExecute",
         token,
         categoryId: operation.categoryId,
         name: operation.name,
@@ -275,21 +289,23 @@ export class ManageModel {
 
   private static relocated(
     state: ManageState,
-    input: Extract<ManageInput, { input: 'relocated' }>,
-  ): ManageStep {
+    input: Extract<ManageInput, { input: "relocated" }>,
+  ): ManageStep
+  {
     return ManageModel.step(
       { ...ManageModel.cleared(state), lastReport: input.report },
-      { effect: 'refetchProjects', categoryId: input.categoryId, name: input.name },
+      { effect: "refetchProjects", categoryId: input.categoryId, name: input.name },
     )
   }
 
   private static deleted(
     state: ManageState,
-    input: Extract<ManageInput, { input: 'deleted' }>,
-  ): ManageStep {
+    input: Extract<ManageInput, { input: "deleted" }>,
+  ): ManageStep
+  {
     return ManageModel.step(
       { ...ManageModel.cleared(state), target: null, lastDelete: input.report },
-      { effect: 'refetchProjects', categoryId: input.categoryId, name: input.name },
+      { effect: "refetchProjects", categoryId: input.categoryId, name: input.name },
     )
   }
 
@@ -305,18 +321,20 @@ export class ManageModel {
    */
   private static failed(
     state: ManageState,
-    input: Extract<ManageInput, { input: 'operationFailed' }>,
-  ): ManageStep {
+    input: Extract<ManageInput, { input: "operationFailed" }>,
+  ): ManageStep
+  {
     const operation = state.operation
-    if (input.code === 'stale-preview' || input.code === 'preview-expired') {
-      if (operation?.op !== 'delete' || operation.phase.phase !== 'executing'
+    if (input.code === "stale-preview" || input.code === "preview-expired")
+    {
+      if (operation?.op !== "delete" || operation.phase.phase !== "executing"
         || operation.categoryId !== input.categoryId || operation.name !== input.name)
         return ManageModel.step(state)
       return ManageModel.step({
         ...state,
         operation: {
           ...operation,
-          phase: { phase: 'refused', code: input.code, detail: input.detail },
+          phase: { phase: "refused", code: input.code, detail: input.detail },
         },
         error: null,
       })
@@ -328,7 +346,8 @@ export class ManageModel {
     return ManageModel.step({ ...state, error: { code: input.code, detail: input.detail } })
   }
 
-  private static step(state: ManageState, ...effects: readonly ManageEffect[]): ManageStep {
+  private static step(state: ManageState, ...effects: readonly ManageEffect[]): ManageStep
+  {
     return { state, effects }
   }
 }

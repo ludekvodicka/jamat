@@ -343,7 +343,8 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     confirmEnvironment: z.literal(true).optional(),
     confirmWorking: z.literal(true, { error: 'confirmWorking must be true' }).optional(),
     agent: z.literal(true, { error: 'agent must be true' }).optional(),
-  }),
+    reason: RemoteControlZod.text(800).optional(),
+  }).refine((body) => body.reason === undefined || body.choice === 'discard', { error: 'reason goes with choice discard' }),
   'sessions.updateMain': z.strictObject({
     session: RemoteControlZod.sessionSelector,
     confirmLive: z.array(RemoteControlZod.text(128)).max(200, { error: 'confirmLive names at most 200 sessions' }).optional(),

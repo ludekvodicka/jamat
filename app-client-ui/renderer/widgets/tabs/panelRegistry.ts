@@ -1,6 +1,6 @@
-import type { IDockviewPanelProps } from 'dockview'
+import type { IDockviewPanelProps } from "dockview"
 
-import type { PanelKey } from '../../../shared/tabTransfer'
+import type { PanelKey } from "../../../shared/tabTransfer"
 
 export interface PanelDescriptor {
   /**
@@ -18,28 +18,33 @@ export interface PanelDescriptor {
  * the second registration shadow the first, and refuses an unknown key rather than opening a blank
  * panel: both mistakes are otherwise found by a user, on a restored layout.
  */
-export class PanelRegistry {
+export class PanelRegistry
+{
   private readonly descriptors = new Map<string, PanelDescriptor>()
 
-  register(descriptor: PanelDescriptor): void {
+  register(descriptor: PanelDescriptor): void
+  {
     if (this.descriptors.has(descriptor.key))
       throw new Error(`Panel key ${JSON.stringify(descriptor.key)} is already registered`)
     this.descriptors.set(descriptor.key, descriptor)
   }
 
-  components(): Record<string, React.FunctionComponent<IDockviewPanelProps>> {
+  components(): Record<string, React.FunctionComponent<IDockviewPanelProps>>
+  {
     return Object.fromEntries([...this.descriptors.values()].map((descriptor) =>
       [descriptor.key, descriptor.component]))
   }
 
-  assertComponent(key: string): React.FunctionComponent<IDockviewPanelProps> {
+  assertComponent(key: string): React.FunctionComponent<IDockviewPanelProps>
+  {
     const descriptor = this.descriptors.get(key)
     if (!descriptor)
       throw new Error(`Unknown panel component: ${JSON.stringify(key)}`)
     return descriptor.component
   }
 
-  titleOf(key: string): string {
+  titleOf(key: string): string
+  {
     return this.descriptors.get(key)?.title ?? key
   }
 }

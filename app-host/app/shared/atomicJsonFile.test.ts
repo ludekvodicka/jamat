@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -58,6 +59,50 @@ describe('app-host/app/shared/atomicJsonFile', () => {
     expect(() => AtomicJsonFile.write(file, { schemaVersion: 2 })).toThrow()
 
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1 })
+  })
+
+  /**
+   * `file` opened by a second process without delete sharing, as a scanner opens it; with `holdMs` the
+   * holder lets go by itself, because a synchronous write blocks the thread that would release it.
+   */
+  async function held(file: string, holdMs?: number): Promise<{ release: () => Promise<void> }> {
+    const keep = holdMs === undefined ? '[Console]::ReadLine() | Out-Null' : `Start-Sleep -Milliseconds ${holdMs}`
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      `$f=[System.IO.File]::Open($env:JAMAT_V3_HELD_FILE,'Open','Read','Read'); try { [Console]::WriteLine('HELD'); ${keep} } finally { $f.Dispose() }`],
+    { windowsHide: true, env: { ...process.env, JAMAT_V3_HELD_FILE: file }, stdio: ['pipe', 'pipe', 'pipe'] })
+    const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+    await new Promise<void>((resolve, reject) => {
+      child.once('error', reject)
+      child.once('close', () => reject(new Error('File holder ended before becoming ready')))
+      child.stdout.on('data', (data) => { if (String(data).includes('HELD')) resolve() })
+    })
+    return { release: async () => {
+      if (holdMs === undefined) child.stdin.end('\n')
+      await closed
+    } }
+  }
+
+  const windowsOnly = process.platform === 'win32' ? '' : ' (skipped: Windows only, a held file refuses its replacement only there)'
+
+  it.runIf(process.platform === 'win32')(`meets EPERM when it replaces a file another process holds open${windowsOnly}`, async () => {
+    const file = join(workspace(), 'host-state.json')
+    writeFileSync(file, '{"schemaVersion":1}')
+    writeFileSync(`${file}.tmp`, '{"schemaVersion":2}')
+    const holder = await held(file)
+    try {
+      expect(() => renameSync(`${file}.tmp`, file)).toThrow(expect.objectContaining({ code: 'EPERM' }))
+    } finally { await holder.release() }
+  })
+
+  // The Host's boot write of its descriptor had no retry, so one scanner read at boot failed the Host.
+  it.runIf(process.platform === 'win32')(`replaces a file another process holds once the hold ends${windowsOnly}`, async () => {
+    const file = join(workspace(), 'host-state.json')
+    AtomicJsonFile.write(file, { schemaVersion: 1 })
+    const holder = await held(file, 500)
+    try {
+      AtomicJsonFile.write(file, { schemaVersion: 2 })
+    } finally { await holder.release() }
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 2 })
   })
 
   /*

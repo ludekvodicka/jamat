@@ -1,9 +1,9 @@
-import type { FileViewerDirectoryEntry } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+import type { FileViewerDirectoryEntry } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import {
   ContextMenu,
   type ContextMenuPosition,
-} from '../widgets/contextMenu'
-import { FileImageSource } from './fileImageSource'
+} from "../widgets/contextMenu"
+import { FileImageSource } from "./fileImageSource"
 
 export function DirectoryEntryContextMenu(props: {
   entry: FileViewerDirectoryEntry
@@ -11,19 +11,20 @@ export function DirectoryEntryContextMenu(props: {
   onView: () => void
   onImageFullScreen: () => void
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <ContextMenu
       position={props.position}
       ariaLabel={`Actions for ${props.entry.name}`}
       className="file-directory-menu"
       items={[{
-        key: 'view',
-        label: 'View',
+        key: "view",
+        label: "View",
         onSelect: props.onView,
       }, ...(FileImageSource.supports(props.entry) ? [{
-        key: 'image-fullscreen',
-        label: 'Open image full screen',
+        key: "image-fullscreen",
+        label: "Open image full screen",
         onSelect: props.onImageFullScreen,
       }] : [])]}
       onClose={props.onClose}

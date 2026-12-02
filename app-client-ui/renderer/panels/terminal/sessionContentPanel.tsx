@@ -1,16 +1,17 @@
-import { Fragment, useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
-import type { RemoteConnectionsSnapshot } from '../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import { SessionWorkspaceTargets, type SessionFilePorts } from '../../../shared/sessionWorkspace'
-import { TerminalTargetCodec } from '../../../shared/terminalTarget'
-import type { AppClientUiBridge } from '../../../shared/appClientUiIpc'
-import type { SnapshotStore } from '../../ipc/snapshotStore'
-import { SessionWorkspaceProviders } from './sessionWorkspaceProviders'
+import { Fragment, useCallback, useEffect, useMemo, useSyncExternalStore } from "react"
+import type { RemoteConnectionsSnapshot } from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import { SessionWorkspaceTargets, type SessionFilePorts } from "../../../shared/sessionWorkspace"
+import { TerminalTargetCodec } from "../../../shared/terminalTarget"
+import type { AppClientUiBridge } from "../../../shared/appClientUiIpc"
+import type { SnapshotStore } from "../../ipc/snapshotStore"
+import { SessionWorkspaceProviders } from "./sessionWorkspaceProviders"
 
 export function SessionContentPanel(props: {
   params: Record<string, unknown>
   remote: SnapshotStore<RemoteConnectionsSnapshot>
-  children: (files: SessionFilePorts, changes: AppClientUiBridge['fileChanges'] | null) => React.ReactNode
-}): React.JSX.Element {
+  children: (files: SessionFilePorts, changes: AppClientUiBridge["fileChanges"] | null) => React.ReactNode
+}): React.JSX.Element
+{
   const target = SessionWorkspaceTargets.panel(props.params)
   const key = TerminalTargetCodec.key(target)
   const workspace = useMemo(() => SessionWorkspaceProviders.forTarget(target, props.remote), [key, props.remote])

@@ -1,5 +1,6 @@
 import type { SessionRecord } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
+import { SessionOutcomes } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionLifecycle } from '../../sessionManager/worktreeSessionRuntime'
 import type { FinishStep } from '../worktreeState'
 import { WorkerResumePolicy } from '../worktreeState'
@@ -69,6 +70,9 @@ export class WorkerLiveness {
   async died(sessionId: string, reason: string): Promise<void> {
     const record = this.deps.records.get(sessionId)
     if (record === null || !WorkerLiveness.open(record) || record.worktreeLifecycle?.facts.worker.liveness !== 'alive') return
+    // A stop somebody asked for is no death: resuming it undid a coordinator's `sessions finalize` (027-i111).
+    // A restart reopens the session itself; a person's later resume goes through `reopened`.
+    if (SessionOutcomes.endingWasAsked(record)) return
     const mode = WorkerResumePolicy.onDeath(record.worktreeLifecycle.step)
     if (mode === 'none') return
     const worker = record.worktreeLifecycle.facts.worker

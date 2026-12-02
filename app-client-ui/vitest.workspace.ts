@@ -1,5 +1,5 @@
-import '../scripts/checks/test-tmpdir.mjs'
-import { defineConfig } from 'vitest/config'
+import "../scripts/checks/test-tmpdir.mjs"
+import { defineConfig } from "vitest/config"
 
 export default defineConfig({
   test: {
@@ -14,6 +14,6 @@ export default defineConfig({
     // smoke:ui. `preload/index.test.ts` is the gate over that table; it is in the node project's
     // include.
     passWithNoTests: true,
-    projects: ['./vitest.node.config.ts', './vitest.web.config.ts'],
+    projects: ["./vitest.node.config.ts", "./vitest.web.config.ts"],
   },
 })

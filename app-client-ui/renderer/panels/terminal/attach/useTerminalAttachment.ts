@@ -1,32 +1,32 @@
-import { FitAddon } from '@xterm/addon-fit'
-import { Terminal } from '@xterm/xterm'
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
+import { FitAddon } from "@xterm/addon-fit"
+import { Terminal } from "@xterm/xterm"
+import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 
 import type {
   TerminalFrame,
-} from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { TerminalDetectResult } from '../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types'
-import type { IpcResult } from '../../../../shared/appClientUiIpc'
-import { AppClientUiReport } from '../../../../shared/appClientUiReport'
-import { type TerminalTarget, TerminalTargetCodec } from '../../../../shared/terminalTarget'
-import { UiSettings } from '../../../../shared/uiSettings'
-import { UiSettingsStore } from '../../../uiSettings/uiSettingsStore'
-import { TerminalBufferScan } from '../menu/terminalBufferScan'
-import { TerminalClipboard } from '../input/terminalClipboard'
-import { TerminalInterrupt } from '../input/terminalInterrupt'
-import { TerminalKeyGate } from '../input/terminalKeyGate'
-import { TerminalViewportScroll } from '../input/terminalViewportScroll'
-import { TerminalWheelRepeat } from '../input/terminalWheelRepeat'
-import { TerminalOutput } from './terminalOutput'
-import { type TerminalRefusalCode, type TerminalAttachTransport, TerminalTransports } from './terminalTransport'
-import { type TerminalAgentId, TerminalPromptNewline } from '../input/terminalPromptNewline'
-import { TerminalLinks } from '../view/terminalLinks'
-import { TerminalTheme } from '../view/terminalTheme'
-import { TerminalUnicode } from '../view/terminalUnicode'
+} from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { TerminalDetectResult } from "../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
+import type { IpcResult } from "../../../../shared/appClientUiIpc"
+import { AppClientUiReport } from "../../../../shared/appClientUiReport"
+import { type TerminalTarget, TerminalTargetCodec } from "../../../../shared/terminalTarget"
+import { UiSettings } from "../../../../shared/uiSettings"
+import { UiSettingsStore } from "../../../uiSettings/uiSettingsStore"
+import { TerminalBufferScan } from "../menu/terminalBufferScan"
+import { TerminalClipboard } from "../input/terminalClipboard"
+import { TerminalInterrupt } from "../input/terminalInterrupt"
+import { TerminalKeyGate } from "../input/terminalKeyGate"
+import { TerminalViewportScroll } from "../input/terminalViewportScroll"
+import { TerminalWheelRepeat } from "../input/terminalWheelRepeat"
+import { TerminalOutput } from "./terminalOutput"
+import { type TerminalRefusalCode, type TerminalAttachTransport, TerminalTransports } from "./terminalTransport"
+import { type TerminalAgentId, TerminalPromptNewline } from "../input/terminalPromptNewline"
+import { TerminalLinks } from "../view/terminalLinks"
+import { TerminalTheme } from "../view/terminalTheme"
+import { TerminalUnicode } from "../view/terminalUnicode"
 
 export interface TerminalSurfaceState {
   /** `live` is the only one with nothing to say; the rest carry the reason in `detail`. */
-  status: 'connecting' | 'live' | 'read-only' | 'lost'
+  status: "connecting" | "live" | "read-only" | "lost"
   detail: string | null
   /** From the refused attach or from the status frame; null where neither had a code to give. */
   refusalCode: TerminalRefusalCode
@@ -62,8 +62,8 @@ export type TerminalMenuContext = TerminalMenuContextBase & (
    * click; the selection is read at the call, so a menu opened over one carries whatever it holds by
    * then. A remote screen whose peer offers no detector has only the clipboard items.
    */
-  | { kind: 'local'; detect: () => Promise<IpcResult<TerminalDetectResult>> }
-  | { kind: 'remote' }
+  | { kind: "local"; detect: () => Promise<IpcResult<TerminalDetectResult>> }
+  | { kind: "remote" }
 )
 
 export interface TerminalAttachmentHandle {
@@ -84,7 +84,8 @@ export interface TerminalAttachmentHandle {
   setVisible: (visible: boolean) => void
 }
 
-class TerminalSurfaceConst {
+class TerminalSurfaceConst
+{
   /** V1's value, and the reason it is not larger: this is a second copy of what the Host already rings. */
   static readonly scrollback = 10_000
   /** V1's value. One frame of settling is not enough and two are not noticeable. */
@@ -137,15 +138,16 @@ export function useTerminalAttachment(
    * A remote peer's detector, read at the right click like `onMenu`: the peer's capabilities usually
    * arrive after the terminal attached, and a detector frozen at the attach was missing for good.
    */
-  detect?: TerminalAttachTransport['detect'],
+  detect?: TerminalAttachTransport["detect"],
   /**
    * Called once when a hidden surface's held output outgrew its bound and became visible again, so
    * the owner can mint a fresh attach and draw a clean serialized snapshot from the Host.
    */
   onResync?: () => void,
-): TerminalAttachmentHandle {
+): TerminalAttachmentHandle
+{
   const [state, setState] = useState<TerminalSurfaceState>({
-    status: 'connecting',
+    status: "connecting",
     detail: null,
     refusalCode: null,
     ended: false,
@@ -171,7 +173,8 @@ export function useTerminalAttachment(
   // committed - which in this surface means a wrong `readAgent` answer becoming wrong bytes, since
   // Shift+Enter is spelled differently per agent. Nothing here discards a render today; the rule is
   // cheap and the day it stops being true is not one anybody would notice.
-  useEffect(() => {
+  useEffect(() =>
+  {
     readAgentRef.current = readAgent
     onMenuRef.current = onMenu
     onTypedRef.current = onTyped
@@ -180,11 +183,12 @@ export function useTerminalAttachment(
     onResyncRef.current = onResync
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     const holder = holderRef.current
     if (holder === null) return
     setState({
-      status: 'connecting',
+      status: "connecting",
       detail: null,
       refusalCode: null,
       ended: false,
@@ -235,7 +239,8 @@ export function useTerminalAttachment(
      * packaged `file://` renderer it rejects silently, which is a copy that works all through
      * development and stops working in the release.
      */
-    const copyOut = (text: string): void => {
+    const copyOut = (text: string): void =>
+    {
       transport.clipboardWrite(TerminalClipboard.withoutQuoteGutter(text))
     }
 
@@ -247,7 +252,8 @@ export function useTerminalAttachment(
      * typed; the panel's note says so. They used to vanish into an attach main had never made (UA1-J13-6).
      */
     let lost = false
-    const typed = (data: string): void => {
+    const typed = (data: string): void =>
+    {
       if (lost) return
       onTypedRef.current(data)
       transport.input(data)
@@ -257,24 +263,30 @@ export function useTerminalAttachment(
      * The clipboard as text to paste: an image or a file arrives as its path on the computer the
      * agent runs on. Null where there is nothing to paste or the surface went away.
      */
-    const readPaste = async (): Promise<string | null> => {
+    const readPaste = async (): Promise<string | null> =>
+    {
       const answer = await transport.clipboardPaste()
       // The clipboard read is the one await between the key and the write, and the surface can go
       // away inside it: the tab closes, or a restart mints a new attach. Without this the write goes
       // to an attach id main has already released, which refuses it and says nothing.
       if (disposed) return null
-      if (answer.kind === 'refused') {
+      if (answer.kind === "refused")
+      {
         onPasteNoteRef.current(answer.detail)
         return null
-      } else if (answer.kind === 'empty') return null
-      else if (answer.kind === 'text') {
+      }
+      else if (answer.kind === "empty") return null
+      else if (answer.kind === "text")
+      {
         onPasteNoteRef.current(null)
         return answer.text
-      } else
+      }
+      else
         throw new Error(`Unknown clipboard paste: ${JSON.stringify(answer)}`)
     }
 
-    const pasteIn = async (): Promise<void> => {
+    const pasteIn = async (): Promise<void> =>
+    {
       const text = await readPaste()
       if (text === null) return
       const bytes = TerminalClipboard.pasteOf(text)
@@ -285,7 +297,8 @@ export function useTerminalAttachment(
     // The same clipboard, through the same attach-bound channel, laid out as lines the agent will
     // let you edit. There is one way to the clipboard from here and this is not a second one.
     let pasteAsTextRun: (() => void) | null = null
-    const pasteAsText = async (): Promise<void> => {
+    const pasteAsText = async (): Promise<void> =>
+    {
       // Same as above, and worse: a run started after the cleanup keeps firing writes into a dead
       // attach for as long as the line sequence lasts, because the cleanup cancelled a run that had
       // not started yet. `readPaste` answers null for a surface that went away.
@@ -300,7 +313,8 @@ export function useTerminalAttachment(
     // Before `open`, so no keystroke can reach xterm unfiltered: a command's accelerator would
     // otherwise become bytes as well as running the command. The gate answers first, because a key
     // it takes away is not this terminal's to spell at all.
-    terminal.attachCustomKeyEventHandler((event) => {
+    terminal.attachCustomKeyEventHandler((event) =>
+    {
       if (!TerminalKeyGate.allowXterm(event)) return false
       const scrollLines = TerminalViewportScroll.linesOf(
         event,
@@ -308,7 +322,8 @@ export function useTerminalAttachment(
         readAgentRef.current(),
         terminal.rows,
       )
-      if (scrollLines !== null) {
+      if (scrollLines !== null)
+      {
         event.preventDefault()
         terminal.scrollLines(scrollLines)
         return false
@@ -317,14 +332,16 @@ export function useTerminalAttachment(
       // cancels the event, which also stops the browser's own paste from ever firing. Left alone,
       // the key reaches the agent as a byte it does nothing with and nothing is pasted at all.
       if (TerminalClipboard.isPasteKey(event)
-        || (!transport.agentSharesClipboard && TerminalClipboard.isAgentImagePasteKey(event))) {
+        || (!transport.agentSharesClipboard && TerminalClipboard.isAgentImagePasteKey(event)))
+        {
         event.preventDefault()
         void pasteIn()
         return false
       }
       // Only ever a copy while there IS something selected. Without a selection Ctrl+C is the
       // interrupt and stays whole - it falls through to xterm and the agent gets its \x03.
-      if (TerminalClipboard.isCopyKey(event)) {
+      if (TerminalClipboard.isCopyKey(event))
+      {
         const selected = terminal.getSelection()
         if (selected.length === 0) return true
         event.preventDefault()
@@ -333,7 +350,8 @@ export function useTerminalAttachment(
         return false
       }
       const interrupt = TerminalInterrupt.sequenceOf(event, readAgentRef.current())
-      if (interrupt !== null) {
+      if (interrupt !== null)
+      {
         event.preventDefault()
         typed(interrupt)
         return false
@@ -370,8 +388,9 @@ export function useTerminalAttachment(
      * application's mouse tracking. While a TUI tracks the mouse it does its own selecting and the
      * OSC 52 handler below is the copy path instead.
      */
-    let lastCopied = ''
-    terminal.onSelectionChange(() => {
+    let lastCopied = ""
+    terminal.onSelectionChange(() =>
+    {
       const selected = terminal.getSelection()
       if (selected.length === 0 || selected === lastCopied) return
       lastCopied = selected
@@ -385,7 +404,8 @@ export function useTerminalAttachment(
      * has no handler for it in core and the clipboard addon is not loaded, so without this the copy
      * is dropped without a sound.
      */
-    terminal.parser.registerOscHandler(52, (data) => {
+    terminal.parser.registerOscHandler(52, (data) =>
+    {
       const text = TerminalClipboard.textOfOsc52(data)
       if (text !== null) copyOut(text)
       return true
@@ -400,16 +420,19 @@ export function useTerminalAttachment(
      * descendant of the holder in the bubble phase, so this has to run before it, and `contextmenu`
      * is a separate event that must still fire.
      */
-    const blockRightMouse = (event: MouseEvent): void => {
+    const blockRightMouse = (event: MouseEvent): void =>
+    {
       if (event.button === 2) event.stopPropagation()
     }
-    holder.addEventListener('mousedown', blockRightMouse, true)
-    holder.addEventListener('mouseup', blockRightMouse, true)
+    holder.addEventListener("mousedown", blockRightMouse, true)
+    holder.addEventListener("mouseup", blockRightMouse, true)
 
-    const onContextMenu = (event: MouseEvent): void => {
+    const onContextMenu = (event: MouseEvent): void =>
+    {
       event.preventDefault()
       // V1 parity, and the way past the menu for someone who only ever wanted to paste.
-      if (event.shiftKey) {
+      if (event.shiftKey)
+      {
         void pasteIn()
         return
       }
@@ -424,7 +447,8 @@ export function useTerminalAttachment(
         hasSelection: terminal.getSelection().length > 0,
         paste: () => { void pasteIn() },
         pasteAsText: () => { void pasteAsText() },
-        copySelection: () => {
+        copySelection: () =>
+        {
           const selected = terminal.getSelection()
           if (selected.length > 0) copyOut(selected)
         },
@@ -435,19 +459,20 @@ export function useTerminalAttachment(
       if (detect !== undefined)
         onMenuRef.current({
           ...common,
-          kind: 'local',
+          kind: "local",
           detect: () => detect({ ...capture, selection: terminal.getSelection() || null }),
         })
       else
-        onMenuRef.current({ ...common, kind: 'remote' })
+        onMenuRef.current({ ...common, kind: "remote" })
     }
-    holder.addEventListener('contextmenu', onContextMenu)
+    holder.addEventListener("contextmenu", onContextMenu)
 
     terminalRef.current = terminal
 
     const output = new TerminalOutput(
       terminal,
-      () => {
+      () =>
+      {
         const element = holderRef.current
         return element !== null && element.offsetWidth > 0 && element.offsetHeight > 0
       },
@@ -455,26 +480,29 @@ export function useTerminalAttachment(
     )
     visibleRef.current = next => { void output.setVisible(next)?.catch(error => AppClientUiReport.error(String(error))) }
 
-    const onFrame = (frame: TerminalFrame): void | Promise<void> => {
-      if (frame.type === 'terminal.snapshot-start' || frame.type === 'terminal.snapshot-chunk'
-        || frame.type === 'terminal.snapshot-end' || frame.type === 'terminal.snapshot-complete' || frame.type === 'terminal.snapshot'
-        || frame.type === 'terminal.data' || frame.type === 'terminal.delta' || frame.type === 'terminal.resize')
+    const onFrame = (frame: TerminalFrame): void | Promise<void> =>
+    {
+      if (frame.type === "terminal.snapshot-start" || frame.type === "terminal.snapshot-chunk"
+        || frame.type === "terminal.snapshot-end" || frame.type === "terminal.snapshot-complete" || frame.type === "terminal.snapshot"
+        || frame.type === "terminal.data" || frame.type === "terminal.delta" || frame.type === "terminal.resize")
         return output.frame(frame)
-      else if (frame.type === 'terminal.attached') {
+      else if (frame.type === "terminal.attached")
+      {
         lost = false
         // A runtime the Host still has and no longer runs answers an attach with the screen it died
         // on. There is no exit event coming - that already happened - so what it says about itself
         // in the ack is the only place this learns it is over.
         setState((current) => ({
           ...current,
-          status: frame.writer ? 'live' : 'read-only',
+          status: frame.writer ? "live" : "read-only",
           detail: null,
           ended: current.ended || !frame.session.alive,
           exitCode: frame.session.alive ? current.exitCode : frame.session.exitCode ?? null,
         }))
       }
-      else if (frame.type === 'terminal.status') {
-        lost = frame.status === 'lost'
+      else if (frame.type === "terminal.status")
+      {
+        lost = frame.status === "lost"
         setState((current) => ({
           ...current,
           status: frame.status,
@@ -485,7 +513,7 @@ export function useTerminalAttachment(
       }
       // The end of the session, and the end of this surface: the library has already closed the
       // attach, so nothing more is addressed to it.
-      else if (frame.type === 'terminal.exit')
+      else if (frame.type === "terminal.exit")
         setState((current) => ({ ...current, ended: true, exitCode: frame.exitCode }))
       else
         throw new Error(`Unknown terminal frame: ${JSON.stringify(frame)}`)
@@ -498,7 +526,8 @@ export function useTerminalAttachment(
      * `display: none`, where a holder measures 0x0 and fitting to it shrinks the terminal to about
      * two columns; V1 measured that and V2 dropped the guard.
      */
-    const measure = (): { cols: number; rows: number } | null => {
+    const measure = (): { cols: number; rows: number } | null =>
+    {
       const element = holderRef.current
       if (element === null || element.offsetWidth === 0 || element.offsetHeight === 0) return null
       return output.measure(fit)
@@ -510,16 +539,19 @@ export function useTerminalAttachment(
      * opinion here would be a second thing to keep right, and the reason the answer matters is a
      * ConPTY reflow that corrupts wide characters, which is not this side's to judge.
      */
-    const applyFit = (): void => {
+    const applyFit = (): void =>
+    {
       const size = measure()
       if (size === null) return
       transport.resize(size.cols, size.rows)
     }
 
     let fitTimer: ReturnType<typeof setTimeout> | null = null
-    const observer = new ResizeObserver(() => {
+    const observer = new ResizeObserver(() =>
+    {
       if (fitTimer !== null) clearTimeout(fitTimer)
-      fitTimer = setTimeout(() => {
+      fitTimer = setTimeout(() =>
+      {
         fitTimer = null
         applyFit()
       }, TerminalSurfaceConst.fitDebounceMilliseconds)
@@ -543,9 +575,11 @@ export function useTerminalAttachment(
      * terminal that has been disposed.
      */
     let appliedTheme = settings.terminalTheme
-    const offSettings = UiSettingsStore.subscribe((value) => {
+    const offSettings = UiSettingsStore.subscribe((value) =>
+    {
       const fontSize = TerminalTheme.fontSizeOf(value.terminalFontScalePercent)
-      if (terminal.options.fontSize !== fontSize) {
+      if (terminal.options.fontSize !== fontSize)
+      {
         terminal.options.fontSize = fontSize
         applyFit()
       }
@@ -554,7 +588,8 @@ export function useTerminalAttachment(
       const sensitivity = UiSettings.scrollFactorOf(value.terminalScrollSpeedPercent)
       if (terminal.options.scrollSensitivity !== sensitivity)
         terminal.options.scrollSensitivity = sensitivity
-      if (appliedTheme !== value.terminalTheme) {
+      if (appliedTheme !== value.terminalTheme)
+      {
         appliedTheme = value.terminalTheme
         terminal.options.theme = TerminalTheme.current(value).theme
       }
@@ -569,18 +604,20 @@ export function useTerminalAttachment(
      * about it, and a surface left on `connecting` waits for a frame that is not coming. `not-live`
      * is the ordinary one: a session opened straight after create is still installing.
      */
-    void transport.attach(measure()).then((refusal) => {
+    void transport.attach(measure()).then((refusal) =>
+    {
       if (disposed || refusal === null) return
       lost = true
       setState((current) => ({
         ...current,
-        status: 'lost',
+        status: "lost",
         detail: refusal.detail,
         refusalCode: refusal.code,
       }))
     })
 
-    return () => {
+    return () =>
+    {
       disposed = true
       senderRef.current = null
       activeRef.current = null
@@ -588,9 +625,9 @@ export function useTerminalAttachment(
       offFrames()
       offSettings()
       observer.disconnect()
-      holder.removeEventListener('mousedown', blockRightMouse, true)
-      holder.removeEventListener('mouseup', blockRightMouse, true)
-      holder.removeEventListener('contextmenu', onContextMenu)
+      holder.removeEventListener("mousedown", blockRightMouse, true)
+      holder.removeEventListener("mouseup", blockRightMouse, true)
+      holder.removeEventListener("contextmenu", onContextMenu)
       if (fitTimer !== null) clearTimeout(fitTimer)
       pasteAsTextRun?.()
       // Ordered after the attach on the same channel, so it always finds it. Nothing is stopped by
@@ -602,7 +639,8 @@ export function useTerminalAttachment(
     }
   }, [TerminalTargetCodec.key(target), holderRef, attachEpoch])
 
-  const focus = useCallback(() => {
+  const focus = useCallback(() =>
+  {
     terminalRef.current?.focus()
   }, [])
 
@@ -610,18 +648,21 @@ export function useTerminalAttachment(
    * Re-made when the status moves and at no other time, so what registers this keeps one identity
    * for as long as the answer would be the same one.
    */
-  const sendCommand = useCallback((data: string): boolean => {
+  const sendCommand = useCallback((data: string): boolean =>
+  {
     const send = senderRef.current
-    if (send === null || state.status !== 'live') return false
+    if (send === null || state.status !== "live") return false
     send(data)
     return true
   }, [state.status])
 
-  const setActive = useCallback((active: boolean): void => {
+  const setActive = useCallback((active: boolean): void =>
+  {
     activeRef.current?.(active)
   }, [])
 
-  const setVisible = useCallback((visible: boolean): void => {
+  const setVisible = useCallback((visible: boolean): void =>
+  {
     visibleRef.current?.(visible)
   }, [])
 

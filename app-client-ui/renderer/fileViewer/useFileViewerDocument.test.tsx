@@ -1,32 +1,35 @@
-import { act, cleanup, render, renderHook, waitFor } from '@testing-library/react'
-import { Suspense, startTransition, useLayoutEffect, type ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react"
+import { Suspense, startTransition, useLayoutEffect, type ReactNode } from "react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import type { FileViewerDocument } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import type { FileChangesWorkingTreeSnapshot } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
+import type { FileViewerDocument } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { FileChangesWorkingTreeSnapshot } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
-} from './fileViewerPanel.types'
-import { useFileViewerDocument } from './useFileViewerDocument'
+} from "./fileViewerPanel.types"
+import { useFileViewerDocument } from "./useFileViewerDocument"
 
-class FileViewerDocumentHarness {
-  static document(name: string, documentId = `document-${name}`): FileViewerDocument {
+class FileViewerDocumentHarness
+{
+  static document(name: string, documentId = `document-${name}`): FileViewerDocument
+  {
     return {
       documentId,
       documentKey: `key-${name}`,
-      source: { kind: 'workspace', sessionId: 'session-1', path: `C:/work/${name}` },
+      source: { kind: "workspace", sessionId: "session-1", path: `C:/work/${name}` },
       path: `C:/work/${name}`,
       name,
       size: 1,
-      contentVersion: '1:1',
-      kind: { kind: 'text' },
-      modes: ['raw'],
+      contentVersion: "1:1",
+      kind: { kind: "text" },
+      modes: ["raw"],
     }
   }
 
-  static changes(): FileChangesViewModel {
+  static changes(): FileChangesViewModel
+  {
     return {
       snapshot: null,
       groups: [],
@@ -40,7 +43,8 @@ class FileViewerDocumentHarness {
     }
   }
 
-  static workingTree(): FileChangesWorkingTreeViewModel {
+  static workingTree(): FileChangesWorkingTreeViewModel
+  {
     return {
       snapshot: null,
       snapshots: [],
@@ -55,7 +59,8 @@ class FileViewerDocumentHarness {
     }
   }
 
-  static install(document = FileViewerDocumentHarness.document('a.ts')) {
+  static install(document = FileViewerDocumentHarness.document("a.ts"))
+  {
     const fileViewer = {
       restore: vi.fn(() => Promise.resolve({
         ok: true as const,
@@ -63,7 +68,7 @@ class FileViewerDocumentHarness {
       })),
       text: vi.fn(() => Promise.resolve({
         ok: true as const,
-        value: { ok: true as const, kind: 'text' as const, text: 'body', contentVersion: '1:1' },
+        value: { ok: true as const, kind: "text" as const, text: "body", contentVersion: "1:1" },
       })),
       release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     }
@@ -76,79 +81,84 @@ class FileViewerDocumentHarness {
   }
 }
 
-describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
-  afterEach(() => {
+describe("app-client-ui/renderer/fileViewer/useFileViewerDocument", () =>
+{
+  afterEach(() =>
+  {
     cleanup()
     vi.restoreAllMocks()
     delete (window as unknown as { appClient?: unknown }).appClient
   })
 
   it.each([
-    { scopeRoot: 'Q:/other', name: 'outside.txt', status: 'modified' },
-    { scopeRoot: 'C:/work', name: 'new/child.ts', status: 'untracked' },
-  ] as const)('reads and reloads the commit baseline for $name when the session tree has no matching file', async ({ scopeRoot, name, status }) => {
+    { scopeRoot: "Q:/other", name: "outside.txt", status: "modified" },
+    { scopeRoot: "C:/work", name: "new/child.ts", status: "untracked" },
+  ] as const)("reads and reloads the commit baseline for $name when the session tree has no matching file", async ({ scopeRoot, name, status }) =>
+  {
     const path = `${scopeRoot}/${name}`
     const document: FileViewerDocument = { ...FileViewerDocumentHarness.document(name), path,
-      source: { kind: 'workspace', sessionId: 'session-1', path, workingTree: { scopeRoot, source: 'svn' } }, modes: ['raw', 'diff'] }
+      source: { kind: "workspace", sessionId: "session-1", path, workingTree: { scopeRoot, source: "svn" } }, modes: ["raw", "diff"] }
     const { fileChanges, fileViewer } = FileViewerDocumentHarness.install(document)
     const snapshot: FileChangesWorkingTreeSnapshot = {
-      snapshotId: 'scoped-1', sessionId: 'session-1', createdAt: 1, externalRoots: [], warnings: [],
-      source: { requested: 'svn', selected: 'svn', available: ['svn'], fallbackReason: null },
-      defaultBaseline: { baselineId: 'base', kind: 'svn-base', label: 'BASE', revision: '5', createdAt: null },
-      entries: [{ fileId: 'file', path: document.path, displayPath: name, nodeKind: 'file', location: 'workspace', status,
-        previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ['vcs'], gitState: null }],
+      snapshotId: "scoped-1", sessionId: "session-1", createdAt: 1, externalRoots: [], warnings: [],
+      source: { requested: "svn", selected: "svn", available: ["svn"], fallbackReason: null },
+      defaultBaseline: { baselineId: "base", kind: "svn-base", label: "BASE", revision: "5", createdAt: null },
+      entries: [{ fileId: "file", path: document.path, displayPath: name, nodeKind: "file", location: "workspace", status,
+        previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ["vcs"], gitState: null }],
     }
     fileChanges.scopedWorkingTree.mockImplementation(() => Promise.resolve({ ok: true, value: { ok: true, value: { ...snapshot } } }))
-    fileChanges.diff.mockResolvedValue({ ok: true, value: { ok: true, kind: 'source-unavailable', detail: 'fixture' } })
+    fileChanges.diff.mockResolvedValue({ ok: true, value: { ok: true, kind: "source-unavailable", detail: "fixture" } })
     const changes = FileViewerDocumentHarness.changes()
     const sessionTree = FileViewerDocumentHarness.workingTree()
     const { result } = renderHook(() => useFileViewerDocument(document.source,
-      { kind: 'svn-base', revision: '5', workingTreeSource: 'svn' }, changes, sessionTree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }))
-    await waitFor(() => expect(fileChanges.diff).toHaveBeenCalledWith({ snapshotId: 'scoped-1', fileId: 'file', baselineId: 'base' }))
+      { kind: "svn-base", revision: "5", workingTreeSource: "svn" }, changes, sessionTree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }))
+    await waitFor(() => expect(fileChanges.diff).toHaveBeenCalledWith({ snapshotId: "scoped-1", fileId: "file", baselineId: "base" }))
     expect(fileChanges.scopedWorkingTree).toHaveBeenCalledWith(document.source)
-    snapshot.snapshotId = 'scoped-2'
+    snapshot.snapshotId = "scoped-2"
     act(() => result.current.reload())
-    await waitFor(() => expect(fileChanges.diff).toHaveBeenCalledWith({ snapshotId: 'scoped-2', fileId: 'file', baselineId: 'base' }))
+    await waitFor(() => expect(fileChanges.diff).toHaveBeenCalledWith({ snapshotId: "scoped-2", fileId: "file", baselineId: "base" }))
     expect(fileViewer.restore).toHaveBeenLastCalledWith(document.source, true)
     expect(result.current.error).toBeNull()
   })
 
-  it.each([false, true])('renews an expired scoped diff once, including when the retry expires too (%s)', async (expiresAgain) => {
-    const document: FileViewerDocument = { ...FileViewerDocumentHarness.document('outside.txt'), path: 'Q:/other/outside.txt',
-      source: { kind: 'workspace', sessionId: 'session-1', path: 'Q:/other/outside.txt', workingTree: { scopeRoot: 'Q:/other', source: 'svn' } }, modes: ['raw', 'diff'] }
+  it.each([false, true])("renews an expired scoped diff once, including when the retry expires too (%s)", async (expiresAgain) =>
+  {
+    const document: FileViewerDocument = { ...FileViewerDocumentHarness.document("outside.txt"), path: "Q:/other/outside.txt",
+      source: { kind: "workspace", sessionId: "session-1", path: "Q:/other/outside.txt", workingTree: { scopeRoot: "Q:/other", source: "svn" } }, modes: ["raw", "diff"] }
     const { fileChanges } = FileViewerDocumentHarness.install(document)
-    let token = 'old'
+    let token = "old"
     fileChanges.scopedWorkingTree.mockImplementation(() => Promise.resolve({ ok: true, value: { ok: true, value: {
-      snapshotId: token, sessionId: 'session-1', createdAt: 1, externalRoots: [], warnings: [],
-      source: { requested: 'svn', selected: 'svn', available: ['svn'], fallbackReason: null },
-      defaultBaseline: { baselineId: `${token}-base`, kind: 'svn-base', label: 'BASE', revision: '5', createdAt: null },
-      entries: [{ fileId: `${token}-file`, path: document.path, displayPath: 'outside.txt', nodeKind: 'file', location: 'workspace', status: 'modified',
-        previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ['vcs'], gitState: null }],
+      snapshotId: token, sessionId: "session-1", createdAt: 1, externalRoots: [], warnings: [],
+      source: { requested: "svn", selected: "svn", available: ["svn"], fallbackReason: null },
+      defaultBaseline: { baselineId: `${token}-base`, kind: "svn-base", label: "BASE", revision: "5", createdAt: null },
+      entries: [{ fileId: `${token}-file`, path: document.path, displayPath: "outside.txt", nodeKind: "file", location: "workspace", status: "modified",
+        previousPath: null, previousDisplayPath: null, modifiedAt: null, sources: ["vcs"], gitState: null }],
     } } }))
-    const expired = { ok: true, value: { ok: false, code: 'snapshot-expired', detail: 'Expired' } }
-    fileChanges.diff.mockImplementationOnce(() => { token = 'fresh'; return Promise.resolve(expired) })
-      .mockResolvedValue(expiresAgain ? expired : { ok: true, value: { ok: true, kind: 'source-unavailable', detail: 'fixture result' } })
+    const expired = { ok: true, value: { ok: false, code: "snapshot-expired", detail: "Expired" } }
+    fileChanges.diff.mockImplementationOnce(() => { token = "fresh"; return Promise.resolve(expired) })
+      .mockResolvedValue(expiresAgain ? expired : { ok: true, value: { ok: true, kind: "source-unavailable", detail: "fixture result" } })
     const changes = FileViewerDocumentHarness.changes()
     const tree = FileViewerDocumentHarness.workingTree()
     const { result } = renderHook(() => useFileViewerDocument(document.source,
-      { kind: 'svn-base', revision: '5', workingTreeSource: 'svn' }, changes, tree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }))
-    await waitFor(() => expect(fileChanges.diff).toHaveBeenLastCalledWith({ snapshotId: 'fresh', fileId: 'fresh-file', baselineId: 'fresh-base' }))
-    await waitFor(() => expect(result.current.diff).toEqual(expiresAgain ? expired.value : { ok: true, kind: 'source-unavailable', detail: 'fixture result' }))
+      { kind: "svn-base", revision: "5", workingTreeSource: "svn" }, changes, tree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }))
+    await waitFor(() => expect(fileChanges.diff).toHaveBeenLastCalledWith({ snapshotId: "fresh", fileId: "fresh-file", baselineId: "fresh-base" }))
+    await waitFor(() => expect(result.current.diff).toEqual(expiresAgain ? expired.value : { ok: true, kind: "source-unavailable", detail: "fixture result" }))
     expect(fileChanges.diff).toHaveBeenCalledTimes(2)
     expect(changes.reload).not.toHaveBeenCalled()
     expect(tree.reload).not.toHaveBeenCalled()
     expect(fileChanges.scopedWorkingTree).toHaveBeenLastCalledWith(document.source)
   })
 
-  it('keeps a proof-expired restore as text state instead of throwing', async () => {
+  it("keeps a proof-expired restore as text state instead of throwing", async () =>
+  {
     const { fileViewer } = FileViewerDocumentHarness.install()
     fileViewer.restore.mockResolvedValue({
       ok: true,
-      value: { ok: false, code: 'proof-expired', detail: 'Open the path again.' },
+      value: { ok: false, code: "proof-expired", detail: "Open the path again." },
     } as never)
 
     const { result } = renderHook(() => useFileViewerDocument(
-      FileViewerDocumentHarness.document('a.ts').source,
+      FileViewerDocumentHarness.document("a.ts").source,
       undefined,
       FileViewerDocumentHarness.changes(),
       FileViewerDocumentHarness.workingTree(),
@@ -156,21 +166,22 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     ))
 
     await waitFor(() => expect(result.current.error)
-      .toBe('proof-expired: Open the path again.'))
+      .toBe("proof-expired: Open the path again."))
     expect(result.current.document).toBeNull()
     expect(result.current.sourceMissing).toBe(false)
     expect(fileViewer.text).not.toHaveBeenCalled()
   })
 
-  it('reports its own source as missing only when restoring it answered not-found', async () => {
+  it("reports its own source as missing only when restoring it answered not-found", async () =>
+  {
     const { fileViewer } = FileViewerDocumentHarness.install()
     fileViewer.restore.mockResolvedValue({
       ok: true,
-      value: { ok: false, code: 'not-found', detail: 'The file does not exist' },
+      value: { ok: false, code: "not-found", detail: "The file does not exist" },
     } as never)
 
     const { result } = renderHook(() => useFileViewerDocument(
-      FileViewerDocumentHarness.document('a.ts').source,
+      FileViewerDocumentHarness.document("a.ts").source,
       undefined,
       FileViewerDocumentHarness.changes(),
       FileViewerDocumentHarness.workingTree(),
@@ -180,33 +191,35 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     await waitFor(() => expect(result.current.sourceMissing).toBe(true))
   })
 
-  it('does not call its own source missing when a followed link is not found', async () => {
+  it("does not call its own source missing when a followed link is not found", async () =>
+  {
     const { fileViewer } = FileViewerDocumentHarness.install()
     const { result } = renderHook(() => useFileViewerDocument(
-      FileViewerDocumentHarness.document('a.ts').source,
+      FileViewerDocumentHarness.document("a.ts").source,
       undefined,
       FileViewerDocumentHarness.changes(),
       FileViewerDocumentHarness.workingTree(),
       { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges },
     ))
-    await waitFor(() => expect(result.current.document?.name).toBe('a.ts'))
+    await waitFor(() => expect(result.current.document?.name).toBe("a.ts"))
     fileViewer.restore.mockResolvedValue({
       ok: true,
-      value: { ok: false, code: 'not-found', detail: 'The file does not exist' },
+      value: { ok: false, code: "not-found", detail: "The file does not exist" },
     } as never)
 
-    act(() => result.current.openSource(FileViewerDocumentHarness.document('gone.md').source))
+    act(() => result.current.openSource(FileViewerDocumentHarness.document("gone.md").source))
 
-    await waitFor(() => expect(result.current.error).toBe('not-found: The file does not exist'))
+    await waitFor(() => expect(result.current.error).toBe("not-found: The file does not exist"))
     expect(result.current.sourceMissing).toBe(false)
   })
 
-  it('reloads the same file without dropping the view or blanking the document', async () => {
+  it("reloads the same file without dropping the view or blanking the document", async () =>
+  {
     const first = {
-      ...FileViewerDocumentHarness.document('a.ts', 'document-1'),
-      modes: ['rendered', 'raw'] as const,
+      ...FileViewerDocumentHarness.document("a.ts", "document-1"),
+      modes: ["rendered", "raw"] as const,
     }
-    const second = { ...first, documentId: 'document-2', contentVersion: '2:2' }
+    const second = { ...first, documentId: "document-2", contentVersion: "2:2" }
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     fileViewer.restore.mockResolvedValueOnce({
       ok: true,
@@ -216,14 +229,15 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
       value: { ok: true, value: second },
     } as never)
     let reads = 0
-    fileViewer.text.mockImplementation(() => {
+    fileViewer.text.mockImplementation(() =>
+    {
       reads += 1
       return Promise.resolve({
         ok: true as const,
         value: {
           ok: true as const,
-          kind: 'text' as const,
-          text: reads === 1 ? 'before' : 'after',
+          kind: "text" as const,
+          text: reads === 1 ? "before" : "after",
           contentVersion: `${reads}:${reads}`,
         },
       })
@@ -237,24 +251,26 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     ))
 
     await waitFor(() => expect(view.result.current.text).not.toBeNull())
-    act(() => { view.result.current.setMode('rendered') })
-    expect(view.result.current.mode).toBe('rendered')
+    act(() => { view.result.current.setMode("rendered") })
+    expect(view.result.current.mode).toBe("rendered")
 
     act(() => { view.result.current.reload() })
-    await waitFor(() => expect(view.result.current.document?.documentId).toBe('document-2'))
+    await waitFor(() => expect(view.result.current.document?.documentId).toBe("document-2"))
     // What was on screen stays on screen until the fresh text lands, which is what keeps an
     // automatic reload from scrolling a reader back to the top of the file.
     expect(view.result.current.text).not.toBeNull()
-    expect(view.result.current.mode).toBe('rendered')
-    await waitFor(() => {
+    expect(view.result.current.mode).toBe("rendered")
+    await waitFor(() =>
+    {
       const text = view.result.current.text
-      expect(text?.ok === true && text.kind === 'text' ? text.text : null).toBe('after')
+      expect(text?.ok === true && text.kind === "text" ? text.text : null).toBe("after")
     })
-    expect(fileViewer.release).toHaveBeenCalledWith('document-1')
+    expect(fileViewer.release).toHaveBeenCalledWith("document-1")
   })
 
-  it('releases the active grant when its viewer unmounts', async () => {
-    const document = FileViewerDocumentHarness.document('a.ts')
+  it("releases the active grant when its viewer unmounts", async () =>
+  {
+    const document = FileViewerDocumentHarness.document("a.ts")
     const { fileViewer } = FileViewerDocumentHarness.install(document)
     const view = renderHook(() => useFileViewerDocument(
       document.source,
@@ -270,9 +286,10 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)
   })
 
-  it('marks retained reload text unready until the new grant read settles', async () => {
-    const first = FileViewerDocumentHarness.document('a.md', 'first')
-    const second = { ...first, documentId: 'second' }
+  it("marks retained reload text unready until the new grant read settles", async () =>
+  {
+    const first = FileViewerDocumentHarness.document("a.md", "first")
+    const second = { ...first, documentId: "second" }
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     fileViewer.restore.mockResolvedValueOnce({ ok: true, value: { ok: true, value: first } })
       .mockResolvedValueOnce({ ok: true, value: { ok: true, value: second } })
@@ -284,23 +301,25 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     let finish!: (value: Awaited<ReturnType<typeof fileViewer.text>>) => void
     fileViewer.text.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve }))
     act(() => view.result.current.reload())
-    await waitFor(() => expect(view.result.current.document?.documentId).toBe('second'))
+    await waitFor(() => expect(view.result.current.document?.documentId).toBe("second"))
     expect(view.result.current.text).toBe(previous)
     expect(view.result.current.textReady).toBe(false)
-    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, kind: 'text', text: 'fresh', contentVersion: '1:1' } })))
+    await act(() => Promise.resolve(finish({ ok: true, value: { ok: true, kind: "text", text: "fresh", contentVersion: "1:1" } })))
     expect(view.result.current.textReady).toBe(true)
-    expect(view.result.current.text).toMatchObject({ text: 'fresh' })
+    expect(view.result.current.text).toMatchObject({ text: "fresh" })
   })
 
-  it('invalidates the pending restore in the layout phase when its source changes', () => {
-    const first = FileViewerDocumentHarness.document('a.ts')
-    const second = FileViewerDocumentHarness.document('b.ts')
+  it("invalidates the pending restore in the layout phase when its source changes", () =>
+  {
+    const first = FileViewerDocumentHarness.document("a.ts")
+    const second = FileViewerDocumentHarness.document("b.ts")
     const answer = { ok: true as const, value: { ok: true as const, value: first } }
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     let deliver: (() => void) | null = null
     fileViewer.restore
       .mockImplementationOnce(() => ({
-        then: (onFulfilled: (value: typeof answer) => unknown) => {
+        then: (onFulfilled: (value: typeof answer) => unknown) =>
+        {
           deliver = () => { onFulfilled(answer) }
           return Promise.resolve()
         },
@@ -311,14 +330,16 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     const workingTree = FileViewerDocumentHarness.workingTree()
 
     function Probe(props: {
-      source: FileViewerDocument['source']
+      source: FileViewerDocument["source"]
       deliverOnLayout: boolean
-    }): React.JSX.Element | null {
+    }): React.JSX.Element | null
+    {
       useFileViewerDocument(props.source, undefined, changes, workingTree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }, onDocument)
-      useLayoutEffect(() => {
+      useLayoutEffect(() =>
+      {
         if (!props.deliverOnLayout)
           return
-        if (deliver === null) throw new Error('the first restore did not start')
+        if (deliver === null) throw new Error("the first restore did not start")
         deliver()
       }, [props.deliverOnLayout])
       return null
@@ -332,13 +353,15 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(fileViewer.release).toHaveBeenCalledWith(first.documentId)
   })
 
-  it('marks an unmounted viewer dead before parent layout effects can deliver a restore', () => {
-    const document = FileViewerDocumentHarness.document('a.ts')
+  it("marks an unmounted viewer dead before parent layout effects can deliver a restore", () =>
+  {
+    const document = FileViewerDocumentHarness.document("a.ts")
     const answer = { ok: true as const, value: { ok: true as const, value: document } }
     const { fileViewer } = FileViewerDocumentHarness.install(document)
     let deliver: (() => void) | null = null
     fileViewer.restore.mockImplementationOnce(() => ({
-      then: (onFulfilled: (value: typeof answer) => unknown) => {
+      then: (onFulfilled: (value: typeof answer) => unknown) =>
+      {
         deliver = () => { onFulfilled(answer) }
         return Promise.resolve()
       },
@@ -347,16 +370,19 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     const changes = FileViewerDocumentHarness.changes()
     const workingTree = FileViewerDocumentHarness.workingTree()
 
-    function Viewer(): React.JSX.Element | null {
+    function Viewer(): React.JSX.Element | null
+    {
       useFileViewerDocument(document.source, undefined, changes, workingTree, { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }, onDocument)
       return null
     }
 
-    function Parent(props: { show: boolean; deliverOnLayout: boolean }): React.JSX.Element | null {
-      useLayoutEffect(() => {
+    function Parent(props: { show: boolean; deliverOnLayout: boolean }): React.JSX.Element | null
+    {
+      useLayoutEffect(() =>
+      {
         if (!props.deliverOnLayout)
           return
-        if (deliver === null) throw new Error('the restore did not start')
+        if (deliver === null) throw new Error("the restore did not start")
         deliver()
       }, [props.deliverOnLayout])
       return props.show ? <Viewer /> : null
@@ -370,15 +396,16 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)
   })
 
-  it('adopts an already opened document and does not restore the source it then writes', async () => {
-    const first = FileViewerDocumentHarness.document('a.ts')
-    const second = FileViewerDocumentHarness.document('b.ts')
+  it("adopts an already opened document and does not restore the source it then writes", async () =>
+  {
+    const first = FileViewerDocumentHarness.document("a.ts")
+    const second = FileViewerDocumentHarness.document("b.ts")
     const onDocument = vi.fn()
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     const changes = FileViewerDocumentHarness.changes()
     const workingTree = FileViewerDocumentHarness.workingTree()
     const view = renderHook(
-      (source: FileViewerDocument['source']) => useFileViewerDocument(
+      (source: FileViewerDocument["source"]) => useFileViewerDocument(
         source,
         undefined,
         changes,
@@ -398,10 +425,11 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(onDocument).toHaveBeenLastCalledWith(second, undefined, true)
   })
 
-  it('releases every superseded grant when two adopts share one React batch', async () => {
-    const first = FileViewerDocumentHarness.document('a.ts')
-    const second = FileViewerDocumentHarness.document('b.ts')
-    const third = FileViewerDocumentHarness.document('c.ts')
+  it("releases every superseded grant when two adopts share one React batch", async () =>
+  {
+    const first = FileViewerDocumentHarness.document("a.ts")
+    const second = FileViewerDocumentHarness.document("b.ts")
+    const third = FileViewerDocumentHarness.document("c.ts")
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     const view = renderHook(() => useFileViewerDocument(
       first.source,
@@ -413,7 +441,8 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     await waitFor(() => expect(view.result.current.document?.documentId).toBe(first.documentId))
     fileViewer.release.mockClear()
 
-    act(() => {
+    act(() =>
+    {
       view.result.current.adopt(second, undefined)
       view.result.current.adopt(third, undefined)
     })
@@ -424,11 +453,13 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(fileViewer.release).not.toHaveBeenCalledWith(third.documentId)
   })
 
-  it('releases a restore accepted in a batch that unmounts before its state commits', async () => {
-    const document = FileViewerDocumentHarness.document('deferred.ts')
+  it("releases a restore accepted in a batch that unmounts before its state commits", async () =>
+  {
+    const document = FileViewerDocumentHarness.document("deferred.ts")
     const { fileViewer } = FileViewerDocumentHarness.install(document)
     let settle: ((answer: unknown) => void) | null = null
-    fileViewer.restore.mockImplementationOnce(() => new Promise((resolve) => {
+    fileViewer.restore.mockImplementationOnce(() => new Promise((resolve) =>
+    {
       settle = resolve
     }) as never)
     const view = renderHook(() => useFileViewerDocument(
@@ -438,9 +469,10 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
       FileViewerDocumentHarness.workingTree(),
       { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges },
     ))
-    if (settle === null) throw new Error('the restore did not start')
+    if (settle === null) throw new Error("the restore did not start")
 
-    await act(async () => {
+    await act(async () =>
+    {
       settle?.({ ok: true, value: { ok: true, value: document } })
       await Promise.resolve()
       view.unmount()
@@ -450,11 +482,13 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(fileViewer.release).toHaveBeenCalledWith(document.documentId)
   })
 
-  it('does not publish a callback from a render React discarded', async () => {
-    const document = FileViewerDocumentHarness.document('committed.ts')
+  it("does not publish a callback from a render React discarded", async () =>
+  {
+    const document = FileViewerDocumentHarness.document("committed.ts")
     const { fileViewer } = FileViewerDocumentHarness.install(document)
     let settle: ((answer: unknown) => void) | null = null
-    fileViewer.restore.mockImplementationOnce(() => new Promise((resolve) => {
+    fileViewer.restore.mockImplementationOnce(() => new Promise((resolve) =>
+    {
       settle = resolve
     }) as never)
     const committed = vi.fn()
@@ -463,7 +497,8 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     const changes = FileViewerDocumentHarness.changes()
     const workingTree = FileViewerDocumentHarness.workingTree()
     const view = renderHook(
-      (props: { onDocument: typeof committed; suspend: boolean }) => {
+      (props: { onDocument: typeof committed; suspend: boolean }) =>
+      {
         const model = useFileViewerDocument(
           document.source,
           undefined,
@@ -483,12 +518,14 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
         ),
       },
     )
-    act(() => {
+    act(() =>
+    {
       startTransition(() => view.rerender({ onDocument: discarded, suspend: true }))
     })
-    if (settle === null) throw new Error('the restore did not start')
+    if (settle === null) throw new Error("the restore did not start")
 
-    await act(async () => {
+    await act(async () =>
+    {
       settle?.({ ok: true, value: { ok: true, value: document } })
       await Promise.resolve()
     })
@@ -497,10 +534,11 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     expect(discarded).not.toHaveBeenCalled()
   })
 
-  it('lets the later link open win and releases the slower answer', async () => {
-    const first = FileViewerDocumentHarness.document('a.ts')
-    const second = FileViewerDocumentHarness.document('b.ts')
-    const third = FileViewerDocumentHarness.document('c.ts')
+  it("lets the later link open win and releases the slower answer", async () =>
+  {
+    const first = FileViewerDocumentHarness.document("a.ts")
+    const second = FileViewerDocumentHarness.document("b.ts")
+    const third = FileViewerDocumentHarness.document("c.ts")
     const { fileViewer } = FileViewerDocumentHarness.install(first)
     const view = renderHook(() => useFileViewerDocument(
       first.source,
@@ -516,17 +554,20 @@ describe('app-client-ui/renderer/fileViewer/useFileViewerDocument', () => {
     fileViewer.restore
       .mockImplementationOnce(() => new Promise((resolve) => { settleSecond = resolve }) as never)
       .mockImplementationOnce(() => new Promise((resolve) => { settleThird = resolve }) as never)
-    act(() => {
+    act(() =>
+    {
       view.result.current.openSource(second.source)
       view.result.current.openSource(third.source)
     })
-    await act(async () => {
+    await act(async () =>
+    {
       settleThird?.({ ok: true, value: { ok: true, value: third } })
       await Promise.resolve()
     })
     expect(view.result.current.document?.documentId).toBe(third.documentId)
 
-    await act(async () => {
+    await act(async () =>
+    {
       settleSecond?.({ ok: true, value: { ok: true, value: second } })
       await Promise.resolve()
     })

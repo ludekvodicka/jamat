@@ -1,1 +1,1 @@
-export type { RemoteSettingsIdentityDto, RemoteSettingsListenerDto, RemoteSettingsProfileDto, RemoteSettingsInboundPeerDto, RemoteSettingsSnapshotDto, RemoteSettingsRefusalCode, RemoteSettingsSaveResult } from '../../lib-orchestrator/clientApi/remoteSettingsSnapshot'
+export type { RemoteSettingsIdentityDto, RemoteSettingsListenerDto, RemoteSettingsProfileDto, RemoteSettingsInboundPeerDto, RemoteSettingsSnapshotDto, RemoteSettingsRefusalCode, RemoteSettingsSaveResult } from "../../lib-orchestrator/clientApi/remoteSettingsSnapshot"

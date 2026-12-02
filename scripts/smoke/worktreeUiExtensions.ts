@@ -100,7 +100,12 @@ export class WorktreeUiExtensions {
         const point = await ui!.evaluate<{ x: number; y: number }>(`(() => { const e = document.querySelector('[data-session="${id}"] .jamat-sessions__row'); e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2} })()`)
         await ui!.call('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'right', clickCount: 1, ...point })
         await ui!.call('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'right', clickCount: 1, ...point })
-        await click('.jamat-context-menu__item', 'Show session actions')
+        // Session actions sits in the Show submenu (3.25.0); a submenu row opens on click.
+        for (const label of ['Show', 'Session actions']) {
+          const item = `Array.from(document.querySelectorAll('.jamat-context-menu__item')).find(e => e.getBoundingClientRect().height > 0 && !e.disabled && e.querySelector('.jamat-context-menu__label')?.textContent === ${JSON.stringify(label)})`
+          await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Boolean(${item})`), `Context menu item ${label}`)
+          await ui!.evaluate(`(${item}).click()`)
+        }
       }
       const finish = async (id: string): Promise<void> => {
         await open(id)
@@ -190,9 +195,11 @@ export class WorktreeUiExtensions {
       }
       await finish(locked.id)
       await click('.session-actions button', 'Check again')
-      await click('.session-actions button', 'Show details: Check the conflicts')
+      // Open conflicts show inline in Session actions, without a details toggle (r1595).
       const conflict = (path: string) => `Array.from(document.querySelectorAll('li.workflow__conflict')).find(e => e.querySelector('.workflow__conflict-path')?.textContent.trim() === ${JSON.stringify(path)})`
       await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Boolean(${conflict('EA/limit.txt')}) && Boolean(${conflict('EB/limit.txt')})`), 'Both external conflicts visible')
+      // Settled conflicts fold under `Show N fixed` below the open ones (r1595); unfold them to read a row's state.
+      const stateOf = (path: string) => `(() => { const fixed = Array.from(document.querySelectorAll('.session-actions button')).find(e => e.getBoundingClientRect().height > 0 && /^Show \\d+ fixed/.test(e.textContent.trim())); if (fixed) fixed.click(); return (${conflict(path)})?.dataset.state })()`
       const choose = async (path: string, label: string): Promise<void> => {
         await ui!.evaluate(`(() => { const row=${conflict(path)}; const button=Array.from(row.querySelectorAll('button')).find(e=>e.textContent.trim()===${JSON.stringify(label)}&&!e.disabled); if(!button)throw new Error('No conflict choice'); button.click() })()`)
       }
@@ -216,7 +223,7 @@ export class WorktreeUiExtensions {
       await writeFile(join(locked.tree, 'EA/limit.txt'), '25\n')
       holders.get('EA')!.process.stdin!.end('\n'); await holders.get('EA')!.closed
       await click('.session-actions button', 'Check again')
-      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`(${conflict('EA/limit.txt')})?.dataset.state === 'settled' && (${conflict('EB/limit.txt')})?.dataset.state !== 'settled'`), 'First root settles independently')
+      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`${stateOf('EA/limit.txt')} === 'settled' && ${stateOf('EB/limit.txt')} !== 'settled'`), 'First root settles independently')
       assert.equal(await readFile(join(locked.tree, 'EA/limit.txt'), 'utf8'), '25\n')
       await screenshot('one-root-held')
       await stopClient(); ui = await start()
@@ -229,7 +236,7 @@ export class WorktreeUiExtensions {
       await writeFile(join(locked.tree, 'EB/limit.txt'), '35\n')
       holders.get('EB')!.process.stdin!.end('\n'); await holders.get('EB')!.closed
       await click('.session-actions button', 'Check again')
-      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`(${conflict('EA/limit.txt')})?.dataset.state === 'settled' && (${conflict('EB/limit.txt')})?.dataset.state === 'settled'`), 'Both roots settled after restart')
+      await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`${stateOf('EA/limit.txt')} === 'settled' && ${stateOf('EB/limit.txt')} === 'settled'`), 'Both roots settled after restart')
       for (const [name, expected] of [['EA', '25\n'], ['EB', '35\n']]) {
         assert.equal(await readFile(join(locked.tree, name, 'limit.txt'), 'utf8'), expected)
         const status = await run('svn', join(locked.tree, name), ['status', '--xml'])

@@ -1,19 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from "vitest"
 
 import type {
   RateMonitorDebugStatus,
   RateMonitorSnapshot,
-} from '../../../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
-import type { IpcResult } from '../../../../shared/appClientUiIpc'
-import { RateDebugFixtures } from './fixtures/rateDebugFixtures'
-import { RateDebugEffects, type RateDebugPorts } from './rateDebugEffects'
-import type { RateDebugEffect, RateDebugInput } from './rateDebugModel'
-import { ControlBridgeFixture } from '../../../ipc/fixtures/controlBridgeFixture'
+} from "../../../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
+import type { IpcResult } from "../../../../shared/appClientUiIpc"
+import { RateDebugFixtures } from "./fixtures/rateDebugFixtures"
+import { RateDebugEffects, type RateDebugPorts } from "./rateDebugEffects"
+import type { RateDebugEffect, RateDebugInput } from "./rateDebugModel"
+import { ControlBridgeFixture } from "../../../ipc/fixtures/controlBridgeFixture"
 
-describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
+describe("app-client-ui/renderer/debug/sections/rate/rateDebugEffects", () =>
+{
   const snapshotConst: RateMonitorSnapshot = {
     revision: 4,
-    providers: { claude: { kind: 'never-read' }, codex: { kind: 'never-read' } },
+    providers: { claude: { kind: "never-read" }, codex: { kind: "never-read" } },
   }
 
   interface Bridge {
@@ -21,13 +22,14 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
     refresh: IpcResult<RateMonitorSnapshot>
   }
 
-  function installBridge(answers: Partial<Bridge>): RateDebugInput[] {
+  function installBridge(answers: Partial<Bridge>): RateDebugInput[]
+  {
     const bridge = {
       control: ControlBridgeFixture.routes({
-        'rate.debugStatus': {
+        "rate.debugStatus": {
           value: () => Promise.resolve(answers.debugStatus ?? { ok: true as const, value: RateDebugFixtures.status() }),
         },
-        'rate.refresh': {
+        "rate.refresh": {
           value: () => Promise.resolve(answers.refresh ?? { ok: true as const, value: snapshotConst }),
         },
       }),
@@ -37,14 +39,16 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
   }
 
   /** What the section hands the effects: the dispatch, and the one way back to its reader. */
-  function ports(dispatched: RateDebugInput[], reads: string[] = []): RateDebugPorts {
+  function ports(dispatched: RateDebugInput[], reads: string[] = []): RateDebugPorts
+  {
     return {
       dispatch: (input) => dispatched.push(input),
-      readAgain: () => reads.push('read'),
+      readAgain: () => reads.push("read"),
     }
   }
 
-  afterEach(() => {
+  afterEach(() =>
+  {
     delete (window as unknown as { appClient?: unknown }).appClient
   })
 
@@ -54,13 +58,14 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
    * `rate:debug-status` would carry none of them - one full read of both providers' raw payloads per
    * push.
    */
-  it('asks the reader to read again rather than reading itself', async () => {
+  it("asks the reader to read again rather than reading itself", async () =>
+  {
     const dispatched = installBridge({ debugStatus: { ok: true, value: RateDebugFixtures.status() } })
     const reads: string[] = []
 
-    await RateDebugEffects.run({ effect: 'load' }, ports(dispatched, reads))
+    await RateDebugEffects.run({ effect: "load" }, ports(dispatched, reads))
 
-    expect(reads).toEqual(['read'])
+    expect(reads).toEqual(["read"])
     expect(dispatched).toEqual([])
   })
 
@@ -69,28 +74,31 @@ describe('app-client-ui/renderer/debug/sections/rate/rateDebugEffects', () => {
    * does not carry. So the only thing said here is that it came back; the machine turns that into a
    * read of the status.
    */
-  it('says a refresh came back rather than drawing the snapshot it came back with', async () => {
+  it("says a refresh came back rather than drawing the snapshot it came back with", async () =>
+  {
     const dispatched = installBridge({})
 
-    await RateDebugEffects.run({ effect: 'refresh' }, ports(dispatched))
+    await RateDebugEffects.run({ effect: "refresh" }, ports(dispatched))
 
-    expect(dispatched).toEqual([{ input: 'refresh-answered' }])
+    expect(dispatched).toEqual([{ input: "refresh-answered" }])
   })
 
-  it('reports a refresh the channel never carried', async () => {
-    const dispatched = installBridge({ refresh: { ok: false, error: 'the channel is gone' } })
+  it("reports a refresh the channel never carried", async () =>
+  {
+    const dispatched = installBridge({ refresh: { ok: false, error: "the channel is gone" } })
 
-    await RateDebugEffects.run({ effect: 'refresh' }, ports(dispatched))
+    await RateDebugEffects.run({ effect: "refresh" }, ports(dispatched))
 
     expect(dispatched).toEqual([
-      { input: 'failed', detail: 'The main process did not answer: the channel is gone' },
+      { input: "failed", detail: "The main process did not answer: the channel is gone" },
     ])
   })
 
-  it('throws on an effect it does not know', async () => {
+  it("throws on an effect it does not know", async () =>
+  {
     const dispatched = installBridge({})
     await expect(RateDebugEffects.run(
-      { effect: 'stop-monitor' } as unknown as RateDebugEffect,
+      { effect: "stop-monitor" } as unknown as RateDebugEffect,
       ports(dispatched),
     )).rejects.toThrow(/Unknown rate debug effect/)
   })

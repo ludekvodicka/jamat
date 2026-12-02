@@ -1,13 +1,13 @@
-import { DurationFormat } from '../../shared/durationFormat'
+import { DurationFormat } from "../../shared/durationFormat"
 import type {
   RateAgentId,
   RateMonitorSnapshot,
   RateProviderState,
   RateWindow,
-} from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
+} from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
 // A VALUE import, and the fourth in the registry of rule 1: the window durations identify a
 // window on both ends of this wire, and two copies of them are two spellings of one fact.
-import { RateMonitorLimits } from '../../../lib-orchestrator/rateMonitor/rateMonitorLimits'
+import { RateMonitorLimits } from "../../../lib-orchestrator/rateMonitor/rateMonitorLimits"
 
 /** One window as the bar draws it: a letter, and a percentage 0 to 100 or nothing at all. */
 export interface RateSegment {
@@ -39,13 +39,14 @@ export interface RateReading {
  * Windows are matched on their duration and on whether they name a model, never on their position:
  * the answer's shape is a provider's business and a weekly-only answer is a normal one.
  */
-export class RateStatusModel {
-  private static readonly sessionLetterConst = 'S'
-  private static readonly weeklyLetterConst = 'W'
+export class RateStatusModel
+{
+  private static readonly sessionLetterConst = "S"
+  private static readonly weeklyLetterConst = "W"
   private static readonly namesConst: Readonly<Record<RateAgentId, string>> = {
-    claude: 'Claude',
-    codex: 'Codex',
-    antigravity: 'Antigravity',
+    claude: "Claude",
+    codex: "Codex",
+    antigravity: "Antigravity",
   }
   /**
    * The letters V1's emptyLabel stood up, for a provider that has answered nothing at all. Both
@@ -57,40 +58,42 @@ export class RateStatusModel {
     = [RateStatusModel.sessionLetterConst, RateStatusModel.weeklyLetterConst]
   /** A page a provider publishes for its own limits, and Codex/Antigravity publish none. */
   private static readonly usageUrlsConst: Readonly<Record<RateAgentId, string | null>> = {
-    claude: 'https://claude.ai/settings/usage',
+    claude: "https://claude.ai/settings/usage",
     codex: null,
     antigravity: null,
   }
   private static readonly meterWidthConst = 10
-  private static readonly spentGlyphConst = '█'
-  private static readonly leftGlyphConst = '░'
+  private static readonly spentGlyphConst = "█"
+  private static readonly leftGlyphConst = "░"
   /** Read, and there is no provider behind it at all. Grey rather than hidden: a slot is information. */
-  private static readonly absentGlyphConst = '-'
-  private static readonly unknownPercentConst = '?'
-  private static readonly meteredSeparatorConst = ', '
+  private static readonly absentGlyphConst = "-"
+  private static readonly unknownPercentConst = "?"
+  private static readonly meteredSeparatorConst = ", "
   /** V1's emptyLabel was one word per window with a space between them: `S:? W:?`. */
-  private static readonly unknownSeparatorConst = ' '
+  private static readonly unknownSeparatorConst = " "
 
   static readingOf(
     snapshot: RateMonitorSnapshot,
     agentId: RateAgentId,
     now: number,
-    accountId = 'main',
-  ): RateReading {
+    accountId = "main",
+  ): RateReading
+  {
     const account = snapshot.accounts?.find(item => item.key.agentId === agentId && item.key.accountId === accountId)
-    const state = account?.state ?? (accountId === 'main' ? snapshot.providers[agentId] : undefined) ?? { kind: 'never-read' as const }
+    const state = account?.state ?? (accountId === "main" ? snapshot.providers[agentId] : undefined) ?? { kind: "never-read" as const }
     const name = RateStatusModel.namesConst[agentId]
     const tooltip = RateStatusModel.tooltipOf(name, state, now)
     const usageUrl = RateStatusModel.usageUrlsConst[agentId]
-    if (state.kind === 'unconfigured')
+    if (state.kind === "unconfigured")
       return { name, text: RateStatusModel.absentGlyphConst, dim: true, tooltip, usageUrl }
-    else if (state.kind === 'never-read' || state.kind === 'ok' || state.kind === 'stale') {
+    else if (state.kind === "never-read" || state.kind === "ok" || state.kind === "stale")
+    {
       const segments = RateStatusModel.segmentsOf(state)
       const metered = segments.some((segment) => segment.usedPercent !== null)
       return {
         name,
         text: RateStatusModel.textOf(segments),
-        dim: !metered || state.kind === 'stale',
+        dim: !metered || state.kind === "stale",
         tooltip,
         usageUrl,
       }
@@ -107,7 +110,8 @@ export class RateStatusModel {
    * numbers - `S:? W:?` for Claude, `W:?` for Codex - so a reading that says nothing still says
    * WHICH nothing, and its size on the bar does not change when the numbers arrive.
    */
-  static segmentsOf(state: RateProviderState): readonly RateSegment[] {
+  static segmentsOf(state: RateProviderState): readonly RateSegment[]
+  {
     const windows = RateStatusModel.windowsOf(state)
     const segments: RateSegment[] = []
     const session = RateStatusModel.sessionOf(windows)
@@ -117,7 +121,8 @@ export class RateStatusModel {
     if (weekly !== null)
       segments.push(RateStatusModel.segmentOf(RateStatusModel.weeklyLetterConst, weekly))
     const extras: { window: RateWindow; base: string }[] = []
-    for (const window of windows) {
+    for (const window of windows)
+    {
       if (window === session || window === weekly)
         continue
       // A window this bar has no letter for is still a number somebody is being measured by. Drawn
@@ -133,7 +138,8 @@ export class RateStatusModel {
     const baseCounts = new Map<string, number>()
     for (const entry of extras)
       baseCounts.set(entry.base, (baseCounts.get(entry.base) ?? 0) + 1)
-    for (const { window, base } of extras) {
+    for (const { window, base } of extras)
+    {
       const collides = (baseCounts.get(base) ?? 0) > 1
       const letter = collides && window.model !== undefined
         ? `${base}${RateStatusModel.windowTagOf(window.durationMinutes)}`
@@ -145,14 +151,16 @@ export class RateStatusModel {
     return RateStatusModel.unknownLettersConst.map((letter) => ({ letter, usedPercent: null }))
   }
 
-  private static windowTagOf(durationMinutes: number): string {
+  private static windowTagOf(durationMinutes: number): string
+  {
     if (durationMinutes === RateMonitorLimits.sessionMinutes) return RateStatusModel.sessionLetterConst
     if (durationMinutes === RateMonitorLimits.weeklyMinutes) return RateStatusModel.weeklyLetterConst
     return RateStatusModel.durationLetterOf(durationMinutes)
   }
 
   /** `1440` becomes `24h`, `45` becomes `45m`: short enough to sit where a letter would. */
-  private static durationLetterOf(durationMinutes: number): string {
+  private static durationLetterOf(durationMinutes: number): string
+  {
     return durationMinutes >= 60
       ? `${Math.round(durationMinutes / 60)}h`
       : `${Math.round(durationMinutes)}m`
@@ -163,7 +171,8 @@ export class RateStatusModel {
    * whatever the number is, and the percentage is padded to two so a single digit does not pull the
    * meter beside it one place to the left.
    */
-  static segmentTextOf(segment: RateSegment): string {
+  static segmentTextOf(segment: RateSegment): string
+  {
     if (segment.usedPercent === null)
       return `${segment.letter}:${RateStatusModel.unknownPercentConst}`
     const spent = Math.round((segment.usedPercent / 100) * RateStatusModel.meterWidthConst)
@@ -177,14 +186,16 @@ export class RateStatusModel {
    * space between two brackets reads as one strip. The `?` form is V1's emptyLabel and joins on the
    * space alone.
    */
-  private static textOf(segments: readonly RateSegment[]): string {
+  private static textOf(segments: readonly RateSegment[]): string
+  {
     const separator = segments.some((segment) => segment.usedPercent !== null)
       ? RateStatusModel.meteredSeparatorConst
       : RateStatusModel.unknownSeparatorConst
     return segments.map((segment) => RateStatusModel.segmentTextOf(segment)).join(separator)
   }
 
-  private static segmentOf(letter: string, window: RateWindow): RateSegment {
+  private static segmentOf(letter: string, window: RateWindow): RateSegment
+  {
     return { letter, usedPercent: RateStatusModel.percentOf(window.usedPercent) }
   }
 
@@ -193,7 +204,8 @@ export class RateStatusModel {
    * session's own letter, so a colliding initial takes a second character rather than the letter
    * beside it: a segment that reads as another one is worse than a two-character one.
    */
-  private static scopedLetterOf(model: string): string {
+  private static scopedLetterOf(model: string): string
+  {
     const initial = model.slice(0, 1).toUpperCase()
     if (/^\d$/.test(initial) && model.length >= 2)
       return `${initial}${model.slice(1, 2).toLowerCase()}`
@@ -203,57 +215,64 @@ export class RateStatusModel {
     return `${initial}${model.slice(1, 2).toLowerCase()}`
   }
 
-  private static windowsOf(state: RateProviderState): readonly RateWindow[] {
-    if (state.kind === 'ok' || state.kind === 'stale')
+  private static windowsOf(state: RateProviderState): readonly RateWindow[]
+  {
+    if (state.kind === "ok" || state.kind === "stale")
       return state.windows
-    else if (state.kind === 'never-read' || state.kind === 'unconfigured')
+    else if (state.kind === "never-read" || state.kind === "unconfigured")
       return []
     else
       throw new Error(`Unknown rate provider state in windowsOf: ${JSON.stringify(state)}`)
   }
 
   /** The five-hour window, and only the one that is not scoped to a model. */
-  private static sessionOf(windows: readonly RateWindow[]): RateWindow | null {
+  private static sessionOf(windows: readonly RateWindow[]): RateWindow | null
+  {
     return windows.find((window) =>
       window.durationMinutes === RateMonitorLimits.sessionMinutes
       && window.model === undefined) ?? null
   }
 
-  private static weeklyOf(windows: readonly RateWindow[]): RateWindow | null {
+  private static weeklyOf(windows: readonly RateWindow[]): RateWindow | null
+  {
     return windows.find((window) =>
       window.durationMinutes === RateMonitorLimits.weeklyMinutes
       && window.model === undefined) ?? null
   }
 
   /** Whole and inside 0 to 100: the meter's width is read straight off it. */
-  private static percentOf(usedPercent: number): number {
+  private static percentOf(usedPercent: number): number
+  {
     return Math.max(0, Math.min(100, Math.round(usedPercent)))
   }
 
-  private static tooltipOf(name: string, state: RateProviderState, now: number): string {
-    if (state.kind === 'never-read')
+  private static tooltipOf(name: string, state: RateProviderState, now: number): string
+  {
+    if (state.kind === "never-read")
       return `${name} usage has not been read yet`
-    else if (state.kind === 'unconfigured')
+    else if (state.kind === "unconfigured")
       return `${name} usage is unavailable: ${state.reason}`
-    else if (state.kind === 'ok')
+    else if (state.kind === "ok")
       return [
         `${name} usage · read ${DurationFormat.ago(now - state.fetchedAt)}`,
         ...RateStatusModel.windowLinesOf(state.windows, now),
-      ].join('\n')
-    else if (state.kind === 'stale')
+      ].join("\n")
+    else if (state.kind === "stale")
       return [
         `${name} usage · ${state.reason}`,
         state.fetchedAt === null
-          ? 'never read successfully'
+          ? "never read successfully"
           : `last read ${DurationFormat.ago(now - state.fetchedAt)}`,
         ...RateStatusModel.windowLinesOf(state.windows, now),
-      ].join('\n')
+      ].join("\n")
     else
       throw new Error(`Unknown rate provider state in tooltipOf: ${JSON.stringify(state)}`)
   }
 
-  private static windowLinesOf(windows: readonly RateWindow[], now: number): readonly string[] {
-    return windows.map((window) => {
+  private static windowLinesOf(windows: readonly RateWindow[], now: number): readonly string[]
+  {
+    return windows.map((window) =>
+    {
       const used = `${RateStatusModel.labelOf(window)} ${RateStatusModel.percentOf(window.usedPercent)}%`
       const resetsAt = window.resetsAt === null ? null : Date.parse(window.resetsAt)
       if (resetsAt === null || Number.isNaN(resetsAt))
@@ -262,12 +281,13 @@ export class RateStatusModel {
     })
   }
 
-  private static labelOf(window: RateWindow): string {
+  private static labelOf(window: RateWindow): string
+  {
     let label: string
     if (window.durationMinutes === RateMonitorLimits.sessionMinutes)
-      label = 'Session'
+      label = "Session"
     else if (window.durationMinutes === RateMonitorLimits.weeklyMinutes)
-      label = 'Weekly'
+      label = "Weekly"
     else
       label = `${window.durationMinutes} min`
     return window.model === undefined ? label : `${label} (${window.model})`

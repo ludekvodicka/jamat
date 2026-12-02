@@ -4,42 +4,42 @@ import type {
   ProjectEntry,
   ProjectListResult,
   VirtualFolderDef,
-} from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { AppControlRequest } from '../../../../shared/appOperationMap'
-import type { LauncherBinding } from '../launcherBinding'
-import { LauncherLabels } from '../launcherLabels'
-import type { LauncherRemoteTarget } from '../launcherTarget'
-import type { ProjectSummary } from './projectSummaries'
+} from "../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import type { AppControlRequest } from "../../../../shared/appOperationMap"
+import type { LauncherBinding } from "../launcherBinding"
+import { LauncherLabels } from "../launcherLabels"
+import type { LauncherRemoteTarget } from "../launcherTarget"
+import type { ProjectSummary } from "./projectSummaries"
 
 /** A row is what the cursor can stand on. Nothing else is drawn as a line the keyboard reaches. */
 export type LauncherRow =
-  | { kind: 'project'; categoryId: string; project: ProjectEntry }
-  | { kind: 'virtualFolder'; prefix: string; title: string; count: number }
+  | { kind: "project"; categoryId: string; project: ProjectEntry }
+  | { kind: "virtualFolder"; prefix: string; title: string; count: number }
   /** A directory holding projects: `name` is its path below the root, what `groupName` holds inside it. */
-  | { kind: 'group'; name: string; title: string; count: number }
+  | { kind: "group"; name: string; title: string; count: number }
   /** A directory outside every category, named by the OS picker rather than typed. */
-  | { kind: 'pickFolder' }
+  | { kind: "pickFolder" }
   /** The category's own root, for work that is about the root itself rather than one project in it. */
-  | { kind: 'categoryRoot'; categoryId: string; label: string; path: string }
+  | { kind: "categoryRoot"; categoryId: string; label: string; path: string }
   /**
    * The group the cursor stands in, for a change across its projects. Bound as the project the
    * sessions tree files such a session under: the matcher binds the group's own directory to it.
    */
-  | { kind: 'groupRoot'; categoryId: string; name: string; path: string }
+  | { kind: "groupRoot"; categoryId: string; name: string; path: string }
 
-export type LauncherSort = AppControlRequest<'projects.listing'>['sort']
+export type LauncherSort = AppControlRequest<"projects.listing">["sort"]
 
 export interface LauncherSearchResults {
-  current: readonly Extract<LauncherRow, { kind: 'project' }>[]
-  other: readonly Extract<LauncherRow, { kind: 'project' }>[]
+  current: readonly Extract<LauncherRow, { kind: "project" }>[]
+  other: readonly Extract<LauncherRow, { kind: "project" }>[]
 }
 
 type LauncherRowIdentity =
-  | { kind: 'project'; categoryId: string; name: string }
-  | { kind: 'pickFolder' }
-  | { kind: 'categoryRoot' }
+  | { kind: "project"; categoryId: string; name: string }
+  | { kind: "pickFolder" }
+  | { kind: "categoryRoot" }
 
-type LauncherProjectIdentity = Extract<LauncherRowIdentity, { kind: 'project' }>
+type LauncherProjectIdentity = Extract<LauncherRowIdentity, { kind: "project" }>
 
 export interface LauncherState {
   /**
@@ -63,7 +63,7 @@ export interface LauncherState {
   searchCursorReset: boolean
   cursor: number
   sort: LauncherSort
-  view: 'grouped' | 'flat'
+  view: "grouped" | "flat"
   /** Non-null while the cursor is inside a virtual folder. Backspace leaves it. */
   virtualFolderPrefix: string | null
   /**
@@ -94,43 +94,43 @@ export interface LauncherState {
 }
 
 export type LauncherInput =
-  | { input: 'categoriesLoaded'; remoteEndpointId?: string; categories: readonly CategoryInfo[] }
+  | { input: "categoriesLoaded"; remoteEndpointId?: string; categories: readonly CategoryInfo[] }
   | {
-      input: 'projectsLoaded'
+      input: "projectsLoaded"
       remoteEndpointId?: string
       categoryId: string
       sort: LauncherSort
       listing: ProjectListResult
     }
-  | { input: 'projectsLoadFailed'; remoteEndpointId?: string; categoryId: string; sort: LauncherSort; detail: string }
-  | { input: 'loadFailed'; remoteEndpointId?: string; detail: string }
-  | { input: 'selectCategory'; categoryId: string }
-  | { input: 'moveCursor'; delta: number }
-  | { input: 'setCursor'; index: number }
-  | { input: 'activate' }
+  | { input: "projectsLoadFailed"; remoteEndpointId?: string; categoryId: string; sort: LauncherSort; detail: string }
+  | { input: "loadFailed"; remoteEndpointId?: string; detail: string }
+  | { input: "selectCategory"; categoryId: string }
+  | { input: "moveCursor"; delta: number }
+  | { input: "setCursor"; index: number }
+  | { input: "activate" }
   /** The mouse's activate: it names the row rather than acting on wherever the cursor happens to be. */
-  | { input: 'openRow'; index: number }
-  | { input: 'typed'; character: string }
-  | { input: 'searchOpen' }
+  | { input: "openRow"; index: number }
+  | { input: "typed"; character: string }
+  | { input: "searchOpen" }
   /**
    * Focus left the filter field, by the arrow that goes back into the list or by a click anywhere
    * else. The text stays - what was typed is still filtering - and only "typing lands here" ends.
    */
-  | { input: 'searchLeave' }
-  | { input: 'searchChanged'; text: string }
-  | { input: 'backspace' }
-  | { input: 'cycleSort' }
-  | { input: 'toggleView' }
-  | { input: 'newProjectChanged'; name: string }
-  | { input: 'projectCreated'; categoryId: string; name: string }
+  | { input: "searchLeave" }
+  | { input: "searchChanged"; text: string }
+  | { input: "backspace" }
+  | { input: "cycleSort" }
+  | { input: "toggleView" }
+  | { input: "newProjectChanged"; name: string }
+  | { input: "projectCreated"; categoryId: string; name: string }
   /** Opens the create wherever the cursor stands; a project belongs to the category, not to a row. */
-  | { input: 'newProjectStart' }
+  | { input: "newProjectStart" }
   /** Something outside this model changed the projects on disk and wants the listing read again. */
-  | { input: 'refetchRequested'; categoryId: string }
-  | { input: 'summaryLoaded'; categoryId: string; name: string; summary: ProjectSummary }
+  | { input: "refetchRequested"; categoryId: string }
+  | { input: "summaryLoaded"; categoryId: string; name: string; summary: ProjectSummary }
   /** The OS picker answered with a directory; a cancelled dialog sends no input at all. */
-  | { input: 'directoryPicked'; path: string }
-  | { input: 'escape' }
+  | { input: "directoryPicked"; path: string }
+  | { input: "escape" }
 
 export type LauncherEffect =
   /**
@@ -138,16 +138,16 @@ export type LauncherEffect =
    * than being read off the state by whoever runs it, so an answer can never be composed against a
    * different computer from the one that was asked.
    */
-  | { effect: 'fetchCategories'; remoteEndpointId: string | null }
+  | { effect: "fetchCategories"; remoteEndpointId: string | null }
   | {
-      effect: 'fetchProjects'
+      effect: "fetchProjects"
       categoryId: string
       sort: LauncherSort
       remoteEndpointId: string | null
       /** The first listing of a card on this computer, read past the catalog's cache. */
       fresh?: true
     }
-  | { effect: 'createProject'; categoryId: string; name: string; virtualFolderPrefix: string | null }
+  | { effect: "createProject"; categoryId: string; name: string; virtualFolderPrefix: string | null }
   /**
    * The seam. Enter says where a session would run and nothing about what happens to it: the second
    * screen is what turns a binding into a session.
@@ -157,11 +157,11 @@ export type LauncherEffect =
    * double click kept meaning start. The actions have their own keys now, so Enter means one thing
    * and nothing downstream asks which device sent it.
    */
-  | { effect: 'bindingChosen'; binding: LauncherBinding }
-  | { effect: 'pickDirectory' }
+  | { effect: "bindingChosen"; binding: LauncherBinding }
+  | { effect: "pickDirectory" }
   /** The way back out of a remote card: the computer list is the screen behind this one. */
-  | { effect: 'showComputers' }
-  | { effect: 'close' }
+  | { effect: "showComputers" }
+  | { effect: "close" }
 
 export interface LauncherStep {
   state: LauncherState
@@ -174,7 +174,8 @@ export interface LauncherStep {
  * Every keyboard path and every mouse path is an input here, which is what makes "the mouse can do
  * whatever the keyboard can" a test table rather than a promise.
  */
-export class LauncherModel {
+export class LauncherModel
+{
   /**
    * `preferredCategoryId` is where an opener asked to stand, or null for the first category of the
    * catalog. It is seeded rather than dispatched, because `withCategories` already keeps an active
@@ -184,7 +185,8 @@ export class LauncherModel {
   static initial(
     preferredCategoryId: string | null,
     remote: LauncherRemoteTarget | null = null,
-  ): LauncherStep {
+  ): LauncherStep
+  {
     return {
       state: {
         remote,
@@ -196,11 +198,11 @@ export class LauncherModel {
         sortCursor: null,
         searchCursorReset: false,
         cursor: 0,
-        sort: 'recent',
-        view: 'grouped',
+        sort: "recent",
+        view: "grouped",
         virtualFolderPrefix: null,
         groupName: null,
-        search: { active: false, text: '' },
+        search: { active: false, text: "" },
         tabMemory: new Map(),
         newProject: null,
         focusName: null,
@@ -208,14 +210,15 @@ export class LauncherModel {
         loadError: null,
       },
       effects: [{
-        effect: 'fetchCategories',
+        effect: "fetchCategories",
         remoteEndpointId: remote === null ? null : remote.remoteEndpointId,
       }],
     }
   }
 
   /** Which computer answers for this card, null being this one. */
-  static endpointOf(state: LauncherState): string | null {
+  static endpointOf(state: LauncherState): string | null
+  {
     return state.remote === null ? null : state.remote.remoteEndpointId
   }
 
@@ -223,7 +226,8 @@ export class LauncherModel {
    * What the screen draws, derived and never stored: a cursor that indexes a list held beside the
    * facts it came from is a cursor that survives the list changing under it.
    */
-  static rowsOf(state: LauncherState): readonly LauncherRow[] {
+  static rowsOf(state: LauncherState): readonly LauncherRow[]
+  {
     const results = LauncherModel.searchResultsOf(state)
     const rows = results === null
       ? LauncherModel.browseRows(state)
@@ -239,13 +243,14 @@ export class LauncherModel {
     return [
       ...rows,
       ...LauncherModel.groupRootRows(state),
-      { kind: 'pickFolder' },
+      { kind: "pickFolder" },
       ...LauncherModel.categoryRootRows(state),
     ]
   }
 
   /** The group the cursor stands in, while no filter makes the list flat over every category. */
-  private static groupRootRows(state: LauncherState): readonly LauncherRow[] {
+  private static groupRootRows(state: LauncherState): readonly LauncherRow[]
+  {
     const groupName = LauncherModel.groupLabelOf(state)
     if (groupName === null || state.activeCategoryId === null)
       return []
@@ -253,7 +258,7 @@ export class LauncherModel {
     const group = listing === null ? null : LauncherModel.groupIn(listing.entries, groupName)
     if (group === null)
       return []
-    return [{ kind: 'groupRoot', categoryId: state.activeCategoryId, name: group.name, path: group.path }]
+    return [{ kind: "groupRoot", categoryId: state.activeCategoryId, name: group.name, path: group.path }]
   }
 
   /**
@@ -264,24 +269,27 @@ export class LauncherModel {
    * Absent while no category is active, which is the moment before the catalog answers - and only
    * then, since a category that cannot be read right now still has the root it is configured with.
    */
-  private static categoryRootRows(state: LauncherState): readonly LauncherRow[] {
+  private static categoryRootRows(state: LauncherState): readonly LauncherRow[]
+  {
     const category = LauncherModel.activeCategoryOf(state)
     if (category === null)
       return []
     return [{
-      kind: 'categoryRoot',
+      kind: "categoryRoot",
       categoryId: category.id,
       label: category.label,
       path: category.path,
     }]
   }
 
-  private static activeCategoryOf(state: LauncherState): CategoryInfo | null {
+  private static activeCategoryOf(state: LauncherState): CategoryInfo | null
+  {
     return state.categories.find((candidate) => candidate.id === state.activeCategoryId) ?? null
   }
 
   /** Search membership belongs to the model; the screen only draws the two groups it is handed. */
-  static searchResultsOf(state: LauncherState): LauncherSearchResults | null {
+  static searchResultsOf(state: LauncherState): LauncherSearchResults | null
+  {
     if (state.search.text.length === 0)
       return null
     const needle = state.search.text.toLowerCase()
@@ -297,11 +305,13 @@ export class LauncherModel {
     state: LauncherState,
     categoryId: string,
     sort: LauncherSort = state.sort,
-  ): ProjectListResult | null {
+  ): ProjectListResult | null
+  {
     return state.listings.get(LauncherModel.projectRequestKeyOf(categoryId, sort)) ?? null
   }
 
-  static loadErrorOf(state: LauncherState): string | null {
+  static loadErrorOf(state: LauncherState): string | null
+  {
     if (state.loadError !== null)
       return state.loadError
     if (state.activeCategoryId === null)
@@ -314,7 +324,8 @@ export class LauncherModel {
             .map((category) => category.id),
         ]
       : [state.activeCategoryId]
-    for (const categoryId of categoryIds) {
+    for (const categoryId of categoryIds)
+    {
       const detail = state.projectLoadErrors.get(
         LauncherModel.projectRequestKeyOf(categoryId, state.sort),
       )
@@ -331,12 +342,14 @@ export class LauncherModel {
    * cursor is still standing inside the folder, and Backspace and Escape peel the search first and
    * the folder after it, in the order they were entered.
    */
-  static labelPrefixOf(state: LauncherState): string | null {
+  static labelPrefixOf(state: LauncherState): string | null
+  {
     return state.search.text.length > 0 ? null : state.virtualFolderPrefix
   }
 
   /** The group the rows are drawn inside, null under a filter for the reason `labelPrefixOf` gives. */
-  static groupLabelOf(state: LauncherState): string | null {
+  static groupLabelOf(state: LauncherState): string | null
+  {
     return state.search.text.length > 0 ? null : state.groupName
   }
 
@@ -346,7 +359,8 @@ export class LauncherModel {
    * every folder holding something, which excluded exactly the folder somebody had just created and
    * wanted to move the first project into.
    */
-  static foldersOf(state: LauncherState): readonly VirtualFolderDef[] {
+  static foldersOf(state: LauncherState): readonly VirtualFolderDef[]
+  {
     return LauncherModel.activeListingOf(state)?.virtualFolders ?? []
   }
 
@@ -359,66 +373,69 @@ export class LauncherModel {
    * breadcrumb goes off screen because the list is then flat over every category, while the create
    * still lands in the folder - which is exactly when saying so is worth something.
    */
-  static placeLabelOf(state: LauncherState): string {
+  static placeLabelOf(state: LauncherState): string
+  {
     if (state.groupName !== null)
       return LauncherLabels.groupTitleOf(state.groupName)
     const category = LauncherModel.activeCategoryOf(state)
     return LauncherLabels.placeOf(
-      category?.label ?? state.activeCategoryId ?? '',
+      category?.label ?? state.activeCategoryId ?? "",
       LauncherModel.foldersOf(state),
       state.virtualFolderPrefix,
     )
   }
 
-  static transition(state: LauncherState, input: LauncherInput): LauncherStep {
-    if ('remoteEndpointId' in input && input.remoteEndpointId !== undefined
+  static transition(state: LauncherState, input: LauncherInput): LauncherStep
+  {
+    if ("remoteEndpointId" in input && input.remoteEndpointId !== undefined
       && input.remoteEndpointId !== state.remote?.remoteEndpointId)
       return { state, effects: [] }
-    if (input.input === 'categoriesLoaded') return LauncherModel.withCategories(state, input.categories)
-    else if (input.input === 'projectsLoaded') return LauncherModel.withListing(state, input)
-    else if (input.input === 'projectsLoadFailed')
+    if (input.input === "categoriesLoaded") return LauncherModel.withCategories(state, input.categories)
+    else if (input.input === "projectsLoaded") return LauncherModel.withListing(state, input)
+    else if (input.input === "projectsLoadFailed")
       return LauncherModel.withProjectLoadFailure(state, input)
-    else if (input.input === 'loadFailed') return LauncherModel.step({ ...state, loadError: input.detail })
-    else if (input.input === 'selectCategory') return LauncherModel.withCategory(state, input.categoryId)
-    else if (input.input === 'moveCursor') return LauncherModel.moved(state, input.delta)
-    else if (input.input === 'setCursor') return LauncherModel.withCursor(state, input.index)
-    else if (input.input === 'activate') return LauncherModel.activated(state)
-    else if (input.input === 'openRow')
+    else if (input.input === "loadFailed") return LauncherModel.step({ ...state, loadError: input.detail })
+    else if (input.input === "selectCategory") return LauncherModel.withCategory(state, input.categoryId)
+    else if (input.input === "moveCursor") return LauncherModel.moved(state, input.delta)
+    else if (input.input === "setCursor") return LauncherModel.withCursor(state, input.index)
+    else if (input.input === "activate") return LauncherModel.activated(state)
+    else if (input.input === "openRow")
       return LauncherModel.activated(LauncherModel.withCursor(state, input.index).state)
-    else if (input.input === 'typed') return LauncherModel.typed(state, input.character)
-    else if (input.input === 'searchOpen') return LauncherModel.searchOpened(state)
-    else if (input.input === 'searchLeave')
+    else if (input.input === "typed") return LauncherModel.typed(state, input.character)
+    else if (input.input === "searchOpen") return LauncherModel.searchOpened(state)
+    else if (input.input === "searchLeave")
       return LauncherModel.step({ ...state, search: { ...state.search, active: false } })
-    else if (input.input === 'searchChanged') return LauncherModel.searched(state, input.text)
-    else if (input.input === 'backspace') return LauncherModel.backspaced(state)
-    else if (input.input === 'cycleSort') return LauncherModel.sorted(state)
-    else if (input.input === 'toggleView') return LauncherModel.viewed(state)
-    else if (input.input === 'newProjectChanged')
+    else if (input.input === "searchChanged") return LauncherModel.searched(state, input.text)
+    else if (input.input === "backspace") return LauncherModel.backspaced(state)
+    else if (input.input === "cycleSort") return LauncherModel.sorted(state)
+    else if (input.input === "toggleView") return LauncherModel.viewed(state)
+    else if (input.input === "newProjectChanged")
       return LauncherModel.step({ ...state, newProject: { name: input.name } })
-    else if (input.input === 'projectCreated') return LauncherModel.created(state, input.categoryId, input.name)
-    else if (input.input === 'newProjectStart')
+    else if (input.input === "projectCreated") return LauncherModel.created(state, input.categoryId, input.name)
+    else if (input.input === "newProjectStart")
       return LauncherModel.newProjectRefusal(state) === null
-        ? LauncherModel.step({ ...state, newProject: { name: '' } })
+        ? LauncherModel.step({ ...state, newProject: { name: "" } })
         : LauncherModel.step(state)
-    else if (input.input === 'refetchRequested')
+    else if (input.input === "refetchRequested")
       return LauncherModel.step(state, {
-        effect: 'fetchProjects',
+        effect: "fetchProjects",
         categoryId: input.categoryId,
         sort: state.sort,
         remoteEndpointId: LauncherModel.endpointOf(state),
       })
-    else if (input.input === 'summaryLoaded') return LauncherModel.summarised(state, input)
-    else if (input.input === 'directoryPicked')
+    else if (input.input === "summaryLoaded") return LauncherModel.summarised(state, input)
+    else if (input.input === "directoryPicked")
       return LauncherModel.step(state, {
-        effect: 'bindingChosen',
-        binding: { mode: 'adHoc', path: input.path },
+        effect: "bindingChosen",
+        binding: { mode: "adHoc", path: input.path },
       })
-    else if (input.input === 'escape') return LauncherModel.escaped(state)
+    else if (input.input === "escape") return LauncherModel.escaped(state)
     else
       throw new Error(`Unknown launcher input: ${JSON.stringify(input)}`)
   }
 
-  private static browseRows(state: LauncherState): readonly LauncherRow[] {
+  private static browseRows(state: LauncherState): readonly LauncherRow[]
+  {
     const listing = LauncherModel.activeListingOf(state)
     if (!listing || state.activeCategoryId === null)
       return []
@@ -428,10 +445,10 @@ export class LauncherModel {
         .map((entry) => LauncherModel.rowOf(categoryId, entry))
     if (state.virtualFolderPrefix !== null)
       return LauncherModel.folderChildren(listing, state.virtualFolderPrefix)
-        .map((project) => ({ kind: 'project', categoryId, project }))
-    if (state.view === 'flat')
-      return listing.projects.map((project) => ({ kind: 'project', categoryId, project }))
-    else if (state.view === 'grouped')
+        .map((project) => ({ kind: "project", categoryId, project }))
+    if (state.view === "flat")
+      return listing.projects.map((project) => ({ kind: "project", categoryId, project }))
+    else if (state.view === "grouped")
       return listing.entries.map((entry) => LauncherModel.rowOf(categoryId, entry))
     else
       throw new Error(`Unknown launcher view: ${JSON.stringify(state.view)}`)
@@ -442,7 +459,8 @@ export class LauncherModel {
     state: LauncherState,
     categoryId: string | null,
     needle: string,
-  ): readonly Extract<LauncherRow, { kind: 'project' }>[] {
+  ): readonly Extract<LauncherRow, { kind: "project" }>[]
+  {
     if (categoryId === null)
       return []
     const listing = LauncherModel.listingOf(state, categoryId)
@@ -450,31 +468,35 @@ export class LauncherModel {
       return []
     return listing.projects
       .filter((project) => project.name.toLowerCase().includes(needle))
-      .map((project) => ({ kind: 'project', categoryId, project }))
+      .map((project) => ({ kind: "project", categoryId, project }))
   }
 
-  private static projectRequestKeyOf(categoryId: string, sort: LauncherSort): string {
+  private static projectRequestKeyOf(categoryId: string, sort: LauncherSort): string
+  {
     return JSON.stringify([categoryId, sort])
   }
 
-  private static rowOf(categoryId: string, entry: DisplayEntry): LauncherRow {
-    if (entry.kind === 'project')
-      return { kind: 'project', categoryId, project: entry.project }
-    else if (entry.kind === 'virtualFolder')
-      return { kind: 'virtualFolder', prefix: entry.prefix, title: entry.title, count: entry.children.length }
-    else if (entry.kind === 'group')
-      return { kind: 'group', name: entry.name, title: entry.title, count: LauncherModel.projectCountOf(entry.entries) }
+  private static rowOf(categoryId: string, entry: DisplayEntry): LauncherRow
+  {
+    if (entry.kind === "project")
+      return { kind: "project", categoryId, project: entry.project }
+    else if (entry.kind === "virtualFolder")
+      return { kind: "virtualFolder", prefix: entry.prefix, title: entry.title, count: entry.children.length }
+    else if (entry.kind === "group")
+      return { kind: "group", name: entry.name, title: entry.title, count: LauncherModel.projectCountOf(entry.entries) }
     else
       throw new Error(`Unknown display entry: ${JSON.stringify(entry)}`)
   }
 
   /** Every project below, nested groups included: a group holding one group of five holds five. */
-  private static projectCountOf(entries: readonly DisplayEntry[]): number {
+  private static projectCountOf(entries: readonly DisplayEntry[]): number
+  {
     let count = 0
-    for (const entry of entries) {
-      if (entry.kind === 'project') count += 1
-      else if (entry.kind === 'group') count += LauncherModel.projectCountOf(entry.entries)
-      else if (entry.kind === 'virtualFolder') count += entry.children.length
+    for (const entry of entries)
+    {
+      if (entry.kind === "project") count += 1
+      else if (entry.kind === "group") count += LauncherModel.projectCountOf(entry.entries)
+      else if (entry.kind === "virtualFolder") count += entry.children.length
       else
         throw new Error(`Unknown display entry: ${JSON.stringify(entry)}`)
     }
@@ -485,18 +507,21 @@ export class LauncherModel {
   private static groupIn(
     entries: readonly DisplayEntry[],
     name: string,
-  ): Extract<DisplayEntry, { kind: 'group' }> | null {
-    for (const entry of entries) {
-      if (entry.kind !== 'group') continue
+  ): Extract<DisplayEntry, { kind: "group" }> | null
+  {
+    for (const entry of entries)
+    {
+      if (entry.kind !== "group") continue
       if (entry.name === name) return entry
       if (name.startsWith(`${entry.name}/`)) return LauncherModel.groupIn(entry.entries, name)
     }
     return null
   }
 
-  private static folderChildren(listing: ProjectListResult, prefix: string): readonly ProjectEntry[] {
+  private static folderChildren(listing: ProjectListResult, prefix: string): readonly ProjectEntry[]
+  {
     for (const entry of listing.entries)
-      if (entry.kind === 'virtualFolder' && entry.prefix === prefix)
+      if (entry.kind === "virtualFolder" && entry.prefix === prefix)
         return entry.children
     // The folder went away while the cursor stood in it: an empty list is what the caller can draw,
     // and Backspace is still there to leave with.
@@ -504,7 +529,8 @@ export class LauncherModel {
   }
 
   /** Browse keeps its last listing visible while F4 loads; filtered rows use only `listingOf`. */
-  static activeListingOf(state: LauncherState): ProjectListResult | null {
+  static activeListingOf(state: LauncherState): ProjectListResult | null
+  {
     if (state.activeCategoryId === null)
       return null
     return LauncherModel.listingOf(state, state.activeCategoryId)
@@ -518,7 +544,8 @@ export class LauncherModel {
   private static withCategories(
     state: LauncherState,
     categories: readonly CategoryInfo[],
-  ): LauncherStep {
+  ): LauncherStep
+  {
     // A category that is still there keeps the screen where it was; a first load lands on the first.
     const keep = categories.some((category) => category.id === state.activeCategoryId)
     const activeCategoryId = keep ? state.activeCategoryId : categories[0]?.id ?? null
@@ -541,7 +568,7 @@ export class LauncherModel {
     return LauncherModel.requestForeignListings(
       next,
       {
-        effect: 'fetchProjects',
+        effect: "fetchProjects",
         categoryId: activeCategoryId,
         sort: state.sort,
         remoteEndpointId,
@@ -550,7 +577,8 @@ export class LauncherModel {
     )
   }
 
-  private static searchOpened(state: LauncherState): LauncherStep {
+  private static searchOpened(state: LauncherState): LauncherStep
+  {
     return LauncherModel.requestForeignListings({
       ...state,
       search: { ...state.search, active: true },
@@ -560,7 +588,8 @@ export class LauncherModel {
   private static requestForeignListings(
     state: LauncherState,
     ...effects: readonly LauncherEffect[]
-  ): LauncherStep {
+  ): LauncherStep
+  {
     if (!state.search.active && state.search.text.length === 0)
       return LauncherModel.step(state, ...effects)
     const missing = state.categories.filter((category) =>
@@ -574,7 +603,7 @@ export class LauncherModel {
       { ...state, searchRequests },
       ...effects,
       ...missing.map((category) => ({
-        effect: 'fetchProjects' as const,
+        effect: "fetchProjects" as const,
         categoryId: category.id,
         sort: state.sort,
         remoteEndpointId: LauncherModel.endpointOf(state),
@@ -584,8 +613,9 @@ export class LauncherModel {
 
   private static withListing(
     state: LauncherState,
-    input: Extract<LauncherInput, { input: 'projectsLoaded' }>,
-  ): LauncherStep {
+    input: Extract<LauncherInput, { input: "projectsLoaded" }>,
+  ): LauncherStep
+  {
     const key = LauncherModel.projectRequestKeyOf(input.categoryId, input.sort)
     const listings = new Map(state.listings)
     listings.set(key, input.listing)
@@ -621,8 +651,9 @@ export class LauncherModel {
 
   private static withProjectLoadFailure(
     state: LauncherState,
-    input: Extract<LauncherInput, { input: 'projectsLoadFailed' }>,
-  ): LauncherStep {
+    input: Extract<LauncherInput, { input: "projectsLoadFailed" }>,
+  ): LauncherStep
+  {
     const projectLoadErrors = new Map(state.projectLoadErrors)
     projectLoadErrors.set(
       LauncherModel.projectRequestKeyOf(input.categoryId, input.sort),
@@ -640,14 +671,17 @@ export class LauncherModel {
   private static cursorFor(
     state: LauncherState,
     selected: LauncherRowIdentity | null = null,
-  ): number {
+  ): number
+  {
     const rows = LauncherModel.rowsOf(state)
-    if (state.focusName !== null) {
-      const found = rows.findIndex((row) => row.kind === 'project' && row.project.name === state.focusName)
+    if (state.focusName !== null)
+    {
+      const found = rows.findIndex((row) => row.kind === "project" && row.project.name === state.focusName)
       if (found >= 0)
         return found
     }
-    if (selected !== null) {
+    if (selected !== null)
+    {
       const found = rows.findIndex((row) => LauncherModel.isRow(row, selected))
       if (found >= 0)
         return found
@@ -655,35 +689,38 @@ export class LauncherModel {
     return LauncherModel.clamp(state.cursor, rows.length)
   }
 
-  private static rowIdentityOf(row: LauncherRow | undefined): LauncherRowIdentity | null {
+  private static rowIdentityOf(row: LauncherRow | undefined): LauncherRowIdentity | null
+  {
     if (row === undefined)
       return null
-    if (row.kind === 'project')
-      return { kind: 'project', categoryId: row.categoryId, name: row.project.name }
-    else if (row.kind === 'virtualFolder' || row.kind === 'group' || row.kind === 'groupRoot')
+    if (row.kind === "project")
+      return { kind: "project", categoryId: row.categoryId, name: row.project.name }
+    else if (row.kind === "virtualFolder" || row.kind === "group" || row.kind === "groupRoot")
       return null
-    else if (row.kind === 'pickFolder')
-      return { kind: 'pickFolder' }
-    else if (row.kind === 'categoryRoot')
-      return { kind: 'categoryRoot' }
+    else if (row.kind === "pickFolder")
+      return { kind: "pickFolder" }
+    else if (row.kind === "categoryRoot")
+      return { kind: "categoryRoot" }
     else
       throw new Error(`Unknown launcher row: ${JSON.stringify(row)}`)
   }
 
-  private static isRow(row: LauncherRow, selected: LauncherRowIdentity): boolean {
-    if (selected.kind === 'project')
-      return row.kind === 'project'
+  private static isRow(row: LauncherRow, selected: LauncherRowIdentity): boolean
+  {
+    if (selected.kind === "project")
+      return row.kind === "project"
         && row.categoryId === selected.categoryId
         && row.project.name === selected.name
-    else if (selected.kind === 'pickFolder')
-      return row.kind === 'pickFolder'
-    else if (selected.kind === 'categoryRoot')
-      return row.kind === 'categoryRoot'
+    else if (selected.kind === "pickFolder")
+      return row.kind === "pickFolder"
+    else if (selected.kind === "categoryRoot")
+      return row.kind === "categoryRoot"
     else
       throw new Error(`Unknown launcher row identity: ${JSON.stringify(selected)}`)
   }
 
-  private static withCategory(state: LauncherState, categoryId: string): LauncherStep {
+  private static withCategory(state: LauncherState, categoryId: string): LauncherStep
+  {
     if (categoryId === state.activeCategoryId)
       return LauncherModel.step(state)
     const tabMemory = new Map(state.tabMemory)
@@ -696,7 +733,7 @@ export class LauncherModel {
       // A drill, a search and a half-typed name all belong to the category they were made in.
       virtualFolderPrefix: null,
       groupName: null,
-      search: { active: state.search.active, text: '' },
+      search: { active: state.search.active, text: "" },
       sortCursor: null,
       searchCursorReset: false,
       newProject: null,
@@ -706,7 +743,7 @@ export class LauncherModel {
     return LauncherModel.step(
       { ...next, cursor: LauncherModel.clamp(tabMemory.get(categoryId) ?? 0, LauncherModel.rowsOf(next).length) },
       {
-        effect: 'fetchProjects',
+        effect: "fetchProjects",
         categoryId,
         sort: state.sort,
         remoteEndpointId: LauncherModel.endpointOf(state),
@@ -718,13 +755,15 @@ export class LauncherModel {
    * Up from the first row opens the filter, because there is nothing above that row in the list and
    * the field is what is above it on screen. Every other step is a move inside the list.
    */
-  private static moved(state: LauncherState, delta: number): LauncherStep {
+  private static moved(state: LauncherState, delta: number): LauncherStep
+  {
     if (delta < 0 && state.cursor === 0)
       return LauncherModel.searchOpened(state)
     return LauncherModel.withCursor(state, state.cursor + delta)
   }
 
-  private static withCursor(state: LauncherState, index: number): LauncherStep {
+  private static withCursor(state: LauncherState, index: number): LauncherStep
+  {
     return LauncherModel.step({
       ...state,
       sortCursor: null,
@@ -733,7 +772,8 @@ export class LauncherModel {
     })
   }
 
-  private static clamp(index: number, length: number): number {
+  private static clamp(index: number, length: number): number
+  {
     if (length === 0)
       return 0
     if (index < 0)
@@ -743,57 +783,59 @@ export class LauncherModel {
     return index
   }
 
-  private static activated(state: LauncherState): LauncherStep {
+  private static activated(state: LauncherState): LauncherStep
+  {
     if (state.newProject)
       return LauncherModel.confirmNewProject(state, state.newProject.name)
     const row = LauncherModel.rowsOf(state)[state.cursor]
     if (!row)
       return LauncherModel.step(state)
-    if (row.kind === 'project')
+    if (row.kind === "project")
       return LauncherModel.step(state, {
-        effect: 'bindingChosen',
+        effect: "bindingChosen",
         binding: {
-          mode: 'project',
+          mode: "project",
           categoryId: row.categoryId,
           projectName: row.project.name,
           projectPath: row.project.path,
         },
       })
-    else if (row.kind === 'virtualFolder')
+    else if (row.kind === "virtualFolder")
       return LauncherModel.step({ ...state, virtualFolderPrefix: row.prefix, cursor: 0 })
-    else if (row.kind === 'group')
+    else if (row.kind === "group")
       // The filter goes: under one the list is flat, and a group opened from it would not be drawn
       // until the filter went.
       return LauncherModel.step({
         ...state,
         groupName: row.name,
         virtualFolderPrefix: null,
-        search: { active: false, text: '' },
+        search: { active: false, text: "" },
         cursor: 0,
       })
-    else if (row.kind === 'groupRoot')
+    else if (row.kind === "groupRoot")
       return LauncherModel.step(state, {
-        effect: 'bindingChosen',
-        binding: { mode: 'project', categoryId: row.categoryId, projectName: row.name, projectPath: row.path },
+        effect: "bindingChosen",
+        binding: { mode: "project", categoryId: row.categoryId, projectName: row.name, projectPath: row.path },
       })
-    else if (row.kind === 'pickFolder')
-      return LauncherModel.step(state, { effect: 'pickDirectory' })
-    else if (row.kind === 'categoryRoot')
+    else if (row.kind === "pickFolder")
+      return LauncherModel.step(state, { effect: "pickDirectory" })
+    else if (row.kind === "categoryRoot")
       return LauncherModel.step(state, {
-        effect: 'bindingChosen',
-        binding: { mode: 'adHoc', path: row.path },
+        effect: "bindingChosen",
+        binding: { mode: "adHoc", path: row.path },
       })
     else
       throw new Error(`Unknown launcher row: ${JSON.stringify(row)}`)
   }
 
   /** A name of nothing but spaces creates nothing: the edit stays open rather than failing at the library. */
-  private static confirmNewProject(state: LauncherState, name: string): LauncherStep {
+  private static confirmNewProject(state: LauncherState, name: string): LauncherStep
+  {
     const trimmed = name.trim()
     if (trimmed.length === 0 || state.activeCategoryId === null)
       return LauncherModel.step(state)
     return LauncherModel.step(state, {
-      effect: 'createProject',
+      effect: "createProject",
       categoryId: state.activeCategoryId,
       // Inside a group the project is made in the group; the library's name rules accept the `/`
       // only because the category lists the group among its subfolders.
@@ -802,24 +844,27 @@ export class LauncherModel {
     })
   }
 
-  static summaryKeyOf(categoryId: string, name: string): string {
+  static summaryKeyOf(categoryId: string, name: string): string
+  {
     return `${categoryId}/${name}`
   }
 
   private static summarised(
     state: LauncherState,
-    input: Extract<LauncherInput, { input: 'summaryLoaded' }>,
-  ): LauncherStep {
+    input: Extract<LauncherInput, { input: "summaryLoaded" }>,
+  ): LauncherStep
+  {
     const summaries = new Map(state.summaries)
     summaries.set(LauncherModel.summaryKeyOf(input.categoryId, input.name), input.summary)
     return LauncherModel.step({ ...state, summaries })
   }
 
-  private static created(state: LauncherState, categoryId: string, name: string): LauncherStep {
+  private static created(state: LauncherState, categoryId: string, name: string): LauncherStep
+  {
     return LauncherModel.step(
       { ...state, newProject: null, focusName: name, loadError: null },
       {
-        effect: 'fetchProjects',
+        effect: "fetchProjects",
         categoryId,
         sort: state.sort,
         remoteEndpointId: LauncherModel.endpointOf(state),
@@ -832,12 +877,14 @@ export class LauncherModel {
    * jumping to the next project starting with that letter while it is not. The jump starts one row
    * past the cursor and wraps, so pressing the same letter again walks the matches.
    */
-  private static typed(state: LauncherState, character: string): LauncherStep {
+  private static typed(state: LauncherState, character: string): LauncherStep
+  {
     if (state.search.active)
       return LauncherModel.searched(state, state.search.text + character)
     const rows = LauncherModel.rowsOf(state)
     const letter = character.toLowerCase()
-    for (let step = 1; step <= rows.length; step += 1) {
+    for (let step = 1; step <= rows.length; step += 1)
+    {
       const index = (state.cursor + step) % rows.length
       if (LauncherModel.startsWith(
         rows[index],
@@ -856,22 +903,24 @@ export class LauncherModel {
     letter: string,
     virtualFolderPrefix: string | null,
     groupName: string | null,
-  ): boolean {
-    if (row.kind === 'project')
+  ): boolean
+  {
+    if (row.kind === "project")
       // By what is drawn, as in V1: inside "House projects" the row reads `Bazen`, so `b` is what
       // jumps to it. Matching the directory name would mean typing the prefix every row shares.
       return LauncherLabels.projectLabelOf(row.project.name, virtualFolderPrefix, groupName)
         .toLowerCase()
         .startsWith(letter)
-    else if (row.kind === 'virtualFolder' || row.kind === 'group')
+    else if (row.kind === "virtualFolder" || row.kind === "group")
       return row.title.toLowerCase().startsWith(letter)
-    else if (row.kind === 'pickFolder' || row.kind === 'categoryRoot' || row.kind === 'groupRoot')
+    else if (row.kind === "pickFolder" || row.kind === "categoryRoot" || row.kind === "groupRoot")
       return false
     else
       throw new Error(`Unknown launcher row: ${JSON.stringify(row)}`)
   }
 
-  private static searched(state: LauncherState, text: string): LauncherStep {
+  private static searched(state: LauncherState, text: string): LauncherStep
+  {
     const next = { ...state, search: { active: true, text } }
     return LauncherModel.requestForeignListings({
       ...next,
@@ -883,11 +932,12 @@ export class LauncherModel {
   }
 
   /** Backspace takes back the last thing typed, in the order it was typed. */
-  private static backspaced(state: LauncherState): LauncherStep {
+  private static backspaced(state: LauncherState): LauncherStep
+  {
     if (state.search.text.length > 0)
       return LauncherModel.searched(state, state.search.text.slice(0, -1))
     if (state.search.active)
-      return LauncherModel.step({ ...state, search: { active: false, text: '' } })
+      return LauncherModel.step({ ...state, search: { active: false, text: "" } })
     if (state.virtualFolderPrefix !== null)
       return LauncherModel.withCursor({ ...state, virtualFolderPrefix: null }, 0)
     if (state.groupName !== null)
@@ -895,12 +945,14 @@ export class LauncherModel {
     return LauncherModel.step(state)
   }
 
-  private static parentGroupOf(groupName: string): string | null {
-    const end = groupName.lastIndexOf('/')
+  private static parentGroupOf(groupName: string): string | null
+  {
+    const end = groupName.lastIndexOf("/")
     return end < 0 ? null : groupName.slice(0, end)
   }
 
-  private static sorted(state: LauncherState): LauncherStep {
+  private static sorted(state: LauncherState): LauncherStep
+  {
     const sort = LauncherModel.nextSortOf(state.sort)
     if (state.activeCategoryId === null)
       return LauncherModel.step({ ...state, sort })
@@ -910,7 +962,7 @@ export class LauncherModel {
     const next: LauncherState = {
       ...state,
       sort,
-      sortCursor: selected?.kind === 'project' ? selected : null,
+      sortCursor: selected?.kind === "project" ? selected : null,
     }
     const aligned = selected === null
       ? next
@@ -918,7 +970,7 @@ export class LauncherModel {
     return LauncherModel.requestForeignListings(
       aligned,
       {
-        effect: 'fetchProjects',
+        effect: "fetchProjects",
         categoryId: state.activeCategoryId,
         sort,
         remoteEndpointId: LauncherModel.endpointOf(state),
@@ -926,18 +978,20 @@ export class LauncherModel {
     )
   }
 
-  private static nextSortOf(sort: LauncherSort): LauncherSort {
-    if (sort === 'recent')
-      return 'alpha'
-    else if (sort === 'alpha')
-      return 'recent'
+  private static nextSortOf(sort: LauncherSort): LauncherSort
+  {
+    if (sort === "recent")
+      return "alpha"
+    else if (sort === "alpha")
+      return "recent"
     else
       throw new Error(`Unknown launcher sort: ${JSON.stringify(sort)}`)
   }
 
   /** Grouping is the same projects drawn differently, so nothing is fetched for it. */
-  private static viewed(state: LauncherState): LauncherStep {
-    const view = state.view === 'grouped' ? 'flat' : 'grouped'
+  private static viewed(state: LauncherState): LauncherStep
+  {
+    const view = state.view === "grouped" ? "flat" : "grouped"
     const next: LauncherState = { ...state, view, virtualFolderPrefix: null, groupName: null }
     return LauncherModel.withCursor(next, 0)
   }
@@ -948,11 +1002,12 @@ export class LauncherModel {
    * folder. V1 read it the same way - Esc left the virtual folder if you were in one and quit only
    * if you were not.
    */
-  private static escaped(state: LauncherState): LauncherStep {
+  private static escaped(state: LauncherState): LauncherStep
+  {
     if (state.newProject)
       return LauncherModel.step({ ...state, newProject: null })
     if (state.search.active || state.search.text.length > 0)
-      return LauncherModel.withCursor({ ...state, search: { active: false, text: '' } }, 0)
+      return LauncherModel.withCursor({ ...state, search: { active: false, text: "" } }, 0)
     if (state.virtualFolderPrefix !== null)
       return LauncherModel.withCursor({ ...state, virtualFolderPrefix: null }, 0)
     if (state.groupName !== null)
@@ -960,20 +1015,22 @@ export class LauncherModel {
     // The last rung of a remote card is the computer list rather than the way out: picking the wrong
     // computer is one of the two mistakes this profile makes easy, and the other one - the wrong
     // project - already steps back one screen.
-    if (state.remote !== null) return LauncherModel.step(state, { effect: 'showComputers' })
-    return LauncherModel.step(state, { effect: 'close' })
+    if (state.remote !== null) return LauncherModel.step(state, { effect: "showComputers" })
+    return LauncherModel.step(state, { effect: "close" })
   }
 
   /**
    * Why this card makes no project, or null where it does. A directory is made on the machine the
    * catalog belongs to, and this screen's create would make it on this one.
    */
-  static newProjectRefusal(state: LauncherState): string | null {
+  static newProjectRefusal(state: LauncherState): string | null
+  {
     if (state.remote === null) return null
     return `Projects are made on the computer that holds them; make it on ${state.remote.displayName}.`
   }
 
-  private static step(state: LauncherState, ...effects: readonly LauncherEffect[]): LauncherStep {
+  private static step(state: LauncherState, ...effects: readonly LauncherEffect[]): LauncherStep
+  {
     return { state, effects }
   }
 }

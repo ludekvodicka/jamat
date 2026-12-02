@@ -7,6 +7,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CodexRolloutCwdMemo } from './codexRolloutCwdMemo'
 import { CodexRolloutIndex } from './codexRolloutIndex'
 
+// NTFS lists a directory by name, and two rollouts of one second differ only in their session id, so
+// the tie test turns the listing around to prove the order comes from the index and not from the disk.
+const listing = vi.hoisted(() => ({ reversed: false }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  const readdir = (async (...args: Parameters<typeof actual.readdir>) => {
+    const names = await actual.readdir(...args)
+    return listing.reversed ? [...names].reverse() : names
+  }) as typeof actual.readdir
+  return { ...actual, readdir }
+})
+
 describe('lib-orchestrator/projectManager/providers/codex/codexRolloutIndex', () => {
   const created: string[] = []
   const projectDir = 'Q:/Projects/AppFixture'
@@ -22,6 +34,7 @@ describe('lib-orchestrator/projectManager/providers/codex/codexRolloutIndex', ()
   const frozenSecondsConst = 1_780_000_000
 
   afterEach(() => {
+    listing.reversed = false
     for (const directory of created.splice(0))
       rmSync(directory, { recursive: true, force: true })
   })
@@ -263,6 +276,22 @@ describe('lib-orchestrator/projectManager/providers/codex/codexRolloutIndex', ()
     // Two whole-store walks, neither of them cached, so the one unreadable file is named twice.
     expect(reports).toHaveLength(2)
     expect(reports.every((message) => message.includes(headerless))).toBe(true)
+  })
+
+  it('lists rollouts of one second by their session id, whatever order the disk names them in', async () => {
+    const { codexHome, index } = harness()
+    const at = Date.now() - 86_400_000
+    const second = writeRolloutAt(codexHome, { at, sessionId: extraId, fixture: 'rollout-injected-blocks.jsonl' })
+    const first = writeRolloutAt(codexHome, { at, sessionId: forwardSlashId, fixture: 'rollout-injected-blocks.jsonl' })
+    const older = writeRolloutAt(codexHome, { at: at - 3_600_000, sessionId: backslashId, fixture: 'rollout-event-user-message.jsonl' })
+
+    for (const reversed of [false, true]) {
+      listing.reversed = reversed
+      index.invalidate()
+      expect((await index.filesForProject(projectDir)).map((ref) => ref.file)).toEqual([first.file, second.file, older.file])
+      expect((await index.rolloutsBetween(projectDir, at - 7_200_000, at + 1_000)).map((ref) => ref.file))
+        .toEqual([first.file, second.file, older.file])
+    }
   })
 
   it('hands back a copy, so a caller cannot edit the index', async () => {

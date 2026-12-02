@@ -70,7 +70,7 @@ export class SessionWorkflows {
     if (main !== null) sections.push(main)
     const choice = SessionWorkflows.choiceOf(record)
     return [...sections.filter((section) => section.open || !record.clearedWorkflowIds?.includes(section.workflowId))
-      .sort((left, right) => (left.startedAt ?? 0) - (right.startedAt ?? 0)), ...choice === null ? [] : [choice]]
+      .sort((left, right) => (left.startedAt ?? 0) - (right.startedAt ?? 0) || left.workflowId.localeCompare(right.workflowId)), ...choice === null ? [] : [choice]]
   }
 
   /**
@@ -86,6 +86,14 @@ export class SessionWorkflows {
     const state = record.worktreeLifecycle
     if (state !== undefined && state.phase !== 'active'
       && !((state.phase === 'finishing' || state.phase === 'waiting') && state.execution === undefined)) return null
+    // The worker asked for Discard: the section opens on the person's confirmation, its reason in the summary.
+    if (state?.wait?.kind === 'discard-requested')
+      return { kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Discard of ${record.title}`, badge: 'waits for you',
+        summary: `The worker asks to discard this worktree: ${state.wait.reason}`, open: true, rounds: [], actions: [
+          { id: 'discard', label: 'Discard', primary: true, confirm: WorktreeWords.discardConfirm([], undefined, []) },
+          { id: 'prepare-worktree', label: 'Commit & merge', primary: false },
+          { id: 'keep', label: 'Keep worktree', primary: false },
+        ] }
     return { kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Finish of ${record.title}`, badge: 'not started',
       summary: 'Commit & merge updates the worktree, runs its checks and opens the commit review. Discard removes the worktree with its changes.',
       open: false, rounds: [], actions: [

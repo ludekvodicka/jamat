@@ -1,4 +1,4 @@
-import { type TerminalTarget, TerminalTargetCodec } from '../../shared/terminalTarget'
+import { type TerminalTarget, TerminalTargetCodec } from "../../shared/terminalTarget"
 
 export interface ActiveTerminalReading {
   panelId: string
@@ -17,18 +17,22 @@ export interface ActiveTerminalReading {
  * derived from the target, so the pair is written in one act and no surface can draw one tab's
  * session against another target. A local and remote session with the same id remain distinct.
  */
-export class ActiveTerminalStore {
+export class ActiveTerminalStore
+{
   private reading: ActiveTerminalReading | null = null
   private readonly subscribers = new Set<() => void>()
 
-  subscribe(onChanged: () => void): () => void {
+  subscribe(onChanged: () => void): () => void
+  {
     this.subscribers.add(onChanged)
-    return () => {
+    return () =>
+    {
       this.subscribers.delete(onChanged)
     }
   }
 
-  current(): ActiveTerminalReading | null {
+  current(): ActiveTerminalReading | null
+  {
     return this.reading
   }
 
@@ -37,7 +41,8 @@ export class ActiveTerminalStore {
    * those name the tab that was already in front. A store that swapped the object anyway would wake
    * every subscriber and hand React a new identity for a window nothing moved in.
    */
-  set(reading: ActiveTerminalReading | null): void {
+  set(reading: ActiveTerminalReading | null): void
+  {
     if (ActiveTerminalStore.same(this.reading, reading))
       return
     this.reading = reading
@@ -48,7 +53,8 @@ export class ActiveTerminalStore {
   private static same(
     left: ActiveTerminalReading | null,
     right: ActiveTerminalReading | null,
-  ): boolean {
+  ): boolean
+  {
     if (left === null || right === null)
       return left === right
     return left.panelId === right.panelId

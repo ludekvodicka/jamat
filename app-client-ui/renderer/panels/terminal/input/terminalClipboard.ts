@@ -6,7 +6,8 @@
  * All of them are V1's, ported along with the rest of its clipboard handling
  * (`AppJamat/app-electron/src/renderer/{hooks/useTerminal.ts,utils/terminal-helpers.ts}`).
  */
-export class TerminalClipboard {
+export class TerminalClipboard
+{
   /**
    * Text as a paste rather than as typing.
    *
@@ -17,7 +18,8 @@ export class TerminalClipboard {
    * Null for empty text: there is nothing to paste, and a bare pair of markers is still bytes the
    * agent has to parse.
    */
-  static pasteOf(text: string): string | null {
+  static pasteOf(text: string): string | null
+  {
     if (text.length === 0) return null
     return `\x1b[200~${text}\x1b[201~`
   }
@@ -55,21 +57,25 @@ export class TerminalClipboard {
    * More lines than the cap go in as the single paste `Paste` sends: nothing is dropped, and the
    * placeholder is the honest reading of a clipboard that size.
    */
-  static pasteAsTextByLines(text: string, write: (data: string) => void): () => void {
+  static pasteAsTextByLines(text: string, write: (data: string) => void): () => void
+  {
     let timer: ReturnType<typeof setTimeout> | null = null
-    const cancel = (): void => {
+    const cancel = (): void =>
+    {
       if (timer !== null) clearTimeout(timer)
       timer = null
     }
     const whole = TerminalClipboard.pasteOf(text)
     if (whole === null) return cancel
     const lines = text.split(/\r?\n/)
-    if (lines.length > TerminalClipboard.pasteAsTextLinesMaxConst) {
+    if (lines.length > TerminalClipboard.pasteAsTextLinesMaxConst)
+    {
       write(whole)
       return cancel
     }
     let index = 0
-    const step = (): void => {
+    const step = (): void =>
+    {
       timer = null
       const last = index === lines.length - 1
       write(`\x1b[200~${last ? lines[index] : `${lines[index]}\n`}\x1b[201~`)
@@ -89,8 +95,9 @@ export class TerminalClipboard {
    * clipboard is unusable as text. Per line, and only leading: a line that never had the gutter is
    * left exactly as it was.
    */
-  static withoutQuoteGutter(text: string): string {
-    return text.replace(/^[|│] ?/gm, '')
+  static withoutQuoteGutter(text: string): string
+  {
+    return text.replace(/^[|│] ?/gm, "")
   }
 
   /**
@@ -106,10 +113,11 @@ export class TerminalClipboard {
    * The gutter is not taken off here. Every copy goes out through one call in the attachment and
    * that call strips it, so this answers what the escape carried and nothing more.
    */
-  static textOfOsc52(data: string): string | null {
-    const separator = data.indexOf(';')
+  static textOfOsc52(data: string): string | null
+  {
+    const separator = data.indexOf(";")
     const payload = (separator >= 0 ? data.slice(separator + 1) : data).trim()
-    if (payload.length === 0 || payload === '?') return null
+    if (payload.length === 0 || payload === "?") return null
     if (payload.length > TerminalClipboard.osc52PayloadCharactersMaxConst) return null
     let binary: string
     try { binary = atob(payload) }
@@ -121,9 +129,10 @@ export class TerminalClipboard {
   }
 
   /** `Ctrl+V`, and `Ctrl+Shift+V` with it: both are paste everywhere else, so both are paste here. */
-  static isPasteKey(event: KeyboardEvent): boolean {
-    return event.type === 'keydown' && event.ctrlKey && !event.altKey && !event.metaKey
-      && (event.key === 'v' || event.key === 'V')
+  static isPasteKey(event: KeyboardEvent): boolean
+  {
+    return event.type === "keydown" && event.ctrlKey && !event.altKey && !event.metaKey
+      && (event.key === "v" || event.key === "V")
   }
 
   /**
@@ -131,9 +140,10 @@ export class TerminalClipboard {
    * the computer it runs on, so on a remote session it would paste whatever that computer last
    * copied; there it is taken and pasted from this computer's clipboard instead.
    */
-  static isAgentImagePasteKey(event: KeyboardEvent): boolean {
-    return event.type === 'keydown' && event.altKey && !event.ctrlKey && !event.shiftKey
-      && !event.metaKey && (event.key === 'v' || event.key === 'V')
+  static isAgentImagePasteKey(event: KeyboardEvent): boolean
+  {
+    return event.type === "keydown" && event.altKey && !event.ctrlKey && !event.shiftKey
+      && !event.metaKey && (event.key === "v" || event.key === "V")
   }
 
   /**
@@ -141,8 +151,9 @@ export class TerminalClipboard {
    * no selection the key is the interrupt and belongs to whatever is running, so the decision is
    * made where the selection can be read.
    */
-  static isCopyKey(event: KeyboardEvent): boolean {
-    return event.type === 'keydown' && event.ctrlKey && !event.shiftKey && !event.altKey
-      && !event.metaKey && (event.key === 'c' || event.key === 'C')
+  static isCopyKey(event: KeyboardEvent): boolean
+  {
+    return event.type === "keydown" && event.ctrlKey && !event.shiftKey && !event.altKey
+      && !event.metaKey && (event.key === "c" || event.key === "C")
   }
 }

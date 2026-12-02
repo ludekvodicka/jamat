@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useId, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useId, useState, useSyncExternalStore } from "react"
 
-import type { SessionInfo } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { SessionContextUsage } from '../sessionModel/sessionContextUsage'
-import type { SessionModelStore } from '../sessionModel/sessionModelStore'
-import type { AgentSettingsStore } from './agentSettingsStore'
-import { ContextCompactionPanelModel } from './contextCompactionPanelModel'
-import type { ContextCompactionController } from './contextCompactionController'
-import { ContextCompactionHint } from './contextCompactionHint'
-import type { SessionCompact } from './sessionCompact'
-import './contextCompactionPanel.css'
+import type { SessionInfo } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { SessionContextUsage } from "../sessionModel/sessionContextUsage"
+import type { SessionModelStore } from "../sessionModel/sessionModelStore"
+import type { AgentSettingsStore } from "./agentSettingsStore"
+import { ContextCompactionPanelModel } from "./contextCompactionPanelModel"
+import type { ContextCompactionController } from "./contextCompactionController"
+import { ContextCompactionHint } from "./contextCompactionHint"
+import type { SessionCompact } from "./sessionCompact"
+import "./contextCompactionPanel.css"
 
 export function ContextCompactionPanel(props: {
   session: SessionInfo | null
@@ -16,9 +16,10 @@ export function ContextCompactionPanel(props: {
   sessionModel: SessionModelStore
   settings: AgentSettingsStore
   compact: SessionCompact
-  controller: Pick<ContextCompactionController, 'inspect'>
+  controller: Pick<ContextCompactionController, "inspect">
   now?: number
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const sessionId = props.session?.sessionId ?? null
   const subscribeModel = useCallback(
     (onChanged: () => void) => props.sessionModel.subscribe(onChanged),
@@ -41,13 +42,15 @@ export function ContextCompactionPanel(props: {
   const hintId = useId()
   const [error, setError] = useState<string | null>(null)
   const [, setAgeRevision] = useState(0)
-  useEffect(() => {
+  useEffect(() =>
+  {
     setSaving(false)
     setError(null)
     setHintOpen(false)
     setDismissed(false)
   }, [sessionId, props.remoteEndpointId])
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (props.now !== undefined || reading === null) return
     const remaining = SessionContextUsage.freshMillisecondsRemaining(Date.now() - reading.readAt)
     if (remaining === 0) return
@@ -62,7 +65,8 @@ export function ContextCompactionPanel(props: {
   )
   if (panel === null || sessionId === null || dismissed) return null
 
-  const setAutoCompact = async (enabled: boolean): Promise<void> => {
+  const setAutoCompact = async (enabled: boolean): Promise<void> =>
+  {
     setSaving(true)
     setError(null)
     const result = await props.settings.setAutoCompact(panel.agentId, enabled)
@@ -89,7 +93,7 @@ export function ContextCompactionPanel(props: {
           onMouseLeave={() => setHintOpen(false)}
           onFocus={() => setHintOpen(true)}
           onBlur={() => setHintOpen(false)}
-          onKeyDown={(event) => { if (event.key === 'Escape') setHintOpen(false) }}
+          onKeyDown={(event) => { if (event.key === "Escape") setHintOpen(false) }}
         >
           <label className="jamat-context-compaction__auto">
             <input

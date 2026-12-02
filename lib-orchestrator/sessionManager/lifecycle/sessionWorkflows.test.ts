@@ -131,6 +131,18 @@ describe('Session actions sections', () => {
     expect(step).toMatchObject({ startedAt: offered, endedAt: pressed })
   })
 
+  it('orders sections of one start by their workflow id, and the others oldest first', () => {
+    const entry = (key: string, startedAt: number): NonNullable<SessionRecord['actionHistory']>[number] => ({ key, startedAt, endedAt: startedAt + 10,
+      source: { svnAction: { kind: 'finish', actionId: key, stage: 'main-update', root: 'Q:/app/.worktrees/003', checks: [], checkCursor: 0,
+        rootCursor: 0, rounds: { incoming: 0, outOfDate: 0, lock: 0 }, evidence: [], requestedBy: 'window', startedAt } } })
+    const history = [entry('f-b', 100), entry('f-a', 100), entry('f-c', 50)]
+    for (const actionHistory of [history, [...history].reverse()]) {
+      const record: SessionRecord = { sessionId: 's5', title: 'Work', kind: 'agent', directory: { mode: 'adHoc', path: 'Q:/app' },
+        life: 'ended', binding: null, createdAt: 0, actionHistory }
+      expect(SessionWorkflows.sectionsOf(record, () => null).map((section) => section.workflowId)).toEqual(['f-c', 'f-a', 'f-b'])
+    }
+  })
+
   it('offers Commit & merge and Discard last on a running SVN worktree before any Finish, and nowhere else', () => {
     const record: SessionRecord = { sessionId: 's4', title: 'Work', kind: 'agent', directory: { mode: 'adHoc', path: 'Q:/app' },
       life: 'live', binding: null, createdAt: 0,
@@ -154,6 +166,12 @@ describe('Session actions sections', () => {
       execution: { root: 'Q:/app/.worktrees/004', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1 } } })).toBeNull()
     expect(SessionWorkflows.choiceOf({ ...record, worktree: { ...record.worktree!, kind: 'git' } })).toBeNull()
     expect(SessionWorkflows.choiceOf({ ...record, worktree: undefined })).toBeNull()
+    const requested = SessionWorkflows.choiceOf({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'waiting',
+      wait: { kind: 'discard-requested', reason: 'Landed in r9 from session 041', at: 3 } } })
+    expect(requested).toMatchObject({ title: 'Discard of Work', badge: 'waits for you', open: true,
+      summary: 'The worker asks to discard this worktree: Landed in r9 from session 041' })
+    expect(requested?.actions.map((action) => [action.id, action.primary])).toEqual([['discard', true], ['prepare-worktree', false], ['keep', false]])
+    expect(requested?.actions[0].confirm).toContain('Discard')
   })
 
 })

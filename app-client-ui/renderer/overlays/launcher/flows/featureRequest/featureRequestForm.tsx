@@ -1,4 +1,4 @@
-import type { FeatureRequestInput, FeatureRequestState } from './featureRequestFlow'
+import type { FeatureRequestInput, FeatureRequestState } from "./featureRequestFlow"
 
 /**
  * The form itself, and nothing around it: the frame, the footer and the Start button belong to the
@@ -8,7 +8,8 @@ export function FeatureRequestForm(props: {
   state: FeatureRequestState
   problem: string | null
   dispatch: (input: FeatureRequestInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { state, problem, dispatch } = props
   // Every problem this flow can have is about the summary, which is its only required field.
   return (
@@ -17,13 +18,13 @@ export function FeatureRequestForm(props: {
         <span className="jamat-launcher-flows__label">Summary</span>
         <input
           className={`jamat-launcher-flows__line${
-            problem !== null ? ' jamat-launcher-flows__line--invalid' : ''}`}
+            problem !== null ? " jamat-launcher-flows__line--invalid" : ""}`}
           type="text"
           aria-label="Summary"
           aria-invalid={problem !== null}
           autoFocus
           value={state.summary}
-          onChange={(event) => dispatch({ field: 'summary', value: event.target.value })}
+          onChange={(event) => dispatch({ field: "summary", value: event.target.value })}
         />
       </div>
       {problem !== null && (
@@ -39,7 +40,7 @@ export function FeatureRequestForm(props: {
           aria-label="Description"
           rows={6}
           value={state.description}
-          onChange={(event) => dispatch({ field: 'description', value: event.target.value })}
+          onChange={(event) => dispatch({ field: "description", value: event.target.value })}
         />
       </div>
       <div className="jamat-launcher-flows__row">
@@ -49,7 +50,7 @@ export function FeatureRequestForm(props: {
           aria-label="Acceptance criteria"
           rows={4}
           value={state.acceptance}
-          onChange={(event) => dispatch({ field: 'acceptance', value: event.target.value })}
+          onChange={(event) => dispatch({ field: "acceptance", value: event.target.value })}
         />
       </div>
     </>

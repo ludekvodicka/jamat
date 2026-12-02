@@ -1,6 +1,6 @@
-import type { ITheme } from '@xterm/xterm'
+import type { ITheme } from "@xterm/xterm"
 
-import type { TerminalThemeName, UiSettingsValue } from '../../../../shared/uiSettings'
+import type { TerminalThemeName, UiSettingsValue } from "../../../../shared/uiSettings"
 
 export interface TerminalAppearance {
   fontFamily: string
@@ -21,7 +21,8 @@ export interface TerminalAppearance {
  * three pairs leaves ONE map of name to colour, in the file that holds the colours; what is left of
  * the name here is the sixteen a program addresses by number, which no CSS property of ours carries.
  */
-export class TerminalTheme {
+export class TerminalTheme
+{
   /** The size at 100 %, and the size every terminal had before the scale existed. */
   private static readonly fontSizeConst = 13
 
@@ -29,42 +30,46 @@ export class TerminalTheme {
    * The one conversion of the scale into pixels: the attach reads it and so does a live change, and
    * the two disagreeing would be a terminal whose next refit resized it back.
    */
-  static fontSizeOf(terminalFontScalePercent: number): number {
+  static fontSizeOf(terminalFontScalePercent: number): number
+  {
     return Math.round(TerminalTheme.fontSizeConst * terminalFontScalePercent / 100)
   }
 
-  static current(value: UiSettingsValue): TerminalAppearance {
+  static current(value: UiSettingsValue): TerminalAppearance
+  {
     const style = getComputedStyle(document.documentElement)
     const read = (name: string): string => style.getPropertyValue(name).trim()
     return {
-      fontFamily: read('--font-mono'),
+      fontFamily: read("--font-mono"),
       fontSize: TerminalTheme.fontSizeOf(value.terminalFontScalePercent),
       theme: TerminalTheme.paletteOf(value.terminalTheme, read),
     }
   }
 
   /** `soft` differs from `original` in the pair alone; only `vscodeDark` brings sixteen of its own. */
-  private static paletteOf(name: TerminalThemeName, read: (name: string) => string): ITheme {
-    if (name === 'original' || name === 'soft')
-      return TerminalTheme.assemble(read, '--terminal-ansi-')
-    else if (name === 'vscodeDark')
-      return TerminalTheme.assemble(read, '--terminal-vscode-ansi-')
+  private static paletteOf(name: TerminalThemeName, read: (name: string) => string): ITheme
+  {
+    if (name === "original" || name === "soft")
+      return TerminalTheme.assemble(read, "--terminal-ansi-")
+    else if (name === "vscodeDark")
+      return TerminalTheme.assemble(read, "--terminal-vscode-ansi-")
     else
       throw new Error(`Unknown terminal theme: ${JSON.stringify(name)}`)
   }
 
-  private static assemble(read: (name: string) => string, ansiPrefix: string): ITheme {
-    const background = read('--terminal-background')
+  private static assemble(read: (name: string) => string, ansiPrefix: string): ITheme
+  {
+    const background = read("--terminal-background")
     return {
       background,
-      foreground: read('--terminal-foreground'),
-      cursor: read('--terminal-cursor'),
+      foreground: read("--terminal-foreground"),
+      cursor: read("--terminal-cursor"),
       // What the cursor draws the character under it in: the background, or the glyph disappears.
       cursorAccent: background,
-      selectionBackground: read('--terminal-selection'),
-      scrollbarSliderBackground: read('--color-surface-control-hover'),
-      scrollbarSliderHoverBackground: read('--color-text-5'),
-      scrollbarSliderActiveBackground: read('--color-accent-strong'),
+      selectionBackground: read("--terminal-selection"),
+      scrollbarSliderBackground: read("--color-surface-control-hover"),
+      scrollbarSliderHoverBackground: read("--color-text-5"),
+      scrollbarSliderActiveBackground: read("--color-accent-strong"),
       black: read(`${ansiPrefix}0`),
       red: read(`${ansiPrefix}1`),
       green: read(`${ansiPrefix}2`),

@@ -1,4 +1,4 @@
-import './statusBar.css'
+import "./statusBar.css"
 
 export interface StatusBarItem {
   key: string
@@ -14,7 +14,8 @@ export interface StatusBarItem {
 export function StatusBar(props: {
   left: readonly StatusBarItem[]
   right: readonly StatusBarItem[]
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <footer className="jamat-status" aria-label="Status">
       {StatusBarGroup.render(props.left, false)}
@@ -24,9 +25,11 @@ export function StatusBar(props: {
   )
 }
 
-class StatusBarGroup {
+class StatusBarGroup
+{
   /** A separator before every item except the very first one on the bar. */
-  static render(items: readonly StatusBarItem[], leading: boolean): React.ReactNode[] {
+  static render(items: readonly StatusBarItem[], leading: boolean): React.ReactNode[]
+  {
     return items.map((item, index) => (
       <span className="jamat-status__item" key={item.key}>
         {(leading || index > 0) && <span className="jamat-status__separator" aria-hidden="true" />}

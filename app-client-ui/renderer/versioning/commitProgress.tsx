@@ -1,24 +1,26 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react"
 
-import type { VersioningCommitPhase } from '../../shared/versioningCommit'
+import type { VersioningCommitPhase } from "../../shared/versioningCommit"
 
 export function CommitProgress(props: {
-  phase: Extract<VersioningCommitPhase, { kind: 'running' }>
-}): React.JSX.Element {
+  phase: Extract<VersioningCommitPhase, { kind: "running" }>
+}): React.JSX.Element
+{
   const { phase } = props
   const [now, setNow] = useState(Date.now)
-  useEffect(() => {
+  useEffect(() =>
+  {
     const timer = setInterval(() => setNow(Date.now()), 1_000)
     return () => clearInterval(timer)
   }, [])
   const progress = phase.progress
   let label: string
-  if (progress === undefined) label = phase.detail ?? 'Checking selected files...'
-  else if (progress.stage === 'preparing') label = 'Preparing selected files'
-  else if (progress.stage === 'sending') label = 'Sending changes'
-  else if (progress.stage === 'transmitting') label = 'Transmitting file data'
-  else if (progress.stage === 'committing') label = 'Waiting for commit confirmation'
-  else if (progress.stage === 'verifying') label = 'Verifying commit result'
+  if (progress === undefined) label = phase.detail ?? "Checking selected files..."
+  else if (progress.stage === "preparing") label = "Preparing selected files"
+  else if (progress.stage === "sending") label = "Sending changes"
+  else if (progress.stage === "transmitting") label = "Transmitting file data"
+  else if (progress.stage === "committing") label = "Waiting for commit confirmation"
+  else if (progress.stage === "verifying") label = "Verifying commit result"
   else throw new Error(`Unknown commit progress: ${JSON.stringify(progress)}`)
   const total = progress?.total ?? null
   const completed = progress?.completed ?? 0
@@ -37,17 +39,19 @@ export function CommitProgress(props: {
     <progress aria-label={label} max={100} value={percent} />
     <div className="commit-progress-metrics">
       {measured && <span>{completed} / {total} items</span>}
-      {progress?.stage === 'transmitting' && <span>{completed} files transmitted</span>}
+      {progress?.stage === "transmitting" && <span>{completed} files transmitted</span>}
       <span>Elapsed {CommitProgressTime.format(elapsed)}</span>
       <span>{remaining !== null ? `About ${CommitProgressTime.format(remaining)} left in this step`
-        : !measured && progress !== undefined ? 'Remaining time unavailable for this step' : 'Remaining time: estimating...'}</span>
+        : !measured && progress !== undefined ? "Remaining time unavailable for this step" : "Remaining time: estimating..."}</span>
     </div>
     {progress !== undefined && progress.groupCount > 1 && <div>{progress.groupIndex - 1} / {progress.groupCount} repositories committed</div>}
   </div>
 }
 
-class CommitProgressTime {
-  static format(milliseconds: number): string {
+class CommitProgressTime
+{
+  static format(milliseconds: number): string
+  {
     const seconds = Math.max(0, Math.ceil(milliseconds / 1_000))
     if (seconds < 60) return `${seconds}s`
     if (seconds < 3_600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`

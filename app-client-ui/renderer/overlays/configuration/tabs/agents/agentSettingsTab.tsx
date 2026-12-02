@@ -1,21 +1,22 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from "react"
 
-import { AgentModels } from '../../../../../shared/agentModels'
+import { AgentModels } from "../../../../../shared/agentModels"
 import {
   AgentSettings,
   type AgentContextCompactionSettings,
   type AgentSettingsAgentId,
-} from '../../../../../shared/agentSettings'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import './agentSettings.css'
-import { AgentSettingsEffects, type AgentSettingsPorts } from './agentSettingsEffects'
-import { AgentSettingsModel, type AgentSettingsModelState } from './agentSettingsModel'
+} from "../../../../../shared/agentSettings"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import "./agentSettings.css"
+import { AgentSettingsEffects, type AgentSettingsPorts } from "./agentSettingsEffects"
+import { AgentSettingsModel, type AgentSettingsModelState } from "./agentSettingsModel"
 
-export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   const [start] = useState(() => AgentSettingsModel.initial())
   const [state, setState] = useState<AgentSettingsModelState>(start.state)
-  const [activeAgentId, setActiveAgentId] = useState<AgentSettingsAgentId>('claude')
+  const [activeAgentId, setActiveAgentId] = useState<AgentSettingsAgentId>("claude")
   const stateRef = useRef(start.state)
   const reportedDirty = useRef(false)
   const dirtyChange = useRef(props.onDirtyChange)
@@ -49,14 +50,17 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
   const codexPanelId = useId()
   const antigravityPanelId = useId()
   const processPriorityId = useId()
-  const [ports] = useState<AgentSettingsPorts>(() => {
+  const [ports] = useState<AgentSettingsPorts>(() =>
+  {
     const self: AgentSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = AgentSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         const modified = AgentSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -67,7 +71,8 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
     return self
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     for (const effect of start.effects)
       void AgentSettingsEffects.run(effect, ports)
   }, [ports, start.effects])
@@ -90,7 +95,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
         disabled={state.buffer === null || saving}
         checked={checked}
         onChange={(event) => ports.dispatch({
-          input: 'yolo',
+          input: "yolo",
           agentId,
           value: event.currentTarget.checked,
         })}
@@ -109,7 +114,8 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
     label: string,
     model: string,
     effort: string,
-  ): React.JSX.Element => {
+  ): React.JSX.Element =>
+  {
     // The levels of the model that was chosen, or the agent's own set when none was. Codex ends
     // the run with a 400 on a level its model does not take, so this is not decoration.
     const selected = AgentModels.optionOf(agentId, model)
@@ -120,7 +126,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
           <label htmlFor={controlId}>{label} - default effort</label>
           <span>{levels.length === 0
             ? `${selected?.label ?? label} takes no effort level.`
-            : 'How hard the agent thinks before it answers.'}</span>
+            : "How hard the agent thinks before it answers."}</span>
         </div>
         <select
           id={controlId}
@@ -128,7 +134,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
           disabled={state.buffer === null || saving || levels.length === 0}
           value={effort}
           onChange={(event) => ports.dispatch({
-            input: 'effort',
+            input: "effort",
             agentId,
             value: event.currentTarget.value,
           })}
@@ -139,7 +145,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
             * A stored level the chosen model does not offer stays visible, or the select would
             * silently read as the agent's default while config.json still held the value.
             */}
-          {effort !== '' && !levels.includes(effort) && (
+          {effort !== "" && !levels.includes(effort) && (
             <option value={effort}>{effort} (not offered by this model)</option>
           )}
         </select>
@@ -153,7 +159,8 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
     agentId: AgentSettingsAgentId,
     label: string,
     model: string,
-  ): React.JSX.Element => {
+  ): React.JSX.Element =>
+  {
     // Data, not state: the list is a constant in this package, so there is nothing to load,
     // nothing to fail and nothing the dirty protocol has to know about.
     const selected = AgentModels.optionOf(agentId, model)
@@ -175,7 +182,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
             disabled={state.buffer === null || saving}
             value={model}
             onChange={(event) => ports.dispatch({
-              input: 'model',
+              input: "model",
               agentId,
               value: event.currentTarget.value,
             })}
@@ -189,7 +196,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
         {selected !== undefined && (
           <p className="jamat-configuration-agents__model-detail">
             {contextLabel(selected.context)} context
-            {selected.efforts.length > 0 && ` · effort: ${selected.efforts.join(', ')}`}
+            {selected.efforts.length > 0 && ` · effort: ${selected.efforts.join(", ")}`}
             {selected.note !== undefined && ` · ${selected.note}`}
           </p>
         )}
@@ -221,7 +228,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
             disabled={state.buffer === null || saving}
             value={settings.panelPercent}
             onChange={(event) => ports.dispatch({
-              input: 'contextPanelPercent',
+              input: "contextPanelPercent",
               agentId,
               value: Number(event.currentTarget.value),
             })}
@@ -244,7 +251,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
             disabled={state.buffer === null || saving}
             value={settings.autoPercent}
             onChange={(event) => ports.dispatch({
-              input: 'autoCompactPercent',
+              input: "autoCompactPercent",
               agentId,
               value: Number(event.currentTarget.value),
             })}
@@ -263,7 +270,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
           disabled={state.buffer === null || saving}
           checked={settings.enabled}
           onChange={(event) => ports.dispatch({
-            input: 'autoCompactEnabled',
+            input: "autoCompactEnabled",
             agentId,
             value: event.currentTarget.checked,
           })}
@@ -275,8 +282,8 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
   const values = state.buffer ?? AgentSettings.defaultValue()
   const providers = {
     claude: {
-      agentId: 'claude' as const,
-      label: 'Claude',
+      agentId: "claude" as const,
+      label: "Claude",
       tabId: claudeTabId,
       panelId: claudePanelId,
       yoloId: claudeId,
@@ -287,22 +294,22 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
       autoCompactId: claudeAutoCompactId,
       autoCompactEnabledId: claudeAutoCompactEnabledId,
       value: values.claude,
-      contextCompaction: AgentSettings.contextCompactionFor(values, 'claude'),
+      contextCompaction: AgentSettings.contextCompactionFor(values, "claude"),
       modelSyntax: (
         <>Claude also accepts aliases, so <code>opus</code> always means the newest Opus.</>
       ),
-      effortRule: 'The effort follows the model and reaches the same new sessions.',
+      effortRule: "The effort follows the model and reaches the same new sessions.",
       specialNote: (
         <>
           Claude also shows a Bypass Permissions warning on every launch. To skip it, set
-          {' '}<code>&quot;skipDangerousModePermissionPrompt&quot;: true</code> in your own
-          {' '}<code>~/.claude/settings.json</code>. Jamat does not write to that file.
+          {" "}<code>&quot;skipDangerousModePermissionPrompt&quot;: true</code> in your own
+          {" "}<code>~/.claude/settings.json</code>. Jamat does not write to that file.
         </>
       ),
     },
     codex: {
-      agentId: 'codex' as const,
-      label: 'Codex',
+      agentId: "codex" as const,
+      label: "Codex",
       tabId: codexTabId,
       panelId: codexPanelId,
       yoloId: codexId,
@@ -313,14 +320,14 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
       autoCompactId: codexAutoCompactId,
       autoCompactEnabledId: codexAutoCompactEnabledId,
       value: values.codex,
-      contextCompaction: AgentSettings.contextCompactionFor(values, 'codex'),
+      contextCompaction: AgentSettings.contextCompactionFor(values, "codex"),
       modelSyntax: <>Codex takes exact model ids.</>,
-      effortRule: 'Codex refuses an effort level its model does not support.',
+      effortRule: "Codex refuses an effort level its model does not support.",
       specialNote: null,
     },
     antigravity: {
-      agentId: 'antigravity' as const,
-      label: 'Antigravity',
+      agentId: "antigravity" as const,
+      label: "Antigravity",
       tabId: antigravityTabId,
       panelId: antigravityPanelId,
       yoloId: antigravityId,
@@ -331,9 +338,9 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
       autoCompactId: antigravityAutoCompactId,
       autoCompactEnabledId: antigravityAutoCompactEnabledId,
       value: values.antigravity,
-      contextCompaction: AgentSettings.contextCompactionFor(values, 'antigravity'),
+      contextCompaction: AgentSettings.contextCompactionFor(values, "antigravity"),
       modelSyntax: <>Antigravity takes any model id accepted by <code>agy --model</code> (see <code>agy models</code>).</>,
-      effortRule: 'The effort follows the model and reaches the same new sessions.',
+      effortRule: "The effort follows the model and reaches the same new sessions.",
       specialNote: null,
     },
   }
@@ -381,7 +388,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
                 )}
                 <p className="jamat-configuration-agents__note">
                   Yolo skips every permission prompt and pre-approves the session directory, so
-                  {' '}{activeProvider.label} can read, write and run whatever it decides to. It
+                  {" "}{activeProvider.label} can read, write and run whatever it decides to. It
                   applies to the next launch of every {activeProvider.label} session, including the
                   ones already on the tree.
                 </p>
@@ -395,14 +402,14 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
                   activeProvider.modelListId,
                   activeProvider.agentId,
                   activeProvider.label,
-                  activeProvider.value.model ?? '',
+                  activeProvider.value.model ?? "",
                 )}
                 {effortRow(
                   activeProvider.effortId,
                   activeProvider.agentId,
                   activeProvider.label,
-                  activeProvider.value.model ?? '',
-                  activeProvider.value.effort ?? '',
+                  activeProvider.value.model ?? "",
+                  activeProvider.value.effort ?? "",
                 )}
                 <p className="jamat-configuration-agents__note">
                   A default model is applied to the next NEW {activeProvider.label} session Jamat
@@ -411,7 +418,7 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
                   are a list Jamat was given, not a rule: any id can be typed, including one
                   released after this build. {activeProvider.modelSyntax} Whether a model exists is
                   the agent&apos;s own answer, and it will say so in its terminal.
-                  {' '}{activeProvider.effortRule}
+                  {" "}{activeProvider.effortRule}
                 </p>
               </ConfigurationSection>
               <ConfigurationSection title="Context">
@@ -438,10 +445,10 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
             id={processPriorityId}
             className="jamat-configuration-agents__effort"
             disabled={state.buffer === null || saving}
-            value={state.buffer === null ? 'below-normal' : AgentSettings.processPriorityOf(state.buffer)}
+            value={state.buffer === null ? "below-normal" : AgentSettings.processPriorityOf(state.buffer)}
             onChange={(event) => ports.dispatch({
-              input: 'processPriority',
-              value: event.currentTarget.value === 'normal' ? 'normal' : 'below-normal',
+              input: "processPriority",
+              value: event.currentTarget.value === "normal" ? "normal" : "below-normal",
             })}
           >
             <option value="below-normal">Below normal (recommended)</option>
@@ -461,14 +468,14 @@ export function AgentSettingsTab(props: ConfigurationTabProps): React.JSX.Elemen
           className="jamat-configuration__button"
           type="button"
           disabled={state.buffer === null || saving}
-          onClick={() => ports.dispatch({ input: 'reset' })}
+          onClick={() => ports.dispatch({ input: "reset" })}
         >Reset to default</button>
         <button
           className="jamat-configuration__button jamat-configuration__button--primary"
           type="button"
           disabled={!AgentSettingsModel.isModified(state) || saving}
-          onClick={() => ports.dispatch({ input: 'save' })}
-        >{saving ? 'Saving…' : 'Save'}</button>
+          onClick={() => ports.dispatch({ input: "save" })}
+        >{saving ? "Saving…" : "Save"}</button>
       </div>
     </div>
   )

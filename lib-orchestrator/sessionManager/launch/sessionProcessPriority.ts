@@ -69,10 +69,16 @@ export class SessionProcessPriority {
     catch (error) {
       // ESRCH is a process that ended between the listing and this call; the next listing says so.
       // POSIX refuses to raise a nice value back without privilege, which is reported like any refusal.
-      if (ErrnoCode.of(error) !== 'ESRCH')
+      if (!SessionProcessPriority.ended(error))
         this.report(`The priority of session process ${pid} could not be set to ${level}: ${ErrorText.of(error)}`)
       return false
     }
+  }
+
+  /** `os.setPriority` throws a SystemError whose `code` is `ERR_SYSTEM_ERROR`; the errno is in `info.code`. */
+  private static ended(error: unknown): boolean {
+    const info = typeof error === 'object' && error !== null && 'info' in error ? error.info : undefined
+    return ErrnoCode.of(error) === 'ESRCH' || ErrnoCode.of(info) === 'ESRCH'
   }
 
   private async setDescendants(pid: number, startedAt: number, priority: number, level: SessionProcessPriorityLevel): Promise<void> {

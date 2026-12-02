@@ -1,18 +1,18 @@
-import { Slug } from '../../../../../../lib-orchestrator/shared/slug'
-import { SessionGroups } from '../../../../../../lib-orchestrator/sessionManager/sessionGroups'
-import { AutomationStates } from '../../../../../../lib-orchestrator/sessionManager/automationStates'
+import { Slug } from "../../../../../../lib-orchestrator/shared/slug"
+import { SessionGroups } from "../../../../../../lib-orchestrator/sessionManager/sessionGroups"
+import { AutomationStates } from "../../../../../../lib-orchestrator/sessionManager/automationStates"
 import {
   SessionsGroupsState,
   type SessionGroup,
   type SessionGroupDefinition,
-} from '../../../../../shared/sessionsGroupsState'
+} from "../../../../../shared/sessionsGroupsState"
 import {
   SettingsCard,
   type SettingsCardEffect,
   type SettingsCardInput,
   type SettingsCardState,
   type SettingsCardStep,
-} from '../../settingsCard'
+} from "../../settingsCard"
 
 export type SessionGroupsList = readonly SessionGroupDefinition[]
 
@@ -21,10 +21,10 @@ export type SessionGroupsSettingsModelState = SettingsCardState<SessionGroupsLis
 export type SessionGroupsSettingsInput =
   | SettingsCardInput<SessionGroupsList>
   /** A new section, named by the person. Its id is derived here and never typed. */
-  | { input: 'add'; title: string }
-  | { input: 'rename'; id: SessionGroup; title: string }
-  | { input: 'move'; id: SessionGroup; delta: -1 | 1 }
-  | { input: 'remove'; id: SessionGroup }
+  | { input: "add"; title: string }
+  | { input: "rename"; id: SessionGroup; title: string }
+  | { input: "move"; id: SessionGroup; delta: -1 | 1 }
+  | { input: "remove"; id: SessionGroup }
 
 export type SessionGroupsSettingsEffect = SettingsCardEffect<SessionGroupsList>
 
@@ -42,12 +42,15 @@ export type SessionGroupsSettingsStep =
  * a rename change it would silently empty the section the person just renamed. What a rename changes
  * is the word on the heading, which is the thing they were actually asking to change.
  */
-export class SessionGroupsSettingsModel {
-  static initial(): SessionGroupsSettingsStep {
+export class SessionGroupsSettingsModel
+{
+  static initial(): SessionGroupsSettingsStep
+  {
     return SettingsCard.initial()
   }
 
-  static isModified(state: SessionGroupsSettingsModelState): boolean {
+  static isModified(state: SessionGroupsSettingsModelState): boolean
+  {
     return SettingsCard.isModified(state, (loaded, buffer) =>
       loaded.length === buffer.length
       && loaded.every((definition, index) =>
@@ -59,19 +62,22 @@ export class SessionGroupsSettingsModel {
    * case and it is not an error worth colouring the card red; it is a Save that would come back as
    * `invalid-section`, so the button says no and the reason stands beside it.
    */
-  static problemOf(state: SessionGroupsSettingsModelState): string | null {
+  static problemOf(state: SessionGroupsSettingsModelState): string | null
+  {
     return state.buffer === null ? null : SessionsGroupsState.problemOf(state.buffer)
   }
 
   /** Whether this row is one of the two that may be moved but never removed or renamed. */
-  static isFixed(definition: SessionGroupDefinition): boolean {
+  static isFixed(definition: SessionGroupDefinition): boolean
+  {
     return SessionGroups.isStructural(definition.id)
   }
 
   static transition(
     state: SessionGroupsSettingsModelState,
     input: SessionGroupsSettingsInput,
-  ): SessionGroupsSettingsStep {
+  ): SessionGroupsSettingsStep
+  {
     const shared = SettingsCard.transition<SessionGroupsList, SessionGroupsSettingsEffect>(
       state,
       input,
@@ -80,18 +86,18 @@ export class SessionGroupsSettingsModel {
     if (shared !== null) return shared
     if (state.buffer === null) return SettingsCard.step(state)
     const buffer = state.buffer
-    if (input.input === 'add')
+    if (input.input === "add")
       return SettingsCard.step({ ...state, buffer: SessionGroupsSettingsModel.added(buffer, input.title) })
-    else if (input.input === 'rename')
+    else if (input.input === "rename")
       return SettingsCard.step({
         ...state,
         buffer: buffer.map((definition) => definition.id === input.id
           ? { ...definition, title: input.title }
           : definition),
       })
-    else if (input.input === 'move')
+    else if (input.input === "move")
       return SettingsCard.step({ ...state, buffer: SessionGroupsSettingsModel.moved(buffer, input.id, input.delta) })
-    else if (input.input === 'remove')
+    else if (input.input === "remove")
       return SettingsCard.step({
         ...state,
         buffer: buffer.filter((definition) =>
@@ -113,7 +119,8 @@ export class SessionGroupsSettingsModel {
    * The four former bot section ids count as taken: the startup cleanup (`AutomationGroupsCleanup`)
    * would delete such a section.
    */
-  private static added(buffer: SessionGroupsList, title: string): SessionGroupsList {
+  private static added(buffer: SessionGroupsList, title: string): SessionGroupsList
+  {
     const trimmed = title.trim()
     const base = Slug.of(trimmed).slice(0, SessionGroups.idMaxLengthConst)
     if (base.length === 0 || !SessionGroups.isTitle(trimmed)) return buffer
@@ -128,7 +135,8 @@ export class SessionGroupsSettingsModel {
     buffer: SessionGroupsList,
     id: SessionGroup,
     delta: -1 | 1,
-  ): SessionGroupsList {
+  ): SessionGroupsList
+  {
     const index = buffer.findIndex((definition) => definition.id === id)
     const target = index + delta
     if (index < 0 || target < 0 || target >= buffer.length) return buffer

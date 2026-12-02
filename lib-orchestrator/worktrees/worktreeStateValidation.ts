@@ -89,7 +89,7 @@ const phase = z.enum(['active', 'finishing', 'waiting', 'landed', 'kept', 'remov
 const step = z.enum(['syncing', 'worker-resolving', 'checking', 'reviewing', 'awaiting-idle', 'committing', 'verifying', 'disposing', 'stopping-worker', 'removing', 'recording'])
 const wait = z.strictObject({ kind: z.enum(['review', 'waiting-for-review', 'conflict-person', 'checks-failed', 'repository-busy',
   'published-with-differences', 'worker-lost', 'changed-outside', 'removal-blocked', 'host-unhealthy', 'svn-failed', 'locked',
-  'auth', 'pinned-external', 'partially-landed', 'never-started', 'worker-busy']), reason: z.string(), at: time })
+  'auth', 'pinned-external', 'partially-landed', 'never-started', 'worker-busy', 'discard-requested']), reason: z.string(), at: time })
 // Peer views carry additive presentation fields; only persisted lifecycle data uses strict objects.
 const view = z.object({ version: count, phase, step: step.optional(), wait: wait.optional(), outOfDate: count,
   conflicts: count, summary: z.string() }).refine((value) => value.phase === 'finishing' ? value.step !== undefined && value.wait === undefined
@@ -191,9 +191,12 @@ export class WorktreeStateValidation {
     return WorktreePublication.retain(ConflictJournals.migrate({ ...state, execution: parsedExecution.success ? WorktreeStateValidation.execution(parsedExecution.data) : undefined }))
   }
 
-  /** The waits that stand outside a Finish step: a worker lost while no Finish ran has no step to wait in (UA1-J14R-1). */
+  /**
+   * The waits that stand outside a Finish step: a worker lost while no Finish ran has no step to wait in (UA1-J14R-1),
+   * and a worker's Discard request waits for the person before any Finish.
+   */
   private static stepless(kind: WorktreeWaitKind | undefined): boolean {
-    return kind === 'published-with-differences' || kind === 'svn-failed' || kind === 'worker-lost'
+    return kind === 'published-with-differences' || kind === 'svn-failed' || kind === 'worker-lost' || kind === 'discard-requested'
   }
 
   /** An older record flagged a refused Stop without naming its run; the flag belonged to the run it held. */

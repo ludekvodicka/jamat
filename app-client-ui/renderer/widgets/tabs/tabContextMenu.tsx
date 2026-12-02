@@ -1,17 +1,17 @@
-import { TerminalTargetCodec } from '../../../shared/terminalTarget'
+import { TerminalTargetCodec } from "../../../shared/terminalTarget"
 import type {
   SessionAgentId,
   SessionColorName,
   SessionOperation,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { AppCommands, type CommandDescriptor, type CommandId } from '../../../shared/commands'
-import { LauncherLabels } from '../../overlays/launcher/launcherLabels'
-import { PanelKeysConst } from '../../../shared/tabTransfer'
-import type { CommandRegistry } from '../../commands/commandRegistry'
-import { SessionCommandRun } from '../../commands/sessionCommandRun'
-import { CommandMenuEntries } from '../commandMenuEntries'
-import { ContextMenu, type ContextMenuPosition } from '../contextMenu'
-import './tabContextMenu.css'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { AppCommands, type CommandDescriptor, type CommandId } from "../../../shared/commands"
+import { LauncherLabels } from "../../overlays/launcher/launcherLabels"
+import { PanelKeysConst } from "../../../shared/tabTransfer"
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import { SessionCommandRun } from "../../commands/sessionCommandRun"
+import { CommandMenuEntries } from "../commandMenuEntries"
+import { ContextMenu, type ContextMenuPosition } from "../contextMenu"
+import "./tabContextMenu.css"
 
 export type TabContextMenuPosition = ContextMenuPosition
 
@@ -42,18 +42,21 @@ export interface TabSessionFacts {
 }
 
 /** Labels that name the session's own agent, shared by the tab menu and the sessions tree's menu. */
-export class SessionMenuLabels {
+export class SessionMenuLabels
+{
   /**
    * `session.newBeside` and `session.newReferenceBeside` keep the session's agent, so inside
    * `New session` they read with that agent's name; `session.fork` names the agent it forks in.
    */
-  static of(agentId: SessionAgentId | null): (id: CommandId) => string | undefined {
-    return (id) => {
-      if (id === 'session.newBeside')
-        return agentId === null ? 'Choose agent…' : LauncherLabels.agentLabelOf(agentId)
-      else if (id === 'session.newReferenceBeside')
+  static of(agentId: SessionAgentId | null): (id: CommandId) => string | undefined
+  {
+    return (id) =>
+    {
+      if (id === "session.newBeside")
+        return agentId === null ? "Choose agent…" : LauncherLabels.agentLabelOf(agentId)
+      else if (id === "session.newReferenceBeside")
         return agentId === null ? undefined : `New ${LauncherLabels.agentLabelOf(agentId)} reference session`
-      else if (id === 'session.fork')
+      else if (id === "session.fork")
         return agentId === null ? undefined : `Fork session (${LauncherLabels.agentLabelOf(agentId)})`
       else
         return undefined
@@ -78,7 +81,8 @@ export function TabContextMenu(props: {
   /** Whether this is the window's provisional tab, which is the only one worth keeping open. */
   preview: boolean
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const target = TerminalTargetCodec.read(props.params)?.target
   const endpoint = target ? TerminalTargetCodec.endpointOf(target) : null
   return (
@@ -99,9 +103,11 @@ export function TabContextMenu(props: {
            * with no focus change, so the window's `blur` listener leaves the menu standing - drawn
            * for session A, filtered against A's `admits`, and running on B.
            */
-          run: (id) => {
+          run: (id) =>
+          {
             const sessionId = target?.sessionId ?? null
-            if (sessionId === null || !SessionCommandRun.targets(id)) {
+            if (sessionId === null || !SessionCommandRun.targets(id))
+            {
               // Everything left here runs with no argument. A value-carrying command reaching this
               // branch is a catalog edit nobody followed through - `project.openFolder` gaining the
               // `contextMenu` surface is one word - and running it bare throws `undefined.path`
@@ -114,7 +120,7 @@ export function TabContextMenu(props: {
             SessionCommandRun.at(props.commands, id, sessionId, endpoint ?? undefined)
           },
           labelOf: SessionMenuLabels.of(props.facts?.agentId ?? null),
-          setColor: (color) => props.commands.execute('session.setColor', {
+          setColor: (color) => props.commands.execute("session.setColor", {
             color,
             ...(target ? { sessionId: target.sessionId, ...(endpoint ? { remoteEndpointId: endpoint } : {}) } : {}),
           }),
@@ -130,13 +136,15 @@ export function TabContextMenu(props: {
  * the items and `CommandMenuEntries` draws them; what neither can know is which panel the menu was
  * opened on and what the session behind it admits.
  */
-class TabContextMenuItems {
+class TabContextMenuItems
+{
   static forPanel(
     panelKey: string | null,
     params: Record<string, unknown>,
     facts: TabSessionFacts | null,
     preview: boolean,
-  ): readonly CommandDescriptor[] {
+  ): readonly CommandDescriptor[]
+  {
     // A session panel and nothing else: a file viewer carries a `sessionId` too, and forking from a
     // file is not a thing.
     const onSession = panelKey === PanelKeysConst.terminal && facts !== null
@@ -145,56 +153,56 @@ class TabContextMenuItems {
     // The four below open the create card, and a card has to open somewhere: a session that names no
     // directory - one the control API founded without one - has no place to hand it.
     const placed = facts !== null && facts.directoryPath !== null
-    return AppCommands.forSurface('contextMenu')
+    return AppCommands.forSurface("contextMenu")
       // No admits gate on purpose: an ended or lost session is still renameable.
-      .filter((descriptor) => descriptor.id !== 'session.details' || onSession)
-      .filter((descriptor) => descriptor.id !== 'session.setColor' || onSession)
-      .filter((descriptor) => descriptor.id !== 'session.clearAutomationState' || onSession && facts.hasAutomationState)
-      .filter((descriptor) => descriptor.id !== 'session.newBeside'
-        || onSession && placed && admits('newBeside'))
+      .filter((descriptor) => descriptor.id !== "session.details" || onSession)
+      .filter((descriptor) => descriptor.id !== "session.setColor" || onSession)
+      .filter((descriptor) => descriptor.id !== "session.clearAutomationState" || onSession && facts.hasAutomationState)
+      .filter((descriptor) => descriptor.id !== "session.newBeside"
+        || onSession && placed && admits("newBeside"))
       // Only ever OTHER agents: the one this tab already runs is not an alternative to itself.
-      .filter((descriptor) => descriptor.id !== 'session.newInClaude'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'claude')
-      .filter((descriptor) => descriptor.id !== 'session.newInCodex'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'codex')
-      .filter((descriptor) => descriptor.id !== 'session.newInAntigravity'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'antigravity')
-      .filter((descriptor) => descriptor.id !== 'session.newReferenceBeside'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined)
-      .filter((descriptor) => descriptor.id !== 'session.newReferenceInClaude'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'claude')
-      .filter((descriptor) => descriptor.id !== 'session.newReferenceInCodex'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'codex')
-      .filter((descriptor) => descriptor.id !== 'session.newReferenceInAntigravity'
-        || onSession && placed && admits('newBeside') && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== 'antigravity')
-      .filter((descriptor) => descriptor.id !== 'session.fork'
-        || onSession && placed && admits('fork') && facts?.agentId !== 'antigravity')
+      .filter((descriptor) => descriptor.id !== "session.newInClaude"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "claude")
+      .filter((descriptor) => descriptor.id !== "session.newInCodex"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "codex")
+      .filter((descriptor) => descriptor.id !== "session.newInAntigravity"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "antigravity")
+      .filter((descriptor) => descriptor.id !== "session.newReferenceBeside"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined)
+      .filter((descriptor) => descriptor.id !== "session.newReferenceInClaude"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "claude")
+      .filter((descriptor) => descriptor.id !== "session.newReferenceInCodex"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "codex")
+      .filter((descriptor) => descriptor.id !== "session.newReferenceInAntigravity"
+        || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "antigravity")
+      .filter((descriptor) => descriptor.id !== "session.fork"
+        || onSession && placed && admits("fork") && facts?.agentId !== "antigravity")
       // Resume uses the selected record directly; only creation commands need a launcher binding.
-      .filter((descriptor) => descriptor.id !== 'session.resume'
-        || onSession && admits('restart') && facts?.ended === true)
-      .filter((descriptor) => descriptor.id !== 'session.restart'
-        || onSession && admits('restart') && facts?.ended === false)
-      .filter((descriptor) => descriptor.id !== 'session.compact' || onSession && admits('compact'))
-      .filter((descriptor) => descriptor.id !== 'session.showActions' || onSession)
+      .filter((descriptor) => descriptor.id !== "session.resume"
+        || onSession && admits("restart") && facts?.ended === true)
+      .filter((descriptor) => descriptor.id !== "session.restart"
+        || onSession && admits("restart") && facts?.ended === false)
+      .filter((descriptor) => descriptor.id !== "session.compact" || onSession && admits("compact"))
+      .filter((descriptor) => descriptor.id !== "session.showActions" || onSession)
       // The todo list and processes view are local to this computer; a paired computer's tab has neither here.
-      .filter((descriptor) => (descriptor.id !== 'session.showTodos' && descriptor.id !== 'session.showProcesses')
-        || onSession && TerminalTargetCodec.read(params)?.target.kind !== 'remote')
+      .filter((descriptor) => (descriptor.id !== "session.showTodos" && descriptor.id !== "session.showProcesses")
+        || onSession && TerminalTargetCodec.read(params)?.target.kind !== "remote")
       // The row's Finish runs on this computer's tree, so a paired computer's tab has none here.
-      .filter((descriptor) => descriptor.id !== 'session.finish'
-        || onSession && facts?.finish === true && TerminalTargetCodec.read(params)?.target.kind !== 'remote')
-      .filter((descriptor) => (descriptor.id !== 'session.commitSvn' && descriptor.id !== 'session.commitGit')
+      .filter((descriptor) => descriptor.id !== "session.finish"
+        || onSession && facts?.finish === true && TerminalTargetCodec.read(params)?.target.kind !== "remote")
+      .filter((descriptor) => (descriptor.id !== "session.commitSvn" && descriptor.id !== "session.commitGit")
         || onSession && facts?.live === true)
-      .filter((descriptor) => descriptor.id !== 'tab.copyProjectFolder'
+      .filter((descriptor) => descriptor.id !== "tab.copyProjectFolder"
         || facts?.directoryPath !== null && facts?.directoryPath !== undefined)
       // The main process opens a session of THIS computer; a paired computer's path means nothing here.
-      .filter((descriptor) => descriptor.id !== 'session.openInVsCode'
-        || onSession && placed && TerminalTargetCodec.read(params)?.target.kind !== 'remote')
+      .filter((descriptor) => descriptor.id !== "session.openInVsCode"
+        || onSession && placed && TerminalTargetCodec.read(params)?.target.kind !== "remote")
       // A session and nothing else, the same gate the details dialog takes: a file viewer carries a
       // `sessionId` too, and no admits gate either - an ended session is still worth naming.
-      .filter((descriptor) => descriptor.id !== 'session.copyReference' || onSession)
-      .filter((descriptor) => descriptor.id !== 'tab.keepOpen' || preview)
-      .filter((descriptor) => descriptor.id !== 'tab.openProjectFolder'
-        || typeof params.sessionId === 'string' && params.sessionId.length > 0)
-      .filter((descriptor) => descriptor.id !== 'tab.moveToNewWindow' || panelKey !== PanelKeysConst.welcome)
+      .filter((descriptor) => descriptor.id !== "session.copyReference" || onSession)
+      .filter((descriptor) => descriptor.id !== "tab.keepOpen" || preview)
+      .filter((descriptor) => descriptor.id !== "tab.openProjectFolder"
+        || typeof params.sessionId === "string" && params.sessionId.length > 0)
+      .filter((descriptor) => descriptor.id !== "tab.moveToNewWindow" || panelKey !== PanelKeysConst.welcome)
   }
 }

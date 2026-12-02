@@ -28,6 +28,7 @@ import { LocalHostConnection } from '../hostClient/hostConnection'
 import { TerminalAttachSocket } from '../hostClient/terminalAttachSocket'
 import { CommandInvoker } from '../shared/commandInvoker'
 import { OrchestratorPaths } from '../shared/orchestratorPaths'
+import { WindowsHeldFile } from '../shared/windowsHeldFile'
 import { SvnInvoker } from '../svn/svnInvoker'
 import { SvnWorktreeManager } from '../svn/svnWorktreeManager'
 import { LandedRows } from '../worktrees/worktreeLanding'
@@ -104,6 +105,15 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       startedAt: 1_000,
       ...overrides,
     }
+  }
+
+  /**
+   * A directory at the records path fails the rename with EPERM on Windows, which WindowsHeldFile
+   * retries for about 2.5 s; one attempt reaches the same refusal, as it does on other platforms.
+   */
+  function unretriedHeldFiles(): void {
+    const retried = vi.spyOn(WindowsHeldFile, 'retried').mockImplementation((operation) => operation())
+    onTestFinished(() => retried.mockRestore())
   }
 
   /**
@@ -1652,10 +1662,13 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     // The first listing is held so the attach is asked for after `writable` and before anything has
     // bound `history-input` to its runtime. That ordering used to arrive only under a loaded full
     // suite, and failed there; held, it arrives on every run.
+    // The client boots `start()` unawaited, as the app does: awaited, it waits on the held listing
+    // until the 15 s request timeout instead of the release below.
     const listing = context.host.hold('runtime.list')
-    await client.start()
+    const started = client.start()
     await writable(client)
     listing.release()
+    await started
     await reconciled(client)
     expect((await client.manager.terminals.attach('history-panel', { sessionId: live.runtimeSessionId, size: null }, {
       source: 'local', onFrame: () => undefined,
@@ -3034,6 +3047,10 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.behind).toBe(1), { timeout: 15_000 })
     expect(removedItself).toEqual([])
     await run(owner, ['update'])
+    // The clock moves past the 10 s hold-off of the last `holds` read instead of the test waiting it out.
+    const realNow = Date.now.bind(Date)
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + LandedRows.holdsRefreshMillisecondsConst)
+    onTestFinished(() => clock.mockRestore())
     await vi.waitFor(() => expect(sessionOf(client, 'landed')).toBeUndefined(), { timeout: 30_000, interval: 250 })
     expect(removedItself).toEqual(['landed'])
     expect(storedRecord(context, 'landed')).toBeUndefined()
@@ -5150,6 +5167,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const recordsFile = OrchestratorPaths.sessionRecordsFile(context.configIdentity, 'development')
     rmSync(recordsFile, { force: true })
     mkdirSync(recordsFile, { recursive: true })
+    unretriedHeldFiles()
     // The next poll finds the runtime dead and tries to write the record that says so.
     const running = context.runtimes.get(created.sessionId)
     if (!running) throw new Error('the fake Host lost the runtime it created')

@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from 'react'
-import type { AccountCallersView } from '../../../lib-orchestrator/agentAccounts/accountBrokerApi.types'
-import { AppControl } from '../ipc/appControl'
-import { IpcSnapshotReader } from '../ipc/ipcSnapshotReader'
-import { UsageModel } from './usageModel'
+import { useEffect, useRef, useState } from "react"
+import type { AccountCallersView } from "../../../lib-orchestrator/agentAccounts/accountBrokerApi.types"
+import { AppControl } from "../ipc/appControl"
+import { IpcSnapshotReader } from "../ipc/ipcSnapshotReader"
+import { UsageModel } from "./usageModel"
 
 /** Tools > Usage > Callers: who asked the account broker in the last days, as the library summarized it. */
-export function CallersTab(): React.JSX.Element {
+export function CallersTab(): React.JSX.Element
+{
   const [view, setView] = useState<AccountCallersView | null>(null)
   const [error, setError] = useState<string | null>(null)
-  useEffect(() => new IpcSnapshotReader({ subject: 'Callers',
-    read: () => AppControl.value('usage.callers', {}),
+  useEffect(() => new IpcSnapshotReader({ subject: "Callers",
+    read: () => AppControl.value("usage.callers", {}),
     subscribe: changed => window.appClient.onUsageCallersChanged(changed),
     reportError: message => console.error(message),
   }, setView, setError).start(), [])
@@ -35,7 +36,7 @@ export function CallersTab(): React.JSX.Element {
           <td className="jamat-usage__number">{caller.calls}</td>
           <td className="jamat-usage__number">{caller.fallbacks}</td>
           <td>{`interactive ${caller.purposes.interactive} · background ${caller.purposes.background}`}</td>
-          <td>{caller.accounts.map(account => `${account.label} ${account.calls}`).join(' · ')}</td>
+          <td>{caller.accounts.map(account => `${account.label} ${account.calls}`).join(" · ")}</td>
         </tr>)}</tbody>
       </table>
       <h3>Recent calls</h3>
@@ -47,7 +48,7 @@ export function CallersTab(): React.JSX.Element {
           <td>{entry.caller}</td>
           <td>{entry.purpose}</td>
           <td>{entry.accountLabel}</td>
-          <td>{entry.fallback ? `Fallback: ${entry.reason}` : 'Chosen'}</td>
+          <td>{entry.fallback ? `Fallback: ${entry.reason}` : "Chosen"}</td>
           <td className="jamat-usage__number">{`${entry.durationMs} ms`}</td>
         </tr>)}</tbody>
       </table>
@@ -56,14 +57,16 @@ export function CallersTab(): React.JSX.Element {
 }
 
 /** The broker command of this instance as the orchestrator built it, to paste into a client's setting. */
-function BrokerCommand({ command }: { command: string | null }): React.JSX.Element {
+function BrokerCommand({ command }: { command: string | null }): React.JSX.Element
+{
   const [copied, setCopied] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   if (command === null)
     return <p className="jamat-usage__empty">The Jamat CLI skill link is missing, so this Jamat has no broker command to copy.</p>
-  async function copy(text: string): Promise<void> {
+  async function copy(text: string): Promise<void>
+  {
     setCopied(false)
     setProblem(null)
     const written = await window.appClient.clipboard.writeText(text)

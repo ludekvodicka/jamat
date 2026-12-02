@@ -1,10 +1,10 @@
-import type { SessionHistoryOpenSpec } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { HistoricSession, HistoricSessionGroup } from '../../../../shared/historicSessions'
+import type { SessionHistoryOpenSpec } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { HistoricSession, HistoricSessionGroup } from "../../../../shared/historicSessions"
 
 export interface HistoricSessionRow extends HistoricSession {
   key: string
-  root: HistoricSessionGroup['root']
-  project: HistoricSessionGroup['project']
+  root: HistoricSessionGroup["root"]
+  project: HistoricSessionGroup["project"]
   label: string
   createdLabel: string
   lastUsedLabel: string
@@ -17,12 +17,13 @@ export interface HistoricSessionRow extends HistoricSession {
   searchText: string
 }
 
-export class HistoricSessionsModel {
-  static readonly rangesConst = ['1d', '2d', '7d', '1m', 'all'] as const
-  static readonly sourcesConst = ['AppJamat', 'All'] as const
+export class HistoricSessionsModel
+{
+  static readonly rangesConst = ["1d", "2d", "7d", "1m", "all"] as const
+  static readonly sourcesConst = ["AppJamat", "All"] as const
 
   private static readonly dateFormatterConst = new Intl.DateTimeFormat(undefined, {
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit',
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
   })
   /** A conversation's own id, wherever it sits in a word: alone, in a file name, or in a path. */
   private static readonly idPatternConst =
@@ -30,22 +31,26 @@ export class HistoricSessionsModel {
   /** What a transcript is called on disk, for the words that are a file name rather than an id. */
   private static readonly transcriptSuffixConst = /\.(jsonl|json)$/i
 
-  static lastUsedSince(range: typeof HistoricSessionsModel.rangesConst[number], now = Date.now()): number | null {
-    switch (range) {
-      case '1d': return now - 86_400_000
-      case '2d': return now - 2 * 86_400_000
-      case '7d': return now - 7 * 86_400_000
-      case '1m': return now - 30 * 86_400_000
-      case 'all': return null
+  static lastUsedSince(range: typeof HistoricSessionsModel.rangesConst[number], now = Date.now()): number | null
+  {
+    switch (range)
+    {
+      case "1d": return now - 86_400_000
+      case "2d": return now - 2 * 86_400_000
+      case "7d": return now - 7 * 86_400_000
+      case "1m": return now - 30 * 86_400_000
+      case "all": return null
       default: throw new Error(`Unknown history range: ${String(range)}`)
     }
   }
 
-  static rows(root: HistoricSessionGroup['root'], project: HistoricSessionGroup['project'], sessions: readonly HistoricSession[]): HistoricSessionRow[] {
-    return sessions.map((session) => {
+  static rows(root: HistoricSessionGroup["root"], project: HistoricSessionGroup["project"], sessions: readonly HistoricSession[]): HistoricSessionRow[]
+  {
+    return sessions.map((session) =>
+    {
       const label = session.title || session.firstUserMessage || session.nativeSessionId
       const createdLabel = HistoricSessionsModel.dateFormatterConst.format(session.createdAt)
-      const lastUsedLabel = session.lastActivity === null ? 'Unknown'
+      const lastUsedLabel = session.lastActivity === null ? "Unknown"
         : HistoricSessionsModel.dateFormatterConst.format(session.lastActivity)
       return {
         ...session,
@@ -57,7 +62,7 @@ export class HistoricSessionsModel {
         // fallback would stop being findable by that name the day the fallback order changes.
         searchText: [root.label, root.path, project.name, project.path, label, session.title,
           session.agentId, session.model, session.nativeSessionId, createdLabel,
-          lastUsedLabel].join(' ').toLocaleLowerCase(),
+          lastUsedLabel].join(" ").toLocaleLowerCase(),
       }
     })
   }
@@ -68,25 +73,28 @@ export class HistoricSessionsModel {
    * `~`; a foreign transcript AppJamat never ran has neither. Nothing here is running: both sources
    * list what ENDED, and a session still running belongs to the sessions tree.
    */
-  private static ending(session: HistoricSession): Pick<HistoricSessionRow, 'endedLabel' | 'endedInstant' | 'endedTitle' | 'endedOrder'> {
+  private static ending(session: HistoricSession): Pick<HistoricSessionRow, "endedLabel" | "endedInstant" | "endedTitle" | "endedOrder">
+  {
     if (session.endedAt !== null)
       return { endedLabel: HistoricSessionsModel.dateFormatterConst.format(session.endedAt),
-        endedInstant: session.endedAt, endedTitle: 'End recorded by AppJamat', endedOrder: session.endedAt }
+        endedInstant: session.endedAt, endedTitle: "End recorded by AppJamat", endedOrder: session.endedAt }
     if (session.lastActivity !== null)
       return { endedLabel: `~${HistoricSessionsModel.dateFormatterConst.format(session.lastActivity)}`,
-        endedInstant: session.lastActivity, endedTitle: 'No end was recorded; this is the last use',
+        endedInstant: session.lastActivity, endedTitle: "No end was recorded; this is the last use",
         endedOrder: session.lastActivity }
-    return { endedLabel: 'Unknown', endedInstant: null, endedTitle: 'Neither an end nor a last use was recorded',
+    return { endedLabel: "Unknown", endedInstant: null, endedTitle: "Neither an end nor a last use was recorded",
       endedOrder: session.createdAt }
   }
 
-  static sorted(rows: readonly HistoricSessionRow[]): HistoricSessionRow[] {
+  static sorted(rows: readonly HistoricSessionRow[]): HistoricSessionRow[]
+  {
     return [...rows].sort((a, b) => b.endedOrder - a.endedOrder
       || (b.lastActivity ?? 0) - (a.lastActivity ?? 0)
       || b.createdAt - a.createdAt || a.key.localeCompare(b.key))
   }
 
-  static filtered(rows: readonly HistoricSessionRow[], query: string): HistoricSessionRow[] {
+  static filtered(rows: readonly HistoricSessionRow[], query: string): HistoricSessionRow[]
+  {
     const words = query.trim().split(/\s+/).filter(Boolean)
       .map((word) => HistoricSessionsModel.wordOf(word))
     return rows.filter((row) => words.every((word) => row.searchText.includes(word)))
@@ -104,17 +112,19 @@ export class HistoricSessionsModel {
    * A word that is a transcript file name without an id keeps its stem for the same reason. Nothing
    * else is touched: a path typed to find a project is still matched against the path.
    */
-  static wordOf(word: string): string {
+  static wordOf(word: string): string
+  {
     const id = HistoricSessionsModel.idPatternConst.exec(word)
     if (id !== null) return id[0].toLocaleLowerCase()
     if (!HistoricSessionsModel.transcriptSuffixConst.test(word)) return word.toLocaleLowerCase()
     const leaf = word.split(/[\\/]/).at(-1) ?? word
-    return leaf.replace(HistoricSessionsModel.transcriptSuffixConst, '').toLocaleLowerCase()
+    return leaf.replace(HistoricSessionsModel.transcriptSuffixConst, "").toLocaleLowerCase()
   }
 
-  static spec(row: HistoricSessionRow, action: NonNullable<SessionHistoryOpenSpec['action']>): SessionHistoryOpenSpec {
+  static spec(row: HistoricSessionRow, action: NonNullable<SessionHistoryOpenSpec["action"]>): SessionHistoryOpenSpec
+  {
     return {
-      directory: { mode: 'project', categoryId: row.root.id, projectPath: row.project.path },
+      directory: { mode: "project", categoryId: row.root.id, projectPath: row.project.path },
       agentId: row.agentId,
       nativeSessionId: row.nativeSessionId,
       providerName: row.label,

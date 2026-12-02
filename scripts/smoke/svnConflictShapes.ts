@@ -418,7 +418,7 @@ export class ConflictShapesSpike {
    * the new place the other commit's log names (`--accept recommended`); a plain incoming delete names
    * no place and offers no keep-both, and a keep-both sent anyway changes nothing.
    */
-  async moves(outcomes: ReadonlyMap<string, SpikeOutcome> = new Map()): Promise<void> {
+  private async moves(outcomes: ReadonlyMap<string, SpikeOutcome>): Promise<void> {
     const { check } = this.deps
     const cases = [...ConflictShapesSpike.casesConst.filter((spikeCase) => spikeCase.name === 'moved-vs-edit' || spikeCase.name === 'edit-vs-delete'),
       ConflictShapesSpike.incomingMoveConst]

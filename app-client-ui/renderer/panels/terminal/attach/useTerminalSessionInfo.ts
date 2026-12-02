@@ -1,14 +1,14 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from "react"
 
 import type {
   RemoteConnectionsSnapshot,
-} from '../../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
+} from "../../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
 import type {
   SessionInfo,
   SessionsSnapshot,
-} from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { type TerminalTarget, TerminalTargetCodec } from '../../../../shared/terminalTarget'
-import type { SnapshotStore } from '../../../ipc/snapshotStore'
+} from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { type TerminalTarget, TerminalTargetCodec } from "../../../../shared/terminalTarget"
+import type { SnapshotStore } from "../../../ipc/snapshotStore"
 
 /**
  * This session's record, as the panel drawing it sees it.
@@ -27,18 +27,21 @@ export function useTerminalSessionInfo(
   local: SnapshotStore<SessionsSnapshot>,
   remote: SnapshotStore<RemoteConnectionsSnapshot>,
   target: TerminalTarget,
-): SessionInfo | null {
+): SessionInfo | null
+{
   const endpointId = TerminalTargetCodec.endpointOf(target)
   const sessionId = target.sessionId
   const kept = useRef<{ info: SessionInfo; shape: string } | null>(null)
-  const read = useCallback((): SessionInfo | null => {
+  const read = useCallback((): SessionInfo | null =>
+  {
     const found = endpointId === null
       ? local.current().snapshot?.sessions
         .find((session) => session.sessionId === sessionId) ?? null
       : remote.current().snapshot?.outbound
         .find((entry) => entry.remoteEndpointId === endpointId)
         ?.sessions?.sessions.find((session) => session.sessionId === sessionId) ?? null
-    if (found === null) {
+    if (found === null)
+    {
       kept.current = null
       return null
     }
@@ -47,10 +50,12 @@ export function useTerminalSessionInfo(
     kept.current = { info: found, shape }
     return found
   }, [local, remote, endpointId, sessionId])
-  const subscribe = useCallback((listener: () => void) => {
+  const subscribe = useCallback((listener: () => void) =>
+  {
     const offLocal = local.subscribe(listener)
     const offRemote = remote.subscribe(listener)
-    return () => {
+    return () =>
+    {
       offLocal()
       offRemote()
     }
@@ -67,18 +72,22 @@ export function useTerminalHostInstance(
   local: SnapshotStore<SessionsSnapshot>,
   remote: SnapshotStore<RemoteConnectionsSnapshot>,
   target: TerminalTarget,
-): string | null {
+): string | null
+{
   const endpointId = TerminalTargetCodec.endpointOf(target)
-  const read = useCallback((): string | null => {
+  const read = useCallback((): string | null =>
+  {
     const host = endpointId === null
       ? local.current().snapshot?.host
       : remote.current().snapshot?.outbound.find((entry) => entry.remoteEndpointId === endpointId)?.sessions?.host
-    return host?.presence === 'running' ? host.hostInstanceId : null
+    return host?.presence === "running" ? host.hostInstanceId : null
   }, [local, remote, endpointId])
-  const subscribe = useCallback((listener: () => void) => {
+  const subscribe = useCallback((listener: () => void) =>
+  {
     const offLocal = local.subscribe(listener)
     const offRemote = remote.subscribe(listener)
-    return () => {
+    return () =>
+    {
       offLocal()
       offRemote()
     }

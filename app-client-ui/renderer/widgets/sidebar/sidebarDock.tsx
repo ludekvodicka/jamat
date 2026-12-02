@@ -1,7 +1,7 @@
-import { useRef } from 'react'
+import { useRef } from "react"
 
-import { type SidebarSide, SidebarsState } from '../../../shared/sidebarsState'
-import './sidebarDock.css'
+import { type SidebarSide, SidebarsState } from "../../../shared/sidebarsState"
+import "./sidebarDock.css"
 
 /**
  * A side surface with a header, a body and a splitter. It knows nothing about where its content
@@ -23,13 +23,14 @@ export function SidebarDock(props: {
   children: React.ReactNode
   onResize: (width: number) => void
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const drag = useRef<{ pointerId: number; startX: number; startWidth: number } | null>(null)
   const side = props.side
 
   return (
     <aside
-      className={`jamat-sidebar jamat-sidebar--${side}${props.hidden ? ' jamat-sidebar--hidden' : ''}`}
+      className={`jamat-sidebar jamat-sidebar--${side}${props.hidden ? " jamat-sidebar--hidden" : ""}`}
       style={{ width: props.width }}
       aria-label={props.title}
       aria-hidden={props.hidden}
@@ -53,19 +54,22 @@ export function SidebarDock(props: {
         aria-orientation="vertical"
         aria-label={`Resize ${props.title}`}
         tabIndex={0}
-        onPointerDown={(event) => {
+        onPointerDown={(event) =>
+        {
           // Pointer capture rather than window listeners: V1's splitter lost its mouseup to an
           // alt-tab and went on resizing against a closure that was gone.
           event.currentTarget.setPointerCapture(event.pointerId)
           drag.current = { pointerId: event.pointerId, startX: event.clientX, startWidth: props.width }
         }}
-        onPointerMove={(event) => {
+        onPointerMove={(event) =>
+        {
           const active = drag.current
           if (!active || active.pointerId !== event.pointerId)
             return
           props.onResize(SidebarDockDrag.widthOf(side, active.startWidth, event.clientX - active.startX))
         }}
-        onPointerUp={(event) => {
+        onPointerUp={(event) =>
+        {
           event.currentTarget.releasePointerCapture(event.pointerId)
           drag.current = null
         }}
@@ -73,7 +77,8 @@ export function SidebarDock(props: {
         // pointer (a native window drag, a system dialog, an alt-tab) left a live drag record, and
         // a later buttonless move across the splitter resized the sidebar and stored the jump.
         onLostPointerCapture={() => { drag.current = null }}
-        onKeyDown={(event) => {
+        onKeyDown={(event) =>
+        {
           const step = SidebarDockDrag.stepOf(event.key)
           if (step === 0)
             return
@@ -85,23 +90,26 @@ export function SidebarDock(props: {
   )
 }
 
-class SidebarDockDrag {
+class SidebarDockDrag
+{
   private static readonly keyStepConst = 16
 
   /** The splitter sits on the inner edge, so the right sidebar grows as the pointer moves left. */
-  static widthOf(side: SidebarSide, startWidth: number, deltaX: number): number {
-    if (side === 'left')
+  static widthOf(side: SidebarSide, startWidth: number, deltaX: number): number
+  {
+    if (side === "left")
       return SidebarsState.clamp(startWidth + deltaX)
-    else if (side === 'right')
+    else if (side === "right")
       return SidebarsState.clamp(startWidth - deltaX)
     else
       throw new Error(`Unknown sidebar side: ${JSON.stringify(side)}`)
   }
 
-  static stepOf(key: string): number {
-    if (key === 'ArrowLeft')
+  static stepOf(key: string): number
+  {
+    if (key === "ArrowLeft")
       return -SidebarDockDrag.keyStepConst
-    else if (key === 'ArrowRight')
+    else if (key === "ArrowRight")
       return SidebarDockDrag.keyStepConst
     else
       return 0

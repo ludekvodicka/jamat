@@ -1,20 +1,21 @@
-import { useId } from 'react'
+import { useId } from "react"
 
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import { RemoteControlSettingsModel } from './remoteControlSettingsModel'
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { RemoteControlSettingsModel } from "./remoteControlSettingsModel"
 import {
   RemoteControlSettingsScreen,
   RemoteOutcomeLine,
   type RemoteControlBodyProps,
-} from './remoteControlSettingsScreen'
+} from "./remoteControlSettingsScreen"
 
 /**
  * The one thing that adds a computer, and nothing else. Reaching a new machine is a step somebody
  * takes once and then never again, so it has a screen of its own rather than a field at the top of
  * the list it feeds - the list is read daily and this is not.
  */
-export function RemoteControlConnectTab(props: ConfigurationTabProps): React.JSX.Element {
+export function RemoteControlConnectTab(props: ConfigurationTabProps): React.JSX.Element
+{
   return (
     <RemoteControlSettingsScreen
       onDirtyChange={props.onDirtyChange}
@@ -28,10 +29,11 @@ export function RemoteControlConnectTab(props: ConfigurationTabProps): React.JSX
  * address - is the main process's to work out, because the two differ in when that computer's key
  * is pinned, and a renderer that guessed would be a second answer to a security question.
  */
-function ConnectBody(props: RemoteControlBodyProps): React.JSX.Element {
+function ConnectBody(props: RemoteControlBodyProps): React.JSX.Element
+{
   const { state, ports } = props
   const connectId = useId()
-  const outcome = state.outcome?.command.command === 'pairing-connect' ? state.outcome : null
+  const outcome = state.outcome?.command.command === "pairing-connect" ? state.outcome : null
   const locked = RemoteControlSettingsModel.locked(state)
   const busy = locked || state.running !== null
   return (
@@ -47,7 +49,7 @@ function ConnectBody(props: RemoteControlBodyProps): React.JSX.Element {
           disabled={busy}
           value={state.pairing.text}
           onChange={(event) => ports.dispatch({
-            input: 'pairing-text',
+            input: "pairing-text",
             value: event.currentTarget.value,
           })}
         />
@@ -62,7 +64,7 @@ function ConnectBody(props: RemoteControlBodyProps): React.JSX.Element {
             className="jamat-configuration__button jamat-configuration__button--primary"
             type="button"
             disabled={busy}
-            onClick={() => ports.dispatch({ input: 'pairing-connect' })}
+            onClick={() => ports.dispatch({ input: "pairing-connect" })}
           >Connect</button>
         </div>
       </ConfigurationSection>

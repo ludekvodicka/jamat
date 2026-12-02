@@ -1,4 +1,4 @@
-import type { SessionSvnActionInfo, SessionInfo, SessionWorkflowAction, SessionWorkflowCommand, WorktreeView, WorktreeQuestionView } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionSvnActionInfo, SessionInfo, SessionWorkflowAction, SessionWorkflowCommand, SessionWorkflowInfo, SessionWorktreeState, WorktreeView, WorktreeQuestionView } from '../../sessionManager/sessionManagerApi.types'
 import type { FinishStep, WorktreeLifecycle, WorktreeWaitKind } from '../worktreeState'
 import { WorktreeTransitions } from '../worktreeTransitions'
 import { WorktreePublication } from '../worktreePublication'
@@ -125,6 +125,7 @@ export class WorktreeWords {
       case 'partially-landed': return { title: 'Some repositories were published', tone: 'wait' }
       case 'never-started': return { title: 'The worker never started', tone: 'error' }
       case 'worker-busy': return { title: 'The worker is not idle', tone: 'wait' }
+      case 'discard-requested': return { title: 'Discard requested', tone: 'wait' }
       default: throw new Error(`Unknown worktree wait: ${JSON.stringify(kind satisfies never)}`)
     }
   }
@@ -154,6 +155,7 @@ export class WorktreeWords {
     if (state.wait?.kind === 'removal-blocked' && published)
       return { title: 'Changes published; worktree removal is blocked', tone: 'wait', actions: WorktreeWords.actions(state) }
     const row = state.environment?.pending ? { title: 'Refresh the worktree environment', tone: 'wait' as const }
+      : WorktreeWords.syncedOnly(state) ? { title: 'Worktree synced; Finish not started', tone: 'running' as const }
       : state.step === 'reviewing' && state.knownIncoming !== undefined ? { title: `${WorktreeWords.prepareAgainConst} for incoming changes`, tone: 'wait' as const }
       // A preparation that found nothing to publish leaves none; its review follows in the same drive.
       : state.step === 'reviewing' && state.preparation?.checkedAt === undefined && (state.wait !== undefined || state.preparation !== undefined)
@@ -205,6 +207,14 @@ export class WorktreeWords {
       && state.handoff?.key.startsWith(`conflicts:${state.actionId}:`) === true ? 'worker' : 'person'
   }
 
+  /**
+   * A ready or worker sync without conflicts leaves `finishing`/`checking` with an action id and no
+   * execution (svn-worktrees.md, Sync before Finish): nothing runs until a Finish press adopts it.
+   */
+  static syncedOnly(state: WorktreeLifecycle): boolean {
+    return state.phase === 'finishing' && state.step === 'checking' && state.execution === undefined && state.wait === undefined
+  }
+
   static reviewReady(state: WorktreeLifecycle): boolean {
     return state.review !== undefined && state.preparation?.checkedAt !== undefined
       && (state.hasWindow === true || state.wait?.kind === 'waiting-for-review' || state.wait?.kind === 'review')
@@ -242,6 +252,8 @@ export class WorktreeWords {
     // A new preparation updates the worktree first, so Discard of a kept one does not wait behind it.
     if (state.phase === 'kept') return [...state.execution?.neverStartedReason === undefined
       ? [{ id: 'prepare-worktree' as const, label: WorktreeWords.prepareAgainConst, primary: true }] : [], discard]
+    if (state.wait?.kind === 'discard-requested') return [{ ...discard, primary: true },
+      { id: 'prepare-worktree', label: 'Commit & merge', primary: false }, keep]
     if (state.phase === 'waiting' && state.step === undefined) return [
       { id: 'open-in-vscode', label: 'Inspect worktree', primary: false }, keep, discard]
     if (state.stoppedFailure !== undefined) return [{ id: 'finish-again', label: 'Try again after repair', primary: true, place: 'step' }, ...alternate]
@@ -295,6 +307,7 @@ export class WorktreeWords {
       { id: 'confirm-busy', label: 'Publish anyway', primary: false, place: 'step',
         confirm: `Publish although ${state.awaitingIdleReason ?? 'the worker is not idle'}? Jamat holds input to the worker and checks the reviewed files again before the commit.` },
       ...back, keep, discard]
+    if (WorktreeWords.syncedOnly(state)) return [{ id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step' }, ...alternate]
     if (state.phase === 'finishing' && state.execution === undefined)
       return [{ id: 'finish-again', label: 'Inspect and resume saved operation', primary: true, place: 'step' }, ...alternate]
     return []
@@ -370,11 +383,7 @@ export class WorktreeWords {
   }
 
   static decorate(info: SessionInfo): void {
-    for (const section of [...info.actions?.sections ?? [], ...info.workflow === undefined ? [] : [info.workflow]]) {
-      section.actions = section.actions.map((action) => ({ ...action, command: WorktreeWords.command(action) }))
-      if (section.validation?.runs !== undefined)
-        section.validation = { ...section.validation, runs: section.validation.runs.map((run) => ({ ...run, stop: { ...run.stop, command: WorktreeWords.command(run.stop) } })) }
-    }
+    for (const section of [...info.actions?.sections ?? [], ...info.workflow === undefined ? [] : [info.workflow]]) WorktreeWords.commandSection(section)
     if (info.svnAction !== undefined) {
       const action = info.svnAction
       action.title = action.kind === 'update-main' ? action.needs ?? WorktreeWords.legacyActionTitle(action) : info.worktreeView?.title ?? WorktreeWords.legacyActionTitle(action)
@@ -382,6 +391,23 @@ export class WorktreeWords {
         info.worktreeView = { ...info.worktreeView, title: action.title, tone: action.needs === null ? 'running' : 'wait' }
     }
     if (info.worktree !== undefined) info.worktree.questions = { local: WorktreeWords.question(info, true), remote: WorktreeWords.question(info, false) }
+  }
+
+  /**
+   * The `sessions worktree` answer with the press of every button, as `decorate` gives the snapshot:
+   * a worker reads what each action sends instead of guessing it from its label (027-i111).
+   */
+  static withCommands(value: SessionWorktreeState): SessionWorktreeState {
+    const view = value.worktreeView
+    for (const section of [...value.actions?.sections ?? [], ...value.workflow === null ? [] : [value.workflow]]) WorktreeWords.commandSection(section)
+    return view?.actions === undefined ? value
+      : { ...value, worktreeView: { ...view, actions: view.actions.map((action) => ({ ...action, command: WorktreeWords.command(action) })) } }
+  }
+
+  private static commandSection(section: SessionWorkflowInfo): void {
+    section.actions = section.actions.map((action) => ({ ...action, command: WorktreeWords.command(action) }))
+    if (section.validation?.runs !== undefined)
+      section.validation = { ...section.validation, runs: section.validation.runs.map((run) => ({ ...run, stop: { ...run.stop, command: WorktreeWords.command(run.stop) } })) }
   }
 
   private static startsWorkflow(kind: 'svn' | 'git'): NonNullable<WorktreeQuestionView['startsWorkflow']> {

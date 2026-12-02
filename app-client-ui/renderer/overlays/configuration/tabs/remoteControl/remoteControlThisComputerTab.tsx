@@ -1,14 +1,14 @@
-import { useId } from 'react'
+import { useId } from "react"
 
-import { RemoteControlSettings } from '../../../../../shared/remoteControlSettings'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import { RemoteControlSettingsModel } from './remoteControlSettingsModel'
+import { RemoteControlSettings } from "../../../../../shared/remoteControlSettings"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { RemoteControlSettingsModel } from "./remoteControlSettingsModel"
 import {
   RemoteControlSettingsScreen,
   RemoteOutcomeLine,
   type RemoteControlBodyProps,
-} from './remoteControlSettingsScreen'
+} from "./remoteControlSettingsScreen"
 
 /**
  * What this computer offers the network: the listener it is asked to run, who it says it is, and
@@ -19,7 +19,8 @@ import {
  * that answers nobody. Nothing about ANOTHER computer is here, in either direction: this screen
  * answers only "what is this machine, and what do I hand to the person over there".
  */
-export function RemoteControlThisComputerTab(props: ConfigurationTabProps): React.JSX.Element {
+export function RemoteControlThisComputerTab(props: ConfigurationTabProps): React.JSX.Element
+{
   return (
     <RemoteControlSettingsScreen
       onDirtyChange={props.onDirtyChange}
@@ -28,18 +29,19 @@ export function RemoteControlThisComputerTab(props: ConfigurationTabProps): Reac
   )
 }
 
-function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
+function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
+{
   const { state, snapshot, ports } = props
   const enabledId = useId()
   const bindHostId = useId()
   const portId = useId()
   const advertisedHostId = useId()
-  const copyOutcome = state.outcome?.command.command === 'copy-bundle' ? state.outcome : null
+  const copyOutcome = state.outcome?.command.command === "copy-bundle" ? state.outcome : null
   const locked = RemoteControlSettingsModel.locked(state)
   const saving = state.listener.saving !== null
   const buffer = state.listener.buffer
   const disabled = locked || buffer === null || saving
-  const listening = snapshot.listener.runtime.status === 'listening'
+  const listening = snapshot.listener.runtime.status === "listening"
   // Locked as well, though a copy writes nothing: no command runs while the section is damaged, and
   // a button that runs nothing has to look like one.
   const copyDisabled = locked || snapshot.bundleText === null || state.running !== null
@@ -56,7 +58,7 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             disabled={disabled}
             checked={buffer?.enabled ?? false}
             onChange={(event) => ports.dispatch({
-              input: 'listener-enabled',
+              input: "listener-enabled",
               value: event.currentTarget.checked,
             })}
           />
@@ -72,9 +74,9 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             type="text"
             spellCheck={false}
             disabled={disabled}
-            value={buffer?.bindHost ?? ''}
+            value={buffer?.bindHost ?? ""}
             onChange={(event) => ports.dispatch({
-              input: 'listener-bind-host',
+              input: "listener-bind-host",
               value: event.currentTarget.value,
             })}
           />
@@ -88,7 +90,7 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             disabled={disabled}
             value={buffer?.port ?? RemoteControlSettings.defaultValue().listener.port}
             onChange={(event) => ports.dispatch({
-              input: 'listener-port',
+              input: "listener-port",
               value: Number(event.currentTarget.value),
             })}
           />
@@ -98,9 +100,9 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             type="text"
             spellCheck={false}
             disabled={disabled}
-            value={buffer?.advertisedHost ?? ''}
+            value={buffer?.advertisedHost ?? ""}
             onChange={(event) => ports.dispatch({
-              input: 'listener-advertised-host',
+              input: "listener-advertised-host",
               value: event.currentTarget.value,
             })}
           />
@@ -117,14 +119,14 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             className="jamat-configuration__button"
             type="button"
             disabled={disabled}
-            onClick={() => ports.dispatch({ input: 'reset' })}
+            onClick={() => ports.dispatch({ input: "reset" })}
           >Reset to default</button>
           <button
             className="jamat-configuration__button jamat-configuration__button--primary"
             type="button"
             disabled={locked || saving || !RemoteControlSettingsModel.isModified(state)}
-            onClick={() => ports.dispatch({ input: 'save' })}
-          >{saving ? 'Saving…' : 'Save'}</button>
+            onClick={() => ports.dispatch({ input: "save" })}
+          >{saving ? "Saving…" : "Save"}</button>
         </div>
       </ConfigurationSection>
       <ConfigurationSection title="Identity">
@@ -163,7 +165,7 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element {
             className="jamat-configuration__button"
             type="button"
             disabled={copyDisabled}
-            onClick={() => ports.dispatch({ input: 'copy-bundle' })}
+            onClick={() => ports.dispatch({ input: "copy-bundle" })}
           >Copy pairing bundle</button>
         </div>
       </ConfigurationSection>

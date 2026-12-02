@@ -1,5 +1,30 @@
 import '../checks/test-tmpdir.mjs'
 
+import { existsSync } from 'node:fs'
+import { delimiter, join } from 'node:path'
+
+/**
+ * A smoke started from a Jamat agent session inherits that session's SVN shim at the front of PATH
+ * and its session variables. The Jamat a smoke composes then resolves the live instance's `svn.cmd`
+ * instead of `svn.exe` and refuses to launch an agent into an SVN worktree, so both are removed
+ * before anything reads them; a smoke started from a plain shell has neither.
+ */
+export class SmokeEnvironment {
+  private static readonly sessionVariablePatternConst = /^JAMAT_V3_(SESSION_|SVN_SHIM_|REAL_SVN$)/
+  /** The program `SvnShim.ensure` writes into the shim directory it puts on an agent's PATH. */
+  private static readonly shimProgramConst = 'svn-shim.cjs'
+
+  static isolate(): void {
+    for (const key of Object.keys(process.env))
+      if (SmokeEnvironment.sessionVariablePatternConst.test(key)) delete process.env[key]
+    process.env.PATH = (process.env.PATH ?? '').split(delimiter)
+      .filter((directory) => directory === '' || !existsSync(join(directory, SmokeEnvironment.shimProgramConst)))
+      .join(delimiter)
+  }
+}
+
+SmokeEnvironment.isolate()
+
 /**
  * What every smoke does around the thing it is actually testing: count a check, wait for a
  * condition, sleep, and end.

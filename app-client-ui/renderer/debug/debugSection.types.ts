@@ -1,6 +1,6 @@
-import type { JSX } from 'react'
+import type { JSX } from "react"
 
-import type { DebugSectionId } from '../../shared/debugSections.types'
+import type { DebugSectionId } from "../../shared/debugSections.types"
 
 /**
  * What the Debug window knows about a node of its tree: what to call it, where it sits among its

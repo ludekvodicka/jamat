@@ -1,26 +1,26 @@
-import type { SessionViewOpenRequest } from '../../../lib-orchestrator/remoteControl/remoteSessionApi.types'
-import { TabControlTask, type TabControlTaskRef } from '../../shared/tabControl'
-import { SharedSessionViews } from '../panels/terminal/sharedSessionViews'
-import { SessionWorkspaceKeys } from '../../shared/sessionWorkspace'
+import type { SessionViewOpenRequest } from "../../../lib-orchestrator/remoteControl/remoteSessionApi.types"
+import { TabControlTask, type TabControlTaskRef } from "../../shared/tabControl"
+import { SharedSessionViews } from "../panels/terminal/sharedSessionViews"
+import { SessionWorkspaceKeys } from "../../shared/sessionWorkspace"
 import type {
   FileViewerDocumentSource,
   FileViewerLocation,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import type { RemoteConnectionsSnapshot } from '../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import type { SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { AppClientUiReport } from '../../shared/appClientUiReport'
-import type { TabControlCommand, TabControlCommandResult } from '../../shared/tabControl'
-import { PanelKeysConst, type WorkspacePanelPresence } from '../../shared/tabTransfer'
-import { type TerminalTarget, TerminalTargetCodec } from '../../shared/terminalTarget'
-import { ErrorText } from '../../shared/errorText'
-import type { FileViewerBaselineHint } from '../fileViewer/fileViewerPanel.types'
-import type { SnapshotStore } from '../ipc/snapshotStore'
-import type { SessionOpenIntent } from '../views/sessionsTree/sessionsTreeView'
-import { TabsController } from '../widgets/tabs/tabsController'
-import { PanelSplitParams } from '../widgets/tabs/panelSplit'
-import { PanelSidebarParams } from '../widgets/tabs/panelSidebar'
-import type { ActiveTerminalReading } from './activeTerminalStore'
-import type { PanelOpenOutcome } from './appShell.types'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { RemoteConnectionsSnapshot } from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import type { SessionsSnapshot } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { AppClientUiReport } from "../../shared/appClientUiReport"
+import type { TabControlCommand, TabControlCommandResult } from "../../shared/tabControl"
+import { PanelKeysConst, type WorkspacePanelPresence } from "../../shared/tabTransfer"
+import { type TerminalTarget, TerminalTargetCodec } from "../../shared/terminalTarget"
+import { ErrorText } from "../../shared/errorText"
+import type { FileViewerBaselineHint } from "../fileViewer/fileViewerPanel.types"
+import type { SnapshotStore } from "../ipc/snapshotStore"
+import type { SessionOpenIntent } from "../views/sessionsTree/sessionsTreeView"
+import { TabsController } from "../widgets/tabs/tabsController"
+import { PanelSplitParams } from "../widgets/tabs/panelSplit"
+import { PanelSidebarParams } from "../widgets/tabs/panelSidebar"
+import type { ActiveTerminalReading } from "./activeTerminalStore"
+import type { PanelOpenOutcome } from "./appShell.types"
 
 /**
  * The panels of one workspace: opening them, finding the one a command is about, and the tab
@@ -30,19 +30,23 @@ import type { PanelOpenOutcome } from './appShell.types'
  * an "and": it wired the workspace AND registered the commands AND did all of this. Everything here
  * takes the controller it acts on; nothing here knows how the workspace was assembled.
  */
-export class WorkspacePanels {
-  static readonly probeTitleConst = 'Lifecycle Probe'
+export class WorkspacePanels
+{
+  static readonly probeTitleConst = "Lifecycle Probe"
 
-  static openTaskKeys(controller: TabsController): ReadonlySet<string> {
+  static openTaskKeys(controller: TabsController): ReadonlySet<string>
+  {
     return new Set(controller.openPanels().flatMap((panel) => panel.key === PanelKeysConst.terminal
-      ? PanelSplitParams.of(panel.params).items.flatMap((item) => {
-          switch (item.kind) {
-            case 'task': return [item.key]
-            case 'file':
-            case 'commit':
-            case 'workflow':
-            case 'todos':
-            case 'processes': return []
+      ? PanelSplitParams.of(panel.params).items.flatMap((item) =>
+      {
+          switch (item.kind)
+          {
+            case "task": return [item.key]
+            case "file":
+            case "commit":
+            case "workflow":
+            case "todos":
+            case "processes": return []
             default: throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
           }
         })
@@ -50,18 +54,22 @@ export class WorkspacePanels {
   }
 
   /** Local sessions whose Session actions item is currently active in a terminal split view. */
-  static openWorkflowSessionIds(controller: TabsController): ReadonlySet<string> {
-    return new Set(controller.openPanels().flatMap((panel) => {
+  static openWorkflowSessionIds(controller: TabsController): ReadonlySet<string>
+  {
+    return new Set(controller.openPanels().flatMap((panel) =>
+    {
       if (panel.key !== PanelKeysConst.terminal) return []
       const split = PanelSplitParams.of(panel.params)
-      return split.items.flatMap((item) => {
-        switch (item.kind) {
-          case 'workflow': return item.target === undefined && split.active === item.key ? [item.sessionId] : []
-          case 'task':
-          case 'file':
-          case 'commit':
-          case 'todos':
-          case 'processes': return []
+      return split.items.flatMap((item) =>
+      {
+        switch (item.kind)
+        {
+          case "workflow": return item.target === undefined && split.active === item.key ? [item.sessionId] : []
+          case "task":
+          case "file":
+          case "commit":
+          case "todos":
+          case "processes": return []
           default: throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
         }
       })
@@ -75,12 +83,13 @@ export class WorkspacePanels {
     baselineHint?: FileViewerBaselineHint,
     location?: FileViewerLocation,
     target?: TerminalTarget,
-  ): Promise<PanelOpenOutcome> {
-    const title = WorkspacePanels.leafOf(source.path, 'File')
+  ): Promise<PanelOpenOutcome>
+  {
+    const title = WorkspacePanels.leafOf(source.path, "File")
     const params = {
       sessionId: source.sessionId,
       source,
-      ...(target?.kind === 'remote' ? { target } : {}),
+      ...(target?.kind === "remote" ? { target } : {}),
       ...(baselineHint === undefined ? {} : { baselineHint }),
       ...(location === undefined ? {} : { location }),
     }
@@ -90,7 +99,8 @@ export class WorkspacePanels {
       params,
       `${PanelKeysConst.fileViewer}:${documentKey}`,
     )
-      .then((outcome) => {
+      .then((outcome) =>
+      {
         WorkspacePanels.reportPanelOpen(outcome)
         return outcome
       })
@@ -104,16 +114,17 @@ export class WorkspacePanels {
   static commandTargetOf(
     controller: TabsController,
     arg: { sessionId?: string; remoteEndpointId?: string } | undefined,
-  ): { sessionId: string; panelId: string | null } | null {
+  ): { sessionId: string; panelId: string | null } | null
+  {
     if (arg?.remoteEndpointId !== undefined) return null
     if (arg?.sessionId !== undefined)
       return { sessionId: arg.sessionId, panelId: null }
     const active = WorkspacePanels.activeTerminalOf(controller.activePanelId())
     if (active === null)
       return null
-    if (active.target.kind === 'local')
+    if (active.target.kind === "local")
       return { sessionId: active.target.sessionId, panelId: active.panelId }
-    else if (active.target.kind === 'remote')
+    else if (active.target.kind === "remote")
       return null
     else
       throw new Error(`Unknown terminal target: ${JSON.stringify(active.target)}`)
@@ -126,12 +137,14 @@ export class WorkspacePanels {
    * Not `FileViewer.panelKeyOf`: that hashes the session in as well, and the session here is only
    * what the grant is proved against.
    */
-  static projectFolderKeyOf(path: string): string {
-    return `project:${path.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()}`
+  static projectFolderKeyOf(path: string): string
+  {
+    return `project:${path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase()}`
   }
 
   /** The last segment, which is all a tab has room for; the whole path stays in the panel. */
-  static leafOf(path: string, fallback: string): string {
+  static leafOf(path: string, fallback: string): string
+  {
     return path.split(/[/\\]/).filter(Boolean).pop() ?? fallback
   }
 
@@ -148,12 +161,13 @@ export class WorkspacePanels {
     path: string,
     directoryKey: string,
     target?: TerminalTarget,
-  ): void {
+  ): void
+  {
     void controller.openPanel(
       PanelKeysConst.directoryViewer,
-      WorkspacePanels.leafOf(path, 'Directory'),
-      { sessionId, path, ...(target?.kind === 'remote' ? { target } : {}) },
-      `${PanelKeysConst.directoryViewer}:${target?.kind === 'remote' ? SessionWorkspaceKeys.of(target, directoryKey) : directoryKey}`,
+      WorkspacePanels.leafOf(path, "Directory"),
+      { sessionId, path, ...(target?.kind === "remote" ? { target } : {}) },
+      `${PanelKeysConst.directoryViewer}:${target?.kind === "remote" ? SessionWorkspaceKeys.of(target, directoryKey) : directoryKey}`,
     ).then((outcome) => WorkspacePanels.reportPanelOpen(outcome))
   }
 
@@ -162,43 +176,48 @@ export class WorkspacePanels {
    * active panel's own params - which any panel of a session's carries, the file and directory
    * viewers included, so that fallback is deliberately wider than the terminal reading.
    */
-  static openProjectFolder(controller: TabsController, target: string | null): void {
+  static openProjectFolder(controller: TabsController, target: string | null): void
+  {
     const sessionId = target ?? WorkspacePanels.activePanelSessionId(controller)
     if (sessionId === null) return
     void controller.openPanel(
       PanelKeysConst.directoryViewer,
-      'Project Folder',
+      "Project Folder",
       { sessionId },
       `${PanelKeysConst.directoryViewer}:${sessionId}`,
     ).then((outcome) => WorkspacePanels.reportPanelOpen(outcome))
   }
 
-  static activePanelSessionId(controller: TabsController): string | null {
+  static activePanelSessionId(controller: TabsController): string | null
+  {
     const activePanelId = controller.activePanelId()
     if (activePanelId === null || controller.keyOf(activePanelId) === PanelKeysConst.welcome) return null
     const sessionId = controller.transferPayload(activePanelId).params.sessionId
-    return typeof sessionId === 'string' && sessionId.length > 0 ? sessionId : null
+    return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : null
   }
 
   /** A file viewer, or a file, sub-agent or shell view active in a terminal split: what Escape closes. */
-  static hasActiveViewer(controller: TabsController): boolean {
+  static hasActiveViewer(controller: TabsController): boolean
+  {
     const panelId = controller.activePanelId()
     if (panelId === null) return false
     const key = controller.keyOf(panelId)
     if (key === PanelKeysConst.fileViewer) return true
     if (key !== PanelKeysConst.terminal) return false
     const split = PanelSplitParams.of(controller.transferPayload(panelId).params)
-    return split.items.some((item) => item.key === split.active && (item.kind === 'file' || item.kind === 'task' || item.kind === 'todos'))
+    return split.items.some((item) => item.key === split.active && (item.kind === "file" || item.kind === "task" || item.kind === "todos"))
   }
 
   /** `workflowOpen` answers whether a session's workflow is open; such an item stays like a pinned one. */
-  static async closeActive(controller: TabsController, workflowOpen: (sessionId: string) => boolean = () => false): Promise<void> {
+  static async closeActive(controller: TabsController, workflowOpen: (sessionId: string) => boolean = () => false): Promise<void>
+  {
     const panelId = controller.activePanelId()
     if (panelId === null)
       return
     let splitClosed = false
     if (controller.keyOf(panelId) === PanelKeysConst.terminal)
-      controller.applyPanelParameters(panelId, (params) => {
+      controller.applyPanelParameters(panelId, (params) =>
+      {
         const split = PanelSplitParams.of(params)
         const active = split.items.find((item) => item.key === split.active)
         // A pinned item is not closed by the keyboard; the same key closes the whole tab instead.
@@ -223,7 +242,8 @@ export class WorkspacePanels {
     target: TerminalTarget,
     title: string,
     options?: { preview?: true; activate?: boolean; preservePreview?: true },
-  ): Promise<PanelOpenOutcome> {
+  ): Promise<PanelOpenOutcome>
+  {
     return controller.openPanel(
       PanelKeysConst.terminal,
       title,
@@ -233,26 +253,30 @@ export class WorkspacePanels {
     )
   }
 
-  static async openTask(controller: TabsController, target: TerminalTarget, task: TabControlTaskRef, title: string): Promise<void> {
+  static async openTask(controller: TabsController, target: TerminalTarget, task: TabControlTaskRef, title: string): Promise<void>
+  {
     const outcome = await WorkspacePanels.openTerminal(controller, target, title)
-    if (outcome.kind === 'failed') { WorkspacePanels.reportPanelOpen(outcome); return }
+    if (outcome.kind === "failed") { WorkspacePanels.reportPanelOpen(outcome); return }
     const key = TabControlTask.keyOf(target.sessionId, task)
-    const result = await WorkspacePanels.tabControlResult(controller, { kind: 'open-task', requestId: crypto.randomUUID(), panelId: outcome.panelId,
-      target, item: { sessionId: target.sessionId, task, title, key: target.kind === 'remote' ? SessionWorkspaceKeys.of(target, key) : key } })
-    if (result.kind === 'failed') {
+    const result = await WorkspacePanels.tabControlResult(controller, { kind: "open-task", requestId: crypto.randomUUID(), panelId: outcome.panelId,
+      target, item: { sessionId: target.sessionId, task, title, key: target.kind === "remote" ? SessionWorkspaceKeys.of(target, key) : key } })
+    if (result.kind === "failed")
+    {
       const forwarded = await window.appClient.tabs.openSessionTask(target, task, title)
       if (!forwarded.ok) { AppClientUiReport.error(forwarded.error); return }
     }
-    await WorkspacePanels.shareItem(target, { kind: 'task', task })
+    await WorkspacePanels.shareItem(target, { kind: "task", task })
   }
 
   /** The project todo list in the split of the local terminal in front; a sentence when it cannot open. */
-  static openProjectTodos(controller: TabsController): string | null {
+  static openProjectTodos(controller: TabsController): string | null
+  {
     const active = WorkspacePanels.activeTerminalOf(controller.activePanelId())
-    if (active === null || active.target.kind !== 'local') return 'The project todo list opens beside a local terminal; activate one first.'
+    if (active === null || active.target.kind !== "local") return "The project todo list opens beside a local terminal; activate one first."
     const sessionId = active.target.sessionId
     let refusal: string | null = null
-    const applied = controller.applyPanelParameters(active.panelId, (params) => {
+    const applied = controller.applyPanelParameters(active.panelId, (params) =>
+    {
       const opened = PanelSplitParams.opened(PanelSplitParams.of(params), PanelSplitParams.todosItemOf(sessionId))
       if (!opened.ok) { refusal = opened.refusal; return params }
       return PanelSplitParams.merged(params, opened.state)
@@ -262,70 +286,90 @@ export class WorkspacePanels {
     return refusal
   }
 
-  static async openSessionActions(controller: TabsController, target: TerminalTarget, title: string): Promise<void> {
+  static async openSessionActions(controller: TabsController, target: TerminalTarget, title: string): Promise<void>
+  {
     const outcome = await WorkspacePanels.openTerminal(controller, target, title)
-    if (outcome.kind === 'failed') { WorkspacePanels.reportPanelOpen(outcome); return }
-    const applied = controller.applyPanelParameters(outcome.panelId, (params) => {
+    if (outcome.kind === "failed") { WorkspacePanels.reportPanelOpen(outcome); return }
+    const applied = controller.applyPanelParameters(outcome.panelId, (params) =>
+    {
       const reading = TerminalTargetCodec.read(params)
       if (!reading || TerminalTargetCodec.key(reading.target) !== TerminalTargetCodec.key(target)) return params
-      const item = PanelSplitParams.workflowItemOf(target.sessionId, target.kind === 'remote' ? target : undefined)
+      const item = PanelSplitParams.workflowItemOf(target.sessionId, target.kind === "remote" ? target : undefined)
       const opened = PanelSplitParams.opened(PanelSplitParams.of(params), item)
       return opened.ok ? PanelSplitParams.merged(params, opened.state) : params
     })
-    if (applied) {
+    if (applied)
+    {
       requestAnimationFrame(() => controller.focusPanelContent(outcome.panelId))
-      await WorkspacePanels.shareItem(target, { kind: 'workflow' })
+      await WorkspacePanels.shareItem(target, { kind: "workflow" })
     }
-    else {
+    else
+    {
       const result = await window.appClient.tabs.openSessionActions(target)
       if (!result.ok) AppClientUiReport.error(result.error)
-      else await WorkspacePanels.shareItem(target, { kind: 'workflow' })
+      else await WorkspacePanels.shareItem(target, { kind: "workflow" })
     }
   }
 
-  private static async shareItem(target: TerminalTarget, item: SessionViewOpenRequest['item']): Promise<void> {
+  private static async shareItem(target: TerminalTarget, item: SessionViewOpenRequest["item"]): Promise<void>
+  {
     const openId = crypto.randomUUID()
-    try {
+    try
+    {
       SharedSessionViews.remember(target, openId)
-      if (target.kind === 'local') {
+      if (target.kind === "local")
+      {
         if (!window.appClient.tabs.openSharedItem) return
         const result = await window.appClient.tabs.openSharedItem(target.sessionId, { openId, item })
         if (!result.ok) throw new Error(result.error)
-      } else if (target.kind === 'remote') {
+      }
+      else if (target.kind === "remote")
+      {
         if (!window.appClient.remote.openSharedItem) return
         const opened = await window.appClient.remote.openView(target.remoteEndpointId, target.sessionId)
         if (!opened.ok) throw new Error(opened.error)
         if (!opened.value.ok) throw new Error(opened.value.error.detail)
-        try {
+        try
+        {
           const result = await window.appClient.remote.openSharedItem(target.remoteEndpointId, opened.value.value.viewId, { openId, item })
           if (!result.ok) throw new Error(result.error)
           if (!result.value.ok) throw new Error(result.value.error.detail)
-        } finally { await window.appClient.remote.closeView(target.remoteEndpointId, opened.value.value.viewId) }
-      } else throw new Error(`Unknown session target: ${JSON.stringify(target)}`)
-    } catch (error) { AppClientUiReport.error(`Shared session item open failed: ${ErrorText.of(error)}`) }
+        }
+        finally { await window.appClient.remote.closeView(target.remoteEndpointId, opened.value.value.viewId) }
+      }
+      else throw new Error(`Unknown session target: ${JSON.stringify(target)}`)
+    }
+    catch (error) { AppClientUiReport.error(`Shared session item open failed: ${ErrorText.of(error)}`) }
   }
 
   static async runTabControlCommand(
     controller: TabsController,
     command: TabControlCommand,
-  ): Promise<void> {
+  ): Promise<void>
+  {
     let result: TabControlCommandResult
-    try {
+    try
+    {
       const shared = command.sharedOpen
-      const target = shared ? { kind: 'local' as const, sessionId: shared.sessionId } : null
-      if (shared && target && SharedSessionViews.consumed(target, shared.openId) && 'panelId' in command) {
-        if (command.kind === 'open-file') result = { kind: 'file-opened', panelId: command.panelId }
-        else if (command.kind === 'open-task') result = { kind: 'task-opened', panelId: command.panelId }
-        else if (command.kind === 'open-workflow') result = { kind: 'workflow-opened', panelId: command.panelId }
-        else if (command.kind === 'open-commit') result = { kind: 'commit-opened', panelId: command.panelId }
-        else if (command.kind === 'open-snapin') result = await WorkspacePanels.tabControlResult(controller, command)
-        else throw new Error('Shared identity is only valid for a semantic open')
-      } else {
-        result = await WorkspacePanels.tabControlResult(controller, command)
-        if (shared && target && result.kind !== 'failed') SharedSessionViews.remember(target, shared.openId)
+      const target = shared ? { kind: "local" as const, sessionId: shared.sessionId } : null
+      if (shared && target && SharedSessionViews.consumed(target, shared.openId) && "panelId" in command)
+      {
+        if (command.kind === "open-file") result = { kind: "file-opened", panelId: command.panelId }
+        else if (command.kind === "open-task") result = { kind: "task-opened", panelId: command.panelId }
+        else if (command.kind === "open-workflow") result = { kind: "workflow-opened", panelId: command.panelId }
+        else if (command.kind === "open-commit") result = { kind: "commit-opened", panelId: command.panelId }
+        else if (command.kind === "open-snapin") result = await WorkspacePanels.tabControlResult(controller, command)
+        else throw new Error("Shared identity is only valid for a semantic open")
       }
-    } catch (error) {
-      result = { kind: 'failed', detail: ErrorText.of(error) }
+      else
+      {
+        result = await WorkspacePanels.tabControlResult(controller, command)
+        if (shared && target && result.kind !== "failed") SharedSessionViews.remember(target, shared.openId)
+      }
+    }
+    catch (error)
+    {
+      result = { kind: "failed", detail: ErrorText.of(error) }
     }
     const acknowledged = await window.appClient.tabs.controlAck({
       requestId: command.requestId,
@@ -338,42 +382,51 @@ export class WorkspacePanels {
   static async tabControlResult(
     controller: TabsController,
     command: TabControlCommand,
-  ): Promise<TabControlCommandResult> {
-    if (command.kind === 'open-snapin') {
-      if (controller.keyOf(command.panelId) === PanelKeysConst.snapin) {
+  ): Promise<TabControlCommandResult>
+  {
+    if (command.kind === "open-snapin")
+    {
+      if (controller.keyOf(command.panelId) === PanelKeysConst.snapin)
+      {
         controller.activatePanel(command.panelId)
-        return { kind: 'snapin-opened', panelId: command.panelId }
+        return { kind: "snapin-opened", panelId: command.panelId }
       }
       const outcome = await controller.openPanel(PanelKeysConst.snapin, command.title, { kind: command.snapinKind }, command.panelId)
-      if (outcome.kind === 'opened' || outcome.kind === 'focusedExisting') return { kind: 'snapin-opened', panelId: outcome.panelId }
-      else if (outcome.kind === 'failed') return outcome
+      if (outcome.kind === "opened" || outcome.kind === "focusedExisting") return { kind: "snapin-opened", panelId: outcome.panelId }
+      else if (outcome.kind === "failed") return outcome
       else throw new Error(`Unknown panel open outcome: ${JSON.stringify(outcome satisfies never)}`)
-    } else if (command.kind === 'open-session') {
+    }
+    else if (command.kind === "open-session")
+    {
       const outcome = await WorkspacePanels.openTerminal(
         controller,
-        { kind: 'local', sessionId: command.sessionId },
+        { kind: "local", sessionId: command.sessionId },
         command.tabTitle,
         { preservePreview: true, ...(command.activate === undefined ? {} : { activate: command.activate }) },
       )
-      if (outcome.kind === 'opened')
-        return { kind: 'opened', panelId: outcome.panelId }
-      else if (outcome.kind === 'focusedExisting')
+      if (outcome.kind === "opened")
+        return { kind: "opened", panelId: outcome.panelId }
+      else if (outcome.kind === "focusedExisting")
         return {
-          kind: 'focused-existing',
+          kind: "focused-existing",
           panelId: outcome.panelId,
           windowId: outcome.windowId,
         }
-      else if (outcome.kind === 'failed')
+      else if (outcome.kind === "failed")
         return outcome
       else
         throw new Error(`Unknown panel open outcome: ${JSON.stringify(outcome)}`)
-    } else if (command.kind === 'open-file') {
+    }
+    else if (command.kind === "open-file")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
-      try {
-        const applied = controller.applyPanelParameters(command.panelId, (params) => {
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
+      try
+      {
+        const applied = controller.applyPanelParameters(command.panelId, (params) =>
+        {
           const result = PanelSplitParams.opened(PanelSplitParams.of(params), {
-            kind: 'file',
+            kind: "file",
             key: command.documentKey,
             title: command.title,
             source: command.source,
@@ -383,116 +436,139 @@ export class WorkspacePanels {
           return PanelSplitParams.merged(params, result.state)
         })
         return applied
-          ? { kind: 'file-opened', panelId: command.panelId }
-          : { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-      } catch (error) {
-        return { kind: 'failed', detail: ErrorText.of(error) }
+          ? { kind: "file-opened", panelId: command.panelId }
+          : { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
       }
-    } else if (command.kind === 'open-task') {
+      catch (error)
+      {
+        return { kind: "failed", detail: ErrorText.of(error) }
+      }
+    }
+    else if (command.kind === "open-task")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
       let refusal: string | null = null
-      const applied = controller.applyPanelParameters(command.panelId, (params) => {
-        const target = command.target ?? { kind: 'local' as const, sessionId: command.item.sessionId }
+      const applied = controller.applyPanelParameters(command.panelId, (params) =>
+      {
+        const target = command.target ?? { kind: "local" as const, sessionId: command.item.sessionId }
         const reading = TerminalTargetCodec.read(params)
-        if (!reading || TerminalTargetCodec.key(reading.target) !== TerminalTargetCodec.key(target)) { refusal = 'The session terminal target has changed'; return params }
-        const result = PanelSplitParams.opened(PanelSplitParams.of(params), { kind: 'task', ...command.item, ...(command.target ? { target: command.target } : {}) })
+        if (!reading || TerminalTargetCodec.key(reading.target) !== TerminalTargetCodec.key(target)) { refusal = "The session terminal target has changed"; return params }
+        const result = PanelSplitParams.opened(PanelSplitParams.of(params), { kind: "task", ...command.item, ...(command.target ? { target: command.target } : {}) })
         if (!result.ok) { refusal = result.refusal; return params }
         return PanelSplitParams.merged(params, result.state)
       })
-      if (!applied) return { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-      if (refusal !== null) return { kind: 'failed', detail: refusal }
+      if (!applied) return { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+      if (refusal !== null) return { kind: "failed", detail: refusal }
       controller.activatePanel(command.panelId)
       requestAnimationFrame(() => controller.focusPanelContent(command.panelId))
-      return { kind: 'task-opened', panelId: command.panelId }
-    } else if (command.kind === 'open-workflow') {
+      return { kind: "task-opened", panelId: command.panelId }
+    }
+    else if (command.kind === "open-workflow")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
       let refusal: string | null = null
-      const applied = controller.applyPanelParameters(command.panelId, (params) => {
-        const target = command.target ?? { kind: 'local' as const, sessionId: command.sessionId }
+      const applied = controller.applyPanelParameters(command.panelId, (params) =>
+      {
+        const target = command.target ?? { kind: "local" as const, sessionId: command.sessionId }
         const reading = TerminalTargetCodec.read(params)
-        if (reading === null || TerminalTargetCodec.key(reading.target) !== TerminalTargetCodec.key(target)) {
-          refusal = 'The session terminal target has changed'
+        if (reading === null || TerminalTargetCodec.key(reading.target) !== TerminalTargetCodec.key(target))
+        {
+          refusal = "The session terminal target has changed"
           return params
         }
         const result = PanelSplitParams.opened(PanelSplitParams.of(params),
-          PanelSplitParams.workflowItemOf(target.sessionId, target.kind === 'remote' ? target : undefined))
+          PanelSplitParams.workflowItemOf(target.sessionId, target.kind === "remote" ? target : undefined))
         if (!result.ok) { refusal = result.refusal; return params }
         return PanelSplitParams.merged(params, result.state)
       })
-      if (!applied) return { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-      if (refusal !== null) return { kind: 'failed', detail: refusal }
+      if (!applied) return { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+      if (refusal !== null) return { kind: "failed", detail: refusal }
       controller.activatePanel(command.panelId)
       requestAnimationFrame(() => controller.focusPanelContent(command.panelId))
-      return { kind: 'workflow-opened', panelId: command.panelId }
-    } else if (command.kind === 'open-todos') {
+      return { kind: "workflow-opened", panelId: command.panelId }
+    }
+    else if (command.kind === "open-todos")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
       let refusal: string | null = null
-      const applied = controller.applyPanelParameters(command.panelId, (params) => {
+      const applied = controller.applyPanelParameters(command.panelId, (params) =>
+      {
         const reading = TerminalTargetCodec.read(params)
-        if (reading === null || reading.target.kind !== 'local' || reading.target.sessionId !== command.sessionId) {
-          refusal = 'The session terminal target has changed'
+        if (reading === null || reading.target.kind !== "local" || reading.target.sessionId !== command.sessionId)
+        {
+          refusal = "The session terminal target has changed"
           return params
         }
-        if (command.view === 'sidebar')
-          return PanelSidebarParams.merged(params, { ...PanelSidebarParams.of(params), visible: true, activeView: 'todos' })
-        else if (command.view === 'split') {
+        if (command.view === "sidebar")
+          return PanelSidebarParams.merged(params, { ...PanelSidebarParams.of(params), visible: true, activeView: "todos" })
+        else if (command.view === "split")
+        {
           const result = PanelSplitParams.opened(PanelSplitParams.of(params), PanelSplitParams.todosItemOf(command.sessionId))
           if (!result.ok) { refusal = result.refusal; return params }
           return PanelSplitParams.merged(params, result.state)
         }
         else throw new Error(`Unknown todo list place: ${JSON.stringify(command.view satisfies never)}`)
       })
-      if (!applied) return { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-      if (refusal !== null) return { kind: 'failed', detail: refusal }
+      if (!applied) return { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+      if (refusal !== null) return { kind: "failed", detail: refusal }
       controller.activatePanel(command.panelId)
       requestAnimationFrame(() => controller.focusPanelContent(command.panelId))
-      return { kind: 'todos-opened', panelId: command.panelId }
-    } else if (command.kind === 'open-processes') {
+      return { kind: "todos-opened", panelId: command.panelId }
+    }
+    else if (command.kind === "open-processes")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
       let refusal: string | null = null
-      const applied = controller.applyPanelParameters(command.panelId, (params) => {
+      const applied = controller.applyPanelParameters(command.panelId, (params) =>
+      {
         const reading = TerminalTargetCodec.read(params)
-        if (reading === null || reading.target.kind !== 'local' || reading.target.sessionId !== command.sessionId) {
-          refusal = 'The session terminal target has changed'
+        if (reading === null || reading.target.kind !== "local" || reading.target.sessionId !== command.sessionId)
+        {
+          refusal = "The session terminal target has changed"
           return params
         }
         const result = PanelSplitParams.opened(PanelSplitParams.of(params), PanelSplitParams.processesItemOf(command.sessionId))
         if (!result.ok) { refusal = result.refusal; return params }
         return PanelSplitParams.merged(params, result.state)
       })
-      if (!applied) return { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-      if (refusal !== null) return { kind: 'failed', detail: refusal }
+      if (!applied) return { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+      if (refusal !== null) return { kind: "failed", detail: refusal }
       controller.activatePanel(command.panelId)
       requestAnimationFrame(() => controller.focusPanelContent(command.panelId))
-      return { kind: 'processes-opened', panelId: command.panelId }
-    } else if (command.kind === 'open-commit') {
+      return { kind: "processes-opened", panelId: command.panelId }
+    }
+    else if (command.kind === "open-commit")
+    {
       if (controller.keyOf(command.panelId) !== PanelKeysConst.terminal)
-        return { kind: 'failed', detail: `Not a terminal panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Not a terminal panel: ${command.panelId}` }
       let refusal: string | null = null
-      const applied = controller.applyPanelParameters(command.panelId, (params) => {
+      const applied = controller.applyPanelParameters(command.panelId, (params) =>
+      {
         const previous = PanelSplitParams.of(params)
-        if (command.target && TerminalTargetCodec.key(TerminalTargetCodec.read(params)?.target ?? { kind: 'local', sessionId: '' }) !== TerminalTargetCodec.key(command.target)) {
-          refusal = 'The review belongs to another session target'
+        if (command.target && TerminalTargetCodec.key(TerminalTargetCodec.read(params)?.target ?? { kind: "local", sessionId: "" }) !== TerminalTargetCodec.key(command.target))
+        {
+          refusal = "The review belongs to another session target"
           return params
         }
         // The session's shared opens may have put the review in first, under its draft id as the key,
         // so a review already held is found by its draft and brought forward as it is.
         const held = command.reviewId === undefined ? undefined
-          : previous.items.find((item) => item.kind === 'commit' && item.reviewId === command.reviewId)
+          : previous.items.find((item) => item.kind === "commit" && item.reviewId === command.reviewId)
         const behind = command.activate === false && command.splitFront !== true
         if (held !== undefined)
           return behind ? params : PanelSplitParams.merged(params, PanelSplitParams.activated(previous, held.key))
         const key = command.itemKey ?? PanelSplitParams.commitKeyOf(command.vcs, command.scopeRoot, command.paths)
-        if (command.existingOnly && !previous.items.some((item) => item.key === key)) {
-          refusal = 'The commit dialog is no longer open'
+        if (command.existingOnly && !previous.items.some((item) => item.key === key))
+        {
+          refusal = "The commit dialog is no longer open"
           return params
         }
         const result = PanelSplitParams.opened(previous, {
-          kind: 'commit', key, title: command.title,
+          kind: "commit", key, title: command.title,
           ...(command.target ? { target: command.target } : {}), ...(command.reviewId ? { reviewId: command.reviewId } : {}), ...(command.openId ? { openId: command.openId } : {}),
           vcs: command.vcs, scopeRoot: command.scopeRoot,
           ...(command.paths === undefined ? {} : { paths: command.paths }),
@@ -501,24 +577,28 @@ export class WorkspacePanels {
         return PanelSplitParams.merged(params, behind && previous.active !== null
           ? { ...result.state, active: previous.active, history: previous.history, forward: previous.forward, recent: previous.recent } : result.state)
       })
-      if (applied && refusal === null && command.activate !== false) {
+      if (applied && refusal === null && command.activate !== false)
+      {
         controller.activatePanel(command.panelId)
         requestAnimationFrame(() => controller.focusPanelContent(command.panelId))
       }
-      return refusal !== null ? { kind: 'failed', detail: refusal }
-        : applied ? { kind: 'commit-opened', panelId: command.panelId } : { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-    } else if (command.kind === 'focus-panel')
+      return refusal !== null ? { kind: "failed", detail: refusal }
+        : applied ? { kind: "commit-opened", panelId: command.panelId } : { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+    }
+    else if (command.kind === "focus-panel")
       return controller.activatePanel(command.panelId)
-        ? { kind: 'focused', panelId: command.panelId }
-        : { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
-    else if (command.kind === 'close-panel') {
+        ? { kind: "focused", panelId: command.panelId }
+        : { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
+    else if (command.kind === "close-panel")
+    {
       if (controller.keyOf(command.panelId) === null)
-        return { kind: 'failed', detail: `Unknown panel: ${command.panelId}` }
+        return { kind: "failed", detail: `Unknown panel: ${command.panelId}` }
       await controller.hidePanel(command.panelId)
       return controller.keyOf(command.panelId) === null
-        ? { kind: 'closed', panelId: command.panelId }
-        : { kind: 'failed', detail: `Panel remained open: ${command.panelId}` }
-    } else
+        ? { kind: "closed", panelId: command.panelId }
+        : { kind: "failed", detail: `Panel remained open: ${command.panelId}` }
+    }
+    else
       throw new Error(`Unknown tab control command: ${JSON.stringify(command)}`)
   }
 
@@ -526,10 +606,11 @@ export class WorkspacePanels {
    * What the tree means, in the controller's vocabulary. A permanent open passes no option at all,
    * so nothing but the tree can turn a tab provisional by accident.
    */
-  static openOptionsOf(intent: SessionOpenIntent): { preview: true } | undefined {
-    if (intent === 'preview')
+  static openOptionsOf(intent: SessionOpenIntent): { preview: true } | undefined
+  {
+    if (intent === "preview")
       return { preview: true }
-    else if (intent === 'permanent')
+    else if (intent === "permanent")
       return undefined
     else
       throw new Error(`Unknown session open intent: ${JSON.stringify(intent)}`)
@@ -540,15 +621,16 @@ export class WorkspacePanels {
     panel: WorkspacePanelPresence,
     sessions: SessionsSnapshot | null,
     remote: RemoteConnectionsSnapshot | null,
-  ): boolean {
+  ): boolean
+  {
     if (panel.key !== PanelKeysConst.terminal)
       return true
     const target = TerminalTargetCodec.read(panel.params)?.target
     if (target === undefined)
       return false
-    else if (target.kind === 'local')
+    else if (target.kind === "local")
       return sessions?.sessions.some((session) => session.sessionId === target.sessionId) ?? false
-    else if (target.kind === 'remote')
+    else if (target.kind === "remote")
       return remote?.outbound.find((endpoint) => endpoint.remoteEndpointId === target.remoteEndpointId)
         ?.sessions?.sessions.some((session) => session.sessionId === target.sessionId) ?? false
     else
@@ -556,7 +638,8 @@ export class WorkspacePanels {
   }
 
   /** The terminal behind the active tab: what the widgets that read this are about is its session. */
-  static activeTerminalOf(panelId: string | null): ActiveTerminalReading | null {
+  static activeTerminalOf(panelId: string | null): ActiveTerminalReading | null
+  {
     const read = TerminalTargetCodec.read(WorkspacePanels.terminalParamsIn(panelId))
     if (panelId === null || read === null)
       return null
@@ -570,33 +653,37 @@ export class WorkspacePanels {
    */
   static terminalParamsIn(
     panelId: string | null,
-  ): Record<string, unknown> | null {
+  ): Record<string, unknown> | null
+  {
     if (panelId === null)
       return null
     const marker = `${PanelKeysConst.terminal}:`
     if (!panelId.startsWith(marker))
       return null
     const params: unknown = JSON.parse(panelId.slice(marker.length))
-    if (typeof params !== 'object' || params === null || Array.isArray(params))
+    if (typeof params !== "object" || params === null || Array.isArray(params))
       return null
     return params as Record<string, unknown>
   }
 
   /** One Usage or Debug tab per client: a second open focuses the tab wherever it is. */
-  static openSingle(controller: TabsController, key: typeof PanelKeysConst.usage | typeof PanelKeysConst.debug, title: string): void {
+  static openSingle(controller: TabsController, key: typeof PanelKeysConst.usage | typeof PanelKeysConst.debug, title: string): void
+  {
     void controller.openPanel(key, title, {}).then((outcome) => WorkspacePanels.reportPanelOpen(outcome))
   }
 
-  static reportPanelOpen(outcome: PanelOpenOutcome): void {
-    if (outcome.kind === 'failed')
+  static reportPanelOpen(outcome: PanelOpenOutcome): void
+  {
+    if (outcome.kind === "failed")
       AppClientUiReport.error(`${outcome.detail}`)
-    else if (outcome.kind === 'opened' || outcome.kind === 'focusedExisting')
+    else if (outcome.kind === "opened" || outcome.kind === "focusedExisting")
       return
     else
       throw new Error(`Unknown panel open outcome: ${JSON.stringify(outcome)}`)
   }
 
-  static reportTabsError(error: unknown): void {
+  static reportTabsError(error: unknown): void
+  {
     AppClientUiReport.error(`tabs operation failed: ${ErrorText.of(error)}`)
   }
 
@@ -608,12 +695,14 @@ export class WorkspacePanels {
    * tab standing and said so nowhere, `tab.promote` left the record promoted with the old tab still
    * keyed as plain, `tab.resetLayout` stopped halfway through the panels it was closing.
    */
-  static started(what: string, work: Promise<unknown>): void {
+  static started(what: string, work: Promise<unknown>): void
+  {
     void work.catch((error: unknown) =>
       AppClientUiReport.error(`${what} failed: ${ErrorText.of(error)}`))
   }
 
-  static async closeReleasedPanel(controller: TabsController, panelId: string): Promise<void> {
+  static async closeReleasedPanel(controller: TabsController, panelId: string): Promise<void>
+  {
     await controller.hidePanel(panelId, { silent: true })
     if (controller.panelCount() === 0)
       await controller.clearLayoutOrThrow()
@@ -621,7 +710,8 @@ export class WorkspacePanels {
       await controller.flushLayoutOrThrow()
   }
 
-  static closeOthers(controller: TabsController): void {
+  static closeOthers(controller: TabsController): void
+  {
     const panelId = controller.activePanelId()
     if (panelId)
       void controller.closeOtherPanels(panelId)
@@ -631,12 +721,15 @@ export class WorkspacePanels {
     controller: TabsController,
     sessionsSnapshot: SnapshotStore<SessionsSnapshot>,
     remoteSnapshot: SnapshotStore<RemoteConnectionsSnapshot>,
-  ): Promise<void> {
-    try {
+  ): Promise<void>
+  {
+    try
+    {
       const loaded = await window.appClient.state.loadLayout()
       if (loaded.ok)
         await controller.restoreAndReconcile(loaded.value.layout, loaded.value.failed)
-      else {
+      else
+      {
         AppClientUiReport.error(`layout unavailable: ${loaded.error}`)
         await controller.restoreAndReconcile(null, true)
       }
@@ -652,14 +745,21 @@ export class WorkspacePanels {
           remoteEndpointId: endpoint.remoteEndpointId,
           titles: endpoint.sessions?.sessions ?? [],
         })))
-    } catch (error) {
+    }
+    catch (error)
+    {
       AppClientUiReport.error(`layout restore failed: ${ErrorText.of(error)}`)
-    } finally {
-      try {
+    }
+    finally
+    {
+      try
+      {
         const ready = await window.appClient.rendererReady()
         if (!ready.ok)
           AppClientUiReport.error(`renderer readiness unavailable: ${ready.error}`)
-      } catch (error) {
+      }
+      catch (error)
+      {
         AppClientUiReport.error(`renderer readiness failed: ${ErrorText.of(error)}`)
       }
     }

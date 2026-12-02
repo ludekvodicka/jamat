@@ -73,6 +73,17 @@ describe('FinishProjection', () => {
     expect(FinishProjection.action(record)?.passes).toBeUndefined()
   })
 
+  it('orders passes that began together by their end, stage and run, and the others by their start', () => {
+    const journal: WorktreeLifecycle['journal'] = [
+      { stepId: 'action-sync-2', kind: 'update', attempt: 1, startedAt: 10, endedAt: 12, outcome: 'ok', runId: 'sync-b' },
+      { stepId: 'action-sync-1', kind: 'update', attempt: 1, startedAt: 10, endedAt: 12, outcome: 'ok', runId: 'sync-a' },
+      { stepId: 'action-cleanup', kind: 'cleanup', attempt: 1, startedAt: 10, endedAt: 11, outcome: 'ok', runId: 'cleanup' },
+      { stepId: 'action-sync-0', kind: 'update', attempt: 1, startedAt: 6, endedAt: 7, outcome: 'ok', runId: 'first' },
+    ]
+    for (const entries of [journal, [...journal].reverse()])
+      expect(FinishProjection.donePasses(recordOf(entries)).map((pass) => pass.runId)).toEqual(['first', 'cleanup', 'sync-a', 'sync-b'])
+  })
+
   /** UA1-J09-6: four refused recovery cleanups stayed in the list as failed steps after the fifth one succeeded. */
   it('drops failed cleanups of a step once a later cleanup of that step succeeded', () => {
     const cleanup = (attempt: number, startedAt: number, outcome: 'ok' | 'other', stepId = 'action-commit-lib/ea-recovery-cleanup') =>

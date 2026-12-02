@@ -1,1 +1,1 @@
-export { DetectionRefusal } from '../../../lib-orchestrator/terminalDetector/detectionRefusal'
+export { DetectionRefusal } from "../../../lib-orchestrator/terminalDetector/detectionRefusal"

@@ -1,11 +1,11 @@
-import type { SessionFilePorts } from '../../shared/sessionWorkspace'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { SessionFilePorts } from "../../shared/sessionWorkspace"
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { FileViewerDocumentSource } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import type { PanelSplitFileItem, PanelSplitReading } from '../widgets/tabs/panelSplit'
-import { FileViewerContent } from './fileViewerContent'
-import { FileViewerGetDocumentControl } from './fileViewerGetDocument'
-import type { PromptInsertTarget } from '../shell/terminalInputRegistry'
+import type { FileViewerDocumentSource } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { PanelSplitFileItem, PanelSplitReading } from "../widgets/tabs/panelSplit"
+import { FileViewerContent } from "./fileViewerContent"
+import { FileViewerGetDocumentControl } from "./fileViewerGetDocument"
+import type { PromptInsertTarget } from "../shell/terminalInputRegistry"
 import {
   FileViewerDiffControl,
   FileViewerFindButton,
@@ -13,24 +13,24 @@ import {
   FileViewerViewControl,
   FileViewerWrapControl,
   FileViewerZoomControl,
-} from './fileViewerControls'
+} from "./fileViewerControls"
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
-} from './fileViewerPanel.types'
-import { FileViewerZoom, useFileViewerZoomWheel } from './fileViewerZoom'
-import { FileViewerDocumentState, useFileViewerDocument } from './useFileViewerDocument'
-import { useFileViewerFreshness } from './useFileViewerFreshness'
-import { FileViewerSearchBar, useFileViewerSearch } from './fileViewerSearch'
-import { FileViewerKeyboardScroll } from './fileViewerKeyboardScroll'
+} from "./fileViewerPanel.types"
+import { FileViewerZoom, useFileViewerZoomWheel } from "./fileViewerZoom"
+import { FileViewerDocumentState, useFileViewerDocument } from "./useFileViewerDocument"
+import { useFileViewerFreshness } from "./useFileViewerFreshness"
+import { FileViewerSearchBar, useFileViewerSearch } from "./fileViewerSearch"
+import { FileViewerKeyboardScroll } from "./fileViewerKeyboardScroll"
 import {
   FileViewerPlace,
   FileViewerScrollTop,
   useFileViewerPlaceRestore,
   useFileViewerScrollSave,
-} from './fileViewerScrollRestore'
-import './fileViewerPanel.css'
-import './fileViewerPane.css'
+} from "./fileViewerScrollRestore"
+import "./fileViewerPanel.css"
+import "./fileViewerPane.css"
 
 export function FileViewerPane(props: {
   ref?: React.Ref<HTMLElement>
@@ -52,7 +52,8 @@ export function FileViewerPane(props: {
   onRefused: (reason: string) => void
   onDiffModeChange?: (active: boolean) => void
   insertPrompt?: PromptInsertTarget
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
   const model = useFileViewerDocument(
     props.item.source,
@@ -62,8 +63,9 @@ export function FileViewerPane(props: {
     props.ports,
   )
   const onDiffModeChange = props.onDiffModeChange
-  useEffect(() => {
-    onDiffModeChange?.(model.mode === 'diff')
+  useEffect(() =>
+  {
+    onDiffModeChange?.(model.mode === "diff")
     return () => { onDiffModeChange?.(false) }
   }, [model.mode, onDiffModeChange])
   // A file that is gone has nothing left to show; a refusal of any other kind stays readable.
@@ -72,7 +74,8 @@ export function FileViewerPane(props: {
   const onOpenItem = props.onOpenItem
   const onRefused = props.onRefused
   const zoomPercent = FileViewerZoom.read(props.item.zoomPercent)
-  const changeZoom = useCallback((percent: number): void => {
+  const changeZoom = useCallback((percent: number): void =>
+  {
     // The split's own store, the same way a chosen baseline is kept: an item is replaced whole
     // when its file is opened again, so a zoom held outside it would be lost on the next open.
     const refusal = onOpenItem({ ...props.item, zoomPercent: percent })
@@ -81,22 +84,25 @@ export function FileViewerPane(props: {
   }, [onOpenItem, onRefused, props.item])
   const body = useFileViewerZoomWheel(zoomPercent, changeZoom)
   const wrapLines = props.item.wrapLines === true
-  const changeWrap = useCallback((wrap: boolean): void => {
+  const changeWrap = useCallback((wrap: boolean): void =>
+  {
     const refusal = onOpenItem({ ...props.item, wrapLines: wrap ? true : undefined })
     if (refusal !== null)
       onRefused(refusal)
   }, [onOpenItem, onRefused, props.item])
-  const search = useFileViewerSearch(body, () => {
-    if (model.document?.kind.kind === 'html' && model.mode === 'rendered') model.setMode('raw')
+  const search = useFileViewerSearch(body, () =>
+  {
+    if (model.document?.kind.kind === "html" && model.mode === "rendered") model.setMode("raw")
   })
   // The pane mounts once per shown item, so the offset it mounted with is restored once.
-  const [restore, setRestore] = useState<{ place: FileViewerPlace; afterDocumentId?: string } | undefined>(() => {
+  const [restore, setRestore] = useState<{ place: FileViewerPlace; afterDocumentId?: string } | undefined>(() =>
+  {
     const place = FileViewerPlace.at(props.item.scrollTop)
     return place === undefined ? undefined : { place }
   })
-  const [dismissedLocation, setDismissedLocation] = useState<PanelSplitFileItem['location']>(undefined)
+  const [dismissedLocation, setDismissedLocation] = useState<PanelSplitFileItem["location"]>(undefined)
   const contentReady = model.document !== null && (
-    model.mode === 'diff'
+    model.mode === "diff"
       ? model.diff !== null
       : FileViewerDocumentState.hasText(model.document) ? model.textReady : true
   )
@@ -106,7 +112,8 @@ export function FileViewerPane(props: {
     && (restore?.afterDocumentId === undefined || model.document?.documentId !== restore.afterDocumentId)
   useFileViewerPlaceRestore(body, restore?.place, restoreReady, () => setRestore(undefined))
   const onRememberReading = props.onRememberReading
-  const rememberReading = useCallback((scrollTop: number | undefined): void => {
+  const rememberReading = useCallback((scrollTop: number | undefined): void =>
+  {
     onRememberReading?.({ key: props.item.key, scrollTop })
   }, [onRememberReading, props.item.key])
   useFileViewerScrollSave(body, contentReady && restore === undefined, rememberReading)
@@ -114,9 +121,11 @@ export function FileViewerPane(props: {
   const currentDocumentId = model.document?.documentId
   const itemLocation = props.item.location
   // A place still being restored on a newer grant is where the reader is: the body may not show it yet.
-  const reload = useCallback((): void => {
+  const reload = useCallback((): void =>
+  {
     if (itemLocation !== undefined) setDismissedLocation(itemLocation)
-    setRestore((current) => {
+    setRestore((current) =>
+    {
       const place = current !== undefined && current.afterDocumentId !== currentDocumentId
         ? current.place
         : FileViewerPlace.of(body.current)
@@ -127,15 +136,18 @@ export function FileViewerPane(props: {
   const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, props.ports.viewer, props.visible !== false)
   // The value the pane mounted with is not a request: a freshly mounted pane has just read the file.
   const servedReload = useRef(props.reloadRequest)
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (servedReload.current === props.reloadRequest) return
     servedReload.current = props.reloadRequest
     reload()
   }, [props.reloadRequest, reload])
-  const openSource = useCallback((source: FileViewerDocumentSource): void => {
-    model.openSource(source, (document) => {
+  const openSource = useCallback((source: FileViewerDocumentSource): void =>
+  {
+    model.openSource(source, (document) =>
+    {
       const refusal = onOpenItem({
-        kind: 'file',
+        kind: "file",
         key: document.documentKey,
         title: document.name,
         source: document.source,
@@ -154,21 +166,22 @@ export function FileViewerPane(props: {
       tabIndex={-1}
       data-file-search-open={search.open || undefined}
       data-file-wrap={wrapLines || undefined}
-      onKeyDown={(event) => {
+      onKeyDown={(event) =>
+      {
         search.onKeyDown(event)
         FileViewerKeyboardScroll.handle(event, body.current)
       }}
-      style={{ '--file-viewer-zoom': FileViewerZoom.scaleOf(zoomPercent) } as React.CSSProperties}
+      style={{ "--file-viewer-zoom": FileViewerZoom.scaleOf(zoomPercent) } as React.CSSProperties}
     >
       <div className="file-viewer-toolbar">
         <button
           type="button"
           className="file-viewer-back"
-          aria-label={props.backPath === null ? 'Close document' : 'Back to previous document'}
-          title={props.backPath === null ? 'Close document' : `Back to ${props.backPath}`}
+          aria-label={props.backPath === null ? "Close document" : "Back to previous document"}
+          title={props.backPath === null ? "Close document" : `Back to ${props.backPath}`}
           onClick={props.backPath === null ? props.onClose : props.onBack}
         >
-          {props.backPath === null ? '× Close' : '← Back'}
+          {props.backPath === null ? "× Close" : "← Back"}
         </button>
         {model.document && (
           <>
@@ -177,11 +190,12 @@ export function FileViewerPane(props: {
               value={model.mode}
               onChange={model.setMode}
             />
-            {model.mode === 'diff' && (
+            {model.mode === "diff" && (
               <FileViewerDiffControl
                 targets={model.targets}
                 value={model.diffTarget}
-                onChange={(target) => {
+                onChange={(target) =>
+                {
                   model.setDiffTarget(target)
                   const refusal = props.onOpenItem({
                     ...props.item,

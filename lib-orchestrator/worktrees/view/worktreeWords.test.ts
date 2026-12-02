@@ -19,6 +19,29 @@ describe('WorktreeWords', () => {
       entries: [{ ...waiting.syncConflictSet.entries[0], shape: 'binary', options: ['take-incoming'] }] } })
       .map((action) => action.id)).toContain('solve-with-agent')
   })
+  // 027-i111 (2026-12-02): the ready sync after `commit propose` left this state; the row said
+  // "Running the project's checks" with nothing running, and the worker read it as an interrupted Finish.
+  it('names a ready or worker sync that started no Finish, and offers Commit & merge', () => {
+    const synced = { ...state, phase: 'finishing' as const, step: 'checking' as const }
+    expect(WorktreeWords.presentation(synced)).toMatchObject({ title: 'Worktree synced; Finish not started', tone: 'running' })
+    expect(WorktreeWords.actions(synced)[0]).toEqual({ id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step' })
+    const running = { ...synced, execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'cli' as const, startedAt: 1 } }
+    expect(WorktreeWords.presentation(running).title).not.toBe('Worktree synced; Finish not started')
+  })
+  it('leads a Discard request with Discard', () => {
+    const requested = { ...state, step: undefined, wait: { kind: 'discard-requested' as const, reason: 'Landed elsewhere', at: 1 } }
+    expect(WorktreeWords.presentation(requested)).toMatchObject({ title: 'Discard requested', tone: 'wait' })
+    expect(WorktreeWords.actions(requested).map((action) => [action.id, action.primary])).toEqual([['discard', true], ['prepare-worktree', false], ['keep', false]])
+  })
+  it('gives every action of the worktree answer the press it sends', () => {
+    const synced = { ...state, phase: 'finishing' as const, step: 'checking' as const }
+    const value = WorktreeWords.withCommands({ sessionId: 's', worktreeView: WorktreeViews.of(synced)!, worktree: null, retired: null, finish: null, action: null,
+      outcome: null, cleanup: null, receipts: [], step: null, workflow: null,
+      actions: { sections: [{ kind: 'finish', workflowId: 'choose:s', title: 'Finish', badge: 'not started', summary: '', open: false, rounds: [],
+        actions: [{ id: 'prepare-worktree', label: 'Commit & merge', primary: true }] }] } } as never)
+    expect(value.worktreeView?.actions?.[0]).toMatchObject({ id: 'finish-again', command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } })
+    expect(value.actions?.sections[0].actions[0].command).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'commit' } })
+  })
   it('keeps both review preparation writes running until their final person-review state', () => {
     const review = { version: 2, selection: ['a'], hashes: { a: 'hash' }, message: '[App] Change', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
     const building = { ...state, preparation: { format: 1 as const, manifest: 'fixture', content: 'hash', metadata: 'hash', commands: 'hash', checks: 'none' as const, checkedAt: 1, attempt: 0 }, phase: 'finishing' as const, step: 'reviewing' as const, hasWindow: true }

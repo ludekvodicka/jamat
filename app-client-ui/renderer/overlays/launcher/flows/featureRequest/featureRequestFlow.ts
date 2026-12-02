@@ -1,5 +1,5 @@
-import type { SessionFlowCompose, SessionFlowSpec } from '../flowCatalog'
-import { FeatureRequestForm } from './featureRequestForm'
+import type { SessionFlowCompose, SessionFlowSpec } from "../flowCatalog"
+import { FeatureRequestForm } from "./featureRequestForm"
 
 export interface FeatureRequestState {
   summary: string
@@ -8,7 +8,7 @@ export interface FeatureRequestState {
 }
 
 export type FeatureRequestInput =
-  | { field: 'summary' | 'description' | 'acceptance'; value: string }
+  | { field: "summary" | "description" | "acceptance"; value: string }
 
 /**
  * The first flow: describe the work in a form, and the session starts already holding it.
@@ -17,13 +17,14 @@ export type FeatureRequestInput =
  * agent, in the order they answer them. What makes this worth a screen rather than a bigger prompt
  * box is that the shape is remembered: the next feature request asks the same three things.
  */
-export class FeatureRequestFlow {
+export class FeatureRequestFlow
+{
   static readonly spec: SessionFlowSpec<FeatureRequestState, FeatureRequestInput> = {
-    id: 'feature-request',
-    title: 'Feature request',
-    description: 'describe the work in a form, then the agent runs it',
+    id: "feature-request",
+    title: "Feature request",
+    description: "describe the work in a form, then the agent runs it",
     order: 0,
-    initial: () => ({ summary: '', description: '', acceptance: '' }),
+    initial: () => ({ summary: "", description: "", acceptance: "" }),
     transition: (state, input) => FeatureRequestFlow.changed(state, input),
     composeOf: (state) => FeatureRequestFlow.composeOf(state),
     Form: FeatureRequestForm,
@@ -32,10 +33,11 @@ export class FeatureRequestFlow {
   private static changed(
     state: FeatureRequestState,
     input: FeatureRequestInput,
-  ): FeatureRequestState {
-    if (input.field === 'summary') return { ...state, summary: input.value }
-    else if (input.field === 'description') return { ...state, description: input.value }
-    else if (input.field === 'acceptance') return { ...state, acceptance: input.value }
+  ): FeatureRequestState
+  {
+    if (input.field === "summary") return { ...state, summary: input.value }
+    else if (input.field === "description") return { ...state, description: input.value }
+    else if (input.field === "acceptance") return { ...state, acceptance: input.value }
     else
       throw new Error(`Unknown feature request field: ${JSON.stringify(input)}`)
   }
@@ -47,17 +49,18 @@ export class FeatureRequestFlow {
    */
   private static composeOf(
     state: FeatureRequestState,
-  ): SessionFlowCompose | { problem: string } {
+  ): SessionFlowCompose | { problem: string }
+  {
     const summary = state.summary.trim()
     if (summary.length === 0)
-      return { problem: 'a summary is what the session gets as its first instruction' }
+      return { problem: "a summary is what the session gets as its first instruction" }
     const sections = [`# ${summary}`]
     const description = state.description.trim()
     if (description.length > 0) sections.push(`## What and why\n\n${description}`)
     const acceptance = state.acceptance.trim()
     if (acceptance.length > 0) sections.push(`## Done when\n\n${acceptance}`)
     return {
-      initialPrompt: sections.join('\n\n'),
+      initialPrompt: sections.join("\n\n"),
       title: summary,
       // A feature is a piece of work with an end, which is what a branch is for. The person's own
       // choice on the create screen still wins over this.

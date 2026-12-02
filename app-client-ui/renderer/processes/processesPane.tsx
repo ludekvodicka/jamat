@@ -1,53 +1,57 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useState } from "react"
 
-import type { SessionScriptRunInfo } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { ScriptDuration } from '../../../lib-orchestrator/sessionManager/scripts/scriptDuration'
-import { SessionProcesses, type SessionProcess } from '../../../lib-orchestrator/sessionTasks/sessionProcesses'
+import type { SessionScriptRunInfo } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { ScriptDuration } from "../../../lib-orchestrator/sessionManager/scripts/scriptDuration"
+import { SessionProcesses, type SessionProcess } from "../../../lib-orchestrator/sessionTasks/sessionProcesses"
 import type {
   SessionShellRow,
   SessionShellState,
   SessionSubagentRow,
   SessionSubagentState,
-} from '../../../lib-orchestrator/sessionTasks/sessionTasksApi.types'
-import { AppClientUiReport } from '../../shared/appClientUiReport'
-import { ErrorText } from '../../shared/errorText'
-import type { TabControlTaskRef } from '../../shared/tabControl'
-import { AppControl } from '../ipc/appControl'
-import { IpcFailure } from '../ipc/ipcFailure'
-import { ElapsedText } from '../views/sessionsTree/elapsedText'
-import { SessionNodeState, type SessionPaint } from '../views/sessionsTree/sessionNodeState'
-import { SessionTaskGlyphs } from '../views/sessionsTree/sessionTaskRows'
-import { SignalGlyph } from '../widgets/signalGlyph'
-import { type ProcessesPaneTaskPorts, useProcessesPaneTasks } from './processesPaneStore'
-import './processesPane.css'
+} from "../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import { AppClientUiReport } from "../../shared/appClientUiReport"
+import { ErrorText } from "../../shared/errorText"
+import type { TabControlTaskRef } from "../../shared/tabControl"
+import { AppControl } from "../ipc/appControl"
+import { IpcFailure } from "../ipc/ipcFailure"
+import { ElapsedText } from "../views/sessionsTree/elapsedText"
+import { SessionNodeState, type SessionPaint } from "../views/sessionsTree/sessionNodeState"
+import { SessionTaskGlyphs } from "../views/sessionsTree/sessionTaskRows"
+import { SignalGlyph } from "../widgets/signalGlyph"
+import { type ProcessesPaneTaskPorts, useProcessesPaneTasks } from "./processesPaneStore"
+import "./processesPane.css"
 
 export interface ProcessesPanePorts extends ProcessesPaneTaskPorts {
   stopRun: (runId: string) => Promise<string | null>
   removeRun: (runId: string) => Promise<string | null>
 }
 
-export class ProcessesPorts {
+export class ProcessesPorts
+{
   /** Brings a local session's tab forward with Processes active; a failure is only reported. */
-  static open(sessionId: string): void {
-    void AppControl.call('sessionTasks.openProcesses', { sessionId })
-      .then((answer) => {
+  static open(sessionId: string): void
+  {
+    void AppControl.call("sessionTasks.openProcesses", { sessionId })
+      .then((answer) =>
+      {
         if (!answer.ok) AppClientUiReport.error(`Processes could not be opened: ${answer.error}`)
         else if (!answer.value.ok) AppClientUiReport.error(`Processes could not be opened: ${answer.value.error.detail}`)
       })
       .catch((error: unknown) => AppClientUiReport.error(`Processes could not be opened: ${ErrorText.of(error)}`))
   }
 
-  static local(): ProcessesPanePorts {
+  static local(): ProcessesPanePorts
+  {
     return {
-      listTasks: (sessionIds) => AppControl.call('sessionTasks.list', { sessionIds: [...sessionIds] }),
-      scriptLastLines: (sessionId) => AppControl.call('sessions.scriptLastLines', { sessionId }),
+      listTasks: (sessionIds) => AppControl.call("sessionTasks.list", { sessionIds: [...sessionIds] }),
+      scriptLastLines: (sessionId) => AppControl.call("sessions.scriptLastLines", { sessionId }),
       stopRun: async (runId) => IpcFailure.sentenceOf(
-        await AppControl.sessionsDone('sessions.finalize', { session: AppControl.sessionOf(runId), expect: 'stop' }),
-        'Stop',
+        await AppControl.sessionsDone("sessions.finalize", { session: AppControl.sessionOf(runId), expect: "stop" }),
+        "Stop",
       ),
       removeRun: async (runId) => IpcFailure.sentenceOf(
-        await AppControl.sessionsDone('sessions.remove', { session: AppControl.sessionOf(runId) }),
-        'Dismiss',
+        await AppControl.sessionsDone("sessions.remove", { session: AppControl.sessionOf(runId) }),
+        "Dismiss",
       ),
     }
   }
@@ -60,34 +64,39 @@ export function ProcessesPane(props: {
   visible: boolean
   ports: ProcessesPanePorts
   onOpen: (task: TabControlTaskRef, title: string) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set())
   const [error, setError] = useState<string | null>(null)
-  const serviceRunning = props.runs.some((run) => run.phase === 'inner' && run.scriptId === 'service' && run.state === 'running')
+  const serviceRunning = props.runs.some((run) => run.phase === "inner" && run.scriptId === "service" && run.state === "running")
   const tasks = useProcessesPaneTasks(props.sessionId, props.ports, props.visible, serviceRunning)
   const runsById = new Map(props.runs.map((run) => [run.runId, run]))
   const shellsById = new Map<string, SessionShellRow>()
   const subagentsById = new Map<string, SessionSubagentRow>()
   for (const row of tasks.rows)
-    switch (row.kind) {
-      case 'shell': shellsById.set(row.shellId, row); break
-      case 'subagent': subagentsById.set(row.subagentId, row); break
+    switch (row.kind)
+    {
+      case "shell": shellsById.set(row.shellId, row); break
+      case "subagent": subagentsById.set(row.subagentId, row); break
       default: throw new Error(`Unknown session task row: ${JSON.stringify(row satisfies never)}`)
     }
   const processes = SessionProcesses.listOf(props.runs, tasks.rows)
   const running = processes.filter((item) => item.running)
   const history = processes.filter((item) => !item.running)
 
-  const perform = useCallback((runId: string, action: 'stop' | 'remove') => {
+  const perform = useCallback((runId: string, action: "stop" | "remove") =>
+  {
     const key = `${action}:${runId}`
     setBusy((current) => new Set(current).add(key))
     setError(null)
-    const call = action === 'stop' ? props.ports.stopRun(runId) : props.ports.removeRun(runId)
+    const call = action === "stop" ? props.ports.stopRun(runId) : props.ports.removeRun(runId)
     void call
       .then((failure) => { if (failure !== null) setError(failure) })
-      .catch((thrown: unknown) => setError(`${action === 'stop' ? 'Stop' : 'Dismiss'} failed: ${ErrorText.of(thrown)}`))
-      .finally(() => {
-        setBusy((current) => {
+      .catch((thrown: unknown) => setError(`${action === "stop" ? "Stop" : "Dismiss"} failed: ${ErrorText.of(thrown)}`))
+      .finally(() =>
+      {
+        setBusy((current) =>
+        {
           const next = new Set(current)
           next.delete(key)
           return next
@@ -95,10 +104,12 @@ export function ProcessesPane(props: {
       })
   }, [props.ports])
 
-  const renderItem = (process: SessionProcess): React.JSX.Element | null => {
+  const renderItem = (process: SessionProcess): React.JSX.Element | null =>
+  {
     const kind = process.kind
-    if (kind === 'service' || kind === 'requested') {
-      if (process.task.kind !== 'script') throw new Error(`Expected script task for ${kind}`)
+    if (kind === "service" || kind === "requested")
+    {
+      if (process.task.kind !== "script") throw new Error(`Expected script task for ${kind}`)
       const run = runsById.get(process.task.runId)
       if (run === undefined) return null
       return (
@@ -106,16 +117,18 @@ export function ProcessesPane(props: {
           key={`script:${run.runId}`}
           run={run}
           kind={kind}
-          lastLine={kind === 'service' && run.state === 'running' ? tasks.serviceLines.get(run.runId) ?? null : null}
+          lastLine={kind === "service" && run.state === "running" ? tasks.serviceLines.get(run.runId) ?? null : null}
           stopping={busy.has(`stop:${run.runId}`)}
           removing={busy.has(`remove:${run.runId}`)}
           onOpen={() => props.onOpen(process.task, run.title)}
-          onStop={() => perform(run.runId, 'stop')}
-          onRemove={() => perform(run.runId, 'remove')}
+          onStop={() => perform(run.runId, "stop")}
+          onRemove={() => perform(run.runId, "remove")}
         />
       )
-    } else if (kind === 'shell') {
-      if (process.task.kind !== 'shell') throw new Error('Expected shell task for shell')
+    }
+    else if (kind === "shell")
+    {
+      if (process.task.kind !== "shell") throw new Error("Expected shell task for shell")
       const row = shellsById.get(process.task.shellId)
       if (row === undefined) return null
       return (
@@ -125,8 +138,10 @@ export function ProcessesPane(props: {
           onOpen={() => props.onOpen(process.task, ProcessesText.shellTitleOf(row))}
         />
       )
-    } else if (kind === 'subagent') {
-      if (process.task.kind !== 'subagent') throw new Error('Expected subagent task for subagent')
+    }
+    else if (kind === "subagent")
+    {
+      if (process.task.kind !== "subagent") throw new Error("Expected subagent task for subagent")
       const row = subagentsById.get(process.task.subagentId)
       if (row === undefined) return null
       return (
@@ -136,7 +151,8 @@ export function ProcessesPane(props: {
           onOpen={() => props.onOpen(process.task, ProcessesText.subagentTitleOf(row))}
         />
       )
-    } else
+    }
+    else
       throw new Error(`Unknown process kind: ${JSON.stringify(kind satisfies never)}`)
   }
 
@@ -163,20 +179,21 @@ export function ProcessesPane(props: {
 
 function RunRow(props: {
   run: SessionScriptRunInfo
-  kind: 'service' | 'requested'
+  kind: "service" | "requested"
   lastLine: string | null
   stopping: boolean
   removing: boolean
   onOpen: () => void
   onStop: () => void
   onRemove: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { run, kind } = props
-  const running = run.state === 'running'
-  const glyph = running && kind === 'service'
-    ? SessionNodeState.characterOf('service', false)
+  const running = run.state === "running"
+  const glyph = running && kind === "service"
+    ? SessionNodeState.characterOf("service", false)
     : SessionNodeState.runCharacterOf(run.state)
-  const paint: SessionPaint = running && kind === 'service' ? 'ok' : SessionNodeState.runPaintOf(run.state)
+  const paint: SessionPaint = running && kind === "service" ? "ok" : SessionNodeState.runPaintOf(run.state)
   const detail = ProcessesText.runDetailOf(run)
   return (
     <li
@@ -186,12 +203,14 @@ function RunRow(props: {
       data-state={run.state}
       role="button"
       tabIndex={0}
-      onClick={(event) => {
-        if (event.target instanceof Element && event.target.closest('button')) return
+      onClick={(event) =>
+      {
+        if (event.target instanceof Element && event.target.closest("button")) return
         props.onOpen()
       }}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown={(event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         props.onOpen()
       }}
@@ -202,7 +221,7 @@ function RunRow(props: {
       <div className="processes-pane__body">
         <div className="processes-pane__line">
           <span className="processes-pane__title" title={run.title}>{run.title}</span>
-          <span className="processes-pane__tag">{kind === 'service' ? 'service' : 'run'}</span>
+          <span className="processes-pane__tag">{kind === "service" ? "service" : "run"}</span>
         </div>
         {props.lastLine !== null && <div className="processes-pane__detail" title={props.lastLine}>{props.lastLine}</div>}
         <div className="processes-pane__meta">
@@ -237,7 +256,8 @@ function RunRow(props: {
   )
 }
 
-function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JSX.Element {
+function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JSX.Element
+{
   const { row } = props
   const paint = SessionTaskGlyphs.paintOf(row.state)
   const commandLabel = `$ ${row.command}`
@@ -250,8 +270,9 @@ function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JS
       role="button"
       tabIndex={0}
       onClick={props.onOpen}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown={(event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         props.onOpen()
       }}
@@ -265,12 +286,12 @@ function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JS
             {commandLabel}
           </span>
           <span className="processes-pane__tag">shell</span>
-          {row.runs === 'agent' && (
+          {row.runs === "agent" && (
             <span className="processes-pane__tag" title="Background shell running an agent">agent</span>
           )}
         </div>
         <div className="processes-pane__meta">
-          {row.state === 'running'
+          {row.state === "running"
             ? <><span>running · </span><ElapsedText startedAt={row.startedAt} /></>
             : <span>{ProcessesText.taskMetaOf(row.state, row.startedAt, row.endedAt)}</span>}
         </div>
@@ -279,7 +300,8 @@ function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JS
   )
 }
 
-function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): React.JSX.Element {
+function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): React.JSX.Element
+{
   const { row } = props
   const paint = SessionTaskGlyphs.paintOf(row.state)
   return (
@@ -291,8 +313,9 @@ function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): Re
       role="button"
       tabIndex={0}
       onClick={props.onOpen}
-      onKeyDown={(event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown={(event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         props.onOpen()
       }}
@@ -307,7 +330,7 @@ function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): Re
         </div>
         {row.step !== null && <div className="processes-pane__detail" title={row.step}>{row.step}</div>}
         <div className="processes-pane__meta">
-          {row.state === 'running'
+          {row.state === "running"
             ? <><span>running · </span><ElapsedText startedAt={row.startedAt} /></>
             : <span>{ProcessesText.taskMetaOf(row.state, row.startedAt, row.endedAt)}</span>}
         </div>
@@ -316,30 +339,36 @@ function SubagentRow(props: { row: SessionSubagentRow; onOpen: () => void }): Re
   )
 }
 
-class ProcessesText {
+class ProcessesText
+{
   private static readonly titleMaxConst = 200
 
   /** Strips the repeated title prefix from the library summary, preserving `exited · exit 0` and `failed · exit 3 · 2 s`. */
-  static runDetailOf(run: SessionScriptRunInfo): string {
+  static runDetailOf(run: SessionScriptRunInfo): string
+  {
     const prefix = `${run.title} · `
     return run.summary.startsWith(prefix) ? run.summary.slice(prefix.length) : run.summary
   }
 
   /** State word plus duration for native shells and sub-agents; neither carries an exit code. */
-  static taskMetaOf(state: SessionShellState | SessionSubagentState, startedAt: number, endedAt: number | null): string {
+  static taskMetaOf(state: SessionShellState | SessionSubagentState, startedAt: number, endedAt: number | null): string
+  {
     const word = SessionTaskGlyphs.titleOf(state).toLowerCase()
     return endedAt === null ? word : `${word} · ${ScriptDuration.text(Math.max(0, endedAt - startedAt))}`
   }
 
-  static shellTitleOf(row: SessionShellRow): string {
+  static shellTitleOf(row: SessionShellRow): string
+  {
     return ProcessesText.trim(`$ ${row.command}`)
   }
 
-  static subagentTitleOf(row: SessionSubagentRow): string {
+  static subagentTitleOf(row: SessionSubagentRow): string
+  {
     return ProcessesText.trim(`${row.agentType}: ${row.description}`)
   }
 
-  private static trim(title: string): string {
+  private static trim(title: string): string
+  {
     return title.length <= ProcessesText.titleMaxConst ? title : `${title.slice(0, ProcessesText.titleMaxConst - 1)}…`
   }
 }

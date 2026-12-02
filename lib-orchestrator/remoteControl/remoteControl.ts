@@ -573,6 +573,7 @@ export class RemoteControl {
         ...(body.confirmEnvironment === undefined ? {} : { confirmEnvironment: body.confirmEnvironment }),
         ...(body.agent === undefined ? {} : { agent: body.agent }),
         ...(body.reviewVersion === undefined ? {} : { reviewVersion: body.reviewVersion }),
+        ...(body.reason === undefined ? {} : { reason: body.reason }),
         requestedBy: RemoteControl.requestedByOf(context),
       })
       if (!result.ok) return RemoteControl.worktreeRefusal(result)

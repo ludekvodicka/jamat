@@ -1,23 +1,24 @@
-import type { MenuItemConstructorOptions } from 'electron'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { MenuItemConstructorOptions } from "electron"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import {
   AppCommands,
   type CommandId,
-} from '../../shared/commands'
-import { AppMenu } from './appMenu'
-import { BuiltInSnapins } from '../../../lib-orchestrator/snapins/builtInSnapinsView'
+} from "../../shared/commands"
+import { AppMenu } from "./appMenu"
+import { BuiltInSnapins } from "../../../lib-orchestrator/snapins/builtInSnapinsView"
 
 const { menuMock } = vi.hoisted(() => ({ menuMock: { installs: 0 } }))
 
-vi.mock('electron', () => ({
+vi.mock("electron", () => ({
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => template,
     setApplicationMenu: () => { menuMock.installs += 1 },
   },
 }))
 
-describe('app-client-ui/app/shell/appMenu', () => {
+describe("app-client-ui/app/shell/appMenu", () =>
+{
   interface Dispatched {
     main: CommandId[]
     renderer: CommandId[]
@@ -28,7 +29,8 @@ describe('app-client-ui/app/shell/appMenu', () => {
     template: MenuItemConstructorOptions[]
     dispatched: Dispatched
     focused: string[]
-  } {
+  }
+  {
     const dispatched: Dispatched = { main: [], renderer: [] }
     const focused: string[] = []
     const menu = new AppMenu(
@@ -44,7 +46,8 @@ describe('app-client-ui/app/shell/appMenu', () => {
   function submenuOf(
     template: MenuItemConstructorOptions[],
     label: string,
-  ): MenuItemConstructorOptions[] {
+  ): MenuItemConstructorOptions[]
+  {
     const section = template.find((item) => item.label === label)
     if (!section || !Array.isArray(section.submenu))
       throw new Error(`No submenu for section ${label}`)
@@ -52,184 +55,197 @@ describe('app-client-ui/app/shell/appMenu', () => {
   }
 
   /** Label for a command item, 'separator' for a divider: what a person sees, in order. */
-  function readOut(items: MenuItemConstructorOptions[]): (string | undefined)[] {
-    return items.map((item) => (item.type === 'separator' ? 'separator' : item.label))
+  function readOut(items: MenuItemConstructorOptions[]): (string | undefined)[]
+  {
+    return items.map((item) => (item.type === "separator" ? "separator" : item.label))
   }
 
-  function commandItemsOf(template: MenuItemConstructorOptions[]): MenuItemConstructorOptions[] {
+  function commandItemsOf(template: MenuItemConstructorOptions[]): MenuItemConstructorOptions[]
+  {
     return template
       .flatMap((section) => (Array.isArray(section.submenu) ? section.submenu : []))
-      .filter((item) => item.type !== 'separator' && !item.id?.startsWith('snapin:'))
+      .filter((item) => item.type !== "separator" && !item.id?.startsWith("snapin:"))
   }
 
-  function click(item: MenuItemConstructorOptions): void {
+  function click(item: MenuItemConstructorOptions): void
+  {
     const handler = item.click as (() => void) | undefined
     if (!handler)
       throw new Error(`Item ${String(item.label)} has no click`)
     handler()
   }
 
-  beforeEach(() => {
+  beforeEach(() =>
+  {
     menuMock.installs = 0
   })
 
-  it('lays the sections out with no separate Tasks menu', () => {
+  it("lays the sections out with no separate Tasks menu", () =>
+  {
     const { template } = build()
     expect(template.map((section) => section.label))
-      .toEqual(['File', 'Tab', 'View', 'Tools', 'Window', 'Debug'])
+      .toEqual(["File", "Tab", "View", "Tools", "Window", "Debug"])
   })
 
-  it('ends Tools with the catalog snap-ins and keeps them when the window tail changes', () => {
+  it("ends Tools with the catalog snap-ins and keeps them when the window tail changes", () =>
+  {
     const { menu, template, focused } = build()
-    const snapins = () => submenuOf(menu.buildTemplate(), 'Tools').filter((item) => item.id?.startsWith('snapin:'))
-    expect(snapins().map((item) => item.label)).toEqual(['Review todos', 'Perf stalls'])
+    const snapins = () => submenuOf(menu.buildTemplate(), "Tools").filter((item) => item.id?.startsWith("snapin:"))
+    expect(snapins().map((item) => item.label)).toEqual(["Review todos", "Perf stalls"])
     click(snapins()[0])
-    expect(focused).toEqual(['snapin:review-todos'])
+    expect(focused).toEqual(["snapin:review-todos"])
     click(snapins()[1])
-    expect(focused).toEqual(['snapin:review-todos', 'snapin:perfStalls'])
-    menu.updateWindowEntries([{ windowId: 'test', name: 'Test' }])
-    expect(snapins().map((item) => item.label)).toEqual(['Review todos', 'Perf stalls'])
-    expect(readOut(submenuOf(template, 'Tools')).slice(-3)).toEqual(['separator', 'Review todos', 'Perf stalls'])
+    expect(focused).toEqual(["snapin:review-todos", "snapin:perfStalls"])
+    menu.updateWindowEntries([{ windowId: "test", name: "Test" }])
+    expect(snapins().map((item) => item.label)).toEqual(["Review todos", "Perf stalls"])
+    expect(readOut(submenuOf(template, "Tools")).slice(-3)).toEqual(["separator", "Review todos", "Perf stalls"])
   })
 
-  it('separates the groups of a section and nothing else', () => {
+  it("separates the groups of a section and nothing else", () =>
+  {
     const { template } = build()
-    expect(readOut(submenuOf(template, 'Tab'))).toEqual([
-      'Session properties…',
-      'Close Tab',
-      'separator',
-      'Split Right',
-      'Split Down',
-      'Move to New Window',
-      'separator',
+    expect(readOut(submenuOf(template, "Tab"))).toEqual([
+      "Session properties…",
+      "Close Tab",
+      "separator",
+      "Split Right",
+      "Split Down",
+      "Move to New Window",
+      "separator",
       // The chord group: a key each, none of them registered - see the accelerator test below.
-      'Move Right',
-      'Move Left',
-      'Move Up',
-      'Move Down',
-      'separator',
-      'Reset Layout',
+      "Move Right",
+      "Move Left",
+      "Move Up",
+      "Move Down",
+      "separator",
+      "Reset Layout",
     ])
-    expect(readOut(submenuOf(template, 'View'))).toEqual([
-      'Toggle Left Sidebar',
-      'Toggle Right Sidebar',
-      'Toggle File Tools',
-      'File Changes',
-      'Project Todo',
-      'Maximize Group',
-      'separator',
-      'Toggle DevTools',
+    expect(readOut(submenuOf(template, "View"))).toEqual([
+      "Toggle Left Sidebar",
+      "Toggle Right Sidebar",
+      "Toggle File Tools",
+      "File Changes",
+      "Project Todo",
+      "Maximize Group",
+      "separator",
+      "Toggle DevTools",
     ])
-    expect(readOut(submenuOf(template, 'File')))
-      .toEqual(['New Session', 'Historic sessions', 'New Remote Session', 'Settings', 'separator', 'Quit'])
-    expect(readOut(submenuOf(template, 'Tools')))
-      .toEqual(['Usage', 'Remarkable', 'Memory files', 'separator', 'Check for Updates…', 'separator', 'Review todos', 'Perf stalls'])
-    expect(readOut(submenuOf(template, 'Window'))).toEqual(['New Window', 'Window Settings'])
-    expect(readOut(submenuOf(template, 'Debug')))
-      .toEqual(['Debug', 'Reload', 'separator', 'Restart App'])
+    expect(readOut(submenuOf(template, "File")))
+      .toEqual(["New Session", "Historic sessions", "New Remote Session", "Settings", "separator", "Quit"])
+    expect(readOut(submenuOf(template, "Tools")))
+      .toEqual(["Usage", "Remarkable", "Memory files", "separator", "Check for Updates…", "separator", "Review todos", "Perf stalls"])
+    expect(readOut(submenuOf(template, "Window"))).toEqual(["New Window", "Window Settings"])
+    expect(readOut(submenuOf(template, "Debug")))
+      .toEqual(["Debug", "Reload", "separator", "Restart App"])
   })
 
-  it('holds exactly the catalog commands that declare the menu surface', () => {
+  it("holds exactly the catalog commands that declare the menu surface", () =>
+  {
     const { template } = build()
     const labels = commandItemsOf(template).map((item) => item.label)
-    const titles = AppCommands.forSurface('menu').map((descriptor) => descriptor.title)
+    const titles = AppCommands.forSurface("menu").map((descriptor) => descriptor.title)
     expect([...labels].sort()).toEqual([...titles].sort())
   })
 
-  it('gives a role item its role and no click of its own', () => {
+  it("gives a role item its role and no click of its own", () =>
+  {
     const { template } = build()
     const roleItems = commandItemsOf(template).filter((item) => item.role)
     expect(roleItems.map((item) => [item.label, item.role]))
-      .toEqual([['Quit', 'quit'], ['Toggle DevTools', 'toggleDevTools']])
+      .toEqual([["Quit", "quit"], ["Toggle DevTools", "toggleDevTools"]])
     for (const item of roleItems)
       expect(item.click, String(item.label)).toBeUndefined()
   })
 
-  it('leaves Reload without an accelerator and without a role', () => {
+  it("leaves Reload without an accelerator and without a role", () =>
+  {
     const { template } = build()
-    const reload = submenuOf(template, 'Debug').find((item) => item.label === 'Reload')
+    const reload = submenuOf(template, "Debug").find((item) => item.label === "Reload")
     expect(reload?.accelerator).toBeUndefined()
     expect(reload?.role).toBeUndefined()
   })
 
-  it('keeps Remarkable as a click-only renderer command', () => {
+  it("keeps Remarkable as a click-only renderer command", () =>
+  {
     const { template, dispatched } = build()
-    const remarkable = submenuOf(template, 'Tools').find((item) => item.label === 'Remarkable')
+    const remarkable = submenuOf(template, "Tools").find((item) => item.label === "Remarkable")
     expect(remarkable?.accelerator).toBeUndefined()
     expect(remarkable?.role).toBeUndefined()
 
     if (!remarkable)
-      throw new Error('The Tools menu has no Remarkable command')
+      throw new Error("The Tools menu has no Remarkable command")
     click(remarkable)
-    expect(dispatched).toEqual({ main: [], renderer: ['tools.remarkable'] })
+    expect(dispatched).toEqual({ main: [], renderer: ["tools.remarkable"] })
   })
 
-  it('carries the accelerator of every command that declares one', () => {
+  it("carries the accelerator of every command that declares one", () =>
+  {
     const { template } = build()
     const accelerators = commandItemsOf(template)
       .filter((item) => item.accelerator)
       .map((item) => [item.label, item.accelerator])
     expect(accelerators).toEqual([
-      ['New Session', 'Ctrl+T'],
-      ['Historic sessions', 'Ctrl+H'],
-      ['New Remote Session', 'Ctrl+N'],
-      ['Settings', 'Ctrl+,'],
+      ["New Session", "Ctrl+T"],
+      ["Historic sessions", "Ctrl+H"],
+      ["New Remote Session", "Ctrl+N"],
+      ["Settings", "Ctrl+,"],
       // The item is what registers the key: nothing else in this client can, which is the whole
       // reason a dialog reached from two context menus declares a native menu entry as well.
-      ['Session properties…', 'F2'],
-      ['Close Tab', 'Ctrl+W'],
-      ['Split Right', 'Ctrl+Shift+Right'],
-      ['Split Down', 'Ctrl+Shift+Down'],
+      ["Session properties…", "F2"],
+      ["Close Tab", "Ctrl+W"],
+      ["Split Right", "Ctrl+Shift+Right"],
+      ["Split Down", "Ctrl+Shift+Down"],
       // Printed, never registered: Electron holds no chord, so the window's own listener delivers
       // these four and the item is only where a person reads what the keys are.
-      ['Move Right', 'Alt+T Alt+N'],
-      ['Move Left', 'Alt+T Alt+P'],
-      ['Move Up', 'Alt+T Alt+U'],
-      ['Move Down', 'Alt+T Alt+D'],
-      ['Toggle Left Sidebar', 'Ctrl+B'],
-      ['Toggle Right Sidebar', 'Ctrl+Alt+B'],
-      ['Toggle File Tools', 'Ctrl+G'],
-      ['Project Todo', 'Ctrl+D'],
-      ['Maximize Group', 'F11'],
-      ['New Window', 'Ctrl+Shift+N'],
-      ['Debug', 'Ctrl+Shift+D'],
+      ["Move Right", "Alt+T Alt+N"],
+      ["Move Left", "Alt+T Alt+P"],
+      ["Move Up", "Alt+T Alt+U"],
+      ["Move Down", "Alt+T Alt+D"],
+      ["Toggle Left Sidebar", "Ctrl+B"],
+      ["Toggle Right Sidebar", "Ctrl+Alt+B"],
+      ["Toggle File Tools", "Ctrl+G"],
+      ["Project Todo", "Ctrl+D"],
+      ["Maximize Group", "F11"],
+      ["New Window", "Ctrl+Shift+N"],
+      ["Debug", "Ctrl+Shift+D"],
     ])
   })
 
-  it('sends a renderer command to the renderer and a main command to the main process', () => {
+  it("sends a renderer command to the renderer and a main command to the main process", () =>
+  {
     const { template, dispatched } = build()
     for (const item of commandItemsOf(template))
       if (!item.role)
         click(item)
     expect(dispatched.renderer).toEqual([
-      'session.new',
-      'session.history',
-      'session.newRemote',
-      'settings.open',
-      'session.details',
-      'tab.close',
-      'tab.splitRight',
-      'tab.splitDown',
-      'tab.moveToNewWindow',
-      'tab.moveRight',
-      'tab.moveLeft',
-      'tab.moveUp',
-      'tab.moveDown',
-      'tab.resetLayout',
-      'view.toggleLeftSidebar',
-      'view.toggleRightSidebar',
-      'view.toggleTabSidebar',
-      'view.fileChanges',
-      'view.projectTodos',
-      'view.maximizeToggle',
-      'tools.usage',
-      'tools.remarkable',
-      'tools.memory',
-      'window.settings',
-      'debug.open',
+      "session.new",
+      "session.history",
+      "session.newRemote",
+      "settings.open",
+      "session.details",
+      "tab.close",
+      "tab.splitRight",
+      "tab.splitDown",
+      "tab.moveToNewWindow",
+      "tab.moveRight",
+      "tab.moveLeft",
+      "tab.moveUp",
+      "tab.moveDown",
+      "tab.resetLayout",
+      "view.toggleLeftSidebar",
+      "view.toggleRightSidebar",
+      "view.toggleTabSidebar",
+      "view.fileChanges",
+      "view.projectTodos",
+      "view.maximizeToggle",
+      "tools.usage",
+      "tools.remarkable",
+      "tools.memory",
+      "window.settings",
+      "debug.open",
     ])
     expect(dispatched.main)
-      .toEqual(['app.checkForUpdates', 'window.new', 'app.reload', 'app.restart'])
+      .toEqual(["app.checkForUpdates", "window.new", "app.reload", "app.restart"])
   })
 
   /**
@@ -237,58 +253,61 @@ describe('app-client-ui/app/shell/appMenu', () => {
    * dispatches to the main process, where the updater lives. Nothing is checked, downloaded or
    * installed until this is clicked.
    */
-  it('carries the update check and clicks it into the main process', () => {
+  it("carries the update check and clicks it into the main process", () =>
+  {
     const { template, dispatched } = build()
-    const check = submenuOf(template, 'Tools').find((item) => item.label === 'Check for Updates…')
+    const check = submenuOf(template, "Tools").find((item) => item.label === "Check for Updates…")
 
     if (!check)
-      throw new Error('The Tools menu has no update check')
+      throw new Error("The Tools menu has no update check")
     expect(check.accelerator).toBeUndefined()
     expect(check.role).toBeUndefined()
     click(check)
-    expect(dispatched).toEqual({ main: ['app.checkForUpdates'], renderer: [] })
+    expect(dispatched).toEqual({ main: ["app.checkForUpdates"], renderer: [] })
   })
 
-  it('appends named windows alphabetically with window id as the tie-break', () => {
+  it("appends named windows alphabetically with window id as the tie-break", () =>
+  {
     const { menu, focused } = build()
     menu.updateWindowEntries([
-      { windowId: 'z', name: 'Zulu' },
-      { windowId: 'b', name: 'alpha' },
-      { windowId: 'a', name: 'Alpha' },
-      { windowId: 'c', name: 'Alpha' },
+      { windowId: "z", name: "Zulu" },
+      { windowId: "b", name: "alpha" },
+      { windowId: "a", name: "Alpha" },
+      { windowId: "c", name: "Alpha" },
     ])
-    const windowItems = submenuOf(menu.buildTemplate(), 'Window')
+    const windowItems = submenuOf(menu.buildTemplate(), "Window")
 
     expect(readOut(windowItems)).toEqual([
-      'New Window', 'Window Settings', 'separator', 'Alpha', 'alpha', 'Alpha', 'Zulu',
+      "New Window", "Window Settings", "separator", "Alpha", "alpha", "Alpha", "Zulu",
     ])
     for (const item of windowItems.slice(3))
       click(item)
-    expect(focused).toEqual(['a', 'b', 'c', 'z'])
+    expect(focused).toEqual(["a", "b", "c", "z"])
   })
 
-  it('rebuilds only when the normalized named-window projection changes', () => {
+  it("rebuilds only when the normalized named-window projection changes", () =>
+  {
     const { menu } = build()
 
     menu.updateWindowEntries([
-      { windowId: 'b', name: 'Beta' },
-      { windowId: 'a', name: 'Alpha' },
+      { windowId: "b", name: "Beta" },
+      { windowId: "a", name: "Alpha" },
     ])
     expect(menuMock.installs).toBe(1)
 
     menu.updateWindowEntries([
-      { windowId: 'a', name: 'Alpha' },
-      { windowId: 'b', name: 'Beta' },
+      { windowId: "a", name: "Alpha" },
+      { windowId: "b", name: "Beta" },
     ])
     menu.updateWindowEntries([
-      { windowId: 'b', name: 'Beta' },
-      { windowId: 'a', name: 'Alpha' },
+      { windowId: "b", name: "Beta" },
+      { windowId: "a", name: "Alpha" },
     ])
     expect(menuMock.installs).toBe(1)
 
     menu.updateWindowEntries([
-      { windowId: 'a', name: 'Alpha' },
-      { windowId: 'b', name: 'Output' },
+      { windowId: "a", name: "Alpha" },
+      { windowId: "b", name: "Output" },
     ])
     expect(menuMock.installs).toBe(2)
 

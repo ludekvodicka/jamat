@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ProjectMatcher } from './catalog/projectMatcher'
 import { ClaudeUsageDirectories } from './claudeUsageDirectories'
 import { TokenUsageProjectsView } from './tokenUsageProjectsView'
 import { ClaudeProjectsLocator } from './providers/claude/claudeProjectsLocator'
@@ -9,6 +10,7 @@ import { ClaudeUsageParser } from '../tokenUsage/claudeUsageParser'
 import { TokenUsageScanner } from '../tokenUsage/tokenUsageScanner'
 
 describe('TokenUsageProjectsView', () => {
+  afterEach(() => { vi.restoreAllMocks() })
   it('uses actual cwd, worktree ownership and catalog labels without reversing ambiguous slugs', async () => {
     const parent = join(import.meta.dirname, '../../.aidocs/temp')
     await mkdir(parent, { recursive: true })
@@ -49,7 +51,7 @@ describe('TokenUsageProjectsView', () => {
       expect(view.project('', 'worker', 'codex')).toBe('unknown')
     } finally { await rm(root, { recursive: true, force: true }) }
   })
-  it('answers a scan-sized number of records against thousands of sessions within a second', async () => {
+  it('answers a scan-sized number of records against thousands of sessions with one resolution per distinct record', async () => {
     const parent = join(import.meta.dirname, '../../.aidocs/temp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'token-project-test-'))
@@ -58,9 +60,14 @@ describe('TokenUsageProjectsView', () => {
       const records = Array.from({ length: 2_000 }, (_, index) => ({ agentId: 'claude' as const, nativeSessionId: `s${index}`,
         cwd: join(root, 'apps', `P${index % 40}`), ownerPath: index % 3 === 0 ? join(root, 'apps', `P${index % 40}`) : null, accountSegments: [] }))
       const view = new TokenUsageProjectsView(root, records)
-      const started = performance.now()
-      for (let index = 0; index < 100_000; index++) view.project(index % 2 === 0 ? '' : join(root, 'apps', `P${index % 40}`), `s${index % 2_500}`, 'claude')
-      expect(performance.now() - started).toBeLessThan(1_000)
+      const asked = Array.from({ length: 100_000 }, (_, index) => [index % 2 === 0 ? '' : join(root, 'apps', `P${index % 40}`), `s${index % 2_500}`] as const)
+      // Counted, not timed: a binding per distinct record, and an owner search per distinct path.
+      const bindings = vi.spyOn(ProjectMatcher.prototype, 'bind')
+      const containments = vi.spyOn(PathCompare, 'isInside')
+      for (const [cwd, session] of asked) view.project(cwd, session, 'claude')
+      const owners = records.filter((record) => record.ownerPath !== null).length
+      expect(bindings).toHaveBeenCalledTimes(new Set(asked.map(([cwd, session]) => `${session} ${cwd}`)).size)
+      expect(containments.mock.calls.length).toBeLessThanOrEqual(new Set(asked.map(([cwd]) => cwd)).size * owners)
     } finally { await rm(root, { recursive: true, force: true }) }
   })
   it('reaggregates cached cwd spellings by platform identity while retaining the preferred display path', async () => {

@@ -1,4 +1,4 @@
-import type { Terminal } from '@xterm/xterm'
+import type { Terminal } from "@xterm/xterm"
 
 /**
  * The terminal scroll speed for the agents that scroll themselves.
@@ -22,7 +22,8 @@ import type { Terminal } from '@xterm/xterm'
  * two halves of one setting would both apply to one event and 250 % would scroll six and a quarter
  * times as far.
  */
-export class TerminalWheelRepeat {
+export class TerminalWheelRepeat
+{
   private readonly terminal: Terminal
   private readonly factorOf: () => number
   /** Ours, so the copies pass straight through instead of each spawning copies of its own. */
@@ -32,7 +33,8 @@ export class TerminalWheelRepeat {
   /** Which way the wheel was last going: a turn the other way starts the count again. */
   private direction: number
 
-  constructor(terminal: Terminal, factorOf: () => number) {
+  constructor(terminal: Terminal, factorOf: () => number)
+  {
     this.terminal = terminal
     this.factorOf = factorOf
     this.repeated = new WeakSet()
@@ -41,13 +43,15 @@ export class TerminalWheelRepeat {
   }
 
   /** Installed once per terminal. xterm keeps one handler and offers no way to take it back. */
-  static install(terminal: Terminal, factorOf: () => number): void {
+  static install(terminal: Terminal, factorOf: () => number): void
+  {
     const repeat = new TerminalWheelRepeat(terminal, factorOf)
     terminal.attachCustomWheelEventHandler((event) => repeat.allow(event))
   }
 
   /** `false` drops the event: xterm neither reports nor translates it, which is a slower wheel. */
-  allow(event: WheelEvent): boolean {
+  allow(event: WheelEvent): boolean
+  {
     if (this.repeated.has(event)) return true
     // xterm scrolls this one itself, and `scrollSensitivity` has already multiplied it there.
     if (!this.applicationScrolls()) return true
@@ -57,7 +61,8 @@ export class TerminalWheelRepeat {
     if (factor === 1) return true
     const vertical = Math.sign(event.deltaY)
     const direction = vertical !== 0 ? vertical : Math.sign(event.deltaX)
-    if (direction !== this.direction) {
+    if (direction !== this.direction)
+    {
       this.pending = 0
       this.direction = direction
     }
@@ -79,9 +84,10 @@ export class TerminalWheelRepeat {
    * or it is on the alternate screen, which has no scrollback for xterm to move and gets arrow keys
    * instead. Both are read per event, because an agent turns them on while its session is running.
    */
-  private applicationScrolls(): boolean {
-    if (this.terminal.modes.mouseTrackingMode !== 'none') return true
-    return this.terminal.buffer.active.type === 'alternate'
+  private applicationScrolls(): boolean
+  {
+    if (this.terminal.modes.mouseTrackingMode !== "none") return true
+    return this.terminal.buffer.active.type === "alternate"
   }
 
   /**
@@ -89,8 +95,9 @@ export class TerminalWheelRepeat {
    * position because that is what the mouse report encodes - a copy at the origin would tell the
    * agent the wheel turned in the top left corner.
    */
-  private dispatch(event: WheelEvent, target: Element): void {
-    const copy = new WheelEvent('wheel', {
+  private dispatch(event: WheelEvent, target: Element): void
+  {
+    const copy = new WheelEvent("wheel", {
       deltaX: event.deltaX,
       deltaY: event.deltaY,
       deltaZ: event.deltaZ,

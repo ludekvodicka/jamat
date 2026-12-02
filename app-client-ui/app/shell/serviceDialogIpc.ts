@@ -3,11 +3,11 @@ import {
   dialog,
   type MessageBoxOptions,
   type WebContents,
-} from 'electron'
+} from "electron"
 
-import type { ShellInboundConfirmRequest as RemoteInboundApprovalRequest } from '../../../lib-orchestrator/shared/shellPort.types'
-import type { ShellPairingConfirmRequest as RemoteControlPairingConfirmRequest } from '../../../lib-orchestrator/shared/shellPort.types'
-import { ElectronServiceIpcBase } from './electronServiceIpcBase'
+import type { ShellInboundConfirmRequest as RemoteInboundApprovalRequest } from "../../../lib-orchestrator/shared/shellPort.types"
+import type { ShellPairingConfirmRequest as RemoteControlPairingConfirmRequest } from "../../../lib-orchestrator/shared/shellPort.types"
+import { ElectronServiceIpcBase } from "./electronServiceIpcBase"
 
 /**
  * The native dialogs: every one the renderer asks for, and every question the shell asks about
@@ -15,28 +15,32 @@ import { ElectronServiceIpcBase } from './electronServiceIpcBase'
  * answer is a no. Anything else asking on its own would be a second answer to what "cancelled" means
  * and a second set of dialog options. Updates ask nothing natively; the status bar draws them.
  */
-export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialogIpc.channelsConst> {
+export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialogIpc.channelsConst>
+{
   static readonly channelsConst = {
-    'dialog:pick-directory': true,
-    'dialog:confirm': true,
+    "dialog:pick-directory": true,
+    "dialog:confirm": true,
   } as const
 
   /** Read at call time so the picker follows the renderer that asked for it. */
   private readonly parent: (sender: WebContents) => BrowserWindow | null
 
-  constructor(parent: (sender: WebContents) => BrowserWindow | null) {
+  constructor(parent: (sender: WebContents) => BrowserWindow | null)
+  {
     super()
     this.parent = parent
   }
 
-  initialize(): void {
-    this.register('dialog:pick-directory', async (event, title) => {
+  initialize(): void
+  {
+    this.register("dialog:pick-directory", async (event, title) =>
+    {
       const parent = this.parent(this.sender(event))
       // Parented on purpose: an unparented picker on Windows is a window of its own that can end up
       // behind the shell, where it looks like a renderer that stopped answering.
       if (!parent)
-        throw new Error('There is no window to open the directory picker over')
-      const picked = await dialog.showOpenDialog(parent, { title, properties: ['openDirectory'] })
+        throw new Error("There is no window to open the directory picker over")
+      const picked = await dialog.showOpenDialog(parent, { title, properties: ["openDirectory"] })
       // An empty selection reads as a cancel: the caller asked for a directory and has none.
       if (picked.canceled || picked.filePaths.length === 0)
         return null
@@ -45,13 +49,14 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
     // Parented for the same reason the picker is, and unparented rather than refused when the window
     // has gone: a question nobody can see is worse than one in the wrong place, and the answer to a
     // dialog that never opens would be silence.
-    this.register('dialog:confirm', async (event, message, detail) => {
+    this.register("dialog:confirm", async (event, message, detail) =>
+    {
       const parent = this.parent(this.sender(event))
       const options: MessageBoxOptions = {
-        type: 'question',
+        type: "question",
         message,
         detail,
-        buttons: ['Yes', 'Cancel'],
+        buttons: ["Yes", "Cancel"],
         // Cancel is what Escape and the close button both land on, which is the safe answer here.
         defaultId: 1,
         cancelId: 1,
@@ -61,17 +66,18 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
     this.assertComplete(ServiceDialogIpc.channelsConst)
   }
 
-  async confirmRevert(sender: WebContents, paths: readonly string[], vcs: 'svn' | 'git'): Promise<boolean> {
+  async confirmRevert(sender: WebContents, paths: readonly string[], vcs: "svn" | "git"): Promise<boolean>
+  {
     const parent = this.parent(sender)
     if (parent === null || sender.isDestroyed() || paths.length === 0) return false
     let detail: string
-    if (vcs === 'svn') detail = 'Restore the selected files and their properties to SVN BASE. Their uncommitted changes will be lost.'
-    else if (vcs === 'git') detail = 'Restore the selected files to Git HEAD, including their staged changes. Their uncommitted changes will be lost.'
+    if (vcs === "svn") detail = "Restore the selected files and their properties to SVN BASE. Their uncommitted changes will be lost."
+    else if (vcs === "git") detail = "Restore the selected files to Git HEAD, including their staged changes. Their uncommitted changes will be lost."
     else throw new Error(`Unknown revert VCS: ${JSON.stringify(vcs)}`)
     return ServiceDialogIpc.askedYes(parent, {
-      type: 'warning', message: paths.length === 1 ? 'Revert changes to this file?' : `Revert changes to ${paths.length} files?`,
-      detail: `${paths.slice(0, 20).join('\n')}${paths.length > 20 ? `\n... and ${paths.length - 20} more selected files` : ''}\n\n${detail}`,
-      buttons: ['Revert', 'Cancel'], defaultId: 1, cancelId: 1,
+      type: "warning", message: paths.length === 1 ? "Revert changes to this file?" : `Revert changes to ${paths.length} files?`,
+      detail: `${paths.slice(0, 20).join("\n")}${paths.length > 20 ? `\n... and ${paths.length - 20} more selected files` : ""}\n\n${detail}`,
+      buttons: ["Revert", "Cancel"], defaultId: 1, cancelId: 1,
     })
   }
 
@@ -87,14 +93,15 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
   async confirmPairing(
     parent: BrowserWindow | null,
     request: RemoteControlPairingConfirmRequest,
-  ): Promise<boolean> {
+  ): Promise<boolean>
+  {
     const options: MessageBoxOptions = {
-      type: 'warning',
+      type: "warning",
       message: `Pair with "${request.displayName}"?`,
       detail: ServiceDialogIpc.identityLinesOf(request)
-        + '\nCheck the fingerprint against the one shown on that computer.\n\n'
+        + "\nCheck the fingerprint against the one shown on that computer.\n\n"
         + ServiceDialogIpc.sourceNoteOf(request.source),
-      buttons: ['Pair', 'Cancel'],
+      buttons: ["Pair", "Cancel"],
       defaultId: 1,
       cancelId: 1,
     }
@@ -113,15 +120,16 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
   async confirmInboundAccess(
     parent: BrowserWindow | null,
     request: RemoteInboundApprovalRequest,
-  ): Promise<boolean> {
+  ): Promise<boolean>
+  {
     const options: MessageBoxOptions = {
-      type: 'warning',
+      type: "warning",
       message: `Let "${request.displayName}" control this computer?`,
       detail: ServiceDialogIpc.identityLinesOf(request)
         + `Calling from: ${request.remoteAddress}\n\n`
-        + 'Check the fingerprint against the one shown on that computer. '
-        + 'If you were not expecting this, click Deny.',
-      buttons: ['Allow', 'Deny'],
+        + "Check the fingerprint against the one shown on that computer. "
+        + "If you were not expecting this, click Deny.",
+      buttons: ["Allow", "Deny"],
       defaultId: 1,
       cancelId: 1,
     }
@@ -137,7 +145,8 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
     remoteComputerId: string
     remoteEndpointId: string
     fingerprint: string
-  }): string {
+  }): string
+  {
     return `Computer: ${request.remoteComputerId}\n`
       + `Endpoint: ${request.remoteEndpointId}\n`
       + `Fingerprint: ${request.fingerprint}\n`
@@ -148,12 +157,13 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
    * pasted bundle carried the key before anything was dialled, while a typed address pins whatever
    * answered at it.
    */
-  private static sourceNoteOf(source: RemoteControlPairingConfirmRequest['source']): string {
-    if (source === 'bundle')
-      return 'Its key came with the pasted bundle, pinned before the first connection.'
-    else if (source === 'address')
-      return 'Its key was fetched from the address you typed. Compare the fingerprint with the one '
-        + 'shown on that computer before you continue.'
+  private static sourceNoteOf(source: RemoteControlPairingConfirmRequest["source"]): string
+  {
+    if (source === "bundle")
+      return "Its key came with the pasted bundle, pinned before the first connection."
+    else if (source === "address")
+      return "Its key was fetched from the address you typed. Compare the fingerprint with the one "
+        + "shown on that computer before you continue."
     else
       throw new Error(`Unknown pairing source: ${String(source)}`)
   }
@@ -161,12 +171,13 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
   async confirmMainWindowClose(
     parent: BrowserWindow | null,
     holderCount: number,
-  ): Promise<boolean> {
+  ): Promise<boolean>
+  {
     const options: MessageBoxOptions = {
-      type: 'warning',
-      message: 'This is the main window',
-      detail: `Closing it also closes ${holderCount} other window${holderCount === 1 ? '' : 's'}.`,
-      buttons: ['Close All Windows', 'Cancel'],
+      type: "warning",
+      message: "This is the main window",
+      detail: `Closing it also closes ${holderCount} other window${holderCount === 1 ? "" : "s"}.`,
+      buttons: ["Close All Windows", "Cancel"],
       defaultId: 1,
       cancelId: 1,
     }
@@ -184,7 +195,8 @@ export class ServiceDialogIpc extends ElectronServiceIpcBase<typeof ServiceDialo
   private static async askedYes(
     parent: BrowserWindow | null,
     options: MessageBoxOptions,
-  ): Promise<boolean> {
+  ): Promise<boolean>
+  {
     const answer = parent === null
       ? await dialog.showMessageBox(options)
       : await dialog.showMessageBox(parent, options)

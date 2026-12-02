@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { SessionGlyph } from './sessionNodeState'
+import type { SessionGlyph } from "./sessionNodeState"
 
 /**
  * How many times this row's state has changed since this window first drew it.
@@ -19,10 +19,12 @@ import type { SessionGlyph } from './sessionNodeState'
  * `SessionsAttentionModel` keeps for the same reason - a tree that lights up completely on every
  * start teaches the eye to skip it.
  */
-export function useSessionStateFlash(glyph: SessionGlyph): number {
+export function useSessionStateFlash(glyph: SessionGlyph): number
+{
   const previous = useRef<SessionGlyph | null>(null)
   const [changes, setChanges] = useState(0)
-  useEffect(() => {
+  useEffect(() =>
+  {
     const before = previous.current
     previous.current = glyph
     if (before !== null && before !== glyph)

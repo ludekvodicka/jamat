@@ -1,6 +1,6 @@
-import type { RemoteSessionTasksStore } from '../../sessions/remoteSessionTasksStore'
-import type { RemoteTaskListing } from '../../../../lib-orchestrator/remoteControl/remoteTaskApi.types'
-import type { TabControlTaskRef } from '../../../shared/tabControl'
+import type { RemoteSessionTasksStore } from "../../sessions/remoteSessionTasksStore"
+import type { RemoteTaskListing } from "../../../../lib-orchestrator/remoteControl/remoteTaskApi.types"
+import type { TabControlTaskRef } from "../../../shared/tabControl"
 import {
   memo,
   useCallback,
@@ -11,7 +11,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
-} from 'react'
+} from "react"
 
 import type {
   OrphanInfo,
@@ -26,64 +26,64 @@ import type {
   SessionWorktreeCleanupPhase,
   SvnFinishPhase,
   SvnFinishResult,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   RemoteConnectionsSnapshot,
-} from '../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import type { AutomationState } from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import type { AutomationState } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   RemoteControlResponse,
-} from '../../../../lib-orchestrator/remoteControl/remoteControlApi.types'
-import type { IpcResult, LoadSessionsViewResult } from '../../../shared/appClientUiIpc'
-import { AppClientUiReport } from '../../../shared/appClientUiReport'
-import { AppCommands } from '../../../shared/commands'
-import { ErrorText } from '../../../shared/errorText'
+} from "../../../../lib-orchestrator/remoteControl/remoteControlApi.types"
+import type { IpcResult, LoadSessionsViewResult } from "../../../shared/appClientUiIpc"
+import { AppClientUiReport } from "../../../shared/appClientUiReport"
+import { AppCommands } from "../../../shared/commands"
+import { ErrorText } from "../../../shared/errorText"
 import {
   SessionsGroupsState,
   type SessionGroup,
   type SessionGroupDefinition,
-} from '../../../shared/sessionsGroupsState'
-import { type SessionsTabsView, SessionsViewState } from '../../../shared/sessionsViewState'
-import { SessionsFilterState, type SessionsFilterValue } from '../../../shared/sessionsFilterState'
-import { type TerminalTarget, TerminalTargetCodec } from '../../../shared/terminalTarget'
-import type { CommandRegistry } from '../../commands/commandRegistry'
-import { SessionCommandRun } from '../../commands/sessionCommandRun'
-import { IpcFailure } from '../../ipc/ipcFailure'
-import { AppControl } from '../../ipc/appControl'
-import type { SnapshotStore } from '../../ipc/snapshotStore'
+} from "../../../shared/sessionsGroupsState"
+import { type SessionsTabsView, SessionsViewState } from "../../../shared/sessionsViewState"
+import { SessionsFilterState, type SessionsFilterValue } from "../../../shared/sessionsFilterState"
+import { type TerminalTarget, TerminalTargetCodec } from "../../../shared/terminalTarget"
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import { SessionCommandRun } from "../../commands/sessionCommandRun"
+import { IpcFailure } from "../../ipc/ipcFailure"
+import { AppControl } from "../../ipc/appControl"
+import type { SnapshotStore } from "../../ipc/snapshotStore"
 import type {
   ConfigurationTabId,
-} from '../../overlays/configuration/configurationTab.types'
-import type { FinalizeAgreement } from '../../overlays/finalize/finalizeCatalog'
-import { type FinalizeAsk, FinalizeAsks } from '../../overlays/finalize/finalizeModel'
-import { WorkflowPortsOf } from '../../workflow/workflowPorts'
-import type { LauncherIntent } from '../../overlays/launcher/launcherIntentStore'
-import type { ActiveTerminalStore } from '../../shell/activeTerminalStore'
-import type { SplitPrimaryActionRegistry, SplitPrimaryActionView } from '../../shell/splitPrimaryActionRegistry'
-import { AgentGlyph } from '../../sessions/agentGlyph'
-import { SessionDrag } from '../../sessions/sessionDrag'
-import type { SessionFinishRequests } from '../../sessions/sessionFinishRequests'
-import type { SessionsMarksStore } from '../../sessions/sessionsMarksStore'
-import type { SessionTasksStore } from '../../sessions/sessionTasksStore'
-import type { ContextMenuSubmenu, ContextMenuEntry, ContextMenuPosition } from '../../widgets/contextMenu'
-import { ContextMenu } from '../../widgets/contextMenu'
-import { ErrorBoundary } from '../../widgets/errorBoundary'
-import { SignalGlyph } from '../../widgets/signalGlyph'
-import type { SidebarViewProps } from '../../widgets/sidebar/sidebarRegistry'
-import type { TabSessionFacts } from '../../widgets/tabs/tabContextMenu'
+} from "../../overlays/configuration/configurationTab.types"
+import type { FinalizeAgreement } from "../../overlays/finalize/finalizeCatalog"
+import { type FinalizeAsk, FinalizeAsks } from "../../overlays/finalize/finalizeModel"
+import { WorkflowPortsOf } from "../../workflow/workflowPorts"
+import type { LauncherIntent } from "../../overlays/launcher/launcherIntentStore"
+import type { ActiveTerminalStore } from "../../shell/activeTerminalStore"
+import type { SplitPrimaryActionRegistry, SplitPrimaryActionView } from "../../shell/splitPrimaryActionRegistry"
+import { AgentGlyph } from "../../sessions/agentGlyph"
+import { SessionDrag } from "../../sessions/sessionDrag"
+import type { SessionFinishRequests } from "../../sessions/sessionFinishRequests"
+import type { SessionsMarksStore } from "../../sessions/sessionsMarksStore"
+import type { SessionTasksStore } from "../../sessions/sessionTasksStore"
+import type { ContextMenuSubmenu, ContextMenuEntry, ContextMenuPosition } from "../../widgets/contextMenu"
+import { ContextMenu } from "../../widgets/contextMenu"
+import { ErrorBoundary } from "../../widgets/errorBoundary"
+import { SignalGlyph } from "../../widgets/signalGlyph"
+import type { SidebarViewProps } from "../../widgets/sidebar/sidebarRegistry"
+import type { TabSessionFacts } from "../../widgets/tabs/tabContextMenu"
 import {
   type RemoteSessionsComputerTree,
   type RemoteSessionsSections,
   RemoteSessionsTreeModel,
-} from './remoteSessionsTreeModel'
-import { FinalizeAwait, type FinalizeAwaited } from './finalizeAwait'
-import { type QuestionRevealTree, SessionsQuestionReveal } from './sessionsQuestionReveal'
-import { SessionRowTooltip, useSessionRowTooltip } from './sessionRowTooltip'
-import { SessionStepRow } from './sessionStepRow'
-import { ElapsedText } from './elapsedText'
-import { SessionTaskRows } from './sessionTaskRows'
-import { SessionsTreeActionButton } from './sessionsTreeActionButton'
-import { SessionsTreeGroupLabel } from './sessionsTreeGroupLabel'
+} from "./remoteSessionsTreeModel"
+import { FinalizeAwait, type FinalizeAwaited } from "./finalizeAwait"
+import { type QuestionRevealTree, SessionsQuestionReveal } from "./sessionsQuestionReveal"
+import { SessionRowTooltip, useSessionRowTooltip } from "./sessionRowTooltip"
+import { SessionStepRow } from "./sessionStepRow"
+import { ElapsedText } from "./elapsedText"
+import { SessionTaskRows } from "./sessionTaskRows"
+import { SessionsTreeActionButton } from "./sessionsTreeActionButton"
+import { SessionsTreeGroupLabel } from "./sessionsTreeGroupLabel"
 import {
   type SessionAction,
   type SessionGlyph,
@@ -92,16 +92,16 @@ import {
   type SessionMergeBadge,
   SessionNodeState,
   type SessionLaunchBadge,
-} from './sessionNodeState'
-import './sessionsTree.css'
-import { SessionsTreeContextMenu, SessionsTreeMenuItems } from './sessionsTreeContextMenu'
-import { SwitchAccountDialog } from './switchAccountDialog'
-import type { AccountView } from '../../../../lib-orchestrator/agentAccounts/agentAccountsApi.types'
+} from "./sessionNodeState"
+import "./sessionsTree.css"
+import { SessionsTreeContextMenu, SessionsTreeMenuItems } from "./sessionsTreeContextMenu"
+import { SwitchAccountDialog } from "./switchAccountDialog"
+import type { AccountView } from "../../../../lib-orchestrator/agentAccounts/agentAccountsApi.types"
 import {
   type GroupRowFacts,
   SessionsTreeGroupItems,
   SessionsTreeGroupMenu,
-} from './sessionsTreeGroupMenu'
+} from "./sessionsTreeGroupMenu"
 import {
   type ScriptRunNode,
   type ScriptRunOpen,
@@ -114,16 +114,16 @@ import {
   type TreeResult,
   type TreeStateGroup,
   type WorktreeBadge,
-} from './sessionsTreeModel'
-import { useSessionsSnapshot, useSnapshotStore } from './useSessionsSnapshot'
-import { useSessionStateFlash } from './useSessionStateFlash'
-import { CommitOpenStore, useCommitOpen } from '../../versioning/commitOpenStore'
-import { UncommittedStore, useUncommittedSessions } from '../../versioning/uncommittedStore'
-import { SessionsFilterMenu } from './sessionsFilterMenu'
-import { SessionsSavedFilters } from './sessionsSavedFilters'
-import { useSavedSessionsFilters, type SavedSessionsFiltersPorts } from './useSavedSessionsFilters'
-import { SessionsTreeCursors } from './sessionsTreeCursors'
-import { useSessionsGroups, type SessionsGroupsPorts } from './useSessionsGroups'
+} from "./sessionsTreeModel"
+import { useSessionsSnapshot, useSnapshotStore } from "./useSessionsSnapshot"
+import { useSessionStateFlash } from "./useSessionStateFlash"
+import { CommitOpenStore, useCommitOpen } from "../../versioning/commitOpenStore"
+import { UncommittedStore, useUncommittedSessions } from "../../versioning/uncommittedStore"
+import { SessionsFilterMenu } from "./sessionsFilterMenu"
+import { SessionsSavedFilters } from "./sessionsSavedFilters"
+import { useSavedSessionsFilters, type SavedSessionsFiltersPorts } from "./useSavedSessionsFilters"
+import { SessionsTreeCursors } from "./sessionsTreeCursors"
+import { useSessionsGroups, type SessionsGroupsPorts } from "./useSessionsGroups"
 
 /** Everything the tree changes in the main process, apart from the shared snapshot document. */
 export interface SessionsTreePorts extends SavedSessionsFiltersPorts, SessionsGroupsPorts {
@@ -169,7 +169,7 @@ export interface SessionsTreeRemotePorts {
  * How long the tab the tree opens is meant to last. A look costs a tab that the next look reuses;
  * saying so takes a deliberate gesture, and the tree has exactly one, the double-click.
  */
-export type SessionOpenIntent = 'preview' | 'permanent'
+export type SessionOpenIntent = "preview" | "permanent"
 
 export interface SessionsTreeViewProps extends SidebarViewProps {
   ports: SessionsTreePorts
@@ -193,7 +193,7 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
   uncommitted: UncommittedStore
   /** The shell owns polling; the tree reports the local sessions it draws. */
   tasks: SessionTasksStore
-  remoteTasks?: Pick<RemoteSessionTasksStore, 'current' | 'subscribe' | 'setDrawn'>
+  remoteTasks?: Pick<RemoteSessionTasksStore, "current" | "subscribe" | "setDrawn">
   onOpenTask: (target: TerminalTarget, task: TabControlTaskRef, title: string) => void
   openTasks: {
     read: () => ReadonlySet<string>
@@ -245,8 +245,8 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
   onFocusTerminal: () => void
 }
 
-type SessionTreeNode = Extract<TreeNode, { kind: 'session' }>
-type GroupTreeNode = Extract<TreeNode, { kind: 'category' | 'project' }>
+type SessionTreeNode = Extract<TreeNode, { kind: "session" }>
+type GroupTreeNode = Extract<TreeNode, { kind: "category" | "project" }>
 
 /**
  * What the panel has to draw. The arrangement gets decided once, where the trees
@@ -269,8 +269,8 @@ type SessionsTrees = {
   sections: readonly SessionGroupDefinition[]
   assigned: readonly AssignedGroupTree[]
 } & (
-  | { view: 'together'; both: TreeResult; remote: RemoteSessionsSections | null }
-  | { view: 'states'; groups: readonly {
+  | { view: "together"; both: TreeResult; remote: RemoteSessionsSections | null }
+  | { view: "states"; groups: readonly {
       key: TreeStateGroup
       title: string
       tree: TreeResult
@@ -279,7 +279,7 @@ type SessionsTrees = {
 
 type PendingConfirm =
   | {
-      kind: 'session'
+      kind: "session"
       targetKey: string
       target: TerminalTarget
       action: SessionAction
@@ -287,15 +287,15 @@ type PendingConfirm =
       endedAt: number | null
     }
   | {
-      kind: 'workflow'
+      kind: "workflow"
       targetKey: string
-      target: Extract<TerminalTarget, { kind: 'local' }>
+      target: Extract<TerminalTarget, { kind: "local" }>
       workflowId: string
       actionId: SessionWorkflowActionId
       label: string
     }
   | {
-      kind: 'split'
+      kind: "split"
       targetKey: string
       target: TerminalTarget
       key: string
@@ -312,25 +312,25 @@ type PendingConfirm =
  */
 type TreeMenuState =
   | {
-      kind: 'session'
+      kind: "session"
       position: ContextMenuPosition
       node: SessionTreeNode
       facts: TabSessionFacts
     }
   | {
-      kind: 'remote-session'
+      kind: "remote-session"
       facts: TabSessionFacts | null
       position: ContextMenuPosition
       node: SessionTreeNode
     }
   /** A paired computer THIS one dials, named by the endpoint a session would be started on. */
   | {
-      kind: 'remote-computer'
+      kind: "remote-computer"
       position: ContextMenuPosition
       remoteEndpointId: string
       displayName: string
     }
-  | { kind: 'group'; position: ContextMenuPosition; facts: GroupRowFacts }
+  | { kind: "group"; position: ContextMenuPosition; facts: GroupRowFacts }
 
 /**
  * What a right-click on a paired computer's row opens. The inbound section gets none: those rows are
@@ -390,7 +390,8 @@ const emptyRemoteTasks: ReadonlyMap<string, RemoteTaskListing> = new Map()
 const emptyWorkflows: ReadonlySet<string> = new Set()
 const emptySplitPrimaryActions: ReadonlyMap<string, SplitPrimaryActionView> = new Map()
 
-export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Element {
+export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Element
+{
   const {
     ports,
     remotePorts,
@@ -415,7 +416,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const marks = marksView.marks
   const localCommitOpen = useCommitOpen(props.commitOpen)
   const commitOpenRef = useRef<ReadonlySet<string>>(localCommitOpen)
-  const commitOpen = useMemo(() => {
+  const commitOpen = useMemo(() =>
+  {
     const next = CommitOpenStore.withRemote(localCommitOpen, remoteSnapshot)
     if (CommitOpenStore.sameIds(commitOpenRef.current, next)) return commitOpenRef.current
     commitOpenRef.current = next
@@ -433,8 +435,10 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   useEffect(() => () => props.remoteTasks?.setDrawn([]), [props.remoteTasks])
   useEffect(() => () => props.tasks.setDrawn(new Set()), [props.tasks])
   const [openTaskKeys, setOpenTaskKeys] = useState(() => props.openTasks.read())
-  useEffect(() => {
-    const changed = (): void => {
+  useEffect(() =>
+  {
+    const changed = (): void =>
+    {
       const next = props.openTasks.read()
       setOpenTaskKeys((current) => current.size === next.size && [...current].every((key) => next.has(key))
         ? current : next)
@@ -446,13 +450,16 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const [openWorkflowSessionIds, setOpenWorkflowSessionIds] = useState<ReadonlySet<string>>(
     () => props.openWorkflows?.read() ?? emptyWorkflows,
   )
-  useEffect(() => {
+  useEffect(() =>
+  {
     const workflows = props.openWorkflows
-    if (workflows === undefined) {
+    if (workflows === undefined)
+    {
       setOpenWorkflowSessionIds(emptyWorkflows)
       return
     }
-    const changed = (): void => {
+    const changed = (): void =>
+    {
       const next = workflows.read()
       setOpenWorkflowSessionIds((current) => current.size === next.size && [...current].every((id) => next.has(id))
         ? current : next)
@@ -490,7 +497,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const [view, setView] = useState<SessionsTabsView>(SessionsViewState.defaultConst)
   const [nesting, setNesting] = useState(() => ports.loadNesting())
   const [showHelperProcesses, setShowHelperProcesses] = useState(() => ports.loadShowHelperProcesses())
-  const [filterText, setFilterText] = useState('')
+  const [filterText, setFilterText] = useState("")
   // ONE set for both trees. A project node keeps its id wherever it is drawn, because it is the same
   // project: folding it away is a statement about that project, not about the section it happens to
   // be in. Two sets would give one twisty two answers in one panel, and a third for `together`.
@@ -537,7 +544,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const cursors = useRef(new SessionsTreeCursors())
   const currentSnapshots = useRef({ snapshot, remoteSnapshot })
 
-  const trees = useMemo((): SessionsTrees | null => {
+  const trees = useMemo((): SessionsTrees | null =>
+  {
     if (!snapshot)
       return null
     const local = RemoteSessionsTreeModel.locallyShown(snapshot, remoteSnapshot, groupState.shownWhenRemote)
@@ -548,9 +556,9 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
      * id is now whatever a person typed and `waiting` could otherwise name both a section of the
      * tree and one of the four state groups beside it.
      */
-    const cursorOf = (stateGroup?: TreeStateGroup, group: SessionGroup = 'none'): string =>
-      group === 'none' ? stateGroup ?? 'both' : `group:${group}`
-    const build = (stateGroup?: TreeStateGroup, group: SessionGroup = 'none'): TreeResult => SessionsTreeModel.build(
+    const cursorOf = (stateGroup?: TreeStateGroup, group: SessionGroup = "none"): string =>
+      group === "none" ? stateGroup ?? "both" : `group:${group}`
+    const build = (stateGroup?: TreeStateGroup, group: SessionGroup = "none"): TreeResult => SessionsTreeModel.build(
       local,
       { filters, filterText, now, inFront: visibleTargetKeys, tabbed: tabbedTargetKeys, stateGroup,
         assignments, group, nesting, showHelperProcesses, openTaskKeys, openWorkflows: openWorkflowSessionIds, splitPrimaryActions: splitPrimaryMap },
@@ -561,7 +569,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       taskListings,
       uncommitted,
     )
-    const remote = (stateGroup?: TreeStateGroup, group: SessionGroup = 'none'): RemoteSessionsSections | null => remoteSnapshot === null
+    const remote = (stateGroup?: TreeStateGroup, group: SessionGroup = "none"): RemoteSessionsSections | null => remoteSnapshot === null
       ? null
       : RemoteSessionsTreeModel.build(
           remoteSnapshot, snapshot,
@@ -577,13 +585,13 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
      * names it, so a section no key names can hold nothing.
      */
     const chosen = new Set(assignments.values())
-    const assigned = sections.filter((section) => section.id !== 'none')
+    const assigned = sections.filter((section) => section.id !== "none")
       .map(({ id, title }) => chosen.has(id)
         ? { key: id, title, tree: build(undefined, id), remote: remote(undefined, id) }
         : { key: id, title, tree: SessionsTreeModel.emptyConst, remote: null })
-    if (view === 'together')
+    if (view === "together")
       return { sections, assigned, view, both: build(), remote: remote() }
-    else if (view === 'states')
+    else if (view === "states")
       return { sections, assigned, view, groups: SessionsTreeModel.groupsConst.map((group) => ({
         ...group, tree: build(group.key), remote: remote(group.key),
       })) }
@@ -591,7 +599,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       throw new Error(`Unknown sessions view: ${JSON.stringify(view)}`)
   }, [snapshot, remoteSnapshot, filters, filterText, marks, view, visibleTargetKeys, tabbedTargetKeys, commitOpen, uncommitted, assignments, groupState.shownWhenRemote, sections, taskListings, remoteTaskListings, nesting, showHelperProcesses, openTaskKeys, openWorkflowSessionIds, splitPrimaryMap, expiryRevision])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (trees === null) return
     const expiries = SessionsTreeChoices.allTreesOf(trees).flatMap((tree) =>
       tree.nextTaskExpiryAt === null ? [] : [tree.nextTaskExpiryAt])
@@ -609,12 +618,15 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     [trees, collapsed],
   )
   useEffect(() => props.tasks.setDrawn(drawnSessionIds), [props.tasks, drawnSessionIds])
-  const drawnRemoteTargets = useMemo(() => {
-    const targets = new Map<string, Extract<TerminalTarget, { kind: 'remote' }>>()
+  const drawnRemoteTargets = useMemo(() =>
+  {
+    const targets = new Map<string, Extract<TerminalTarget, { kind: "remote" }>>()
     if (!trees) return []
-    const visit = (nodes: readonly TreeNode[]): void => {
-      for (const node of nodes) {
-        if (node.kind === 'session' && node.target.kind === 'remote') targets.set(TerminalTargetCodec.key(node.target), node.target)
+    const visit = (nodes: readonly TreeNode[]): void =>
+    {
+      for (const node of nodes)
+      {
+        if (node.kind === "session" && node.target.kind === "remote") targets.set(TerminalTargetCodec.key(node.target), node.target)
         if (!collapsed.has(node.id)) visit(node.children)
       }
     }
@@ -631,22 +643,25 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
    * holding a tree that never reached the DOM - so the next build would compare live rows against
    * one nobody saw, and hand out new objects for rows that had not moved.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (trees === null) return
     for (const group of trees.assigned)
       cursors.current.record(`group:${group.key}`, group.tree, group.remote?.previous ?? null)
-    if (trees.view === 'together')
-      cursors.current.record('both', trees.both, trees.remote?.previous ?? null)
-    else if (trees.view === 'states')
+    if (trees.view === "together")
+      cursors.current.record("both", trees.both, trees.remote?.previous ?? null)
+    else if (trees.view === "states")
       for (const group of trees.groups)
         cursors.current.record(group.key, group.tree, group.remote?.previous ?? null)
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
   }, [trees])
 
-  const persistCollapsedSections = useCallback((next: ReadonlySet<string>): void => {
+  const persistCollapsedSections = useCallback((next: ReadonlySet<string>): void =>
+  {
     void ports.saveCollapsedGroups(SessionsTreeChoices.collapsedSectionsOf(next))
-      .then((answer) => {
+      .then((answer) =>
+      {
         if (!answer.ok)
           ports.reportError(`Collapsed session groups could not be stored: ${answer.error}`)
       })
@@ -659,12 +674,14 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
    * commit rather than during the build, for the reason the cursor above is: a `useMemo` factory
    * React throws away must not have moved anything, and this moves the person's own folding.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (trees === null) return
     const open = questionReveal.current.groupsToOpen(SessionsTreeChoices.revealTreesOf(trees))
     if (open.size === 0) return
     if (!collapsedLoaded.current)
-      for (const nodeId of open) {
+      for (const nodeId of open)
+      {
         const section = SessionsTreeChoices.sectionGroupOf(nodeId)
         if (section !== null) touchedSections.current.add(section)
       }
@@ -680,49 +697,63 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
 
   // The click callback stays stable across snapshot ticks, while its ask still reads the document
   // that produced the committed rows. A snapshot dependency here would redraw every memoized row.
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     currentSnapshots.current = { snapshot, remoteSnapshot }
   }, [snapshot, remoteSnapshot])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (pending === null) return
     const found = FinalizeAwait.findOf(pending.target, snapshot, remoteSnapshot)
-    if (found.state === 'unknown-yet') return
-    else if (found.state === 'gone') setPending(null)
-    else if (found.state === 'found') {
-      if (pending.kind === 'session') {
+    if (found.state === "unknown-yet") return
+    else if (found.state === "gone") setPending(null)
+    else if (found.state === "found")
+    {
+      if (pending.kind === "session")
+      {
         const live = SessionNodeState.isLive(found.info.life)
         if (live !== pending.live || (found.info.endedAt ?? null) !== pending.endedAt)
           setPending(null)
-      } else if (pending.kind === 'workflow') {
+      }
+      else if (pending.kind === "workflow")
+      {
         const primary = openWorkflowSessionIds.has(pending.target.sessionId)
           ? SessionNodeState.primaryWorkflowActionOf(found.info.actions)
           : null
         if (primary === null || primary.workflowId !== pending.workflowId
           || primary.action.id !== pending.actionId || primary.action.label !== pending.label)
           setPending(null)
-      } else if (pending.kind === 'split') {
+      }
+      else if (pending.kind === "split")
+      {
         const primary = splitPrimaryMap.get(pending.targetKey)
         if (primary === undefined || primary.key !== pending.key
           || primary.label !== pending.label || primary.disabled)
           setPending(null)
-      } else
+      }
+      else
         throw new Error(`Unknown pending confirmation kind: ${JSON.stringify(pending satisfies never)}`)
-    } else
+    }
+    else
       throw new Error(`Unknown pending confirmation state: ${JSON.stringify(found)}`)
   }, [pending, snapshot, remoteSnapshot, openWorkflowSessionIds, splitPrimaryMap])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (awaitingAsk.size === 0) return
     const settled: string[] = []
-    for (const [targetKey, awaited] of awaitingAsk) {
+    for (const [targetKey, awaited] of awaitingAsk)
+    {
       const found = FinalizeAwait.findOf(awaited.target, snapshot, remoteSnapshot)
-      if (found.state === 'unknown-yet') continue
-      else if (found.state === 'gone') {
+      if (found.state === "unknown-yet") continue
+      else if (found.state === "gone")
+      {
         settled.push(targetKey)
         continue
       }
-      else if (found.state === 'found') {
+      else if (found.state === "found")
+      {
         if (SessionNodeState.isLive(found.info.life)) continue
         settled.push(targetKey)
         const ask = FinalizeAwait.askOf(awaited, snapshot, remoteSnapshot)
@@ -732,15 +763,17 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         throw new Error(`Unknown finalize await state: ${JSON.stringify(found)}`)
     }
     if (settled.length > 0)
-      changeAwaitingAsk({ kind: 'settled', targetKeys: settled })
+      changeAwaitingAsk({ kind: "settled", targetKeys: settled })
   }, [awaitingAsk, snapshot, remoteSnapshot, onFinalizeAsk])
 
   // Read once, and a read that answers nothing leaves the default standing: this is how the panel
   // looks, so it never latches and never stops the panel from drawing.
-  useEffect(() => {
+  useEffect(() =>
+  {
     let disposed = false
     void ports.loadView()
-      .then((answer) => {
+      .then((answer) =>
+      {
         if (disposed)
           return
         if (!answer.ok)
@@ -753,13 +786,16 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     return () => { disposed = true }
   }, [ports])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     let disposed = false
     void ports.loadCollapsedGroups()
-      .then((answer) => {
+      .then((answer) =>
+      {
         if (disposed) return
         collapsedLoaded.current = true
-        if (!answer.ok) {
+        if (!answer.ok)
+        {
           ports.reportError(`Collapsed session groups could not be read: ${answer.error}`)
           return
         }
@@ -771,7 +807,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         setCollapsed(next)
         if (touchedSections.current.size > 0) persistCollapsedSections(next)
       })
-      .catch((thrown: unknown) => {
+      .catch((thrown: unknown) =>
+      {
         if (disposed) return
         collapsedLoaded.current = true
         ports.reportError(`Collapsed session groups could not be read: ${ErrorText.of(thrown)}`)
@@ -781,10 +818,12 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
 
   // Stored on the press, with no debounce: this is one click now and then, which is the whole reason
   // it is a key of its own rather than a field of the sidebar state written on every drag.
-  const switchView = useCallback((next: SessionsTabsView): void => {
+  const switchView = useCallback((next: SessionsTabsView): void =>
+  {
     setView(next)
     void ports.saveView(next)
-      .then((answer) => {
+      .then((answer) =>
+      {
         if (!answer.ok)
           ports.reportError(`The sessions view could not be stored: ${answer.error}`)
       })
@@ -809,25 +848,31 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     label: string,
     call: () => Promise<IpcResult<SessionsOpResult | RemoteControlResponse> | null>,
     onDone?: () => void,
-  ) => {
+  ) =>
+  {
     // Written before the call goes out, so the button is dead by the time a second click could land.
     setInFlight((current) => new Set(current).add(key))
-    const settle = (failure: string | null): void => {
-      setInFlight((current) => {
+    const settle = (failure: string | null): void =>
+    {
+      setInFlight((current) =>
+      {
         const next = new Set(current)
         next.delete(key)
         return next
       })
       // Only this operation's own line is written or cleared. Another one's reason stays until its
       // own call answers.
-      setOpError((current) => {
+      setOpError((current) =>
+      {
         if (failure !== null) return { key, text: failure }
         return current?.key === key ? null : current
       })
     }
     void call()
-      .then((answer) => {
-        if (answer === null) {
+      .then((answer) =>
+      {
+        if (answer === null)
+        {
           settle(null)
           return
         }
@@ -848,30 +893,37 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
    *
    * The hash travels with ONE call and no further, exactly as it does on the create path.
    */
-  const retrySetup = useCallback((key: string, sessionId: string, acknowledgeSetup?: string) => {
+  const retrySetup = useCallback((key: string, sessionId: string, acknowledgeSetup?: string) =>
+  {
     setSetupAsk((current) => (current?.key === key ? null : current))
     setInFlight((current) => new Set(current).add(key))
     void ports.retrySetup(sessionId, acknowledgeSetup)
-      .then((answer) => {
-        setInFlight((current) => {
+      .then((answer) =>
+      {
+        setInFlight((current) =>
+        {
           const next = new Set(current)
           next.delete(key)
           return next
         })
         const asking = SessionsTreeOperation.setupAskOf(answer)
-        if (asking !== null) {
+        if (asking !== null)
+        {
           setSetupAsk({ sessionId, key, commands: asking.commands, hash: asking.hash })
           setOpError((current) => (current?.key === key ? null : current))
           return
         }
-        const failure = SessionsTreeOperation.failureOf(answer, 'Retry setup')
-        setOpError((current) => {
+        const failure = SessionsTreeOperation.failureOf(answer, "Retry setup")
+        setOpError((current) =>
+        {
           if (failure !== null) return { key, text: failure }
           return current?.key === key ? null : current
         })
       })
-      .catch((thrown: unknown) => {
-        setInFlight((current) => {
+      .catch((thrown: unknown) =>
+      {
+        setInFlight((current) =>
+        {
           const next = new Set(current)
           next.delete(key)
           return next
@@ -883,22 +935,27 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   /**
    * UPDATE opens its waiting step; the step names the live sessions the person confirms.
    */
-  const updateMain = useCallback((key: string, sessionId: string) => {
+  const updateMain = useCallback((key: string, sessionId: string) =>
+  {
     setInFlight((current) => new Set(current).add(key))
-    const settle = (failure: string | null): void => {
-      setInFlight((current) => {
+    const settle = (failure: string | null): void =>
+    {
+      setInFlight((current) =>
+      {
         const next = new Set(current)
         next.delete(key)
         return next
       })
-      setOpError((current) => {
+      setOpError((current) =>
+      {
         if (failure !== null) return { key, text: failure }
         return current?.key === key ? null : current
       })
     }
     void ports.updateMain(sessionId)
-      .then((answer) => {
-        settle(IpcFailure.of(answer, 'Update main copy'))
+      .then((answer) =>
+      {
+        settle(IpcFailure.of(answer, "Update main copy"))
         if (answer.ok && answer.value.ok) WorkflowPortsOf.openWorkflow(answer.value.value.sessionId)
       })
       .catch((thrown: unknown) => settle(`Update main copy failed: ${ErrorText.of(thrown)}`))
@@ -907,86 +964,98 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const { onCloseTerminal, onOpenTerminal, onRerunTerminal } = props
   // The Finish dialog names the section a row is drawn in. Assignments are pruned to the sections
   // they were read with, so an id missing here is a section removed since, shown by its id.
-  const sectionLabelOf = useCallback((group: SessionGroup): string => {
+  const sectionLabelOf = useCallback((group: SessionGroup): string =>
+  {
     const section = sections.find((candidate) => candidate.id === group)
     return section === undefined ? group : SessionsGroupsState.labelOf(section)
   }, [sections])
   const perform = useCallback((
     node: SessionTreeNode,
     action: SessionAction,
-  ): void => {
+  ): void =>
+  {
     // Only the running form of Finish reaches this operation path, so an accepted Finish takes its
     // terminal with it. Ended Finish is a dialog request and returns before `perform`.
     const targetKey = TerminalTargetCodec.key(node.target)
     // Before the scope split, because it does not belong to either side of it: the tab is this
     // computer's whether the session runs here or on a paired one, and nothing is asked of a
     // library, so there is no call to track in flight and nothing that can be refused.
-    if (action === 'close') {
+    if (action === "close")
+    {
       onCloseTerminal(node.target)
       return
     }
     const key = SessionsTreeActions.keyOf(targetKey, action)
     const onStopped = node.live
-      ? () => {
+      ? () =>
+      {
           onCloseTerminal(node.target)
-          changeAwaitingAsk({ kind: 'accepted', targetKey, awaited: { target: node.target, group: sectionLabelOf(node.group) } })
+          changeAwaitingAsk({ kind: "accepted", targetKey, awaited: { target: node.target, group: sectionLabelOf(node.group) } })
         }
       : undefined
-    if (node.operationScope === 'local') {
-      if (node.target.kind !== 'local')
+    if (node.operationScope === "local")
+    {
+      if (node.target.kind !== "local")
         throw new Error(`A local operation received a remote target: ${JSON.stringify(node.target)}`)
       const sessionId = node.target.sessionId
-      if (action === 'finalize' && node.live) {
+      if (action === "finalize" && node.live)
+      {
         // The library decides: a main-copy agent with changes of its own waits in Session actions.
         let outcome: SessionMainFinishOutcome | null = null
-        run(key, 'Finish', async (): Promise<IpcResult<SessionsOpResult>> => {
+        run(key, "Finish", async (): Promise<IpcResult<SessionsOpResult>> =>
+        {
           const answer = await ports.finishMain(sessionId)
           if (!answer.ok || !answer.value.ok) return answer as IpcResult<SessionsOpResult>
           outcome = answer.value.value.outcome
           return { ok: true, value: { ok: true, value: undefined } }
-        }, () => {
-          if (outcome === 'stopped') onStopped?.()
+        }, () =>
+        {
+          if (outcome === "stopped") onStopped?.()
           else WorkflowPortsOf.openWorkflow(sessionId)
         })
-      } else if (action === 'finalize')
+      }
+      else if (action === "finalize")
         run(
           key,
-          'Finish',
+          "Finish",
           () => ports.finalize(sessionId),
           onStopped,
         )
       // Local resume runs through the shell's session command, outside this row action handler.
-      else if (action === 'remove')
-        run(key, 'End session', () => ports.remove(sessionId), () => onCloseTerminal(node.target))
-      else if (action === 'erase')
-        run(key, 'Purge', () => ports.erase(sessionId), () => onCloseTerminal(node.target))
-      else if (action === 'retrySetup')
+      else if (action === "remove")
+        run(key, "End session", () => ports.remove(sessionId), () => onCloseTerminal(node.target))
+      else if (action === "erase")
+        run(key, "Purge", () => ports.erase(sessionId), () => onCloseTerminal(node.target))
+      else if (action === "retrySetup")
         retrySetup(key, sessionId)
-      else if (action === 'updateMain')
+      else if (action === "updateMain")
         updateMain(key, sessionId)
       else
         throw new Error(`Unknown local session action: ${JSON.stringify(action)}`)
-    } else if (node.operationScope === 'remote') {
-      if (node.target.kind !== 'remote')
+    }
+    else if (node.operationScope === "remote")
+    {
+      if (node.target.kind !== "remote")
         throw new Error(`A remote operation received a local target: ${JSON.stringify(node.target)}`)
       const target = node.target
-      if (action === 'finalize')
+      if (action === "finalize")
         run(
           key,
-          'Finish',
+          "Finish",
           () => remotePorts.finalize(target.remoteEndpointId, target.sessionId),
           onStopped,
         )
-      else if (action === 'reopen')
+      else if (action === "reopen")
         run(
           key,
-          'Rerun',
+          "Rerun",
           () => remotePorts.reopen(target.remoteEndpointId, target.sessionId),
           () => onRerunTerminal(target),
         )
       else
         throw new Error(`Unknown remote session action: ${JSON.stringify(action)}`)
-    } else
+    }
+    else
       throw new Error(`Unknown operation scope: ${JSON.stringify(node.operationScope)}`)
   }, [ports, remotePorts, run, retrySetup, updateMain, onCloseTerminal, onRerunTerminal, sectionLabelOf])
 
@@ -996,33 +1065,39 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     workflowId: string,
     action: SessionWorkflowAction,
     agreement: FinalizeAgreement = {},
-  ): void => {
+  ): void =>
+  {
     const key = SessionsTreeActions.workflowKeyOf(targetKey, action.id)
     setSetupAsk((current) => (current?.key === key ? null : current))
     setWorkingAsk((current) => (current?.key === key ? null : current))
     setInFlight((current) => new Set(current).add(key))
-    const settle = (failure: string | null): void => {
-      setInFlight((current) => {
+    const settle = (failure: string | null): void =>
+    {
+      setInFlight((current) =>
+      {
         const next = new Set(current)
         next.delete(key)
         return next
       })
-      setOpError((current) => {
+      setOpError((current) =>
+      {
         if (failure !== null) return { key, text: failure }
         return current?.key === key ? null : current
       })
     }
     void WorkflowPortsOf.press(sessionId, action, agreement)
-      .then((answer) => {
+      .then((answer) =>
+      {
         const kind = answer.kind
-        switch (kind) {
-          case 'done':
+        switch (kind)
+        {
+          case "done":
             settle(null)
             return
-          case 'refused':
+          case "refused":
             settle(answer.sentence)
             return
-          case 'agreement':
+          case "agreement":
             settle(null)
             setSetupAsk({
               sessionId,
@@ -1032,7 +1107,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
               workflow: { targetKey, workflowId, action },
             })
             return
-          case 'working':
+          case "working":
             settle(null)
             setWorkingAsk({ sessionId, key, targetKey, workflowId, action, sentence: answer.sentence })
             return
@@ -1043,17 +1118,19 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       .catch((thrown: unknown) => settle(`${action.label} failed: ${ErrorText.of(thrown)}`))
   }, [])
 
-  const requestWorkflow = useCallback((node: SessionTreeNode): void => {
-    if (!node.interactive || node.target.kind !== 'local' || node.workflowPrimary === null) return
+  const requestWorkflow = useCallback((node: SessionTreeNode): void =>
+  {
+    if (!node.interactive || node.target.kind !== "local" || node.workflowPrimary === null) return
     const primary = node.workflowPrimary
     const targetKey = TerminalTargetCodec.key(node.target)
     const key = SessionsTreeActions.workflowKeyOf(targetKey, primary.actionId)
     if (inFlight.has(key)) return
     if (awaitingAsk.has(targetKey)) return
-    if (!SessionsTreeActions.isWorkflowArmed(node, primary, pending)) {
+    if (!SessionsTreeActions.isWorkflowArmed(node, primary, pending))
+    {
       WorkflowPortsOf.openWorkflow(node.target.sessionId)
       setPending({
-        kind: 'workflow',
+        kind: "workflow",
         targetKey,
         target: node.target,
         workflowId: primary.workflowId,
@@ -1064,21 +1141,23 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     }
     setPending(null)
     const found = FinalizeAwait.findOf(node.target, currentSnapshots.current.snapshot, currentSnapshots.current.remoteSnapshot)
-    if (found.state !== 'found') return
+    if (found.state !== "found") return
     const current = SessionNodeState.primaryWorkflowActionOf(found.info.actions)
     if (current === null || current.workflowId !== primary.workflowId
       || current.action.id !== primary.actionId || current.action.label !== primary.label) return
     pressWorkflow(targetKey, node.target.sessionId, current.workflowId, current.action)
   }, [pending, inFlight, awaitingAsk, pressWorkflow])
 
-  const requestSplitPrimary = useCallback((node: SessionTreeNode): void => {
+  const requestSplitPrimary = useCallback((node: SessionTreeNode): void =>
+  {
     if (!node.interactive || node.splitPrimary === null || node.splitPrimary.disabled) return
     const primary = node.splitPrimary
     const targetKey = TerminalTargetCodec.key(node.target)
-    if (!SessionsTreeActions.isSplitArmed(node, primary, pending)) {
-      onOpenTerminal(node.target, node.tabTitle, 'preview')
+    if (!SessionsTreeActions.isSplitArmed(node, primary, pending))
+    {
+      onOpenTerminal(node.target, node.tabTitle, "preview")
       setPending({
-        kind: 'split',
+        kind: "split",
         targetKey,
         target: node.target,
         key: primary.key,
@@ -1097,64 +1176,76 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     action: SessionAction,
     /** Chosen from a tab menu, which is deliberate already; the row button arms first. */
     chosen = false,
-  ): void => {
+  ): void =>
+  {
     if (!node.interactive) return
     // A pair still out is not asked again. The library serializes operations, so the second call
     // would reach a record the first has already moved and be refused for an action that worked.
     const targetKey = TerminalTargetCodec.key(node.target)
     if (inFlight.has(SessionsTreeActions.keyOf(targetKey, action))) return
     if (awaitingAsk.has(targetKey)) return
-    const armedFor = (live: boolean, endedAt: number | null): boolean => pending?.kind === 'session'
+    const armedFor = (live: boolean, endedAt: number | null): boolean => pending?.kind === "session"
       && pending.targetKey === targetKey && pending.action === action && pending.live === live && pending.endedAt === endedAt
     let currentNode = node
-    if (action === 'finalize') {
+    if (action === "finalize")
+    {
       const current = currentSnapshots.current
       const found = FinalizeAwait.findOf(node.target, current.snapshot, current.remoteSnapshot)
-      if (found.state === 'unknown-yet' || found.state === 'gone') return
-      else if (found.state === 'found') {
+      if (found.state === "unknown-yet" || found.state === "gone") return
+      else if (found.state === "found")
+      {
         // A running or waiting action lives in the session's workflow tab, which Finish… brings forward.
-        if (SessionNodeState.opensWorkflow(found.info, found.scope) && node.target.kind === 'local') {
+        if (SessionNodeState.opensWorkflow(found.info, found.scope) && node.target.kind === "local")
+        {
           setPending(null)
           WorkflowPortsOf.openWorkflow(node.target.sessionId)
           return
         }
-        if (node.target.kind === 'local' && found.info.worktree !== undefined) {
+        if (node.target.kind === "local" && found.info.worktree !== undefined)
+        {
           const sessionId = node.target.sessionId
           const asked = SessionsTreeOperation.preparesOf(found.info.worktree) ? null
             : FinalizeAsks.of(found.info, node.target, found.scope, sectionLabelOf(node.group))
-          if (asked !== null) {
+          if (asked !== null)
+          {
             setPending(null)
-            onOpenTerminal(node.target, found.info.tabTitle, 'preview')
+            onOpenTerminal(node.target, found.info.tabTitle, "preview")
             onFinalizeAsk(asked)
             return
           }
           const live = SessionNodeState.isLive(found.info.life)
           // A running SVN worktree chooses in Session actions, Commit & merge or Discard; nothing starts before.
-          if (found.info.worktree.kind === 'svn' && live) {
+          if (found.info.worktree.kind === "svn" && live)
+          {
             setPending(null)
             WorkflowPortsOf.openWorkflow(sessionId)
             return
           }
           // No dialog asks first and Finish starts the commit at once, so a stray click only arms it.
           const endedAt = found.info.endedAt ?? null
-          if (!chosen && !armedFor(live, endedAt)) {
-            setPending({ kind: 'session', targetKey, target: node.target, action, live, endedAt })
+          if (!chosen && !armedFor(live, endedAt))
+          {
+            setPending({ kind: "session", targetKey, target: node.target, action, live, endedAt })
             return
           }
           setPending(null)
           // The answer comes once the Finish is saved; Session actions shows its steps while they run.
           WorkflowPortsOf.openWorkflow(sessionId)
-          run(SessionsTreeActions.keyOf(targetKey, action), 'Finish', async () => {
-            const answer = await AppControl.sessionsDone('sessions.finishWorktree', {
-              session: AppControl.sessionOf(sessionId), choice: 'commit',
+          run(SessionsTreeActions.keyOf(targetKey, action), "Finish", async () =>
+          {
+            const answer = await AppControl.sessionsDone("sessions.finishWorktree", {
+              session: AppControl.sessionOf(sessionId), choice: "commit",
             })
-            if (answer.ok && !answer.value.ok && answer.value.code === 'never-started') {
+            if (answer.ok && !answer.value.ok && answer.value.code === "never-started")
+            {
               const latest = currentSnapshots.current
               const current = FinalizeAwait.findOf(node.target, latest.snapshot, latest.remoteSnapshot)
-              if (current.state === 'found') {
+              if (current.state === "found")
+              {
                 const ask = FinalizeAsks.of(current.info, node.target, current.scope, sectionLabelOf(node.group))
-                if (ask !== null) {
-                  onOpenTerminal(node.target, current.info.tabTitle, 'preview')
+                if (ask !== null)
+                {
+                  onOpenTerminal(node.target, current.info.tabTitle, "preview")
                   onFinalizeAsk(ask)
                   return null
                 }
@@ -1165,7 +1256,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           return
         }
         const live = SessionNodeState.isLive(found.info.life)
-        if (live && !found.info.admits.includes('finalize')) return
+        if (live && !found.info.admits.includes("finalize")) return
         currentNode = {
           ...node,
           tabTitle: found.info.tabTitle,
@@ -1174,32 +1265,37 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         }
         // A running session with a question of its own (an SVN worktree) opens the dialog too.
         const ask = FinalizeAsks.of(found.info, node.target, found.scope, sectionLabelOf(node.group))
-        if (!live || ask !== null) {
+        if (!live || ask !== null)
+        {
           setPending(null)
-          if (ask !== null) {
-            onOpenTerminal(node.target, found.info.tabTitle, 'preview')
+          if (ask !== null)
+          {
+            onOpenTerminal(node.target, found.info.tabTitle, "preview")
             onFinalizeAsk(ask)
           }
           return
         }
-      } else
+      }
+      else
         throw new Error(`Unknown finalize request state: ${JSON.stringify(found)}`)
     }
     // A confirmation is given over the terminal it is about, so the first accepted click puts it
     // on screen. A blocked duplicate above has no visual side effect.
-    onOpenTerminal(currentNode.target, currentNode.tabTitle, 'preview')
-    if (!SessionsTreeActions.confirms(currentNode, action)) {
+    onOpenTerminal(currentNode.target, currentNode.tabTitle, "preview")
+    if (!SessionsTreeActions.confirms(currentNode, action))
+    {
       perform(currentNode, action)
       return
     }
     // A Finish chosen from a menu is deliberate already; Prune and Remove always take the second click.
-    if (armedFor(currentNode.live, currentNode.endedAt) || (chosen && action === 'finalize')) {
+    if (armedFor(currentNode.live, currentNode.endedAt) || (chosen && action === "finalize"))
+    {
       setPending(null)
       perform(currentNode, action)
       return
     }
     setPending({
-      kind: 'session',
+      kind: "session",
       targetKey,
       target: currentNode.target,
       action,
@@ -1209,19 +1305,22 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   }, [pending, perform, onOpenTerminal, inFlight, awaitingAsk, onFinalizeAsk, sectionLabelOf])
 
   const { finishRequests } = props
-  useEffect(() => finishRequests?.subscribe((sessionId) => {
-    const node = trees === null ? null : SessionsTreeChoices.sessionNodeOf(trees, TerminalTargetCodec.key({ kind: 'local', sessionId }))
+  useEffect(() => finishRequests?.subscribe((sessionId) =>
+  {
+    const node = trees === null ? null : SessionsTreeChoices.sessionNodeOf(trees, TerminalTargetCodec.key({ kind: "local", sessionId }))
     if (node === null) return false
-    request(node, 'finalize', true)
+    request(node, "finalize", true)
     return true
   }), [finishRequests, trees, request])
 
-  const toggle = useCallback((nodeId: string) => {
+  const toggle = useCallback((nodeId: string) =>
+  {
     const next = SessionsTreeChoices.toggled(collapsedRef.current, nodeId)
     collapsedRef.current = next
     setCollapsed(next)
     const section = SessionsTreeChoices.sectionGroupOf(nodeId)
-    if (section !== null) {
+    if (section !== null)
+    {
       if (!collapsedLoaded.current) touchedSections.current.add(section)
       persistCollapsedSections(next)
     }
@@ -1232,26 +1331,30 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const openMenu = useCallback((
     node: SessionTreeNode,
     position: ContextMenuPosition,
-  ) => {
+  ) =>
+  {
     if (!node.interactive) return
-    if (node.operationScope === 'remote')
-      setMenu({ kind: 'remote-session', position, node, facts: sessionFacts(node.sessionId, TerminalTargetCodec.endpointOf(node.target) ?? undefined) })
-    else if (node.operationScope === 'local') {
+    if (node.operationScope === "remote")
+      setMenu({ kind: "remote-session", position, node, facts: sessionFacts(node.sessionId, TerminalTargetCodec.endpointOf(node.target) ?? undefined) })
+    else if (node.operationScope === "local")
+    {
       const facts = sessionFacts(node.sessionId)
       if (facts !== null)
         setMenu({
-          kind: 'session',
+          kind: "session",
           position,
           node,
           facts,
         })
-    } else
+    }
+    else
       throw new Error(`Unknown operation scope: ${JSON.stringify(node.operationScope)}`)
   }, [sessionFacts])
 
-  const openGroupMenu = useCallback((facts: GroupRowFacts, position: ContextMenuPosition) => {
+  const openGroupMenu = useCallback((facts: GroupRowFacts, position: ContextMenuPosition) =>
+  {
     if (SessionsTreeGroupItems.any(facts))
-      setMenu({ kind: 'group', position, facts })
+      setMenu({ kind: "group", position, facts })
   }, [])
 
   // The endpoint and the name are the whole of it: what a paired computer offers does not depend on
@@ -1260,15 +1363,17 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     remoteEndpointId: string,
     displayName: string,
     position: ContextMenuPosition,
-  ) => {
-    setMenu({ kind: 'remote-computer', position, remoteEndpointId, displayName })
+  ) =>
+  {
+    setMenu({ kind: "remote-computer", position, remoteEndpointId, displayName })
   }, [])
 
   const shownMenu = useMemo(
     () => menu === null || trees === null ? menu : SessionsTreeChoices.currentMenu(menu, trees),
     [menu, trees],
   )
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (menu !== null && shownMenu === null) setMenu(null)
   }, [menu, shownMenu])
 
@@ -1281,19 +1386,19 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
    */
   const chrome: SessionsTreeChrome = useMemo(() => ({
     groupItem: (key, group, hiddenWhenRemote) => ({
-      key: 'groups', label: 'Groups', disabled: !groupState.ready || groupState.saving,
+      key: "groups", label: "Groups", disabled: !groupState.ready || groupState.saving,
       children: [
         ...[
-          ...sections.filter((section) => section.id === 'none'),
-          ...sections.filter((section) => section.id !== 'none'),
+          ...sections.filter((section) => section.id === "none"),
+          ...sections.filter((section) => section.id !== "none"),
         ].map((section) => ({
           key: section.id, label: SessionsGroupsState.labelOf(section), checked: group === section.id,
           disabled: !groupState.ready || groupState.saving,
           onSelect: () => groupState.assign(key, section.id),
         })),
-        ...(hiddenWhenRemote === undefined ? [] : [{ kind: 'separator' as const, key: 'hidden-when-remote-separator' }, {
-          key: 'hidden-when-remote', label: 'Hidden when remote', checked: hiddenWhenRemote,
-          title: 'While a remote computer is connected to this session, show it only under Remote connections',
+        ...(hiddenWhenRemote === undefined ? [] : [{ kind: "separator" as const, key: "hidden-when-remote-separator" }, {
+          key: "hidden-when-remote", label: "Hidden when remote", checked: hiddenWhenRemote,
+          title: "While a remote computer is connected to this session, show it only under Remote connections",
           disabled: !groupState.ready || groupState.saving,
           onSelect: () => groupState.showWhenRemote(key, hiddenWhenRemote),
         }]),
@@ -1311,24 +1416,28 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     requestSplitPrimary,
     launch: onLaunch,
     openTask: props.onOpenTask,
-    openProcesses: (sessionId) => SessionCommandRun.at(props.commands, 'session.showProcesses', sessionId),
-    openActions: (node) => {
+    openProcesses: (sessionId) => SessionCommandRun.at(props.commands, "session.showProcesses", sessionId),
+    openActions: (node) =>
+    {
       if (props.onOpenSessionActions) props.onOpenSessionActions(node.target, node.tabTitle)
-      else onOpenTerminal(node.target, node.tabTitle, 'permanent')
+      else onOpenTerminal(node.target, node.tabTitle, "permanent")
     },
-    supportsActions: (target) => {
-      if (target.kind === 'local') return true
-      else if (target.kind === 'remote') return remoteSnapshot?.outbound.find((entry) => entry.remoteEndpointId === target.remoteEndpointId)
-        ?.workspaceCapabilities?.includes('session-workspace.actions') === true
+    supportsActions: (target) =>
+    {
+      if (target.kind === "local") return true
+      else if (target.kind === "remote") return remoteSnapshot?.outbound.find((entry) => entry.remoteEndpointId === target.remoteEndpointId)
+        ?.workspaceCapabilities?.includes("session-workspace.actions") === true
       else throw new Error(`Unknown session target: ${JSON.stringify(target)}`)
     },
     openTerminal: onOpenTerminal,
-    scriptParentOf: (target) => {
+    scriptParentOf: (target) =>
+    {
       const runId = target.sessionId
       let sessions: readonly SessionInfo[]
-      switch (target.kind) {
-        case 'local': sessions = currentSnapshots.current.snapshot?.sessions ?? []; break
-        case 'remote': sessions = currentSnapshots.current.remoteSnapshot?.outbound.find((entry) => entry.remoteEndpointId === target.remoteEndpointId)?.sessions?.sessions ?? []; break
+      switch (target.kind)
+      {
+        case "local": sessions = currentSnapshots.current.snapshot?.sessions ?? []; break
+        case "remote": sessions = currentSnapshots.current.remoteSnapshot?.outbound.find((entry) => entry.remoteEndpointId === target.remoteEndpointId)?.sessions?.sessions ?? []; break
         default: throw new Error(`Unknown session target: ${JSON.stringify(target satisfies never)}`)
       }
       const run = sessions.find((session) => session.sessionId === runId)
@@ -1340,12 +1449,14 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     openGroupMenu,
     openRemoteMenu,
     openSettings: onOpenSettings,
-    disconnect: (remoteEndpointId, sessionIds) => {
-      void remotePorts.disconnect(remoteEndpointId, sessionIds).then((answer) => {
+    disconnect: (remoteEndpointId, sessionIds) =>
+    {
+      void remotePorts.disconnect(remoteEndpointId, sessionIds).then((answer) =>
+      {
         if (!answer.ok) throw new Error(answer.error)
         const entry = remoteSnapshot?.outbound.find((endpoint) => endpoint.remoteEndpointId === remoteEndpointId)
         for (const sessionId of sessionIds ?? entry?.selectedSessionIds ?? [])
-          onCloseTerminal({ kind: 'remote', remoteEndpointId, sessionId })
+          onCloseTerminal({ kind: "remote", remoteEndpointId, sessionId })
       }).catch((error: unknown) => AppClientUiReport.error(String(error)))
     },
   }), [
@@ -1355,9 +1466,10 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     groupState.ready, groupState.saving, groupState.assign, groupState.showWhenRemote, groupState.shownWhenRemote, sections,
   ])
 
-  const resetFilters = (): void => {
+  const resetFilters = (): void =>
+  {
     setFilters(SessionsFilterState.allConst)
-    setFilterText('')
+    setFilterText("")
   }
 
   return (
@@ -1367,10 +1479,11 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       // Anything that is not the armed button itself takes the question back. Without it an armed
       // Remove would sit there through a filter change and answer the next click on a row it no
       // longer belongs to.
-      onClick={(event) => {
+      onClick={(event) =>
+      {
         const clicked = event.target instanceof HTMLElement ? event.target : null
         const insidePanel = clicked !== null && event.currentTarget.contains(clicked)
-        if (insidePanel && !clicked.closest('[data-confirm]'))
+        if (insidePanel && !clicked.closest("[data-confirm]"))
           setPending(null)
         /*
          * And then the keyboard goes back where it is used. One handler for the whole panel rather
@@ -1384,7 +1497,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
          * of the panel. `insidePanel` keeps menu choices out of both the cancellation and focus rule.
          */
         if (insidePanel
-          && clicked.closest('input, textarea') === null)
+          && clicked.closest("input, textarea") === null)
           props.onFocusTerminal()
       }}
     >
@@ -1397,7 +1510,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           onApply={(saved) => { setFilters(saved.filters); setFilterText(saved.filterText) }}
           onMenu={(savedId, position) => { setMenu(null); setFilterMenu({ savedId, position }) }}
           onCancel={() => setNamingFilter(false)}
-          onSave={(name) => {
+          onSave={(name) =>
+          {
             void savedFilters.save([...savedFilters.saved, {
               id: crypto.randomUUID(), name, filters, filterText,
             }]).then((stored) => { if (stored) setNamingFilter(false) })
@@ -1445,7 +1559,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           <p className="jamat-sessions__setup-ask-actions">
             <button
               type="button"
-              onClick={() => {
+              onClick={() =>
+              {
                 if (setupAsk.workflow === undefined) retrySetup(setupAsk.key, setupAsk.sessionId, setupAsk.hash)
                 else pressWorkflow(setupAsk.workflow.targetKey, setupAsk.sessionId, setupAsk.workflow.workflowId, setupAsk.workflow.action, { acknowledgeSetup: setupAsk.hash })
               }}
@@ -1488,7 +1603,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
             open={orphansOpen}
             onToggle={() => setOrphansOpen((current) => !current)}
             onAdopt={(runtimeSessionId) =>
-              run(`orphan:${runtimeSessionId}`, 'Adopt', () => ports.adoptOrphan(runtimeSessionId))}
+              run(`orphan:${runtimeSessionId}`, "Adopt", () => ports.adoptOrphan(runtimeSessionId))}
           />
         )}
         <button
@@ -1496,13 +1611,15 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           type="button"
           aria-haspopup="menu" aria-expanded={groupingMenu !== null}
           title={SessionsViewState.labelsConst[view]}
-          onClick={(event) => {
+          onClick={(event) =>
+          {
             const box = event.currentTarget.getBoundingClientRect()
             setMenu(null)
             setFilterMenu(null)
             setGroupingMenu({ x: box.left, y: box.top })
           }}
-          onContextMenu={(event) => {
+          onContextMenu={(event) =>
+          {
             event.preventDefault()
             switchView(SessionsViewState.defaultConst)
             setGroupingMenu(null)
@@ -1512,18 +1629,20 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
         </button>
         <button className="jamat-sessions__foot-button jamat-sessions__filter-toggle" type="button"
           aria-haspopup="menu" aria-expanded={filterMenu !== null}
-          data-active={!SessionsFilterState.equal(filters, SessionsFilterState.defaultConst) || filterText.trim() !== ''}
+          data-active={!SessionsFilterState.equal(filters, SessionsFilterState.defaultConst) || filterText.trim() !== ""}
           title="Filter sessions. Right-click to restore default filters (Active)."
-          onClick={(event) => {
+          onClick={(event) =>
+          {
             const box = event.currentTarget.getBoundingClientRect()
             setMenu(null)
             setGroupingMenu(null)
             setFilterMenu({ position: { x: box.left, y: box.top }, savedId: null })
           }}
-          onContextMenu={(event) => {
+          onContextMenu={(event) =>
+          {
             event.preventDefault()
             setFilters(SessionsFilterState.defaultConst)
-            setFilterText('')
+            setFilterText("")
             setFilterMenu(null)
           }}
         >Filter</button>
@@ -1565,9 +1684,10 @@ function TreeMenu(props: {
   chrome: SessionsTreeChrome
   onSwitchAccount: (sessionId: string, accounts: readonly AccountView[]) => void
   onClose: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { menu, commands, onClose } = props
-  if (menu.kind === 'session')
+  if (menu.kind === "session")
     return (
       <SessionsTreeContextMenu
         position={menu.position}
@@ -1581,22 +1701,22 @@ function TreeMenu(props: {
           : props.chrome.groupItem(SessionsTreeModel.groupKeyOf(menu.node), menu.node.group,
             !props.chrome.shownWhenRemote.has(SessionsTreeModel.groupKeyOf(menu.node)))}
         // A Finish picked from the menu acts at once, as the tab menu's Finish does; Prune still arms.
-        onAction={(action) => props.chrome.request(menu.node, action, action === 'finalize')}
+        onAction={(action) => props.chrome.request(menu.node, action, action === "finalize")}
         onSwitchAccount={accounts => props.onSwitchAccount(menu.node.sessionId, accounts)}
         onClose={onClose}
       />
     )
-  else if (menu.kind === 'group')
+  else if (menu.kind === "group")
     return (
       <SessionsTreeGroupMenu
         position={menu.position}
         commands={commands}
         facts={menu.facts}
-        groupItem={menu.facts.groupKey === undefined ? undefined : props.chrome.groupItem(menu.facts.groupKey, menu.facts.group ?? 'none')}
+        groupItem={menu.facts.groupKey === undefined ? undefined : props.chrome.groupItem(menu.facts.groupKey, menu.facts.group ?? "none")}
         onClose={onClose}
       />
     )
-  else if (menu.kind === 'remote-session')
+  else if (menu.kind === "remote-session")
     return (
       <ContextMenu
         position={menu.position}
@@ -1606,7 +1726,7 @@ function TreeMenu(props: {
         onClose={onClose}
       />
     )
-  else if (menu.kind === 'remote-computer')
+  else if (menu.kind === "remote-computer")
     return (
       <ContextMenu
         position={menu.position}
@@ -1624,18 +1744,19 @@ function SectionHeading(props: {
   title: string
   open: boolean
   onToggle: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <h3 className="jamat-sessions__section-heading">
       <button
         className="jamat-sessions__section-toggle"
         type="button"
         aria-expanded={props.open}
-        aria-label={`${props.open ? 'Collapse' : 'Expand'} ${props.title}`}
+        aria-label={`${props.open ? "Collapse" : "Expand"} ${props.title}`}
         onClick={props.onToggle}
       >
         <span className="jamat-sessions__section-twisty" aria-hidden="true">
-          {props.open ? '▾' : '▸'}
+          {props.open ? "▾" : "▸"}
         </span>
         <span className="jamat-sessions__section">{props.title}</span>
       </button>
@@ -1643,7 +1764,8 @@ function SectionHeading(props: {
   )
 }
 
-function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome: SessionsTreeChrome }): React.JSX.Element | null {
+function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome: SessionsTreeChrome }): React.JSX.Element | null
+{
   if (group.tree.nodes.length === 0
     && (group.remote?.outbound.length ?? 0) + (group.remote?.inbound.length ?? 0) === 0)
     return null
@@ -1651,7 +1773,7 @@ function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome
   const open = !chrome.collapsed.has(collapseId)
   return (
     <section
-      className={`jamat-sessions__assigned-group${open ? '' : ' jamat-sessions__assigned-group--collapsed'}`}
+      className={`jamat-sessions__assigned-group${open ? "" : " jamat-sessions__assigned-group--collapsed"}`}
       aria-label={group.title}
     >
       <SectionHeading title={group.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
@@ -1668,16 +1790,19 @@ function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome
 function TreeBodies(props: {
   trees: SessionsTrees
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { trees, chrome } = props
   return <div className="jamat-sessions__stack">
-    {trees.sections.map((section) => {
-      if (section.id === 'none') {
+    {trees.sections.map((section) =>
+    {
+      if (section.id === "none")
+      {
         const collapseId = SessionsTreeChoices.sectionCollapseIdOf(section.id)
         const open = !chrome.collapsed.has(collapseId)
         return <section
           key={section.id}
-          className={`jamat-sessions__default-group${open ? '' : ' jamat-sessions__default-group--collapsed'}`}
+          className={`jamat-sessions__default-group${open ? "" : " jamat-sessions__default-group--collapsed"}`}
           aria-label={section.title}
         >
           <SectionHeading title={section.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
@@ -1691,12 +1816,13 @@ function TreeBodies(props: {
         section they composed rather than inside the one that happens to be first. It was drawn at
         the end of Sessions, which put it above a group added later. In `states` there is no block
         to move: those rows are inside the state group their work state puts them in. */}
-    {trees.view !== 'states' && <RemoteBodies remote={trees.remote} chrome={chrome} />}
+    {trees.view !== "states" && <RemoteBodies remote={trees.remote} chrome={chrome} />}
   </div>
 }
 
-function DefaultTreeBody({ trees, chrome }: { trees: SessionsTrees; chrome: SessionsTreeChrome }): React.JSX.Element {
-  if (trees.view === 'states')
+function DefaultTreeBody({ trees, chrome }: { trees: SessionsTrees; chrome: SessionsTreeChrome }): React.JSX.Element
+{
+  if (trees.view === "states")
     return <>
       {trees.groups.map((group) => <section key={group.key} aria-label={group.title}>
         <h3 className="jamat-sessions__section">{group.title}</h3>
@@ -1706,7 +1832,7 @@ function DefaultTreeBody({ trees, chrome }: { trees: SessionsTrees; chrome: Sess
         <RemoteBodies remote={group.remote} chrome={chrome} />
       </section>)}
     </>
-  if (trees.view === 'together')
+  if (trees.view === "together")
     return <TreeBody result={trees.both} chrome={chrome} />
   else
     throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
@@ -1715,7 +1841,8 @@ function DefaultTreeBody({ trees, chrome }: { trees: SessionsTrees; chrome: Sess
 function RemoteBodies(props: {
   remote: RemoteSessionsSections | null
   chrome: SessionsTreeChrome
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const { remote, chrome } = props
   if (remote === null) return null
   return <>
@@ -1732,7 +1859,8 @@ function RemoteSection(props: {
   chrome: SessionsTreeChrome
   sessionEmpty: string
   onRowMenu: RemoteRowMenu | null
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   if (props.computers.length === 0) return null
   return (
     <>
@@ -1757,7 +1885,8 @@ function RemoteComputer(props: {
   chrome: SessionsTreeChrome
   sessionEmpty: string
   onRowMenu: RemoteRowMenu | null
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { computer, chrome, onRowMenu } = props
   const open = !chrome.collapsed.has(computer.id)
   const only = computer.endpoints.length === 1 ? computer.endpoints[0] : null
@@ -1798,11 +1927,12 @@ function RemoteComputer(props: {
 }
 
 function RemoteEndpoint(props: {
-  endpoint: RemoteSessionsComputerTree['endpoints'][number]
+  endpoint: RemoteSessionsComputerTree["endpoints"][number]
   chrome: SessionsTreeChrome
   sessionEmpty: string
   onContextMenu: ((position: ContextMenuPosition) => void) | null
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { endpoint, chrome } = props
   const open = !chrome.collapsed.has(endpoint.id)
   return (
@@ -1834,16 +1964,17 @@ function TreeTwisty(props: {
   open: boolean
   label: string
   onToggle: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <button
       className="jamat-sessions__twisty"
       type="button"
       aria-expanded={props.open}
-      aria-label={`${props.open ? 'Collapse' : 'Expand'} ${props.label}`}
+      aria-label={`${props.open ? "Collapse" : "Expand"} ${props.label}`}
       onClick={props.onToggle}
     >
-      {props.open ? '▾' : '▸'}
+      {props.open ? "▾" : "▸"}
     </button>
   )
 }
@@ -1851,18 +1982,20 @@ function TreeTwisty(props: {
 function RemoteGroupRow(props: {
   id: string
   label: string
-  status: RemoteSessionsComputerTree['endpoints'][number]['status'] | null
+  status: RemoteSessionsComputerTree["endpoints"][number]["status"] | null
   open: boolean
   onToggle: (id: string) => void
   onContextMenu: ((position: ContextMenuPosition) => void) | null
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const onContextMenu = props.onContextMenu
   return (
     <div
       className="jamat-sessions__group-row"
       onContextMenu={onContextMenu === null
         ? undefined
-        : (event) => {
+        : (event) =>
+        {
             event.preventDefault()
             onContextMenu({ x: event.clientX, y: event.clientY })
           }}
@@ -1895,13 +2028,14 @@ function TreeBody(props: {
   result: TreeResult
   chrome: SessionsTreeChrome
   empty?: string
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { result, chrome, empty } = props
-  if (result.emptyState === 'noSessions')
-    return <p className="jamat-sessions__empty">{empty ?? 'No sessions yet.'}</p>
-  else if (result.emptyState === 'noMatch')
-    return <p className="jamat-sessions__empty">{empty ?? 'No session matches this filter.'}</p>
-  else if (result.emptyState === 'none')
+  if (result.emptyState === "noSessions")
+    return <p className="jamat-sessions__empty">{empty ?? "No sessions yet."}</p>
+  else if (result.emptyState === "noMatch")
+    return <p className="jamat-sessions__empty">{empty ?? "No session matches this filter."}</p>
+  else if (result.emptyState === "none")
     return (
       <div>
         {result.nodes.map((node) => <TreeRow key={node.id} node={node} chrome={chrome} />)}
@@ -1921,9 +2055,10 @@ function TreeBody(props: {
  */
 const TreeRow = memo(function TreeRow(
   props: { node: TreeNode; chrome: SessionsTreeChrome },
-): React.JSX.Element {
+): React.JSX.Element
+{
   const { node, chrome } = props
-  if (node.kind === 'category')
+  if (node.kind === "category")
     return (
       <GroupRow
         node={node}
@@ -1933,7 +2068,7 @@ const TreeRow = memo(function TreeRow(
         chrome={chrome}
       />
     )
-  else if (node.kind === 'project')
+  else if (node.kind === "project")
     return (
       <GroupRow
         node={node}
@@ -1943,7 +2078,7 @@ const TreeRow = memo(function TreeRow(
           : {
               prefill: {
                 binding: {
-                  mode: 'project',
+                  mode: "project",
                   categoryId: node.launch.categoryId,
                   projectName: node.launch.projectName,
                   projectPath: node.launch.projectPath,
@@ -1953,7 +2088,7 @@ const TreeRow = memo(function TreeRow(
         chrome={chrome}
       />
     )
-  else if (node.kind === 'session')
+  else if (node.kind === "session")
     return <SessionRow node={node} chrome={chrome} />
   else
     throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)
@@ -1971,7 +2106,8 @@ function GroupRow(props: {
   title?: string
   launch?: LauncherIntent | null
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, chrome, launch = null } = props
   const open = !chrome.collapsed.has(node.id)
   return (
@@ -1980,7 +2116,8 @@ function GroupRow(props: {
           right-click on a project never bubbles a second menu out of its category's. */}
       <div
         className="jamat-sessions__group-row"
-        onContextMenu={(event) => {
+        onContextMenu={(event) =>
+        {
           event.preventDefault()
           chrome.openGroupMenu(GroupRowMenu.factsOf(node), { x: event.clientX, y: event.clientY })
         }}
@@ -2009,17 +2146,19 @@ function GroupRow(props: {
  * row holds. A category has the first and never the second; a project holds a folder whether or not
  * the catalog names it, which is why the two are read apart rather than as one "is this a project".
  */
-class GroupRowMenu {
-  static factsOf(node: GroupTreeNode): GroupRowFacts {
-    if (node.kind === 'category')
+class GroupRowMenu
+{
+  static factsOf(node: GroupTreeNode): GroupRowFacts
+  {
+    if (node.kind === "category")
       return {
-        place: node.categoryId === null ? null : { kind: 'category', categoryId: node.categoryId },
+        place: node.categoryId === null ? null : { kind: "category", categoryId: node.categoryId },
         groupKey: SessionsTreeModel.groupKeyOf(node), group: node.group,
         folder: null,
       }
-    else if (node.kind === 'project')
+    else if (node.kind === "project")
       return {
-        place: node.launch === null ? null : { kind: 'project', project: node.launch },
+        place: node.launch === null ? null : { kind: "project", project: node.launch },
         groupKey: SessionsTreeModel.groupKeyOf(node), group: node.group,
         folder: node.folderSessionId === null
           ? null
@@ -2038,7 +2177,8 @@ function LaunchButton(props: {
   intent: LauncherIntent
   label: string
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { intent, label, chrome } = props
   return (
     <SessionsTreeActionButton
@@ -2058,7 +2198,8 @@ function LaunchButton(props: {
 function SessionRow(props: {
   node: SessionTreeNode
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, chrome } = props
   // What the panel is asked at a glance: of everything listed here, which one am I in. The row says
   // it, not the title, because the tint is about the whole line and a person reads the line.
@@ -2074,12 +2215,13 @@ function SessionRow(props: {
   const flash = useSessionStateFlash(node.glyph)
   const tooltip = useSessionRowTooltip()
   const finishedRuns = node.scriptHistoryRows
-  const nestedProcesses = node.processes?.placement === 'nested' ? node.processes : null
-  const besideProcesses = node.processes?.placement === 'beside' ? node.processes : null
-  const nonProcessChildren = node.children.filter((child) => !(child.kind === 'session' && child.innerRun))
+  const nestedProcesses = node.processes?.placement === "nested" ? node.processes : null
+  const besideProcesses = node.processes?.placement === "beside" ? node.processes : null
+  const nonProcessChildren = node.children.filter((child) => !(child.kind === "session" && child.innerRun))
   const runChildren = new Map(node.children.flatMap((child) =>
-    child.kind === 'session' && child.innerRun ? [[child.sessionId, child] as const] : []))
-  const renderRun = (sessionId: string): React.JSX.Element | null => {
+    child.kind === "session" && child.innerRun ? [[child.sessionId, child] as const] : []))
+  const renderRun = (sessionId: string): React.JSX.Element | null =>
+  {
     const child = runChildren.get(sessionId)
     return child === undefined ? null : <TreeRow key={child.id} node={child} chrome={chrome} />
   }
@@ -2089,7 +2231,7 @@ function SessionRow(props: {
       parentId={node.sessionId}
       run={run}
       interactive={node.interactive}
-      onOpen={() => chrome.openTask(node.target, { kind: 'script', runId: run.runId }, run.title)}
+      onOpen={() => chrome.openTask(node.target, { kind: "script", runId: run.runId }, run.title)}
     />
   )
   return (
@@ -2097,27 +2239,31 @@ function SessionRow(props: {
       {/* On the row rather than on this container, so a right-click on a nested install lands on
           the install's own row and never bubbles a second menu out of its parent's. */}
       <div
-        className={`jamat-sessions__row${inFront ? ' jamat-sessions__row--in-front' : ''}${
-          confirming ? ' jamat-sessions__row--confirming' : ''}`}
-        aria-current={inFront ? 'true' : undefined}
+        className={`jamat-sessions__row${inFront ? " jamat-sessions__row--in-front" : ""}${
+          confirming ? " jamat-sessions__row--confirming" : ""}`}
+        aria-current={inFront ? "true" : undefined}
         data-session-color={node.color ?? undefined}
         data-interactive={node.interactive}
-        onClick={(event) => {
-          if (node.interactive && event.target instanceof Element && !event.target.closest('button'))
-            ScriptRunOpens.openRow(node, chrome, 'preview')
+        onClick={(event) =>
+        {
+          if (node.interactive && event.target instanceof Element && !event.target.closest("button"))
+            ScriptRunOpens.openRow(node, chrome, "preview")
         }}
-        onDoubleClick={(event) => {
-          if (node.interactive && event.target instanceof Element && !event.target.closest('button'))
-            ScriptRunOpens.openRow(node, chrome, 'permanent')
+        onDoubleClick={(event) =>
+        {
+          if (node.interactive && event.target instanceof Element && !event.target.closest("button"))
+            ScriptRunOpens.openRow(node, chrome, "permanent")
         }}
-        onContextMenu={(event) => {
+        onContextMenu={(event) =>
+        {
           event.preventDefault()
           chrome.openMenu(node, { x: event.clientX, y: event.clientY })
         }}
         draggable
-        onDragStart={(event) => {
+        onDragStart={(event) =>
+        {
           SessionDrag.write(event.dataTransfer, node.target)
-          event.dataTransfer.effectAllowed = 'copy'
+          event.dataTransfer.effectAllowed = "copy"
         }}
       >
         {/* The one-shot tint that says this row's state moved. An element of its own rather than a
@@ -2129,23 +2275,23 @@ function SessionRow(props: {
         )}
         <span
           className={`jamat-sessions__glyph jamat-sessions__glyph--paint-${
-            node.badges.commitOpen ? 'danger' : SessionNodeState.paintOf(node.glyph, marked)}`}
+            node.badges.commitOpen ? "danger" : SessionNodeState.paintOf(node.glyph, marked)}`}
           data-glyph={node.glyph}
-          data-paint={node.badges.commitOpen ? 'danger' : SessionNodeState.paintOf(node.glyph, marked)}
-          title={node.badges.commitOpen ? 'Commit review required' : SessionNodeState.glyphTitleOf(node.glyph, marked)}
-          aria-label={node.badges.commitOpen ? 'Commit review required' : SessionNodeState.glyphTitleOf(node.glyph, marked)}
+          data-paint={node.badges.commitOpen ? "danger" : SessionNodeState.paintOf(node.glyph, marked)}
+          title={node.badges.commitOpen ? "Commit review required" : SessionNodeState.glyphTitleOf(node.glyph, marked)}
+          aria-label={node.badges.commitOpen ? "Commit review required" : SessionNodeState.glyphTitleOf(node.glyph, marked)}
         >
-          <SignalGlyph glyph={node.badges.commitOpen ? '!' : SessionNodeState.characterOf(node.glyph, marked)} />
+          <SignalGlyph glyph={node.badges.commitOpen ? "!" : SessionNodeState.characterOf(node.glyph, marked)} />
         </span>
         <button
           type="button"
           className="jamat-sessions__title"
           // Bright only where the session wants a person: a question waiting, or a result not yet seen.
-          data-attention={node.glyph === 'waiting' || marked}
+          data-attention={node.glyph === "waiting" || marked}
           disabled={!node.interactive}
           {...tooltip.anchorProps}
-          onClick={() => ScriptRunOpens.openRow(node, chrome, 'preview')}
-          onDoubleClick={() => ScriptRunOpens.openRow(node, chrome, 'permanent')}
+          onClick={() => ScriptRunOpens.openRow(node, chrome, "preview")}
+          onDoubleClick={() => ScriptRunOpens.openRow(node, chrome, "permanent")}
         >
           {node.title}
         </button>
@@ -2163,7 +2309,7 @@ function SessionRow(props: {
         {node.service !== null && <ElapsedText startedAt={node.service.startedAt} />}
         <Badges badges={node.badges} />
         <Pills glyph={node.glyph} badges={node.badges} />
-        {node.glyph === 'ended' && (
+        {node.glyph === "ended" && (
           <ExitPill
             outcome={node.outcome}
             exitCode={node.exitCode}
@@ -2171,8 +2317,8 @@ function SessionRow(props: {
           />
         )}
         {node.actionsMark !== undefined && <span className={`jamat-sessions__finish jamat-sessions__actions-chip ${node.actionsMark.waiting
-          ? 'jamat-sessions__actions-chip--waiting' : 'jamat-sessions__finish--running'}`}
-          title={node.actionsMark.title} {...WorkflowMarks.propsOf(node.target.kind === 'local' && !node.actionsMark.waiting
+          ? "jamat-sessions__actions-chip--waiting" : "jamat-sessions__finish--running"}`}
+          title={node.actionsMark.title} {...WorkflowMarks.propsOf(node.target.kind === "local" && !node.actionsMark.waiting
             ? () => WorkflowPortsOf.openWorkflow(node.sessionId) : null)}>
           {node.actionsMark.text}</span>}
         {node.scriptsBadge !== null && node.actionsMark === undefined && (
@@ -2204,11 +2350,11 @@ function SessionRow(props: {
           </span>
         )}
         {node.badges.worktree !== null && node.actionsMark === undefined && <WorktreeFinishMark worktree={node.badges.worktree}
-          onOpen={node.target.kind === 'local' ? () => WorkflowPortsOf.openWorkflow(node.sessionId) : null} />}
+          onOpen={node.target.kind === "local" ? () => WorkflowPortsOf.openWorkflow(node.sessionId) : null} />}
         {node.badges.worktree !== null && <WorktreeCleanupMark worktree={node.badges.worktree} />}
         {node.badges.mainUpdate !== null && node.actionsMark === undefined && <MainUpdateMark update={node.badges.mainUpdate} />}
         {node.badges.landing !== null && node.badges.mainUpdate === null && node.actionsMark === undefined && <LandingMark landing={node.badges.landing}
-          onOpen={node.target.kind === 'local' ? () => chrome.request(node, 'updateMain') : null} />}
+          onOpen={node.target.kind === "local" ? () => chrome.request(node, "updateMain") : null} />}
         {node.badges.automationState !== null && <AutomationChip state={node.badges.automationState} note={node.note} />}
         {node.badges.worktree !== null && <WorktreeMark worktree={node.badges.worktree} />}
         {node.badges.agentId !== null && (
@@ -2234,7 +2380,7 @@ function SessionRow(props: {
               key={action}
               node={node}
               action={action}
-              label={action === 'finalize' ? node.finalizeLabel : null}
+              label={action === "finalize" ? node.finalizeLabel : null}
               chrome={chrome}
             />
           ))}
@@ -2279,7 +2425,8 @@ function ScriptRunRow(props: {
   run: ScriptRunNode
   onOpen: () => void
   interactive: boolean
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { run } = props
   const opens = props.interactive
   const paint = SessionNodeState.runPaintOf(run.state)
@@ -2289,8 +2436,9 @@ function ScriptRunRow(props: {
         className="jamat-sessions__row"
         data-interactive={opens}
         title={run.logDetail ?? run.summary}
-        onClick={(event) => {
-          if (opens && event.target instanceof Element && !event.target.closest('button'))
+        onClick={(event) =>
+        {
+          if (opens && event.target instanceof Element && !event.target.closest("button"))
             props.onOpen()
         }}
       >
@@ -2320,7 +2468,8 @@ function ScriptsBadge(props: {
   badge: ScriptsBadgeNode
   interactive: boolean
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { badge, chrome } = props
   const className = `jamat-sessions__script jamat-sessions__script--${badge.state}`
   const open = props.interactive ? badge.open : null
@@ -2332,7 +2481,7 @@ function ScriptsBadge(props: {
         className={className}
         data-script-badge={badge.state}
         title={badge.title}
-        onClick={() => chrome.openTask(props.target, { kind: 'script', runId: logRunId }, badge.text)}
+        onClick={() => chrome.openTask(props.target, { kind: "script", runId: logRunId }, badge.text)}
       >
         {badge.text}
       </button>
@@ -2345,8 +2494,8 @@ function ScriptsBadge(props: {
       className={className}
       data-script-badge={badge.state}
       title={badge.title}
-      onClick={() => ScriptRunOpens.openBadge(props.parentId, open, chrome, 'preview')}
-      onDoubleClick={() => ScriptRunOpens.openBadge(props.parentId, open, chrome, 'permanent')}
+      onClick={() => ScriptRunOpens.openBadge(props.parentId, open, chrome, "preview")}
+      onDoubleClick={() => ScriptRunOpens.openBadge(props.parentId, open, chrome, "permanent")}
     >
       {badge.text}
     </button>
@@ -2359,19 +2508,20 @@ function ScriptsBadge(props: {
  * to its tooltip.
  */
 function AgentMark(props: {
-  agentId: NonNullable<SessionBadges['agentId']>
+  agentId: NonNullable<SessionBadges["agentId"]>
   accountLabel: string | undefined
-  uncommitted: SessionBadges['uncommitted']
-}): React.JSX.Element {
+  uncommitted: SessionBadges["uncommitted"]
+}): React.JSX.Element
+{
   const { agentId, accountLabel, uncommitted } = props
   const baseTitle = accountLabel === undefined ? agentId : `${agentId} · ${accountLabel}`
   const title = uncommitted === null ? baseTitle : `${baseTitle}\n${UncommittedStore.titleOf(uncommitted)}`
   return (
     <span
-      className={uncommitted === null ? 'jamat-sessions__agent' : 'jamat-sessions__agent jamat-sessions__agent--uncommitted'}
+      className={uncommitted === null ? "jamat-sessions__agent" : "jamat-sessions__agent jamat-sessions__agent--uncommitted"}
       title={title}
-      aria-label={uncommitted === null ? undefined : 'Uncommitted session changes'}
-      data-uncommitted={uncommitted === null ? undefined : ''}
+      aria-label={uncommitted === null ? undefined : "Uncommitted session changes"}
+      data-uncommitted={uncommitted === null ? undefined : ""}
     >
       {AgentGlyph.markOf(agentId)}
     </span>
@@ -2382,7 +2532,8 @@ function AgentMark(props: {
  * A bot's state of the session, outlined and text only so it reads as automation's mark rather than
  * one of the row's own filled pills. Placed left of the worktree and agent marks.
  */
-function AutomationChip(props: { state: AutomationState; note: string | null }): React.JSX.Element {
+function AutomationChip(props: { state: AutomationState; note: string | null }): React.JSX.Element
+{
   const text = SessionsTreeGlyphs.automationTextOf(props.state)
   return (
     <span
@@ -2395,7 +2546,8 @@ function AutomationChip(props: { state: AutomationState; note: string | null }):
   )
 }
 
-function Badges(props: { badges: SessionBadges }): React.JSX.Element {
+function Badges(props: { badges: SessionBadges }): React.JSX.Element
+{
   const { badges } = props
   return (
     <>
@@ -2424,14 +2576,15 @@ function Badges(props: { badges: SessionBadges }): React.JSX.Element {
  * row already carries takes that job instead - full danger while unseen, dimmed once seen - so the
  * row still gains no mark of its own.
  */
-function InterruptedPill(props: { unseen: boolean }): React.JSX.Element {
+function InterruptedPill(props: { unseen: boolean }): React.JSX.Element
+{
   const title = props.unseen
     ? "The session's runtime disappeared without exiting - not seen since"
     : "The session's runtime disappeared without exiting"
   return (
     <span
       className={`jamat-sessions__pill jamat-sessions__pill--interrupted${
-        props.unseen ? '' : ' jamat-sessions__pill--interrupted-seen'}`}
+        props.unseen ? "" : " jamat-sessions__pill--interrupted-seen"}`}
       title={title}
       aria-label={title}
     >
@@ -2445,11 +2598,12 @@ function InterruptedPill(props: { unseen: boolean }): React.JSX.Element {
  * such a row is in the daily view at all; the other two say which of the two things the row is and
  * whether the person is done with it.
  */
-function Pills(props: { glyph: SessionGlyph; badges: SessionBadges }): React.JSX.Element {
+function Pills(props: { glyph: SessionGlyph; badges: SessionBadges }): React.JSX.Element
+{
   const { glyph, badges } = props
   return (
     <>
-      {glyph === 'lost' && <InterruptedPill unseen={badges.attention} />}
+      {glyph === "lost" && <InterruptedPill unseen={badges.attention} />}
       {badges.completed && (
         <span
           className="jamat-sessions__pill jamat-sessions__pill--completed"
@@ -2476,10 +2630,11 @@ function ExitPill(props: {
   outcome: SessionOutcome | null
   exitCode: number | null
   endedReason: string | null
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const { outcome, exitCode, endedReason } = props
-  const code = exitCode === null ? 'no exit code' : `exit ${exitCode}`
-  if (outcome === 'finished')
+  const code = exitCode === null ? "no exit code" : `exit ${exitCode}`
+  if (outcome === "finished")
     return (
       <span
         className="jamat-sessions__pill jamat-sessions__exit jamat-sessions__pill--exit-clean"
@@ -2489,8 +2644,8 @@ function ExitPill(props: {
       </span>
     )
   // `interrupted` is already the row's own pill beside this one, so saying it twice adds nothing.
-  else if (outcome === 'interrupted' || outcome === null) return null
-  else if (outcome === 'failed')
+  else if (outcome === "interrupted" || outcome === null) return null
+  else if (outcome === "failed")
     return (
       <span
         className="jamat-sessions__pill jamat-sessions__exit jamat-sessions__pill--exit"
@@ -2504,7 +2659,8 @@ function ExitPill(props: {
 }
 
 /** Drawn for every worktree session of either kind, so a row says where it runs. */
-function WorktreeMark(props: { worktree: WorktreeBadge }): React.JSX.Element {
+function WorktreeMark(props: { worktree: WorktreeBadge }): React.JSX.Element
+{
   const { worktree } = props
   const title = SessionsTreeGlyphs.worktreeTitleOf(worktree)
   return (
@@ -2520,7 +2676,8 @@ function WorktreeMark(props: { worktree: WorktreeBadge }): React.JSX.Element {
 }
 
 /** Why a worktree is still there after its session's end, beside how its last finish ended. */
-function WorktreeCleanupMark(props: { worktree: WorktreeBadge }): React.JSX.Element | null {
+function WorktreeCleanupMark(props: { worktree: WorktreeBadge }): React.JSX.Element | null
+{
   const { cleanup } = props.worktree
   if (cleanup === null) return null
   return (
@@ -2536,7 +2693,8 @@ function WorktreeCleanupMark(props: { worktree: WorktreeBadge }): React.JSX.Elem
 }
 
 /** A landed row: how far its main copy is behind HEAD; the title says what it lacks and what brings it in. */
-function LandingMark(props: { landing: SessionLandingBadge; onOpen: (() => void) | null }): React.JSX.Element {
+function LandingMark(props: { landing: SessionLandingBadge; onOpen: (() => void) | null }): React.JSX.Element
+{
   const { landing } = props
   return (
     <span className="jamat-sessions__landing" data-landing="true" title={landing.title} aria-label={landing.title} {...WorkflowMarks.propsOf(props.onOpen)}>
@@ -2546,16 +2704,17 @@ function LandingMark(props: { landing: SessionLandingBadge; onOpen: (() => void)
 }
 
 /** An UPDATE of a main copy that runs, or that waits for the person. */
-function MainUpdateMark(props: { update: SessionMainUpdateBadge }): React.JSX.Element {
+function MainUpdateMark(props: { update: SessionMainUpdateBadge }): React.JSX.Element
+{
   const { update } = props
   return (
     <span
-      className={`jamat-sessions__finish jamat-sessions__finish--${update.waiting ? 'needs' : 'updating'}`}
-      data-main-update={update.waiting ? 'waiting' : 'running'}
+      className={`jamat-sessions__finish jamat-sessions__finish--${update.waiting ? "needs" : "updating"}`}
+      data-main-update={update.waiting ? "waiting" : "running"}
       title={update.title}
       aria-label={update.title}
     >
-      {update.waiting ? 'update waits for you' : 'updating main…'}
+      {update.waiting ? "update waits for you" : "updating main…"}
     </span>
   )
 }
@@ -2564,13 +2723,14 @@ function MainUpdateMark(props: { update: SessionMainUpdateBadge }): React.JSX.El
  * What a running SVN finish is doing, why one waits for you, or else how the last one ended. On a
  * local row a click brings the session's workflow forward.
  */
-function WorktreeFinishMark(props: { worktree: WorktreeBadge; onOpen: (() => void) | null }): React.JSX.Element | null {
+function WorktreeFinishMark(props: { worktree: WorktreeBadge; onOpen: (() => void) | null }): React.JSX.Element | null
+{
   const { finish, outcome, needs } = props.worktree
   const opens = WorkflowMarks.propsOf(props.onOpen)
   if (needs !== null)
     return (
       <span
-        className={`jamat-sessions__finish jamat-sessions__finish--${needs.tone === 'error' ? 'failed' : 'needs'}`}
+        className={`jamat-sessions__finish jamat-sessions__finish--${needs.tone === "error" ? "failed" : "needs"}`}
         data-finish-needs="true"
         title={needs.title}
         aria-label={needs.title}
@@ -2607,18 +2767,22 @@ function WorktreeFinishMark(props: { worktree: WorktreeBadge; onOpen: (() => voi
 }
 
 /** The finish mark of a local row opens the session's workflow, and never the row's own click. */
-class WorkflowMarks {
-  static propsOf(onOpen: (() => void) | null): React.HTMLAttributes<HTMLSpanElement> {
+class WorkflowMarks
+{
+  static propsOf(onOpen: (() => void) | null): React.HTMLAttributes<HTMLSpanElement>
+  {
     if (onOpen === null) return {}
     return {
-      role: 'button',
+      role: "button",
       tabIndex: 0,
-      onClick: (event) => {
+      onClick: (event) =>
+      {
         event.stopPropagation()
         onOpen()
       },
-      onKeyDown: (event) => {
-        if (event.key !== 'Enter' && event.key !== ' ') return
+      onKeyDown: (event) =>
+      {
+        if (event.key !== "Enter" && event.key !== " ") return
         event.preventDefault()
         event.stopPropagation()
         onOpen()
@@ -2634,7 +2798,8 @@ function ActionButton(props: {
   /** The row's own wording where the action has one; null takes the action's plain name. */
   label: string | null
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, action, label, chrome } = props
   const targetKey = TerminalTargetCodec.key(node.target)
   const confirms = SessionsTreeActions.confirms(node, action)
@@ -2642,15 +2807,15 @@ function ActionButton(props: {
   // Close is drawn on every completed row, so a row whose tab is already gone keeps its place in
   // the line rather than shifting the buttons beside it - and says what it is waiting for instead
   // of doing nothing when clicked.
-  const nothingToClose = action === 'close' && !node.badges.tabbed
+  const nothingToClose = action === "close" && !node.badges.tabbed
   const busy = chrome.inFlight.has(SessionsTreeActions.keyOf(targetKey, action))
-    || (action === 'finalize' && chrome.awaitingAsk.has(targetKey))
+    || (action === "finalize" && chrome.awaitingAsk.has(targetKey))
   return (
     <SessionsTreeActionButton
       label={armed
         ? SessionsTreeActions.confirmLabelOf(node, action, label)
         : label ?? SessionNodeState.actionLabelOf(action)}
-      title={nothingToClose ? 'This session has no tab open' : undefined}
+      title={nothingToClose ? "This session has no tab open" : undefined}
       armed={armed}
       // Dead while its own call is out. `reopen`, `retrySetup` and `adoptOrphan` act on the FIRST
       // click, so without this a second one fires a second call, and the library - which runs one
@@ -2669,7 +2834,8 @@ function SplitPrimaryButton(props: {
   node: SessionTreeNode
   primary: SplitPrimaryActionView
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, primary, chrome } = props
   const armed = SessionsTreeActions.isSplitArmed(node, primary, chrome.pending)
   return (
@@ -2689,7 +2855,8 @@ function WorkflowPrimaryButton(props: {
   node: SessionTreeNode
   primary: SessionWorkflowPrimaryAction
   chrome: SessionsTreeChrome
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { node, primary, chrome } = props
   const targetKey = TerminalTargetCodec.key(node.target)
   const armed = SessionsTreeActions.isWorkflowArmed(node, primary, chrome.pending)
@@ -2712,7 +2879,8 @@ function Orphans(props: {
   open: boolean
   onToggle: () => void
   onAdopt: (runtimeSessionId: string) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div>
       <button
@@ -2739,27 +2907,33 @@ function Orphans(props: {
   )
 }
 
-class SessionsTreeChoices {
-  private static readonly sectionCollapsePrefixConst = 'section:'
+class SessionsTreeChoices
+{
+  private static readonly sectionCollapsePrefixConst = "section:"
 
-  static sectionCollapseIdOf(group: SessionGroup): string {
+  static sectionCollapseIdOf(group: SessionGroup): string
+  {
     return `${SessionsTreeChoices.sectionCollapsePrefixConst}${group}`
   }
 
-  static sectionGroupOf(nodeId: string): SessionGroup | null {
+  static sectionGroupOf(nodeId: string): SessionGroup | null
+  {
     if (!nodeId.startsWith(SessionsTreeChoices.sectionCollapsePrefixConst)) return null
     const group = nodeId.slice(SessionsTreeChoices.sectionCollapsePrefixConst.length)
     return SessionsGroupsState.isId(group) ? group : null
   }
 
-  static collapsedSectionsOf(collapsed: ReadonlySet<string>): SessionGroup[] {
-    return [...collapsed].flatMap((nodeId) => {
+  static collapsedSectionsOf(collapsed: ReadonlySet<string>): SessionGroup[]
+  {
+    return [...collapsed].flatMap((nodeId) =>
+    {
       const group = SessionsTreeChoices.sectionGroupOf(nodeId)
       return group === null ? [] : [group]
     })
   }
 
-  static toggled(collapsed: ReadonlySet<string>, nodeId: string): ReadonlySet<string> {
+  static toggled(collapsed: ReadonlySet<string>, nodeId: string): ReadonlySet<string>
+  {
     const next = new Set(collapsed)
     if (!next.delete(nodeId))
       next.add(nodeId)
@@ -2767,7 +2941,8 @@ class SessionsTreeChoices {
   }
 
   /** The same set back when none of those groups was folded, so a tick that reveals nothing redraws nothing. */
-  static revealed(collapsed: ReadonlySet<string>, open: ReadonlySet<string>): ReadonlySet<string> {
+  static revealed(collapsed: ReadonlySet<string>, open: ReadonlySet<string>): ReadonlySet<string>
+  {
     const folded = [...open].filter((nodeId) => collapsed.has(nodeId))
     if (folded.length === 0) return collapsed
     const next = new Set(collapsed)
@@ -2776,25 +2951,32 @@ class SessionsTreeChoices {
   }
 
   /** The open menu with the script runs its session's row has now, or null when that row is gone. */
-  static currentMenu(menu: TreeMenuState, trees: SessionsTrees): TreeMenuState | null {
-    if (menu.kind === 'session' || menu.kind === 'remote-session') {
+  static currentMenu(menu: TreeMenuState, trees: SessionsTrees): TreeMenuState | null
+  {
+    if (menu.kind === "session" || menu.kind === "remote-session")
+    {
       const node = SessionsTreeChoices.sessionNodeOf(trees, TerminalTargetCodec.key(menu.node.target))
       if (node === null) return null
       return menu
-    } else if (menu.kind === 'group' || menu.kind === 'remote-computer') return menu
+    }
+    else if (menu.kind === "group" || menu.kind === "remote-computer") return menu
     else throw new Error(`Unknown tree menu: ${JSON.stringify(menu)}`)
   }
 
-  static sessionNodeOf(trees: SessionsTrees, targetKey: string): SessionTreeNode | null {
-    const find = (nodes: readonly TreeNode[]): SessionTreeNode | null => {
-      for (const node of nodes) {
-        if (node.kind === 'session' && TerminalTargetCodec.key(node.target) === targetKey) return node
+  static sessionNodeOf(trees: SessionsTrees, targetKey: string): SessionTreeNode | null
+  {
+    const find = (nodes: readonly TreeNode[]): SessionTreeNode | null =>
+    {
+      for (const node of nodes)
+      {
+        if (node.kind === "session" && TerminalTargetCodec.key(node.target) === targetKey) return node
         const found = find(node.children)
         if (found !== null) return found
       }
       return null
     }
-    for (const tree of SessionsTreeChoices.revealTreesOf(trees)) {
+    for (const tree of SessionsTreeChoices.revealTreesOf(trees))
+    {
       const found = find(tree.nodes)
       if (found !== null) return found
     }
@@ -2806,55 +2988,64 @@ class SessionsTreeChoices {
    * choice, and the remote sections hang two group rows deeper than the local ones.
    */
   /** Every local tree currently expanded on screen, polled through local task readers. */
-  static drawnLocalTreesOf(trees: SessionsTrees, collapsed: ReadonlySet<string>): TreeResult[] {
+  static drawnLocalTreesOf(trees: SessionsTrees, collapsed: ReadonlySet<string>): TreeResult[]
+  {
     const assigned = trees.assigned
       .filter((group) => !collapsed.has(SessionsTreeChoices.sectionCollapseIdOf(group.key)))
       .map((group) => group.tree)
-    if (collapsed.has(SessionsTreeChoices.sectionCollapseIdOf('none'))) return assigned
-    if (trees.view === 'together') return [...assigned, trees.both]
-    else if (trees.view === 'states') return [...assigned, ...trees.groups.map((group) => group.tree)]
+    if (collapsed.has(SessionsTreeChoices.sectionCollapseIdOf("none"))) return assigned
+    if (trees.view === "together") return [...assigned, trees.both]
+    else if (trees.view === "states") return [...assigned, ...trees.groups.map((group) => group.tree)]
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
   }
 
   /** Every local tree on screen, polled through local task readers. */
-  static localTreesOf(trees: SessionsTrees): TreeResult[] {
+  static localTreesOf(trees: SessionsTrees): TreeResult[]
+  {
     const assigned = trees.assigned.map((group) => group.tree)
-    if (trees.view === 'together') return [...assigned, trees.both]
-    else if (trees.view === 'states') return [...assigned, ...trees.groups.map((group) => group.tree)]
+    if (trees.view === "together") return [...assigned, trees.both]
+    else if (trees.view === "states") return [...assigned, ...trees.groups.map((group) => group.tree)]
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
   }
 
-  static allTreesOf(trees: SessionsTrees): TreeResult[] {
+  static allTreesOf(trees: SessionsTrees): TreeResult[]
+  {
     const sections = trees.assigned.map((group) => group.remote)
-    if (trees.view === 'together') sections.push(trees.remote)
-    else if (trees.view === 'states') sections.push(...trees.groups.map((group) => group.remote))
+    if (trees.view === "together") sections.push(trees.remote)
+    else if (trees.view === "states") sections.push(...trees.groups.map((group) => group.remote))
     else throw new Error(`Unknown sessions view: ${JSON.stringify(trees)}`)
     return [...SessionsTreeChoices.localTreesOf(trees), ...sections.flatMap((section) => section === null ? []
       : [...section.outbound, ...section.inbound].flatMap((computer) => computer.endpoints.map((endpoint) => endpoint.tree)))]
   }
 
-  static revealTreesOf(trees: SessionsTrees): QuestionRevealTree[] {
+  static revealTreesOf(trees: SessionsTrees): QuestionRevealTree[]
+  {
     const found: QuestionRevealTree[] = []
     const local = (tree: TreeResult, above: readonly string[]): void => { found.push({ above, nodes: tree.nodes }) }
-    const remote = (sections: RemoteSessionsSections | null, above: readonly string[]): void => {
+    const remote = (sections: RemoteSessionsSections | null, above: readonly string[]): void =>
+    {
       if (sections === null) return
       for (const computer of [...sections.outbound, ...sections.inbound])
         for (const endpoint of computer.endpoints)
           found.push({ above: [...above, computer.id, endpoint.id], nodes: endpoint.tree.nodes })
     }
-    for (const group of trees.assigned) {
+    for (const group of trees.assigned)
+    {
       const above = [SessionsTreeChoices.sectionCollapseIdOf(group.key)]
       local(group.tree, above)
       remote(group.remote, above)
     }
-    const defaultAbove = [SessionsTreeChoices.sectionCollapseIdOf('none')]
-    if (trees.view === 'together') {
+    const defaultAbove = [SessionsTreeChoices.sectionCollapseIdOf("none")]
+    if (trees.view === "together")
+    {
       local(trees.both, defaultAbove)
       remote(trees.remote, [])
-    } else if (trees.view === 'states')
-      for (const group of trees.groups) {
+    }
+    else if (trees.view === "states")
+      for (const group of trees.groups)
+      {
         local(group.tree, defaultAbove)
         remote(group.remote, defaultAbove)
       }
@@ -2864,25 +3055,28 @@ class SessionsTreeChoices {
   }
 }
 
-class SessionsTreeActions {
+class SessionsTreeActions
+{
   /**
    * A running Finish, a worktree Finish and Remove require a second click; ended Finish without a
    * worktree opens its decision dialog.
    */
   private static readonly confirmedConst: readonly SessionAction[] =
-    ['finalize', 'remove', 'erase']
+    ["finalize", "remove", "erase"]
 
-  static confirms(node: SessionTreeNode, action: SessionAction): boolean {
+  static confirms(node: SessionTreeNode, action: SessionAction): boolean
+  {
     return SessionsTreeActions.confirmedConst.includes(action)
-      && (action !== 'finalize' || node.live || node.badges.worktree !== null)
+      && (action !== "finalize" || node.live || node.badges.worktree !== null)
   }
 
   static isArmed(
     node: SessionTreeNode,
     action: SessionAction,
     pending: PendingConfirm | null,
-  ): boolean {
-    return pending?.kind === 'session'
+  ): boolean
+  {
+    return pending?.kind === "session"
       && SessionsTreeActions.confirms(node, action)
       && pending.targetKey === TerminalTargetCodec.key(node.target)
       && pending.action === action
@@ -2894,8 +3088,9 @@ class SessionsTreeActions {
     node: SessionTreeNode,
     primary: SessionWorkflowPrimaryAction,
     pending: PendingConfirm | null,
-  ): boolean {
-    return pending?.kind === 'workflow'
+  ): boolean
+  {
+    return pending?.kind === "workflow"
       && pending.targetKey === TerminalTargetCodec.key(node.target)
       && pending.workflowId === primary.workflowId
       && pending.actionId === primary.actionId
@@ -2906,8 +3101,9 @@ class SessionsTreeActions {
     node: SessionTreeNode,
     primary: SplitPrimaryActionView,
     pending: PendingConfirm | null,
-  ): boolean {
-    return pending?.kind === 'split'
+  ): boolean
+  {
+    return pending?.kind === "split"
       && !primary.disabled
       && pending.targetKey === TerminalTargetCodec.key(node.target)
       && pending.key === primary.key
@@ -2915,23 +3111,27 @@ class SessionsTreeActions {
   }
 
   /** One operation, named the same way wherever it is tracked: in flight, and on its error line. */
-  static keyOf(targetKey: string, action: SessionAction): string {
+  static keyOf(targetKey: string, action: SessionAction): string
+  {
     return `${targetKey}:${action}`
   }
 
-  static workflowKeyOf(targetKey: string, actionId: SessionWorkflowActionId): string {
+  static workflowKeyOf(targetKey: string, actionId: SessionWorkflowActionId): string
+  {
     return `${targetKey}:workflow:${actionId}`
   }
 
-  private static isDestructiveArmed(targetKey: string, pending: PendingConfirm | null): boolean {
-    return pending?.kind === 'session' && pending.targetKey === targetKey
-      && (pending.action === 'remove' || pending.action === 'erase')
+  private static isDestructiveArmed(targetKey: string, pending: PendingConfirm | null): boolean
+  {
+    return pending?.kind === "session" && pending.targetKey === targetKey
+      && (pending.action === "remove" || pending.action === "erase")
   }
 
   static splitPrimaryOf(
     node: SessionTreeNode,
     pending: PendingConfirm | null,
-  ): SplitPrimaryActionView | null {
+  ): SplitPrimaryActionView | null
+  {
     if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return null
     return node.splitPrimary
   }
@@ -2939,7 +3139,8 @@ class SessionsTreeActions {
   static workflowPrimaryOf(
     node: SessionTreeNode,
     pending: PendingConfirm | null,
-  ): SessionWorkflowPrimaryAction | null {
+  ): SessionWorkflowPrimaryAction | null
+  {
     if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return null
     return node.workflowPrimary
   }
@@ -2947,66 +3148,76 @@ class SessionsTreeActions {
   static inlineOf(
     node: SessionTreeNode,
     pending: PendingConfirm | null,
-  ): readonly SessionAction[] {
+  ): readonly SessionAction[]
+  {
     const targetKey = TerminalTargetCodec.key(node.target)
-    if (SessionsTreeActions.isDestructiveArmed(targetKey, pending) && pending?.kind === 'session') return [pending.action]
+    if (SessionsTreeActions.isDestructiveArmed(targetKey, pending) && pending?.kind === "session") return [pending.action]
     // An open Session actions section or active primary split button owns the row's action.
     if (node.splitPrimary !== null || node.workflowPrimary !== null) return []
-    if (node.actionsMark !== undefined && node.target.kind === 'local' && node.opensWorkflow) return []
-    return node.actions.filter((action) => {
-      if (action === 'finalize' || action === 'close' || action === 'updateMain') return true
-      else if (action === 'remove')
-        return !node.live && !node.actions.includes('finalize')
-          && (node.innerRun || node.outcome === 'finished' || node.badges.completed)
-      else if (action === 'reopen' || action === 'retrySetup' || action === 'erase') return false
+    if (node.actionsMark !== undefined && node.target.kind === "local" && node.opensWorkflow) return []
+    return node.actions.filter((action) =>
+    {
+      if (action === "finalize" || action === "close" || action === "updateMain") return true
+      else if (action === "remove")
+        return !node.live && !node.actions.includes("finalize")
+          && (node.innerRun || node.outcome === "finished" || node.badges.completed)
+      else if (action === "reopen" || action === "retrySetup" || action === "erase") return false
       else
         throw new Error(`Unknown session action: ${JSON.stringify(action)}`)
     })
   }
 
   /** Only a step that waits for the person offers the press; a running Finish says so and opens from its mark (Finish 072). */
-  static opensActions(node: SessionTreeNode, pending: PendingConfirm | null): boolean {
+  static opensActions(node: SessionTreeNode, pending: PendingConfirm | null): boolean
+  {
     if (SessionsTreeActions.isDestructiveArmed(TerminalTargetCodec.key(node.target), pending)) return false
-    return node.actionsMark?.waiting === true && node.target.kind === 'local'
+    return node.actionsMark?.waiting === true && node.target.kind === "local"
   }
 
-  static workflowConfirmLabelOf(label: string): string {
-    return `${label.replace(/…$/, '')}?`
+  static workflowConfirmLabelOf(label: string): string
+  {
+    return `${label.replace(/…$/, "")}?`
   }
 
   /** Ending an SVN worktree session cleans the worktree too when nothing is left in it. */
-  static confirmLabelOf(node: SessionTreeNode, action: SessionAction, label: string | null): string {
-    if (action === 'remove' && node.badges.worktree?.kind === 'svn') return 'End & clean worktree?'
-    if (action === 'erase') return node.live ? 'Finish and purge?' : node.badges.worktree?.kind === 'svn' ? 'Purge with worktree?' : 'Purge?'
-    return `${(label ?? SessionNodeState.actionLabelOf(action)).replace(/…$/, '')}?`
+  static confirmLabelOf(node: SessionTreeNode, action: SessionAction, label: string | null): string
+  {
+    if (action === "remove" && node.badges.worktree?.kind === "svn") return "End & clean worktree?"
+    if (action === "erase") return node.live ? "Finish and purge?" : node.badges.worktree?.kind === "svn" ? "Purge with worktree?" : "Purge?"
+    return `${(label ?? SessionNodeState.actionLabelOf(action)).replace(/…$/, "")}?`
   }
 }
 
-class ScriptRunOpens {
+class ScriptRunOpens
+{
   /**
    * A session whose own launch waits on a run has nothing on its own terminal yet, so the row opens
    * the run's, in the mode the row's own terminal would have taken.
    */
-  static openRow(node: SessionTreeNode, chrome: SessionsTreeChrome, intent: SessionOpenIntent): void {
+  static openRow(node: SessionTreeNode, chrome: SessionsTreeChrome, intent: SessionOpenIntent): void
+  {
     const parent = chrome.scriptParentOf(node.target)
-    if (parent !== null && !parent.waiting) {
-      chrome.openTask({ ...node.target, sessionId: parent.sessionId }, { kind: 'script', runId: node.sessionId }, node.title)
+    if (parent !== null && !parent.waiting)
+    {
+      chrome.openTask({ ...node.target, sessionId: parent.sessionId }, { kind: "script", runId: node.sessionId }, node.title)
       return
     }
     const opened = node.waitingOn ?? { target: node.target, tabTitle: node.tabTitle }
     chrome.openTerminal(opened.target, opened.tabTitle, intent)
   }
 
-  static openBadge(parentId: string, open: ScriptRunOpen, chrome: SessionsTreeChrome, intent: SessionOpenIntent): void {
+  static openBadge(parentId: string, open: ScriptRunOpen, chrome: SessionsTreeChrome, intent: SessionOpenIntent): void
+  {
     if (chrome.scriptParentOf(open.target)?.waiting !== true)
-      chrome.openTask({ ...open.target, sessionId: parentId }, { kind: 'script', runId: open.target.sessionId }, open.tabTitle)
+      chrome.openTask({ ...open.target, sessionId: parentId }, { kind: "script", runId: open.target.sessionId }, open.tabTitle)
     else
       chrome.openTerminal(open.target, open.tabTitle, intent)
   }
 
 }
 
-class SessionsTreeOperation {
+class SessionsTreeOperation
+{
   /**
    * The commands and the hash of a `setup-not-acknowledged`, or null for every other answer. It is
    * read off the result rather than off a code alone, because the payload IS the reason that code
@@ -3014,37 +3225,42 @@ class SessionsTreeOperation {
    */
   static setupAskOf(
     answer: IpcResult<SessionsOpResult>,
-  ): SessionSetupAgreement | null {
+  ): SessionSetupAgreement | null
+  {
     if (!answer.ok || answer.value.ok) return null
-    if (answer.value.code !== 'setup-not-acknowledged') return null
+    if (answer.value.code !== "setup-not-acknowledged") return null
     return answer.value.setup ?? null
   }
 
   /** The row presses Prepare at once only where the library offers it; otherwise it asks what is left. */
-  static preparesOf(worktree: NonNullable<SessionInfo['worktree']>): boolean {
-    return worktree.choices.includes('commit') || worktree.choices.includes('merge')
+  static preparesOf(worktree: NonNullable<SessionInfo["worktree"]>): boolean
+  {
+    return worktree.choices.includes("commit") || worktree.choices.includes("merge")
   }
 
   /** Both shapes, local and remote, are `IpcFailure`'s to read; this only names the operation. */
   static failureOf(
     answer: IpcResult<SessionsOpResult | RemoteControlResponse>,
     label: string,
-  ): string | null {
+  ): string | null
+  {
     return IpcFailure.of(answer, label)
   }
 }
 
-class RemoteSessionMenu {
+class RemoteSessionMenu
+{
   static items(
     node: SessionTreeNode,
     chrome: SessionsTreeChrome,
     commands: CommandRegistry,
     facts: TabSessionFacts | null,
-  ): readonly ContextMenuEntry[] {
+  ): readonly ContextMenuEntry[]
+  {
     const items: ContextMenuEntry[] = [{
-      key: 'open',
-      label: 'Open',
-      onSelect: () => chrome.openTerminal(node.target, node.tabTitle, 'permanent'),
+      key: "open",
+      label: "Open",
+      onSelect: () => chrome.openTerminal(node.target, node.tabTitle, "permanent"),
     }]
     // The one catalog command a remote row runs, and it runs the SAME one a local row does: what is
     // copied is composed from the snapshot this computer already holds, so the endpoint is the whole
@@ -3053,13 +3269,13 @@ class RemoteSessionMenu {
     if (endpointId === null)
       throw new Error(`A remote row was drawn for a local session: ${node.sessionId}`)
     if (facts) items.push(...SessionsTreeMenuItems.forNode(commands, node.sessionId, facts, [], () => {}, endpointId))
-    items.push({ key: 'session-actions', label: 'Session actions', disabled: !chrome.supportsActions(node.target), onSelect: () => chrome.openActions(node) })
-    items.push({ key: 'disconnect', label: 'Disconnect',
+    items.push({ key: "session-actions", label: "Session actions", disabled: !chrome.supportsActions(node.target), onSelect: () => chrome.openActions(node) })
+    items.push({ key: "disconnect", label: "Disconnect",
       onSelect: () => chrome.disconnect(endpointId, [node.sessionId]) })
     items.push({
-      key: 'copy-reference',
-      label: AppCommands.byId('session.copyReference').title,
-      onSelect: () => commands.execute('session.copyReference', {
+      key: "copy-reference",
+      label: AppCommands.byId("session.copyReference").title,
+      onSelect: () => commands.execute("session.copyReference", {
         sessionId: node.sessionId,
         remoteEndpointId: endpointId,
       }),
@@ -3067,13 +3283,13 @@ class RemoteSessionMenu {
     for (const action of node.actions)
       items.push({
         key: action,
-        label: action === 'finalize'
+        label: action === "finalize"
           ? node.finalizeLabel ?? SessionNodeState.actionLabelOf(action)
           : SessionNodeState.actionLabelOf(action),
         onSelect: () => chrome.request(node, action),
       })
     if (!node.filedWithParent)
-      items.push({ kind: 'separator', key: 'tree-groups' }, chrome.groupItem(SessionsTreeModel.groupKeyOf(node), node.group))
+      items.push({ kind: "separator", key: "tree-groups" }, chrome.groupItem(SessionsTreeModel.groupKeyOf(node), node.group))
     return items
   }
 }
@@ -3082,89 +3298,97 @@ class RemoteSessionMenu {
  * The two things a connected computer's row offers. Neither acts on a session, which is why this is
  * a menu of its own rather than items filtered out of the session one.
  */
-class RemoteComputerMenu {
+class RemoteComputerMenu
+{
   static items(
-    menu: Extract<TreeMenuState, { kind: 'remote-computer' }>,
+    menu: Extract<TreeMenuState, { kind: "remote-computer" }>,
     chrome: SessionsTreeChrome,
-  ): readonly { key: string; label: string; onSelect: () => void }[] {
+  ): readonly { key: string; label: string; onSelect: () => void }[]
+  {
     return [
       {
-        key: 'new-session',
-        label: 'New session…',
+        key: "new-session",
+        label: "New session…",
         // The target is already known here, so the card has no computer to ask about. Writing the
         // intent is the whole of it: what the launcher then does with it is the launcher's.
         onSelect: () => chrome.launch({
-          purpose: 'remote',
+          purpose: "remote",
           remote: { remoteEndpointId: menu.remoteEndpointId, displayName: menu.displayName },
         }),
       },
       {
-        key: 'disconnect',
-        label: 'Disconnect',
+        key: "disconnect",
+        label: "Disconnect",
         onSelect: () => chrome.disconnect(menu.remoteEndpointId),
       },
       {
-        key: 'connect-session',
-        label: 'Connect session…',
-        onSelect: () => chrome.launch({ purpose: 'remote' }),
+        key: "connect-session",
+        label: "Connect session…",
+        onSelect: () => chrome.launch({ purpose: "remote" }),
       },
       {
-        key: 'remote-settings',
+        key: "remote-settings",
         // Where everything this row does NOT say is read: a computer that is offline has no row in
         // the tree at all, and the settings card is where its last success, its next retry, its
         // version and a manual retry live.
-        label: 'Open Remote connections settings',
-        onSelect: () => chrome.openSettings('remoteControlConnections'),
+        label: "Open Remote connections settings",
+        onSelect: () => chrome.openSettings("remoteControlConnections"),
       },
     ]
   }
 }
 
-class SessionsTreeGlyphs {
-  static worktreeTitleOf(worktree: WorktreeBadge): string {
-    if (worktree.kind === 'git') return `Git worktree ${worktree.path}, branch ${worktree.branch}`
-    else if (worktree.kind === 'svn')
+class SessionsTreeGlyphs
+{
+  static worktreeTitleOf(worktree: WorktreeBadge): string
+  {
+    if (worktree.kind === "git") return `Git worktree ${worktree.path}, branch ${worktree.branch}`
+    else if (worktree.kind === "svn")
       return `SVN worktree ${worktree.path}, a checkout of ${worktree.branch}`
     else
       throw new Error(`Unknown worktree kind: ${JSON.stringify(worktree.kind satisfies never)}`)
   }
 
-  static finishTextOf(phase: SvnFinishPhase): string {
-    if (phase === 'updating') return 'updating…'
-    else if (phase === 'reviewing') return 'reviewing…'
-    else if (phase === 'main-updating') return 'updating main…'
-    else if (phase === 'removing') return 'removing…'
+  static finishTextOf(phase: SvnFinishPhase): string
+  {
+    if (phase === "updating") return "updating…"
+    else if (phase === "reviewing") return "reviewing…"
+    else if (phase === "main-updating") return "updating main…"
+    else if (phase === "removing") return "removing…"
     else
       throw new Error(`Unknown finish phase: ${JSON.stringify(phase satisfies never)}`)
   }
 
-  static outcomeTextOf(result: SvnFinishResult): string {
-    if (result === 'committed') return 'committed'
-    else if (result === 'partial') return 'partly committed'
-    else if (result === 'not-committed') return 'not committed'
-    else if (result === 'out-of-date') return 'out of date'
-    else if (result === 'updated') return 'updated'
-    else if (result === 'conflict') return 'update conflict'
-    else if (result === 'nothing') return 'nothing to commit'
-    else if (result === 'failed') return 'finish failed'
-    else if (result === 'interrupted') return 'finish interrupted'
+  static outcomeTextOf(result: SvnFinishResult): string
+  {
+    if (result === "committed") return "committed"
+    else if (result === "partial") return "partly committed"
+    else if (result === "not-committed") return "not committed"
+    else if (result === "out-of-date") return "out of date"
+    else if (result === "updated") return "updated"
+    else if (result === "conflict") return "update conflict"
+    else if (result === "nothing") return "nothing to commit"
+    else if (result === "failed") return "finish failed"
+    else if (result === "interrupted") return "finish interrupted"
     else
       throw new Error(`Unknown finish result: ${JSON.stringify(result satisfies never)}`)
   }
 
   /** Short on purpose; the title carries the reason and what to do about it. */
-  static cleanupTextOf(phase: SessionWorktreeCleanupPhase): string {
-    if (phase === 'kept') return 'kept'
-    else if (phase === 'pending') return 'waiting to remove'
+  static cleanupTextOf(phase: SessionWorktreeCleanupPhase): string
+  {
+    if (phase === "kept") return "kept"
+    else if (phase === "pending") return "waiting to remove"
     else
       throw new Error(`Unknown cleanup phase: ${JSON.stringify(phase satisfies never)}`)
   }
 
   /** One word, the same shape the scripts badge beside it uses. */
-  static mergeTextOf(merge: SessionMergeBadge): string {
-    if (merge === 'merging') return 'merging…'
-    else if (merge === 'conflict') return 'conflict'
-    else if (merge === 'merge-failed') return 'merge failed'
+  static mergeTextOf(merge: SessionMergeBadge): string
+  {
+    if (merge === "merging") return "merging…"
+    else if (merge === "conflict") return "conflict"
+    else if (merge === "merge-failed") return "merge failed"
     else
       throw new Error(`Unknown session merge badge: ${JSON.stringify(merge)}`)
   }
@@ -3174,17 +3398,19 @@ class SessionsTreeGlyphs {
    * nothing is starting while the Host is still refusing the launch. Why it is refused is in the
    * title, which carries the Host's own sentence.
    */
-  static automationTextOf(state: AutomationState): string {
-    if (state === 'working') return 'auto'
-    else if (state === 'waiting') return 'wait'
-    else if (state === 'blocked') return 'block'
-    else if (state === 'completed') return 'done'
+  static automationTextOf(state: AutomationState): string
+  {
+    if (state === "working") return "auto"
+    else if (state === "waiting") return "wait"
+    else if (state === "blocked") return "block"
+    else if (state === "completed") return "done"
     else
       throw new Error(`Unknown automation state: ${JSON.stringify(state satisfies never)}`)
   }
 
-  static launchTextOf(launch: SessionLaunchBadge): string {
-    if (launch === 'waiting') return 'waiting for the host'
+  static launchTextOf(launch: SessionLaunchBadge): string
+  {
+    if (launch === "waiting") return "waiting for the host"
     else
       throw new Error(`Unknown session launch badge: ${JSON.stringify(launch)}`)
   }

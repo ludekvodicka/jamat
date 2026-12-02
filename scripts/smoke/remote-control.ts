@@ -300,9 +300,10 @@ class SmokeRemoteControl extends SmokeHarness {
       binding: null,
       life: 'ended',
       createdAt: 1_000,
-      // Ended recently: a session ended a week ago moves to the archive, which `sessions.list` does not read.
+      // A failed ending: a cleanly finished one moves to the archive at once (r1871), and
+      // `sessions.list`, which resolves the number, does not read the archive.
       endedAt: Date.now(),
-      exitCode: 0,
+      exitCode: 1,
       exitReason: 'process-exit',
     } as const satisfies SessionRecord
     const recordsFile = OrchestratorPaths.sessionRecordsFile(

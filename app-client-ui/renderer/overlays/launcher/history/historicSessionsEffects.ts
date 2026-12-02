@@ -1,14 +1,15 @@
-import type { CategoryInfo, ProjectEntry } from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { SessionErasure, SessionHistoryOpenSpec } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { TerminalTarget } from '../../../../shared/terminalTarget'
-import { ErrorText } from '../../../../shared/errorText'
-import { AppClientUiReport } from '../../../../shared/appClientUiReport'
-import type { PanelOpenOutcome } from '../../../shell/appShell.types'
-import { SessionTabOpener } from '../../../shell/sessionTabOpener'
-import { HistoricSessionsModel, type HistoricSessionRow } from './historicSessionsModel'
-import { AppControl } from '../../../ipc/appControl'
+import type { CategoryInfo, ProjectEntry } from "../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import type { SessionErasure, SessionHistoryOpenSpec } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { TerminalTarget } from "../../../../shared/terminalTarget"
+import { ErrorText } from "../../../../shared/errorText"
+import { AppClientUiReport } from "../../../../shared/appClientUiReport"
+import type { PanelOpenOutcome } from "../../../shell/appShell.types"
+import { SessionTabOpener } from "../../../shell/sessionTabOpener"
+import { HistoricSessionsModel, type HistoricSessionRow } from "./historicSessionsModel"
+import { AppControl } from "../../../ipc/appControl"
 
-export class HistoricSessionsEffects {
+export class HistoricSessionsEffects
+{
   private started: { sessionId: string; tabTitle: string } | null = null
 
   hasStarted(): boolean { return this.started !== null }
@@ -19,13 +20,16 @@ export class HistoricSessionsEffects {
     active: () => boolean,
     report: (detail: string) => void,
     progress: (completed: number, total: number) => void,
-  ): Promise<HistoricSessionRow[]> {
-    if (source === 'AppJamat') {
-      const answer = await AppControl.value('historicSessions.appJamat', { lastUsedSince: lastUsedSince })
+  ): Promise<HistoricSessionRow[]>
+  {
+    if (source === "AppJamat")
+    {
+      const answer = await AppControl.value("historicSessions.appJamat", { lastUsedSince: lastUsedSince })
       if (!active()) return []
       if (!answer.ok) throw new Error(answer.error)
       return HistoricSessionsModel.sorted(answer.value.flatMap((group) => HistoricSessionsModel.rows(group.root, group.project, group.sessions)))
-    } else if (source === 'All') return this.loadAll(lastUsedSince, active, report, progress)
+    }
+    else if (source === "All") return this.loadAll(lastUsedSince, active, report, progress)
     else throw new Error(`Unknown history source: ${String(source)}`)
   }
 
@@ -34,25 +38,29 @@ export class HistoricSessionsEffects {
     active: () => boolean,
     report: (detail: string) => void,
     progress: (completed: number, total: number) => void,
-  ): Promise<HistoricSessionRow[]> {
-    const categories = await AppControl.value('projects.categories', {})
+  ): Promise<HistoricSessionRow[]>
+  {
+    const categories = await AppControl.value("projects.categories", {})
     if (!active()) return []
     if (!categories.ok) throw new Error(categories.error)
     const jobs: { root: CategoryInfo; project: ProjectEntry }[] = []
     const seen = new Set<string>()
-    for (const root of categories.value) {
+    for (const root of categories.value)
+    {
       if (!active()) return []
-      if (!root.available) {
+      if (!root.available)
+      {
         report(`${root.label}: root is unavailable (${root.path}).`)
         continue
       }
-      const listed = await AppControl.projects('projects.listing', { categoryId: root.id, sort: 'alpha' })
+      const listed = await AppControl.projects("projects.listing", { categoryId: root.id, sort: "alpha" })
       if (!active()) return []
       if (!listed.ok) { report(`${root.label}: ${listed.error}`); continue }
       if (!listed.value.ok) { report(`${root.label}: ${listed.value.detail}`); continue }
       if (!listed.value.value.available) report(`${root.label}: root is unavailable.`)
       if (listed.value.value.truncated) report(`${root.label}: project listing is incomplete.`)
-      for (const project of listed.value.value.projects) {
+      for (const project of listed.value.value.projects)
+      {
         if (seen.has(project.path)) continue
         seen.add(project.path)
         jobs.push({ root, project })
@@ -62,19 +70,26 @@ export class HistoricSessionsEffects {
     let completed = 0
     const rows: HistoricSessionRow[] = []
     progress(completed, jobs.length)
-    await Promise.all(Array.from({ length: 3 }, async () => {
-      while (active()) {
+    await Promise.all(Array.from({ length: 3 }, async () =>
+    {
+      while (active())
+      {
         const job = jobs[next++]
         if (!job) return
-        try {
-          const answer = await AppControl.projects('historicSessions.project', { categoryId: job.root.id, projectName: job.project.name, lastUsedSince: lastUsedSince })
+        try
+        {
+          const answer = await AppControl.projects("historicSessions.project", { categoryId: job.root.id, projectName: job.project.name, lastUsedSince: lastUsedSince })
           if (!active()) return
           if (!answer.ok) report(`${job.project.name}: ${answer.error}`)
           else if (!answer.value.ok) report(`${job.project.name}: ${answer.value.detail}`)
           else rows.push(...HistoricSessionsModel.rows(job.root, job.project, answer.value.value))
-        } catch (error) {
+        }
+        catch (error)
+        {
           if (active()) report(`${job.project.name}: ${ErrorText.of(error)}`)
-        } finally {
+        }
+        finally
+        {
           if (active()) progress(++completed, jobs.length)
         }
       }
@@ -83,8 +98,9 @@ export class HistoricSessionsEffects {
   }
 
   /** Erases the row's conversation from this computer; throws the refusal. */
-  static async prune(row: HistoricSessionRow): Promise<SessionErasure> {
-    const answer = await AppControl.value('historicSessions.prune', {
+  static async prune(row: HistoricSessionRow): Promise<SessionErasure>
+  {
+    const answer = await AppControl.value("historicSessions.prune", {
       agentId: row.agentId, nativeSessionId: row.nativeSessionId, projectPath: row.project.path, createdAt: row.createdAt,
     })
     if (!answer.ok) throw new Error(answer.error)
@@ -94,9 +110,11 @@ export class HistoricSessionsEffects {
   async open(
     spec: SessionHistoryOpenSpec,
     openTerminal: (target: TerminalTarget, title: string) => Promise<PanelOpenOutcome>,
-  ): Promise<void> {
-    if (this.started === null) {
-      const answer = await AppControl.sessions('sessions.openHistory', { spec: spec })
+  ): Promise<void>
+  {
+    if (this.started === null)
+    {
+      const answer = await AppControl.sessions("sessions.openHistory", { spec: spec })
       if (!answer.ok) throw new Error(answer.error)
       if (!answer.value.ok) throw new Error(answer.value.detail)
       this.started = answer.value.value
@@ -105,7 +123,7 @@ export class HistoricSessionsEffects {
     const published = await window.appClient.tabs.publishTerminalRestarted(sessionId)
     if (!published.ok) AppClientUiReport.error(`terminal restart not published: ${published.error}`)
     const failure = await SessionTabOpener.open(
-      (id, title) => openTerminal({ kind: 'local', sessionId: id }, title),
+      (id, title) => openTerminal({ kind: "local", sessionId: id }, title),
       sessionId, tabTitle,
     )
     if (failure !== null) throw new Error(failure)

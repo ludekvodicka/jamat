@@ -1,14 +1,15 @@
-import type { FileChangeProperties, FileChangeProperty } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+import type { FileChangeProperties, FileChangeProperty } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 
-import './filePropertyChanges.css'
+import "./filePropertyChanges.css"
 
 /** A node's property changes, each with its BASE and working-copy value, the way a commit publishes them. */
 export function FilePropertyChanges(props: {
   properties: FileChangeProperties
   label?: string
   onClose?: () => void
-}): React.JSX.Element {
-  const label = props.label ?? 'Property changes'
+}): React.JSX.Element
+{
+  const label = props.label ?? "Property changes"
   return <section className="file-property-changes" aria-label={label}>
     <div className="file-property-changes__heading">
       <strong>{label}</strong>
@@ -27,14 +28,17 @@ export function FilePropertyChanges(props: {
   </section>
 }
 
-export class FilePropertyChangeWords {
-  static kindOf(change: FileChangeProperty): 'added' | 'removed' | 'changed' {
-    if (change.before === null) return 'added'
-    if (change.after === null) return 'removed'
-    return 'changed'
+export class FilePropertyChangeWords
+{
+  static kindOf(change: FileChangeProperty): "added" | "removed" | "changed"
+  {
+    if (change.before === null) return "added"
+    if (change.after === null) return "removed"
+    return "changed"
   }
 
-  static value(value: string | null): React.JSX.Element {
+  static value(value: string | null): React.JSX.Element
+  {
     return value === null ? <span className="file-property-changes__absent">(none)</span> : <pre>{value}</pre>
   }
 }

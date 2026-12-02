@@ -4,12 +4,12 @@ import type {
   FileChangesWorkingTreeSnapshot,
   FileChangesWorkingTreeSource,
   FileChangesVcsId,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type {
   FileViewerDocument,
   FileViewerLocation,
   FileViewerDocumentSource,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 
 export interface FileViewerBaselineHint {
   kind: FileChangeBaselineKind
@@ -73,7 +73,7 @@ export interface FileChangesWorkingTreeViewModel {
 
 export interface FileChangesViewModel {
   snapshot: FileChangesSnapshot | null
-  groups: FileChangesSnapshot['history']['groups']
+  groups: FileChangesSnapshot["history"]["groups"]
   nextCursor: string | null
   preferredVcs: FileChangesVcsId | null
   loading: boolean

@@ -1,25 +1,25 @@
-import type { SessionFilePorts } from '../../shared/sessionWorkspace'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { SessionFilePorts } from "../../shared/sessionWorkspace"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import type { FileDiffResult } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+import type { FileDiffResult } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type {
   FileViewerDocument,
   FileViewerDocumentSource,
   FileViewerTextResult,
   FileViewerViewMode,
-} from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import { ErrorText } from '../../shared/errorText'
-import type { FileViewerBaselineState } from './fileViewerContent'
+} from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { ErrorText } from "../../shared/errorText"
+import type { FileViewerBaselineState } from "./fileViewerContent"
 import {
   FileViewerDiffTargets,
   type FileViewerDiffTarget,
-} from './fileViewerControls'
+} from "./fileViewerControls"
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
   FileViewerBaselineHint,
-} from './fileViewerPanel.types'
-import { useWorkingTreeChanges } from './useWorkingTreeChanges'
+} from "./fileViewerPanel.types"
+import { useWorkingTreeChanges } from "./useWorkingTreeChanges"
 
 export interface FileViewerDocumentModel {
   document: FileViewerDocument | null
@@ -66,7 +66,8 @@ export function useFileViewerDocument(
     hint: FileViewerBaselineHint | undefined,
     persist: boolean,
   ) => void,
-): FileViewerDocumentModel {
+): FileViewerDocumentModel
+{
   const sourceKey = JSON.stringify(source)
   const readScoped = useCallback(() => ports.changes.scopedWorkingTree(source), [sourceKey, ports.changes])
   const scopedTree = useWorkingTreeChanges(source.sessionId, readScoped, source.workingTree !== undefined, source.workingTree?.source)
@@ -76,7 +77,7 @@ export function useFileViewerDocument(
   const [documentValue, setDocument] = useState<FileViewerDocument | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [sourceMissing, setSourceMissing] = useState(false)
-  const [mode, setMode] = useState<FileViewerViewMode>('raw')
+  const [mode, setMode] = useState<FileViewerViewMode>("raw")
   const [text, setText] = useState<FileViewerTextResult | null>(null)
   const [textDocumentId, setTextDocumentId] = useState<string | null>(null)
   const [diff, setDiff] = useState<FileDiffResult | null>(null)
@@ -94,17 +95,20 @@ export function useFileViewerDocument(
   const sourceBaselineHintRef = useRef(sourceBaselineHint)
   const onDocumentRef = useRef(onDocument)
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     sourceBaselineHintRef.current = sourceBaselineHint
     onDocumentRef.current = onDocument
   })
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     opening.current += 1
     recoveredDiff.current = false
   }, [sourceKey, ports.changes])
 
-  const release = useCallback((documentId: string): void => {
+  const release = useCallback((documentId: string): void =>
+  {
     void ports.viewer.release(documentId)
   }, [ports.viewer])
 
@@ -113,9 +117,11 @@ export function useFileViewerDocument(
     hint: FileViewerBaselineHint | undefined,
     persist: boolean,
     keepView = false,
-  ): void => {
+  ): void =>
+  {
     opening.current += 1
-    if (!mounted.current) {
+    if (!mounted.current)
+    {
       release(next.documentId)
       return
     }
@@ -126,7 +132,8 @@ export function useFileViewerDocument(
     setDocument(next)
     setError(null)
     setBaselineHint(hint)
-    if (keepView) {
+    if (keepView)
+    {
       // The same file, so what was on screen stays on screen: only a mode the new document no
       // longer offers - a text file that became a binary one - is given up.
       keepingText.current = true
@@ -134,11 +141,12 @@ export function useFileViewerDocument(
         ? current
         : FileViewerDocumentState.defaultMode(next.modes))
     }
-    else {
+    else
+    {
       setText(null)
       setDiff(null)
-      setMode(hint && next.modes.includes('diff')
-        ? 'diff'
+      setMode(hint && next.modes.includes("diff")
+        ? "diff"
         : FileViewerDocumentState.defaultMode(next.modes))
     }
     if (persist)
@@ -150,30 +158,37 @@ export function useFileViewerDocument(
     nextSource: FileViewerDocumentSource,
     consume: (document: FileViewerDocument) => boolean,
     restoring = false,
-  ): void => {
+  ): void =>
+  {
     const current = ++opening.current
     setError(null)
-    void ports.viewer.restore(nextSource, true).then((answer) => {
-      if (current !== opening.current) {
+    void ports.viewer.restore(nextSource, true).then((answer) =>
+    {
+      if (current !== opening.current)
+      {
         if (answer.ok && answer.value.ok)
           release(answer.value.value.documentId)
         return
       }
-      if (!answer.ok) {
+      if (!answer.ok)
+      {
         setError(answer.error)
         return
       }
-      if (!answer.value.ok) {
+      if (!answer.value.ok)
+      {
         setError(`${answer.value.code}: ${answer.value.detail}`)
-        if (restoring && answer.value.code === 'not-found') setSourceMissing(true)
+        if (restoring && answer.value.code === "not-found") setSourceMissing(true)
         return
       }
       const document = answer.value.value
-      try {
+      try
+      {
         if (!consume(document))
           release(document.documentId)
       }
-      catch (reason) {
+      catch (reason)
+      {
         if (ownedDocumentId.current !== document.documentId)
           release(document.documentId)
         setError(ErrorText.of(reason))
@@ -181,22 +196,27 @@ export function useFileViewerDocument(
     })
   }, [release, ports.viewer])
 
-  useEffect(() => {
-    if (writtenSource.current === sourceKey) {
+  useEffect(() =>
+  {
+    if (writtenSource.current === sourceKey)
+    {
       writtenSource.current = null
       return
     }
     writtenSource.current = null
     setSourceMissing(false)
-    request(source, (next) => {
+    request(source, (next) =>
+    {
       accept(next, sourceBaselineHintRef.current, false)
       return true
     }, true)
   }, [accept, request, sourceKey])
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     mounted.current = true
-    return () => {
+    return () =>
+    {
       mounted.current = false
       opening.current += 1
       const documentId = ownedDocumentId.current
@@ -205,14 +225,17 @@ export function useFileViewerDocument(
     }
   }, [release, ports.viewer])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     setBaselineHint(sourceBaselineHint)
-    if (sourceBaselineHint && documentValue?.modes.includes('diff'))
-      setMode('diff')
+    if (sourceBaselineHint && documentValue?.modes.includes("diff"))
+      setMode("diff")
   }, [sourceBaselineHintKey])
 
-  useEffect(() => {
-    if (documentValue === null || !FileViewerDocumentState.hasText(documentValue)) {
+  useEffect(() =>
+  {
+    if (documentValue === null || !FileViewerDocumentState.hasText(documentValue))
+    {
       keepingText.current = false
       setText(null)
       return
@@ -220,12 +243,13 @@ export function useFileViewerDocument(
     let alive = true
     if (keepingText.current) keepingText.current = false
     else setText(null)
-    void ports.viewer.text(documentValue.documentId).then((answer) => {
+    void ports.viewer.text(documentValue.documentId).then((answer) =>
+    {
       if (!alive) return
       setTextDocumentId(documentValue.documentId)
       setText(answer.ok
         ? answer.value
-        : { ok: false, code: 'document-expired', detail: answer.error })
+        : { ok: false, code: "document-expired", detail: answer.error })
     })
     return () => { alive = false }
   }, [documentValue?.documentId])
@@ -234,20 +258,23 @@ export function useFileViewerDocument(
     () => FileViewerDiffTargets.of(
       changes.snapshot,
       changes.groups,
-      documentValue?.path ?? '',
+      documentValue?.path ?? "",
       workingTree.snapshots,
     ),
     [changes.groups, changes.snapshot, documentValue?.path, workingTree.snapshots],
   )
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     setDiffTargetValue((current) => recoveredDiff.current && current !== null
       ? FileViewerDiffTargets.afterExpiry(current, targets)
       : FileViewerDiffTargets.keep(current, targets, baselineHint))
   }, [baselineHint, targets])
 
-  useEffect(() => {
-    if (mode !== 'diff' || diffTarget === null) {
+  useEffect(() =>
+  {
+    if (mode !== "diff" || diffTarget === null)
+    {
       recoveredDiff.current = false
       setDiff(null)
       return
@@ -258,9 +285,11 @@ export function useFileViewerDocument(
       snapshotId: diffTarget.snapshotId,
       fileId: diffTarget.fileId,
       baselineId: diffTarget.baseline.baselineId,
-    }).then(async (answer) => {
+    }).then(async (answer) =>
+    {
       if (!alive) return
-      if (answer.ok && !answer.value.ok && answer.value.code === 'snapshot-expired' && !recoveredDiff.current) {
+      if (answer.ok && !answer.value.ok && answer.value.code === "snapshot-expired" && !recoveredDiff.current)
+      {
         recoveredDiff.current = true
         const fresh = diffTarget.hint.workingTreeSource === undefined
           ? await changes.reload()
@@ -271,17 +300,18 @@ export function useFileViewerDocument(
       if (answer.ok && answer.value.ok) recoveredDiff.current = false
       setDiff(answer.ok
         ? answer.value
-        : { ok: false, code: 'snapshot-expired', detail: answer.error })
+        : { ok: false, code: "snapshot-expired", detail: answer.error })
     })
     return () => { alive = false }
   }, [diffTarget?.snapshotId, diffTarget?.baseline.baselineId, diffTarget?.fileId, mode])
 
-  const setDiffTarget = useCallback((target: FileViewerDiffTarget | null): void => {
+  const setDiffTarget = useCallback((target: FileViewerDiffTarget | null): void =>
+  {
     recoveredDiff.current = false
     setDiffTargetValue(target)
     setBaselineHint(target?.hint)
     if (target !== null)
-      setMode('diff')
+      setMode("diff")
   }, [ports.viewer])
 
   /**
@@ -289,14 +319,16 @@ export function useFileViewerDocument(
    * file that changed on disk changes the current side of its diff, and re-reading the text while
    * leaving the hunks alone would draw the reader a diff that is stale on one side only.
    */
-  const reload = useCallback((): void => {
+  const reload = useCallback((): void =>
+  {
     if (documentValue === null) return
     recoveredDiff.current = false
-    request(documentValue.source, (next) => {
+    request(documentValue.source, (next) =>
+    {
       accept(next, baselineHint, false, true)
       return true
     })
-    if (mode !== 'diff') return
+    if (mode !== "diff") return
     if (diffTarget?.hint.workingTreeSource === undefined) void changes.reload()
     else void workingTree.reload(diffTarget.hint.workingTreeSource)
   }, [accept, baselineHint, changes, diffTarget, documentValue, mode, request, workingTree])
@@ -309,9 +341,12 @@ export function useFileViewerDocument(
   const openSource = useCallback((
     nextSource: FileViewerDocumentSource,
     onOpened?: (document: FileViewerDocument) => void,
-  ): void => {
-    request(nextSource, (next) => {
-      if (onOpened === undefined) {
+  ): void =>
+  {
+    request(nextSource, (next) =>
+    {
+      if (onOpened === undefined)
+      {
         accept(next, undefined, true)
         return true
       }
@@ -347,23 +382,26 @@ export function useFileViewerDocument(
   }
 }
 
-export class FileViewerDocumentState {
-  static defaultMode(modes: readonly FileViewerViewMode[]): FileViewerViewMode {
-    if (modes.includes('rendered')) return 'rendered'
-    else if (modes.includes('preview')) return 'preview'
-    else if (modes.includes('raw')) return 'raw'
-    else if (modes.includes('hex')) return 'hex'
-    else if (modes.includes('diff')) return 'diff'
-    else throw new Error('The document has no view mode')
+export class FileViewerDocumentState
+{
+  static defaultMode(modes: readonly FileViewerViewMode[]): FileViewerViewMode
+  {
+    if (modes.includes("rendered")) return "rendered"
+    else if (modes.includes("preview")) return "preview"
+    else if (modes.includes("raw")) return "raw"
+    else if (modes.includes("hex")) return "hex"
+    else if (modes.includes("diff")) return "diff"
+    else throw new Error("The document has no view mode")
   }
 
-  static hasText(document: FileViewerDocument): boolean {
+  static hasText(document: FileViewerDocument): boolean
+  {
     const kind = document.kind
-    if (kind.kind === 'markdown' || kind.kind === 'code' || kind.kind === 'text'
-      || kind.kind === 'svg' || kind.kind === 'html')
+    if (kind.kind === "markdown" || kind.kind === "code" || kind.kind === "text"
+      || kind.kind === "svg" || kind.kind === "html")
       return true
-    else if (kind.kind === 'image' || kind.kind === 'video' || kind.kind === 'hex'
-      || kind.kind === 'missing')
+    else if (kind.kind === "image" || kind.kind === "video" || kind.kind === "hex"
+      || kind.kind === "missing")
       return false
     else
       throw new Error(`Unknown file viewer document kind: ${JSON.stringify(kind)}`)

@@ -1,10 +1,10 @@
 import type {
   CatalogCategoryDto,
   ProjectsOpResult,
-} from '../../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { IpcResult } from '../../../../../shared/appClientUiIpc'
-import type { ProjectsSettingsEffect, ProjectsSettingsInput } from './projectsSettingsModel'
-import { AppControl } from '../../../../ipc/appControl'
+} from "../../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import type { IpcResult } from "../../../../../shared/appClientUiIpc"
+import type { ProjectsSettingsEffect, ProjectsSettingsInput } from "./projectsSettingsModel"
+import { AppControl } from "../../../../ipc/appControl"
 
 export interface ProjectsSettingsPorts {
   dispatch: (input: ProjectsSettingsInput) => void
@@ -19,27 +19,30 @@ export interface ProjectsSettingsPorts {
  * no name - would read like a broken pipe, and the user would retry the one thing that cannot work.
  * The refusal's own words are what reach the surface; nothing here rewrites them.
  */
-export class ProjectsSettingsEffects {
-  private static readonly pickTitleConst = 'Choose a projects root'
+export class ProjectsSettingsEffects
+{
+  private static readonly pickTitleConst = "Choose a projects root"
 
-  static async run(effect: ProjectsSettingsEffect, ports: ProjectsSettingsPorts): Promise<void> {
-    if (effect.effect === 'load') return ProjectsSettingsEffects.load(ports)
-    else if (effect.effect === 'save') return ProjectsSettingsEffects.save(effect.categories, ports)
-    else if (effect.effect === 'pick-directory') return ProjectsSettingsEffects.pick(ports)
+  static async run(effect: ProjectsSettingsEffect, ports: ProjectsSettingsPorts): Promise<void>
+  {
+    if (effect.effect === "load") return ProjectsSettingsEffects.load(ports)
+    else if (effect.effect === "save") return ProjectsSettingsEffects.save(effect.categories, ports)
+    else if (effect.effect === "pick-directory") return ProjectsSettingsEffects.pick(ports)
     else
       throw new Error(`Unknown projects settings effect: ${JSON.stringify(effect)}`)
   }
 
-  private static async load(ports: ProjectsSettingsPorts): Promise<void> {
-    const answer = await AppControl.projects('projects.config', {})
+  private static async load(ports: ProjectsSettingsPorts): Promise<void>
+  {
+    const answer = await AppControl.projects("projects.config", {})
     if (!answer.ok)
-      return ports.dispatch({ input: 'failed', detail: ProjectsSettingsEffects.silent(answer.error) })
+      return ports.dispatch({ input: "failed", detail: ProjectsSettingsEffects.silent(answer.error) })
     if (!answer.value.ok)
       return ports.dispatch({
-        input: 'failed',
+        input: "failed",
         detail: `${answer.value.code}: ${answer.value.detail}`,
       })
-    ports.dispatch({ input: 'loaded', categories: answer.value.value })
+    ports.dispatch({ input: "loaded", categories: answer.value.value })
   }
 
   /**
@@ -50,32 +53,35 @@ export class ProjectsSettingsEffects {
   private static async save(
     categories: readonly CatalogCategoryDto[],
     ports: ProjectsSettingsPorts,
-  ): Promise<void> {
-    const answer: IpcResult<ProjectsOpResult> = await AppControl.projectsDone('projects.saveConfig', { categories: categories })
+  ): Promise<void>
+  {
+    const answer: IpcResult<ProjectsOpResult> = await AppControl.projectsDone("projects.saveConfig", { categories: categories })
     if (!answer.ok)
-      return ports.dispatch({ input: 'failed', detail: ProjectsSettingsEffects.silent(answer.error) })
+      return ports.dispatch({ input: "failed", detail: ProjectsSettingsEffects.silent(answer.error) })
     if (!answer.value.ok)
       return ports.dispatch({
-        input: 'saved',
+        input: "saved",
         ok: false,
         detail: `${answer.value.code}: ${answer.value.detail}`,
       })
-    ports.dispatch({ input: 'saved', ok: true })
+    ports.dispatch({ input: "saved", ok: true })
   }
 
   /** A cancelled picker is an answer, so it dispatches nothing and leaves the buffer as it was. */
-  private static async pick(ports: ProjectsSettingsPorts): Promise<void> {
+  private static async pick(ports: ProjectsSettingsPorts): Promise<void>
+  {
     const answer = await window.appClient.dialog
       .pickDirectory(ProjectsSettingsEffects.pickTitleConst)
     if (!answer.ok)
-      return ports.dispatch({ input: 'failed', detail: ProjectsSettingsEffects.silent(answer.error) })
+      return ports.dispatch({ input: "failed", detail: ProjectsSettingsEffects.silent(answer.error) })
     if (answer.value === null)
       return
-    ports.dispatch({ input: 'add', path: answer.value.path })
+    ports.dispatch({ input: "add", path: answer.value.path })
   }
 
   /** Said in the words of the transport, so it cannot be mistaken for something the catalog refused. */
-  private static silent(error: string): string {
+  private static silent(error: string): string
+  {
     return `The main process did not answer: ${error}`
   }
 }

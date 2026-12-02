@@ -58,6 +58,7 @@ import { JsonShape } from '../../lib-orchestrator/shared/jsonShape'
 import { LocalInstanceResolver } from './localInstanceResolver'
 import { SessionSelectorResolver } from './sessionSelectorResolver'
 import { SelfSession } from './selfSession'
+import { WorktreeActionLines } from './worktreeActionLines'
 import { CommitMessageFile } from './commitMessageFile'
 import { CommitAsideLauncher, type CommitAsideRequest } from './commitAsideLauncher'
 import { CommitStatusReader } from './commitStatusReader'
@@ -282,10 +283,13 @@ export class AppClientCli {
             return this.finishFailure(plan, { code: 'operation-failed', detail: 'The response did not confirm a closed, cancelled review; check the same review before reopening' })
           return await this.confirmCancel(client, plan, response, plan.request.body.commitSessionId)
         }
-        const worktree = (plan.request.operation === 'sessions.worktree' || plan.request.operation === 'sessions.finishWorktree') && response.ok ? JsonShape.record(response.value) : null
+        const answered = (plan.request.operation === 'sessions.worktree' || plan.request.operation === 'sessions.finishWorktree') && response.ok ? JsonShape.record(response.value) : null
+        // The lines name no --computer, so only a local answer gets them.
+        const worktree = answered === null || remoteEndpointId !== null ? answered
+          : WorktreeActionLines.annotate(answered, SelfSession.of(this.deps.env)?.sessionId ?? null)
         const view = JsonShape.record(worktree?.worktreeView)
-        this.write(worktree !== null && typeof view?.summary === 'string'
-          ? { ...response, value: { ...worktree, lifecycle: view.summary } } : response)
+        this.write(worktree === null ? response
+          : { ...response, value: typeof view?.summary === 'string' ? { ...worktree, lifecycle: view.summary } : worktree })
         return AppClientCli.exitCode(response.ok ? null : response.error.code)
       } else if (plan.kind === 'local') {
         const response = await client.executeLocal(plan.request)
@@ -715,12 +719,18 @@ export class AppClientCli {
         throw new AppClientCliError('invalid-request', '--agent goes with --choice commit: it starts the merger for the conflicts that are left')
       if (args.has('--refresh-preparation') && (choice !== 'commit' || args.has('--agent')))
         throw new AppClientCliError('invalid-request', '--refresh-preparation goes with --choice commit and does not start a conflict resolver')
+      const reason = args.option('--reason')
+      if (reason !== null && choice !== 'discard')
+        throw new AppClientCliError('invalid-request', '--reason goes with --choice discard: it tells the person why you ask for Discard')
+      if (reason !== null && (reason.trim() === '' || reason.length > 800 || [...reason].some((character) => character < ' ')))
+        throw new AppClientCliError('invalid-request', '--reason is one line of at most 800 characters')
       const acknowledgeSetup = args.option('--acknowledge-setup')
       return this.requestPlan(args, this.request(
           'sessions.finishWorktree',
           {
             session: this.selfOrSelector(args),
             choice,
+            ...(reason === null ? {} : { reason }),
             ...(acknowledgeSetup === null ? {} : { acknowledgeSetup }),
             ...(args.has('--confirm-working') ? { confirmWorking: true as const } : {}),
             ...(args.has('--refresh-preparation') ? { refreshPreparation: true as const } : {}),

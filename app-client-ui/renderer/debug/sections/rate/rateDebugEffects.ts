@@ -1,5 +1,5 @@
-import type { RateDebugEffect, RateDebugInput } from './rateDebugModel'
-import { AppControl } from '../../../ipc/appControl'
+import type { RateDebugEffect, RateDebugInput } from "./rateDebugModel"
+import { AppControl } from "../../../ipc/appControl"
 
 export interface RateDebugPorts {
   dispatch: (input: RateDebugInput) => void
@@ -21,17 +21,20 @@ export interface RateDebugPorts {
  * `IpcResult` can say the channel itself did not answer, and that is said in the transport's words so
  * it cannot be mistaken for something the monitor decided.
  */
-export class RateDebugEffects {
-  static async run(effect: RateDebugEffect, ports: RateDebugPorts): Promise<void> {
-    if (effect.effect === 'load')
+export class RateDebugEffects
+{
+  static async run(effect: RateDebugEffect, ports: RateDebugPorts): Promise<void>
+  {
+    if (effect.effect === "load")
       return RateDebugEffects.load(ports)
-    else if (effect.effect === 'refresh')
+    else if (effect.effect === "refresh")
       return RateDebugEffects.refresh(ports)
     else
       throw new Error(`Unknown rate debug effect: ${JSON.stringify(effect)}`)
   }
 
-  private static load(ports: RateDebugPorts): Promise<void> {
+  private static load(ports: RateDebugPorts): Promise<void>
+  {
     ports.readAgain()
     return Promise.resolve()
   }
@@ -41,15 +44,17 @@ export class RateDebugEffects {
    * process, so a refresh inside it answers with what is already there rather than being refused -
    * which is why nothing is reported on the way back beyond the read that follows it.
    */
-  private static async refresh(ports: RateDebugPorts): Promise<void> {
-    const answer = await AppControl.value('rate.refresh', {})
+  private static async refresh(ports: RateDebugPorts): Promise<void>
+  {
+    const answer = await AppControl.value("rate.refresh", {})
     if (!answer.ok)
-      return ports.dispatch({ input: 'failed', detail: RateDebugEffects.silent(answer.error) })
-    ports.dispatch({ input: 'refresh-answered' })
+      return ports.dispatch({ input: "failed", detail: RateDebugEffects.silent(answer.error) })
+    ports.dispatch({ input: "refresh-answered" })
   }
 
   /** Said in the words of the transport, so it cannot be mistaken for something the monitor refused. */
-  private static silent(error: string): string {
+  private static silent(error: string): string
+  {
     return `The main process did not answer: ${error}`
   }
 }

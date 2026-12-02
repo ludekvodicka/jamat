@@ -2,8 +2,8 @@ import type {
   DeletePreview,
   RelocationReport,
   VirtualFolderDef,
-} from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
-import type { DeletePhase, ManageInput, ManageState } from './manageModel'
+} from "../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import type { DeletePhase, ManageInput, ManageState } from "./manageModel"
 
 /**
  * The operation that is open on a project, drawn in the card's own strip above the key line.
@@ -25,14 +25,15 @@ export function ManageStrip(props: {
   folders: readonly VirtualFolderDef[]
   now: number
   dispatch: (input: ManageInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { manage, dispatch } = props
   const operation = manage.operation
-  const aimed = manage.target?.projectName ?? ''
+  const aimed = manage.target?.projectName ?? ""
 
   return (
     <div className="jamat-launcher-manage jamat-launcher-manage--bar">
-      {operation?.op === 'rename' && (
+      {operation?.op === "rename" && (
         <div className="jamat-launcher-manage__row">
           <span className="jamat-launcher-manage__ask">{`Rename ${aimed} to`}</span>
           <input
@@ -41,12 +42,12 @@ export function ManageStrip(props: {
             aria-label="New name"
             autoFocus
             value={operation.name}
-            onChange={(event) => dispatch({ input: 'renameChanged', name: event.target.value })}
+            onChange={(event) => dispatch({ input: "renameChanged", name: event.target.value })}
           />
         </div>
       )}
 
-      {operation?.op === 'movePrefix' && (
+      {operation?.op === "movePrefix" && (
         <div className="jamat-launcher-manage__row">
           <span className="jamat-launcher-manage__ask">{`Move ${aimed} to`}</span>
           {/* The title is what the config named the folder; the prefix it renames by is the hint.
@@ -57,30 +58,30 @@ export function ManageStrip(props: {
             <button key={`${index}:${folder.prefix}`}
               className="jamat-launcher-manage__button" type="button"
               title={folder.prefix}
-              onClick={() => dispatch({ input: 'movePrefixChosen', targetPrefix: folder.prefix })}>
+              onClick={() => dispatch({ input: "movePrefixChosen", targetPrefix: folder.prefix })}>
               {folder.title}
             </button>
           ))}
           <button className="jamat-launcher-manage__button" type="button"
-            onClick={() => dispatch({ input: 'movePrefixChosen', targetPrefix: null })}>
+            onClick={() => dispatch({ input: "movePrefixChosen", targetPrefix: null })}>
             Root (no folder)
           </button>
         </div>
       )}
 
-      {operation?.op === 'archive' && (
+      {operation?.op === "archive" && (
         <div className="jamat-launcher-manage__row">
           <span className="jamat-launcher-manage__ask">{`Archive ${aimed}?`}</span>
           <button className="jamat-launcher-manage__button" type="button"
-            onClick={() => dispatch({ input: 'archiveStart' })}>Archive</button>
+            onClick={() => dispatch({ input: "archiveStart" })}>Archive</button>
           <button className="jamat-launcher-manage__button" type="button"
-            onClick={() => dispatch({ input: 'cancel' })}>Cancel</button>
+            onClick={() => dispatch({ input: "cancel" })}>Cancel</button>
         </div>
       )}
 
       {/* Its own name rather than the target's: a delete outlives the cursor, and the whole point of
           the operation carrying its identity is that these two can never name different projects. */}
-      {operation?.op === 'delete' && (
+      {operation?.op === "delete" && (
         <DeleteBlock
           phase={operation.phase}
           name={operation.name}
@@ -112,25 +113,26 @@ function DeleteBlock(props: {
   name: string
   now: number
   dispatch: (input: ManageInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const phase = props.phase
-  if (phase.phase === 'previewing')
+  if (phase.phase === "previewing")
     return (
       <p className="jamat-launcher-manage__hint">
         {`Reading what deleting ${props.name} would take…`}
       </p>
     )
-  else if (phase.phase === 'preview')
+  else if (phase.phase === "preview")
     return <Preview preview={phase.preview} now={props.now} dispatch={props.dispatch} />
-  else if (phase.phase === 'executing')
+  else if (phase.phase === "executing")
     return <p className="jamat-launcher-manage__hint">{`Deleting ${props.name}…`}</p>
-  else if (phase.phase === 'refused')
+  else if (phase.phase === "refused")
     return (
       <div className="jamat-launcher-manage__row">
         <span className="jamat-launcher-manage__ask">{phase.detail}</span>
         <span className="jamat-launcher__code">{phase.code}</span>
         <button className="jamat-launcher-manage__button" type="button"
-          onClick={() => props.dispatch({ input: 'deleteStart' })}>Preview again</button>
+          onClick={() => props.dispatch({ input: "deleteStart" })}>Preview again</button>
       </div>
     )
   else
@@ -142,7 +144,8 @@ function Preview(props: {
   preview: DeletePreview
   now: number
   dispatch: (input: ManageInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const preview = props.preview
   const agyCount = preview.antigravity?.conversationFiles.length ?? 0
   const total = preview.projectFileCount
@@ -164,22 +167,23 @@ function Preview(props: {
       </p>
       <div className="jamat-launcher-manage__row">
         <button className="jamat-launcher-manage__button jamat-launcher-manage__button--danger"
-          type="button" onClick={() => props.dispatch({ input: 'deleteConfirm' })}>
+          type="button" onClick={() => props.dispatch({ input: "deleteConfirm" })}>
           {`Delete ${total} files`}
         </button>
         <button className="jamat-launcher-manage__button" type="button"
-          onClick={() => props.dispatch({ input: 'cancel' })}>Cancel</button>
+          onClick={() => props.dispatch({ input: "cancel" })}>Cancel</button>
       </div>
     </div>
   )
 }
 
-function Report(props: { report: RelocationReport }): React.JSX.Element {
+function Report(props: { report: RelocationReport }): React.JSX.Element
+{
   const report = props.report
   return (
     <>
       <p className="jamat-launcher-manage__report">
-        {`${report.directoryRenamed ? 'Directory renamed' : 'Directory unchanged'} · Claude ${
+        {`${report.directoryRenamed ? "Directory renamed" : "Directory unchanged"} · Claude ${
           report.providers.claude} · Codex ${report.providers.codex}`}
       </p>
       {report.leftoverCount > 0 && (
@@ -191,15 +195,17 @@ function Report(props: { report: RelocationReport }): React.JSX.Element {
   )
 }
 
-export class ManageText {
+export class ManageText
+{
   /**
    * Read at render rather than ticked by a timer: the card redraws on everything the user does, and
    * a countdown of its own would be a clock running behind a surface that is usually idle.
    */
-  static expiryOf(expiresAt: number, now: number): string {
+  static expiryOf(expiresAt: number, now: number): string
+  {
     const left = expiresAt - now
     if (left <= 0)
-      return 'has expired'
+      return "has expired"
     return `expires in ${Math.ceil(left / 60_000)} min`
   }
 }

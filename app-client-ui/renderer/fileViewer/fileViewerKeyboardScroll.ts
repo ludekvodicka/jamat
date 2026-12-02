@@ -1,6 +1,6 @@
-import type React from 'react'
+import type React from "react"
 
-import { FileViewerScrollTop } from './fileViewerScrollRestore'
+import { FileViewerScrollTop } from "./fileViewerScrollRestore"
 
 /**
  * Scrolls the viewer's active vertical scroller on PageUp, PageDown, Home and End.
@@ -10,12 +10,14 @@ import { FileViewerScrollTop } from './fileViewerScrollRestore'
  * Chromium only walks up from `document.activeElement` for keyboard scrolling, never down into a
  * child scroller, so these keys did nothing until we route them to `FileViewerScrollTop.scrollerOf`.
  */
-export class FileViewerKeyboardScroll {
+export class FileViewerKeyboardScroll
+{
   /** Blink's own page-scroll step: at least 87.5 % of the viewport, leaving at most 40 px overlap. */
   private static readonly pageFractionConst = 0.875
   private static readonly maxOverlapPxConst = 40
 
-  static handle(event: React.KeyboardEvent<HTMLElement>, body: HTMLElement | null): boolean {
+  static handle(event: React.KeyboardEvent<HTMLElement>, body: HTMLElement | null): boolean
+  {
     if (event.defaultPrevented || event.nativeEvent.isComposing || event.altKey || event.shiftKey || event.metaKey)
       return false
     if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target))
@@ -33,23 +35,25 @@ export class FileViewerKeyboardScroll {
     return true
   }
 
-  private static targetTop(event: React.KeyboardEvent<HTMLElement>, scroller: HTMLElement): number | null {
+  private static targetTop(event: React.KeyboardEvent<HTMLElement>, scroller: HTMLElement): number | null
+  {
     const maxTop = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
-    if (event.key === 'Home')
+    if (event.key === "Home")
       return 0
-    else if (event.key === 'End')
+    else if (event.key === "End")
       return maxTop
     else if (event.ctrlKey)
       return null
-    else if (event.key === 'PageUp')
+    else if (event.key === "PageUp")
       return Math.max(0, scroller.scrollTop - FileViewerKeyboardScroll.pageStep(scroller.clientHeight))
-    else if (event.key === 'PageDown')
+    else if (event.key === "PageDown")
       return Math.min(maxTop, scroller.scrollTop + FileViewerKeyboardScroll.pageStep(scroller.clientHeight))
     else
       return null
   }
 
-  private static pageStep(clientHeight: number): number {
+  private static pageStep(clientHeight: number): number
+  {
     return Math.max(
       1,
       Math.max(
@@ -59,13 +63,14 @@ export class FileViewerKeyboardScroll {
     )
   }
 
-  private static isInteractiveTarget(target: Element): boolean {
+  private static isInteractiveTarget(target: Element): boolean
+  {
     if (target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement || target instanceof HTMLMediaElement)
       return true
     if (target instanceof HTMLInputElement)
-      return target.type !== 'checkbox' && target.type !== 'radio'
+      return target.type !== "checkbox" && target.type !== "radio"
     if (target instanceof HTMLElement && target.isContentEditable)
       return true
-    return target.closest('[contenteditable=""], [contenteditable="true"], [role="menu"], [role="dialog"], [role="listbox"], [role="combobox"], [role="slider"]') !== null
+    return target.closest("[contenteditable=\"\"], [contenteditable=\"true\"], [role=\"menu\"], [role=\"dialog\"], [role=\"listbox\"], [role=\"combobox\"], [role=\"slider\"]") !== null
   }
 }

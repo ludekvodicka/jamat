@@ -1,6 +1,6 @@
-import type { TerminalAgentId } from './terminalPromptNewline'
+import type { TerminalAgentId } from "./terminalPromptNewline"
 
-export type TerminalBufferType = 'normal' | 'alternate'
+export type TerminalBufferType = "normal" | "alternate"
 
 /**
  * Keyboard half-page scrolling over xterm's own scrollback (`Shift+PageUp` / `Shift+PageDown`,
@@ -17,30 +17,33 @@ export type TerminalBufferType = 'normal' | 'alternate'
  * and other normal-buffer programs keep bare `PageUp`/`PageDown`. On the alternate buffer, every
  * form passes through to the running TUI.
  */
-export class TerminalViewportScroll {
+export class TerminalViewportScroll
+{
   static linesOf(
     event: KeyboardEvent,
     bufferType: TerminalBufferType,
     agentId: TerminalAgentId | null,
     rows: number,
-  ): number | null {
-    if (event.type !== 'keydown') return null
+  ): number | null
+  {
+    if (event.type !== "keydown") return null
     if (event.ctrlKey || event.altKey || event.metaKey) return null
     let direction: -1 | 1
-    if (event.key === 'PageUp') direction = -1
-    else if (event.key === 'PageDown') direction = 1
+    if (event.key === "PageUp") direction = -1
+    else if (event.key === "PageDown") direction = 1
     else return null
-    if (bufferType === 'alternate') return null
-    else if (bufferType !== 'normal')
+    if (bufferType === "alternate") return null
+    else if (bufferType !== "normal")
       throw new Error(`Unknown terminal buffer type: ${JSON.stringify(bufferType satisfies never)}`)
     if (!event.shiftKey && !TerminalViewportScroll.barePagingAllowed(agentId)) return null
     const step = Math.max(1, Math.floor(rows / 2))
     return direction * step
   }
 
-  private static barePagingAllowed(agentId: TerminalAgentId | null): boolean {
-    if (agentId === 'antigravity') return true
-    else if (agentId === null || agentId === 'claude' || agentId === 'codex') return false
+  private static barePagingAllowed(agentId: TerminalAgentId | null): boolean
+  {
+    if (agentId === "antigravity") return true
+    else if (agentId === null || agentId === "claude" || agentId === "codex") return false
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 }

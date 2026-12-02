@@ -1,10 +1,10 @@
-import type { Terminal } from '@xterm/xterm'
+import type { Terminal } from "@xterm/xterm"
 
-import type { TerminalMenuCapture } from '../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types'
+import type { TerminalMenuCapture } from "../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
 // A VALUE import, and the third one the renderer takes from the library. The same reason as the
 // other two: these are the limits BOTH sides measure the same capture against, and while the
 // renderer named its own copy of 4 096 beside the library's, raising one of them changed nothing.
-import { TerminalDetectorLimits } from '../../../../../lib-orchestrator/terminalDetector/terminalDetectorLimits'
+import { TerminalDetectorLimits } from "../../../../../lib-orchestrator/terminalDetector/terminalDetectorLimits"
 
 /**
  * Everything the scan reads from a live terminal, handed in rather than reached for: jsdom answers
@@ -74,7 +74,8 @@ export interface TerminalBufferReader {
  * sentence punctuation, or every apostrophe in ordinary prose would open a span. One row only - a
  * quoted span broken over two rows is a written limit.
  */
-export class TerminalBufferScan {
+export class TerminalBufferScan
+{
   /** One class for every agent: the base run plus U+2026 (Claude's elision) and `%` (`file://` escapes). */
   private static readonly pathCharConst = /[a-zA-Z0-9._\-\\/:~…%]/
   private static readonly pathSeparatorConst = /[\\/:]/
@@ -104,16 +105,17 @@ export class TerminalBufferScan {
    * `selection` is left null: what the terminal has selected is the hook's to read, and it reads it
    * from `terminal.getSelection()` at the same moment it calls this.
    */
-  static capture(reader: TerminalBufferReader, clientX: number, clientY: number): TerminalMenuCapture {
+  static capture(reader: TerminalBufferReader, clientX: number, clientY: number): TerminalMenuCapture
+  {
     const rect = reader.screenRect
-    if (rect.width <= 0 || rect.height <= 0) return TerminalBufferScan.captureOf(null, '')
-    if (clientX < rect.left || clientX >= rect.left + rect.width) return TerminalBufferScan.captureOf(null, '')
-    if (clientY < rect.top || clientY >= rect.top + rect.height) return TerminalBufferScan.captureOf(null, '')
+    if (rect.width <= 0 || rect.height <= 0) return TerminalBufferScan.captureOf(null, "")
+    if (clientX < rect.left || clientX >= rect.left + rect.width) return TerminalBufferScan.captureOf(null, "")
+    if (clientY < rect.top || clientY >= rect.top + rect.height) return TerminalBufferScan.captureOf(null, "")
     const column = Math.floor((clientX - rect.left) / (rect.width / reader.cols))
     const row = Math.floor((clientY - rect.top) / (rect.height / reader.rows))
     const bufferRow = row + reader.viewportY
     const clickedRow = reader.row(bufferRow)
-    if (clickedRow === null) return TerminalBufferScan.captureOf(null, '')
+    if (clickedRow === null) return TerminalBufferScan.captureOf(null, "")
     const clicked = clickedRow.text
 
     const rowContext = TerminalBufferScan.contextOf(reader, bufferRow, bufferRow)
@@ -143,7 +145,8 @@ export class TerminalBufferScan {
     // hanging indent and for a source that wraps early, which are three of the four cases this has
     // to catch. `plain` is kept because the stitched token never replaces it: both are handed over.
     const plain = token
-    if (TerminalBufferScan.stitchableConst.test(token)) {
+    if (TerminalBufferScan.stitchableConst.test(token))
+    {
       let text = clicked
       let runStart = start
       let fragment = end - start
@@ -151,7 +154,8 @@ export class TerminalBufferScan {
       let stitched = 0
       while (currentRow > 0
         && stitched < TerminalDetectorLimits.captureStitchRowsMax
-        && TerminalBufferScan.rowPrefixConst.test(text.slice(0, runStart))) {
+        && TerminalBufferScan.rowPrefixConst.test(text.slice(0, runStart)))
+        {
         const previousRow = reader.row(currentRow - 1)
         if (previousRow === null) break
         const previous = previousRow.text
@@ -179,7 +183,8 @@ export class TerminalBufferScan {
       stitched = 0
       while (currentRow + 1 < reader.length
         && stitched < TerminalDetectorLimits.captureStitchRowsMax
-        && TerminalBufferScan.whitespaceOnlyConst.test(text.slice(runEnd))) {
+        && TerminalBufferScan.whitespaceOnlyConst.test(text.slice(runEnd)))
+        {
         const nextRow = reader.row(currentRow + 1)
         if (nextRow === null) break
         const next = nextRow.text
@@ -209,13 +214,15 @@ export class TerminalBufferScan {
     )
   }
 
-  static readerOf(terminal: Terminal, holder: HTMLElement): TerminalBufferReader {
+  static readerOf(terminal: Terminal, holder: HTMLElement): TerminalBufferReader
+  {
     const buffer = terminal.buffer.active
     const cols = terminal.cols
-    const screen = holder.querySelector('.xterm-screen')
+    const screen = holder.querySelector(".xterm-screen")
     const rect = screen === null ? null : screen.getBoundingClientRect()
     return {
-      row: (row: number): TerminalBufferRow | null => {
+      row: (row: number): TerminalBufferRow | null =>
+      {
         const line = buffer.getLine(row)
         if (line === undefined) return null
         /*
@@ -226,20 +233,22 @@ export class TerminalBufferScan {
          * onto an undeclared API. `getCell` says the same thing in public.
          */
         const cell = buffer.getNullCell()
-        let text = ''
+        let text = ""
         const columnAt: number[] = []
         const indexAt: number[] = []
-        for (let column = 0; column < cols; column++) {
+        for (let column = 0; column < cols; column++)
+        {
           line.getCell(column, cell)
           // Width 0 is the second half of a wide character: no characters of its own, and a click on
           // it points at the character that owns it.
-          if (cell.getWidth() === 0) {
+          if (cell.getWidth() === 0)
+          {
             indexAt.push(indexAt[indexAt.length - 1] ?? 0)
             continue
           }
           indexAt.push(text.length)
           // An empty cell is one space, which is what `translateToString` writes for it too.
-          const chars = cell.getChars() === '' ? ' ' : cell.getChars()
+          const chars = cell.getChars() === "" ? " " : cell.getChars()
           for (let unit = 0; unit < chars.length; unit++) columnAt.push(column)
           text += chars
         }
@@ -258,7 +267,8 @@ export class TerminalBufferScan {
   }
 
   /** One cell of tolerance to the left, then it gives up: a click on the space beside a path finds it. */
-  private static runColumnAt(text: string, column: number): number | null {
+  private static runColumnAt(text: string, column: number): number | null
+  {
     if (TerminalBufferScan.pathCharConst.test(text[column])) return column
     if (column > 0 && TerminalBufferScan.pathCharConst.test(text[column - 1])) return column - 1
     return null
@@ -278,7 +288,8 @@ export class TerminalBufferScan {
     runEnd: number,
     fragment: number,
     cols: number,
-  ): boolean {
+  ): boolean
+  {
     const column = row.columnAt[runEnd] ?? cols
     if (column >= cols - TerminalBufferScan.wrapEdgeToleranceConst) return true
     return column + fragment > cols
@@ -288,10 +299,12 @@ export class TerminalBufferScan {
    * Where a continuation row's fragment starts: past its indentation, and past the frame border a
    * TUI draws down the left of everything it prints. `null` when nothing path-like follows.
    */
-  private static fragmentStart(text: string): number | null {
+  private static fragmentStart(text: string): number | null
+  {
     let index = 0
     while (index < text.length && TerminalBufferScan.whitespaceConst.test(text[index])) index++
-    if (index < text.length && TerminalBufferScan.gutterConst.test(text[index])) {
+    if (index < text.length && TerminalBufferScan.gutterConst.test(text[index]))
+    {
       index += 1
       while (index < text.length && TerminalBufferScan.whitespaceConst.test(text[index])) index++
     }
@@ -303,19 +316,23 @@ export class TerminalBufferScan {
     token: string | null,
     contextText: string,
     fallbackToken: string | null = null,
-  ): TerminalMenuCapture {
+  ): TerminalMenuCapture
+  {
     return { token, selection: null, contextText, fallbackToken }
   }
 
-  private static quotedSpanAt(text: string, column: number): string | null {
-    for (let index = 0; index < text.length; index++) {
+  private static quotedSpanAt(text: string, column: number): string | null
+  {
+    for (let index = 0; index < text.length; index++)
+    {
       const quote = text[index]
-      if (quote !== '"' && quote !== '\'') continue
+      if (quote !== "\"" && quote !== "'") continue
       if (index > 0 && !TerminalBufferScan.quoteOpenAfterConst.test(text[index - 1])) continue
       const close = text.indexOf(quote, index + 1)
       if (close < 0) continue
       if (close + 1 < text.length && !TerminalBufferScan.quoteCloseFollowConst.test(text[close + 1])) continue
-      if (column < index || column > close) {
+      if (column < index || column > close)
+      {
         index = close
         continue
       }
@@ -328,10 +345,12 @@ export class TerminalBufferScan {
     return null
   }
 
-  private static contextOf(reader: TerminalBufferReader, firstRow: number, lastRow: number): string {
+  private static contextOf(reader: TerminalBufferReader, firstRow: number, lastRow: number): string
+  {
     const lines: string[] = []
     let held = 0
-    for (let row = firstRow; row <= lastRow; row++) {
+    for (let row = firstRow; row <= lastRow; row++)
+    {
       const read = reader.row(row)
       if (read === null) continue
       const line = read.text.trimEnd()
@@ -339,6 +358,6 @@ export class TerminalBufferScan {
       held += line.length + 1
       if (held >= TerminalDetectorLimits.captureContextCharactersMax) break
     }
-    return lines.join('\n').slice(0, TerminalDetectorLimits.captureContextCharactersMax)
+    return lines.join("\n").slice(0, TerminalDetectorLimits.captureContextCharactersMax)
   }
 }

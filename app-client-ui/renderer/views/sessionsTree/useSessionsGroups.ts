@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
-import type { IpcResult } from '../../../shared/appClientUiIpc'
-import { ErrorText } from '../../../shared/errorText'
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { IpcResult } from "../../../shared/appClientUiIpc"
+import { ErrorText } from "../../../shared/errorText"
 import {
   SessionsGroupsState,
   type SessionGroup,
   type SessionGroupAssignment,
   type SessionGroupDefinition,
-} from '../../../shared/sessionsGroupsState'
+} from "../../../shared/sessionsGroupsState"
 
 export interface SessionsGroupsPorts {
   /** Which sections this computer has, in the order they are drawn. A person edits them. */
@@ -24,7 +24,8 @@ export interface SessionsGroupsPorts {
   subscribeGroups: (onChanged: () => void) => () => void
 }
 
-export function useSessionsGroups(ports: SessionsGroupsPorts) {
+export function useSessionsGroups(ports: SessionsGroupsPorts)
+{
   const [definitions, setDefinitions] = useState<readonly SessionGroupDefinition[]>(
     () => SessionsGroupsState.defaultsConst,
   )
@@ -37,15 +38,18 @@ export function useSessionsGroups(ports: SessionsGroupsPorts) {
   const busy = useRef(false)
   const mounted = useRef(false)
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     let disposed = false
     setReady(false)
-    void Promise.all([ports.loadGroupDefinitions(), ports.loadGroups(), ports.loadShownWhenRemote()]).then(([known, assigned, shown]) => {
+    void Promise.all([ports.loadGroupDefinitions(), ports.loadGroups(), ports.loadShownWhenRemote()]).then(([known, assigned, shown]) =>
+    {
       if (disposed) return
       if (!known.ok) throw new Error(known.error)
       if (!assigned.ok) throw new Error(assigned.error)
@@ -62,7 +66,8 @@ export function useSessionsGroups(ports: SessionsGroupsPorts) {
       setShownWhenRemote(new Set(shown.value))
       setReady(true)
       setError(null)
-    }).catch((thrown: unknown) => {
+    }).catch((thrown: unknown) =>
+    {
       if (!disposed) setError(`Groups could not be read: ${ErrorText.of(thrown)}`)
     })
     return () => { disposed = true }
@@ -72,31 +77,37 @@ export function useSessionsGroups(ports: SessionsGroupsPorts) {
 
   useEffect(() => ports.subscribeGroups(reload), [ports, reload])
 
-  const store = useCallback((write: () => Promise<IpcResult<boolean>>, apply: () => void): void => {
+  const store = useCallback((write: () => Promise<IpcResult<boolean>>, apply: () => void): void =>
+  {
     if (!ready || busy.current) return
     busy.current = true
     setSaving(true)
     setError(null)
-    void write().then((answer) => {
+    void write().then((answer) =>
+    {
       if (!answer.ok) throw new Error(answer.error)
-      if (!answer.value) throw new Error('The client state refused the write.')
+      if (!answer.value) throw new Error("The client state refused the write.")
       if (mounted.current) apply()
-    }).catch((thrown: unknown) => {
+    }).catch((thrown: unknown) =>
+    {
       if (mounted.current) setError(`Groups could not be stored: ${ErrorText.of(thrown)}`)
-    }).finally(() => {
+    }).finally(() =>
+    {
       busy.current = false
       if (mounted.current) setSaving(false)
     })
   }, [ready])
 
-  const assign = useCallback((key: string, group: SessionGroup): void => {
+  const assign = useCallback((key: string, group: SessionGroup): void =>
+  {
     const current = [...groups].map(([held, heldGroup]) => ({ key: held, group: heldGroup }))
     const next = new Map(SessionsGroupsState.assigned(current, key, group)
       .map((assignment) => [assignment.key, assignment.group]))
     store(() => ports.assignGroup(key, group), () => setGroups(next))
   }, [ports, groups, store])
 
-  const showWhenRemote = useCallback((key: string, shown: boolean): void => {
+  const showWhenRemote = useCallback((key: string, shown: boolean): void =>
+  {
     const next = new Set(SessionsGroupsState.withShownWhenRemote([...shownWhenRemote], key, shown))
     store(() => ports.setShownWhenRemote(key, shown), () => setShownWhenRemote(next))
   }, [ports, shownWhenRemote, store])

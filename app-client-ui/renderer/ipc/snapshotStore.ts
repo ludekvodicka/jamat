@@ -1,5 +1,5 @@
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { IpcSnapshotReader } from './ipcSnapshotReader'
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { IpcSnapshotReader } from "./ipcSnapshotReader"
 
 export interface SnapshotStorePorts<T> {
   read: () => Promise<IpcResult<T>>
@@ -24,7 +24,8 @@ export interface SnapshotStoreState<T> {
  * `subject` is what a user sees when the reads give up, so it names the document rather than the
  * store: "The sessions snapshot could not be read after 5 attempts".
  */
-export class SnapshotStore<T extends { revision: number }> {
+export class SnapshotStore<T extends { revision: number }>
+{
   private state: SnapshotStoreState<T> = { snapshot: null, error: null }
   private readonly subscribers = new Set<() => void>()
   private reader: IpcSnapshotReader<T> | null = null
@@ -34,12 +35,14 @@ export class SnapshotStore<T extends { revision: number }> {
 constructor(
     subject: string,
     ports: SnapshotStorePorts<T>,
-  ) {
+  )
+  {
     this.subject = subject
     this.ports = ports
   }
 
-  start(): () => void {
+  start(): () => void
+  {
     if (this.reader !== null)
       throw new Error(`${this.subject} store is already started`)
     const reader = new IpcSnapshotReader<T>(
@@ -54,7 +57,8 @@ constructor(
     )
     this.reader = reader
     const stop = reader.start()
-    return () => {
+    return () =>
+    {
       if (this.reader !== reader)
         return
       stop()
@@ -62,36 +66,43 @@ constructor(
     }
   }
 
-  current(): SnapshotStoreState<T> {
+  current(): SnapshotStoreState<T>
+  {
     return this.state
   }
 
-  subscribe(onChanged: () => void): () => void {
+  subscribe(onChanged: () => void): () => void
+  {
     this.subscribers.add(onChanged)
-    return () => {
+    return () =>
+    {
       this.subscribers.delete(onChanged)
     }
   }
 
-  refresh(): void {
+  refresh(): void
+  {
     this.reader?.refresh()
   }
 
-  private arrived(snapshot: T): void {
+  private arrived(snapshot: T): void
+  {
     if (this.state.snapshot?.revision === snapshot.revision)
       return
     this.state = { snapshot, error: this.state.error }
     this.publish()
   }
 
-  private errorChanged(error: string | null): void {
+  private errorChanged(error: string | null): void
+  {
     if (this.state.error === error)
       return
     this.state = { snapshot: this.state.snapshot, error }
     this.publish()
   }
 
-  private publish(): void {
+  private publish(): void
+  {
     for (const subscriber of this.subscribers)
       subscriber()
   }

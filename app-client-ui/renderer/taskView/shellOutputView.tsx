@@ -1,16 +1,17 @@
-import { useState } from 'react'
+import { useState } from "react"
 
-import type { SessionShellOutput } from '../../../lib-orchestrator/sessionTasks/sessionTasksApi.types'
-import { DurationFormat } from '../../shared/durationFormat'
-import { SessionTaskGlyphs } from '../views/sessionsTree/sessionTaskRows'
-import { useFollowEnd } from './useFollowEnd'
-import './taskView.css'
+import type { SessionShellOutput } from "../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import { DurationFormat } from "../../shared/durationFormat"
+import { SessionTaskGlyphs } from "../views/sessionsTree/sessionTaskRows"
+import { useFollowEnd } from "./useFollowEnd"
+import "./taskView.css"
 
 /**
  * The end of one background shell's output. The text is the command's own, so it is drawn as plain
  * monospace text; the library already removed the terminal control sequences.
  */
-export function ShellOutputView(props: { output: Extract<SessionShellOutput, { kind: 'output' }> }): React.JSX.Element {
+export function ShellOutputView(props: { output: Extract<SessionShellOutput, { kind: "output" }> }): React.JSX.Element
+{
   const { output } = props
   // A shell's latest line is what matters, so the view opens at the bottom and stays there while the
   // person does.
@@ -27,8 +28,8 @@ export function ShellOutputView(props: { output: Extract<SessionShellOutput, { k
       <div className="task-view__entries" ref={setBody}>
         <p className="task-view__note">Started {ShellOutputTime.clockOf(output.startedAt, now)}</p>
         {output.earlierOutputOmitted && <p className="task-view__note">Earlier output is not shown.</p>}
-        {output.text === ''
-          ? <p className="task-view__note">{output.state === 'running' ? 'No output yet.' : 'No output.'}</p>
+        {output.text === ""
+          ? <p className="task-view__note">{output.state === "running" ? "No output yet." : "No output."}</p>
           : <div className="task-view__text" data-testid="shell-output-text">{output.text}</div>}
         {output.endedAt !== null && <p className="task-view__note">
           Ended {ShellOutputTime.clockOf(output.endedAt, now)} · took {DurationFormat.of(output.endedAt - output.startedAt)}
@@ -38,9 +39,11 @@ export function ShellOutputView(props: { output: Extract<SessionShellOutput, { k
   )
 }
 
-class ShellOutputTime {
+class ShellOutputTime
+{
   /** A shell of an older session started on another day, and a bare clock time would hide that. */
-  static clockOf(at: number, now: number): string {
+  static clockOf(at: number, now: number): string
+  {
     const date = new Date(at)
     return date.toDateString() === new Date(now).toDateString() ? date.toLocaleTimeString() : date.toLocaleString()
   }

@@ -10,14 +10,16 @@
  * tier exists because an OAuth token is days from expiring, and `36h 0m` is a number somebody has to
  * divide.
  */
-export class DurationFormat {
+export class DurationFormat
+{
   private static readonly secondConst = 1_000
   private static readonly minuteConst = 60 * DurationFormat.secondConst
   private static readonly hourConst = 60 * DurationFormat.minuteConst
   private static readonly dayConst = 24 * DurationFormat.hourConst
 
   /** A negative length is clamped to none: a reset already past is `0s`, never `-3m`. */
-  static of(milliseconds: number): string {
+  static of(milliseconds: number): string
+  {
     const held = Math.max(0, milliseconds)
     const days = Math.floor(held / DurationFormat.dayConst)
     const hours = Math.floor((held % DurationFormat.dayConst) / DurationFormat.hourConst)
@@ -29,7 +31,8 @@ export class DurationFormat {
     return `${seconds}s`
   }
 
-  static ago(milliseconds: number): string {
+  static ago(milliseconds: number): string
+  {
     return `${DurationFormat.of(milliseconds)} ago`
   }
 }

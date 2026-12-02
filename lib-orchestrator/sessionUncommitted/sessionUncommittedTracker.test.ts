@@ -3,14 +3,14 @@ import * as fsPromises from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
-import { describe, expect, it, vi } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import type { ProviderSubagentFileRef, ProviderTranscriptRef } from '../projectManager/providerTranscriptView'
 import type { SessionUncommittedCandidate } from '../sessionManager/sessionUncommittedView'
-import { CommandInvoker } from '../shared/commandInvoker'
 import { SvnInvoker } from '../svn/svnInvoker'
 import { ClaimCache } from './claims/claimCache'
 import { SessionUncommittedTracker } from './sessionUncommittedTracker'
+import { SvnTestRepository } from '../svn/fixtures/svnTestRepository'
 
 const io = vi.hoisted(() => ({ bytes: 0 }))
 
@@ -31,17 +31,15 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   }
 })
 
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
-
 /** A working copy with three committed files, and a folder for the transcripts beside it. */
 async function fixture(name: string) {
-  const root = await fsPromises.mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+  const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
   const run = async (cwd: string, args: string[]) => {
     const result = await svn.run(cwd, args)
     expect(result.code, result.stderr).toBe(0)
   }
   const repo = join(root, 'repo'), wc = join(root, 'wc'), transcripts = join(root, 'transcripts')
-  expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+  await SvnTestRepository.create(repo)
   await run(root, ['checkout', pathToFileURL(repo).href, wc])
   for (const file of ['a.txt', 'b.txt', 'c.txt']) writeFileSync(join(wc, file), `${file}\n`)
   await run(wc, ['add', 'a.txt', 'b.txt', 'c.txt'])
@@ -87,7 +85,8 @@ function trackerOf(root: string, transcripts: ReturnType<typeof transcriptsOf>) 
   return { tracker, cache }
 }
 
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('lib-orchestrator/sessionUncommitted/sessionUncommittedTracker', () => {
+describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('lib-orchestrator/sessionUncommitted/sessionUncommittedTracker', SvnTestRepository.missing), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   it('marks the one of two sessions in a working copy that edited a file, and clears it after a commit', async () => {
     const { root, wc, transcripts, run } = await fixture('tracker-two')
     try {

@@ -1299,9 +1299,12 @@ class SmokeSessionManager extends SmokeHarness {
     const liveRefused = await this.manager.discardWorktree(session.sessionId)
     this.check('the older Discard endpoint refuses a live SVN worker', !liveRefused.ok && liveRefused.code === 'live-refused')
     const discarded = await this.manager.finishWorktreeSession(session.sessionId, { choice: 'discard', requestedBy: 'window' })
-    this.check(`the Discard of the SVN worktree removes it (${discarded.ok ? 'ok' : `${discarded.code}: ${discarded.detail}`})`,
-      discarded.ok && worktree !== undefined && !existsSync(worktree.worktreePath))
+    // The press answers once the durable Discard action is accepted; stopping the worker and
+    // removing its folder follow, and the session leaves the snapshot after both.
+    this.check(`the Discard of the SVN worktree is accepted (${discarded.ok ? 'ok' : `${discarded.code}: ${discarded.detail}`})`,
+      discarded.ok)
     await this.waitUntil(() => this.sessionOf(session.sessionId) === undefined, 'the discarded SVN worktree session was never removed')
+    this.check('the Discard of the SVN worktree removes it', worktree !== undefined && !existsSync(worktree.worktreePath))
     this.check('Discard stopped the SVN worker before removing its worktree',
       !(await this.listRuntimes()).sessions.some((runtime) => runtime.runtimeSessionId === session.sessionId && runtime.alive))
     const results = SmokeSessionManager.valueOf(
@@ -1360,7 +1363,7 @@ class SmokeSessionManager extends SmokeHarness {
     this.check('F28 the incoming commit is synced before review',
       readFileSync(join(worktreePath, 'other.txt'), 'utf8') === 'another commit\n')
 
-    const terminal = { composer: 'a draft of the coordinator', typed: [] as string[], asked: 0 }
+    const terminal = { composer: 'a draft of the coordinator', typed: [] as string[], asked: 0, worker: [] as string[] }
     const clock = { now: Date.now() }
     const notifier = new SessionNotifier({
       sources: [this.manager.worktreeResultsStore().notifySource(), this.manager.workerHandoffs()],
@@ -1369,6 +1372,11 @@ class SmokeSessionManager extends SmokeHarness {
       groups: () => new Map(),
       port: {
         deliver: async (sessionId, text) => {
+          // The live worker is asked for its commit message while its Finish waits for review.
+          if (sessionId === worker.sessionId) {
+            terminal.worker.push(text)
+            return 'delivered'
+          }
           terminal.asked += 1
           if (sessionId !== coordinator.sessionId) return 'gone'
           if (terminal.composer !== '') return 'retry'
@@ -1382,7 +1390,10 @@ class SmokeSessionManager extends SmokeHarness {
       report: (message) => { throw new Error(`FAILED: the notifier reported: ${message}`) },
     })
     await notifier.tick()
-    this.check('F28 a draft in the caller\'s composer keeps the wait\'s line pending',
+    this.check(`F28 the waiting worker is asked once for its commit message (${terminal.worker.length})`,
+      terminal.worker.length === 1 && terminal.worker[0]!.startsWith('Finish waits for your commit message.'))
+    this.check(`F28 a draft in the caller's composer keeps the wait's line pending (asked ${terminal.asked}, typed ${
+      terminal.typed.length}, pending ${this.manager.workerHandoffs().pending().length})`,
       terminal.asked === 1 && terminal.typed.length === 0 && this.manager.workerHandoffs().pending().length === 1)
     terminal.composer = ''
     clock.now += SessionNotifier.paceMillisecondsConst[1] + 1_000

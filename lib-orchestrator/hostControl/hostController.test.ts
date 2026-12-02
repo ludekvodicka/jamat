@@ -44,6 +44,7 @@ describe('lib-orchestrator/hostControl/hostController', () => {
 
   interface Fixture {
     presence: HostConnectionPresence
+    presenceReads: number
     descriptor: HostDescriptor | null
     throwOnSpawn: Error | null
     onSpawn: (child: FakeChild) => void
@@ -63,6 +64,7 @@ describe('lib-orchestrator/hostControl/hostController', () => {
     const errors: string[] = []
     const fixture: Fixture = {
       presence: 'unreachable',
+      presenceReads: 0,
       descriptor: null,
       throwOnSpawn: null,
       onSpawn: () => {},
@@ -81,7 +83,10 @@ describe('lib-orchestrator/hostControl/hostController', () => {
       resourcesRoot: null,
       configDir: join('C:', 'tmp', 'config'),
       channel: 'development',
-      presenceOf: () => fixture.presence,
+      presenceOf: () => {
+        fixture.presenceReads += 1
+        return fixture.presence
+      },
       descriptorOf: () => fixture.descriptor,
       stopHost: async () => ({ ok: true, value: { stopping: true, live: 0 } }),
       onError: (message) => errors.push(message),
@@ -159,8 +164,8 @@ describe('lib-orchestrator/hostControl/hostController', () => {
   /**
    * The packaged client, which is the case the boot deadline used to be spent on: `resources` holds
    * no `app-host`, the spawn of a script that is not there succeeds anyway, the child dies at once
-   * and the user waited fifteen seconds for an exit code. The boot timeout here is a minute, so a
-   * launch that still went through the wait could not answer inside the elapsed assertion.
+   * and the user waited fifteen seconds for an exit code. The boot wait reads the presence on every
+   * poll, so one read, the running-Host guard, proves the call never waited.
    */
   it('refuses a root with no entry point at once, spawning nothing and waiting for nothing', async () => {
     const context = harness({
@@ -168,9 +173,8 @@ describe('lib-orchestrator/hostControl/hostController', () => {
       bootTimeoutMilliseconds: 60_000,
     })
 
-    const startedAt = Date.now()
     const result = await context.controller.start()
-    expect(Date.now() - startedAt).toBeLessThan(1_000)
+    expect(context.fixture.presenceReads).toBe(1)
     expect(result).toMatchObject({ code: 'spawn-failed' })
     expect(context.calls).toEqual([])
     expect(context.controller.lastStartError())

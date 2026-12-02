@@ -1,17 +1,19 @@
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { SetupFamilies } from '../../../../../../lib-orchestrator/projectSetup/setupFamilies'
-import type { AppClientUiBridge } from '../../../../../shared/appClientUiIpc'
-import { WorktreeSetupIntentStore } from '../../worktreeSetupIntentStore'
-import { WorktreesSettingsTab } from './worktreesSettingsTab'
-import { ControlBridgeFixture } from '../../../../ipc/fixtures/controlBridgeFixture'
+import { SetupFamilies } from "../../../../../../lib-orchestrator/projectSetup/setupFamilies"
+import type { AppClientUiBridge } from "../../../../../shared/appClientUiIpc"
+import { WorktreeSetupIntentStore } from "../../worktreeSetupIntentStore"
+import { WorktreesSettingsTab } from "./worktreesSettingsTab"
+import { ControlBridgeFixture } from "../../../../ipc/fixtures/controlBridgeFixture"
 
-describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktreesSettingsTab', () => {
-  type BridgeStub = Pick<AppClientUiBridge, 'control'>
-  const intentConst = { projectName: 'AppJamatV3', projectPath: 'Q:/x/AppJamatV3' }
+describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktreesSettingsTab", () =>
+{
+  type BridgeStub = Pick<AppClientUiBridge, "control">
+  const intentConst = { projectName: "AppJamatV3", projectPath: "Q:/x/AppJamatV3" }
 
-  afterEach(() => {
+  afterEach(() =>
+  {
     cleanup()
     delete (window as unknown as { appClient?: unknown }).appClient
   })
@@ -22,15 +24,17 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     intent?: boolean
     projectSetup?: string[] | null
     projectProblem?: string
-  } = {}) {
+  } = {})
+  {
     const saved: unknown[] = []
     const savedProject: unknown[] = []
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
-        'worktreeSettings.get': {
+        "worktreeSettings.get": {
           value: () => Promise.resolve({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
         },
-        'worktreeSettings.save': { library: (body: { value: unknown }) => {
+        "worktreeSettings.save": { library: (body: { value: unknown }) =>
+        {
           saved.push(body.value)
           return Promise.resolve(answer.ok !== false
             ? { ok: true as const, value: { ok: true as const } }
@@ -38,21 +42,22 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
               ok: true as const,
               value: {
                 ok: false as const,
-                code: 'config-latched' as const,
-                detail: answer.detail ?? 'latched',
+                code: "config-latched" as const,
+                detail: answer.detail ?? "latched",
               },
             })
         } },
-        'projectSetup.get': {
+        "projectSetup.get": {
           library: () => Promise.resolve({
             ok: true as const,
             value: answer.projectProblem === undefined
               ? { ok: true as const, value: { setup: answer.projectSetup ?? null } }
-              : { ok: false as const, code: 'project-setup', detail: answer.projectProblem },
+              : { ok: false as const, code: "project-setup", detail: answer.projectProblem },
           }),
         },
-        'projectSetup.save': {
-          library: (body: { projectPath: string; setup: string[] }) => {
+        "projectSetup.save": {
+          library: (body: { projectPath: string; setup: string[] }) =>
+          {
             savedProject.push({ projectPath: body.projectPath, setup: body.setup })
             return Promise.resolve({ ok: true as const, value: { ok: true as const } })
           },
@@ -72,133 +77,147 @@ describe('app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
   }
 
   /* R1: the order is the mechanism, so the screen has to say it, not just obey it. */
-  it('names the three tiers in the order that decides the command', async () => {
+  it("names the three tiers in the order that decides the command", async () =>
+  {
     const { view } = await mount()
 
-    const tiers = [...view.container.querySelectorAll('.jamat-configuration-worktrees__tiers li')]
-      .map((tier) => tier.textContent ?? '')
+    const tiers = [...view.container.querySelectorAll(".jamat-configuration-worktrees__tiers li")]
+      .map((tier) => tier.textContent ?? "")
     expect(tiers).toHaveLength(3)
-    expect(tiers[0]).toContain('.worktree.json')
-    expect(tiers[0]).toContain('beats everything')
-    expect(tiers[1]).toContain('this machine')
-    expect(tiers[2]).toContain('default')
+    expect(tiers[0]).toContain(".worktree.json")
+    expect(tiers[0]).toContain("beats everything")
+    expect(tiers[1]).toContain("this machine")
+    expect(tiers[2]).toContain("default")
   })
 
-  it('draws one row per family, out of the table that decides the command', async () => {
+  it("draws one row per family, out of the table that decides the command", async () =>
+  {
     const { view } = await mount()
 
-    const rows = view.container.querySelectorAll('[data-family]')
+    const rows = view.container.querySelectorAll("[data-family]")
     expect(rows).toHaveLength(SetupFamilies.catalogConst.length)
-    for (const family of SetupFamilies.catalogConst) {
+    for (const family of SetupFamilies.catalogConst)
+    {
       const row = view.container.querySelector(`[data-family="${family.familyId}"]`)
       for (const tool of family.tools)
         expect(row?.textContent, tool.toolId).toContain(tool.command)
     }
   })
 
-  it('loads the stored switch and saves the one the user moved', async () => {
+  it("loads the stored switch and saves the one the user moved", async () =>
+  {
     const { onDirtyChange, saved, view } = await mount()
-    const checkbox = view.container.querySelector('input[type="checkbox"]')!
+    const checkbox = view.container.querySelector("input[type=\"checkbox\"]")!
     expect((checkbox as HTMLInputElement).checked).toBe(false)
 
     await act(() => { fireEvent.click(checkbox); return Promise.resolve() })
     expect(onDirtyChange).toHaveBeenLastCalledWith(true)
 
-    const save = [...view.container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Save')!
+    const save = [...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Save")!
     await act(() => { fireEvent.click(save); return Promise.resolve() })
 
     expect(saved).toEqual([{ node: { pnpm: { globalVirtualStore: true } } }])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   })
 
-  it('keeps the buffer and says why when the store refuses the write', async () => {
-    const { view } = await mount({ ok: false, detail: 'config.json is latched' })
-    const checkbox = view.container.querySelector('input[type="checkbox"]')!
+  it("keeps the buffer and says why when the store refuses the write", async () =>
+  {
+    const { view } = await mount({ ok: false, detail: "config.json is latched" })
+    const checkbox = view.container.querySelector("input[type=\"checkbox\"]")!
 
     await act(() => { fireEvent.click(checkbox); return Promise.resolve() })
-    const save = [...view.container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Save')!
+    const save = [...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Save")!
     await act(() => { fireEvent.click(save); return Promise.resolve() })
 
-    expect(view.container.querySelector('[role="alert"]')?.textContent)
-      .toContain('config.json is latched')
-    expect((view.container.querySelector('input[type="checkbox"]') as HTMLInputElement).checked)
+    expect(view.container.querySelector("[role=\"alert\"]")?.textContent)
+      .toContain("config.json is latched")
+    expect((view.container.querySelector("input[type=\"checkbox\"]") as HTMLInputElement).checked)
       .toBe(true)
   })
 
-  it('names the variable the switch sets, so nobody has to guess what it does', async () => {
+  it("names the variable the switch sets, so nobody has to guess what it does", async () =>
+  {
     const { view } = await mount()
     expect(view.container.textContent)
       .toContain(`${SetupFamilies.pnpmGlobalVirtualStoreVariableConst}=true`)
   })
 
-  describe('the project half, when a right-click named one', () => {
-    it('shows nothing about a project when nobody named one', async () => {
+  describe("the project half, when a right-click named one", () =>
+  {
+    it("shows nothing about a project when nobody named one", async () =>
+    {
       const { view } = await mount()
-      expect(view.container.querySelector('textarea')).toBeNull()
-      expect(view.container.textContent).not.toContain('AppJamatV3')
+      expect(view.container.querySelector("textarea")).toBeNull()
+      expect(view.container.textContent).not.toContain("AppJamatV3")
     })
 
-    it('names the project and loads what it declares', async () => {
-      const { view } = await mount({ intent: true, projectSetup: ['pnpm install', './boot.sh'] })
-      expect(view.container.textContent).toContain('AppJamatV3')
-      expect((view.container.querySelector('textarea') as HTMLTextAreaElement).value)
-        .toBe(['pnpm install', './boot.sh'].join('\n'))
+    it("names the project and loads what it declares", async () =>
+    {
+      const { view } = await mount({ intent: true, projectSetup: ["pnpm install", "./boot.sh"] })
+      expect(view.container.textContent).toContain("AppJamatV3")
+      expect((view.container.querySelector("textarea") as HTMLTextAreaElement).value)
+        .toBe(["pnpm install", "./boot.sh"].join("\n"))
     })
 
-    it('writes the lines that were typed, one command per line', async () => {
+    it("writes the lines that were typed, one command per line", async () =>
+    {
       const { savedProject, view } = await mount({ intent: true, projectSetup: [] })
-      const box = view.container.querySelector('textarea')!
-      const typed = ['pnpm i', '', '  ./boot.sh  '].join('\n')
+      const box = view.container.querySelector("textarea")!
+      const typed = ["pnpm i", "", "  ./boot.sh  "].join("\n")
       await act(() => { fireEvent.change(box, { target: { value: typed } }); return Promise.resolve() })
-      const save = [...view.container.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Save .worktree.json')!
+      const save = [...view.container.querySelectorAll("button")]
+        .find((button) => button.textContent === "Save .worktree.json")!
       await act(() => { fireEvent.click(save); return Promise.resolve() })
       expect(savedProject).toEqual([
-        { projectPath: intentConst.projectPath, setup: ['pnpm i', './boot.sh'] },
+        { projectPath: intentConst.projectPath, setup: ["pnpm i", "./boot.sh"] },
       ])
     })
 
-    it('offers no editor over a file that could not be read, and says why', async () => {
-      const { view } = await mount({ intent: true, projectProblem: 'is not valid JSON' })
-      expect(view.container.querySelector('textarea')).toBeNull()
-      expect(view.container.querySelector('[role="alert"]')?.textContent)
-        .toContain('not valid JSON')
+    it("offers no editor over a file that could not be read, and says why", async () =>
+    {
+      const { view } = await mount({ intent: true, projectProblem: "is not valid JSON" })
+      expect(view.container.querySelector("textarea")).toBeNull()
+      expect(view.container.querySelector("[role=\"alert\"]")?.textContent)
+        .toContain("not valid JSON")
     })
 
     /* The whole point of the store: a card opened later must not still edit last week's project. */
-    it('consumes the intent, so a second card opens on the machine half alone', async () => {
+    it("consumes the intent, so a second card opens on the machine half alone", async () =>
+    {
       const { intents } = await mount({ intent: true, projectSetup: [] })
       expect(intents.consume()).toBeNull()
     })
   })
 
-  it('ignores a failed machine save after the tab was retired', async () => {
+  it("ignores a failed machine save after the tab was retired", async () =>
+  {
     let finish = (): void => undefined
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
-        'worktreeSettings.get': {
+        "worktreeSettings.get": {
           value: () => Promise.resolve({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
         },
-        'worktreeSettings.save': {
-          library: () => new Promise((resolve) => {
+        "worktreeSettings.save": {
+          library: () => new Promise((resolve) =>
+          {
             finish = () => resolve({
               ok: true,
-              value: { ok: false, code: 'config-latched', detail: 'late refusal' },
+              value: { ok: false, code: "config-latched", detail: "late refusal" },
             })
           }),
         },
-        'projectSetup.get': { library: () => Promise.resolve({ ok: true, value: { ok: true, value: { setup: null } } }) },
-        'projectSetup.save': { library: () => Promise.resolve({ ok: true, value: { ok: true } }) },
+        "projectSetup.get": { library: () => Promise.resolve({ ok: true, value: { ok: true, value: { setup: null } } }) },
+        "projectSetup.save": { library: () => Promise.resolve({ ok: true, value: { ok: true } }) },
       }),
     }
     const onDirtyChange = vi.fn()
     const view = render(<WorktreesSettingsTab onDirtyChange={onDirtyChange} />)
     await act(() => Promise.resolve(Promise.resolve()))
-    fireEvent.click(view.container.querySelector('input[type="checkbox"]')!)
-    fireEvent.click([...view.container.querySelectorAll('button')]
-      .find((button) => button.textContent === 'Save')!)
+    fireEvent.click(view.container.querySelector("input[type=\"checkbox\"]")!)
+    fireEvent.click([...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Save")!)
     view.unmount()
 
     await act(() => Promise.resolve(finish()))

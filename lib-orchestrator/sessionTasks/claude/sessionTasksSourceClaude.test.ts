@@ -8,6 +8,7 @@ import type { ProviderSubagentFileRef, ProviderTranscriptRef } from '../../proje
 import { FileTail } from '../../shared/fileTail'
 import { SessionTasks } from '../sessionTasks'
 import type {
+  SessionShellRow,
   SessionSubagentRow,
   SessionTaskListing,
   SessionTaskParentState,
@@ -269,6 +270,21 @@ describe('lib-orchestrator/sessionTasks/claude/sessionTasksSourceClaude', () => 
     expect(listing.kind === 'tasks' && listing.rows.map(idOf).slice(0, 2)).toEqual(['a99', 'a0'])
     expect(listing.kind === 'tasks' && listing.rows).toHaveLength(51)
     expect(listing.kind === 'tasks' && listing.olderFinished).toBe(8)
+  })
+
+  it('orders shells of one moment by their id, and shells of different moments newest first', () => {
+    const shell = (shellId: string, state: SessionShellRow['state'], startedAt: number, endedAt: number | null): SessionShellRow => ({
+      kind: 'shell', shellId, command: `echo ${shellId}`, description: null, state, startedAt, endedAt,
+    })
+    const shells = [
+      shell('b4', 'running', 10, null), shell('b3', 'running', 10, null), shell('b5', 'running', 20, null),
+      shell('b2', 'done', 1, 30), shell('b1', 'done', 2, 30), shell('b6', 'done', 3, 40),
+    ]
+
+    for (const rows of [shells, [...shells].reverse()]) {
+      const listing = SessionTasks.listing([], 0, { rows, olderFinished: 0, catchingUp: false })
+      expect(listing.kind === 'tasks' && listing.rows.map(idOf)).toEqual(['b5', 'b3', 'b4', 'b6', 'b1', 'b2'])
+    }
   })
 
   describe('with the parent transcript scan', () => {

@@ -1,27 +1,25 @@
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { CommandInvoker } from '../shared/commandInvoker'
+import { afterAll, describe, expect, it } from 'vitest'
 import type { SvnConflictApply, SvnConflictKind, SvnConflictOption } from './svn.types'
 import { SvnConflictFacts } from './svnConflictFacts'
 import { SvnConflictResolutions } from './svnConflictResolutions'
 import { SvnInvoker } from './svnInvoker'
 import { SvnWorktreeManager } from './svnWorktreeManager'
-
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
+import { SvnTestRepository } from './fixtures/svnTestRepository'
 
 /** UA1-J05-1: `both.txt` with a text and a property conflict after one update, as the person found it. */
 async function bothConflicted(name: string) {
-  const root = await mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+  const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
   const run = async (cwd: string, args: string[]) => {
     const result = await svn.run(cwd, args)
     expect(result.code, result.stderr).toBe(0)
     return result.stdout
   }
   const repo = join(root, 'repo'), main = join(root, 'main'), wc = join(root, 'wc'), message = join(root, 'message.txt')
-  expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+  await SvnTestRepository.create(repo)
   await writeFile(message, `[Fixture] Native ${name}`)
   await run(root, ['checkout', pathToFileURL(repo).href, main])
   await writeFile(join(main, 'both.txt'), 'one\nbase\nthree\n')
@@ -50,7 +48,8 @@ async function bothConflicted(name: string) {
   return { root, wc, svn, marks, property, apply }
 }
 
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('real SVN text and property conflict on one file', () => {
+describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('real SVN text and property conflict on one file', SvnTestRepository.missing), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   it('reads the text and the property conflict as two facts, the property one with its .prej', async () => {
     const fixture = await bothConflicted('native-both-read')
     const read = await new SvnWorktreeManager(fixture.svn).conflictSet(fixture.wc, 1)

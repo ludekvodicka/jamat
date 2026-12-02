@@ -376,6 +376,22 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
     expect(result).toEqual(expect.objectContaining({ ok: false, code: 'snapshot-expired' }))
   })
 
+  it('orders history groups of one moment by their group id, and the others newest first', async () => {
+    const root = cwd()
+    const commit = (id: string, createdAt: number) => ({ id, revision: id, label: id, author: 'Ada', message: id, createdAt, entries: [] })
+    const commits = [commit('c2', 5), commit('c1', 5), commit('c0', 9)]
+    for (const value of [commits, [...commits].reverse()]) {
+      const listed = await new FileChangesManager({
+        diffExecutor: new FileDiffComputer(),
+        vcsAdapters: [{ ...vcs(root), async history() { return { ok: true as const, value } } }],
+        transcriptResolver: { async resolve() { return null }, async subagentFiles() { return [] } },
+        logReaders: [],
+      }).list({ sessionId: 'session', cwd: root, agent: null })
+      expect(listed.ok && listed.value.history.groups.map((group) => group.groupId))
+        .toEqual(['git-commit:c0', 'git-commit:c1', 'git-commit:c2'])
+    }
+  })
+
   it('builds a diff through the same manager instance and rejects unrelated tokens', async () => {
     const root = cwd()
     const managerInstance = manager(root)

@@ -174,29 +174,52 @@ describe('app-client-ui/app/autolauncher/autolauncherConnection', () => {
   })
 
   it('times out stalled headers and continuously arriving partial bodies after three seconds', async () => {
-    const silent = await listen(() => {})
-    let closed = false
+    let markAsked!: () => void, markTrickled!: () => void, markClosed!: () => void
+    const asked = new Promise<void>((resolve) => { markAsked = resolve })
+    const trickled = new Promise<void>((resolve) => { markTrickled = resolve })
+    const closed = new Promise<void>((resolve) => { markClosed = resolve })
+    let silentRequests = 0
+    const silent = await listen(() => {
+      if (++silentRequests === 2) markAsked()
+    })
     const trickling = await listen((_request, response) => {
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.write('{')
-      const interval = setInterval(() => response.write(' '), 100)
+      let chunks = 0
+      const interval = setInterval(() => {
+        response.write(' ')
+        if (++chunks === 3) markTrickled()
+      }, 100)
       intervals.push(interval)
       response.once('close', () => {
-        closed = true
         clearInterval(interval)
+        markClosed()
       })
     })
-    const connection = new AutolauncherConnection()
-    const started = performance.now()
-    await Promise.all([
-      expect(connection.pair(invitation(silent))).rejects.toMatchObject({ message: failure }),
-      expect(connection.pair(invitation(trickling))).rejects.toMatchObject({ message: failure }),
-      expect(connection.probe(pairing(silent))).resolves.toBe(false),
+    // The deadline is handed in, so the test decides when three seconds have passed rather than the machine's load.
+    const budgets: number[] = []
+    const deadlines: AbortController[] = []
+    const connection = new AutolauncherConnection((milliseconds) => {
+      budgets.push(milliseconds)
+      const deadline = new AbortController()
+      deadlines.push(deadline)
+      return deadline.signal
+    })
+    const pending = [connection.pair(invitation(silent)), connection.pair(invitation(trickling)), connection.probe(pairing(silent))]
+    let settled = 0
+    for (const request of pending) request.then(() => { settled++ }, () => { settled++ })
+    const outcomes = Promise.all([
+      expect(pending[0]).rejects.toMatchObject({ message: failure }),
+      expect(pending[1]).rejects.toMatchObject({ message: failure }),
+      expect(pending[2]).resolves.toBe(false),
     ])
-    expect(performance.now() - started).toBeGreaterThanOrEqual(2800)
-    expect(performance.now() - started).toBeLessThan(5500)
-    await expect.poll(() => closed).toBe(true)
-  }, 8000)
+    await Promise.all([asked, trickled])
+    expect(settled).toBe(0)
+    expect(budgets).toEqual([3000, 3000, 3000])
+    for (const deadline of deadlines) deadline.abort()
+    await outcomes
+    await closed
+  })
 
   it('authenticates each empty status probe with a fresh HMAC nonce and rejects a wrong key', async () => {
     const received: { request: IncomingMessage; body: string }[] = []

@@ -1,17 +1,17 @@
-import type { TabTransferLease, TabTransferPayload } from '../../shared/tabTransfer'
-import type { WorkspaceWindows } from '../shell/workspaceWindows'
-import type { WorkspacePanelIndex } from './workspacePanelIndex'
+import type { TabTransferLease, TabTransferPayload } from "../../shared/tabTransfer"
+import type { WorkspaceWindows } from "../shell/workspaceWindows"
+import type { WorkspacePanelIndex } from "./workspacePanelIndex"
 
 type PendingTransfer =
   | {
-      phase: 'registered'
+      phase: "registered"
       sourceWindowId: string
       panel: TabTransferPayload
       sourceGone: false
       expiresAt: number
     }
   | {
-      phase: 'prepared'
+      phase: "prepared"
       sourceWindowId: string
       targetWindowId: string
       panel: TabTransferPayload
@@ -23,7 +23,8 @@ interface TokenWaiter {
   release: () => void
 }
 
-export class TabTransferBroker {
+export class TabTransferBroker
+{
   private static readonly tokenWaitMillisecondsConst = 2_000
   private static readonly tokenTtlMillisecondsConst = 30_000
 
@@ -36,21 +37,23 @@ export class TabTransferBroker {
 constructor(
     windows: WorkspaceWindows,
     index: WorkspacePanelIndex,
-  ) {
+  )
+  {
     this.windows = windows
     this.index = index
   }
 
-  start(token: string, panel: TabTransferPayload, sourceWindowId: string): void {
+  start(token: string, panel: TabTransferPayload, sourceWindowId: string): void
+  {
     if (token.length === 0)
-      throw new Error('A tab transfer token cannot be empty')
+      throw new Error("A tab transfer token cannot be empty")
     if (!this.windows.acceptsWindow(sourceWindowId))
       throw new Error(`The source window is not accepting transfers: ${sourceWindowId}`)
     if (this.livePending(token) !== null)
       throw new Error(`Tab transfer token is already registered: ${token}`)
     const expiresAt = Date.now() + TabTransferBroker.tokenTtlMillisecondsConst
     this.pending.set(token, {
-      phase: 'registered',
+      phase: "registered",
       sourceWindowId,
       panel: structuredClone(panel),
       sourceGone: false,
@@ -64,15 +67,17 @@ constructor(
     this.releaseWaiters(token)
   }
 
-  async prepare(token: string, targetWindowId: string): Promise<TabTransferLease | null> {
+  async prepare(token: string, targetWindowId: string): Promise<TabTransferLease | null>
+  {
     if (!this.windows.acceptsWindow(targetWindowId))
       return null
     let pending = this.livePending(token)
-    if (pending === null) {
+    if (pending === null)
+    {
       await this.waitForRegistration(token)
       pending = this.livePending(token)
     }
-    if (pending === null || pending.phase === 'prepared')
+    if (pending === null || pending.phase === "prepared")
       return null
     if (pending.sourceWindowId === targetWindowId)
       return null
@@ -80,13 +85,14 @@ constructor(
       return null
     this.pending.set(token, {
       ...pending,
-      phase: 'prepared',
+      phase: "prepared",
       targetWindowId,
     })
     return { token, panel: { ...pending.panel, params: { ...pending.panel.params } } }
   }
 
-  commit(token: string, targetWindowId: string): void {
+  commit(token: string, targetWindowId: string): void
+  {
     const pending = this.requirePrepared(token, targetWindowId)
     if (!this.windows.acceptsWindow(targetWindowId))
       throw new Error(`The target window is not accepting transfers: ${targetWindowId}`)
@@ -101,38 +107,43 @@ constructor(
     if (!pending.sourceGone)
       this.windows.publishToIfLive(
         pending.sourceWindowId,
-        'tabs:transfer-out',
+        "tabs:transfer-out",
         pending.panel.panelId,
       )
   }
 
-  abort(token: string, targetWindowId: string): void {
+  abort(token: string, targetWindowId: string): void
+  {
     const pending = this.livePending(token)
     if (pending === null)
       return
-    if (pending.phase !== 'prepared' || pending.targetWindowId !== targetWindowId)
+    if (pending.phase !== "prepared" || pending.targetWindowId !== targetWindowId)
       throw new Error(`Tab transfer is not prepared for target ${targetWindowId}: ${token}`)
     this.clearPending(token)
   }
 
-  cancelClosingWindow(windowId: string): void {
+  cancelClosingWindow(windowId: string): void
+  {
     for (const [token, pending] of this.pending)
       if (pending.sourceWindowId === windowId
-        || (pending.phase === 'prepared' && pending.targetWindowId === windowId))
+        || (pending.phase === "prepared" && pending.targetWindowId === windowId))
         this.clearPending(token)
   }
 
-  rendererGone(windowId: string): void {
-    for (const [token, pending] of this.pending) {
-      if (pending.phase === 'prepared' && pending.sourceWindowId === windowId)
+  rendererGone(windowId: string): void
+  {
+    for (const [token, pending] of this.pending)
+    {
+      if (pending.phase === "prepared" && pending.sourceWindowId === windowId)
         this.pending.set(token, { ...pending, sourceGone: true })
       else if (pending.sourceWindowId === windowId
-        || (pending.phase === 'prepared' && pending.targetWindowId === windowId))
+        || (pending.phase === "prepared" && pending.targetWindowId === windowId))
         this.clearPending(token)
     }
   }
 
-  cancelAll(): void {
+  cancelAll(): void
+  {
     for (const token of [...this.pending.keys()])
       this.clearPending(token)
     for (const token of [...this.tokenWaiters.keys()])
@@ -141,16 +152,18 @@ constructor(
 
   private requirePrepared(token: string, targetWindowId: string): Extract<
     PendingTransfer,
-    { phase: 'prepared' }
-  > {
+    { phase: "prepared" }
+  >
+  {
     const pending = this.livePending(token)
-    if (pending === null || pending.phase !== 'prepared'
+    if (pending === null || pending.phase !== "prepared"
       || pending.targetWindowId !== targetWindowId)
       throw new Error(`Tab transfer is not prepared for target ${targetWindowId}: ${token}`)
     return pending
   }
 
-  private livePending(token: string): PendingTransfer | null {
+  private livePending(token: string): PendingTransfer | null
+  {
     const pending = this.pending.get(token)
     if (!pending)
       return null
@@ -160,10 +173,13 @@ constructor(
     return null
   }
 
-  private waitForRegistration(token: string): Promise<void> {
-    return new Promise((resolve) => {
+  private waitForRegistration(token: string): Promise<void>
+  {
+    return new Promise((resolve) =>
+    {
       const waiter: TokenWaiter = {
-        release: () => {
+        release: () =>
+        {
           clearTimeout(timer)
           const waiters = this.tokenWaiters.get(token)
           waiters?.delete(waiter)
@@ -179,7 +195,8 @@ constructor(
     })
   }
 
-  private releaseWaiters(token: string): void {
+  private releaseWaiters(token: string): void
+  {
     for (const waiter of [...(this.tokenWaiters.get(token) ?? [])])
       waiter.release()
   }
@@ -190,13 +207,15 @@ constructor(
    * early, and on that tick the comparison refused, the timer was spent, and the entry stayed for
    * the life of the process - once per abandoned drag, and a plain reorder registers one too.
    */
-  private reap(token: string, expiresAt: number): void {
+  private reap(token: string, expiresAt: number): void
+  {
     const pending = this.pending.get(token)
     if (pending?.expiresAt === expiresAt)
       this.clearPending(token)
   }
 
-  private clearPending(token: string): void {
+  private clearPending(token: string): void
+  {
     this.pending.delete(token)
     const timer = this.expiryTimers.get(token)
     if (timer)

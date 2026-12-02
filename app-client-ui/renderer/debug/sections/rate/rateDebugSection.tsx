@@ -1,30 +1,34 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
 import type {
   RateAgentId,
   RateMonitorDebugStatus,
   RateProviderDebug,
-} from '../../../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
-import { ErrorText } from '../../../../shared/errorText'
-import { IpcSnapshotReader } from '../../../ipc/ipcSnapshotReader'
-import { DebugTimeFormat } from '../debugTimeFormat'
-import { RateDebugEffects, type RateDebugPorts } from './rateDebugEffects'
-import { RateDebugModel, type RateDebugState } from './rateDebugModel'
-import { AppControl } from '../../../ipc/appControl'
+} from "../../../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
+import { ErrorText } from "../../../../shared/errorText"
+import { IpcSnapshotReader } from "../../../ipc/ipcSnapshotReader"
+import { DebugTimeFormat } from "../debugTimeFormat"
+import { RateDebugEffects, type RateDebugPorts } from "./rateDebugEffects"
+import { RateDebugModel, type RateDebugState } from "./rateDebugModel"
+import { AppControl } from "../../../ipc/appControl"
 
-export function RateDebugSection(): React.JSX.Element {
+export function RateDebugSection(): React.JSX.Element
+{
   return <RateDebugPage />
 }
 
-export function RateCodexSection(): React.JSX.Element {
+export function RateCodexSection(): React.JSX.Element
+{
   return <RateDebugPage agentId="codex" />
 }
 
-export function RateClaudeSection(): React.JSX.Element {
+export function RateClaudeSection(): React.JSX.Element
+{
   return <RateDebugPage agentId="claude" />
 }
 
-export function RateAntigravitySection(): React.JSX.Element {
+export function RateAntigravitySection(): React.JSX.Element
+{
   return <RateDebugPage agentId="antigravity" />
 }
 
@@ -36,7 +40,8 @@ export function RateAntigravitySection(): React.JSX.Element {
  * It reads on mount and whenever the monitor says something moved, and it has no timer of its own on
  * purpose. Polls and status-line receipts publish changes through that subscription.
  */
-function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
+function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element
+{
   const [start] = useState(() => RateDebugModel.initial())
   const [state, setState] = useState<RateDebugState>(start)
   // Read through a ref rather than through the rendered state: a push arriving while a refresh is in
@@ -44,10 +49,12 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
   const stateRef = useRef<RateDebugState>(start)
   const reader = useRef<IpcSnapshotReader<RateMonitorDebugStatus> | null>(null)
 
-  const [ports] = useState<RateDebugPorts>(() => {
+  const [ports] = useState<RateDebugPorts>(() =>
+  {
     const self: RateDebugPorts = {
       readAgain: () => reader.current?.refresh(),
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = RateDebugModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
@@ -55,7 +62,7 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
           // Caught, not only voided: a rejecting invoke was an unhandled rejection rather than the
           // `failed` input this model already has an arm for.
           void RateDebugEffects.run(effect, self)
-            .catch((error: unknown) => self.dispatch({ input: 'failed', detail: ErrorText.of(error) }))
+            .catch((error: unknown) => self.dispatch({ input: "failed", detail: ErrorText.of(error) }))
       },
     }
     return self
@@ -70,18 +77,20 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
    * where those four rules live, and it is generic precisely so the second reader of a snapshot does
    * not copy them.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     const engine = new IpcSnapshotReader<RateMonitorDebugStatus>(
       {
-        subject: 'The rate limits debug status',
-        read: () => AppControl.value('rate.debugStatus', {}),
+        subject: "The rate limits debug status",
+        read: () => AppControl.value("rate.debugStatus", {}),
         subscribe: (onChanged) => window.appClient.onRateChanged(onChanged),
         reportError: (message) => console.error(message),
       },
-      (status) => ports.dispatch({ input: 'status-arrived', status }),
-      (problem) => {
+      (status) => ports.dispatch({ input: "status-arrived", status }),
+      (problem) =>
+      {
         if (problem !== null)
-          ports.dispatch({ input: 'failed', detail: problem })
+          ports.dispatch({ input: "failed", detail: problem })
       },
     )
     reader.current = engine
@@ -94,7 +103,7 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
       <header className="jamat-debug-rate__head">
         <span className="jamat-debug-rate__headline">
           {status === null
-            ? 'Reading the rate monitor…'
+            ? "Reading the rate monitor…"
             : `Rate limits · composed ${DebugTimeFormat.at(status.capturedAt)}`}
         </span>
         <span className="jamat-debug-rate__actions">
@@ -102,7 +111,7 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
             className="jamat-debug-rate__button"
             type="button"
             disabled={state.refreshing}
-            onClick={() => ports.dispatch({ input: 'refresh-asked' })}
+            onClick={() => ports.dispatch({ input: "refresh-asked" })}
           >
             Refresh
           </button>
@@ -135,15 +144,16 @@ function RateDebugPage(props: { agentId?: RateAgentId }): React.JSX.Element {
  * when did it last answer, what did the answer contain, and what did the wire actually carry.
  */
 function RateProviderBlock(
-  props: { agentId: RateAgentId; label?: string; source?: 'poll' | 'statusline' | 'rollout' | null; provider: RateProviderDebug; now: number },
-): React.JSX.Element {
+  props: { agentId: RateAgentId; label?: string; source?: "poll" | "statusline" | "rollout" | null; provider: RateProviderDebug; now: number },
+): React.JSX.Element
+{
   const { provider, now } = props
   const windows = RateDebugModel.windowsOf(provider.state)
   return (
     <section className="jamat-debug-rate__block">
-      <h2 className="jamat-debug-rate__title">{RateDebugModel.titleOf(props.agentId)}{props.label ? ` · ${props.label}` : ''}</h2>
+      <h2 className="jamat-debug-rate__title">{RateDebugModel.titleOf(props.agentId)}{props.label ? ` · ${props.label}` : ""}</h2>
       <RateFacts facts={RateDebugModel.providerFactsOf(provider, now)} />
-      {props.source && <RateFacts facts={[[ 'Source', { poll: 'poll', statusline: 'status line', rollout: 'rollout' }[props.source] ]]} />}
+      {props.source && <RateFacts facts={[[ "Source", { poll: "poll", statusline: "status line", rollout: "rollout" }[props.source] ]]} />}
 
       <h3 className="jamat-debug-rate__subtitle">Windows</h3>
       {windows.length === 0
@@ -159,10 +169,11 @@ function RateProviderBlock(
                 </tr>
               </thead>
               <tbody>
-                {windows.map((rateWindow) => {
+                {windows.map((rateWindow) =>
+                {
                   const [length, model, used, resets] = RateDebugModel.windowRowOf(rateWindow)
                   return (
-                    <tr key={`${rateWindow.durationMinutes}:${rateWindow.model ?? ''}`}>
+                    <tr key={`${rateWindow.durationMinutes}:${rateWindow.model ?? ""}`}>
                       <td>{length}</td>
                       <td>{model}</td>
                       <td>{used}</td>
@@ -186,7 +197,8 @@ function RateProviderBlock(
 }
 
 /** One fact per line, the way the host screens read them: a label to look for and a value across. */
-function RateFacts(props: { facts: readonly [string, string][] }): React.JSX.Element {
+function RateFacts(props: { facts: readonly [string, string][] }): React.JSX.Element
+{
   return (
     <dl className="jamat-debug-rate__facts">
       {props.facts.map(([label, value], index) => (

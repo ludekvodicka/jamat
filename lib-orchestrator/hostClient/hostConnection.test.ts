@@ -101,4 +101,38 @@ describe('LocalHostConnection', () => {
       rmSync(root, { recursive: true, force: true })
     }
   })
+
+  it('drops the lease without a release or an error when the Host withdraws its descriptor', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'jamat-v3-host-connection-'))
+    const descriptorFile = join(root, 'descriptor.json')
+    writeFileSync(descriptorFile, JSON.stringify(descriptor))
+    const calls: HostOpName[] = []
+    const http = vi.spyOn(HostHttpClient.prototype, 'call').mockImplementation(async <T>(
+      name: HostOpName,
+    ): Promise<HostCallResult<T>> => {
+      calls.push(name)
+      if (name === 'controller.acquire')
+        return { ok: true, value: { controllerId: 'controller', controllerLeaseId: 'lease', expiresAt: Date.now() + 60_000 } as T }
+      else if (name === 'controller.release')
+        return { ok: false, code: 'host-unreachable', detail: 'controller.release: no Host descriptor is published' }
+      else throw new Error(`Unexpected call: ${name}`)
+    })
+    const errors: string[] = []
+    const connection = new LocalHostConnection({ descriptorFile, descriptorPollMilliseconds: 10, onError: message => errors.push(message) })
+    try {
+      connection.start()
+      await vi.waitFor(() => expect(connection.leaseId()).toBe('lease'))
+      rmSync(descriptorFile)
+      await vi.waitFor(() => expect(connection.descriptor()).toBeNull())
+      expect(connection.leaseId()).toBeNull()
+      await connection.stop()
+      expect(calls).toEqual(['controller.acquire'])
+      expect(connection.releaseResult()).toBe('not-held')
+      expect(errors).toEqual([])
+    } finally {
+      await connection.stop()
+      http.mockRestore()
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
 })

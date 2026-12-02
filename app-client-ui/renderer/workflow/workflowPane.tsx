@@ -1,8 +1,8 @@
-import type { CommitPanePorts } from '../versioning/commitPanePorts'
-import type { TaskPanePorts } from '../taskView/taskPaneStore'
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import type { CommitPanePorts } from "../versioning/commitPanePorts"
+import type { TaskPanePorts } from "../taskView/taskPaneStore"
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 
-import { ScriptDuration } from '../../../lib-orchestrator/sessionManager/scripts/scriptDuration'
+import { ScriptDuration } from "../../../lib-orchestrator/sessionManager/scripts/scriptDuration"
 import type {
   SessionInfo,
   SessionSetupAgreement,
@@ -13,18 +13,18 @@ import type {
   SessionWorkflowStep,
   SessionWorkflowStepState,
   SessionWorkflowTarget,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SnapshotStore } from '../ipc/snapshotStore'
-import type { FinalizeAgreement } from '../overlays/finalize/finalizeCatalog'
-import { ConflictList, type ConflictListPorts } from './conflictList'
-import './workflow.css'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SnapshotStore } from "../ipc/snapshotStore"
+import type { FinalizeAgreement } from "../overlays/finalize/finalizeCatalog"
+import { ConflictList, type ConflictListPorts } from "./conflictList"
+import "./workflow.css"
 
 /** How a footer press went: done, refused with its sentence, or asking what the Finish dialog asks. */
 export type WorkflowPressAnswer =
-  | { kind: 'done' }
-  | { kind: 'refused'; sentence: string }
-  | { kind: 'agreement'; setup: SessionSetupAgreement }
-  | { kind: 'working'; sentence: string }
+  | { kind: "done" }
+  | { kind: "refused"; sentence: string }
+  | { kind: "agreement"; setup: SessionSetupAgreement }
+  | { kind: "working"; sentence: string }
 
 export interface WorkflowPorts {
   requestRun?: (command: string, cwd: string) => Promise<string | null>
@@ -37,12 +37,12 @@ export interface WorkflowPorts {
   conflicts: ConflictListPorts
 }
 
-export type WorkflowReviewProof = Omit<Extract<import('../../../lib-orchestrator/remoteControl/remoteReviewApi.types').RemoteReviewDecision, { kind: 'finish' }>, 'kind' | 'workflow' | 'operationId'>
+export type WorkflowReviewProof = Omit<Extract<import("../../../lib-orchestrator/remoteControl/remoteReviewApi.types").RemoteReviewDecision, { kind: "finish" }>, "kind" | "workflow" | "operationId">
 export interface WorkflowCommit {
-  repositories?: import('../../../lib-orchestrator/worktrees/worktreeState').WorktreeRepositoryReview[]
+  repositories?: import("../../../lib-orchestrator/worktrees/worktreeState").WorktreeRepositoryReview[]
   reviewVersion?: number
-  acknowledgedFindings?: import('../../../lib-orchestrator/svn/svnCommitMessageCheck').CommitMessageFinding[]
-  messageSource?: import('../../../lib-orchestrator/svn/svnCommitMessageCheck').CommitMessageSource
+  acknowledgedFindings?: import("../../../lib-orchestrator/svn/svnCommitMessageCheck").CommitMessageFinding[]
+  messageSource?: import("../../../lib-orchestrator/svn/svnCommitMessageCheck").CommitMessageSource
   selection: string[]
   message: string
   reviewed?: { proof: WorkflowReviewProof; workflowId: string; revision: number }
@@ -50,10 +50,10 @@ export interface WorkflowCommit {
 
 /** What the footer shows under its presses after the last one. */
 type WorkflowFooterNote =
-  | { kind: 'none' }
-  | { kind: 'refused'; sentence: string }
-  | { kind: 'agreement'; action: SessionWorkflowAction; setup: SessionSetupAgreement }
-  | { kind: 'working'; action: SessionWorkflowAction; sentence: string }
+  | { kind: "none" }
+  | { kind: "refused"; sentence: string }
+  | { kind: "agreement"; action: SessionWorkflowAction; setup: SessionSetupAgreement }
+  | { kind: "working"; action: SessionWorkflowAction; sentence: string }
 
 /**
  * The workflow of the tab's own session: every word, state and action is the library's
@@ -65,14 +65,15 @@ export function WorkflowPane(props: {
   ref?: React.Ref<HTMLElement>
   session: SessionInfo | null
   /** Where the run sessions are read from, for the live line of a running run. */
-  sessions: Pick<SnapshotStore<SessionsSnapshot>, 'current' | 'subscribe'>
+  sessions: Pick<SnapshotStore<SessionsSnapshot>, "current" | "subscribe">
   visible: boolean
   ports: WorkflowPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const workflow = props.session?.workflow
   const now = useSecondTicks(props.visible && workflow?.open === true)
   const runLines = useRunLines(props.sessions, workflow)
-  const [note, setNote] = useState<WorkflowFooterNote>({ kind: 'none' })
+  const [note, setNote] = useState<WorkflowFooterNote>({ kind: "none" })
   const [busy, setBusy] = useState(false)
   const conflictsRef = useRef<HTMLElement>(null)
   const ports = props.ports
@@ -80,28 +81,32 @@ export function WorkflowPane(props: {
   const conflicts = action?.conflicts ?? null
   const summary = action?.summary ?? null
   // The list belongs to the newest conflict step; an older round's step only says it waited.
-  const conflictStep = (workflow?.rounds ?? []).flatMap((round) => round.steps).filter((step) => step.target.kind === 'conflicts').at(-1)?.key
+  const conflictStep = (workflow?.rounds ?? []).flatMap((round) => round.steps).filter((step) => step.target.kind === "conflicts").at(-1)?.key
   const showsConflicts = (step: SessionWorkflowStep): boolean => step.key === conflictStep && conflicts !== null && summary !== null
   const current = WorkflowPlaces.currentStepOf(workflow)
-  const stepActions = current === null ? [] : (workflow?.actions ?? []).filter((action) => action.place === 'step')
+  const stepActions = current === null ? [] : (workflow?.actions ?? []).filter((action) => action.place === "step")
   const footerActions = (workflow?.actions ?? []).filter((action) => !stepActions.includes(action))
   const actionButton = (action: SessionWorkflowAction): React.JSX.Element => (
     <button
       key={action.id}
       type="button"
-      className={`workflow__action${action.primary ? ' workflow__action--primary' : ''}`}
+      className={`workflow__action${action.primary ? " workflow__action--primary" : ""}`}
       disabled={busy}
       onClick={() => void press(action, {})}
     >
       {action.label}
     </button>
   )
-  const press = async (action: SessionWorkflowAction, agreement: FinalizeAgreement): Promise<void> => {
+  const press = async (action: SessionWorkflowAction, agreement: FinalizeAgreement): Promise<void> =>
+  {
     setBusy(true)
-    setNote({ kind: 'none' })
-    try {
+    setNote({ kind: "none" })
+    try
+    {
       setNote(WorkflowFooterNotes.of(action, await ports.press(action, agreement)))
-    } finally {
+    }
+    finally
+    {
       setBusy(false)
     }
   }
@@ -128,8 +133,8 @@ export function WorkflowPane(props: {
                     step={step}
                     now={now}
                     live={WorkflowLive.textOf(step, props.session?.step?.text ?? null, runLines)}
-                    opens={step.target.kind === 'conflicts' ? showsConflicts(step) : step.target.kind !== 'none'}
-                    onOpen={() => step.target.kind === 'conflicts'
+                    opens={step.target.kind === "conflicts" ? showsConflicts(step) : step.target.kind !== "none"}
+                    onOpen={() => step.target.kind === "conflicts"
                       ? WorkflowConflicts.reveal(conflictsRef.current)
                       : props.ports.openStep(step.target, step.title)}
                   />
@@ -138,14 +143,14 @@ export function WorkflowPane(props: {
                   {showsConflicts(step) && conflicts !== null && summary !== null
                     && <ConflictList ref={conflictsRef} summary={summary} conflicts={conflicts}
                       mergeBrief={action?.mergeBrief ?? null}
-                      ports={workflow.kind === 'finish' ? ports.conflicts : { ...ports.conflicts, delegateToAgent: undefined }} />}
+                      ports={workflow.kind === "finish" ? ports.conflicts : { ...ports.conflicts, delegateToAgent: undefined }} />}
                 </li>
               ))}
             </ol>
           </section>
         ))}
       </div>
-      {(footerActions.length > 0 || note.kind !== 'none') && (
+      {(footerActions.length > 0 || note.kind !== "none") && (
         <footer className="workflow__footer">
           {footerActions.map(actionButton)}
           <WorkflowFooterNoteView note={note} busy={busy} onAgree={(action, agreement) => void press(action, agreement)} />
@@ -155,7 +160,8 @@ export function WorkflowPane(props: {
   )
 }
 
-export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number; live: string | null; progress?: number | null; opens: boolean; onOpen: () => void }): React.JSX.Element {
+export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number; live: string | null; progress?: number | null; opens: boolean; onOpen: () => void }): React.JSX.Element
+{
   const { step } = props
   const progress = props.progress ?? null
   const body = (
@@ -163,10 +169,10 @@ export function WorkflowStepRow(props: { step: SessionWorkflowStep; now: number;
       <span className="workflow__glyph" aria-label={WorkflowStepGlyphs.labelOf(step.state)}>{WorkflowStepGlyphs.of(step.state)}</span>
       <span className="workflow__step-title">{step.title}</span>
       <span className="workflow__time">{WorkflowDurations.textOf(step, props.now)}</span>
-      {(props.live ?? step.detail) !== '' && <span className="workflow__detail">{props.live ?? step.detail}</span>}
+      {(props.live ?? step.detail) !== "" && <span className="workflow__detail">{props.live ?? step.detail}</span>}
       {progress !== null && <span className="workflow__bar" role="progressbar" aria-valuemin={0} aria-valuemax={100}
         aria-valuenow={Math.round(progress * 100)}>
-        <span className="workflow__bar-fill" style={{ '--step-fraction': progress } as React.CSSProperties} /></span>}
+        <span className="workflow__bar-fill" style={{ "--step-fraction": progress } as React.CSSProperties} /></span>}
     </>
   )
   if (!props.opens)
@@ -183,13 +189,15 @@ export function WorkflowFooterNoteView(props: {
   note: WorkflowFooterNote
   busy: boolean
   onAgree: (action: SessionWorkflowAction, agreement: FinalizeAgreement) => void
-}): React.JSX.Element | null {
+}): React.JSX.Element | null
+{
   const note = props.note
   const kind = note.kind
-  switch (kind) {
-    case 'none': return null
-    case 'refused': return <p className="workflow__refusal" role="alert">{note.sentence}</p>
-    case 'agreement':
+  switch (kind)
+  {
+    case "none": return null
+    case "refused": return <p className="workflow__refusal" role="alert">{note.sentence}</p>
+    case "agreement":
       return (
         <div className="workflow__agreement" role="group" aria-label="Command agreement">
           <p>This project asks to run these commands in its worktrees before the Finish goes on:</p>
@@ -198,7 +206,7 @@ export function WorkflowFooterNoteView(props: {
             onClick={() => props.onAgree(note.action, { acknowledgeSetup: note.setup.hash })}>Agree and finish</button>
         </div>
       )
-    case 'working':
+    case "working":
       return (
         <div className="workflow__agreement" role="group" aria-label="Session still works">
           <p role="alert">{note.sentence}</p>
@@ -210,22 +218,27 @@ export function WorkflowFooterNoteView(props: {
   }
 }
 
-export class WorkflowFooterNotes {
-  static of(action: SessionWorkflowAction, answer: WorkflowPressAnswer): WorkflowFooterNote {
+export class WorkflowFooterNotes
+{
+  static of(action: SessionWorkflowAction, answer: WorkflowPressAnswer): WorkflowFooterNote
+  {
     const kind = answer.kind
-    switch (kind) {
-      case 'done': return { kind: 'none' }
-      case 'refused': return { kind: 'refused', sentence: answer.sentence }
-      case 'agreement': return { kind: 'agreement', action, setup: answer.setup }
-      case 'working': return { kind: 'working', action, sentence: answer.sentence }
+    switch (kind)
+    {
+      case "done": return { kind: "none" }
+      case "refused": return { kind: "refused", sentence: answer.sentence }
+      case "agreement": return { kind: "agreement", action, setup: answer.setup }
+      case "working": return { kind: "working", action, sentence: answer.sentence }
       default: throw new Error(`Unknown workflow press answer: ${JSON.stringify(kind satisfies never)}`)
     }
   }
 }
 
-export function useSecondTicks(enabled: boolean): number {
+export function useSecondTicks(enabled: boolean): number
+{
   const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (!enabled) return
     setNow(Date.now())
     const timer = setInterval(() => setNow(Date.now()), 1_000)
@@ -239,104 +252,123 @@ export function useSecondTicks(enabled: boolean): number {
  * value, so the pane draws again only when a line moved, never for another session's change.
  */
 export function useRunLines(
-  sessions: Pick<SnapshotStore<SessionsSnapshot>, 'current' | 'subscribe'>,
+  sessions: Pick<SnapshotStore<SessionsSnapshot>, "current" | "subscribe">,
   workflow: SessionWorkflowInfo | undefined,
-): ReadonlyMap<string, string> {
-  const runIds = WorkflowLive.runningRunsOf(workflow).join('\n')
-  const read = useCallback((): string => {
-    if (runIds === '') return ''
-    const wanted = new Set(runIds.split('\n'))
+): ReadonlyMap<string, string>
+{
+  const runIds = WorkflowLive.runningRunsOf(workflow).join("\n")
+  const read = useCallback((): string =>
+  {
+    if (runIds === "") return ""
+    const wanted = new Set(runIds.split("\n"))
     const lines = (sessions.current().snapshot?.sessions ?? [])
       .filter((session) => wanted.has(session.sessionId) && session.step !== undefined)
-      .map((session) => [session.sessionId, session.step?.text ?? ''])
+      .map((session) => [session.sessionId, session.step?.text ?? ""])
     return JSON.stringify(lines)
   }, [sessions, runIds])
   const subscribe = useCallback((listener: () => void) => sessions.subscribe(listener), [sessions])
   const value = useSyncExternalStore(subscribe, read)
-  return new Map(value === '' ? [] : JSON.parse(value) as [string, string][])
+  return new Map(value === "" ? [] : JSON.parse(value) as [string, string][])
 }
 
-export class WorkflowPlaces {
+export class WorkflowPlaces
+{
   /** The key of the newest step that waits or runs: the step whose presses are drawn under it; null when none does. */
-  static currentStepOf(workflow: SessionWorkflowInfo | undefined): string | null {
+  static currentStepOf(workflow: SessionWorkflowInfo | undefined): string | null
+  {
     return (workflow?.rounds ?? []).flatMap((round) => round.steps)
-      .filter((step) => step.state === 'waits' || step.state === 'running').at(-1)?.key ?? null
+      .filter((step) => step.state === "waits" || step.state === "running").at(-1)?.key ?? null
   }
 }
 
-export class WorkflowConflicts {
+export class WorkflowConflicts
+{
   /** A click on the conflict step brings its list into view. */
-  static reveal(list: HTMLElement | null): void {
+  static reveal(list: HTMLElement | null): void
+  {
     if (list === null) return
-    list.scrollIntoView?.({ block: 'nearest' })
+    list.scrollIntoView?.({ block: "nearest" })
     list.focus({ preventScroll: true })
   }
 }
 
-export class WorkflowLive {
+export class WorkflowLive
+{
   /** The run ids of the running steps that have a run. */
-  static runningRunsOf(workflow: SessionWorkflowInfo | undefined): string[] {
+  static runningRunsOf(workflow: SessionWorkflowInfo | undefined): string[]
+  {
     return (workflow?.rounds ?? []).flatMap((round) => round.steps)
-      .flatMap((step) => step.state === 'running' && 'runId' in step.target ? [step.target.runId] : [])
+      .flatMap((step) => step.state === "running" && "runId" in step.target ? [step.target.runId] : [])
   }
 
   /** The session's step in one line: its text, then the exact work it does. */
-  static stepTextOf(sessionStep: SessionStepInfo | null | undefined): string | null {
+  static stepTextOf(sessionStep: SessionStepInfo | null | undefined): string | null
+  {
     if (sessionStep === null || sessionStep === undefined) return null
     return sessionStep.detail === null ? sessionStep.text : `${sessionStep.text} · ${sessionStep.detail}`
   }
 
   /** The done share of a running client stage, or null where the library counted no total. */
-  static fractionOf(step: SessionWorkflowStep, sessionStep: SessionStepInfo | null | undefined): number | null {
-    if (step.state !== 'running' || step.target.kind !== 'none') return null
+  static fractionOf(step: SessionWorkflowStep, sessionStep: SessionStepInfo | null | undefined): number | null
+  {
+    if (step.state !== "running" || step.target.kind !== "none") return null
     const progress = sessionStep?.progress ?? null
     if (progress === null || progress.total === null || progress.total === 0) return null
     return Math.min(1, Math.max(0, progress.done / progress.total))
   }
 
   /** A running client stage says the session's step; a running run its last output line; anything else its detail. */
-  static textOf(step: SessionWorkflowStep, sessionStep: string | null, runLines: ReadonlyMap<string, string>): string | null {
-    if (step.state !== 'running') return null
+  static textOf(step: SessionWorkflowStep, sessionStep: string | null, runLines: ReadonlyMap<string, string>): string | null
+  {
+    if (step.state !== "running") return null
     const target = step.target
     const kind = target.kind
-    switch (kind) {
-      case 'none': return sessionStep
-      case 'run': case 'agent': case 'commit': return runLines.get(target.runId) ?? null
-      case 'conflicts': return null
+    switch (kind)
+    {
+      case "none": return sessionStep
+      case "run": case "agent": case "commit": return runLines.get(target.runId) ?? null
+      case "conflicts": return null
       default: throw new Error(`Unknown workflow target: ${JSON.stringify(kind satisfies never)}`)
     }
   }
 }
 
-export class WorkflowDurations {
-  static textOf(step: SessionWorkflowStep, now: number): string {
-    if (step.startedAt === null) return ''
-    if (step.state === 'running') return ScriptDuration.elapsedText(now - step.startedAt)
-    return step.endedAt === null ? '' : ScriptDuration.text(step.endedAt - step.startedAt)
+export class WorkflowDurations
+{
+  static textOf(step: SessionWorkflowStep, now: number): string
+  {
+    if (step.startedAt === null) return ""
+    if (step.state === "running") return ScriptDuration.elapsedText(now - step.startedAt)
+    return step.endedAt === null ? "" : ScriptDuration.text(step.endedAt - step.startedAt)
   }
 }
 
-export class WorkflowStepGlyphs {
-  static of(state: SessionWorkflowStepState): string {
-    switch (state) {
-      case 'pending': return '○'
-      case 'running': return '◐'
-      case 'done': return '✓'
-      case 'failed': return '✕'
-      case 'waits': return '!'
-      case 'skipped': return '-'
+export class WorkflowStepGlyphs
+{
+  static of(state: SessionWorkflowStepState): string
+  {
+    switch (state)
+    {
+      case "pending": return "○"
+      case "running": return "◐"
+      case "done": return "✓"
+      case "failed": return "✕"
+      case "waits": return "!"
+      case "skipped": return "-"
       default: throw new Error(`Unknown workflow step state: ${JSON.stringify(state satisfies never)}`)
     }
   }
 
-  static labelOf(state: SessionWorkflowStepState): string {
-    switch (state) {
-      case 'pending': return 'Pending'
-      case 'running': return 'Running'
-      case 'done': return 'Done'
-      case 'failed': return 'Failed'
-      case 'waits': return 'Waits for you'
-      case 'skipped': return 'Skipped'
+  static labelOf(state: SessionWorkflowStepState): string
+  {
+    switch (state)
+    {
+      case "pending": return "Pending"
+      case "running": return "Running"
+      case "done": return "Done"
+      case "failed": return "Failed"
+      case "waits": return "Waits for you"
+      case "skipped": return "Skipped"
       default: throw new Error(`Unknown workflow step state: ${JSON.stringify(state satisfies never)}`)
     }
   }

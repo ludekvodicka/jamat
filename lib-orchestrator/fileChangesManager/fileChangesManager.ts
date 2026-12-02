@@ -333,7 +333,7 @@ export class FileChangesManager {
       const groups = [
         ...this.vcsHistoryGroups(context.cwd, selection, vcsGroups, registry, baselines),
         ...this.chatHistoryGroups(context.cwd, logGroups, registry, baselines),
-      ].sort((left, right) => right.createdAt - left.createdAt)
+      ].sort((left, right) => right.createdAt - left.createdAt || left.groupId.localeCompare(right.groupId))
       const selected = selection.selected
       const pageSize = Math.min(
         FileChangesManager.maxHistoryPageSizeConst,

@@ -1,9 +1,9 @@
-import type { IDockviewPanelProps } from 'dockview'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import type { IDockviewPanelProps } from "dockview"
+import { useCallback, useEffect, useRef, useState } from "react"
 
-import { type SidebarSide, SidebarsState } from '../../../shared/sidebarsState'
-import { usePanelParameters } from './panelParameters'
-import './panelSidebar.css'
+import { type SidebarSide, SidebarsState } from "../../../shared/sidebarsState"
+import { usePanelParameters } from "./panelParameters"
+import "./panelSidebar.css"
 
 export interface PanelSidebarState {
   visible: boolean
@@ -25,13 +25,15 @@ export interface PanelSidebarHandle {
  * close and reopen for this window's lifetime. After a split each panel carries its own; a closed
  * panel's copy never reaches the window's state file.
  */
-export class PanelSidebarParams {
-  private static readonly paramsKeyConst = 'sidebar'
+export class PanelSidebarParams
+{
+  private static readonly paramsKeyConst = "sidebar"
   /** Inside SidebarsState's bounds on purpose: the widths are clamped by the same rule below. */
   private static readonly defaultWidthConst = 440
 
   /** A tab opens without one. The sidebar is something the user asks for, per tab. */
-  static default(defaultView: string | null = null): PanelSidebarState {
+  static default(defaultView: string | null = null): PanelSidebarState
+  {
     return {
       visible: false,
       width: SidebarsState.clamp(PanelSidebarParams.defaultWidthConst),
@@ -39,26 +41,28 @@ export class PanelSidebarParams {
     }
   }
 
-  static of(params: unknown, defaultView: string | null = null): PanelSidebarState {
-    if (!params || typeof params !== 'object')
+  static of(params: unknown, defaultView: string | null = null): PanelSidebarState
+  {
+    if (!params || typeof params !== "object")
       return PanelSidebarParams.default(defaultView)
     const stored = (params as Record<string, unknown>)[PanelSidebarParams.paramsKeyConst]
-    if (!stored || typeof stored !== 'object')
+    if (!stored || typeof stored !== "object")
       return PanelSidebarParams.default(defaultView)
     const state = stored as Partial<PanelSidebarState>
     return {
-      visible: typeof state.visible === 'boolean' ? state.visible : false,
-      width: typeof state.width === 'number'
+      visible: typeof state.visible === "boolean" ? state.visible : false,
+      width: typeof state.width === "number"
         ? SidebarsState.clamp(state.width)
         : SidebarsState.clamp(PanelSidebarParams.defaultWidthConst),
-      activeView: typeof state.activeView === 'string' && state.activeView
+      activeView: typeof state.activeView === "string" && state.activeView
         ? state.activeView
         : defaultView,
     }
   }
 
-  static merged(params: unknown, state: PanelSidebarState): Record<string, unknown> {
-    const current = params && typeof params === 'object' ? params as Record<string, unknown> : {}
+  static merged(params: unknown, state: PanelSidebarState): Record<string, unknown>
+  {
+    const current = params && typeof params === "object" ? params as Record<string, unknown> : {}
     return { ...current, [PanelSidebarParams.paramsKeyConst]: state }
   }
 }
@@ -66,7 +70,8 @@ export class PanelSidebarParams {
 export function usePanelSidebar(
   props: IDockviewPanelProps,
   defaultView: string | null = null,
-): PanelSidebarHandle {
+): PanelSidebarHandle
+{
   const [state, setState] = useState<PanelSidebarState>(
     () => PanelSidebarParams.of(props.params, defaultView),
   )
@@ -79,14 +84,16 @@ export function usePanelSidebar(
   // (update in place, no remount). Without this the restored state would be re-rendered into the
   // panel while the hook kept the stale one, and the next write would put the stale one back.
   const incoming = JSON.stringify(PanelSidebarParams.of(params, defaultView))
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (incoming === written.current)
       return
     written.current = incoming
     setState(JSON.parse(incoming) as PanelSidebarState)
   }, [incoming])
 
-  const store = useCallback((currentParams: unknown, next: PanelSidebarState) => {
+  const store = useCallback((currentParams: unknown, next: PanelSidebarState) =>
+  {
     written.current = JSON.stringify(next)
     setState(next)
     // `api.updateParameters` and not `panel.update`: only this path reaches the group model, which
@@ -98,7 +105,8 @@ export function usePanelSidebar(
   return {
     state,
     toggle: useCallback(
-      () => {
+      () =>
+      {
         const currentParams = currentParameters()
         const current = PanelSidebarParams.of(currentParams, defaultView)
         store(currentParams, { ...current, visible: !current.visible })
@@ -106,7 +114,8 @@ export function usePanelSidebar(
       [currentParameters, defaultView, store],
     ),
     show: useCallback(
-      () => {
+      () =>
+      {
         const currentParams = currentParameters()
         const current = PanelSidebarParams.of(currentParams, defaultView)
         if (!current.visible) store(currentParams, { ...current, visible: true })
@@ -114,7 +123,8 @@ export function usePanelSidebar(
       [currentParameters, defaultView, store],
     ),
     open: useCallback(
-      (viewKey: string) => {
+      (viewKey: string) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSidebarParams.of(currentParams, defaultView)
         store(currentParams, { ...current, visible: true, activeView: viewKey })
@@ -122,7 +132,8 @@ export function usePanelSidebar(
       [currentParameters, defaultView, store],
     ),
     resize: useCallback(
-      (width: number) => {
+      (width: number) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSidebarParams.of(currentParams, defaultView)
         store(currentParams, { ...current, width: SidebarsState.clamp(width) })
@@ -141,11 +152,12 @@ export function PanelSidebarLayout(props: {
   side: SidebarSide
   sidebar: React.ReactNode
   children: React.ReactNode
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const content = <div className="jamat-panel-sidebar__content">{props.children}</div>
-  if (props.side === 'left')
+  if (props.side === "left")
     return <div className="jamat-panel-sidebar">{props.sidebar}{content}</div>
-  else if (props.side === 'right')
+  else if (props.side === "right")
     return <div className="jamat-panel-sidebar">{content}{props.sidebar}</div>
   else
     throw new Error(`Unknown sidebar side: ${JSON.stringify(props.side)}`)

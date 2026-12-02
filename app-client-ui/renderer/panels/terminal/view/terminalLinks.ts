@@ -1,6 +1,6 @@
-import type { ILinkHandler } from '@xterm/xterm'
+import type { ILinkHandler } from "@xterm/xterm"
 
-import { AppClientUiReport } from '../../../../shared/appClientUiReport'
+import { AppClientUiReport } from "../../../../shared/appClientUiReport"
 
 /**
  * What a hyperlink an agent printed does when it is clicked.
@@ -16,12 +16,14 @@ import { AppClientUiReport } from '../../../../shared/appClientUiReport'
  * its default, so a `javascript:` or `file:` link never reaches this handler in the first place -
  * two locks, because the text comes from whatever the session decided to print.
  */
-export class TerminalLinks {
+export class TerminalLinks
+{
   static readonly handlerConst: ILinkHandler = {
     activate: (_event: MouseEvent, text: string): void => { void TerminalLinks.open(text) },
   }
 
-  private static async open(url: string): Promise<void> {
+  private static async open(url: string): Promise<void>
+  {
     const answer = await window.appClient.fileViewer.openExternal(url)
     if (!answer.ok) AppClientUiReport.error(`terminal link: ${answer.error}`)
     else if (!answer.value) AppClientUiReport.error(`terminal link refused: ${url}`)

@@ -856,4 +856,25 @@ describe('fileViewer/fileViewer', () => {
       expect(basename((await viewer.resourceAccess(resource.value.resourceId))!.path))
         .to.equal('pixel.png')
   })
+
+  it('grants a relative raster image of a document until its owner is revoked', async () => {
+    const cwd = await root()
+    await mkdir(join(cwd, 'assets'))
+    await writeFile(join(cwd, 'assets', 'pixel.png'), Buffer.from([137, 80, 78, 71]))
+    await writeFile(join(cwd, 'README.md'), '# Readme\n\n![pixel](assets/pixel.png)\n')
+    const viewer = new FileViewer()
+    const opened = await viewer.openWorkspace('window-one', 'session-one', cwd, 'README.md')
+    if (!opened.ok) throw new Error(opened.detail)
+
+    const linked = await viewer.relativeResource('window-one', opened.value.documentId, 'assets/pixel.png')
+    if (!linked.ok) throw new Error(linked.detail)
+    expect(linked.value.mimeType).to.equal('image/png')
+    expect((await viewer.resourceAccess(linked.value.resourceId))?.path)
+      .to.equal(await realpath(join(cwd, 'assets', 'pixel.png')))
+
+    viewer.revokeOwner('window-one')
+
+    expect(await viewer.text('window-one', opened.value.documentId)).to.deep.include({ ok: false })
+    expect(await viewer.resourceAccess(linked.value.resourceId)).to.equal(null)
+  })
 })

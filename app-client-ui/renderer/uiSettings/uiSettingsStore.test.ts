@@ -1,14 +1,15 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { AppClientUiBridge, IpcResult } from '../../shared/appClientUiIpc'
-import type { TerminalThemeName, UiSettingsValue } from '../../shared/uiSettings'
-import { IpcSnapshotReader } from '../ipc/ipcSnapshotReader'
-import { UiSettingsStore } from './uiSettingsStore'
-import { ControlBridgeFixture } from '../ipc/fixtures/controlBridgeFixture'
+import type { AppClientUiBridge, IpcResult } from "../../shared/appClientUiIpc"
+import type { TerminalThemeName, UiSettingsValue } from "../../shared/uiSettings"
+import { IpcSnapshotReader } from "../ipc/ipcSnapshotReader"
+import { UiSettingsStore } from "./uiSettingsStore"
+import { ControlBridgeFixture } from "../ipc/fixtures/controlBridgeFixture"
 
-describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
+describe("app-client-ui/renderer/uiSettings/uiSettingsStore", () =>
+{
   /** The two members of the bridge the store reaches, typed off it so a rename is a compile error. */
-  type UiBridgeStub = Pick<AppClientUiBridge, 'control' | 'onUiSettingsChanged'>
+  type UiBridgeStub = Pick<AppClientUiBridge, "control" | "onUiSettingsChanged">
 
   interface Harness {
     /** The main process saying "something changed"; the answer is the read it schedules. */
@@ -22,9 +23,10 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
   function value(
     fontScalePercent: number,
     terminalFontScalePercent = 100,
-    terminalTheme: TerminalThemeName = 'original',
+    terminalTheme: TerminalThemeName = "original",
     fileViewerFontScalePercent = 100,
-  ): UiSettingsValue {
+  ): UiSettingsValue
+  {
     return {
       fontScalePercent,
       fileViewerFontScalePercent,
@@ -42,30 +44,35 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
     }
   }
 
-  function scale(): string {
-    return document.documentElement.style.getPropertyValue('--ui-font-scale')
+  function scale(): string
+  {
+    return document.documentElement.style.getPropertyValue("--ui-font-scale")
   }
 
   /** The viewer's own multiplier, which its body applies on top of the one above. */
-  function viewerScale(): string {
-    return document.documentElement.style.getPropertyValue('--file-viewer-font-scale')
+  function viewerScale(): string
+  {
+    return document.documentElement.style.getPropertyValue("--file-viewer-font-scale")
   }
 
   /** The name `tokens.css` selects the terminal's pair by; the store writes it and nothing else. */
-  function palette(): string | undefined {
+  function palette(): string | undefined
+  {
     return document.documentElement.dataset.terminalTheme
   }
 
-  function harness(): Harness {
+  function harness(): Harness
+  {
     const pending: ((result: IpcResult<UiSettingsValue>) => void)[] = []
     let notify: (() => void) | null = null
     const stub: UiBridgeStub = {
       control: ControlBridgeFixture.routes({
-        'uiSettings.get': {
+        "uiSettings.get": {
           value: () => new Promise<IpcResult<UiSettingsValue>>((resolve) => pending.push(resolve)),
         },
       }),
-      onUiSettingsChanged: (callback) => {
+      onUiSettingsChanged: (callback) =>
+      {
         notify = callback
         return () => { notify = null }
       },
@@ -74,7 +81,8 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
     running = UiSettingsStore.start()
     return {
       push: () => notify?.(),
-      answer: async (next) => {
+      answer: async (next) =>
+      {
         pending.shift()?.({ ok: true, value: next })
         await vi.advanceTimersByTimeAsync(0)
       },
@@ -82,36 +90,40 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
   }
 
   /** A push is coalesced before the read goes out, so the wait is the reader's own window. */
-  async function pushed(context: Harness, next: UiSettingsValue): Promise<void> {
+  async function pushed(context: Harness, next: UiSettingsValue): Promise<void>
+  {
     context.push()
     await vi.advanceTimersByTimeAsync(IpcSnapshotReader.coalesceMillisecondsConst)
     await context.answer(next)
   }
 
-  beforeEach(() => {
+  beforeEach(() =>
+  {
     vi.useFakeTimers()
   })
 
   // The store is one object for the whole document, so each test hands the next one a clean one.
   // `reset` and not `clearPreview`: the state here is static, and dropping the preview alone leaves
   // the next test reading this one's `persisted` as if it had come from disk.
-  afterEach(() => {
+  afterEach(() =>
+  {
     running?.()
     running = null
     UiSettingsStore.reset()
-    document.documentElement.style.removeProperty('--ui-font-scale')
-    document.documentElement.style.removeProperty('--file-viewer-font-scale')
+    document.documentElement.style.removeProperty("--ui-font-scale")
+    document.documentElement.style.removeProperty("--file-viewer-font-scale")
     delete document.documentElement.dataset.terminalTheme
     delete (window as unknown as { appClient?: unknown }).appClient
     vi.useRealTimers()
   })
 
-  it('turns the percentage that arrives into the one property it sets', async () => {
+  it("turns the percentage that arrives into the one property it sets", async () =>
+  {
     const context = harness()
 
     await context.answer(value(115))
 
-    expect(scale()).toBe('1.15')
+    expect(scale()).toBe("1.15")
     expect(UiSettingsStore.current()).toEqual(value(115))
   })
 
@@ -120,32 +132,34 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
    * when it is 1: a document that left it out would fall back to the token's default, which is the
    * same number today and stops being one the moment the default moves.
    */
-  it('writes the file viewer scale beside the interface one', async () => {
+  it("writes the file viewer scale beside the interface one", async () =>
+  {
     const context = harness()
 
-    await context.answer(value(115, 100, 'original', 130))
+    await context.answer(value(115, 100, "original", 130))
 
-    expect(scale()).toBe('1.15')
-    expect(viewerScale()).toBe('1.3')
+    expect(scale()).toBe("1.15")
+    expect(viewerScale()).toBe("1.3")
 
-    UiSettingsStore.preview(value(115, 100, 'original', 70))
-    expect(viewerScale()).toBe('0.7')
+    UiSettingsStore.preview(value(115, 100, "original", 70))
+    expect(viewerScale()).toBe("0.7")
 
     UiSettingsStore.clearPreview()
-    expect(viewerScale()).toBe('1.3')
+    expect(viewerScale()).toBe("1.3")
   })
 
   // The three fields are one value, so a preview differing in the viewer's scale alone is still not
   // the value that was written, and repainting over it would resize a file somebody is reading.
-  it('tells a preview apart by the file viewer scale as well', async () => {
+  it("tells a preview apart by the file viewer scale as well", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
-    UiSettingsStore.preview(value(100, 100, 'original', 140))
+    UiSettingsStore.preview(value(100, 100, "original", 140))
 
-    UiSettingsStore.committed(value(100, 100, 'original', 120))
+    UiSettingsStore.committed(value(100, 100, "original", 120))
 
-    expect(viewerScale()).toBe('1.4')
-    expect(UiSettingsStore.current()).toEqual(value(100, 100, 'original', 140))
+    expect(viewerScale()).toBe("1.4")
+    expect(UiSettingsStore.current()).toEqual(value(100, 100, "original", 140))
   })
 
   /**
@@ -153,42 +167,46 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
    * `tokens.css`'s, keyed off this attribute, so a preview repaints the panel around every canvas
    * without a colour passing through here. Dropping it puts back what is on disk, like the scale.
    */
-  it('writes the chosen palette onto the document as a name', async () => {
+  it("writes the chosen palette onto the document as a name", async () =>
+  {
     const context = harness()
 
-    await context.answer(value(100, 100, 'soft'))
-    expect(palette()).toBe('soft')
+    await context.answer(value(100, 100, "soft"))
+    expect(palette()).toBe("soft")
 
-    UiSettingsStore.preview(value(100, 100, 'vscodeDark'))
-    expect(palette()).toBe('vscodeDark')
+    UiSettingsStore.preview(value(100, 100, "vscodeDark"))
+    expect(palette()).toBe("vscodeDark")
 
     UiSettingsStore.clearPreview()
-    expect(palette()).toBe('soft')
+    expect(palette()).toBe("soft")
   })
 
-  it('applies a preview at once, without anything being written', () => {
+  it("applies a preview at once, without anything being written", () =>
+  {
     harness()
 
     UiSettingsStore.preview(value(130))
 
-    expect(scale()).toBe('1.3')
+    expect(scale()).toBe("1.3")
     expect(UiSettingsStore.current()).toEqual(value(130))
   })
 
   // The save of the other window arrives on the same channel as this one's own.
-  it('leaves an active preview alone when a persisted value arrives', async () => {
+  it("leaves an active preview alone when a persisted value arrives", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     UiSettingsStore.preview(value(130))
 
     await pushed(context, value(115))
 
-    expect(scale()).toBe('1.3')
+    expect(scale()).toBe("1.3")
     expect(UiSettingsStore.current()).toEqual(value(130))
   })
 
   // The write of this window itself, which must not wait for the reader to bring it back around.
-  it('keeps what was committed here when the preview is later dropped', async () => {
+  it("keeps what was committed here when the preview is later dropped", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     UiSettingsStore.preview(value(130))
@@ -196,13 +214,14 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
     UiSettingsStore.committed(value(130))
     UiSettingsStore.clearPreview()
 
-    expect(scale()).toBe('1.3')
+    expect(scale()).toBe("1.3")
     expect(UiSettingsStore.current()).toEqual(value(130))
   })
 
   // The write left at 130 and the slider went on to 145 before the answer came back. Repainting the
   // window at what was written would leave it one size while the sliders and the readout say another.
-  it('keeps a preview that is not the value it is being told was written', async () => {
+  it("keeps a preview that is not the value it is being told was written", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     UiSettingsStore.preview(value(130))
@@ -210,29 +229,31 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
 
     UiSettingsStore.committed(value(130))
 
-    expect(scale()).toBe('1.45')
+    expect(scale()).toBe("1.45")
     expect(UiSettingsStore.current()).toEqual(value(145))
     // What was written is remembered all the same, so dropping the preview lands on it.
     UiSettingsStore.clearPreview()
-    expect(scale()).toBe('1.3')
+    expect(scale()).toBe("1.3")
   })
 
   // The theme rides the same value as the two sizes: a preview differing in it alone is still not
   // what was written, and repainting over it would leave the terminals in colours the combobox in
   // front of them no longer shows.
-  it('tells a preview apart by its theme as well as by its sizes', async () => {
+  it("tells a preview apart by its theme as well as by its sizes", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
-    UiSettingsStore.preview(value(100, 100, 'vscodeDark'))
+    UiSettingsStore.preview(value(100, 100, "vscodeDark"))
 
-    UiSettingsStore.committed(value(100, 100, 'soft'))
+    UiSettingsStore.committed(value(100, 100, "soft"))
 
-    expect(UiSettingsStore.current()).toEqual(value(100, 100, 'vscodeDark'))
+    expect(UiSettingsStore.current()).toEqual(value(100, 100, "vscodeDark"))
   })
 
   // A cleared nesting box is a preview like a size: the tree draws it, so a write that did not
   // carry it must not take it away. An absent key and true are the same answer.
-  it('tells a preview apart by a nesting toggle, and reads an absent one as nested', async () => {
+  it("tells a preview apart by a nesting toggle, and reads an absent one as nested", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     const cleared = { ...value(100), sessionsNestWorktrees: false }
@@ -259,7 +280,8 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
 
   // The other half of the same rule: the preview WAS this write, so it goes, and the read that
   // arrives a tenth of a second later is applied rather than held off by a preview nobody dropped.
-  it('lets the next read through once the preview was the value it wrote', async () => {
+  it("lets the next read through once the preview was the value it wrote", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     UiSettingsStore.preview(value(130))
@@ -267,11 +289,12 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
     UiSettingsStore.committed(value(130))
     await pushed(context, value(115))
 
-    expect(scale()).toBe('1.15')
+    expect(scale()).toBe("1.15")
     expect(UiSettingsStore.current()).toEqual(value(115))
   })
 
-  it('drops the preview onto the value that arrived while it was up', async () => {
+  it("drops the preview onto the value that arrived while it was up", async () =>
+  {
     const context = harness()
     await context.answer(value(100))
     UiSettingsStore.preview(value(130))
@@ -279,12 +302,13 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
 
     UiSettingsStore.clearPreview()
 
-    expect(scale()).toBe('1.15')
+    expect(scale()).toBe("1.15")
     expect(UiSettingsStore.current()).toEqual(value(115))
   })
 
   // The terminal hears about its own half of the value here and nowhere else.
-  it('hands every subscriber what it applied', async () => {
+  it("hands every subscriber what it applied", async () =>
+  {
     const context = harness()
     const seen: UiSettingsValue[] = []
     const unsubscribe = UiSettingsStore.subscribe((next) => seen.push(next))
@@ -299,7 +323,8 @@ describe('app-client-ui/renderer/uiSettings/uiSettingsStore', () => {
 
   // Last on purpose: it reads whatever every test above it left in the statics, so it is the one
   // that fails if the cleanup ever stops putting them back.
-  it('starts where a fresh document starts, whatever ran before it', () => {
+  it("starts where a fresh document starts, whatever ran before it", () =>
+  {
     harness()
 
     expect(UiSettingsStore.current()).toEqual(value(100))

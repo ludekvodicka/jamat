@@ -1,8 +1,8 @@
-import { useState } from 'react'
+import { useState } from "react"
 
-import type { SessionScriptOutput, SessionScriptRunState } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { ErrorText } from '../../shared/errorText'
-import { useFollowEnd } from './useFollowEnd'
+import type { SessionScriptOutput, SessionScriptRunState } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { ErrorText } from "../../shared/errorText"
+import { useFollowEnd } from "./useFollowEnd"
 
 export function ScriptOutputView(props: {
   output: SessionScriptOutput
@@ -11,22 +11,29 @@ export function ScriptOutputView(props: {
   error?: string
   openTerminal?: (runId: string) => Promise<string | null>
   onClose?: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { output } = props
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const [opening, setOpening] = useState(false)
   useFollowEnd(body)
 
-  const openTerminal = async (): Promise<void> => {
+  const openTerminal = async (): Promise<void> =>
+  {
     if (opening || output.terminal === null || !props.openTerminal) return
     setOpening(true)
     setOpenError(null)
-    try {
+    try
+    {
       setOpenError(await props.openTerminal(props.runId))
-    } catch (thrown) {
+    }
+    catch (thrown)
+    {
       setOpenError(ErrorText.of(thrown))
-    } finally {
+    }
+    finally
+    {
       setOpening(false)
     }
   }
@@ -39,40 +46,45 @@ export function ScriptOutputView(props: {
             onClick={props.onClose}>Close log</button>}
         </div>
         <div className="task-view__facts" data-state={output.state}>
-          {output.stateWord ?? ScriptOutputText.stateOf(output.state)} · {output.source === 'log' && output.logReason !== undefined ? 'Log unavailable' : ScriptOutputText.sourceOf(output.source)}
+          {output.stateWord ?? ScriptOutputText.stateOf(output.state)} · {output.source === "log" && output.logReason !== undefined ? "Log unavailable" : ScriptOutputText.sourceOf(output.source)}
         </div>
         {props.openTerminal && output.terminal !== null && <button className="task-view__more" type="button" disabled={opening}
           onClick={() => { void openTerminal() }}>Open terminal</button>}
         {props.error !== undefined && <p className="task-view__note task-view__failed">{props.error}</p>}
         {openError !== null && <p className="task-view__note task-view__failed">{openError}</p>}
-        {output.failureReason !== undefined && <p className={output.state === 'stopped' ? 'task-view__note' : 'task-view__note task-view__failed'}>{output.failureReason}</p>}
+        {output.failureReason !== undefined && <p className={output.state === "stopped" ? "task-view__note" : "task-view__note task-view__failed"}>{output.failureReason}</p>}
         {output.logReason !== undefined && <p className="task-view__note">{output.logReason}</p>}
       </header>
       <div className="task-view__entries" ref={setBody}>
         {output.lines.length === 0
-          ? <p className="task-view__note">{output.state === 'running' ? 'No output yet.' : 'No output.'}</p>
-          : <div className="task-view__text" data-testid="script-output-text">{output.lines.join('\n')}</div>}
+          ? <p className="task-view__note">{output.state === "running" ? "No output yet." : "No output."}</p>
+          : <div className="task-view__text" data-testid="script-output-text">{output.lines.join("\n")}</div>}
       </div>
     </div>
   )
 }
 
-class ScriptOutputText {
-  static stateOf(state: SessionScriptRunState): string {
-    switch (state) {
-      case 'running': return 'Running'
-      case 'succeeded': return 'Succeeded'
-      case 'failed': return 'Failed'
-      case 'stopped': return 'Stopped'
-      case 'lost': return 'Lost'
+class ScriptOutputText
+{
+  static stateOf(state: SessionScriptRunState): string
+  {
+    switch (state)
+    {
+      case "running": return "Running"
+      case "succeeded": return "Succeeded"
+      case "failed": return "Failed"
+      case "stopped": return "Stopped"
+      case "lost": return "Lost"
       default: throw new Error(`Unknown script state: ${JSON.stringify(state satisfies never)}`)
     }
   }
 
-  static sourceOf(source: SessionScriptOutput['source']): string {
-    switch (source) {
-      case 'live': return 'Live output'
-      case 'log': return 'Saved log'
+  static sourceOf(source: SessionScriptOutput["source"]): string
+  {
+    switch (source)
+    {
+      case "live": return "Live output"
+      case "log": return "Saved log"
       default: throw new Error(`Unknown script output source: ${JSON.stringify(source satisfies never)}`)
     }
   }

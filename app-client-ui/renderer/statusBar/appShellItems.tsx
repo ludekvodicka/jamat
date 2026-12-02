@@ -1,28 +1,29 @@
-import type { RateMonitorSnapshot } from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
-import type { AttentionSnapshot } from '../../shared/attention'
-import type { AppInfo } from '../../shared/appClientUiIpc'
-import type { AutoUpdateApi } from '../../shared/electron/autoUpdate/common/autoUpdateApi'
-import type { WindowInfo } from '../../shared/windowInfo'
-import type { SessionCompact } from '../contextCompaction/sessionCompact'
-import { SnapshotStore } from '../ipc/snapshotStore'
-import type { AppShellHostStatus } from '../shell/appShell.types'
-import { HostStatusItem } from './hostStatusItem'
-import { CurrentProjectItem, type CurrentProject } from './currentProjectItem'
-import { RateStatusItem, type RateStatusPorts } from './rateStatusItem'
-import { SessionModelItem } from './sessionModelItem'
-import type { SessionModelCurrent } from '../sessionModel/sessionModelStore'
-import type { StatusBarItem } from './statusBar'
-import { UpdateStatusItem, VersionStatusItem } from './updateStatusItem'
-import { AgentCliUpdateStatusItem, type AgentCliUpdatePorts } from './agentCliUpdateStatusItem'
-import { AttentionStatusItem, type AttentionStatusPorts } from './attentionStatusItem'
-import type { ActiveAgentTerminal } from './useActiveAgentTerminal'
+import type { RateMonitorSnapshot } from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
+import type { AttentionSnapshot } from "../../shared/attention"
+import type { AppInfo } from "../../shared/appClientUiIpc"
+import type { AutoUpdateApi } from "../../shared/electron/autoUpdate/common/autoUpdateApi"
+import type { WindowInfo } from "../../shared/windowInfo"
+import type { SessionCompact } from "../contextCompaction/sessionCompact"
+import { SnapshotStore } from "../ipc/snapshotStore"
+import type { AppShellHostStatus } from "../shell/appShell.types"
+import { HostStatusItem } from "./hostStatusItem"
+import { CurrentProjectItem, type CurrentProject } from "./currentProjectItem"
+import { RateStatusItem, type RateStatusPorts } from "./rateStatusItem"
+import { SessionModelItem } from "./sessionModelItem"
+import type { SessionModelCurrent } from "../sessionModel/sessionModelStore"
+import type { StatusBarItem } from "./statusBar"
+import { UpdateStatusItem, VersionStatusItem } from "./updateStatusItem"
+import { AgentCliUpdateStatusItem, type AgentCliUpdatePorts } from "./agentCliUpdateStatusItem"
+import { AttentionStatusItem, type AttentionStatusPorts } from "./attentionStatusItem"
+import type { ActiveAgentTerminal } from "./useActiveAgentTerminal"
 
 /**
  * What a workspace's status bar carries, on each side. Beside the bar it fills rather than in the
  * shell that calls it: it draws items and reads nothing, which is the bar's own job, and the shell
  * was the only place anybody could find it.
  */
-export class AppShellItems {
+export class AppShellItems
+{
   /**
    * The version, the update beside it, and the Host: all three say what this window is running on,
    * so they are read in one place rather than one at each end of the bar. The Host and update items
@@ -35,20 +36,21 @@ export class AppShellItems {
     hostStatus: AppShellHostStatus | null,
     currentProject: CurrentProject | null,
     cliUpdates: AgentCliUpdatePorts,
-  ): readonly StatusBarItem[] {
+  ): readonly StatusBarItem[]
+  {
     const items: StatusBarItem[] = []
     // Before app:info answers there is no version to draw, rather than a placeholder reading.
     if (appInfo)
-      items.push({ key: 'version', node: <VersionStatusItem version={appInfo.appVersion} api={update} /> })
-    items.push({ key: 'update', node: <UpdateStatusItem api={update} /> })
-    items.push({ key: 'cli-updates', node: <AgentCliUpdateStatusItem ports={cliUpdates} /> })
+      items.push({ key: "version", node: <VersionStatusItem version={appInfo.appVersion} api={update} /> })
+    items.push({ key: "update", node: <UpdateStatusItem api={update} /> })
+    items.push({ key: "cli-updates", node: <AgentCliUpdateStatusItem ports={cliUpdates} /> })
     if (hostStatus !== null)
       items.push({
-        key: 'host',
+        key: "host",
         node: <HostStatusItem ports={hostStatus.ports} snapshotStore={hostStatus.snapshot} />,
       })
     if (currentProject !== null)
-      items.push({ key: 'project', node: <CurrentProjectItem current={currentProject} /> })
+      items.push({ key: "project", node: <CurrentProjectItem current={currentProject} /> })
     return items
   }
 
@@ -86,18 +88,20 @@ export class AppShellItems {
       rate: { ports: RateStatusPorts; store: SnapshotStore<RateMonitorSnapshot> }
       attention: { snapshot: AttentionSnapshot | null; ports: AttentionStatusPorts }
     },
-  ): readonly StatusBarItem[] {
+  ): readonly StatusBarItem[]
+  {
     const items: StatusBarItem[] = []
     if (windowInfo?.name !== null && windowInfo?.name !== undefined)
-      items.push({ key: 'window', node: <span>{windowInfo.name}</span> })
-    if (focus !== null) {
+      items.push({ key: "window", node: <span>{windowInfo.name}</span> })
+    if (focus !== null)
+    {
       if (widgets.sessionModel !== null)
         items.push({
-          key: 'session-model',
+          key: "session-model",
           node: <SessionModelItem reading={widgets.sessionModel} compact={widgets.compact} />,
         })
-      if (!focus.remoteEndpointId && (focus.agentId === 'claude' || focus.agentId === 'codex' || focus.agentId === 'antigravity')) items.push({
-        key: 'rate',
+      if (!focus.remoteEndpointId && (focus.agentId === "claude" || focus.agentId === "codex" || focus.agentId === "antigravity")) items.push({
+        key: "rate",
         node: (
           <RateStatusItem
             agentId={focus.agentId}
@@ -109,10 +113,10 @@ export class AppShellItems {
       })
     }
     if (appInfo)
-      items.push({ key: 'channel', node: <span>{appInfo.runtimeChannel}</span> })
+      items.push({ key: "channel", node: <span>{appInfo.runtimeChannel}</span> })
     const waiting = widgets.attention.snapshot?.items ?? []
     if (waiting.length > 0)
-      items.push({ key: 'attention', node: <AttentionStatusItem items={waiting} ports={widgets.attention.ports} /> })
+      items.push({ key: "attention", node: <AttentionStatusItem items={waiting} ports={widgets.attention.ports} /> })
     return items
   }
 }

@@ -1,1 +1,1 @@
-export type { ContextCompactionCooldown } from '../../lib-orchestrator/clientApi/contextCompactionCooldown'
+export type { ContextCompactionCooldown } from "../../lib-orchestrator/clientApi/contextCompactionCooldown"

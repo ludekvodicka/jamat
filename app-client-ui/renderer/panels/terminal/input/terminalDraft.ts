@@ -1,5 +1,5 @@
-import { TerminalInterrupt } from './terminalInterrupt'
-import { TerminalPromptNewline } from './terminalPromptNewline'
+import { TerminalInterrupt } from "./terminalInterrupt"
+import { TerminalPromptNewline } from "./terminalPromptNewline"
 
 /**
  * How many characters a person has standing in an agent's prompt, counted from the bytes their keys
@@ -21,11 +21,12 @@ import { TerminalPromptNewline } from './terminalPromptNewline'
  * The wrapper around pasted text is one of them, which is why a paste needs no case of its own: the
  * markers are stripped with every other sequence and the text between them is counted as typed.
  */
-export class TerminalDraft {
+export class TerminalDraft
+{
   /** xterm sends CR for Enter, and it is the only thing here that submits a line. */
-  private static readonly submitConst = '\r'
+  private static readonly submitConst = "\r"
   /** Ctrl+C, Ctrl+U and a bare Escape each leave an agent's prompt empty. */
-  private static readonly clearConst = ['\x03', '\x15', '\x1b']
+  private static readonly clearConst = ["\x03", "\x15", "\x1b"]
   // CSI parameters include < (mouse) and > (device replies); OSC replies carry printable payloads.
   // eslint-disable-next-line no-control-regex -- strips terminal ANSI CSI/OSC escape sequences
   private static readonly escapeConst = /\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~]|O.|.)/g
@@ -34,20 +35,23 @@ export class TerminalDraft {
   // eslint-disable-next-line no-control-regex -- matches BS and DEL keystrokes
   private static readonly deleteConst = /[\x08\x7f]/
 
-  static after(characters: number, data: string): number {
+  static after(characters: number, data: string): number
+  {
     if (data === TerminalDraft.submitConst) return 0
     if (TerminalDraft.clearConst.includes(data)) return 0
     if (TerminalInterrupt.isSequence(data)) return 0
     if (TerminalPromptNewline.isSequence(data)) return characters + 1
     let next = characters
-    for (const character of data.replace(TerminalDraft.escapeConst, '')) {
+    for (const character of data.replace(TerminalDraft.escapeConst, ""))
+    {
       if (TerminalDraft.deleteConst.test(character)) next -= 1
-      else if (character >= ' ') next += 1
+      else if (character >= " ") next += 1
     }
     return Math.max(0, next)
   }
 
-  static isReport(data: string): boolean {
+  static isReport(data: string): boolean
+  {
     return TerminalDraft.reportConst.test(data)
   }
 }

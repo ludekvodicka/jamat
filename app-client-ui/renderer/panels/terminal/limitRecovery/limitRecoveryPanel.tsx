@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState } from "react"
 
 import type {
   LimitRecoveryAction,
   SessionLimitRecoveryInfo,
-} from '../../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types'
-import { LimitRecoveryText } from './limitRecoveryText'
-import './limitRecoveryPanel.css'
+} from "../../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types"
+import { LimitRecoveryText } from "./limitRecoveryText"
+import "./limitRecoveryPanel.css"
 
 /**
  * The usage-limit popup of one terminal tab. It draws the state the orchestrator owns and ticks its
@@ -14,18 +14,21 @@ import './limitRecoveryPanel.css'
 export function LimitRecoveryPanel(props: {
   info: SessionLimitRecoveryInfo
   act?: (action: LimitRecoveryAction) => Promise<string | null>
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [now, setNow] = useState(() => Date.now())
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  useEffect(() => {
+  useEffect(() =>
+  {
     const timer = setInterval(() => setNow(Date.now()), 1_000)
     return () => clearInterval(timer)
   }, [])
   useEffect(() => setError(null), [props.info.state])
   const view = LimitRecoveryText.of(props.info, now)
   const act = props.act
-  const press = async (action: LimitRecoveryAction): Promise<void> => {
+  const press = async (action: LimitRecoveryAction): Promise<void> =>
+  {
     if (act === undefined) return
     setBusy(true)
     try { setError(await act(action)) }

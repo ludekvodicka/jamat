@@ -1,4 +1,4 @@
-import { AppCommands, type BareCommandId, type CommandDescriptor } from '../../shared/commands'
+import { AppCommands, type BareCommandId, type CommandDescriptor } from "../../shared/commands"
 
 /** One stroke of a chord, as the catalog spells it and as a keydown is compared against it. */
 interface ChordStroke {
@@ -24,7 +24,8 @@ interface ChordStroke {
  * It consumes what it acts on, propagation included: the leader arrives while a terminal has the
  * focus, and a stroke left to travel would reach xterm and be sent to the agent as `ESC t`.
  */
-export class ShellChord {
+export class ShellChord
+{
   /** How long the second stroke has. V1's window, and long enough that it is not a race. */
   static readonly windowMillisecondsConst = 1_500
 
@@ -35,7 +36,8 @@ export class ShellChord {
   /** When the leader was pressed, or null while no chord is open. */
   private armedAt: number | null = null
 
-  constructor(run: (id: BareCommandId) => void, now: () => number = Date.now) {
+  constructor(run: (id: BareCommandId) => void, now: () => number = Date.now)
+  {
     this.run = run
     this.now = now
     const parsed = ShellChord.fromCatalog()
@@ -44,18 +46,21 @@ export class ShellChord {
   }
 
   /** Capture, so the stroke is taken before the focused element - a terminal - can read it. */
-  start(): () => void {
-    const listener = (event: KeyboardEvent): void => {
+  start(): () => void
+  {
+    const listener = (event: KeyboardEvent): void =>
+    {
       if (!this.handle(event)) return
       event.preventDefault()
       event.stopPropagation()
     }
-    window.addEventListener('keydown', listener, true)
-    return () => window.removeEventListener('keydown', listener, true)
+    window.addEventListener("keydown", listener, true)
+    return () => window.removeEventListener("keydown", listener, true)
   }
 
   /** true = this stroke belonged to the chord and must go no further. */
-  handle(event: KeyboardEvent): boolean {
+  handle(event: KeyboardEvent): boolean
+  {
     // A modifier of its own is not a stroke: holding Alt down across both halves fires `Alt` before
     // the letter, and treating that as "something else was pressed" would cancel every chord typed
     // the way the menu spells it.
@@ -64,9 +69,11 @@ export class ShellChord {
       && this.now() - this.armedAt <= ShellChord.windowMillisecondsConst
     // Any stroke closes the chord, including the one that completes it and the one that abandons it.
     this.armedAt = null
-    if (open) {
+    if (open)
+    {
       const command = this.commands.find((entry) => ShellChord.matches(entry.stroke, event))
-      if (command !== undefined) {
+      if (command !== undefined)
+      {
         this.run(command.id)
         return true
       }
@@ -85,12 +92,14 @@ export class ShellChord {
   private static fromCatalog(): {
     leader: ChordStroke
     commands: readonly { stroke: ChordStroke; id: BareCommandId }[]
-  } {
+  }
+  {
     let leader: ChordStroke | null = null
     const commands: { stroke: ChordStroke; id: BareCommandId }[] = []
-    for (const descriptor of AppCommands.all()) {
+    for (const descriptor of AppCommands.all())
+    {
       if (descriptor.chord === undefined) continue
-      const strokes = descriptor.chord.split(' ').map((stroke) => ShellChord.strokeOf(stroke))
+      const strokes = descriptor.chord.split(" ").map((stroke) => ShellChord.strokeOf(stroke))
       if (strokes.length !== 2)
         throw new Error(`A chord is two strokes: ${descriptor.id} declares ${descriptor.chord}`)
       if (leader !== null && !ShellChord.sameStroke(leader, strokes[0]))
@@ -99,7 +108,7 @@ export class ShellChord {
       commands.push({ stroke: strokes[1], id: ShellChord.bareIdOf(descriptor) })
     }
     if (leader === null)
-      throw new Error('The catalog declares no chord')
+      throw new Error("The catalog declares no chord")
     return { leader, commands }
   }
 
@@ -107,32 +116,35 @@ export class ShellChord {
    * A command needing a value cannot be delivered by a keystroke: the stroke carries none, and
    * `CommandRegistry.execute` takes the bare ids for exactly that reason.
    */
-  private static bareIdOf(descriptor: CommandDescriptor): BareCommandId {
+  private static bareIdOf(descriptor: CommandDescriptor): BareCommandId
+  {
     if (descriptor.carriesValue)
       throw new Error(`A chord cannot carry a value: ${descriptor.id}`)
     return descriptor.id as BareCommandId
   }
 
   /** Electron's own spelling, which is what the catalog holds: `Alt+T`, `Ctrl+Shift+K`. */
-  private static strokeOf(part: string): ChordStroke {
-    const names = part.split('+')
-    const key = names[names.length - 1]?.toLowerCase() ?? ''
-    if (key === '')
+  private static strokeOf(part: string): ChordStroke
+  {
+    const names = part.split("+")
+    const key = names[names.length - 1]?.toLowerCase() ?? ""
+    if (key === "")
       throw new Error(`A chord stroke names no key: ${part}`)
     const modifiers = names.slice(0, -1).map((name) => name.toLowerCase())
     for (const modifier of modifiers)
-      if (modifier !== 'alt' && modifier !== 'ctrl' && modifier !== 'shift')
+      if (modifier !== "alt" && modifier !== "ctrl" && modifier !== "shift")
         throw new Error(`A chord stroke carries an unknown modifier: ${part}`)
     return {
-      alt: modifiers.includes('alt'),
-      ctrl: modifiers.includes('ctrl'),
-      shift: modifiers.includes('shift'),
+      alt: modifiers.includes("alt"),
+      ctrl: modifiers.includes("ctrl"),
+      shift: modifiers.includes("shift"),
       key,
     }
   }
 
   /** Exact, so `Ctrl+Alt+T` is somebody else's key and travels on. */
-  private static matches(stroke: ChordStroke, event: KeyboardEvent): boolean {
+  private static matches(stroke: ChordStroke, event: KeyboardEvent): boolean
+  {
     return event.altKey === stroke.alt
       && event.ctrlKey === stroke.ctrl
       && event.shiftKey === stroke.shift
@@ -140,12 +152,14 @@ export class ShellChord {
       && event.key.toLowerCase() === stroke.key
   }
 
-  private static sameStroke(one: ChordStroke, other: ChordStroke): boolean {
+  private static sameStroke(one: ChordStroke, other: ChordStroke): boolean
+  {
     return one.alt === other.alt && one.ctrl === other.ctrl
       && one.shift === other.shift && one.key === other.key
   }
 
-  private static isModifier(key: string): boolean {
-    return key === 'Alt' || key === 'Control' || key === 'Shift' || key === 'Meta'
+  private static isModifier(key: string): boolean
+  {
+    return key === "Alt" || key === "Control" || key === "Shift" || key === "Meta"
   }
 }

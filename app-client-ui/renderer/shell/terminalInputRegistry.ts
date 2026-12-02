@@ -1,8 +1,8 @@
-import type { SessionPromptInsertRefusal } from '../../../lib-orchestrator/sessionManager/sessionPromptInsert'
+import type { SessionPromptInsertRefusal } from "../../../lib-orchestrator/sessionManager/sessionPromptInsert"
 
-export type PromptInsertResult = { ok: true } | { ok: false; reason: SessionPromptInsertRefusal | 'not-writable' }
+export type PromptInsertResult = { ok: true } | { ok: false; reason: SessionPromptInsertRefusal | "not-writable" }
 /** `insert` leaves the text standing in the prompt; `submit` presses Enter after it. */
-export type PromptInsertMode = 'insert' | 'submit'
+export type PromptInsertMode = "insert" | "submit"
 export type PromptInsertTarget = (text: string, mode: PromptInsertMode) => PromptInsertResult
 
 export interface TerminalInputTarget {
@@ -33,8 +33,9 @@ export interface TerminalInputOptions {
  * refuses while its surface is not live, and the main process's ownership check on `terminal:input`
  * is the last gate under both.
  */
-export class TerminalInputRegistry {
-  static readonly enterConst = '\r'
+export class TerminalInputRegistry
+{
+  static readonly enterConst = "\r"
   // Codex treats Enter as pasted text until the synthetic command burst has settled.
   static readonly enterDelayMillisecondsConst = 100
 
@@ -42,62 +43,74 @@ export class TerminalInputRegistry {
   private readonly promptTargets: Map<string, PromptInsertTarget>
   private readonly promptListeners: Set<() => void>
 
-  constructor() {
+  constructor()
+  {
     this.promptTargets = new Map()
     this.promptListeners = new Set()
   }
 
-  registerPrompt(sessionId: string, target: PromptInsertTarget): () => void {
+  registerPrompt(sessionId: string, target: PromptInsertTarget): () => void
+  {
     this.promptTargets.set(sessionId, target)
     for (const listener of this.promptListeners) listener()
-    return () => {
+    return () =>
+    {
       if (this.promptTargets.get(sessionId) !== target) return
       this.promptTargets.delete(sessionId)
       for (const listener of this.promptListeners) listener()
     }
   }
 
-  promptTarget(sessionId: string): PromptInsertTarget | undefined {
+  promptTarget(sessionId: string): PromptInsertTarget | undefined
+  {
     return this.promptTargets.get(sessionId)
   }
 
-  subscribePrompts(listener: () => void): () => void {
+  subscribePrompts(listener: () => void): () => void
+  {
     this.promptListeners.add(listener)
     return () => { this.promptListeners.delete(listener) }
   }
 
   /** The returned function retires THIS registration alone: a late unmount cannot delete a newer one. */
-  register(sessionId: string, target: TerminalInputTarget): () => void {
+  register(sessionId: string, target: TerminalInputTarget): () => void
+  {
     this.targets.set(sessionId, target)
-    return () => {
+    return () =>
+    {
       if (this.targets.get(sessionId) === target) this.targets.delete(sessionId)
     }
   }
 
-  has(sessionId: string): boolean {
+  has(sessionId: string): boolean
+  {
     return this.targets.get(sessionId)?.writable() === true
   }
 
-  focus(sessionId: string): boolean {
+  focus(sessionId: string): boolean
+  {
     const target = this.targets.get(sessionId)
     if (target === undefined || !target.writable()) return false
     target.focus()
     return true
   }
 
-  insert(sessionId: string, text: string, options: TerminalInputOptions = {}): boolean {
+  insert(sessionId: string, text: string, options: TerminalInputOptions = {}): boolean
+  {
     const target = this.targets.get(sessionId)
     if (target === undefined || !target.writable()) return false
     if (options.focus !== false) target.focus()
     return target.write(text)
   }
 
-  submit(sessionId: string, text: string, options: TerminalInputOptions = {}): boolean {
+  submit(sessionId: string, text: string, options: TerminalInputOptions = {}): boolean
+  {
     const target = this.targets.get(sessionId)
     if (target === undefined) return false
     if (options.focus !== false) target.focus()
     if (!target.write(text)) return false
-    setTimeout(() => {
+    setTimeout(() =>
+    {
       /*
        * The session's CURRENT way in, re-read rather than the object captured above. The panel
        * re-registers whenever its own send callback changes identity, and that callback is keyed on

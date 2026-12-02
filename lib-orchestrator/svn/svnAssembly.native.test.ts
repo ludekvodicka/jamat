@@ -1,25 +1,22 @@
-import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { describe, expect, it } from 'vitest'
-import { CommandInvoker } from '../shared/commandInvoker'
+import { afterAll, describe, expect, it } from 'vitest'
 import type { CommandRunner } from '../shared/commandInvoker.types'
 import { SvnAssemblyReader } from './svnAssembly'
 import { SvnInvoker } from './svnInvoker'
-
-const testRoot = 'Q:/UnitTestFiles/NodeJs/Applications/Jamat/worktrees'
+import { SvnTestRepository } from './fixtures/svnTestRepository'
 
 /** A worktree of 120 files with two externals of 40 files, a translated file and one local change of each kind. */
 async function fixture(name: string) {
-  const root = await mkdtemp(join(testRoot, `${name}-`)), svn = new SvnInvoker()
+  const root = await SvnTestRepository.root(name), svn = new SvnInvoker()
   const run = async (cwd: string, args: string[]) => {
     const result = await svn.run(cwd, args)
     expect(result.code, result.stderr).toBe(0)
     return result.stdout
   }
   const repo = join(root, 'repo'), wc = join(root, 'wc'), seed = join(root, 'seed')
-  expect((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repo], cwd: root, env: process.env })).code).toBe(0)
+  await SvnTestRepository.create(repo)
   const url = pathToFileURL(repo).href
   await run(root, ['mkdir', '--parents', '-m', 'Fixture layout', `${url}/trunk/app`, `${url}/shared/lib`])
   await run(root, ['checkout', `${url}/shared/lib`, seed])
@@ -47,7 +44,8 @@ async function fixture(name: string) {
   return { root, wc, svn }
 }
 
-describe.skipIf(process.platform !== 'win32' || !existsSync(testRoot))('SvnAssemblyReader on a real working copy', () => {
+describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('SvnAssemblyReader on a real working copy', SvnTestRepository.missing), () => {
+  afterAll(() => SvnTestRepository.removeAll())
   it('reads every root, translated and unversioned node, the same on each read, with at most its svn bound at once', async () => {
     const { root, wc, svn } = await fixture('native-assembly-read')
     try {

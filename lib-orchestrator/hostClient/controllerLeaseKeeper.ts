@@ -110,6 +110,20 @@ export class ControllerLeaseKeeper {
     await this.enqueue(() => this.releaseTask())
   }
 
+  /**
+   * The Host that granted the lease withdrew its descriptor, so the lease left with it and no
+   * release can reach anybody. The grant is dropped instead of queuing a release that could only
+   * report itself unconfirmed; a call in flight comes back to a raised generation and is ignored.
+   */
+  abandon(): void {
+    this.running = false
+    this.generation += 1
+    this.clearExpiryTimer()
+    this.clearTimer()
+    this.releaseOutcome = 'not-held'
+    this.setGrant(null)
+  }
+
   releaseResult(): ControllerLeaseRelease { return this.releaseOutcome }
 
   /**

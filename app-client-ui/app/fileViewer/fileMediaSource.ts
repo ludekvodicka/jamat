@@ -1,4 +1,4 @@
-export type FileMediaMetadata = { kind: 'ready'; mimeType: string; size: number; version: string } | { kind: 'missing' | 'changed' }
+export type FileMediaMetadata = { kind: "ready"; mimeType: string; size: number; version: string } | { kind: "missing" | "changed" }
 
 export interface FileMediaSource {
   metadata: (token: string) => Promise<FileMediaMetadata>

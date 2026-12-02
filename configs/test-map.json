@@ -1,0 +1,58 @@
+{
+  "ignore": [".aidocs/**", "docs/**"],
+  "runners": {
+    "app-host": ["app-host/**"],
+    "lib-orchestrator": ["lib-orchestrator/**"],
+    "app-client-ui node": ["app-client-ui/**", "lib-orchestrator/**"],
+    "app-client-ui web": ["app-client-ui/**", "mdext-renderer/**", "lib-orchestrator/**"],
+    "app-client-cli": ["app-client-cli/**", "lib-orchestrator/**"],
+    "MiniWolService": ["MiniWolService/**"],
+    "scripts node": ["scripts/**", "configs/test-map.json", "app-codex/**", "app-launcher/**", "lib-orchestrator/remoteControl/**"],
+    "automation groups": ["scripts/checks/session-automation-groups.test.mjs", "skills/*/session-automation-groups/**"],
+    "app-gateway": ["app-gateway/**", "lib-orchestrator/shared/**", "lib-orchestrator/perfMonitor/**", "lib-orchestrator/hostClient/**",
+      "lib-orchestrator/sessionManager/**", "lib-orchestrator/remoteControl/**", "lib-orchestrator/pastedFiles/**"],
+    "app-orchestrator": ["app-orchestrator/**", "lib-orchestrator/**"]
+  },
+  "smokes": {
+    "smoke:terminal": {
+      "paths": ["app-host/app/terminal/**", "app-host/app/attach/**", "app-host/app/wire/**", "lib-orchestrator/hostClient/**",
+        "lib-orchestrator/hostControl/**", "lib-orchestrator/sessionManager/terminal*", "lib-orchestrator/sessionManager/terminals/**", "app-gateway/app/terminals/**",
+        "scripts/smoke/terminal.ts", "scripts/smoke/smokeHarness.ts", "scripts/smoke/smokeTerminalOwner.ts"],
+      "timeoutSeconds": 120
+    },
+    "smoke:session-manager": {
+      "paths": ["lib-orchestrator/sessionManager/**", "app-host/**", "scripts/smoke/session-manager.ts", "scripts/smoke/smokeHarness.ts",
+        "scripts/smoke/smokeTerminalOwner.ts"],
+      "timeoutSeconds": 600
+    },
+    "smoke:remote-control": {
+      "paths": ["lib-orchestrator/remoteControl/**", "app-orchestrator/app/remoteControl/**", "app-client-cli/**", "skills/*/appjamat-v3/**",
+        "scripts/smoke/remote-control.ts", "scripts/smoke/cliClient.ts", "scripts/smoke/smokeHarness.ts", "scripts/smoke/smokeTerminalOwner.ts"],
+      "timeoutSeconds": 300
+    },
+    "smoke:remote-app": {
+      "paths": ["lib-orchestrator/remoteControl/**", "app-orchestrator/app/remoteControl/**", "app-gateway/app/peers/**",
+        "scripts/smoke/remote-app.ts", "scripts/smoke/remoteContentScenarios.ts", "scripts/smoke/remoteReviewScenarios.ts",
+        "scripts/smoke/cliClient.ts", "scripts/smoke/smokeHarness.ts", "scripts/smoke/smokeTerminalOwner.ts"],
+      "timeoutSeconds": 600
+    },
+    "smoke:codex-identity": {
+      "paths": ["app-codex/**", "lib-orchestrator/sessionManager/codexSessionIdentity.ts", "lib-orchestrator/sessionManager/launch/codexSessionFiles.ts",
+        "scripts/smoke/codex-identity.ts", "scripts/smoke/smokeHarness.ts", "scripts/smoke/smokeTerminalOwner.ts"],
+      "timeoutSeconds": 300
+    },
+    "smoke:svn-worktree": {
+      "paths": ["lib-orchestrator/worktrees/**", "lib-orchestrator/svn/**", "scripts/smoke/svn*.ts", "scripts/smoke/smokeHarness.ts",
+        "scripts/dev/make-conflict-testbed.ts"],
+      "timeoutSeconds": 900
+    },
+    "smoke:ui": {
+      "paths": ["app-client-ui/**", "mdext-renderer/**", "scripts/smoke/ui.ts", "scripts/smoke/remoteUiScenarios.ts",
+        "scripts/smoke/usageUiScenario.ts", "scripts/smoke/smokeHarness.ts"],
+      "timeoutSeconds": 600
+    },
+    "smoke:rate-monitor": { "paths": [], "timeoutSeconds": 300 },
+    "smoke:latency": { "paths": [], "timeoutSeconds": 600 },
+    "smoke:worktrees-acceptance": { "paths": [], "timeoutSeconds": 3600 }
+  }
+}

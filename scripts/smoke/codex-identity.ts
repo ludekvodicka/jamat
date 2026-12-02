@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { SmokeTerminalOwner } from './smokeTerminalOwner'
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { dirname, join } from 'node:path'
 import { SessionManager } from '../../lib-orchestrator/sessionManager/sessionManager'
@@ -10,6 +10,7 @@ import type { SessionsOpResult, TerminalFrame } from '../../lib-orchestrator/ses
 import { ConfigIdentityStore } from '../../lib-orchestrator/shared/configIdentityStore'
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
 import type { SessionRecord } from '../../lib-orchestrator/sessionManager/records/sessionRecord.types'
+import { SessionRecordsArchive } from '../../lib-orchestrator/sessionManager/records/sessionRecordsArchive'
 import { SmokeRun } from './smokeHarness'
 
 const root = join(import.meta.dirname, '../..')
@@ -127,6 +128,14 @@ async function run(): Promise<void> {
     OrchestratorPaths.sessionRecordsFile(identity, 'development'), 'utf8'))
     .records.find((record: SessionRecord) => record.sessionId === id)
   const row = (id: string) => manager.snapshot().sessions.find(session => session.sessionId === id)
+  const archived = (id: string): SessionRecord | undefined => {
+    const file = SessionRecordsArchive.fileOf(OrchestratorPaths.sessionRecordsFile(identity, 'development'))
+    return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).records
+      .find((record: SessionRecord) => record.sessionId === id) : undefined
+  }
+  // A cleanly stopped session leaves the snapshot for the records archive at once (session-records-archive.md).
+  const ended = (id: string): boolean => row(id) === undefined ? archived(id) !== undefined : row(id)!.life === 'ended'
+  const nativeOf = (id: string) => row(id)?.agent?.nativeSessionId ?? archived(id)?.agent?.nativeSessionId
   const attach = async (id: string) => {
     writers.delete(id)
     const attached = (await manager.terminals.attach(id, {sessionId: id, size: {cols: 120, rows: 35}}, {
@@ -189,7 +198,7 @@ async function run(): Promise<void> {
     await verifyYolo(fork.sessionId, 'fork')
     const firstLaunch = stored(sessions[0]).agent!.identityLaunchId
     value(await manager.stopSession(sessions[0]))
-    await waitFor(() => row(sessions[0])?.life === 'ended', () => 'native session did not stop')
+    await waitFor(() => ended(sessions[0]), () => 'native session did not stop')
     value(await manager.reopenSession(sessions[0]))
     await waitFor(() => row(sessions[0])?.life === 'live' && stored(sessions[0]).agent?.identitySequence === 1,
       () => `native session did not confirm its resume: ${output.get(sessions[0])}`)
@@ -223,7 +232,8 @@ async function run(): Promise<void> {
       () => `multiline initial prompt did not survive launch: ${output.get(prompted.sessionId)}`)
     console.log('ok: multiline initial prompt preserves quotes and newlines through the native launch')
     for (const id of sessions) value(await manager.stopSession(id))
-    await waitFor(() => sessions.every(id => row(id)?.life === 'ended'), () => 'terminals did not release their conversations')
+    await waitFor(() => sessions.every(ended), () => `terminals did not release their conversations: ${sessions.map(id =>
+      `${id.slice(0, 8)}=${row(id)?.life ?? (archived(id) ? 'archived' : 'absent')}`).join(', ')}`)
     const continued = value(await manager.createSession({kind: 'agent', directory: {mode: 'adHoc', path: cwd},
       agent: {agentId: 'codex', mode: 'continue'}, title: 'Continue identity'}))
     sessions.push(continued.sessionId)
@@ -231,7 +241,7 @@ async function run(): Promise<void> {
     await waitFor(() => !!row(continued.sessionId)?.agent?.nativeSessionId,
       () => `continue did not confirm its selected thread: ${output.get(continued.sessionId)}`)
     assert.equal(stored(continued.sessionId).agent?.nativeSessionIdSource, 'codex-app-server')
-    assert.ok(sessions.slice(0, -1).some(id => row(id)?.agent?.nativeSessionId === row(continued.sessionId)?.agent?.nativeSessionId))
+    assert.ok(sessions.slice(0, -1).some(id => nativeOf(id) === row(continued.sessionId)?.agent?.nativeSessionId))
     console.log('ok: continue confirms the selected thread instead of inferring it in Jamat')
     await verifyYolo(continued.sessionId, 'continue')
     yolo = false
@@ -248,7 +258,7 @@ async function run(): Promise<void> {
     console.log('ok: disabled YOLO preserves the native restricted sandbox')
     await new Promise(resolve => setTimeout(resolve, 800))
     value(await manager.stopSession(gated.sessionId))
-    await waitFor(() => row(gated.sessionId)?.life === 'ended', () => 'gated session did not stop')
+    await waitFor(() => ended(gated.sessionId), () => 'gated session did not stop')
     yolo = true
     value(await manager.reopenSession(gated.sessionId))
     await waitFor(() => row(gated.sessionId)?.life === 'live' && stored(gated.sessionId).agent?.identitySequence === 1,

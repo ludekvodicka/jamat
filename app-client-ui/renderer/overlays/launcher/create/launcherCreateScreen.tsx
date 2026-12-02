@@ -1,19 +1,19 @@
-import type { SessionSetupAgreement, SessionWorktreePreview } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { useEffect, useRef } from 'react'
+import type { SessionSetupAgreement, SessionWorktreePreview } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { useEffect, useRef } from "react"
 
-import { FlowCatalog } from '../flows/flowCatalog'
-import { AgentGlyph } from '../../../sessions/agentGlyph'
-import { ChoiceCard, ChoiceRow } from '../../../widgets/choiceCards'
-import { LauncherLabels } from '../launcherLabels'
-import './create.css'
+import { FlowCatalog } from "../flows/flowCatalog"
+import { AgentGlyph } from "../../../sessions/agentGlyph"
+import { ChoiceCard, ChoiceRow } from "../../../widgets/choiceCards"
+import { LauncherLabels } from "../launcherLabels"
+import "./create.css"
 import type {
   CreateScreenInput,
   CreateScreenState,
   CreateSessionTarget,
   CreateType,
-} from './createScreenModel'
-import { CreateScreenModel } from './createScreenModel'
-import { ExistingSessions } from './existingSessions'
+} from "./createScreenModel"
+import { CreateScreenModel } from "./createScreenModel"
+import { ExistingSessions } from "./existingSessions"
 
 /**
  * The second screen: what starts, and how.
@@ -25,7 +25,8 @@ import { ExistingSessions } from './existingSessions'
 export function LauncherCreateScreen(props: {
   state: CreateScreenState
   dispatch: (input: CreateScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { state, dispatch } = props
   const nameInput = useRef<HTMLInputElement | null>(null)
   /*
@@ -34,8 +35,9 @@ export function LauncherCreateScreen(props: {
    * and the rest were dropped - while the footer advertised the key as "Name". The projects search
    * moves focus for the same reason.
    */
-  useEffect(() => {
-    if (state.field !== 'name') return
+  useEffect(() =>
+  {
+    if (state.field !== "name") return
     const input = nameInput.current
     if (input === null || document.activeElement === input) return
     input.focus()
@@ -43,13 +45,13 @@ export function LauncherCreateScreen(props: {
   const preview = CreateScreenModel.worktreeLineOf(state)
   const worktreeRefusal = CreateScreenModel.worktreeRefusal(state)
   const agentRefusal = CreateScreenModel.agentRefusal(state)
-  const existing = CreateScreenModel.typeOf(state).kind === 'existing'
+  const existing = CreateScreenModel.typeOf(state).kind === "existing"
   // The session the chosen ROW acts on, and which of the two words applies to it. Null on every
   // other row of that list, and on a card that has since been moved off the list entirely.
   const acting = CreateScreenModel.actingOn(state)
   // Which rows are drawn is the model's answer, and the name is the one row that comes and goes:
   // only a fork founds a session that is still to be called something.
-  const named = CreateScreenModel.fieldsOf(state).includes('name')
+  const named = CreateScreenModel.fieldsOf(state).includes("name")
   // The fixed prefix the name is typed behind, which for a fork is the number PAIR.
   const token = CreateScreenModel.tokenLabelOf(state)
   const existingRefusal = existing ? CreateScreenModel.existingRefusal(state) : null
@@ -70,7 +72,7 @@ export function LauncherCreateScreen(props: {
         </span>
       </ChoiceRow>
 
-      {state.reference !== null && CreateScreenModel.typeOf(state).kind === 'raw' && (
+      {state.reference !== null && CreateScreenModel.typeOf(state).kind === "raw" && (
         <ChoiceRow label="Reference" current={false}>
           <span className="jamat-launcher-create__path">
             {state.reference.title}
@@ -85,7 +87,7 @@ export function LauncherCreateScreen(props: {
           the very session, which is already named, and a continue takes the conversation's own
           name. The card that renames one is the details dialog. */}
       {named && (
-      <ChoiceRow label="Name" current={state.field === 'name'}>
+      <ChoiceRow label="Name" current={state.field === "name"}>
         {/* The number is not editable, so it is drawn beside the field rather than typed into it:
             putting it in the value would make backspace able to delete the thing that names the
             worktree. */}
@@ -98,37 +100,37 @@ export function LauncherCreateScreen(props: {
             className="jamat-launcher-create__name-input"
             type="text"
             aria-label="Session name"
-            placeholder={token === null ? 'name this session' : 'type to append a name'}
+            placeholder={token === null ? "name this session" : "type to append a name"}
             value={state.name}
-            onFocus={() => dispatch({ input: 'nameFocus' })}
-            onChange={(event) => dispatch({ input: 'nameChanged', name: event.target.value })}
+            onFocus={() => dispatch({ input: "nameFocus" })}
+            onChange={(event) => dispatch({ input: "nameChanged", name: event.target.value })}
           />
         </span>
       </ChoiceRow>
       )}
 
-      <ChoiceRow label="Agent" current={state.field === 'agent'}>
+      <ChoiceRow label="Agent" current={state.field === "agent"}>
         <div className="jamat-choice__cards">
-          {(existing ? ['claude', 'codex', 'antigravity', 'all'] as const : ['claude', 'codex', 'antigravity'] as const)
+          {(existing ? ["claude", "codex", "antigravity", "all"] as const : ["claude", "codex", "antigravity"] as const)
             .map((agentId) => (
             <ChoiceCard
               key={agentId}
-              title={agentId === 'all' ? 'All' : LauncherLabels.agentLabelOf(agentId)}
+              title={agentId === "all" ? "All" : LauncherLabels.agentLabelOf(agentId)}
               note={null}
-              glyph={agentId === 'all' ? '∗' : AgentGlyph.markOf(agentId)}
-              glyphClass={agentId === 'all'
-                ? 'jamat-choice__glyph'
+              glyph={agentId === "all" ? "∗" : AgentGlyph.markOf(agentId)}
+              glyphClass={agentId === "all"
+                ? "jamat-choice__glyph"
                 : `jamat-launcher__agent jamat-launcher__agent--${agentId}`}
-              shortcut={agentId === 'all' ? '*' : null}
+              shortcut={agentId === "all" ? "*" : null}
               chosen={existing
                 ? state.existingAgentFilter === agentId
                 : state.agentId === agentId}
               refusal={agentRefusal}
-              onChoose={() => agentId === 'all'
-                ? dispatch({ input: 'chooseExistingAgent', agentId })
+              onChoose={() => agentId === "all"
+                ? dispatch({ input: "chooseExistingAgent", agentId })
                 : dispatch(existing
-                    ? { input: 'chooseExistingAgent', agentId }
-                    : { input: 'chooseAgent', agentId })}
+                    ? { input: "chooseExistingAgent", agentId }
+                    : { input: "chooseAgent", agentId })}
             />
             ))}
         </div>
@@ -137,7 +139,7 @@ export function LauncherCreateScreen(props: {
         )}
       </ChoiceRow>
 
-      <ChoiceRow label="Type" current={state.field === 'type'}>
+      <ChoiceRow label="Type" current={state.field === "type"}>
         <div className="jamat-choice__cards">
           {types.map((type, index) => (
             <ChoiceCard
@@ -148,7 +150,7 @@ export function LauncherCreateScreen(props: {
               shortcut={typeShortcuts[index]}
               chosen={index === state.typeIndex}
               refusal={CreateScreenModel.typeRefusal(state, type)}
-              onChoose={() => dispatch({ input: 'chooseType', index })}
+              onChoose={() => dispatch({ input: "chooseType", index })}
             />
           ))}
         </div>
@@ -158,7 +160,7 @@ export function LauncherCreateScreen(props: {
           all rather than drawn and refused; the remote card says what it left out in the list under
           the form. */}
       {!remote && !existing && (
-      <ChoiceRow label="Isolation" current={state.field === 'isolation'}>
+      <ChoiceRow label="Isolation" current={state.field === "isolation"}>
         <div className="jamat-choice__cards">
           <ChoiceCard
             title="None"
@@ -167,7 +169,7 @@ export function LauncherCreateScreen(props: {
             shortcut={CreateScreenModel.isolationShortcutOf(false)}
             chosen={!state.worktree}
             refusal={null}
-            onChoose={() => dispatch({ input: 'chooseIsolation', worktree: false })}
+            onChoose={() => dispatch({ input: "chooseIsolation", worktree: false })}
           />
           <ChoiceCard
             title="Worktree"
@@ -176,16 +178,16 @@ export function LauncherCreateScreen(props: {
             shortcut={CreateScreenModel.isolationShortcutOf(true)}
             chosen={state.worktree}
             refusal={worktreeRefusal}
-            onChoose={() => dispatch({ input: 'chooseIsolation', worktree: true })}
+            onChoose={() => dispatch({ input: "chooseIsolation", worktree: true })}
           />
         </div>
         {state.worktree && preview !== null && (
           <p className="jamat-launcher-create__note">
-            {'Runs in '}
+            {"Runs in "}
             <code>{preview.folder}</code>
             {preview.owner === null
-              ? ' of its product group, catalog project or directory, from HEAD'
-              : <>{` of the ${WorktreeOwnerWords.of(preview.owner.kind)} `}<code>{preview.owner.dir}</code>{', from HEAD'}</>}
+              ? " of its product group, catalog project or directory, from HEAD"
+              : <>{` of the ${WorktreeOwnerWords.of(preview.owner.kind)} `}<code>{preview.owner.dir}</code>{", from HEAD"}</>}
           </p>
         )}
         {state.worktree && preview?.refusal !== undefined && (
@@ -202,23 +204,23 @@ export function LauncherCreateScreen(props: {
           is asked for - and where that computer cannot answer, the row says so rather than going
           quiet, because a picker that is not drawn reads as one that was forgotten. */}
       {remote && !existing && (
-      <ChoiceRow label="Model" current={state.field === 'model'}>
+      <ChoiceRow label="Model" current={state.field === "model"}>
         {modelOptions.length > 0 && (
           <select
             className="jamat-launcher-create__model"
             aria-label="Model on the target computer"
-            value={state.modelId ?? ''}
+            value={state.modelId ?? ""}
             onChange={(event) => dispatch({
-              input: 'chooseModel',
-              modelId: event.currentTarget.value === '' ? null : event.currentTarget.value,
+              input: "chooseModel",
+              modelId: event.currentTarget.value === "" ? null : event.currentTarget.value,
             })}
           >
             {/* The prefix keeps the default line's key distinct from every id, including an
                 empty one: these came off another computer and nothing here decides them. */}
             {modelOptions.map((option) => (
               <option
-                key={option.id === null ? 'target-default' : `id:${option.id}`}
-                value={option.id ?? ''}
+                key={option.id === null ? "target-default" : `id:${option.id}`}
+                value={option.id ?? ""}
               >
                 {option.label}
               </option>
@@ -235,7 +237,7 @@ export function LauncherCreateScreen(props: {
           <button
             className="jamat-launcher-create__model-retry"
             type="button"
-            onClick={() => dispatch({ input: 'retryDescribe' })}
+            onClick={() => dispatch({ input: "retryDescribe" })}
           >
             Ask again
           </button>
@@ -244,18 +246,18 @@ export function LauncherCreateScreen(props: {
       )}
 
       {accountOptions.length > 1 && (
-        <ChoiceRow label="Account" current={state.field === 'account'}>
+        <ChoiceRow label="Account" current={state.field === "account"}>
           <div className="jamat-choice__cards" role="group" aria-label="Account">
             {accountOptions.map((account, index) => (
               <ChoiceCard
                 key={account.accountId}
                 title={account.label}
                 note={CreateScreenModel.accountNoteOf(account)}
-                glyph={account.isMain ? '★' : '●'}
+                glyph={account.isMain ? "★" : "●"}
                 shortcut={CreateScreenModel.accountShortcutOf(index)}
                 chosen={account.accountId === state.accountId}
                 refusal={null}
-                onChoose={() => dispatch({ input: 'chooseAccount', accountId: account.accountId })}
+                onChoose={() => dispatch({ input: "chooseAccount", accountId: account.accountId })}
               />
             ))}
           </div>
@@ -271,7 +273,7 @@ export function LauncherCreateScreen(props: {
         <ChoiceRow
           className="jamat-launcher-create__sessions-field"
           label="Existing sessions"
-          current={state.field === 'existingSessions'}
+          current={state.field === "existingSessions"}
         >
           <ExistingSessions state={state} now={Date.now()} dispatch={dispatch} />
         </ChoiceRow>
@@ -283,7 +285,7 @@ export function LauncherCreateScreen(props: {
           type="button"
           disabled={state.submitting || state.targetLost || existingRefusal !== null}
           title={existingRefusal ?? undefined}
-          onClick={() => dispatch({ input: 'activate' })}
+          onClick={() => dispatch({ input: "activate" })}
         >
           {CreateTypes.submitLabelOf(CreateScreenModel.typeOf(state), acting)}
           <span className="jamat-launcher__key"> Enter</span>
@@ -293,7 +295,7 @@ export function LauncherCreateScreen(props: {
       {state.targetLost && (
         <p className="jamat-launcher__error">
           {`${CreateScreenModel.targetNameOf(state.target)} is no longer connected. `
-            + 'Nothing can start on it until it is back.'}
+            + "Nothing can start on it until it is back."}
         </p>
       )}
       {state.submitError !== null && (
@@ -307,15 +309,15 @@ export function LauncherCreateScreen(props: {
           answers with what it decided the first time. */}
       {state.pendingCreate !== null && (
         <p className="jamat-launcher__note">
-          {'Nothing was lost and nothing was doubled: Enter sends the same request again, '}
-          {'and that computer answers with what it decided the first time.'}
+          {"Nothing was lost and nothing was doubled: Enter sends the same request again, "}
+          {"and that computer answers with what it decided the first time."}
         </p>
       )}
       {state.submitError?.setup !== undefined && (
         <SetupAgreement setup={state.submitError.setup} dispatch={dispatch} />
       )}
       {state.submitting && (
-        <p className="jamat-launcher__note">{existing ? 'Opening…' : 'Starting…'}</p>
+        <p className="jamat-launcher__note">{existing ? "Opening…" : "Starting…"}</p>
       )}
       {remoteRefusals.length > 0 && (
         <ul className="jamat-launcher-create__refusals">
@@ -340,7 +342,8 @@ export function LauncherCreateScreen(props: {
 function SetupAgreement(props: {
   setup: SessionSetupAgreement
   dispatch: (input: CreateScreenInput) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { setup, dispatch } = props
   return (
     <div className="jamat-launcher__agreement">
@@ -355,7 +358,7 @@ function SetupAgreement(props: {
       <button
         className="jamat-launcher__acknowledge"
         type="button"
-        onClick={() => dispatch({ input: 'acknowledgeSetup' })}
+        onClick={() => dispatch({ input: "acknowledgeSetup" })}
       >
         I understand, run them
       </button>
@@ -370,12 +373,14 @@ function SetupAgreement(props: {
  * legend names what Enter does, and a legend that disagrees with the button under it is the drift
  * this class exists to stop.
  */
-export class CreateTypes {
-  static keyOf(type: CreateType): string {
-    if (type.kind === 'raw') return 'raw'
-    else if (type.kind === 'shell') return 'shell'
-    else if (type.kind === 'flow') return `flow:${type.flowId}`
-    else if (type.kind === 'existing') return 'existing'
+export class CreateTypes
+{
+  static keyOf(type: CreateType): string
+  {
+    if (type.kind === "raw") return "raw"
+    else if (type.kind === "shell") return "shell"
+    else if (type.kind === "flow") return `flow:${type.flowId}`
+    else if (type.kind === "existing") return "existing"
     else
       throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
   }
@@ -384,32 +389,35 @@ export class CreateTypes {
    * `Continue/Fork` becomes `Continue` on a remote card, because a fork is not what the target does
    * with a reopen and a label that promised one would be promising the target's behaviour.
    */
-  static titleOf(type: CreateType, remote: boolean): string {
-    if (type.kind === 'raw') return 'Raw'
-    else if (type.kind === 'shell') return 'Shell'
-    else if (type.kind === 'flow') return FlowCatalog.byId(type.flowId).title
-    else if (type.kind === 'existing') return remote ? 'Continue' : 'Continue/Fork'
+  static titleOf(type: CreateType, remote: boolean): string
+  {
+    if (type.kind === "raw") return "Raw"
+    else if (type.kind === "shell") return "Shell"
+    else if (type.kind === "flow") return FlowCatalog.byId(type.flowId).title
+    else if (type.kind === "existing") return remote ? "Continue" : "Continue/Fork"
     else
       throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
   }
 
-  static noteOf(type: CreateType, remote: boolean): string {
-    if (type.kind === 'raw') return 'start the agent, type in the terminal'
-    else if (type.kind === 'shell') return 'a plain terminal, no agent'
-    else if (type.kind === 'flow') return FlowCatalog.byId(type.flowId).description
-    else if (type.kind === 'existing')
+  static noteOf(type: CreateType, remote: boolean): string
+  {
+    if (type.kind === "raw") return "start the agent, type in the terminal"
+    else if (type.kind === "shell") return "a plain terminal, no agent"
+    else if (type.kind === "flow") return FlowCatalog.byId(type.flowId).description
+    else if (type.kind === "existing")
       return remote
-        ? 'reopen a session that computer already keeps'
-        : 'resume ended sessions, fork running ones'
+        ? "reopen a session that computer already keeps"
+        : "resume ended sessions, fork running ones"
     else
       throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
   }
 
-  static glyphOf(type: CreateType): string {
-    if (type.kind === 'raw') return '❯_'
-    else if (type.kind === 'shell') return '$'
-    else if (type.kind === 'flow') return '≡'
-    else if (type.kind === 'existing') return '↳'
+  static glyphOf(type: CreateType): string
+  {
+    if (type.kind === "raw") return "❯_"
+    else if (type.kind === "shell") return "$"
+    else if (type.kind === "flow") return "≡"
+    else if (type.kind === "existing") return "↳"
     else
       throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
   }
@@ -419,27 +427,31 @@ export class CreateTypes {
    * under the cursor that settles which: the card opened on a running session forks it, and the one
    * opened on a stopped session brings that session back.
    */
-  static submitLabelOf(type: CreateType, acting: CreateSessionTarget | null): string {
-    if (type.kind === 'flow') return 'Configure'
-    else if (type.kind === 'existing') {
-      if (acting === null) return 'Continue/Fork'
-      else if (acting.mode === 'fork') return 'Fork'
-      else if (acting.mode === 'resume') return 'Resume'
+  static submitLabelOf(type: CreateType, acting: CreateSessionTarget | null): string
+  {
+    if (type.kind === "flow") return "Configure"
+    else if (type.kind === "existing")
+    {
+      if (acting === null) return "Continue/Fork"
+      else if (acting.mode === "fork") return "Fork"
+      else if (acting.mode === "resume") return "Resume"
       else
         throw new Error(`Unknown session mode: ${JSON.stringify(acting)}`)
     }
-    else if (type.kind === 'raw' || type.kind === 'shell') return 'Start'
+    else if (type.kind === "raw" || type.kind === "shell") return "Start"
     else
       throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
   }
 }
 
 /** The owner of a worktree as the card names it. */
-class WorktreeOwnerWords {
-  static of(owner: SessionWorktreePreview['owner']): string {
-    if (owner === 'product') return 'product group'
-    else if (owner === 'project') return 'catalog project'
-    else if (owner === 'directory') return 'directory'
+class WorktreeOwnerWords
+{
+  static of(owner: SessionWorktreePreview["owner"]): string
+  {
+    if (owner === "product") return "product group"
+    else if (owner === "project") return "catalog project"
+    else if (owner === "directory") return "directory"
     else throw new Error(`Unknown worktree owner: ${JSON.stringify(owner satisfies never)}`)
   }
 }

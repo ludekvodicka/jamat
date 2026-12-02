@@ -1,29 +1,29 @@
-import { SessionWorkspaceKeys } from '../../../shared/sessionWorkspace'
-import { TerminalTargetCodec, type TerminalTarget } from '../../../shared/terminalTarget'
-import type { IDockviewPanelProps } from 'dockview'
-import type { FileChangesVcsId } from '../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { SessionWorkspaceKeys } from "../../../shared/sessionWorkspace"
+import { TerminalTargetCodec, type TerminalTarget } from "../../../shared/terminalTarget"
+import type { IDockviewPanelProps } from "dockview"
+import type { FileChangesVcsId } from "../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 
 import type {
   FileViewerDocumentSource,
   FileViewerLocation,
-} from '../../../../lib-orchestrator/fileViewer/fileViewerApi.types'
-import { TabControlTask, type TabControlTaskItem, type TabControlTaskRef } from '../../../shared/tabControl'
-import { VersioningCommitPaths, type VersioningCommitPath } from '../../../shared/versioningCommit'
-import { FileViewerSourceShape } from '../../fileViewer/fileViewerSourceShape'
-import type { FileViewerBaselineHint } from '../../fileViewer/fileViewerPanel.types'
-import { FileViewerScrollTop } from '../../fileViewer/fileViewerScrollRestore'
-import { FileViewerZoom } from '../../fileViewer/fileViewerZoom'
-import { ContextMenu, type ContextMenuEntry, type ContextMenuPosition } from '../contextMenu'
-import { usePanelParameters } from './panelParameters'
-import './panelSplit.css'
+} from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { TabControlTask, type TabControlTaskItem, type TabControlTaskRef } from "../../../shared/tabControl"
+import { VersioningCommitPaths, type VersioningCommitPath } from "../../../shared/versioningCommit"
+import { FileViewerSourceShape } from "../../fileViewer/fileViewerSourceShape"
+import type { FileViewerBaselineHint } from "../../fileViewer/fileViewerPanel.types"
+import { FileViewerScrollTop } from "../../fileViewer/fileViewerScrollRestore"
+import { FileViewerZoom } from "../../fileViewer/fileViewerZoom"
+import { ContextMenu, type ContextMenuEntry, type ContextMenuPosition } from "../contextMenu"
+import { usePanelParameters } from "./panelParameters"
+import "./panelSplit.css"
 
 /** One inner tab. Its identity is the document key, which is what makes opening the same file twice
  *  an activation rather than a second tab. `source` is the only durable half: grant ids never
  *  reach a layout, so a restored item asks for its grant again. */
 export interface PanelSplitFileItem {
   target?: TerminalTarget
-  kind: 'file'
+  kind: "file"
   key: string
   title: string
   source: FileViewerDocumentSource
@@ -43,7 +43,7 @@ export interface PanelSplitCommitItem {
   reviewId?: string
   openId?: string
   target?: TerminalTarget
-  kind: 'commit'
+  kind: "commit"
   key: string
   title: string
   vcs: FileChangesVcsId
@@ -55,13 +55,13 @@ export interface PanelSplitCommitItem {
  *  history: the view is of the session's present, and the tree reopens it in one click. */
 export interface PanelSplitTaskItem extends TabControlTaskItem {
   target?: TerminalTarget
-  kind: 'task'
+  kind: "task"
 }
 
 /** The workflow of the tab's own session: one per tab, never pinned, never in Back history. */
 export interface PanelSplitWorkflowItem {
   target?: TerminalTarget
-  kind: 'workflow'
+  kind: "workflow"
   key: `workflow:${string}`
   title: string
   sessionId: string
@@ -71,7 +71,7 @@ export interface PanelSplitWorkflowItem {
 export interface PanelSplitTodosItem {
   /** Never set: the file is on this computer, so a remote tab holds no todo item. */
   target?: undefined
-  kind: 'todos'
+  kind: "todos"
   key: `todos:${string}`
   title: string
   sessionId: string
@@ -81,7 +81,7 @@ export interface PanelSplitTodosItem {
 export interface PanelSplitProcessesItem {
   /** Never set: processes is local only, so a remote tab holds no processes item. */
   target?: undefined
-  kind: 'processes'
+  kind: "processes"
   key: `processes:${string}`
   title: string
   sessionId: string
@@ -143,8 +143,9 @@ export interface PanelSplitHandle {
  * `open-file` arm in `WorkspacePanels`, which writes the same state from outside the React tree.
  * One copy of the dedupe and the one-workflow rule, so an agent opens nothing the person cannot.
  */
-export class PanelSplitParams {
-  private static readonly paramsKeyConst = 'split'
+export class PanelSplitParams
+{
+  private static readonly paramsKeyConst = "split"
   static readonly historyMaxConst = 50
   private static readonly ratioDefaultConst = 0.5
   private static readonly ratioMinConst = 0.15
@@ -152,21 +153,24 @@ export class PanelSplitParams {
   /** Three places is finer than a person can aim and coarse enough that a drag writes one layout. */
   private static readonly ratioDigitsConst = 3
 
-  static default(): PanelSplitState {
+  static default(): PanelSplitState
+  {
     return { ratio: PanelSplitParams.ratioDefaultConst, active: null, preview: null, items: [], history: [], forward: [], recent: [] }
   }
 
-  static commitKeyOf(vcs: FileChangesVcsId, scopeRoot: string, paths?: readonly VersioningCommitPath[]): string {
-    return `commit:${vcs}:${scopeRoot}${paths === undefined ? '' : `:${JSON.stringify(paths)}`}`
+  static commitKeyOf(vcs: FileChangesVcsId, scopeRoot: string, paths?: readonly VersioningCommitPath[]): string
+  {
+    return `commit:${vcs}:${scopeRoot}${paths === undefined ? "" : `:${JSON.stringify(paths)}`}`
   }
 
-  static tooltipOf(item: PanelSplitItem): string {
-    if (item.kind === 'file') return item.source.path
-    else if (item.kind === 'commit') return item.scopeRoot
-    else if (item.kind === 'task') return item.title
-    else if (item.kind === 'workflow') return item.title
-    else if (item.kind === 'todos') return 'Todo list of the project'
-    else if (item.kind === 'processes') return 'Processes of the session'
+  static tooltipOf(item: PanelSplitItem): string
+  {
+    if (item.kind === "file") return item.source.path
+    else if (item.kind === "commit") return item.scopeRoot
+    else if (item.kind === "task") return item.title
+    else if (item.kind === "workflow") return item.title
+    else if (item.kind === "todos") return "Todo list of the project"
+    else if (item.kind === "processes") return "Processes of the session"
     else throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
   }
 
@@ -174,48 +178,54 @@ export class PanelSplitParams {
    * Why an item may not close now, or null. A workflow item stays while its action runs or waits
    * for the person; `openOf` answers whether the workflow of a session is open.
    */
-  static closeRefusalOf(item: PanelSplitItem, openOf: (sessionId: string) => boolean): string | null {
-    if (item.kind === 'workflow')
-      return openOf(item.sessionId) ? 'The workflow stays open while its action runs or waits for you.' : null
-    else if (item.kind === 'file' || item.kind === 'commit' || item.kind === 'task' || item.kind === 'todos' || item.kind === 'processes') return null
+  static closeRefusalOf(item: PanelSplitItem, openOf: (sessionId: string) => boolean): string | null
+  {
+    if (item.kind === "workflow")
+      return openOf(item.sessionId) ? "The workflow stays open while its action runs or waits for you." : null
+    else if (item.kind === "file" || item.kind === "commit" || item.kind === "task" || item.kind === "todos" || item.kind === "processes") return null
     else throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
   }
 
-  static workflowItemOf(sessionId: string, target?: TerminalTarget): PanelSplitWorkflowItem {
-    return { kind: 'workflow', key: `workflow:${target === undefined ? sessionId : TerminalTargetCodec.key(target)}`, title: 'Session actions', sessionId, ...(target === undefined ? {} : { target }) }
+  static workflowItemOf(sessionId: string, target?: TerminalTarget): PanelSplitWorkflowItem
+  {
+    return { kind: "workflow", key: `workflow:${target === undefined ? sessionId : TerminalTargetCodec.key(target)}`, title: "Session actions", sessionId, ...(target === undefined ? {} : { target }) }
   }
 
-  static todosItemOf(sessionId: string): PanelSplitTodosItem {
-    return { kind: 'todos', key: `todos:${sessionId}`, title: 'Todo', sessionId }
+  static todosItemOf(sessionId: string): PanelSplitTodosItem
+  {
+    return { kind: "todos", key: `todos:${sessionId}`, title: "Todo", sessionId }
   }
 
-  static processesItemOf(sessionId: string): PanelSplitProcessesItem {
-    return { kind: 'processes', key: `processes:${sessionId}`, title: 'Processes', sessionId }
+  static processesItemOf(sessionId: string): PanelSplitProcessesItem
+  {
+    return { kind: "processes", key: `processes:${sessionId}`, title: "Processes", sessionId }
   }
 
   /**
    * The workflow of `sessionId`, the tab's own session, made active. A workflow item of any other
    * session goes first, so a tab never holds two.
    */
-  static workflowOpened(state: PanelSplitState, sessionId: string): ReturnType<typeof PanelSplitParams.opened> {
+  static workflowOpened(state: PanelSplitState, sessionId: string): ReturnType<typeof PanelSplitParams.opened>
+  {
     const item = PanelSplitParams.workflowItemOf(sessionId)
-    const foreign = state.items.filter((candidate) => candidate.kind === 'workflow' && candidate.key !== item.key)
+    const foreign = state.items.filter((candidate) => candidate.kind === "workflow" && candidate.key !== item.key)
     const own = foreign.reduce((current, candidate) => PanelSplitParams.closed(current, candidate.key), state)
     return PanelSplitParams.opened(own, item)
   }
 
-  static of(params: unknown): PanelSplitState {
+  static of(params: unknown): PanelSplitState
+  {
     const stored = PanelSplitParams.stored(params)
     if (stored === null)
       return PanelSplitParams.default()
     const target = TerminalTargetCodec.read(params)?.target
     const accepts = (item: PanelSplitItem): boolean => item.target === undefined
-      ? target?.kind !== 'remote'
+      ? target?.kind !== "remote"
       : target !== undefined && TerminalTargetCodec.key(item.target) === TerminalTargetCodec.key(target)
     const items = PanelSplitParams.items(stored.items, accepts)
     const active = PanelSplitParams.active(stored.active, items)
     return {
-      ratio: typeof stored.ratio === 'number'
+      ratio: typeof stored.ratio === "number"
         ? PanelSplitParams.clampRatio(stored.ratio)
         : PanelSplitParams.ratioDefaultConst,
       items,
@@ -227,12 +237,14 @@ export class PanelSplitParams {
     }
   }
 
-  static merged(params: unknown, state: PanelSplitState): Record<string, unknown> {
-    const current = params && typeof params === 'object' ? params as Record<string, unknown> : {}
+  static merged(params: unknown, state: PanelSplitState): Record<string, unknown>
+  {
+    const current = params && typeof params === "object" ? params as Record<string, unknown> : {}
     return { ...current, [PanelSplitParams.paramsKeyConst]: state }
   }
 
-  static clampRatio(ratio: number): number {
+  static clampRatio(ratio: number): number
+  {
     if (!Number.isFinite(ratio))
       return PanelSplitParams.ratioDefaultConst
     const bounded = Math.min(
@@ -246,7 +258,8 @@ export class PanelSplitParams {
   /** `reading` is where the reader was in the item in front, kept on it and on its Back visit. */
   static opened(state: PanelSplitState, item: PanelSplitItem, reading?: PanelSplitReading):
     | { ok: true; state: PanelSplitState }
-    | { ok: false; refusal: string } {
+    | { ok: false; refusal: string }
+    {
     const read = PanelSplitParams.read(state, reading)
     const result = PanelSplitParams.placed(read, item, true)
     if (!result.ok)
@@ -263,11 +276,12 @@ export class PanelSplitParams {
   }
 
   /** Records where the reader currently is in the active file without leaving it, so a reload returns there. */
-  static readingUpdated(state: PanelSplitState, reading: PanelSplitReading): PanelSplitState {
+  static readingUpdated(state: PanelSplitState, reading: PanelSplitReading): PanelSplitState
+  {
     if (reading.key !== state.active)
       return state
     const current = state.items.find((item) => item.key === reading.key)
-    if (current === undefined || current.kind !== 'file')
+    if (current === undefined || current.kind !== "file")
       return state
     if (current.scrollTop === reading.scrollTop && current.location === undefined)
       return state
@@ -278,11 +292,13 @@ export class PanelSplitParams {
    * The reading position replaces the line the file was opened at: the reader has moved on from it,
    * and a pane given both would scroll to the line over the restored offset.
    */
-  private static read(state: PanelSplitState, reading: PanelSplitReading | undefined): PanelSplitState {
+  private static read(state: PanelSplitState, reading: PanelSplitReading | undefined): PanelSplitState
+  {
     if (reading === undefined || reading.key !== state.active)
       return state
-    const items = state.items.map((item) => {
-      if (item.key !== reading.key || item.kind !== 'file') return item
+    const items = state.items.map((item) =>
+    {
+      if (item.key !== reading.key || item.kind !== "file") return item
       const { location: _location, scrollTop: _scrollTop, ...rest } = item
       return reading.scrollTop === undefined ? rest : { ...rest, scrollTop: reading.scrollTop }
     })
@@ -294,8 +310,9 @@ export class PanelSplitParams {
    * agent opens do not pile up as kept tabs. Only a preview that is the item in front is kept first,
    * so the document the person reads does not change under them.
    */
-  static openedBehind(state: PanelSplitState, item: PanelSplitItem): ReturnType<typeof PanelSplitParams.opened> {
-    const base = item.kind === 'file' && state.preview !== null && state.preview === state.active
+  static openedBehind(state: PanelSplitState, item: PanelSplitItem): ReturnType<typeof PanelSplitParams.opened>
+  {
+    const base = item.kind === "file" && state.preview !== null && state.preview === state.active
       ? PanelSplitParams.keptOpen(state, state.preview) : state
     const result = PanelSplitParams.opened(base, item)
     if (!result.ok || state.active === null)
@@ -303,25 +320,30 @@ export class PanelSplitParams {
     return { ok: true, state: { ...result.state, active: state.active, history: state.history, forward: state.forward, recent: state.recent } }
   }
 
-  static backTargetOf(state: PanelSplitState): PanelSplitFileItem | null {
+  static backTargetOf(state: PanelSplitState): PanelSplitFileItem | null
+  {
     return PanelSplitParams.stepTargetOf(state, state.history)
   }
 
-  static forwardTargetOf(state: PanelSplitState): PanelSplitFileItem | null {
+  static forwardTargetOf(state: PanelSplitState): PanelSplitFileItem | null
+  {
     return PanelSplitParams.stepTargetOf(state, state.forward)
   }
 
   /** The file in front, with `reading`, joins the Forward list. The return trip adds no visit. */
-  static navigatedBack(state: PanelSplitState, reading?: PanelSplitReading): ReturnType<typeof PanelSplitParams.opened> {
-    return PanelSplitParams.stepped(state, 'back', reading)
+  static navigatedBack(state: PanelSplitState, reading?: PanelSplitReading): ReturnType<typeof PanelSplitParams.opened>
+  {
+    return PanelSplitParams.stepped(state, "back", reading)
   }
 
   /** The file in front, with `reading`, joins the Back history again. */
-  static navigatedForward(state: PanelSplitState, reading?: PanelSplitReading): ReturnType<typeof PanelSplitParams.opened> {
-    return PanelSplitParams.stepped(state, 'forward', reading)
+  static navigatedForward(state: PanelSplitState, reading?: PanelSplitReading): ReturnType<typeof PanelSplitParams.opened>
+  {
+    return PanelSplitParams.stepped(state, "forward", reading)
   }
 
-  private static stepTargetOf(state: PanelSplitState, visits: readonly PanelSplitFileItem[]): PanelSplitFileItem | null {
+  private static stepTargetOf(state: PanelSplitState, visits: readonly PanelSplitFileItem[]): PanelSplitFileItem | null
+  {
     if (state.active === null)
       return null
     return visits.findLast((item) => item.key !== state.active) ?? null
@@ -329,13 +351,14 @@ export class PanelSplitParams {
 
   private static stepped(
     state: PanelSplitState,
-    direction: 'back' | 'forward',
+    direction: "back" | "forward",
     reading: PanelSplitReading | undefined,
-  ): ReturnType<typeof PanelSplitParams.opened> {
+  ): ReturnType<typeof PanelSplitParams.opened>
+  {
     let from: readonly PanelSplitFileItem[]
     let to: readonly PanelSplitFileItem[]
-    if (direction === 'back') { from = state.history; to = state.forward }
-    else if (direction === 'forward') { from = state.forward; to = state.history }
+    if (direction === "back") { from = state.history; to = state.forward }
+    else if (direction === "forward") { from = state.forward; to = state.history }
     else throw new Error(`Unknown split direction: ${String(direction satisfies never)}`)
     const target = PanelSplitParams.stepTargetOf(state, from)
     if (target === null)
@@ -350,8 +373,8 @@ export class PanelSplitParams {
       ok: true,
       state: {
         ...result.state,
-        history: direction === 'back' ? left : reached,
-        forward: direction === 'back' ? reached : left,
+        history: direction === "back" ? left : reached,
+        forward: direction === "back" ? reached : left,
         recent: PanelSplitParams.touched(result.state, target.key),
       },
     }
@@ -362,14 +385,16 @@ export class PanelSplitParams {
     state: PanelSplitState,
     nextKey: string,
     visits: readonly PanelSplitFileItem[],
-  ): readonly PanelSplitFileItem[] {
+  ): readonly PanelSplitFileItem[]
+  {
     const previous = state.items.find((item) => item.key === state.active)
-    if (previous === undefined || previous.key === nextKey || previous.kind !== 'file')
+    if (previous === undefined || previous.key === nextKey || previous.kind !== "file")
       return visits
     return [...visits, previous].slice(-PanelSplitParams.historyMaxConst)
   }
 
-  private static touched(state: PanelSplitState, key: string): readonly string[] {
+  private static touched(state: PanelSplitState, key: string): readonly string[]
+  {
     const held = state.recent.filter((candidate) => candidate !== key && state.items.some((item) => item.key === candidate))
     return [...held, key]
   }
@@ -378,48 +403,55 @@ export class PanelSplitParams {
     state: PanelSplitState,
     item: PanelSplitItem,
     preserveScroll = false,
-  ): ReturnType<typeof PanelSplitParams.opened> {
+  ): ReturnType<typeof PanelSplitParams.opened>
+  {
     const existing = state.items.findIndex((candidate) => candidate.key === item.key)
-    if (existing !== -1) {
+    if (existing !== -1)
+    {
       // The same file again is the same tab, brought forward. The item is replaced rather than
       // kept, because the second open may carry a baseline the first one did not. The pin is the
       // held item's: an open never pins or unpins anything. A plain reopen with no line target
       // also keeps the held reading offset, so an agent or sidebar click does not wipe it.
-      const items = state.items.map((candidate, index) => {
+      const items = state.items.map((candidate, index) =>
+      {
         if (index !== existing) return candidate
-        if (item.kind !== 'file') return item
+        if (item.kind !== "file") return item
         const pinned = PanelSplitParams.withPin(item, PanelSplitParams.isPinnedItem(candidate))
         return preserveScroll && pinned.scrollTop === undefined && pinned.location === undefined
-          && candidate.kind === 'file' && candidate.scrollTop !== undefined
+          && candidate.kind === "file" && candidate.scrollTop !== undefined
           ? { ...pinned, scrollTop: candidate.scrollTop }
           : pinned
       })
       return { ok: true, state: { ...state, items, active: item.key } }
     }
-    if (item.kind === 'commit' || item.kind === 'task')
+    if (item.kind === "commit" || item.kind === "task")
       return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
-    else if (item.kind === 'todos') {
-      if (state.items.some((candidate) => candidate.kind === 'todos'))
-        return { ok: false, refusal: 'The split already holds the todo list of another session.' }
-      return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
-    }
-    else if (item.kind === 'processes') {
-      if (state.items.some((candidate) => candidate.kind === 'processes'))
-        return { ok: false, refusal: 'The split already holds the processes of another session.' }
+    else if (item.kind === "todos")
+    {
+      if (state.items.some((candidate) => candidate.kind === "todos"))
+        return { ok: false, refusal: "The split already holds the todo list of another session." }
       return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
     }
-    else if (item.kind === 'workflow') {
-      if (state.items.some((candidate) => candidate.kind === 'workflow'))
-        return { ok: false, refusal: 'The split already holds the workflow of another session.' }
+    else if (item.kind === "processes")
+    {
+      if (state.items.some((candidate) => candidate.kind === "processes"))
+        return { ok: false, refusal: "The split already holds the processes of another session." }
       return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
     }
-    else if (item.kind !== 'file') throw new Error(`Unknown split item: ${JSON.stringify(item)}`)
+    else if (item.kind === "workflow")
+    {
+      if (state.items.some((candidate) => candidate.kind === "workflow"))
+        return { ok: false, refusal: "The split already holds the workflow of another session." }
+      return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
+    }
+    else if (item.kind !== "file") throw new Error(`Unknown split item: ${JSON.stringify(item)}`)
     // A history entry remembers the pin it had, and an item closed since then is no longer pinned.
     const file = PanelSplitParams.withPin(item, false)
     const previewIndex = state.preview === null
       ? -1
-      : state.items.findIndex((candidate) => candidate.kind === 'file' && candidate.key === state.preview)
-    if (previewIndex !== -1) {
+      : state.items.findIndex((candidate) => candidate.kind === "file" && candidate.key === state.preview)
+    if (previewIndex !== -1)
+    {
       const items = state.items.map((candidate, index) => index === previewIndex ? file : candidate)
       return {
         ok: true,
@@ -432,7 +464,8 @@ export class PanelSplitParams {
     }
   }
 
-  static closed(state: PanelSplitState, key: string): PanelSplitState {
+  static closed(state: PanelSplitState, key: string): PanelSplitState
+  {
     const index = state.items.findIndex((candidate) => candidate.key === key)
     if (index === -1)
       return state
@@ -452,7 +485,8 @@ export class PanelSplitParams {
   }
 
   /** `reading` is where the reader was in the item in front, kept on it so its tab returns there. */
-  static activated(state: PanelSplitState, key: string, reading?: PanelSplitReading): PanelSplitState {
+  static activated(state: PanelSplitState, key: string, reading?: PanelSplitReading): PanelSplitState
+  {
     if (!state.items.some((candidate) => candidate.key === key))
       return state
     const read = key === state.active ? state : PanelSplitParams.read(state, reading)
@@ -465,7 +499,8 @@ export class PanelSplitParams {
     }
   }
 
-  static keptOpen(state: PanelSplitState, key: string): PanelSplitState {
+  static keptOpen(state: PanelSplitState, key: string): PanelSplitState
+  {
     if (state.preview !== key)
       return state
     return { ...state, preview: null }
@@ -473,22 +508,26 @@ export class PanelSplitParams {
 
   /** Only a file is pinned: a commit dialog closes by itself after a commit, a cancel or an empty
    *  scope, so a pin on it would be a promise the dialog does not keep. */
-  static isPinnedItem(item: PanelSplitItem): boolean {
-    return item.kind === 'file' && item.pinned === true
+  static isPinnedItem(item: PanelSplitItem): boolean
+  {
+    return item.kind === "file" && item.pinned === true
   }
 
-  static isPinned(state: PanelSplitState, key: string): boolean {
+  static isPinned(state: PanelSplitState, key: string): boolean
+  {
     return state.items.some((item) => item.key === key && PanelSplitParams.isPinnedItem(item))
   }
 
-  static pinnedOf(state: PanelSplitState): readonly PanelSplitFileItem[] {
+  static pinnedOf(state: PanelSplitState): readonly PanelSplitFileItem[]
+  {
     return state.items.filter((item): item is PanelSplitFileItem => PanelSplitParams.isPinnedItem(item))
   }
 
   /** A pinned item is never the preview, so the next open cannot replace it. */
-  static pinToggled(state: PanelSplitState, key: string, pinned: boolean): PanelSplitState {
+  static pinToggled(state: PanelSplitState, key: string, pinned: boolean): PanelSplitState
+  {
     const held = state.items.find((item) => item.key === key)
-    if (held === undefined || held.kind !== 'file' || PanelSplitParams.isPinnedItem(held) === pinned)
+    if (held === undefined || held.kind !== "file" || PanelSplitParams.isPinnedItem(held) === pinned)
       return state
     return {
       ...state,
@@ -502,17 +541,20 @@ export class PanelSplitParams {
    * more recently than the pin store, and is only marked pinned. A missing one is appended. Nothing
    * changes the active item unless the split was empty.
    */
-  static withPinned(state: PanelSplitState, stored: readonly unknown[]): PanelSplitState {
+  static withPinned(state: PanelSplitState, stored: readonly unknown[]): PanelSplitState
+  {
     const items = [...state.items]
     let preview = state.preview
-    for (const value of stored) {
+    for (const value of stored)
+    {
       const parsed = PanelSplitParams.item(value)
-      if (parsed === null || parsed.kind !== 'file')
+      if (parsed === null || parsed.kind !== "file")
         continue
       const held = items.findIndex((candidate) => candidate.key === parsed.key)
       const heldItem = held === -1 ? null : items[held]
-      if (heldItem !== null) {
-        if (heldItem.kind === 'file') items[held] = PanelSplitParams.withPin(heldItem, true)
+      if (heldItem !== null)
+      {
+        if (heldItem.kind === "file") items[held] = PanelSplitParams.withPin(heldItem, true)
         if (preview === parsed.key) preview = null
       }
       else
@@ -523,109 +565,121 @@ export class PanelSplitParams {
     return { ...state, items, preview, active: state.active ?? items[0]?.key ?? null }
   }
 
-  private static withPin(item: PanelSplitFileItem, pinned: boolean): PanelSplitFileItem {
+  private static withPin(item: PanelSplitFileItem, pinned: boolean): PanelSplitFileItem
+  {
     const next = { ...item }
     if (pinned) next.pinned = true
     else delete next.pinned
     return next
   }
 
-  private static stored(params: unknown): Partial<PanelSplitState> | null {
-    if (!params || typeof params !== 'object')
+  private static stored(params: unknown): Partial<PanelSplitState> | null
+  {
+    if (!params || typeof params !== "object")
       return null
     const stored = (params as Record<string, unknown>)[PanelSplitParams.paramsKeyConst]
-    if (!stored || typeof stored !== 'object')
+    if (!stored || typeof stored !== "object")
       return null
     return stored
   }
 
   /** Field by field, and an unreadable entry is dropped rather than taking the rest with it. */
-  private static items(value: unknown, accepts: (item: PanelSplitItem) => boolean = () => true): readonly PanelSplitItem[] {
+  private static items(value: unknown, accepts: (item: PanelSplitItem) => boolean = () => true): readonly PanelSplitItem[]
+  {
     if (!Array.isArray(value))
       return []
     const items: PanelSplitItem[] = []
-    for (const entry of value) {
+    for (const entry of value)
+    {
       const item = PanelSplitParams.item(entry)
       if (item === null || !accepts(item))
         continue
       if (items.some((held) => held.key === item.key))
         continue
-      if (item.kind === 'workflow' && items.some((held) => held.kind === 'workflow')) continue
-      if (item.kind === 'todos' && items.some((held) => held.kind === 'todos')) continue
-      if (item.kind === 'processes' && items.some((held) => held.kind === 'processes')) continue
+      if (item.kind === "workflow" && items.some((held) => held.kind === "workflow")) continue
+      if (item.kind === "todos" && items.some((held) => held.kind === "todos")) continue
+      if (item.kind === "processes" && items.some((held) => held.kind === "processes")) continue
       items.push(item)
     }
     return items
   }
 
-  private static history(value: unknown): readonly PanelSplitFileItem[] {
+  private static history(value: unknown): readonly PanelSplitFileItem[]
+  {
     if (!Array.isArray(value))
       return []
-    return value.slice(-PanelSplitParams.historyMaxConst).flatMap((entry) => {
+    return value.slice(-PanelSplitParams.historyMaxConst).flatMap((entry) =>
+    {
       const item = PanelSplitParams.item(entry)
-      return item === null || item.kind !== 'file' ? [] : [item]
+      return item === null || item.kind !== "file" ? [] : [item]
     })
   }
 
-  private static item(value: unknown): PanelSplitItem | null {
-    if (!value || typeof value !== 'object') return null
+  private static item(value: unknown): PanelSplitItem | null
+  {
+    if (!value || typeof value !== "object") return null
     const candidate = value as Record<string, unknown>
     const rawTarget = candidate.target as Record<string, unknown> | undefined
-    const target = rawTarget === undefined ? undefined : rawTarget?.kind === 'local'
+    const target = rawTarget === undefined ? undefined : rawTarget?.kind === "local"
       ? TerminalTargetCodec.read({ sessionId: rawTarget.sessionId })?.target
       : TerminalTargetCodec.read({ target: rawTarget })?.target
     if (candidate.target !== undefined && target === undefined) return null
     const item = PanelSplitParams.contentItem(value, target)
     if (item === null) return null
     // contentItem refuses a todo or processes item with a target, so only the other kinds take one here.
-    return item.kind === 'todos' || item.kind === 'processes' || target === undefined ? item : { ...item, target }
+    return item.kind === "todos" || item.kind === "processes" || target === undefined ? item : { ...item, target }
   }
 
-  private static contentItem(value: unknown, target?: TerminalTarget): PanelSplitItem | null {
-    if (!value || typeof value !== 'object')
+  private static contentItem(value: unknown, target?: TerminalTarget): PanelSplitItem | null
+  {
+    if (!value || typeof value !== "object")
       return null
     const candidate = value as Record<string, unknown>
-    const kind = candidate.kind ?? 'file'
-    if (kind === 'commit') {
-      if (typeof candidate.key !== 'string' || !candidate.key || typeof candidate.title !== 'string'
-        || (candidate.vcs !== 'svn' && candidate.vcs !== 'git') || typeof candidate.scopeRoot !== 'string' || !candidate.scopeRoot) return null
+    const kind = candidate.kind ?? "file"
+    if (kind === "commit")
+    {
+      if (typeof candidate.key !== "string" || !candidate.key || typeof candidate.title !== "string"
+        || (candidate.vcs !== "svn" && candidate.vcs !== "git") || typeof candidate.scopeRoot !== "string" || !candidate.scopeRoot) return null
       if (candidate.paths !== undefined && (!Array.isArray(candidate.paths) || candidate.paths.length === 0
         || candidate.paths.length > 2_000 || !candidate.paths.every((path) => VersioningCommitPaths.valid(path)))) return null
       return { kind, key: candidate.key, title: candidate.title, vcs: candidate.vcs, scopeRoot: candidate.scopeRoot,
-        ...(typeof candidate.reviewId === 'string' && candidate.reviewId ? { reviewId: candidate.reviewId } : {}),
-        ...(typeof candidate.openId === 'string' && candidate.openId ? { openId: candidate.openId } : {}),
+        ...(typeof candidate.reviewId === "string" && candidate.reviewId ? { reviewId: candidate.reviewId } : {}),
+        ...(typeof candidate.openId === "string" && candidate.openId ? { openId: candidate.openId } : {}),
         ...(candidate.paths === undefined ? {} : { paths: candidate.paths }) }
     }
-    else if (kind === 'task') return PanelSplitParams.taskItem(candidate, target)
-    else if (kind === 'workflow') {
-      if (typeof candidate.sessionId !== 'string' || !candidate.sessionId) return null
+    else if (kind === "task") return PanelSplitParams.taskItem(candidate, target)
+    else if (kind === "workflow")
+    {
+      if (typeof candidate.sessionId !== "string" || !candidate.sessionId) return null
       const item = PanelSplitParams.workflowItemOf(candidate.sessionId, target)
       return candidate.key === item.key ? item : null
     }
-    else if (kind === 'todos') {
-      if (target !== undefined || typeof candidate.sessionId !== 'string' || !candidate.sessionId) return null
+    else if (kind === "todos")
+    {
+      if (target !== undefined || typeof candidate.sessionId !== "string" || !candidate.sessionId) return null
       const item = PanelSplitParams.todosItemOf(candidate.sessionId)
       return candidate.key === item.key ? item : null
     }
-    else if (kind === 'processes') {
-      if (target !== undefined || typeof candidate.sessionId !== 'string' || !candidate.sessionId) return null
+    else if (kind === "processes")
+    {
+      if (target !== undefined || typeof candidate.sessionId !== "string" || !candidate.sessionId) return null
       const item = PanelSplitParams.processesItemOf(candidate.sessionId)
       return candidate.key === item.key ? item : null
     }
-    else if (kind !== 'file') return null
+    else if (kind !== "file") return null
     const source = FileViewerSourceShape.read(candidate.source)
     if (source === null
-      || typeof candidate.key !== 'string' || !candidate.key
-      || typeof candidate.title !== 'string' || !candidate.title)
+      || typeof candidate.key !== "string" || !candidate.key
+      || typeof candidate.title !== "string" || !candidate.title)
       return null
     const location = FileViewerSourceShape.location(candidate.location)
-    const zoomPercent = typeof candidate.zoomPercent === 'number'
+    const zoomPercent = typeof candidate.zoomPercent === "number"
       && Number.isFinite(candidate.zoomPercent)
       ? FileViewerZoom.snap(candidate.zoomPercent)
       : undefined
     const scrollTop = FileViewerScrollTop.read(candidate.scrollTop)
     return {
-      kind: 'file',
+      kind: "file",
       key: candidate.key,
       title: candidate.title,
       source,
@@ -639,51 +693,56 @@ export class PanelSplitParams {
   }
 
   /** The key is derived again, so a stored item cannot name one task and show another. */
-  private static taskItem(candidate: Record<string, unknown>, target?: TerminalTarget): PanelSplitTaskItem | null {
+  private static taskItem(candidate: Record<string, unknown>, target?: TerminalTarget): PanelSplitTaskItem | null
+  {
     const task = candidate.task
-    if (typeof candidate.sessionId !== 'string' || !candidate.sessionId
-      || typeof candidate.title !== 'string' || !candidate.title
-      || !task || typeof task !== 'object') return null
+    if (typeof candidate.sessionId !== "string" || !candidate.sessionId
+      || typeof candidate.title !== "string" || !candidate.title
+      || !task || typeof task !== "object") return null
     const parsed = PanelSplitParams.taskRef(task as Record<string, unknown>)
     if (parsed === null) return null
     if (target && target.sessionId !== candidate.sessionId) return null
     const localKey = TabControlTask.keyOf(candidate.sessionId, parsed)
-    const key = target?.kind === 'remote' ? SessionWorkspaceKeys.of(target, localKey) : localKey
+    const key = target?.kind === "remote" ? SessionWorkspaceKeys.of(target, localKey) : localKey
     if (candidate.key !== key) return null
-    return { kind: 'task', key, title: candidate.title, sessionId: candidate.sessionId, task: parsed }
+    return { kind: "task", key, title: candidate.title, sessionId: candidate.sessionId, task: parsed }
   }
 
   /** Unknown kinds are dropped, as an older build drops a task item. */
-  private static taskRef(ref: Record<string, unknown>): TabControlTaskRef | null {
-    if (ref.kind === 'subagent')
-      return typeof ref.subagentId === 'string' && ref.subagentId ? { kind: 'subagent', subagentId: ref.subagentId } : null
-    else if (ref.kind === 'shell')
-      return typeof ref.shellId === 'string' && ref.shellId ? { kind: 'shell', shellId: ref.shellId } : null
-    else if (ref.kind === 'script')
-      return typeof ref.runId === 'string' && ref.runId ? { kind: 'script', runId: ref.runId } : null
+  private static taskRef(ref: Record<string, unknown>): TabControlTaskRef | null
+  {
+    if (ref.kind === "subagent")
+      return typeof ref.subagentId === "string" && ref.subagentId ? { kind: "subagent", subagentId: ref.subagentId } : null
+    else if (ref.kind === "shell")
+      return typeof ref.shellId === "string" && ref.shellId ? { kind: "shell", shellId: ref.shellId } : null
+    else if (ref.kind === "script")
+      return typeof ref.runId === "string" && ref.runId ? { kind: "script", runId: ref.runId } : null
     else
       return null
   }
 
-  private static active(value: unknown, items: readonly PanelSplitItem[]): string | null {
+  private static active(value: unknown, items: readonly PanelSplitItem[]): string | null
+  {
     if (items.length === 0)
       return null
-    if (typeof value === 'string' && items.some((item) => item.key === value))
+    if (typeof value === "string" && items.some((item) => item.key === value))
       return value
     return items[0].key
   }
 
   /** A layout written before this field gets the active item alone, so the first close still has it. */
-  private static recent(value: unknown, items: readonly PanelSplitItem[], active: string | null): readonly string[] {
+  private static recent(value: unknown, items: readonly PanelSplitItem[], active: string | null): readonly string[]
+  {
     if (!Array.isArray(value))
       return active === null ? [] : [active]
-    const held = value.filter((key): key is string => typeof key === 'string' && items.some((item) => item.key === key))
+    const held = value.filter((key): key is string => typeof key === "string" && items.some((item) => item.key === key))
     return [...new Set(held)]
   }
 
-  private static preview(value: unknown, items: readonly PanelSplitItem[]): string | null {
-    if (typeof value === 'string'
-      && items.some((item) => item.kind === 'file' && item.key === value && item.pinned !== true))
+  private static preview(value: unknown, items: readonly PanelSplitItem[]): string | null
+  {
+    if (typeof value === "string"
+      && items.some((item) => item.kind === "file" && item.key === value && item.pinned !== true))
       return value
     return null
   }
@@ -693,7 +752,8 @@ export class PanelSplitParams {
 export function usePanelSplit(
   props: IDockviewPanelProps,
   closable: (item: PanelSplitItem) => string | null = () => null,
-): PanelSplitHandle {
+): PanelSplitHandle
+{
   const [state, setState] = useState<PanelSplitState>(() => PanelSplitParams.of(props.params))
   const { current: currentParameters, update: updateParameters } = usePanelParameters(props)
   const [incarnations] = useState(() => new PanelSplitIncarnations(
@@ -704,14 +764,17 @@ export function usePanelSplit(
   /** What this hook last wrote, so a parameter change from anywhere else is recognisable. */
   const written = useRef<string | null>(null)
 
-  useLayoutEffect(() => {
-    const disposable = api.onDidParametersChange(() => {
+  useLayoutEffect(() =>
+  {
+    const disposable = api.onDidParametersChange(() =>
+    {
       incarnations.synchronize(PanelSplitParams.of(currentParameters()))
     })
     return () => disposable.dispose()
   }, [api, currentParameters, incarnations])
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     incarnations.synchronize(PanelSplitParams.of(currentParameters()))
   }, [currentParameters, incarnations, params])
 
@@ -720,14 +783,16 @@ export function usePanelSplit(
   // parameters from outside React. Without the latch the hook's own next write would put its stale
   // copy back over either of them.
   const incoming = JSON.stringify(PanelSplitParams.of(params))
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (incoming === written.current)
       return
     written.current = incoming
     setState(JSON.parse(incoming) as PanelSplitState)
   }, [incoming])
 
-  const store = useCallback((currentParams: unknown, next: PanelSplitState) => {
+  const store = useCallback((currentParams: unknown, next: PanelSplitState) =>
+  {
     written.current = JSON.stringify(next)
     setState(next)
     // `api.updateParameters` and not `panel.update`, for the reason the sidebar carries: only this
@@ -738,7 +803,8 @@ export function usePanelSplit(
 
   return {
     state,
-    open: useCallback((item: PanelSplitItem, activate = true, reading?: PanelSplitReading): string | null => {
+    open: useCallback((item: PanelSplitItem, activate = true, reading?: PanelSplitReading): string | null =>
+    {
       const currentParams = currentParameters()
       const previous = PanelSplitParams.of(currentParams)
       const result = activate ? PanelSplitParams.opened(previous, item, reading) : PanelSplitParams.openedBehind(previous, item)
@@ -747,7 +813,8 @@ export function usePanelSplit(
       store(currentParams, result.state)
       return null
     }, [currentParameters, store]),
-    back: useCallback((reading?: PanelSplitReading): string | null => {
+    back: useCallback((reading?: PanelSplitReading): string | null =>
+    {
       const currentParams = currentParameters()
       const current = PanelSplitParams.of(currentParams)
       const result = PanelSplitParams.navigatedBack(current, reading)
@@ -757,7 +824,8 @@ export function usePanelSplit(
         store(currentParams, result.state)
       return null
     }, [currentParameters, store]),
-    forward: useCallback((reading?: PanelSplitReading): string | null => {
+    forward: useCallback((reading?: PanelSplitReading): string | null =>
+    {
       const currentParams = currentParameters()
       const current = PanelSplitParams.of(currentParams)
       const result = PanelSplitParams.navigatedForward(current, reading)
@@ -768,14 +836,16 @@ export function usePanelSplit(
       return null
     }, [currentParameters, store]),
     activate: useCallback(
-      (key: string, reading?: PanelSplitReading) => {
+      (key: string, reading?: PanelSplitReading) =>
+      {
         const currentParams = currentParameters()
         store(currentParams, PanelSplitParams.activated(PanelSplitParams.of(currentParams), key, reading))
       },
       [currentParameters, store],
     ),
     rememberReading: useCallback(
-      (reading: PanelSplitReading) => {
+      (reading: PanelSplitReading) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         const next = PanelSplitParams.readingUpdated(current, reading)
@@ -785,7 +855,8 @@ export function usePanelSplit(
       [currentParameters, store],
     ),
     keepOpen: useCallback(
-      (key: string) => {
+      (key: string) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         const next = PanelSplitParams.keptOpen(current, key)
@@ -796,7 +867,8 @@ export function usePanelSplit(
       [currentParameters, store],
     ),
     setPinned: useCallback(
-      (key: string, pinned: boolean) => {
+      (key: string, pinned: boolean) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         const next = PanelSplitParams.pinToggled(current, key, pinned)
@@ -806,7 +878,8 @@ export function usePanelSplit(
       [currentParameters, store],
     ),
     restorePinned: useCallback(
-      (stored: readonly unknown[]) => {
+      (stored: readonly unknown[]) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         const next = PanelSplitParams.withPinned(current, stored)
@@ -816,7 +889,8 @@ export function usePanelSplit(
       [currentParameters, store],
     ),
     close: useCallback(
-      (key: string): string | null => {
+      (key: string): string | null =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         const item = current.items.find((candidate) => candidate.key === key)
@@ -827,11 +901,13 @@ export function usePanelSplit(
       },
       [closable, currentParameters, store],
     ),
-    capture: useCallback((key: string): PanelSplitCapture | null => {
+    capture: useCallback((key: string): PanelSplitCapture | null =>
+    {
       const current = PanelSplitParams.of(currentParameters())
       return incarnations.capture(current, key)
     }, [currentParameters, incarnations]),
-    closeCaptured: useCallback((capture: PanelSplitCapture): boolean => {
+    closeCaptured: useCallback((capture: PanelSplitCapture): boolean =>
+    {
       const currentParams = currentParameters()
       const current = PanelSplitParams.of(currentParams)
       if (!incarnations.matches(current, capture))
@@ -840,7 +916,8 @@ export function usePanelSplit(
       return true
     }, [currentParameters, incarnations, store]),
     resize: useCallback(
-      (ratio: number) => {
+      (ratio: number) =>
+      {
         const currentParams = currentParameters()
         const current = PanelSplitParams.of(currentParams)
         store(currentParams, { ...current, ratio: PanelSplitParams.clampRatio(ratio) })
@@ -850,24 +927,29 @@ export function usePanelSplit(
   }
 }
 
-class PanelSplitIncarnations {
+class PanelSplitIncarnations
+{
   private readonly versions = new Map<string, number>()
   private identities = new Map<string, string>()
 
-  constructor(state: PanelSplitState) {
+  constructor(state: PanelSplitState)
+  {
     this.synchronize(state)
   }
 
-  synchronize(state: PanelSplitState): void {
+  synchronize(state: PanelSplitState): void
+  {
     const next = new Map(state.items.map((item) => [item.key, JSON.stringify(item)]))
-    for (const [key, identity] of next) {
+    for (const [key, identity] of next)
+    {
       if (this.identities.get(key) !== identity)
         this.versions.set(key, (this.versions.get(key) ?? 0) + 1)
     }
     this.identities = next
   }
 
-  capture(state: PanelSplitState, key: string): PanelSplitCapture | null {
+  capture(state: PanelSplitState, key: string): PanelSplitCapture | null
+  {
     this.synchronize(state)
     const item = state.items.find((candidate) => candidate.key === key)
     if (item === undefined)
@@ -875,7 +957,8 @@ class PanelSplitIncarnations {
     return { item, incarnation: this.versions.get(key) ?? 0 }
   }
 
-  matches(state: PanelSplitState, capture: PanelSplitCapture): boolean {
+  matches(state: PanelSplitState, capture: PanelSplitCapture): boolean
+  {
     this.synchronize(state)
     const item = state.items.find((candidate) => candidate.key === capture.item.key)
     return item !== undefined
@@ -896,7 +979,8 @@ export function PanelSplitLayout(props: {
   pane: React.ReactNode
   onResize: (ratio: number) => void
   children: React.ReactNode
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const container = useRef<HTMLDivElement>(null)
   const drag = useRef<{ pointerId: number; startX: number; startRatio: number; width: number } | null>(null)
   const onResize = props.onResize
@@ -912,7 +996,8 @@ export function PanelSplitLayout(props: {
             aria-orientation="vertical"
             aria-label="Resize split"
             tabIndex={0}
-            onPointerDown={(event) => {
+            onPointerDown={(event) =>
+            {
               const width = container.current?.getBoundingClientRect().width ?? 0
               if (width <= 0)
                 return
@@ -926,7 +1011,8 @@ export function PanelSplitLayout(props: {
                 width,
               }
             }}
-            onPointerMove={(event) => {
+            onPointerMove={(event) =>
+            {
               const active = drag.current
               if (!active || active.pointerId !== event.pointerId)
                 return
@@ -936,12 +1022,14 @@ export function PanelSplitLayout(props: {
                 active.width,
               ))
             }}
-            onPointerUp={(event) => {
+            onPointerUp={(event) =>
+            {
               event.currentTarget.releasePointerCapture(event.pointerId)
               drag.current = null
             }}
             onLostPointerCapture={() => { drag.current = null }}
-            onKeyDown={(event) => {
+            onKeyDown={(event) =>
+            {
               const step = PanelSplitDrag.stepOf(event.key)
               if (step === 0)
                 return
@@ -979,7 +1067,8 @@ export function PanelSplitStrip(props: {
   onCopyId: (key: string) => void
   onClose: (key: string) => void
   onDetach: (key: string) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [menu, setMenu] = useState<{ key: string; position: ContextMenuPosition } | null>(null)
   const onDetach = props.onDetach
   const onClose = props.onClose
@@ -994,13 +1083,14 @@ export function PanelSplitStrip(props: {
       {props.items.map((item) => (
         <div
           key={item.key}
-          className={`jamat-panel-split__tab${item.key === props.active ? ' is-active' : ''}${item.key === props.preview ? ' is-preview' : ''}${PanelSplitParams.isPinnedItem(item) ? ' is-pinned' : ''}`}
+          className={`jamat-panel-split__tab${item.key === props.active ? " is-active" : ""}${item.key === props.preview ? " is-preview" : ""}${PanelSplitParams.isPinnedItem(item) ? " is-pinned" : ""}`}
           role="tab"
           aria-selected={item.key === props.active}
           title={PanelSplitParams.tooltipOf(item)}
           onClick={() => props.onActivate(item.key)}
           onDoubleClick={() => props.onKeepOpen(item.key)}
-          onContextMenu={(event) => {
+          onContextMenu={(event) =>
+          {
             event.preventDefault()
             setMenu({ key: item.key, position: { x: event.clientX, y: event.clientY } })
           }}
@@ -1015,7 +1105,8 @@ export function PanelSplitStrip(props: {
             className="jamat-panel-split__close"
             type="button"
             aria-label={`Close ${item.title}`}
-            onClick={(event) => {
+            onClick={(event) =>
+            {
               // Without this the click reaches the tab and activates what it is about to remove.
               event.stopPropagation()
               props.onClose(item.key)
@@ -1045,7 +1136,8 @@ export function PanelSplitStrip(props: {
 }
 
 /** The file's own verbs, then where the tab lives, then closing it, a line between each block. */
-class PanelSplitMenu {
+class PanelSplitMenu
+{
   static entries(item: PanelSplitItem, actions: {
     reload: () => void
     copyPath: () => void
@@ -1053,31 +1145,33 @@ class PanelSplitMenu {
     setPinned: (pinned: boolean) => void
     detach: () => void
     close: () => void
-  }): readonly ContextMenuEntry[] {
-    const close: ContextMenuEntry = { key: 'split.close', label: 'Close', onSelect: actions.close }
-    if (item.kind === 'commit' || item.kind === 'workflow' || item.kind === 'todos' || item.kind === 'processes') return [close]
-    else if (item.kind === 'task') return [
-      { key: 'split.copyId', label: 'Copy id', onSelect: actions.copyId },
-      { kind: 'separator', key: 'split.separator.task' },
+  }): readonly ContextMenuEntry[]
+  {
+    const close: ContextMenuEntry = { key: "split.close", label: "Close", onSelect: actions.close }
+    if (item.kind === "commit" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes") return [close]
+    else if (item.kind === "task") return [
+      { key: "split.copyId", label: "Copy id", onSelect: actions.copyId },
+      { kind: "separator", key: "split.separator.task" },
       close,
     ]
-    else if (item.kind !== 'file') throw new Error(`Unknown split item: ${JSON.stringify(item)}`)
+    else if (item.kind !== "file") throw new Error(`Unknown split item: ${JSON.stringify(item)}`)
     return [
-      { key: 'split.reload', label: 'Reload', onSelect: actions.reload },
-      { key: 'split.copyPath', label: 'Copy path', onSelect: actions.copyPath },
-      { kind: 'separator', key: 'split.separator.file' },
+      { key: "split.reload", label: "Reload", onSelect: actions.reload },
+      { key: "split.copyPath", label: "Copy path", onSelect: actions.copyPath },
+      { kind: "separator", key: "split.separator.file" },
       PanelSplitParams.isPinnedItem(item)
-        ? { key: 'split.unpin', label: 'Unpin', onSelect: () => actions.setPinned(false) }
-        : { key: 'split.pin', label: 'Pin', onSelect: () => actions.setPinned(true) },
-      { key: 'split.detach', label: 'Detach from split', onSelect: actions.detach },
-      { kind: 'separator', key: 'split.separator.place' },
+        ? { key: "split.unpin", label: "Unpin", onSelect: () => actions.setPinned(false) }
+        : { key: "split.pin", label: "Pin", onSelect: () => actions.setPinned(true) },
+      { key: "split.detach", label: "Detach from split", onSelect: actions.detach },
+      { kind: "separator", key: "split.separator.place" },
       close,
     ]
   }
 }
 
 /** Text glyphs draw as colour emoji on Windows, so the pin is a path in the tab's own colour. */
-function PanelSplitPinGlyph(): React.JSX.Element {
+function PanelSplitPinGlyph(): React.JSX.Element
+{
   return (
     <svg className="jamat-panel-split__pin" viewBox="0 0 16 16" aria-label="Pinned" role="img">
       <path d="M10 1.5 14.5 6l-1.4 1.4-1-.6-2.6 2.6.4 3-1.4 1.4-2.6-2.6L2 15l-1-1 3.8-3.9-2.6-2.6L3.6 6l3 .4 2.6-2.6-.6-1z" />
@@ -1085,20 +1179,23 @@ function PanelSplitPinGlyph(): React.JSX.Element {
   )
 }
 
-class PanelSplitDrag {
+class PanelSplitDrag
+{
   private static readonly keyStepConst = 0.02
 
   /** The pane is on the right of the splitter, so it grows as the pointer moves left. */
-  static ratioOf(startRatio: number, deltaX: number, width: number): number {
+  static ratioOf(startRatio: number, deltaX: number, width: number): number
+  {
     if (width <= 0)
       return PanelSplitParams.clampRatio(startRatio)
     return PanelSplitParams.clampRatio(startRatio - deltaX / width)
   }
 
-  static stepOf(key: string): number {
-    if (key === 'ArrowLeft')
+  static stepOf(key: string): number
+  {
+    if (key === "ArrowLeft")
       return PanelSplitDrag.keyStepConst
-    else if (key === 'ArrowRight')
+    else if (key === "ArrowRight")
       return -PanelSplitDrag.keyStepConst
     else
       return 0

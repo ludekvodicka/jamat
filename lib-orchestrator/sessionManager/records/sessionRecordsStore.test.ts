@@ -10,12 +10,13 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { SessionRecord } from './sessionRecord.types'
 import { SessionRecordsStore } from './sessionRecordsStore'
 import { SessionAccounts } from '../sessionAccounts'
 import { AtomicJsonFile } from '../../shared/atomicJsonFile'
+import { WindowsHeldFile } from '../../shared/windowsHeldFile'
 
 describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
   const created: string[] = []
@@ -30,6 +31,15 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
     snapshotsDirectory: string
     reports: string[]
     load: () => Promise<SessionRecordsStore>
+  }
+
+  /**
+   * A directory at the records path fails the rename with EPERM on Windows, which WindowsHeldFile
+   * retries for about 2.5 s; one attempt reaches the same refusal, as it does on other platforms.
+   */
+  function unretriedHeldFiles(): void {
+    const retried = vi.spyOn(WindowsHeldFile, 'retried').mockImplementation((operation) => operation())
+    onTestFinished(() => retried.mockRestore())
   }
 
   function harness(initial?: unknown): Harness {
@@ -347,6 +357,7 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
     it('keep the old index when a write does not land', async () => {
       const h = harness()
       mkdirSync(h.file)
+      unretriedHeldFiles()
       const store = await h.load()
       expect(await store.put(run('r1', 'p', { life: 'live' }))).toBe(false)
       expect(store.get('r1')).toBeNull()
@@ -1709,6 +1720,7 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
   it('answers false and says so when the file cannot be written', async () => {
     const context = harness()
     mkdirSync(context.file)
+    unretriedHeldFiles()
     const store = await context.load()
     expect(store.latched).toBe(false)
 

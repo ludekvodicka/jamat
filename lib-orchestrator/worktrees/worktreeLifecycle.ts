@@ -113,7 +113,7 @@ export class WorktreeLifecycle {
     const finish = WorktreeLifecycle.legacyFinishOf(record)
     return {
       ok: true,
-      value: {
+      value: WorktreeWords.withCommands({
         sessionId,
         ...record.worktreeLifecycle === undefined ? {} : { worktreeView: WorktreeViews.of(record.worktreeLifecycle) },
         worktree: record.worktree === undefined ? null : WorktreeLifecycle.worktreePlaceOf(record.worktree),
@@ -131,7 +131,7 @@ export class WorktreeLifecycle {
         step: this.stepOfPort(record),
         workflow: this.workflowOfPort(record),
         actions: this.actionsOfPort(record),
-      },
+      }),
     }
   }
 
@@ -358,9 +358,11 @@ export class WorktreeLifecycle {
       if (this.recordsPort()?.get(sessionId)?.worktreeLifecycle?.version !== state.version)
         return { ok: false, code: 'review-stale', detail: 'This review is outdated' }
       const at = Date.now()
-      const transition = WorktreeTransitions.next(state, press.choice === 'keep' ? { kind: 'keep', dirty }
+      // An agent's Discard of a dirty worktree is a request the driver records for the person, unless the person holds the Finish.
+      const requested = press.choice === 'discard' && actor === 'agent' && dirty && state.owner !== 'person' && state.owner !== 'remote-person'
+      const transition = requested ? null : WorktreeTransitions.next(state, press.choice === 'keep' ? { kind: 'keep', dirty }
         : { kind: 'discard', dirty, permit: actor === 'agent' ? { kind: 'clean', provedAt: at, allowed: [] } : { kind: 'discard', by: 'person', at } }, actor)
-      if (!transition.ok) return { ok: false, code: 'person-only', detail: transition.refusal }
+      if (transition !== null && !transition.ok) return { ok: false, code: 'person-only', detail: transition.refusal }
     }
     if (actor === 'agent' && (press.choice === 'commit' || press.choice === 'merge') && (state?.owner === 'person' || state?.owner === 'remote-person')
       && (state.phase === 'finishing' || state.phase === 'waiting'))

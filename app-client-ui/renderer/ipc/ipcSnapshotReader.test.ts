@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { IpcSnapshotReader } from './ipcSnapshotReader'
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { IpcSnapshotReader } from "./ipcSnapshotReader"
 
-describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
+describe("app-client-ui/renderer/ipc/ipcSnapshotReader", () =>
+{
   interface Reading {
     value: string
   }
@@ -22,7 +23,8 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
     reject: (thrown: unknown) => Promise<void>
   }
 
-  function harness(): Harness {
+  function harness(): Harness
+  {
     let reads = 0
     const pending: ((result: IpcResult<Reading>) => void)[] = []
     const refusals: ((thrown: unknown) => void)[] = []
@@ -32,15 +34,18 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
     const reported: string[] = []
     const reader = new IpcSnapshotReader<Reading>(
       {
-        subject: 'The reading',
-        read: () => {
+        subject: "The reading",
+        read: () =>
+        {
           reads += 1
-          return new Promise<IpcResult<Reading>>((resolve, reject) => {
+          return new Promise<IpcResult<Reading>>((resolve, reject) =>
+          {
             pending.push(resolve)
             refusals.push(reject)
           })
         },
-        subscribe: (onChanged) => {
+        subscribe: (onChanged) =>
+        {
           notify = onChanged
           return () => { notify = null }
         },
@@ -56,12 +61,14 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
       answers,
       errors,
       reported,
-      answer: async (result) => {
+      answer: async (result) =>
+      {
         pending.shift()?.(result)
         refusals.shift()
         await vi.advanceTimersByTimeAsync(0)
       },
-      reject: async (thrown) => {
+      reject: async (thrown) =>
+      {
         pending.shift()
         refusals.shift()?.(thrown)
         await vi.advanceTimersByTimeAsync(0)
@@ -69,18 +76,21 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
     }
   }
 
-  const okConst: IpcResult<Reading> = { ok: true, value: { value: 'read' } }
-  const failedConst: IpcResult<Reading> = { ok: false, error: 'the main process is gone' }
+  const okConst: IpcResult<Reading> = { ok: true, value: { value: "read" } }
+  const failedConst: IpcResult<Reading> = { ok: false, error: "the main process is gone" }
 
-  beforeEach(() => {
+  beforeEach(() =>
+  {
     vi.useFakeTimers()
   })
 
-  afterEach(() => {
+  afterEach(() =>
+  {
     vi.useRealTimers()
   })
 
-  it('reads once on start and again after a push', async () => {
+  it("reads once on start and again after a push", async () =>
+  {
     const context = harness()
     context.reader.start()
     expect(context.reads()).toBe(1)
@@ -93,7 +103,8 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
   })
 
   // The push carries nothing, so a burst of them is one question asked five times.
-  it('turns a burst of pushes into one read', async () => {
+  it("turns a burst of pushes into one read", async () =>
+  {
     const context = harness()
     context.reader.start()
     await context.answer(okConst)
@@ -106,7 +117,8 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
 
   // Without the trailing read the user is left looking at the state BEFORE the change that was
   // pushed while the read was out.
-  it('never has two reads out at once, and takes a trailing one', async () => {
+  it("never has two reads out at once, and takes a trailing one", async () =>
+  {
     const context = harness()
     context.reader.start()
 
@@ -125,18 +137,20 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
    * V1's incident of 2026-06-11 is what an unbounded retry against a gone main process looks like.
    * The reader backs off, gives up, says so, and only `refresh` starts it again.
    */
-  it('backs off, stops asking, and starts again only when refreshed', async () => {
+  it("backs off, stops asking, and starts again only when refreshed", async () =>
+  {
     const context = harness()
     context.reader.start()
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
+    for (let attempt = 0; attempt < 5; attempt += 1)
+    {
       await context.answer(failedConst)
       await vi.advanceTimersByTimeAsync(5_000)
     }
 
     expect(context.reads()).toBe(5)
-    expect(context.errors.at(-1)).toContain('stopped refreshing')
-    expect(context.reported.at(-1)).toContain('The reading could not be read after 5 attempts')
+    expect(context.errors.at(-1)).toContain("stopped refreshing")
+    expect(context.reported.at(-1)).toContain("The reading could not be read after 5 attempts")
 
     context.push()
     await vi.advanceTimersByTimeAsync(60_000)
@@ -153,13 +167,14 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
    * down. Without it the reader is stuck in flight for ever: every push only sets `trailing`, the
    * window keeps drawing its last snapshot with nothing said, and `refresh()` cannot help either.
    */
-  it('recovers from an invoke that rejects, and reads again', async () => {
+  it("recovers from an invoke that rejects, and reads again", async () =>
+  {
     const context = harness()
     context.reader.start()
 
-    await context.reject(new Error('the main process is gone'))
+    await context.reject(new Error("the main process is gone"))
 
-    expect(context.reported.at(-1)).toContain('the main process is gone')
+    expect(context.reported.at(-1)).toContain("the main process is gone")
     await vi.advanceTimersByTimeAsync(5_000)
     expect(context.reads()).toBe(2)
 
@@ -170,20 +185,23 @@ describe('app-client-ui/renderer/ipc/ipcSnapshotReader', () => {
   })
 
   // A rejection counts towards the same budget an `ok: false` does, and stops the reader the same way.
-  it('gives up after five rejections and says so once', async () => {
+  it("gives up after five rejections and says so once", async () =>
+  {
     const context = harness()
     context.reader.start()
 
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      await context.reject(new Error('gone'))
+    for (let attempt = 0; attempt < 5; attempt += 1)
+    {
+      await context.reject(new Error("gone"))
       await vi.advanceTimersByTimeAsync(5_000)
     }
 
     expect(context.reads()).toBe(5)
-    expect(context.errors.at(-1)).toContain('stopped refreshing')
+    expect(context.errors.at(-1)).toContain("stopped refreshing")
   })
 
-  it('asks nothing more once it is disposed', async () => {
+  it("asks nothing more once it is disposed", async () =>
+  {
     const context = harness()
     const dispose = context.reader.start()
     await context.answer(okConst)

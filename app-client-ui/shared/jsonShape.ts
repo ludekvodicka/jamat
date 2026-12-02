@@ -8,12 +8,15 @@
  * field reads. `null` is not a record and neither is an array, which is the whole content of the
  * check and the reason `typeof x === 'object'` alone is never enough.
  */
-export class JsonShape {
-  static isRecord(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value)
+export class JsonShape
+{
+  static isRecord(value: unknown): value is Record<string, unknown>
+  {
+    return typeof value === "object" && value !== null && !Array.isArray(value)
   }
 
-  static record(value: unknown): Record<string, unknown> | null {
+  static record(value: unknown): Record<string, unknown> | null
+  {
     return JsonShape.isRecord(value) ? value : null
   }
 }

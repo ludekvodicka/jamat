@@ -1,19 +1,20 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from "vitest"
 
 import type {
   TerminalFrame,
-} from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppClientUiBridge } from '../../../../shared/appClientUiIpc'
-import type { TerminalTarget } from '../../../../shared/terminalTarget'
-import { TerminalTransports } from './terminalTransport'
-import { ControlBridgeFixture } from '../../../ipc/fixtures/controlBridgeFixture'
+} from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { AppClientUiBridge } from "../../../../shared/appClientUiIpc"
+import type { TerminalTarget } from "../../../../shared/terminalTarget"
+import { TerminalTransports } from "./terminalTransport"
+import { ControlBridgeFixture } from "../../../ipc/fixtures/controlBridgeFixture"
 
 /**
  * The two channels, as the bridge would answer them: every call recorded, every answer settable.
  * What is under test is which channel a target chose and what it made of the answer, so the bridge
  * is the whole of the outside world here.
  */
-class BridgeStub {
+class BridgeStub
+{
   readonly calls: { method: string; args: unknown[] }[] = []
   /**
    * What this machine's own side refuses with - the attach and the reopen alike, which is why the
@@ -24,32 +25,36 @@ class BridgeStub {
   remoteRefusal: { code: string; detail: string } | null = null
   /** A call that never reached the main process at all: a channel failure, with no code. */
   channelFailure: string | null = null
-  clipboard = 'held text'
+  clipboard = "held text"
   clipboardWritten = true
   private frame: ((attachId: string, frame: TerminalFrame) => void) | null = null
   private remoteFrame:
     ((endpointId: string, attachId: string, frame: TerminalFrame) => void) | null = null
 
-  install(): void {
+  install(): void
+  {
     const local = <T>(value: T): Promise<{ ok: true; value: T } | { ok: false; error: string }> =>
       this.channelFailure === null
         ? Promise.resolve({ ok: true as const, value })
         : Promise.resolve({ ok: false as const, error: this.channelFailure })
-    const step = <T>(value: T): Promise<unknown> => {
+    const step = <T>(value: T): Promise<unknown> =>
+    {
       if (this.channelFailure !== null)
         return Promise.resolve({ ok: false as const, error: this.channelFailure })
       if (this.remoteRefusal !== null)
         return Promise.resolve({ ok: true as const, value: { ok: false, error: this.remoteRefusal } })
       return Promise.resolve({ ok: true as const, value: { ok: true, value } })
     }
-    const record = (method: string, ...args: unknown[]): void => {
+    const record = (method: string, ...args: unknown[]): void =>
+    {
       this.calls.push({ method, args })
     }
     const bridge = {
       control: ControlBridgeFixture.routes({
-        'sessions.reopen': {
-          library: (body: { session: { sessionId: string } }) => {
-            record('reopen', body.session.sessionId)
+        "sessions.reopen": {
+          library: (body: { session: { sessionId: string } }) =>
+          {
+            record("reopen", body.session.sessionId)
             return this.localRefusal === null
               ? local({ ok: true as const })
               : local({ ok: false as const, ...this.localRefusal })
@@ -57,86 +62,104 @@ class BridgeStub {
         },
       }),
       terminal: {
-        attach: (attachId: string, spec: unknown) => {
-          record('attach', attachId, spec)
+        attach: (attachId: string, spec: unknown) =>
+        {
+          record("attach", attachId, spec)
           return this.localRefusal === null
             ? local({ ok: true as const })
             : local({ ok: false as const, ...this.localRefusal })
         },
-        input: (attachId: string, data: string) => {
-          record('input', attachId, data)
+        input: (attachId: string, data: string) =>
+        {
+          record("input", attachId, data)
           return local(undefined)
         },
-        resize: (attachId: string, cols: number, rows: number) => {
-          record('resize', attachId, cols, rows)
+        resize: (attachId: string, cols: number, rows: number) =>
+        {
+          record("resize", attachId, cols, rows)
           return local(undefined)
         },
-        active: (attachId: string, active: boolean) => {
-          record('active', attachId, active)
+        active: (attachId: string, active: boolean) =>
+        {
+          record("active", attachId, active)
           return local(undefined)
         },
-        detach: (attachId: string) => {
-          record('detach', attachId)
+        detach: (attachId: string) =>
+        {
+          record("detach", attachId)
           return local(undefined)
         },
-        clipboardPaste: (attachId: string) => {
-          record('clipboardPaste', attachId)
-          return local({ kind: 'text', text: this.clipboard })
+        clipboardPaste: (attachId: string) =>
+        {
+          record("clipboardPaste", attachId)
+          return local({ kind: "text", text: this.clipboard })
         },
-        clipboardWrite: (attachId: string, text: string) => {
-          record('clipboardWrite', attachId, text)
+        clipboardWrite: (attachId: string, text: string) =>
+        {
+          record("clipboardWrite", attachId, text)
           return local(this.clipboardWritten)
         },
       },
       terminalMenu: {
-        detect: (attachId: string, capture: unknown) => {
-          record('detect', attachId, capture)
-          return local({ requestId: 'request-1', detections: [] })
+        detect: (attachId: string, capture: unknown) =>
+        {
+          record("detect", attachId, capture)
+          return local({ requestId: "request-1", detections: [] })
         },
       },
       clipboard: {
-        writeText: (text: string) => {
-          record('clipboardWriteText', text)
+        writeText: (text: string) =>
+        {
+          record("clipboardWriteText", text)
           return local(undefined)
         },
       },
       remote: {
-        reopenSession: (endpointId: string, sessionId: string) => {
-          record('remoteReopen', endpointId, sessionId)
+        reopenSession: (endpointId: string, sessionId: string) =>
+        {
+          record("remoteReopen", endpointId, sessionId)
           return step(undefined)
         },
-        terminalAttach: (endpointId: string, attachId: string, spec: unknown) => {
-          record('remoteAttach', endpointId, attachId, spec)
-          return step({ attachId, sessionId: 's1' })
+        terminalAttach: (endpointId: string, attachId: string, spec: unknown) =>
+        {
+          record("remoteAttach", endpointId, attachId, spec)
+          return step({ attachId, sessionId: "s1" })
         },
-        terminalInput: (endpointId: string, attachId: string, data: string) => {
-          record('remoteInput', endpointId, attachId, data)
+        terminalInput: (endpointId: string, attachId: string, data: string) =>
+        {
+          record("remoteInput", endpointId, attachId, data)
           return step({})
         },
-        terminalResize: (endpointId: string, attachId: string, cols: number, rows: number) => {
-          record('remoteResize', endpointId, attachId, cols, rows)
+        terminalResize: (endpointId: string, attachId: string, cols: number, rows: number) =>
+        {
+          record("remoteResize", endpointId, attachId, cols, rows)
           return step({})
         },
-        terminalActive: (endpointId: string, attachId: string, active: boolean) => {
-          record('remoteActive', endpointId, attachId, active)
+        terminalActive: (endpointId: string, attachId: string, active: boolean) =>
+        {
+          record("remoteActive", endpointId, attachId, active)
           return step({})
         },
-        terminalDetach: (endpointId: string, attachId: string) => {
-          record('remoteDetach', endpointId, attachId)
+        terminalDetach: (endpointId: string, attachId: string) =>
+        {
+          record("remoteDetach", endpointId, attachId)
           return step({})
         },
-        terminalClipboardPaste: (endpointId: string, attachId: string) => {
-          record('remoteClipboardPaste', endpointId, attachId)
-          return step({ kind: 'text', text: 'C:/remote/shot.png' })
+        terminalClipboardPaste: (endpointId: string, attachId: string) =>
+        {
+          record("remoteClipboardPaste", endpointId, attachId)
+          return step({ kind: "text", text: "C:/remote/shot.png" })
         },
       },
-      onTerminalFrame: (callback: (attachId: string, frame: TerminalFrame) => void) => {
+      onTerminalFrame: (callback: (attachId: string, frame: TerminalFrame) => void) =>
+      {
         this.frame = callback
         return () => { this.frame = null }
       },
       onRemoteTerminalFrame: (
         callback: (endpointId: string, attachId: string, frame: TerminalFrame) => void,
-      ) => {
+      ) =>
+      {
         this.remoteFrame = callback
         return () => { this.remoteFrame = null }
       },
@@ -147,7 +170,8 @@ class BridgeStub {
 
   serve(attachId: string, frame: TerminalFrame): void { this.frame?.(attachId, frame) }
 
-  serveRemote(endpointId: string, attachId: string, frame: TerminalFrame): void {
+  serveRemote(endpointId: string, attachId: string, frame: TerminalFrame): void
+  {
     this.remoteFrame?.(endpointId, attachId, frame)
   }
 
@@ -156,52 +180,58 @@ class BridgeStub {
   methods(): string[] { return this.calls.map((call) => call.method) }
 }
 
-const localTarget: TerminalTarget = { kind: 'local', sessionId: 's1' }
-const remoteTarget: TerminalTarget = { kind: 'remote', remoteEndpointId: 'e1', sessionId: 's1' }
-const exitFrame: TerminalFrame = { type: 'terminal.exit', exitCode: 0 } as TerminalFrame
+const localTarget: TerminalTarget = { kind: "local", sessionId: "s1" }
+const remoteTarget: TerminalTarget = { kind: "remote", remoteEndpointId: "e1", sessionId: "s1" }
+const exitFrame: TerminalFrame = { type: "terminal.exit", exitCode: 0 } as TerminalFrame
 
-function install(): BridgeStub {
+function install(): BridgeStub
+{
   const stub = new BridgeStub()
   stub.install()
   return stub
 }
 
-afterEach(() => {
+afterEach(() =>
+{
   delete (window as unknown as { appClient?: AppClientUiBridge }).appClient
 })
 
-describe('app-client-ui/renderer/panels/terminal/terminalTransport', () => {
-  describe('which channel a target chose', () => {
-    it('sends every local call down the attach-bound channel', async () => {
+describe("app-client-ui/renderer/panels/terminal/terminalTransport", () =>
+{
+  describe("which channel a target chose", () =>
+  {
+    it("sends every local call down the attach-bound channel", async () =>
+    {
       const stub = install()
-      const attachment = TerminalTransports.of(localTarget).attachment('a1')
+      const attachment = TerminalTransports.of(localTarget).attachment("a1")
 
       expect(await attachment.attach({ cols: 80, rows: 24 })).toBeNull()
-      attachment.input('x')
+      attachment.input("x")
       attachment.resize(100, 40)
       attachment.setActive(true)
-      attachment.clipboardWrite('copied')
+      attachment.clipboardWrite("copied")
       attachment.detach()
 
       expect(stub.methods())
-        .toEqual(['attach', 'input', 'resize', 'active', 'clipboardWrite', 'detach'])
-      expect(stub.calls[0]?.args).toEqual(['a1', { sessionId: 's1', size: { cols: 80, rows: 24 } }])
+        .toEqual(["attach", "input", "resize", "active", "clipboardWrite", "detach"])
+      expect(stub.calls[0]?.args).toEqual(["a1", { sessionId: "s1", size: { cols: 80, rows: 24 } }])
     })
 
-    it('sends every remote call down the peer channel, with the endpoint in front', async () => {
+    it("sends every remote call down the peer channel, with the endpoint in front", async () =>
+    {
       const stub = install()
-      const attachment = TerminalTransports.of(remoteTarget).attachment('a1')
+      const attachment = TerminalTransports.of(remoteTarget).attachment("a1")
 
       expect(await attachment.attach(null)).toBeNull()
-      attachment.input('x')
+      attachment.input("x")
       attachment.resize(100, 40)
       attachment.setActive(true)
       attachment.detach()
 
       expect(stub.methods())
-        .toEqual(['remoteAttach', 'remoteInput', 'remoteResize', 'remoteActive', 'remoteDetach'])
-      expect(stub.calls[0]?.args).toEqual(['e1', 'a1', { sessionId: 's1', size: null }])
-      expect(stub.calls[1]?.args).toEqual(['e1', 'a1', 'x'])
+        .toEqual(["remoteAttach", "remoteInput", "remoteResize", "remoteActive", "remoteDetach"])
+      expect(stub.calls[0]?.args).toEqual(["e1", "a1", { sessionId: "s1", size: null }])
+      expect(stub.calls[1]?.args).toEqual(["e1", "a1", "x"])
     })
 
     /*
@@ -209,21 +239,23 @@ describe('app-client-ui/renderer/panels/terminal/terminalTransport', () => {
      * the attach, where main answers whether it landed; a remote one has nothing on the far side to
      * hold a clipboard against, so it goes to this machine's own.
      */
-    it('copies out through the attach locally and through this machine remotely', () => {
+    it("copies out through the attach locally and through this machine remotely", () =>
+    {
       const stub = install()
-      TerminalTransports.of(localTarget).attachment('a1').clipboardWrite('one')
-      TerminalTransports.of(remoteTarget).attachment('a2').clipboardWrite('two')
+      TerminalTransports.of(localTarget).attachment("a1").clipboardWrite("one")
+      TerminalTransports.of(remoteTarget).attachment("a2").clipboardWrite("two")
 
       expect(stub.calls.map((call) => [call.method, call.args]))
         .toEqual([
-          ['clipboardWrite', ['a1', 'one']],
-          ['clipboardWriteText', ['two']],
+          ["clipboardWrite", ["a1", "one"]],
+          ["clipboardWriteText", ["two"]],
         ])
     })
 
-    it('refuses a target it does not know rather than treating it as this machine', () => {
+    it("refuses a target it does not know rather than treating it as this machine", () =>
+    {
       install()
-      expect(() => TerminalTransports.of({ kind: 'proxied', sessionId: 's1' } as unknown as TerminalTarget))
+      expect(() => TerminalTransports.of({ kind: "proxied", sessionId: "s1" } as unknown as TerminalTarget))
         .toThrow(/Unknown terminal target/)
     })
   })
@@ -233,153 +265,173 @@ describe('app-client-ui/renderer/panels/terminal/terminalTransport', () => {
    * nothing. It does carry an image paste now, so both arms paste, and only the local agent shares
    * the clipboard of the person typing.
    */
-  describe('what a transport honestly cannot do', () => {
-    it('gives the local attach a clipboard paste and a detector, over a clipboard its agent shares', async () => {
+  describe("what a transport honestly cannot do", () =>
+  {
+    it("gives the local attach a clipboard paste and a detector, over a clipboard its agent shares", async () =>
+    {
       const stub = install()
-      const attachment = TerminalTransports.of(localTarget).attachment('a1')
+      const attachment = TerminalTransports.of(localTarget).attachment("a1")
 
-      expect(await attachment.clipboardPaste()).toEqual({ kind: 'text', text: 'held text' })
+      expect(await attachment.clipboardPaste()).toEqual({ kind: "text", text: "held text" })
       await attachment.detect?.({ selection: null } as never)
-      expect(stub.methods()).toEqual(['clipboardPaste', 'detect'])
+      expect(stub.methods()).toEqual(["clipboardPaste", "detect"])
       expect(attachment.agentSharesClipboard).toBe(true)
     })
 
-    it('gives the remote attach a clipboard paste through its endpoint and no detector', async () => {
+    it("gives the remote attach a clipboard paste through its endpoint and no detector", async () =>
+    {
       const stub = install()
-      const attachment = TerminalTransports.of(remoteTarget).attachment('a1')
+      const attachment = TerminalTransports.of(remoteTarget).attachment("a1")
 
-      expect(await attachment.clipboardPaste()).toEqual({ kind: 'text', text: 'C:/remote/shot.png' })
-      expect(stub.calls).toContainEqual({ method: 'remoteClipboardPaste', args: ['e1', 'a1'] })
+      expect(await attachment.clipboardPaste()).toEqual({ kind: "text", text: "C:/remote/shot.png" })
+      expect(stub.calls).toContainEqual({ method: "remoteClipboardPaste", args: ["e1", "a1"] })
       expect(attachment.detect).toBeUndefined()
       expect(attachment.agentSharesClipboard).toBe(false)
     })
 
-    it('refuses a paste the channel refused, with the reason', async () => {
+    it("refuses a paste the channel refused, with the reason", async () =>
+    {
       const stub = install()
-      stub.channelFailure = 'the window is gone'
-      expect(await TerminalTransports.of(localTarget).attachment('a1').clipboardPaste())
-        .toEqual({ kind: 'refused', detail: 'Paste failed: the window is gone' })
+      stub.channelFailure = "the window is gone"
+      expect(await TerminalTransports.of(localTarget).attachment("a1").clipboardPaste())
+        .toEqual({ kind: "refused", detail: "Paste failed: the window is gone" })
     })
 
-    it('refuses a remote paste the other computer refused, with its sentence', async () => {
+    it("refuses a remote paste the other computer refused, with its sentence", async () =>
+    {
       const stub = install()
-      stub.remoteRefusal = { code: 'forbidden', detail: 'update it' }
-      expect(await TerminalTransports.of(remoteTarget).attachment('a1').clipboardPaste())
-        .toEqual({ kind: 'refused', detail: 'Paste failed: update it' })
+      stub.remoteRefusal = { code: "forbidden", detail: "update it" }
+      expect(await TerminalTransports.of(remoteTarget).attachment("a1").clipboardPaste())
+        .toEqual({ kind: "refused", detail: "Paste failed: update it" })
     })
   })
 
-  describe('what a refused attach says', () => {
-    it('carries the local code through, because it is what decides the restart button', async () => {
+  describe("what a refused attach says", () =>
+  {
+    it("carries the local code through, because it is what decides the restart button", async () =>
+    {
       const stub = install()
-      stub.localRefusal = { code: 'not-live', detail: 'the session is installing' }
+      stub.localRefusal = { code: "not-live", detail: "the session is installing" }
 
-      expect(await TerminalTransports.of(localTarget).attachment('a1').attach(null))
-        .toEqual({ detail: 'not-live: the session is installing', code: 'not-live' })
+      expect(await TerminalTransports.of(localTarget).attachment("a1").attach(null))
+        .toEqual({ detail: "not-live: the session is installing", code: "not-live" })
     })
 
-    it('reads a remote code into the one the surface draws', async () => {
+    it("reads a remote code into the one the surface draws", async () =>
+    {
       const stub = install()
-      stub.remoteRefusal = { code: 'not-found', detail: 'no such session' }
+      stub.remoteRefusal = { code: "not-found", detail: "no such session" }
 
-      expect(await TerminalTransports.of(remoteTarget).attachment('a1').attach(null))
-        .toEqual({ detail: 'not-found: no such session', code: 'unknown-session' })
+      expect(await TerminalTransports.of(remoteTarget).attachment("a1").attach(null))
+        .toEqual({ detail: "not-found: no such session", code: "unknown-session" })
     })
 
     /* A peer that is merely not reachable right now is not a fact about the session. */
-    it('says nothing at all about a peer that is only unavailable', async () => {
+    it("says nothing at all about a peer that is only unavailable", async () =>
+    {
       const stub = install()
-      stub.remoteRefusal = { code: 'unavailable', detail: 'not connected' }
+      stub.remoteRefusal = { code: "unavailable", detail: "not connected" }
 
-      expect(await TerminalTransports.of(remoteTarget).attachment('a1').attach(null)).toBeNull()
+      expect(await TerminalTransports.of(remoteTarget).attachment("a1").attach(null)).toBeNull()
     })
 
-    it('leaves the code null where the call never reached anyone', async () => {
+    it("leaves the code null where the call never reached anyone", async () =>
+    {
       const stub = install()
-      stub.channelFailure = 'no handler'
+      stub.channelFailure = "no handler"
 
-      expect(await TerminalTransports.of(localTarget).attachment('a1').attach(null))
-        .toEqual({ detail: 'no handler', code: null })
-      expect(await TerminalTransports.of(remoteTarget).attachment('a1').attach(null))
-        .toEqual({ detail: 'no handler', code: null })
+      expect(await TerminalTransports.of(localTarget).attachment("a1").attach(null))
+        .toEqual({ detail: "no handler", code: null })
+      expect(await TerminalTransports.of(remoteTarget).attachment("a1").attach(null))
+        .toEqual({ detail: "no handler", code: null })
     })
 
-    it('throws on a peer code nobody has read yet', async () => {
+    it("throws on a peer code nobody has read yet", async () =>
+    {
       const stub = install()
-      stub.remoteRefusal = { code: 'rate-limited', detail: 'later' }
+      stub.remoteRefusal = { code: "rate-limited", detail: "later" }
 
-      await expect(TerminalTransports.of(remoteTarget).attachment('a1').attach(null))
+      await expect(TerminalTransports.of(remoteTarget).attachment("a1").attach(null))
         .rejects.toThrow(/Unknown remote control error code/)
     })
   })
 
-  describe('the frames one attach is subscribed to', () => {
-    it('takes its own and leaves another attach alone', () => {
+  describe("the frames one attach is subscribed to", () =>
+  {
+    it("takes its own and leaves another attach alone", () =>
+    {
       const stub = install()
       const seen: TerminalFrame[] = []
-      const off = TerminalTransports.of(localTarget).attachment('a1')
+      const off = TerminalTransports.of(localTarget).attachment("a1")
         .onFrame((frame) => { seen.push(frame) })
 
-      stub.serve('a2', exitFrame)
+      stub.serve("a2", exitFrame)
       expect(seen).toHaveLength(0)
-      stub.serve('a1', exitFrame)
+      stub.serve("a1", exitFrame)
       expect(seen).toEqual([exitFrame])
 
       off()
       expect(stub.subscribed()).toBe(false)
     })
 
-    it('takes only the endpoint it attached to', () => {
+    it("takes only the endpoint it attached to", () =>
+    {
       const stub = install()
       const seen: TerminalFrame[] = []
-      TerminalTransports.of(remoteTarget).attachment('a1').onFrame((frame) => { seen.push(frame) })
+      TerminalTransports.of(remoteTarget).attachment("a1").onFrame((frame) => { seen.push(frame) })
 
-      stub.serveRemote('e2', 'a1', exitFrame)
-      stub.serveRemote('e1', 'a2', exitFrame)
+      stub.serveRemote("e2", "a1", exitFrame)
+      stub.serveRemote("e1", "a2", exitFrame)
       expect(seen).toHaveLength(0)
-      stub.serveRemote('e1', 'a1', exitFrame)
+      stub.serveRemote("e1", "a1", exitFrame)
       expect(seen).toEqual([exitFrame])
     })
   })
 
-  describe('what the panel asks of it', () => {
-    it('says which panel has the surfaces only this machine can answer', () => {
+  describe("what the panel asks of it", () =>
+  {
+    it("says which panel has the surfaces only this machine can answer", () =>
+    {
       install()
       expect(TerminalTransports.of(localTarget).localTools).toBe(true)
       expect(TerminalTransports.of(remoteTarget).localTools).toBe(false)
     })
 
-    it('names the panel for a screen reader', () => {
+    it("names the panel for a screen reader", () =>
+    {
       install()
-      expect(TerminalTransports.of(localTarget).label).toBe('Terminal for session s1')
+      expect(TerminalTransports.of(localTarget).label).toBe("Terminal for session s1")
       expect(TerminalTransports.of(remoteTarget).label)
-        .toBe('Remote terminal e1 for session s1')
+        .toBe("Remote terminal e1 for session s1")
     })
 
-    it('starts the session again on whichever machine holds it', async () => {
+    it("starts the session again on whichever machine holds it", async () =>
+    {
       const stub = install()
       expect(await TerminalTransports.of(localTarget).reopen()).toBeNull()
       expect(await TerminalTransports.of(remoteTarget).reopen()).toBeNull()
       expect(stub.calls.map((call) => [call.method, call.args]))
-        .toEqual([['reopen', ['s1']], ['remoteReopen', ['e1', 's1']]])
+        .toEqual([["reopen", ["s1"]], ["remoteReopen", ["e1", "s1"]]])
     })
 
-    it('hands back the refusal sentence from either side', async () => {
+    it("hands back the refusal sentence from either side", async () =>
+    {
       const stub = install()
-      stub.localRefusal = { code: 'not-found', detail: 'no record' }
-      stub.remoteRefusal = { code: 'conflict', detail: 'already running' }
+      stub.localRefusal = { code: "not-found", detail: "no record" }
+      stub.remoteRefusal = { code: "conflict", detail: "already running" }
 
-      expect(await TerminalTransports.of(localTarget).reopen()).toBe('not-found: no record')
-      expect(await TerminalTransports.of(remoteTarget).reopen()).toBe('conflict: already running')
+      expect(await TerminalTransports.of(localTarget).reopen()).toBe("not-found: no record")
+      expect(await TerminalTransports.of(remoteTarget).reopen()).toBe("conflict: already running")
     })
   })
 })
 
 
 // The peer's detector is read at the right click by the attachment hook, never frozen in here.
-it('leaves the detector of a remote attachment to the peer workspace', () => {
+it("leaves the detector of a remote attachment to the peer workspace", () =>
+{
   new BridgeStub().install()
-  const transport = TerminalTransports.of({ kind: 'remote', remoteEndpointId: 'peer', sessionId: 'session' }).attachment('remote-attach')
+  const transport = TerminalTransports.of({ kind: "remote", remoteEndpointId: "peer", sessionId: "session" }).attachment("remote-attach")
   expect(transport.detect).toBeUndefined()
   expect(transport.agentSharesClipboard).toBe(false)
 })

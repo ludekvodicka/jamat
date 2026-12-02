@@ -677,6 +677,20 @@ describe('FinishDriver', () => {
     expect(h.events.filter((event) => event === 'commit')).toHaveLength(1)
   })
 
+  // A worker whose work landed elsewhere asks for Discard; only the person's Discard removes its changes.
+  it('records an agent Discard of a dirty worktree as a request and discards on the press of the person', async () => {
+    const h = await harness()
+    h.setDirty(['a.txt'])
+    expect(await h.driver.start('worker', { choice: 'discard', requestedBy: 'cli', reason: 'Landed in r9 from session 041' })).toMatchObject({ ok: true })
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: undefined, wait: { kind: 'discard-requested', reason: 'Landed in r9 from session 041' } })
+    expect(h.state().execution).toBeUndefined()
+    expect(h.deps.removal.remove).not.toHaveBeenCalled()
+    expect(await h.driver.start('worker', { choice: 'discard', requestedBy: 'window' })).toMatchObject({ ok: true })
+    await h.driver.settled('worker')
+    expect(h.state().phase).toBe('removed')
+    expect((await h.results.list({ sessionId: 'worker' }))[0]).toMatchObject({ action: 'discard', result: 'discarded' })
+  })
+
   it('finishes the removal of a Discard after a commit by itself, as run 098 needed (I67)', async () => {
     const h = await harness()
     const remove = h.deps.removal.remove

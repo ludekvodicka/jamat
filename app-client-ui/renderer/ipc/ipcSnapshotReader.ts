@@ -1,5 +1,5 @@
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
 
 export interface IpcSnapshotPorts<T> {
   /** What this reader is reading, named for the line a user sees when it gives up. */
@@ -24,7 +24,8 @@ export interface IpcSnapshotPorts<T> {
  * Generic since 2026-08-10, when the Debug tab became the second reader of a snapshot. The rules
  * are the reason it is one class: a copy of a hundred lines of them is a copy that drifts.
  */
-export class IpcSnapshotReader<T> {
+export class IpcSnapshotReader<T>
+{
   /** Long enough to swallow the burst one operation produces, short enough to feel immediate. */
   static readonly coalesceMillisecondsConst = 100
   /** After this many reads in a row have failed, nothing is scheduled again without `refresh`. */
@@ -45,25 +46,29 @@ constructor(
     ports: IpcSnapshotPorts<T>,
     onSnapshot: (snapshot: T) => void,
     onError: (message: string | null) => void,
-  ) {
+  )
+  {
     this.ports = ports
     this.onSnapshot = onSnapshot
     this.onError = onError
   }
 
   /** Subscribes, reads once, and hands back the one function that undoes both. */
-  start(): () => void {
+  start(): () => void
+  {
     const unsubscribe = this.ports.subscribe(() =>
       this.schedule(IpcSnapshotReader.coalesceMillisecondsConst))
     this.read()
-    return () => {
+    return () =>
+    {
       this.disposed = true
       unsubscribe()
       this.clearTimer()
     }
   }
 
-  refresh(): void {
+  refresh(): void
+  {
     if (this.disposed)
       return
     this.stopped = false
@@ -72,56 +77,66 @@ constructor(
     this.read()
   }
 
-  private schedule(delay: number): void {
+  private schedule(delay: number): void
+  {
     // An armed timer is the coalescing window: every push inside it is the same "read again".
     if (this.stopped || this.disposed || this.timer)
       return
-    this.timer = setTimeout(() => {
+    this.timer = setTimeout(() =>
+    {
       this.timer = null
       this.read()
     }, delay)
   }
 
-  private read(): void {
+  private read(): void
+  {
     if (this.disposed || this.stopped)
       return
-    if (this.reading) {
+    if (this.reading)
+    {
       this.trailing = true
       return
     }
     this.reading = true
     void this.ports.read()
       .then((answer) => this.answered(answer))
-      .catch((thrown: unknown) => {
+      .catch((thrown: unknown) =>
+      {
         this.reading = false
         if (!this.disposed)
           this.failed(ErrorText.of(thrown))
       })
   }
 
-  private answered(answer: IpcResult<T>): void {
+  private answered(answer: IpcResult<T>): void
+  {
     this.reading = false
     if (this.disposed)
       return
-    if (!answer.ok) {
+    if (!answer.ok)
+    {
       this.failed(answer.error)
       return
     }
     this.failures = 0
     this.onError(null)
     this.onSnapshot(answer.value)
-    if (this.trailing) {
+    if (this.trailing)
+    {
       this.trailing = false
       this.read()
     }
   }
 
-  private failed(detail: string): void {
+  private failed(detail: string): void
+  {
     // The trailing read is dropped with the failure: the next read, whenever it comes, reads the
     // whole document anyway, so remembering that one more change happened buys nothing.
     this.trailing = false
     this.failures += 1
-    if (this.failures >= IpcSnapshotReader.maxAttemptsConst) {
+    if (this.failures >= IpcSnapshotReader.maxAttemptsConst)
+    {
       this.stopped = true
       const message = `${this.ports.subject} could not be read after `
         + `${IpcSnapshotReader.maxAttemptsConst} attempts (${detail}); it has stopped refreshing`
@@ -133,7 +148,8 @@ constructor(
     this.schedule(IpcSnapshotReader.coalesceMillisecondsConst * 2 ** this.failures)
   }
 
-  private clearTimer(): void {
+  private clearTimer(): void
+  {
     if (this.timer)
       clearTimeout(this.timer)
     this.timer = null

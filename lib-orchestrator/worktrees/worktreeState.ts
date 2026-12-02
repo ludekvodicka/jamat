@@ -10,7 +10,7 @@ export type FinishStep = 'syncing' | 'worker-resolving' | 'checking' | 'reviewin
 export type WorktreeWaitKind = 'review' | 'waiting-for-review' | 'conflict-person' | 'checks-failed'
   | 'repository-busy' | 'published-with-differences' | 'worker-lost' | 'changed-outside' | 'removal-blocked'
   | 'host-unhealthy' | 'svn-failed' | 'locked' | 'auth' | 'pinned-external' | 'partially-landed' | 'never-started'
-  | 'worker-busy'
+  | 'worker-busy' | 'discard-requested'
 export type WorktreeActor = 'person' | 'remote-person' | 'worker' | 'agent' | 'jamat'
 export type SvnStepKind = 'checkout' | 'update' | 'cleanup' | 'status' | 'diff' | 'commit' | 'revert' | 'resolve'
 
@@ -158,6 +158,8 @@ export type WorktreeEvent =
   | { kind: 'recorded' }
   | { kind: 'keep'; dirty: boolean }
   | { kind: 'discard'; dirty: boolean; permit: WorktreeRemovalPermit }
+  /** The worker asks the person to discard a dirty worktree; nothing is removed until the person's Discard. */
+  | { kind: 'request-discard'; reason: string; at: number }
   | { kind: 'wait'; wait: NonNullable<WorktreeLifecycle['wait']> }
   | { kind: 'retry' }
   | { kind: 'back-to-work' }

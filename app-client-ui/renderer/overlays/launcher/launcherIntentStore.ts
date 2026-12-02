@@ -1,7 +1,7 @@
 import type {
   SessionAgentId,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { LauncherBinding } from './launcherBinding'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { LauncherBinding } from "./launcherBinding"
 
 /**
  * What the opener already knows, so the card does not ask it again.
@@ -46,7 +46,7 @@ export interface LauncherSessionPrefill {
    * with its number, name, colour and note. A resume is offered only for a session that has ended:
    * over a running one it would be a fork, which is the other half of this pair.
    */
-  mode: 'fork' | 'resume'
+  mode: "fork" | "resume"
   sessionId: string
   /**
    * The agent holding it, or null for a shell. The row draws its mark from this, and the project's
@@ -89,7 +89,7 @@ export interface LauncherIntent {
    */
   category?: string
   /** Which card this open wants: the network one, the historic-sessions one, or the ordinary one. */
-  purpose?: 'remote' | 'history'
+  purpose?: "remote" | "history"
   /**
    * Valid only with `purpose: 'remote'`: the computer the card starts on. A right-click on a paired
    * computer in the tree already knows which one, so the launcher has no list to draw; Ctrl+N writes
@@ -106,15 +106,18 @@ export interface LauncherIntent {
  * acting on it. `consume` is what enforces that - the second reader gets null, and a launcher that
  * came back from anywhere but a fresh open starts from its own beginning.
  */
-export class LauncherIntentStore {
+export class LauncherIntentStore
+{
   private intent: LauncherIntent | null = null
 
   /** Last write wins: two openers racing is one user pressing twice, and they meant the second. */
-  set(intent: LauncherIntent): void {
+  set(intent: LauncherIntent): void
+  {
     this.intent = intent
   }
 
-  consume(): LauncherIntent | null {
+  consume(): LauncherIntent | null
+  {
     const taken = this.intent
     this.intent = null
     return taken

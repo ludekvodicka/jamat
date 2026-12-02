@@ -1,10 +1,11 @@
-import './welcomePanel.css'
+import "./welcomePanel.css"
 
 /**
  * Takes no panel parameters. A parameter is part of the derived panel id, so putting the version in
  * one would open a second welcome panel on every version bump; the status bar carries the version.
  */
-export function WelcomePanel(): React.JSX.Element {
+export function WelcomePanel(): React.JSX.Element
+{
   return (
     <section className="jamat-welcome" aria-label="Welcome">
       <h1 className="jamat-welcome__name">Jamat</h1>

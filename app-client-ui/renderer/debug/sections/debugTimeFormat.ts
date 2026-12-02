@@ -1,4 +1,4 @@
-import { DurationFormat } from '../../../shared/durationFormat'
+import { DurationFormat } from "../../../shared/durationFormat"
 
 /**
  * Times as the debug screens read them: a clock time, and a length.
@@ -7,15 +7,18 @@ import { DurationFormat } from '../../../shared/durationFormat'
  * bar's tooltip describes the same reading's age, and the two used to round differently at the
  * bottom, so `DurationFormat` beside the rest of the shared client code decides it for both.
  */
-export class DebugTimeFormat {
-  static at(value: number | null): string {
+export class DebugTimeFormat
+{
+  static at(value: number | null): string
+  {
     if (value === null)
-      return '—'
+      return "—"
     return new Date(value).toLocaleTimeString()
   }
 
   /** The status bar describes the same reading, so the two tiers are `DurationFormat`'s to decide. */
-  static duration(milliseconds: number): string {
+  static duration(milliseconds: number): string
+  {
     return DurationFormat.of(milliseconds)
   }
 }

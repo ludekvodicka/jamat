@@ -1,1 +1,1 @@
-export { RemoteSidebarResults } from '../../lib-orchestrator/clientApi/remoteSidebarResults'
+export { RemoteSidebarResults } from "../../lib-orchestrator/clientApi/remoteSidebarResults"

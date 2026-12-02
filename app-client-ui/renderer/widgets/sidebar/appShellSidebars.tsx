@@ -1,13 +1,14 @@
-import type { SidebarSide } from '../../../shared/sidebarsState'
-import type { SidebarRegistry } from './sidebarRegistry'
-import { SidebarDock } from './sidebarDock'
-import type { SidebarsHandle } from './useSidebars'
+import type { SidebarSide } from "../../../shared/sidebarsState"
+import type { SidebarRegistry } from "./sidebarRegistry"
+import { SidebarDock } from "./sidebarDock"
+import type { SidebarsHandle } from "./useSidebars"
 
 /**
  * How a workspace draws ONE of its two sidebars. Beside the dock it renders rather than in the
  * shell that calls it: nothing else draws it, and the shell was the only place to look for it.
  */
-export class AppShellSidebars {
+export class AppShellSidebars
+{
   /**
    * Nothing is drawn for a side whose state names no view. A side that is merely CLOSED is still
    * rendered and hidden by layout: unmounting it would throw away the view's own state on every
@@ -17,7 +18,8 @@ export class AppShellSidebars {
     side: SidebarSide,
     registry: SidebarRegistry,
     handle: SidebarsHandle,
-  ): React.JSX.Element | null {
+  ): React.JSX.Element | null
+  {
     const sideState = handle.state[side]
     if (sideState.activeView === null)
       return null

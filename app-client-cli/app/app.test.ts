@@ -1574,9 +1574,13 @@ describe('app-client-cli/app/app', () => {
     h.env.JAMAT_V3_SESSION_ID = 'session-007'
     expect(await new AppClientCli(['sessions', 'finish-worktree', '--self', '--choice', 'keep'], h.deps()).run()).toBe(0)
     expect(h.client.requests.at(-1)).toMatchObject({ body: { session: { kind: 'sessionId', sessionId: 'session-007' }, choice: 'keep' } })
+    expect(await new AppClientCli(['sessions', 'finish-worktree', '--self', '--choice', 'discard', '--reason', 'Landed in r9 from session 041'], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({ body: { choice: 'discard', reason: 'Landed in r9 from session 041' } })
 
     for (const args of [['sessions', 'finish-worktree', '--number', '001'], ['sessions', 'finish-worktree', '--number', '001', '--choice', 'merge'],
-      ['sessions', 'finish-worktree', '--number', '001', '--choice', 'commit', '--computer', 'Remote computer', '--confirm-working']]) {
+      ['sessions', 'finish-worktree', '--number', '001', '--choice', 'commit', '--computer', 'Remote computer', '--confirm-working'],
+      ['sessions', 'finish-worktree', '--number', '001', '--choice', 'commit', '--reason', 'Not a Discard'],
+      ['sessions', 'finish-worktree', '--number', '001', '--choice', 'discard', '--reason', '   ']]) {
       const refused = new CliHarness()
       expect(await new AppClientCli(args, refused.deps()).run()).toBe(2)
       expect(refused.client.requests).toEqual([])
@@ -1903,6 +1907,16 @@ describe('app-client-cli/app/app', () => {
       expect(await new AppClientCli(['sessions', 'worktree', '--number', '001'], h.deps()).run()).toBe(0)
       expect(h.parsedOutput().value).toEqual({ sessionId: 'session-001', ...view === undefined ? {} : { worktreeView: view, lifecycle: 'finishing/committing v12' } })
     }
+  })
+
+  it('writes the CLI line of each worktree button, with --self for the caller\'s own session', async () => {
+    const h = new CliHarness()
+    h.env.JAMAT_V3_SESSION_ID = 'session-001'
+    h.client.worktreeView = { version: 8, phase: 'finishing', step: 'checking', outOfDate: 0, conflicts: 0, summary: 'finishing/checking v8',
+      actions: [{ id: 'finish-again', label: 'Commit & merge', primary: true, command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } }] }
+    expect(await new AppClientCli(['sessions', 'worktree', '--self'], h.deps()).run()).toBe(0)
+    expect(h.parsedOutput().value).toMatchObject({ lifecycle: 'finishing/checking v8',
+      worktreeView: { actions: [{ id: 'finish-again', cli: 'sessions finish-worktree --self --choice commit' }] } })
   })
 
   it('sends a worktree owner, removeWhenEnded and expect stop only to a Jamat that offers sessions.worktree', async () => {

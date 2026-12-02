@@ -1,1 +1,1 @@
-export { RemoteReviewResults } from '../../lib-orchestrator/clientApi/remoteReviewResults'
+export { RemoteReviewResults } from "../../lib-orchestrator/clientApi/remoteReviewResults"

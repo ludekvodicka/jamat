@@ -7,7 +7,7 @@ export interface TabGroupBox {
   height: number
 }
 
-export type MoveDirection = 'left' | 'right' | 'above' | 'below'
+export type MoveDirection = "left" | "right" | "above" | "below"
 
 /**
  * Which group lies that way, decided from the boxes alone.
@@ -19,7 +19,8 @@ export type MoveDirection = 'left' | 'right' | 'above' | 'below'
  *
  * Pure on purpose: the geometry is the part worth testing and it needs no dockview to run.
  */
-export class TabGroupNeighbour {
+export class TabGroupNeighbour
+{
   /**
    * How far a centre must lie past the current one to count as being that way at all. Without it a
    * group of nearly the same centre - a tall neighbour beside a short one - answers to `above` and
@@ -32,11 +33,13 @@ export class TabGroupNeighbour {
     current: TabGroupBox,
     direction: MoveDirection,
     others: readonly TabGroupBox[],
-  ): TabGroupBox | null {
+  ): TabGroupBox | null
+  {
     const centre = TabGroupNeighbour.centreOf(current)
     let best: TabGroupBox | null = null
     let bestDistance = Number.POSITIVE_INFINITY
-    for (const other of others) {
+    for (const other of others)
+    {
       if (other.id === current.id) continue
       const point = TabGroupNeighbour.centreOf(other)
       if (!TabGroupNeighbour.lies(point, centre, direction)) continue
@@ -54,16 +57,18 @@ export class TabGroupNeighbour {
     point: { x: number; y: number },
     centre: { x: number; y: number },
     direction: MoveDirection,
-  ): boolean {
+  ): boolean
+  {
     const zone = TabGroupNeighbour.deadZonePixelsConst
-    if (direction === 'left') return point.x < centre.x - zone
-    else if (direction === 'right') return point.x > centre.x + zone
-    else if (direction === 'above') return point.y < centre.y - zone
-    else if (direction === 'below') return point.y > centre.y + zone
+    if (direction === "left") return point.x < centre.x - zone
+    else if (direction === "right") return point.x > centre.x + zone
+    else if (direction === "above") return point.y < centre.y - zone
+    else if (direction === "below") return point.y > centre.y + zone
     else throw new Error(`Unknown move direction: ${JSON.stringify(direction)}`)
   }
 
-  private static centreOf(box: TabGroupBox): { x: number; y: number } {
+  private static centreOf(box: TabGroupBox): { x: number; y: number }
+  {
     return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
   }
 }

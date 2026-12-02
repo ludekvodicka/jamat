@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal, flushSync } from 'react-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
+import { createPortal, flushSync } from "react-dom"
 
-import { ErrorText } from '../../shared/errorText'
-import { FileImageTransfer, type FileImageArea } from './fileImageTransfer'
-import './imageViewer.css'
+import { ErrorText } from "../../shared/errorText"
+import { FileImageTransfer, type FileImageArea } from "./fileImageTransfer"
+import "./imageViewer.css"
 
 export interface ImageViewerResource {
   url: string
@@ -18,17 +18,20 @@ export interface ImageViewerSource {
 export function useImageViewer(): {
   open: (source: ImageViewerSource) => void
   viewer: React.JSX.Element | null
-} {
+}
+{
   const [source, setSource] = useState<ImageViewerSource | null>(null)
   const close = useCallback(() => setSource(null), [])
-  const open = useCallback((next: ImageViewerSource) => {
+  const open = useCallback((next: ImageViewerSource) =>
+  {
     // Enter fullscreen during the click, before loading a local or remote file consumes its activation.
     flushSync(() => setSource(next))
   }, [])
   return { open, viewer: source === null ? null : <ImageViewer source={source} onClose={close} /> }
 }
 
-export function ImageViewer(props: { source: ImageViewerSource; onClose: () => void }): React.JSX.Element {
+export function ImageViewer(props: { source: ImageViewerSource; onClose: () => void }): React.JSX.Element
+{
   const root = useRef<HTMLDivElement>(null)
   const viewport = useRef<HTMLDivElement>(null)
   const [url, setUrl] = useState<string | null>(null)
@@ -41,10 +44,11 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
   const image = useRef<HTMLImageElement>(null)
   const [areaMode, setAreaMode] = useState(false)
   const [selection, setSelection] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null)
-  const [notice, setNotice] = useState<{ kind: 'done' | 'error'; text: string } | null>(null)
+  const [notice, setNotice] = useState<{ kind: "done" | "error"; text: string } | null>(null)
   const close = props.onClose
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     const element = root.current!
     const previous = document.activeElement
     const siblings = [...document.body.children].filter((node): node is HTMLElement =>
@@ -54,23 +58,27 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
     element.focus()
     let entered = false
     let alive = true
-    const changed = (): void => {
+    const changed = (): void =>
+    {
       if (document.fullscreenElement === element) entered = true
       else if (entered) close()
     }
-    document.addEventListener('fullscreenchange', changed)
+    document.addEventListener("fullscreenchange", changed)
     if (element.requestFullscreen)
-      void element.requestFullscreen().catch((failure: unknown) => {
+      void element.requestFullscreen().catch((failure: unknown) =>
+      {
         if (alive) setFullscreenError(`Fullscreen unavailable: ${ErrorText.of(failure)}`)
       })
-    else setFullscreenError('Fullscreen is unavailable in this window.')
-    return () => {
+    else setFullscreenError("Fullscreen is unavailable in this window.")
+    return () =>
+    {
       alive = false
-      document.removeEventListener('fullscreenchange', changed)
+      document.removeEventListener("fullscreenchange", changed)
       siblings.forEach((node, index) => { node.inert = inert[index] })
       if (previous instanceof HTMLElement && previous.isConnected) previous.focus()
-      const restoreFocus = (): void => {
-        if (previous instanceof HTMLElement && previous.isConnected && !document.querySelector('.image-viewer'))
+      const restoreFocus = (): void =>
+      {
+        if (previous instanceof HTMLElement && previous.isConnected && !document.querySelector(".image-viewer"))
           previous.focus({ preventScroll: true })
       }
       // Chromium restores its own focus after the fullscreen transition, after React's cleanup.
@@ -79,14 +87,16 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
     }
   }, [close])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     let alive = true
     let resource: ImageViewerResource | null = null
     setUrl(null)
     setError(null)
     setSize(null)
     setZoom(null)
-    void props.source.load().then((loaded) => {
+    void props.source.load().then((loaded) =>
+    {
       if (!alive) { loaded.release?.(); return }
       resource = loaded
       setUrl(loaded.url)
@@ -94,7 +104,8 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
     return () => { alive = false; resource?.release?.() }
   }, [props.source])
 
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     const element = viewport.current!
     const measure = (): void => setBounds({ width: element.clientWidth, height: element.clientHeight })
     const observer = new ResizeObserver(measure)
@@ -103,33 +114,38 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
     return () => observer.disconnect()
   }, [])
 
-  useEffect(() => {
-    if (notice?.kind !== 'done') return
+  useEffect(() =>
+  {
+    if (notice?.kind !== "done") return
     const timer = window.setTimeout(() => setNotice(null), 2_000)
     return () => window.clearTimeout(timer)
   }, [notice])
 
-  const copy = (area?: FileImageArea): void => {
+  const copy = (area?: FileImageArea): void =>
+  {
     if (url === null || size === null) return
     setNotice(null)
     void FileImageTransfer.copy(url, area).then(
-      () => setNotice({ kind: 'done', text: area ? 'Area copied to clipboard' : 'Image copied to clipboard' }),
-      (failure: unknown) => setNotice({ kind: 'error', text: `Image not copied: ${ErrorText.of(failure)}` }))
+      () => setNotice({ kind: "done", text: area ? "Area copied to clipboard" : "Image copied to clipboard" }),
+      (failure: unknown) => setNotice({ kind: "error", text: `Image not copied: ${ErrorText.of(failure)}` }))
   }
-  const copySelection = (chosen: { x0: number; y0: number; x1: number; y1: number }): void => {
+  const copySelection = (chosen: { x0: number; y0: number; x1: number; y1: number }): void =>
+  {
     const element = image.current
     if (element === null || size === null) return
     const box = element.getBoundingClientRect()
     const left = Math.max(box.left, Math.min(chosen.x0, chosen.x1)), right = Math.min(box.right, Math.max(chosen.x0, chosen.x1))
     const top = Math.max(box.top, Math.min(chosen.y0, chosen.y1)), bottom = Math.min(box.bottom, Math.max(chosen.y0, chosen.y1))
-    if (right - left < 2 || bottom - top < 2 || box.width === 0 || box.height === 0) {
-      setNotice({ kind: 'error', text: 'Drag across the image to select the area to copy.' })
+    if (right - left < 2 || bottom - top < 2 || box.width === 0 || box.height === 0)
+    {
+      setNotice({ kind: "error", text: "Drag across the image to select the area to copy." })
       return
     }
     const scaleX = size.width / box.width, scaleY = size.height / box.height
     copy({ x: (left - box.left) * scaleX, y: (top - box.top) * scaleY, width: (right - left) * scaleX, height: (bottom - top) * scaleY })
   }
-  const toggleAreaMode = (): void => {
+  const toggleAreaMode = (): void =>
+  {
     setSelection(null)
     setAreaMode((current) => !current)
   }
@@ -140,16 +156,18 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
   const width = size === null ? undefined : Math.max(1, size.width * scale)
   const height = size === null ? undefined : Math.max(1, size.height * scale)
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     const element = viewport.current!
-    const wheel = (event: WheelEvent): void => {
+    const wheel = (event: WheelEvent): void =>
+    {
       event.preventDefault()
       event.stopPropagation()
       if (size === null || event.deltaY === 0) return
       setZoom((current) => Math.max(0.05, Math.min(16, (current ?? fit) * (event.deltaY < 0 ? 1.25 : 0.8))))
     }
-    element.addEventListener('wheel', wheel, { passive: false })
-    return () => element.removeEventListener('wheel', wheel)
+    element.addEventListener("wheel", wheel, { passive: false })
+    return () => element.removeEventListener("wheel", wheel)
   }, [fit, size])
 
   return createPortal(
@@ -157,20 +175,23 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
       aria-label={`Image: ${props.source.name}`} tabIndex={-1}
       onDoubleClick={(event) => event.stopPropagation()}
       onContextMenu={(event) => { event.preventDefault(); event.stopPropagation() }}
-      onKeyDown={(event) => {
+      onKeyDown={(event) =>
+      {
         event.stopPropagation()
-        if (event.key === 'Escape') {
+        if (event.key === "Escape")
+        {
           event.preventDefault()
           if (areaMode) toggleAreaMode()
           else close()
         }
-        else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') { event.preventDefault(); copy() }
-        else if (event.key === '+' || event.key === '=') { event.preventDefault(); changeZoom(1.25) }
-        else if (event.key === '-') { event.preventDefault(); changeZoom(0.8) }
-        else if (event.key === '0') { event.preventDefault(); setZoom(null) }
-        else if (event.key === '1') { event.preventDefault(); setZoom(1) }
-        else if (event.key === 'Tab') {
-          const buttons = [...root.current!.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')]
+        else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "c") { event.preventDefault(); copy() }
+        else if (event.key === "+" || event.key === "=") { event.preventDefault(); changeZoom(1.25) }
+        else if (event.key === "-") { event.preventDefault(); changeZoom(0.8) }
+        else if (event.key === "0") { event.preventDefault(); setZoom(null) }
+        else if (event.key === "1") { event.preventDefault(); setZoom(1) }
+        else if (event.key === "Tab")
+        {
+          const buttons = [...root.current!.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")]
           const current = buttons.indexOf(document.activeElement as HTMLButtonElement)
           const next = (current + (event.shiftKey ? -1 : 1) + buttons.length) % buttons.length
           event.preventDefault()
@@ -180,7 +201,7 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
       <div className="image-viewer__toolbar">
         <span className="image-viewer__name" title={props.source.name}>{props.source.name}</span>
         {notice && <span className={`image-viewer__status image-viewer__status--${notice.kind}`}
-          role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.text}</span>}
+          role={notice.kind === "error" ? "alert" : "status"}>{notice.text}</span>}
         {areaMode && !notice && <span className="image-viewer__status" role="status">Drag across the image to copy an area (Esc cancels)</span>}
         {size && <span className="image-viewer__dimensions">{size.width} × {size.height}</span>}
         <button type="button" disabled={!size} aria-label="Zoom out" onClick={() => changeZoom(0.8)}>−</button>
@@ -194,11 +215,13 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
         <button type="button" title="Close (Esc)" aria-label="Close image viewer" onClick={close}>×</button>
       </div>
       {fullscreenError && <p className="image-viewer__notice" role="status">{fullscreenError}</p>}
-      <div ref={viewport} className={`image-viewer__viewport${areaMode ? ' image-viewer__viewport--area' : ''}`}
-        onPointerDown={(event) => {
+      <div ref={viewport} className={`image-viewer__viewport${areaMode ? " image-viewer__viewport--area" : ""}`}
+        onPointerDown={(event) =>
+        {
           if (event.button !== 0) return
           const element = event.currentTarget
-          if (areaMode) {
+          if (areaMode)
+          {
             setSelection({ x0: event.clientX, y0: event.clientY, x1: event.clientX, y1: event.clientY })
             element.setPointerCapture(event.pointerId)
             return
@@ -206,8 +229,10 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
           pan.current = { x: event.clientX, y: event.clientY, left: element.scrollLeft, top: element.scrollTop }
           element.setPointerCapture(event.pointerId)
         }}
-        onPointerMove={(event) => {
-          if (areaMode) {
+        onPointerMove={(event) =>
+        {
+          if (areaMode)
+          {
             const { clientX, clientY } = event
             setSelection((current) => current && { ...current, x1: clientX, y1: clientY })
             return
@@ -216,7 +241,8 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
           event.currentTarget.scrollLeft = pan.current.left + pan.current.x - event.clientX
           event.currentTarget.scrollTop = pan.current.top + pan.current.y - event.clientY
         }}
-        onPointerUp={() => {
+        onPointerUp={() =>
+        {
           pan.current = null
           if (!areaMode || selection === null) return
           setSelection(null)
@@ -229,7 +255,7 @@ export function ImageViewer(props: { source: ImageViewerSource; onClose: () => v
             : <div className="image-viewer__canvas" style={{ minWidth: width, minHeight: height }}>
               <img ref={image} src={url} alt={props.source.name} draggable={false} style={{ width, height }}
                 onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
-                onError={() => setError('This image could not be decoded.')} />
+                onError={() => setError("This image could not be decoded.")} />
             </div>}
       </div>
       {selection && <div className="image-viewer__selection" style={{

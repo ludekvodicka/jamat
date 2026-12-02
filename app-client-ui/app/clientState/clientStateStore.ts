@@ -1,23 +1,23 @@
-import { randomUUID } from 'node:crypto'
-import { copyFileSync, existsSync, readdirSync, readFileSync, unlinkSync } from 'node:fs'
-import { dirname, join } from 'node:path'
+import { randomUUID } from "node:crypto"
+import { copyFileSync, existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs"
+import { dirname, join } from "node:path"
 
-import type { SessionAgentId } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionAgentId } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   LoadLayoutResult,
   LoadSessionsViewResult,
   LoadSidebarsResult,
-} from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
-import { type SessionsTabsView, SessionsViewState } from '../../shared/sessionsViewState'
-import { type SavedSessionsFilter, SessionsFilterState } from '../../shared/sessionsFilterState'
-import { SessionsPinsState } from '../../shared/sessionsPinsState'
-import { SessionsGroupsState, type SessionGroup, type SessionGroupAssignment } from '../../shared/sessionsGroupsState'
-import { type SidebarsStateValue, SidebarsState } from '../../shared/sidebarsState'
-import { type SplitPinRecord, type SplitPinsBySession, SplitPinsState } from '../../shared/splitPinsState'
-import type { WindowAppearance } from '../../shared/windowInfo'
-import { WindowAppearanceRules } from '../shell/windowAppearance'
-import { AtomicJsonFile } from '../../../lib-orchestrator/shared/atomicJsonFile'
+} from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
+import { type SessionsTabsView, SessionsViewState } from "../../shared/sessionsViewState"
+import { type SavedSessionsFilter, SessionsFilterState } from "../../shared/sessionsFilterState"
+import { SessionsPinsState } from "../../shared/sessionsPinsState"
+import { SessionsGroupsState, type SessionGroup, type SessionGroupAssignment } from "../../shared/sessionsGroupsState"
+import { type SidebarsStateValue, SidebarsState } from "../../shared/sidebarsState"
+import { type SplitPinRecord, type SplitPinsBySession, SplitPinsState } from "../../shared/splitPinsState"
+import type { WindowAppearance } from "../../shared/windowInfo"
+import { WindowAppearanceRules } from "../shell/windowAppearance"
+import { AtomicJsonFile } from "../../../lib-orchestrator/shared/atomicJsonFile"
 
 export interface WindowBounds {
   x: number
@@ -27,7 +27,7 @@ export interface WindowBounds {
   maximized: boolean
 }
 
-export type WindowBoundsKey = 'main' | { extraWindowId: string }
+export type WindowBoundsKey = "main" | { extraWindowId: string }
 
 interface WindowAppearanceState {
   name?: string
@@ -67,7 +67,8 @@ interface ClientStateDocumentV2 extends ClientStateFields {
  * The layouts, appearance and bounds of every client window, plus the main window's sidebar state,
  * in one file with one writer. Schema 1 is upgraded only in memory until the next mutation.
  */
-export class ClientStateStore {
+export class ClientStateStore
+{
   private static readonly schemaVersionConst = 2
   private static readonly snapshotKeepConst = 10
   private static readonly snapshotPatternConst =
@@ -81,32 +82,37 @@ export class ClientStateStore {
   private readonly report: (message: string) => void
   private readonly groupListeners: Set<(assignments: readonly SessionGroupAssignment[]) => void>
 
-  constructor(stateFile: string, snapshotsDirectory: string, report: (message: string) => void) {
+  constructor(stateFile: string, snapshotsDirectory: string, report: (message: string) => void)
+  {
     this.stateFile = stateFile
     this.snapshotsDirectory = snapshotsDirectory
     this.report = report
     this.groupListeners = new Set()
   }
 
-  onSessionGroupsChanged(listener: (assignments: readonly SessionGroupAssignment[]) => void): () => void {
+  onSessionGroupsChanged(listener: (assignments: readonly SessionGroupAssignment[]) => void): () => void
+  {
     this.groupListeners.add(listener)
     return () => { this.groupListeners.delete(listener) }
   }
 
-  loadLayout(windowId: string): LoadLayoutResult {
+  loadLayout(windowId: string): LoadLayoutResult
+  {
     const document = this.documentOnDisk()
-    const layout = windowId === 'main'
+    const layout = windowId === "main"
       ? document.layout
       : document.extraWindows?.[windowId]?.layout
     return { layout: layout ?? null, failed: this.readFailed }
   }
 
-  saveLayout(windowId: string, layout: string): boolean {
+  saveLayout(windowId: string, layout: string): boolean
+  {
     // Validation precedes the read latch. Bad caller input still throws, while a valid write that
     // the damaged document refuses returns false and leaves its only recoverable copy untouched.
     ClientStateStore.validateLayout(layout)
     const document = this.documentOnDisk()
-    if (windowId === 'main') {
+    if (windowId === "main")
+    {
       const snapshotLayout = ClientStateStore.isStructuralLayoutChange(document.layout, layout)
       return this.write({ ...document, layout }, { snapshotLayout })
     }
@@ -119,16 +125,19 @@ export class ClientStateStore {
     )
   }
 
-  clearLayout(windowId: string): boolean {
+  clearLayout(windowId: string): boolean
+  {
     const document = this.documentOnDisk()
-    if (windowId === 'main') {
+    if (windowId === "main")
+    {
       const next = { ...document }
       delete next.layout
       return this.write(next, { snapshotLayout: true })
     }
     return this.updateExtraWindow(
       windowId,
-      (window) => {
+      (window) =>
+      {
         const next = { ...window }
         delete next.layout
         return next
@@ -137,12 +146,14 @@ export class ClientStateStore {
     )
   }
 
-  loadSidebars(): LoadSidebarsResult {
+  loadSidebars(): LoadSidebarsResult
+  {
     return { sidebars: this.documentOnDisk().sidebars ?? null, failed: this.readFailed }
   }
 
   /** False is a refusal, the same as every other mutator here: the drag was not stored. */
-  saveSidebars(sidebars: SidebarsStateValue): boolean {
+  saveSidebars(sidebars: SidebarsStateValue): boolean
+  {
     // Sidebar drags share the document barrier but spend no layout recovery points.
     if (!SidebarsState.isValid(sidebars))
       throw new Error(`Refusing to store sidebar state: ${JSON.stringify(sidebars)}`)
@@ -150,11 +161,13 @@ export class ClientStateStore {
     return this.write({ ...document, sidebars }, { snapshotLayout: false })
   }
 
-  loadSessionsView(): LoadSessionsViewResult {
+  loadSessionsView(): LoadSessionsViewResult
+  {
     return { sessionsView: this.documentOnDisk().sessionsView ?? null }
   }
 
-  saveSessionsView(view: SessionsTabsView): boolean {
+  saveSessionsView(view: SessionsTabsView): boolean
+  {
     // Refused on write and coerced on read, like the sidebar state beside it.
     if (!SessionsViewState.isValid(view))
       throw new Error(`Refusing to store the sessions view: ${JSON.stringify(view)}`)
@@ -162,35 +175,41 @@ export class ClientStateStore {
     return this.write({ ...document, sessionsView: view }, { snapshotLayout: false })
   }
 
-  loadNewSessionAgent(): SessionAgentId {
-    return this.documentOnDisk().newSessionAgent ?? 'claude'
+  loadNewSessionAgent(): SessionAgentId
+  {
+    return this.documentOnDisk().newSessionAgent ?? "claude"
   }
 
-  loadSessionFilters(): readonly SavedSessionsFilter[] {
+  loadSessionFilters(): readonly SavedSessionsFilter[]
+  {
     return structuredClone(this.documentOnDisk().sessionFilters ?? [])
   }
 
   /** Pin-only IPC remains compatible while the durable state migrates to group assignments. */
-  loadSessionPins(): readonly string[] {
-    return this.loadSessionGroups().filter((entry) => entry.group === 'pinned').map((entry) => entry.key)
+  loadSessionPins(): readonly string[]
+  {
+    return this.loadSessionGroups().filter((entry) => entry.group === "pinned").map((entry) => entry.key)
   }
 
-  saveSessionPins(pins: readonly string[]): boolean {
+  saveSessionPins(pins: readonly string[]): boolean
+  {
     if (!SessionsPinsState.isValid(pins))
-      throw new Error('Refusing to store invalid session pins')
+      throw new Error("Refusing to store invalid session pins")
     return this.saveSessionGroups([
-      ...this.loadSessionGroups().filter((entry) => entry.group !== 'pinned' && !pins.includes(entry.key)),
-      ...pins.map((key) => ({ key, group: 'pinned' as const })),
+      ...this.loadSessionGroups().filter((entry) => entry.group !== "pinned" && !pins.includes(entry.key)),
+      ...pins.map((key) => ({ key, group: "pinned" as const })),
     ])
   }
 
-  loadSessionGroups(): readonly SessionGroupAssignment[] {
+  loadSessionGroups(): readonly SessionGroupAssignment[]
+  {
     return structuredClone(this.documentOnDisk().sessionGroups ?? [])
   }
 
-  saveSessionGroups(groups: readonly SessionGroupAssignment[]): boolean {
+  saveSessionGroups(groups: readonly SessionGroupAssignment[]): boolean
+  {
     if (!SessionsGroupsState.isValid(groups))
-      throw new Error('Refusing to store invalid session groups')
+      throw new Error("Refusing to store invalid session groups")
     const written = this.write(
       { ...this.documentOnDisk(), sessionGroups: structuredClone(groups) },
       { snapshotLayout: false },
@@ -199,11 +218,12 @@ export class ClientStateStore {
     return written
   }
 
-  pruneSessionGroups(groupIds: readonly SessionGroup[]): boolean {
+  pruneSessionGroups(groupIds: readonly SessionGroup[]): boolean
+  {
     const current = this.loadSessionGroups()
     const currentCollapsed = this.loadCollapsedSessionGroups()
     if (this.readFailed) return this.refuseReadFailure()
-    const kept = current.filter(assignment => assignment.group !== 'none' && groupIds.includes(assignment.group))
+    const kept = current.filter(assignment => assignment.group !== "none" && groupIds.includes(assignment.group))
     const keptCollapsed = currentCollapsed.filter((group) => groupIds.includes(group))
     const assignmentsChanged = kept.length !== current.length
     const collapsedChanged = keptCollapsed.length !== currentCollapsed.length
@@ -225,7 +245,8 @@ export class ClientStateStore {
    * the only writer, and a caller handing back a whole map it read a moment earlier would undo
    * whatever landed in between.
    */
-  assignSessionGroup(key: string, group: SessionGroup): boolean {
+  assignSessionGroup(key: string, group: SessionGroup): boolean
+  {
     return this.saveSessionGroups(
       SessionsGroupsState.assigned(this.loadSessionGroups(), key, group),
     )
@@ -242,7 +263,8 @@ export class ClientStateStore {
    * False means nothing changed for anybody - either the parent carried no assignment of its own,
    * or the write was refused - which is exactly when nobody needs telling.
    */
-  inheritSessionGroup(fromKey: string, toKey: string): boolean {
+  inheritSessionGroup(fromKey: string, toKey: string): boolean
+  {
     const group = SessionsGroupsState.ownGroupOf(this.loadSessionGroups(), fromKey)
     if (group === null) return false
     return this.assignSessionGroup(toKey, group)
@@ -252,13 +274,15 @@ export class ClientStateStore {
    * The session keys whose rows stay in the person's own sections while a remote computer has them
    * attached. Every other attached session is drawn under Remote connections only.
    */
-  loadShownWhenRemote(): readonly string[] {
+  loadShownWhenRemote(): readonly string[]
+  {
     return structuredClone(this.documentOnDisk().sessionsShownWhenRemote ?? [])
   }
 
-  setShownWhenRemote(key: string, shown: boolean): boolean {
-    if (!SessionsGroupsState.isSessionKey(key) || typeof shown !== 'boolean')
-      throw new Error('Refusing to store an invalid Shown when remote mark')
+  setShownWhenRemote(key: string, shown: boolean): boolean
+  {
+    if (!SessionsGroupsState.isSessionKey(key) || typeof shown !== "boolean")
+      throw new Error("Refusing to store an invalid Shown when remote mark")
     return this.write(
       {
         ...this.documentOnDisk(),
@@ -268,20 +292,23 @@ export class ClientStateStore {
     )
   }
 
-  loadCollapsedSessionGroups(): readonly SessionGroup[] {
+  loadCollapsedSessionGroups(): readonly SessionGroup[]
+  {
     return structuredClone(this.documentOnDisk().collapsedSessionGroups ?? [])
   }
 
-  saveCollapsedSessionGroups(groups: readonly SessionGroup[]): boolean {
+  saveCollapsedSessionGroups(groups: readonly SessionGroup[]): boolean
+  {
     if (!SessionsGroupsState.isCollapsedGroupsList(groups))
-      throw new Error('Refusing to store invalid collapsed session groups')
+      throw new Error("Refusing to store invalid collapsed session groups")
     return this.write(
       { ...this.documentOnDisk(), collapsedSessionGroups: structuredClone(groups) },
       { snapshotLayout: false },
     )
   }
 
-  loadSplitPins(sessionId: string): readonly SplitPinRecord[] {
+  loadSplitPins(sessionId: string): readonly SplitPinRecord[]
+  {
     if (!SplitPinsState.isValidSessionId(sessionId))
       throw new Error(`Refusing to read split pins for session ${JSON.stringify(sessionId)}`)
     const pins = this.documentOnDisk().splitPins
@@ -290,7 +317,8 @@ export class ClientStateStore {
   }
 
   /** One session's list, never the whole map: two windows each hold a different session's panel. */
-  saveSplitPins(sessionId: string, items: readonly SplitPinRecord[]): boolean {
+  saveSplitPins(sessionId: string, items: readonly SplitPinRecord[]): boolean
+  {
     if (!SplitPinsState.isValidSessionId(sessionId) || !SplitPinsState.isValidItems(items))
       throw new Error(`Refusing to store split pins for session ${JSON.stringify(sessionId)}`)
     const document = this.documentOnDisk()
@@ -301,40 +329,44 @@ export class ClientStateStore {
     return this.write(next, { snapshotLayout: false })
   }
 
-  saveSessionFilters(filters: readonly SavedSessionsFilter[]): boolean {
+  saveSessionFilters(filters: readonly SavedSessionsFilter[]): boolean
+  {
     if (!SessionsFilterState.isSavedList(filters))
-      throw new Error('Refusing to store invalid session filters')
+      throw new Error("Refusing to store invalid session filters")
     return this.write(
       { ...this.documentOnDisk(), sessionFilters: structuredClone(filters) },
       { snapshotLayout: false },
     )
   }
 
-  saveNewSessionAgent(agentId: SessionAgentId): boolean {
-    if (agentId !== 'claude' && agentId !== 'codex' && agentId !== 'antigravity')
+  saveNewSessionAgent(agentId: SessionAgentId): boolean
+  {
+    if (agentId !== "claude" && agentId !== "codex" && agentId !== "antigravity")
       throw new Error(`Refusing to store a new-session agent: ${JSON.stringify(agentId)}`)
     const document = this.documentOnDisk()
     return this.write({ ...document, newSessionAgent: agentId }, { snapshotLayout: false })
   }
 
-  loadWindowBounds(key: WindowBoundsKey): WindowBounds | null {
+  loadWindowBounds(key: WindowBoundsKey): WindowBounds | null
+  {
     const document = this.documentOnDisk()
-    if (key === 'main')
+    if (key === "main")
       return document.windowBounds ?? null
-    else if (key !== null && typeof key === 'object' && typeof key.extraWindowId === 'string')
+    else if (key !== null && typeof key === "object" && typeof key.extraWindowId === "string")
       return document.extraWindows?.[key.extraWindowId]?.bounds ?? null
     else
       throw new Error(`Unknown window bounds key: ${JSON.stringify(key)}`)
   }
 
-  saveWindowBounds(key: WindowBoundsKey, bounds: WindowBounds): boolean {
+  saveWindowBounds(key: WindowBoundsKey, bounds: WindowBounds): boolean
+  {
     const normalized = ClientStateStore.normalizeBounds(bounds)
     if (!normalized)
       throw new Error(`Refusing to store window bounds: ${JSON.stringify(bounds)}`)
     const document = this.documentOnDisk()
-    if (key === 'main')
+    if (key === "main")
       return this.write({ ...document, windowBounds: normalized }, { snapshotLayout: false })
-    else if (key !== null && typeof key === 'object' && typeof key.extraWindowId === 'string')
+    else if (key !== null && typeof key === "object" && typeof key.extraWindowId === "string")
       return this.updateExtraWindow(
         key.extraWindowId,
         (window) => ({ ...window, bounds: normalized }),
@@ -344,19 +376,22 @@ export class ClientStateStore {
       throw new Error(`Unknown window bounds key: ${JSON.stringify(key)}`)
   }
 
-  loadWindowAppearance(windowId: string): WindowAppearance {
+  loadWindowAppearance(windowId: string): WindowAppearance
+  {
     const document = this.documentOnDisk()
-    const appearance = windowId === 'main'
+    const appearance = windowId === "main"
       ? document.mainWindow
       : document.extraWindows?.[windowId]
     return { name: appearance?.name ?? null, color: appearance?.color ?? null }
   }
 
-  saveWindowAppearance(windowId: string, appearance: WindowAppearance): boolean {
+  saveWindowAppearance(windowId: string, appearance: WindowAppearance): boolean
+  {
     ClientStateStore.validateAppearance(appearance)
     const state = ClientStateStore.appearanceStateOf(appearance)
     const document = this.documentOnDisk()
-    if (windowId === 'main') {
+    if (windowId === "main")
+    {
       const next = { ...document }
       if (Object.keys(state).length === 0)
         delete next.mainWindow
@@ -366,7 +401,8 @@ export class ClientStateStore {
     }
     return this.updateExtraWindow(
       windowId,
-      (window) => {
+      (window) =>
+      {
         const next = { ...window, ...state }
         if (appearance.name === null)
           delete next.name
@@ -378,11 +414,13 @@ export class ClientStateStore {
     )
   }
 
-  isNamed(windowId: string): boolean {
+  isNamed(windowId: string): boolean
+  {
     return this.loadWindowAppearance(windowId).name !== null
   }
 
-  listExtraWindows(): Readonly<Record<string, ExtraWindowState>> {
+  listExtraWindows(): Readonly<Record<string, ExtraWindowState>>
+  {
     const windows = this.documentOnDisk().extraWindows ?? {}
     return Object.fromEntries(Object.entries(windows).map(([windowId, state]) => [
       windowId,
@@ -390,7 +428,8 @@ export class ClientStateStore {
     ]))
   }
 
-  markExtraWindowOpen(windowId: string): boolean {
+  markExtraWindowOpen(windowId: string): boolean
+  {
     const document = this.documentOnDisk()
     const window = { ...document.extraWindows?.[windowId] }
     delete window.closed
@@ -400,7 +439,8 @@ export class ClientStateStore {
     )
   }
 
-  markExtraWindowClosed(windowId: string): boolean {
+  markExtraWindowClosed(windowId: string): boolean
+  {
     const document = this.documentOnDisk()
     if (this.readFailed)
       return this.refuseReadFailure()
@@ -427,7 +467,8 @@ export class ClientStateStore {
     windowId: string,
     update: (window: ExtraWindowState) => ExtraWindowState,
     options: { snapshotLayout: boolean },
-  ): boolean {
+  ): boolean
+  {
     const document = this.documentOnDisk()
     if (this.readFailed)
       return this.refuseReadFailure()
@@ -443,31 +484,38 @@ export class ClientStateStore {
     )
   }
 
-  private refuseMissingExtraWindow(windowId: string): false {
+  private refuseMissingExtraWindow(windowId: string): false
+  {
     this.report(`Client state has no extra window ${JSON.stringify(windowId)}; nothing was written`)
     return false
   }
 
-  private refuseReadFailure(): false {
+  private refuseReadFailure(): false
+  {
     this.reportRefusal()
     return false
   }
 
-  private documentOnDisk(): ClientStateDocumentV2 {
+  private documentOnDisk(): ClientStateDocumentV2
+  {
     if (!this.document)
       this.document = this.readDocument()
     return this.document
   }
 
-  private readDocument(): ClientStateDocumentV2 {
+  private readDocument(): ClientStateDocumentV2
+  {
     if (!existsSync(this.stateFile))
       return { schemaVersion: ClientStateStore.schemaVersionConst }
-    try {
+    try
+    {
       return ClientStateStore.coerceDocument(
-        JSON.parse(readFileSync(this.stateFile, 'utf8')),
+        JSON.parse(readFileSync(this.stateFile, "utf8")),
         (message) => this.report(message),
       )
-    } catch (error) {
+    }
+    catch (error)
+    {
       // The damaged file is never deleted. It and the snapshots are the only recoverable copies.
       this.readFailed = true
       this.report(
@@ -477,9 +525,10 @@ export class ClientStateStore {
     }
   }
 
-  private static coerceDocument(raw: unknown, report: (message: string) => void): ClientStateDocumentV2 {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-      throw new Error('Client state must be an object')
+  private static coerceDocument(raw: unknown, report: (message: string) => void): ClientStateDocumentV2
+  {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw new Error("Client state must be an object")
     const document = raw as { schemaVersion?: unknown }
     if (document.schemaVersion === 1)
       return ClientStateStore.migrateV1(ClientStateStore.coerceV1(raw, report))
@@ -489,20 +538,23 @@ export class ClientStateStore {
       throw new Error(`unsupported schema version ${JSON.stringify(document.schemaVersion)}`)
   }
 
-  private static coerceV1(raw: unknown, report: (message: string) => void): ClientStateDocumentV1 {
+  private static coerceV1(raw: unknown, report: (message: string) => void): ClientStateDocumentV1
+  {
     return { schemaVersion: 1, ...ClientStateStore.coerceFields(raw, report) }
   }
 
-  private static migrateV1(document: ClientStateDocumentV1): ClientStateDocumentV2 {
+  private static migrateV1(document: ClientStateDocumentV1): ClientStateDocumentV2
+  {
     return { ...document, schemaVersion: ClientStateStore.schemaVersionConst }
   }
 
-  private static coerceV2(raw: unknown, report: (message: string) => void): ClientStateDocumentV2 {
+  private static coerceV2(raw: unknown, report: (message: string) => void): ClientStateDocumentV2
+  {
     const document = raw as {
       mainWindow?: unknown
       extraWindows?: unknown
     }
-    const mainWindow = ClientStateStore.coerceAppearance(document.mainWindow, 'main window', report)
+    const mainWindow = ClientStateStore.coerceAppearance(document.mainWindow, "main window", report)
     const extraWindows = ClientStateStore.coerceExtraWindows(document.extraWindows, report)
     return {
       schemaVersion: ClientStateStore.schemaVersionConst,
@@ -512,7 +564,8 @@ export class ClientStateStore {
     }
   }
 
-  private static coerceFields(raw: unknown, report: (message: string) => void): ClientStateFields {
+  private static coerceFields(raw: unknown, report: (message: string) => void): ClientStateFields
+  {
     const document = raw as {
       layout?: unknown
       windowBounds?: unknown
@@ -526,16 +579,16 @@ export class ClientStateStore {
       splitPins?: unknown
       newSessionAgent?: unknown
     }
-    if (document.layout !== undefined && typeof document.layout !== 'string')
-      throw new Error('layout must be a string')
-    const bounds = ClientStateStore.coerceBounds(document.windowBounds, 'main window bounds', report)
+    if (document.layout !== undefined && typeof document.layout !== "string")
+      throw new Error("layout must be a string")
+    const bounds = ClientStateStore.coerceBounds(document.windowBounds, "main window bounds", report)
     const newSessionAgent = ClientStateStore
       .coerceNewSessionAgent(document.newSessionAgent, report)
     return {
       ...(document.layout === undefined ? {} : { layout: document.layout }),
       ...(document.sessionGroups === undefined && document.sessionPins === undefined ? {} : {
         sessionGroups: document.sessionGroups === undefined
-          ? SessionsPinsState.coerce(document.sessionPins, report).map((key) => ({ key, group: 'pinned' as const }))
+          ? SessionsPinsState.coerce(document.sessionPins, report).map((key) => ({ key, group: "pinned" as const }))
           : SessionsGroupsState.coerce(document.sessionGroups, report),
       }),
       // The older opt-in `sessionsHiddenWhenRemote` is dropped on the next write: hiding is the
@@ -566,11 +619,12 @@ export class ClientStateStore {
   private static coerceNewSessionAgent(
     value: unknown,
     report: (message: string) => void,
-  ): SessionAgentId | undefined {
+  ): SessionAgentId | undefined
+  {
     if (value === undefined) return undefined
-    if (value === 'claude') return value
-    else if (value === 'codex') return value
-    else if (value === 'antigravity') return value
+    if (value === "claude") return value
+    else if (value === "codex") return value
+    else if (value === "antigravity") return value
     report(`Client state new-session agent is invalid (${JSON.stringify(value)}); reading Claude`)
     return undefined
   }
@@ -578,11 +632,12 @@ export class ClientStateStore {
   private static coerceExtraWindows(
     raw: unknown,
     report: (message: string) => void,
-  ): Record<string, ExtraWindowState> | undefined {
+  ): Record<string, ExtraWindowState> | undefined
+  {
     if (raw === undefined)
       return undefined
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-      throw new Error('extraWindows must be an object')
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw new Error("extraWindows must be an object")
     return Object.fromEntries(Object.entries(raw).map(([windowId, window]) => [
       windowId,
       ClientStateStore.coerceExtraWindow(window, windowId, report),
@@ -593,8 +648,9 @@ export class ClientStateStore {
     raw: unknown,
     windowId: string,
     report: (message: string) => void,
-  ): ExtraWindowState {
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+  ): ExtraWindowState
+  {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
       throw new Error(`invalid extra window entry: ${windowId}`)
     const window = raw as {
       bounds?: unknown
@@ -603,7 +659,7 @@ export class ClientStateStore {
       color?: unknown
       closed?: unknown
     }
-    if (window.layout !== undefined && typeof window.layout !== 'string')
+    if (window.layout !== undefined && typeof window.layout !== "string")
       throw new Error(`invalid extra window layout: ${windowId}`)
     const bounds = ClientStateStore.coerceBounds(
       window.bounds,
@@ -631,20 +687,22 @@ export class ClientStateStore {
     raw: unknown,
     subject: string,
     report: (message: string) => void,
-  ): WindowAppearanceState | undefined {
+  ): WindowAppearanceState | undefined
+  {
     if (raw === undefined)
       return undefined
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    {
       report(`Client state ${subject} appearance is invalid; ignoring it`)
       return undefined
     }
     const appearance = raw as { name?: unknown; color?: unknown }
     const result: WindowAppearanceState = {}
-    if (typeof appearance.name === 'string')
+    if (typeof appearance.name === "string")
       result.name = appearance.name
     else if (appearance.name !== undefined)
       report(`Client state ${subject} name is invalid; ignoring it`)
-    if (typeof appearance.color === 'string' && WindowAppearanceRules.isColor(appearance.color))
+    if (typeof appearance.color === "string" && WindowAppearanceRules.isColor(appearance.color))
       result.color = appearance.color
     else if (appearance.color !== undefined)
       // Dropped rather than carried: `WindowIcon.of` throws on a colour off this pattern, and it
@@ -658,7 +716,8 @@ export class ClientStateStore {
     raw: unknown,
     subject: string,
     report: (message: string) => void,
-  ): WindowBounds | undefined {
+  ): WindowBounds | undefined
+  {
     if (raw === undefined)
       return undefined
     const bounds = ClientStateStore.normalizeBounds(raw)
@@ -668,13 +727,15 @@ export class ClientStateStore {
     return undefined
   }
 
-  private static validateLayout(layout: string): void {
+  private static validateLayout(layout: string): void
+  {
     let parsed: unknown
     try { parsed = JSON.parse(layout) }
-    catch (error) {
+    catch (error)
+    {
       throw new Error(`Refusing to store a layout that is not JSON: ${ErrorText.of(error)}`, { cause: error })
     }
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
       throw new Error(`Refusing to store a layout that is not an object: ${layout.slice(0, 40)}`)
   }
 
@@ -683,33 +744,38 @@ export class ClientStateStore {
    * shape has no dockview `panels` map to compare structurally. Active-tab switches and `scrollTop`
    * updates keep the same panel set and spend no recovery snapshot.
    */
-  private static isStructuralLayoutChange(previous: string | undefined, next: string): boolean {
+  private static isStructuralLayoutChange(previous: string | undefined, next: string): boolean
+  {
     if (previous === undefined) return true
     if (previous === next) return false
     let prevObj: Record<string, unknown>
     let nextObj: Record<string, unknown>
-    try {
+    try
+    {
       const a: unknown = JSON.parse(previous)
       const b: unknown = JSON.parse(next)
-      if (!a || typeof a !== 'object' || Array.isArray(a) || !b || typeof b !== 'object' || Array.isArray(b))
+      if (!a || typeof a !== "object" || Array.isArray(a) || !b || typeof b !== "object" || Array.isArray(b))
         return true
       prevObj = a as Record<string, unknown>
       nextObj = b as Record<string, unknown>
-    } catch { return true }
+    }
+    catch { return true }
     const prevPanels = prevObj.panels
     const nextPanels = nextObj.panels
-    if (!prevPanels || typeof prevPanels !== 'object' || Array.isArray(prevPanels)
-      || !nextPanels || typeof nextPanels !== 'object' || Array.isArray(nextPanels))
+    if (!prevPanels || typeof prevPanels !== "object" || Array.isArray(prevPanels)
+      || !nextPanels || typeof nextPanels !== "object" || Array.isArray(nextPanels))
       return true
     const prevIds = Object.keys(prevPanels).sort()
     const nextIds = Object.keys(nextPanels).sort()
     if (prevIds.length !== nextIds.length) return true
     for (let index = 0; index < prevIds.length; index += 1)
       if (prevIds[index] !== nextIds[index]) return true
-    const windowShape = (value: unknown): string => {
-      if (!Array.isArray(value)) return ''
-      return JSON.stringify(value.map((group) => {
-        if (!group || typeof group !== 'object') return null
+    const windowShape = (value: unknown): string =>
+    {
+      if (!Array.isArray(value)) return ""
+      return JSON.stringify(value.map((group) =>
+      {
+        if (!group || typeof group !== "object") return null
         const data = (group as { data?: { id?: unknown; views?: unknown } }).data
         const views = Array.isArray(data?.views) ? [...(data.views as unknown[])].sort() : []
         return { id: data?.id ?? null, views }
@@ -720,25 +786,28 @@ export class ClientStateStore {
     return false
   }
 
-  private static validateAppearance(appearance: WindowAppearance): void {
-    if (appearance.name !== null && typeof appearance.name !== 'string')
+  private static validateAppearance(appearance: WindowAppearance): void
+  {
+    if (appearance.name !== null && typeof appearance.name !== "string")
       throw new Error(`Refusing to store window appearance: ${JSON.stringify(appearance)}`)
-    if (appearance.color !== null && typeof appearance.color !== 'string')
+    if (appearance.color !== null && typeof appearance.color !== "string")
       throw new Error(`Refusing to store window appearance: ${JSON.stringify(appearance)}`)
   }
 
-  private static appearanceStateOf(appearance: WindowAppearance): WindowAppearanceState {
+  private static appearanceStateOf(appearance: WindowAppearance): WindowAppearanceState
+  {
     return {
       ...(appearance.name === null ? {} : { name: appearance.name }),
       ...(appearance.color === null ? {} : { color: appearance.color }),
     }
   }
 
-  private static normalizeBounds(value: unknown): WindowBounds | null {
+  private static normalizeBounds(value: unknown): WindowBounds | null
+  {
     // A stored rectangle is untrusted input; the display clamp belongs to the window object.
-    if (!value || typeof value !== 'object') return null
+    if (!value || typeof value !== "object") return null
     const bounds = value as Partial<WindowBounds>
-    if (typeof bounds.maximized !== 'boolean') return null
+    if (typeof bounds.maximized !== "boolean") return null
     if (!ClientStateStore.isCoordinate(bounds.x) || !ClientStateStore.isCoordinate(bounds.y))
       return null
     if (!ClientStateStore.isExtent(bounds.width) || !ClientStateStore.isExtent(bounds.height))
@@ -752,15 +821,18 @@ export class ClientStateStore {
     }
   }
 
-  private static isCoordinate(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value)
+  private static isCoordinate(value: unknown): value is number
+  {
+    return typeof value === "number" && Number.isSafeInteger(value)
   }
 
-  private static isExtent(value: unknown): value is number {
-    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+  private static isExtent(value: unknown): value is number
+  {
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0
   }
 
-  private write(next: ClientStateDocumentV2, options: { snapshotLayout: boolean }): boolean {
+  private write(next: ClientStateDocumentV2, options: { snapshotLayout: boolean }): boolean
+  {
     // Reading first makes the file, not caller order, decide the document-wide write barrier.
     this.documentOnDisk()
     if (this.readFailed)
@@ -773,7 +845,8 @@ export class ClientStateStore {
     return true
   }
 
-  private reportRefusal(): void {
+  private reportRefusal(): void
+  {
     // A bounds timer may call repeatedly while the file is latched. One report carries the reason.
     if (this.refusalReported)
       return
@@ -783,9 +856,11 @@ export class ClientStateStore {
     )
   }
 
-  private snapshotCurrent(): void {
+  private snapshotCurrent(): void
+  {
     if (!existsSync(this.stateFile)) return
-    try {
+    try
+    {
       AtomicJsonFile.ensureDirectory(this.snapshotsDirectory)
       // The random tie-break prevents two runs in the same millisecond from replacing one snapshot.
       copyFileSync(
@@ -793,13 +868,16 @@ export class ClientStateStore {
         join(this.snapshotsDirectory, `client-state-${Date.now()}-${randomUUID()}.json`),
       )
       this.rotateSnapshots()
-    } catch (error) {
+    }
+    catch (error)
+    {
       // A failed recovery copy must not prevent the new atomic state write.
       this.report(`Client state snapshot failed: ${ErrorText.of(error)}`)
     }
   }
 
-  private rotateSnapshots(): void {
+  private rotateSnapshots(): void
+  {
     const names = readdirSync(this.snapshotsDirectory)
       .filter((name) => ClientStateStore.snapshotPatternConst.test(name))
       .sort()

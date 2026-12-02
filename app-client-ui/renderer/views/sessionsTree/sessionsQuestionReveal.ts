@@ -1,4 +1,4 @@
-import type { TreeNode } from './sessionsTreeModel'
+import type { TreeNode } from "./sessionsTreeModel"
 
 /**
  * One tree on screen, with the group ids ABOVE its roots. Locally there are none; a remote tree
@@ -22,31 +22,40 @@ export interface QuestionRevealTree {
  * The cost is one remembered id per session that has ever asked in this window's lifetime, and the
  * direction of that leak is the safe one - a stale id reveals nothing.
  */
-export class SessionsQuestionReveal {
+export class SessionsQuestionReveal
+{
   private readonly asking = new Set<string>()
 
-  groupsToOpen(trees: readonly QuestionRevealTree[]): ReadonlySet<string> {
+  groupsToOpen(trees: readonly QuestionRevealTree[]): ReadonlySet<string>
+  {
     const open = new Set<string>()
     for (const tree of trees)
       this.walk(tree.nodes, tree.above, open)
     return open
   }
 
-  private walk(nodes: readonly TreeNode[], ancestors: readonly string[], open: Set<string>): void {
-    for (const node of nodes) {
-      if (node.kind === 'session') {
-        if (node.glyph === 'waiting') {
-          if (!this.asking.has(node.id)) {
+  private walk(nodes: readonly TreeNode[], ancestors: readonly string[], open: Set<string>): void
+  {
+    for (const node of nodes)
+    {
+      if (node.kind === "session")
+      {
+        if (node.glyph === "waiting")
+        {
+          if (!this.asking.has(node.id))
+          {
             this.asking.add(node.id)
             for (const ancestor of ancestors) open.add(ancestor)
           }
-        } else
+        }
+        else
           this.asking.delete(node.id)
         // An install hangs under the session it was started for, and a session child under its
         // parent, and that row carries no twisty: whatever opens the session opens what hangs under
         // it, so the ancestors do not grow here.
         this.walk(node.children, ancestors, open)
-      } else if (node.kind === 'category' || node.kind === 'project')
+      }
+      else if (node.kind === "category" || node.kind === "project")
         this.walk(node.children, [...ancestors, node.id], open)
       else
         throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)

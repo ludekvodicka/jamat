@@ -1,10 +1,10 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useRef, useSyncExternalStore } from "react"
 
-import type { RemoteConnectionsSnapshot } from '../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import type { SessionsSnapshot, SessionTitleParts } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import { TerminalTargetCodec } from '../../shared/terminalTarget'
-import type { SnapshotStore } from '../ipc/snapshotStore'
-import type { ActiveTerminalStore } from '../shell/activeTerminalStore'
+import type { RemoteConnectionsSnapshot } from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import type { SessionsSnapshot, SessionTitleParts } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { TerminalTargetCodec } from "../../shared/terminalTarget"
+import type { SnapshotStore } from "../ipc/snapshotStore"
+import type { ActiveTerminalStore } from "../shell/activeTerminalStore"
 
 export interface CurrentProject extends SessionTitleParts {
   category: string
@@ -15,22 +15,27 @@ export function useCurrentProject(
   active: ActiveTerminalStore,
   local: SnapshotStore<SessionsSnapshot>,
   remote: SnapshotStore<RemoteConnectionsSnapshot>,
-): CurrentProject | null {
+): CurrentProject | null
+{
   const held = useRef<CurrentProject | null>(null)
-  const subscribe = useCallback((listener: () => void) => {
+  const subscribe = useCallback((listener: () => void) =>
+  {
     const offActive = active.subscribe(listener)
     const offLocal = local.subscribe(listener)
     const offRemote = remote.subscribe(listener)
-    return () => {
+    return () =>
+    {
       offActive()
       offLocal()
       offRemote()
     }
   }, [active, local, remote])
-  const read = useCallback(() => {
+  const read = useCallback(() =>
+  {
     const target = active.current()?.target
     let next: CurrentProject | null = null
-    if (target !== undefined) {
+    if (target !== undefined)
+    {
       const endpointId = TerminalTargetCodec.endpointOf(target)
       const snapshot = endpointId === null
         ? local.current().snapshot
@@ -47,11 +52,12 @@ export function useCurrentProject(
   return useSyncExternalStore(subscribe, read, read)
 }
 
-export function CurrentProjectItem(props: { current: CurrentProject }): React.JSX.Element {
+export function CurrentProjectItem(props: { current: CurrentProject }): React.JSX.Element
+{
   const { category, project, number, name } = props.current
-  const prefix = category ? `${category} / ` : ''
-  const emphasis = `${project ? `${project} / ` : ''}${number ?? ''}`
-  const suffix = `${number !== null && name ? ' - ' : ''}${name}`
+  const prefix = category ? `${category} / ` : ""
+  const emphasis = `${project ? `${project} / ` : ""}${number ?? ""}`
+  const suffix = `${number !== null && name ? " - " : ""}${name}`
   return (
     <span className="jamat-current-project" title={`${prefix}${emphasis}${suffix}`}>
       {prefix}
@@ -61,23 +67,25 @@ export function CurrentProjectItem(props: { current: CurrentProject }): React.JS
   )
 }
 
-class CurrentProjects {
-  static of(snapshot: SessionsSnapshot | null, sessionId: string): CurrentProject | null {
+class CurrentProjects
+{
+  static of(snapshot: SessionsSnapshot | null, sessionId: string): CurrentProject | null
+  {
     const session = snapshot?.sessions.find((entry) => entry.sessionId === sessionId)
     if (session === undefined || snapshot === null)
       return null
     const { project, titleParts } = session
-    if (project.kind === 'project')
+    if (project.kind === "project")
       return {
         category: snapshot.categories.find((entry) => entry.id === project.categoryId)?.label
           ?? project.categoryId,
         project: project.projectName,
         ...titleParts,
       }
-    else if (project.kind === 'adHoc')
-      return { category: '', project: project.path, ...titleParts }
-    else if (project.kind === 'none')
-      return { category: '', project: '', ...titleParts }
+    else if (project.kind === "adHoc")
+      return { category: "", project: project.path, ...titleParts }
+    else if (project.kind === "none")
+      return { category: "", project: "", ...titleParts }
     else
       throw new Error(`Unknown project kind: ${JSON.stringify(project)}`)
   }

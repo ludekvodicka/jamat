@@ -1,8 +1,8 @@
-import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, openSync } from 'node:fs'
-import { join } from 'node:path'
+import { spawn, type ChildProcess } from "node:child_process"
+import { closeSync, openSync } from "node:fs"
+import { join } from "node:path"
 
-import { ErrorText } from '../../shared/errorText'
+import { ErrorText } from "../../shared/errorText"
 
 export interface AppRestartDeps {
   /** electron-vite's renderer address: present = this client was started by the dev pipeline. */
@@ -50,38 +50,44 @@ export interface AppRestartDeps {
  * pipeline that dies on the spot (no node on PATH, wrong cwd) must leave this client alive to say
  * so, instead of quitting into nothing.
  */
-export class AppRestart {
+export class AppRestart
+{
   private static readonly electronViteBinConst =
-    join('node_modules', 'electron-vite', 'bin', 'electron-vite.js')
+    join("node_modules", "electron-vite", "bin", "electron-vite.js")
   private static readonly graceMillisecondsConst = 1_000
 
   private readonly deps: AppRestartDeps
 
   constructor(deps: AppRestartDeps) { this.deps = deps }
 
-  async restart(): Promise<boolean> {
+  async restart(): Promise<boolean>
+  {
     if (this.deps.devRendererUrl !== undefined)
       return this.restartDevPipeline()
-    else {
+    else
+    {
       this.deps.relaunch()
       this.deps.quit()
       return true
     }
   }
 
-  private async restartDevPipeline(): Promise<boolean> {
+  private async restartDevPipeline(): Promise<boolean>
+  {
     const child = this.spawnPipeline()
     if (child === null) return false
     const evidence: { failed: string | null } = { failed: null }
-    child.once('error', (error) => { evidence.failed = ErrorText.of(error) })
+    child.once("error", (error) => { evidence.failed = ErrorText.of(error) })
     // Any exit inside the grace is a failure: a pipeline that started is still building.
-    child.once('exit', (code, signal) => {
+    child.once("exit", (code, signal) =>
+    {
       evidence.failed = signal !== null ? `exited on ${signal}` : `exited with code ${code}`
     })
     // The pipeline has to outlive the client it replaces.
     child.unref()
     await AppRestart.delay(this.deps.graceMilliseconds ?? AppRestart.graceMillisecondsConst)
-    if (evidence.failed !== null) {
+    if (evidence.failed !== null)
+    {
       this.deps.report(
         `Restart failed: the dev pipeline ${evidence.failed}; see ${this.deps.logFile}`,
       )
@@ -91,38 +97,48 @@ export class AppRestart {
     return true
   }
 
-  private spawnPipeline(): ChildProcess | null {
+  private spawnPipeline(): ChildProcess | null
+  {
     let log: number
-    try {
-      log = openSync(this.deps.logFile, 'w')
-    } catch (error) {
+    try
+    {
+      log = openSync(this.deps.logFile, "w")
+    }
+    catch (error)
+    {
       this.deps.report(
         `Restart failed: cannot open ${this.deps.logFile}: ${ErrorText.of(error)}`,
       )
       return null
     }
-    try {
+    try
+    {
       return (this.deps.spawnImpl ?? spawn)(
-        'node',
-        [join(this.deps.packageDir, AppRestart.electronViteBinConst), 'dev'],
+        "node",
+        [join(this.deps.packageDir, AppRestart.electronViteBinConst), "dev"],
         {
           cwd: this.deps.packageDir,
           detached: true,
-          stdio: ['ignore', log, log],
+          stdio: ["ignore", log, log],
           windowsHide: true,
           env: { ...process.env, JAMAT_V3_RESTART_PARENT_PID: String(process.pid) },
         },
       )
-    } catch (error) {
+    }
+    catch (error)
+    {
       this.deps.report(`Restart failed: ${ErrorText.of(error)}`)
       return null
-    } finally {
+    }
+    finally
+    {
       // The child duplicated the handle at spawn; this copy would otherwise leak one per restart.
       closeSync(log)
     }
   }
 
-  private static delay(milliseconds: number): Promise<void> {
+  private static delay(milliseconds: number): Promise<void>
+  {
     return new Promise((settle) => setTimeout(settle, milliseconds))
   }
 }

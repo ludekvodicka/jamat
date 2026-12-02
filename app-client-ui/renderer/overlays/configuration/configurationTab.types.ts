@@ -1,29 +1,29 @@
-import type { JSX } from 'react'
+import type { JSX } from "react"
 
-import type { WorktreeSetupIntentStore } from './worktreeSetupIntentStore'
+import type { WorktreeSetupIntentStore } from "./worktreeSetupIntentStore"
 
 /**
  * Every settings node there is, groups and screens alike. A closed union, like `CommandId`: it grows
  * one entry per node.
  */
 export type ConfigurationTabId =
-  | 'projects'
-  | 'ui'
-  | 'sessionGroups'
-  | 'snapins'
-  | 'agents'
-  | 'accounts'
-  | 'versioning'
-  | 'worktrees'
-  | 'remarkable'
-  | 'remarkableConnection'
-  | 'remarkableStorage'
-  | 'remoteControl'
-  | 'remoteControlThisComputer'
-  | 'remoteControlConnect'
-  | 'remoteControlConnections'
-  | 'autolauncher'
-  | 'window'
+  | "projects"
+  | "ui"
+  | "sessionGroups"
+  | "snapins"
+  | "agents"
+  | "accounts"
+  | "versioning"
+  | "worktrees"
+  | "remarkable"
+  | "remarkableConnection"
+  | "remarkableStorage"
+  | "remoteControl"
+  | "remoteControlThisComputer"
+  | "remoteControlConnect"
+  | "remoteControlConnections"
+  | "autolauncher"
+  | "window"
 
 export interface ConfigurationOpenRequest {
   requestId: number

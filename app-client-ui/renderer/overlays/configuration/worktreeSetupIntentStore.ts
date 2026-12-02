@@ -14,15 +14,18 @@ export interface WorktreeSetupIntent {
  * `consume` is what makes it one-shot, and it is the whole point: a settings card opened later from
  * Ctrl+, must not still be editing the project somebody right-clicked last week.
  */
-export class WorktreeSetupIntentStore {
+export class WorktreeSetupIntentStore
+{
   private intent: WorktreeSetupIntent | null = null
 
   /** Last write wins: two openers racing is one user clicking twice, and they meant the second. */
-  write(intent: WorktreeSetupIntent): void {
+  write(intent: WorktreeSetupIntent): void
+  {
     this.intent = intent
   }
 
-  consume(): WorktreeSetupIntent | null {
+  consume(): WorktreeSetupIntent | null
+  {
     const taken = this.intent
     this.intent = null
     return taken

@@ -2,9 +2,9 @@ import type {
   SessionInfo,
   SessionsOpResult,
   SessionsSnapshot,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
 
 export interface SessionRestartChainPorts {
   read: () => Promise<IpcResult<SessionsSnapshot>>
@@ -33,7 +33,8 @@ export interface SessionRestartChainPorts {
  * falls over in the middle of an afternoon must not make the client start things by itself; that is
  * what the Restart button in the panel is for.
  */
-export class SessionRestartChain {
+export class SessionRestartChain
+{
   /** No reconcile inside this and the chain disarms: the moment has passed, and a click is honest. */
   private static readonly armedWindowMillisecondsConst = 30_000
 
@@ -42,7 +43,8 @@ export class SessionRestartChain {
 
   private readonly ports: SessionRestartChainPorts
 
-  constructor(ports: SessionRestartChainPorts) {
+  constructor(ports: SessionRestartChainPorts)
+  {
     this.ports = ports
     this.armedAt = this.now()
   }
@@ -52,14 +54,18 @@ export class SessionRestartChain {
    * unsubscribes; it does not stop a drain that has already begun, because every step of one
    * re-checks what it is about to do anyway.
    */
-  start(): () => void {
+  start(): () => void
+  {
     let stopped = false
-    const consider = (): void => {
+    const consider = (): void =>
+    {
       if (stopped || this.ran) return
-      void this.ports.read().then((answer) => {
+      void this.ports.read().then((answer) =>
+      {
         if (stopped || this.ran) return
         if (!answer.ok) return
-        if (!answer.value.reconciled) {
+        if (!answer.value.reconciled)
+        {
           // Nothing has been answered yet. Past the window it never will be worth acting on.
           if (this.now() - this.armedAt > SessionRestartChain.armedWindowMillisecondsConst)
             this.ran = true
@@ -73,36 +79,44 @@ export class SessionRestartChain {
     }
     const unsubscribe = this.ports.subscribe(consider)
     consider()
-    return () => {
+    return () =>
+    {
       stopped = true
       unsubscribe()
     }
   }
 
-  private async drain(first: SessionsSnapshot): Promise<void> {
+  private async drain(first: SessionsSnapshot): Promise<void>
+  {
     const queue = first.sessions.map((info) => info.sessionId)
-    for (const sessionId of queue) {
+    for (const sessionId of queue)
+    {
       // Fresh truth immediately before acting: everything that happened while the queue was being
       // worked through gets its say, and none of it stops the rest.
       const current = await this.infoOf(sessionId)
       if (current === null || !this.restartable(current)) continue
       const answer = await this.ports.reopen(sessionId)
-      if (!answer.ok) {
+      if (!answer.ok)
+      {
         this.ports.reportError(`Restarting ${sessionId} failed: ${answer.error}`)
         continue
       }
-      if (!answer.value.ok) {
+      if (!answer.value.ok)
+      {
         // Nothing else will succeed either while the Host cannot be reached, and the tabs that are
         // waiting all carry their own button.
-        if (answer.value.code === 'host-unreachable') return
+        if (answer.value.code === "host-unreachable") return
         this.ports.reportError(
           `Restarting ${sessionId} was refused: ${answer.value.code}: ${answer.value.detail}`,
         )
         continue
       }
-      try {
+      try
+      {
         await this.ports.publishSessionRestarted(sessionId)
-      } catch (error) {
+      }
+      catch (error)
+      {
         this.ports.reportError(
           `Publishing restart for ${sessionId} failed: ${ErrorText.of(error)}`,
         )
@@ -119,19 +133,22 @@ export class SessionRestartChain {
    * in flight, an install session belonging to another - and a copy of somebody else's refusals is
    * a copy that drifts the day one of them changes.
    */
-  private restartable(info: SessionInfo): boolean {
-    if (info.life !== 'lost' || info.completed === true) return false
-    if (!info.admits.includes('restart')) return false
+  private restartable(info: SessionInfo): boolean
+  {
+    if (info.life !== "lost" || info.completed === true) return false
+    if (!info.admits.includes("restart")) return false
     return true
   }
 
-  private async infoOf(sessionId: string): Promise<SessionInfo | null> {
+  private async infoOf(sessionId: string): Promise<SessionInfo | null>
+  {
     const answer = await this.ports.read()
     if (!answer.ok) return null
     return answer.value.sessions.find((info) => info.sessionId === sessionId) ?? null
   }
 
-  private now(): number {
+  private now(): number
+  {
     return this.ports.now?.() ?? Date.now()
   }
 }

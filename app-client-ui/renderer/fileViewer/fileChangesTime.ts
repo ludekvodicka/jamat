@@ -1,12 +1,14 @@
 /** Second-precision near the present: a file changed moments ago is what this list is read for. */
-export class FileChangesTime {
+export class FileChangesTime
+{
   private static readonly secondConst = 1_000
   private static readonly minuteConst = 60 * FileChangesTime.secondConst
   private static readonly hourConst = 60 * FileChangesTime.minuteConst
   private static readonly dayConst = 24 * FileChangesTime.hourConst
   private static readonly monthConst = 30 * FileChangesTime.dayConst
 
-  static agoOf(timestamp: number, now: number): string {
+  static agoOf(timestamp: number, now: number): string
+  {
     const elapsed = Math.max(0, now - timestamp)
     if (elapsed < FileChangesTime.minuteConst)
       return `${Math.floor(elapsed / FileChangesTime.secondConst)}s ago`

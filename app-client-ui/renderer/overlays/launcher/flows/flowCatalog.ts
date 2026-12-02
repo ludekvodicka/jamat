@@ -1,5 +1,5 @@
-import { CatalogEntries } from '../../../../shared/catalogEntries'
-import { FeatureRequestFlow } from './featureRequest/featureRequestFlow'
+import { CatalogEntries } from "../../../../shared/catalogEntries"
+import { FeatureRequestFlow } from "./featureRequest/featureRequestFlow"
 
 /**
  * What a flow is, and every flow there is.
@@ -57,7 +57,8 @@ export interface SessionFlowSpec<TState = unknown, TInput = unknown> {
   }>
 }
 
-export class FlowCatalog {
+export class FlowCatalog
+{
   private static readonly catalogConst: readonly SessionFlowSpec[] =
     [FeatureRequestFlow.spec as SessionFlowSpec]
 
@@ -75,13 +76,15 @@ export class FlowCatalog {
    */
   static flows(
     catalog: readonly SessionFlowSpec[] = FlowCatalog.catalogConst,
-  ): readonly SessionFlowSpec[] {
-    CatalogEntries.assertDistinct('flows', catalog)
+  ): readonly SessionFlowSpec[]
+  {
+    CatalogEntries.assertDistinct("flows", catalog)
     return [...catalog].sort((left, right) => left.order - right.order)
   }
 
   /** An id the catalog does not hold is a defect, not an empty screen. */
-  static byId(id: string): SessionFlowSpec {
+  static byId(id: string): SessionFlowSpec
+  {
     const found = FlowCatalog.flows().find((flow) => flow.id === id)
     if (!found) throw new Error(`Unknown flow: ${JSON.stringify(id)}`)
     return found

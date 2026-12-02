@@ -10,14 +10,16 @@ const keepers: readonly WorktreeActor[] = [...people, 'agent']
 const system: readonly WorktreeActor[] = ['jamat']
 const controls: TransitionRows = { keep: keepers, discard: keepers, wait: system, 'worker-died': system }
 const backToWork: TransitionRows = { 'back-to-work': keepers }
+const requesters: readonly WorktreeActor[] = ['worker', 'agent']
 
 export class WorktreeTransitions {
   static readonly table: Readonly<Partial<Record<TransitionKey, TransitionRows>>> = {
-    active: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], keep: keepers, discard: keepers, 'worker-died': system },
+    active: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], keep: keepers, discard: keepers, 'worker-died': system,
+      'request-discard': requesters },
     kept: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], discard: keepers },
     syncing: { ...controls, synced: system },
     'worker-resolving': { ...controls, ...backToWork, resolved: ['worker', 'person', 'jamat'], ready: ['worker', 'jamat'] },
-    checking: { ...controls, ...backToWork, 'checks-passed': system },
+    checking: { ...controls, ...backToWork, 'checks-passed': system, 'request-discard': requesters },
     reviewing: { ...controls, ...backToWork, approve: people, correct: people },
     'awaiting-idle': { ...controls, ...backToWork, idle: system, 'confirm-busy': people, correct: people },
     committing: { committed: system, 'out-of-date': system, wait: system, 'worker-died': system },
@@ -27,7 +29,7 @@ export class WorktreeTransitions {
     removing: { removed: system, wait: system },
     recording: { recorded: system, wait: system },
     waiting: { keep: keepers, discard: keepers, retry: [...people, 'jamat'], 'review-opened': people,
-      'worker-resumed': system, 'resume-failed': system, ...backToWork },
+      'worker-resumed': system, 'resume-failed': system, ...backToWork, 'request-discard': requesters },
   }
 
   static next(state: WorktreeLifecycle, event: WorktreeEvent, actor: WorktreeActor): WorktreeTransitionResult {
@@ -43,6 +45,9 @@ export class WorktreeTransitions {
       if (event.kind === 'discard' && (event.dirty || event.permit.kind !== 'clean'))
         return { ok: false, refusal: 'An agent Discard requires a clean proof' }
     }
+    // A request stands only where no Finish runs: a synced worktree or a wait outside a Finish.
+    if (event.kind === 'request-discard' && state.execution !== undefined)
+      return { ok: false, refusal: 'A Finish of this worktree runs; Keep it or press Back to work before you ask for Discard' }
     if (event.kind === 'back-to-work' && actor === 'agent' && (state.owner === 'person' || state.owner === 'remote-person'))
       return { ok: false, refusal: `The person holds this Finish${state.ownerSince === undefined ? '' : ` since ${new Date(state.ownerSince).toLocaleTimeString()}`}` }
     const result = WorktreeTransitions.apply(state, event, actor)
@@ -111,6 +116,7 @@ export class WorktreeTransitions {
           return { ok: false, refusal: 'The person Discard requires a discard permit' }
         return move('stopping-worker', [{ kind: 'stop-worker' }], { purpose: 'discard', owner: actor, removalPermit: event.permit, update: undefined, updateFailure: undefined })
       case 'wait': return wait(event.wait.kind, event.wait.reason, event.wait.at)
+      case 'request-discard': return wait('discard-requested', event.reason, event.at, { step: undefined, purpose: undefined })
       case 'back-to-work':
         if (!WorktreeTransitions.beforeCommit(state))
           return { ok: false, refusal: 'Back to work is possible only before the commit starts' }

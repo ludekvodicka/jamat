@@ -1,50 +1,50 @@
-import type { RemoteSessionTasksStore } from '../sessions/remoteSessionTasksStore'
-import type { CommitOpenStore } from '../versioning/commitOpenStore'
-import type { UncommittedStore } from '../versioning/uncommittedStore'
+import type { RemoteSessionTasksStore } from "../sessions/remoteSessionTasksStore"
+import type { CommitOpenStore } from "../versioning/commitOpenStore"
+import type { UncommittedStore } from "../versioning/uncommittedStore"
 import type {
   RateMonitorSnapshot,
-} from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
+} from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
 import type {
   SessionsSnapshot,
-} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   RemoteConnectionsSnapshot,
-} from '../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
+} from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
 import type {
   RemoteControlResponse,
-} from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import type { AutoUpdateApi } from '../../shared/electron/autoUpdate/common/autoUpdateApi'
-import type { TerminalTarget } from '../../shared/terminalTarget'
-import type { SnapshotStore, SnapshotStorePorts } from '../ipc/snapshotStore'
-import type { SessionFinishRequests } from '../sessions/sessionFinishRequests'
-import type { SessionsMarksStore } from '../sessions/sessionsMarksStore'
-import type { SessionTasksStore } from '../sessions/sessionTasksStore'
-import type { HostStatusPorts } from '../statusBar/hostStatusItem'
-import type { RateStatusPorts } from '../statusBar/rateStatusItem'
-import type { SessionModelStore } from '../sessionModel/sessionModelStore'
-import type { SessionsTreePorts } from '../views/sessionsTree/sessionsTreeView'
-import type { SidebarRegistry } from '../widgets/sidebar/sidebarRegistry'
-import type { SidebarSide } from '../../shared/sidebarsState'
-import type { SidebarsPorts } from '../widgets/sidebar/useSidebars'
-import type { PanelRegistry } from '../widgets/tabs/panelRegistry'
-import type { TabSessionFacts } from '../widgets/tabs/tabContextMenu'
-import type { TabDecorationsStore } from '../widgets/tabs/tabDecorations'
-import type { TabsController } from '../widgets/tabs/tabsController'
-import type { CommandRegistry } from '../commands/commandRegistry'
-import type { SessionCompact } from '../contextCompaction/sessionCompact'
-import type { AgentSettingsStore } from '../contextCompaction/agentSettingsStore'
-import type { ContextCompactionController } from '../contextCompaction/contextCompactionController'
-import type { WorktreeSetupIntentStore } from '../overlays/configuration/worktreeSetupIntentStore'
-import type { FinalizeAsk } from '../overlays/finalize/finalizeModel'
-import type { LauncherIntentStore } from '../overlays/launcher/launcherIntentStore'
-import type { ConfigurationTabId } from '../overlays/configuration/configurationTab.types'
-import type { ActiveTerminalStore } from './activeTerminalStore'
-import type { PanelFocusRegistry } from './panelFocusRegistry'
-import type { SplitPrimaryActionRegistry } from './splitPrimaryActionRegistry'
-import type { SessionRefreshRegistry } from './sessionRefreshRegistry'
-import type { SessionRestartChain } from './sessionRestartChain'
-import type { TerminalInputRegistry } from './terminalInputRegistry'
+} from "../../../lib-orchestrator/remoteControl/remoteControlApi.types"
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import type { AutoUpdateApi } from "../../shared/electron/autoUpdate/common/autoUpdateApi"
+import type { TerminalTarget } from "../../shared/terminalTarget"
+import type { SnapshotStore, SnapshotStorePorts } from "../ipc/snapshotStore"
+import type { SessionFinishRequests } from "../sessions/sessionFinishRequests"
+import type { SessionsMarksStore } from "../sessions/sessionsMarksStore"
+import type { SessionTasksStore } from "../sessions/sessionTasksStore"
+import type { HostStatusPorts } from "../statusBar/hostStatusItem"
+import type { RateStatusPorts } from "../statusBar/rateStatusItem"
+import type { SessionModelStore } from "../sessionModel/sessionModelStore"
+import type { SessionsTreePorts } from "../views/sessionsTree/sessionsTreeView"
+import type { SidebarRegistry } from "../widgets/sidebar/sidebarRegistry"
+import type { SidebarSide } from "../../shared/sidebarsState"
+import type { SidebarsPorts } from "../widgets/sidebar/useSidebars"
+import type { PanelRegistry } from "../widgets/tabs/panelRegistry"
+import type { TabSessionFacts } from "../widgets/tabs/tabContextMenu"
+import type { TabDecorationsStore } from "../widgets/tabs/tabDecorations"
+import type { TabsController } from "../widgets/tabs/tabsController"
+import type { CommandRegistry } from "../commands/commandRegistry"
+import type { SessionCompact } from "../contextCompaction/sessionCompact"
+import type { AgentSettingsStore } from "../contextCompaction/agentSettingsStore"
+import type { ContextCompactionController } from "../contextCompaction/contextCompactionController"
+import type { WorktreeSetupIntentStore } from "../overlays/configuration/worktreeSetupIntentStore"
+import type { FinalizeAsk } from "../overlays/finalize/finalizeModel"
+import type { LauncherIntentStore } from "../overlays/launcher/launcherIntentStore"
+import type { ConfigurationTabId } from "../overlays/configuration/configurationTab.types"
+import type { ActiveTerminalStore } from "./activeTerminalStore"
+import type { PanelFocusRegistry } from "./panelFocusRegistry"
+import type { SplitPrimaryActionRegistry } from "./splitPrimaryActionRegistry"
+import type { SessionRefreshRegistry } from "./sessionRefreshRegistry"
+import type { SessionRestartChain } from "./sessionRestartChain"
+import type { TerminalInputRegistry } from "./terminalInputRegistry"
 
 export type AppShellSessionPorts =
   SessionsTreePorts & HostStatusPorts & SnapshotStorePorts<SessionsSnapshot>
@@ -58,9 +58,9 @@ export interface AppShellRemotePorts extends SnapshotStorePorts<RemoteConnection
 }
 
 export type PanelOpenOutcome =
-  | { kind: 'opened'; panelId: string }
-  | { kind: 'focusedExisting'; panelId: string; windowId: string }
-  | { kind: 'failed'; detail: string }
+  | { kind: "opened"; panelId: string }
+  | { kind: "focusedExisting"; panelId: string; windowId: string }
+  | { kind: "failed"; detail: string }
 
 /**
  * What a component sees of a command target the shell registered before it rendered: it binds what
@@ -124,11 +124,11 @@ export interface WorkspaceShellWiring {
   ratePorts: AppShellRatePorts
   rateSnapshot: SnapshotStore<RateMonitorSnapshot>
   /** What waits for the person, drawn in every workspace: the queue is the application's. */
-  attentionPorts: import('../statusBar/attentionStatusItem').AttentionStatusPorts
-  attentionSnapshot: SnapshotStore<import('../../shared/attention').AttentionSnapshot>
+  attentionPorts: import("../statusBar/attentionStatusItem").AttentionStatusPorts
+  attentionSnapshot: SnapshotStore<import("../../shared/attention").AttentionSnapshot>
   /** Every workspace draws the update too: what is installed is the application's, not one window's. */
   autoUpdate: AutoUpdateApi
-  cliUpdates: import('../statusBar/agentCliUpdateStatusItem').AgentCliUpdatePorts
+  cliUpdates: import("../statusBar/agentCliUpdateStatusItem").AgentCliUpdatePorts
   /**
    * Which source-aware terminal target this document has in front, written by the wrap around the
    * active-panel port. Per document rather than per application: the cross-window answer clears
@@ -163,7 +163,7 @@ export interface WorkspaceShellWiring {
 }
 
 export interface MainShellWiring extends WorkspaceShellWiring {
-  role: 'main'
+  role: "main"
   sidebarViews: SidebarRegistry
   sidebarPorts: SidebarsPorts
   restartChain: SessionRestartChain
@@ -171,7 +171,7 @@ export interface MainShellWiring extends WorkspaceShellWiring {
 }
 
 export interface HolderShellWiring extends WorkspaceShellWiring {
-  role: 'holder'
+  role: "holder"
 }
 
 export type AppShellWiring = MainShellWiring | HolderShellWiring

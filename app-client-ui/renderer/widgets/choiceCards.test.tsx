@@ -1,25 +1,28 @@
-import { cleanup, render, screen } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from "@testing-library/react"
+import { afterEach, describe, expect, it, vi } from "vitest"
 
-import { ChoiceCard, ChoiceRow } from './choiceCards'
+import { ChoiceCard, ChoiceRow } from "./choiceCards"
 
-describe('app-client-ui/renderer/widgets/choiceCards', () => {
+describe("app-client-ui/renderer/widgets/choiceCards", () =>
+{
   afterEach(cleanup)
 
-  it('marks the current row and draws its label and content', () => {
+  it("marks the current row and draws its label and content", () =>
+  {
     const view = render(
       <ChoiceRow className="custom-row" label="Isolation" current={true}>
         Worktree choices
       </ChoiceRow>,
     )
 
-    expect(view.container.querySelector('.jamat-choice__row'))
-      .toHaveClass('jamat-choice__row--current', 'custom-row')
-    expect(screen.getByText('Isolation')).toHaveClass('jamat-choice__label')
-    expect(screen.getByText('Worktree choices')).toHaveClass('jamat-choice__content')
+    expect(view.container.querySelector(".jamat-choice__row"))
+      .toHaveClass("jamat-choice__row--current", "custom-row")
+    expect(screen.getByText("Isolation")).toHaveClass("jamat-choice__label")
+    expect(screen.getByText("Worktree choices")).toHaveClass("jamat-choice__content")
   })
 
-  it('disables a refused chosen card and exposes both states', () => {
+  it("disables a refused chosen card and exposes both states", () =>
+  {
     render(
       <ChoiceCard
         title="Worktree"
@@ -31,13 +34,14 @@ describe('app-client-ui/renderer/widgets/choiceCards', () => {
       />,
     )
 
-    const card = screen.getByRole('button', { name: /Worktree/ })
+    const card = screen.getByRole("button", { name: /Worktree/ })
     expect(card).toBeDisabled()
-    expect(card).toHaveAttribute('title', 'worktrees are unavailable')
-    expect(card).toHaveAttribute('aria-pressed', 'true')
+    expect(card).toHaveAttribute("title", "worktrees are unavailable")
+    expect(card).toHaveAttribute("aria-pressed", "true")
   })
 
-  it('adds the danger modifier only when requested', () => {
+  it("adds the danger modifier only when requested", () =>
+  {
     render(
       <>
         <ChoiceCard title="Keep worktree" note={null} glyph="—" chosen={true}
@@ -47,13 +51,14 @@ describe('app-client-ui/renderer/widgets/choiceCards', () => {
       </>,
     )
 
-    expect(screen.getByRole('button', { name: /Keep worktree/ }))
-      .not.toHaveClass('jamat-choice__card--danger')
-    expect(screen.getByRole('button', { name: /Discard worktree/ }))
-      .toHaveClass('jamat-choice__card--danger')
+    expect(screen.getByRole("button", { name: /Keep worktree/ }))
+      .not.toHaveClass("jamat-choice__card--danger")
+    expect(screen.getByRole("button", { name: /Discard worktree/ }))
+      .toHaveClass("jamat-choice__card--danger")
   })
 
-  it('draws an optional shortcut badge hidden from the accessible name', () => {
+  it("draws an optional shortcut badge hidden from the accessible name", () =>
+  {
     const view = render(
       <ChoiceCard
         title="Raw"
@@ -66,9 +71,9 @@ describe('app-client-ui/renderer/widgets/choiceCards', () => {
       />,
     )
 
-    const badge = view.container.querySelector('.jamat-choice__shortcut')
-    expect(badge?.textContent).toBe('R')
-    expect(badge?.getAttribute('aria-hidden')).toBe('true')
-    expect(screen.getByRole('button', { name: /Raw/ })).toBeTruthy()
+    const badge = view.container.querySelector(".jamat-choice__shortcut")
+    expect(badge?.textContent).toBe("R")
+    expect(badge?.getAttribute("aria-hidden")).toBe("true")
+    expect(screen.getByRole("button", { name: /Raw/ })).toBeTruthy()
   })
 })

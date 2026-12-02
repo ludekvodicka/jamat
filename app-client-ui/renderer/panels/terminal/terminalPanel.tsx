@@ -1,77 +1,77 @@
-import { SessionWorkspaceKeys } from '../../../shared/sessionWorkspace'
-import { SessionPromptInsert } from '../../../../lib-orchestrator/sessionManager/sessionPromptInsert'
-import { SharedSessionViews } from './sharedSessionViews'
-import type { SessionOpen } from '../../../shared/sessionViewItems'
-import { UiSettingsStore } from '../../uiSettings/uiSettingsStore'
-import type { TerminalTarget } from '../../../shared/terminalTarget'
-import { useSnapshotStore } from '../../views/sessionsTree/useSessionsSnapshot'
-import type { IDockviewPanelProps } from 'dockview'
-import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { SessionWorkspaceKeys } from "../../../shared/sessionWorkspace"
+import { SessionPromptInsert } from "../../../../lib-orchestrator/sessionManager/sessionPromptInsert"
+import { SharedSessionViews } from "./sharedSessionViews"
+import type { SessionOpen } from "../../../shared/sessionViewItems"
+import { UiSettingsStore } from "../../uiSettings/uiSettingsStore"
+import type { TerminalTarget } from "../../../shared/terminalTarget"
+import { useSnapshotStore } from "../../views/sessionsTree/useSessionsSnapshot"
+import type { IDockviewPanelProps } from "dockview"
+import { useSyncExternalStore, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
-import type { FileChangesVcsId } from '../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+import type { FileChangesVcsId } from "../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type {
   FileViewerDocument,
   FileViewerDocumentSource,
   FileViewerLocation,
-} from '../../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+} from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type {
   SessionColorName,
   SessionInfo,
   SessionOutcome,
   SessionsSnapshot,
   SessionWorktreeInfo,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   RemoteConnectionsSnapshot,
-} from '../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
-import { ErrorText } from '../../../shared/errorText'
-import { VersioningCommitPaths } from '../../../shared/versioningCommit'
-import { TabControlTask, type TabControlTaskRef } from '../../../shared/tabControl'
+} from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import { ErrorText } from "../../../shared/errorText"
+import { VersioningCommitPaths } from "../../../shared/versioningCommit"
+import { TabControlTask, type TabControlTaskRef } from "../../../shared/tabControl"
 import {
   type TerminalPanelReading,
   TerminalTargetCodec,
-} from '../../../shared/terminalTarget'
-import { FileToolsSidebar } from '../../fileViewer/fileToolsSidebar'
-import { CommitPane } from '../../versioning/commitPane'
-import { TaskPane } from '../../taskView/taskPane'
-import { SessionActionsPane } from '../../sessionActions/sessionActionsPane'
-import { SessionWorkspaceProviders } from './sessionWorkspaceProviders'
-import { SessionDrag } from '../../sessions/sessionDrag'
-import { SessionOperations } from '../../shell/sessionOperations'
-import { type CommitOpenStore, useSessionCommitOpen } from '../../versioning/commitOpenStore'
-import { UncommittedStore, useSessionUncommitted } from '../../versioning/uncommittedStore'
-import type { SessionUncommittedEntry } from '../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
-import { FileViewerPane } from '../../fileViewer/fileViewerPane'
-import type { AgentSettingsStore } from '../../contextCompaction/agentSettingsStore'
-import { ContextCompactionPanel } from '../../contextCompaction/contextCompactionPanel'
-import { AppControl } from '../../ipc/appControl'
-import { LimitRecoveryPanel } from './limitRecovery/limitRecoveryPanel'
-import { LimitRecoveryText } from './limitRecovery/limitRecoveryText'
-import type { LimitRecoveryAction } from '../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types'
-import type { SessionCompact } from '../../contextCompaction/sessionCompact'
-import type { ContextCompactionController } from '../../contextCompaction/contextCompactionController'
-import type { FileViewerBaselineHint } from '../../fileViewer/fileViewerPanel.types'
-import { PanelFileToolsRegistry } from '../../fileViewer/panelFileToolsRegistry'
-import { FileViewerScrollTop } from '../../fileViewer/fileViewerScrollRestore'
-import type { PanelHistoryDirection, PanelHistoryRegistry } from '../../shell/panelHistoryRegistry'
-import { useFileChanges } from '../../fileViewer/useFileChanges'
-import { useWorkingTreeChanges } from '../../fileViewer/useWorkingTreeChanges'
-import type { SnapshotStore } from '../../ipc/snapshotStore'
-import type { SessionModelStore } from '../../sessionModel/sessionModelStore'
-import type { PanelFocusRegistry, PanelFocusTarget } from '../../shell/panelFocusRegistry'
-import type { SplitPrimaryAction, SplitPrimaryActionRegistry } from '../../shell/splitPrimaryActionRegistry'
-import type { PanelOpenOutcome } from '../../shell/appShell.types'
-import type { SessionRefreshRegistry } from '../../shell/sessionRefreshRegistry'
-import type { TerminalDraftRegistry } from '../../shell/terminalDraftRegistry'
-import { TerminalInputRegistry, type PromptInsertMode, type PromptInsertResult } from '../../shell/terminalInputRegistry'
-import type { SessionsMarksStore } from '../../sessions/sessionsMarksStore'
-import { useSessionMarked } from '../../sessions/useSessionMarked'
-import { type SessionGlyph, SessionNodeState } from '../../views/sessionsTree/sessionNodeState'
-import type { TabBadge, TabDecorations, TabSignal } from '../../widgets/tabs/tabDecorations'
-import { useTabDecorationsPublisher } from '../../widgets/tabs/tabDecorationsContext'
-import { SidebarDock } from '../../widgets/sidebar/sidebarDock'
-import { ContextMenu } from '../../widgets/contextMenu'
-import { PanelSidebarLayout, usePanelSidebar } from '../../widgets/tabs/panelSidebar'
+} from "../../../shared/terminalTarget"
+import { FileToolsSidebar } from "../../fileViewer/fileToolsSidebar"
+import { CommitPane } from "../../versioning/commitPane"
+import { TaskPane } from "../../taskView/taskPane"
+import { SessionActionsPane } from "../../sessionActions/sessionActionsPane"
+import { SessionWorkspaceProviders } from "./sessionWorkspaceProviders"
+import { SessionDrag } from "../../sessions/sessionDrag"
+import { SessionOperations } from "../../shell/sessionOperations"
+import { type CommitOpenStore, useSessionCommitOpen } from "../../versioning/commitOpenStore"
+import { UncommittedStore, useSessionUncommitted } from "../../versioning/uncommittedStore"
+import type { SessionUncommittedEntry } from "../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types"
+import { FileViewerPane } from "../../fileViewer/fileViewerPane"
+import type { AgentSettingsStore } from "../../contextCompaction/agentSettingsStore"
+import { ContextCompactionPanel } from "../../contextCompaction/contextCompactionPanel"
+import { AppControl } from "../../ipc/appControl"
+import { LimitRecoveryPanel } from "./limitRecovery/limitRecoveryPanel"
+import { LimitRecoveryText } from "./limitRecovery/limitRecoveryText"
+import type { LimitRecoveryAction } from "../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types"
+import type { SessionCompact } from "../../contextCompaction/sessionCompact"
+import type { ContextCompactionController } from "../../contextCompaction/contextCompactionController"
+import type { FileViewerBaselineHint } from "../../fileViewer/fileViewerPanel.types"
+import { PanelFileToolsRegistry } from "../../fileViewer/panelFileToolsRegistry"
+import { FileViewerScrollTop } from "../../fileViewer/fileViewerScrollRestore"
+import type { PanelHistoryDirection, PanelHistoryRegistry } from "../../shell/panelHistoryRegistry"
+import { useFileChanges } from "../../fileViewer/useFileChanges"
+import { useWorkingTreeChanges } from "../../fileViewer/useWorkingTreeChanges"
+import type { SnapshotStore } from "../../ipc/snapshotStore"
+import type { SessionModelStore } from "../../sessionModel/sessionModelStore"
+import type { PanelFocusRegistry, PanelFocusTarget } from "../../shell/panelFocusRegistry"
+import type { SplitPrimaryAction, SplitPrimaryActionRegistry } from "../../shell/splitPrimaryActionRegistry"
+import type { PanelOpenOutcome } from "../../shell/appShell.types"
+import type { SessionRefreshRegistry } from "../../shell/sessionRefreshRegistry"
+import type { TerminalDraftRegistry } from "../../shell/terminalDraftRegistry"
+import { TerminalInputRegistry, type PromptInsertMode, type PromptInsertResult } from "../../shell/terminalInputRegistry"
+import type { SessionsMarksStore } from "../../sessions/sessionsMarksStore"
+import { useSessionMarked } from "../../sessions/useSessionMarked"
+import { type SessionGlyph, SessionNodeState } from "../../views/sessionsTree/sessionNodeState"
+import type { TabBadge, TabDecorations, TabSignal } from "../../widgets/tabs/tabDecorations"
+import { useTabDecorationsPublisher } from "../../widgets/tabs/tabDecorationsContext"
+import { SidebarDock } from "../../widgets/sidebar/sidebarDock"
+import { ContextMenu } from "../../widgets/contextMenu"
+import { PanelSidebarLayout, usePanelSidebar } from "../../widgets/tabs/panelSidebar"
 import {
   type PanelSplitItem,
   type PanelSplitReading,
@@ -79,30 +79,30 @@ import {
   PanelSplitParams,
   PanelSplitStrip,
   usePanelSplit,
-} from '../../widgets/tabs/panelSplit'
-import './terminalPanel.css'
-import { TerminalContextMenu, TerminalMenuItems } from './menu/terminalContextMenu'
-import { TerminalClipboard } from './input/terminalClipboard'
-import { TerminalNotesPanel } from './notes/terminalNotesPanel'
-import { useTerminalNotes } from './notes/useTerminalNotes'
-import { ProjectTodosPanel } from '../../projectTodos/projectTodosPanel'
-import { ProcessesPane, ProcessesPorts } from '../../processes/processesPane'
-import { TerminalPostMortem } from './view/terminalPostMortem'
-import { TerminalTransports } from './attach/terminalTransport'
-import { useTerminalHostInstance, useTerminalSessionInfo } from './attach/useTerminalSessionInfo'
-import { type TerminalSplitPinsStore, useTerminalSplitPins } from './split/useTerminalSplitPins'
-import { TerminalSplitMarks } from './split/terminalSplitMarks'
+} from "../../widgets/tabs/panelSplit"
+import "./terminalPanel.css"
+import { TerminalContextMenu, TerminalMenuItems } from "./menu/terminalContextMenu"
+import { TerminalClipboard } from "./input/terminalClipboard"
+import { TerminalNotesPanel } from "./notes/terminalNotesPanel"
+import { useTerminalNotes } from "./notes/useTerminalNotes"
+import { ProjectTodosPanel } from "../../projectTodos/projectTodosPanel"
+import { ProcessesPane, ProcessesPorts } from "../../processes/processesPane"
+import { TerminalPostMortem } from "./view/terminalPostMortem"
+import { TerminalTransports } from "./attach/terminalTransport"
+import { useTerminalHostInstance, useTerminalSessionInfo } from "./attach/useTerminalSessionInfo"
+import { type TerminalSplitPinsStore, useTerminalSplitPins } from "./split/useTerminalSplitPins"
+import { TerminalSplitMarks } from "./split/terminalSplitMarks"
 import {
   type TerminalMenuContext,
   type TerminalSurfaceState,
   useTerminalAttachment,
-} from './attach/useTerminalAttachment'
+} from "./attach/useTerminalAttachment"
 
 /**
  * What a lost screen offers: another attach to a session that is still running, a fresh start for one
  * that is not, or nothing at all where neither would work.
  */
-type TerminalRecovery = 'reconnect' | 'restart' | null
+type TerminalRecovery = "reconnect" | "restart" | null
 
 export type TerminalPanelProps = IDockviewPanelProps & {
   /** How the shell tells this panel that it started the session again. */
@@ -122,7 +122,7 @@ export type TerminalPanelProps = IDockviewPanelProps & {
   sessionModel: SessionModelStore
   settings: AgentSettingsStore
   compact: SessionCompact
-  compaction: Pick<ContextCompactionController, 'inspect'>
+  compaction: Pick<ContextCompactionController, "inspect">
   /** What this window has seen. A tab draws the same mark a tree row does, off the same answer. */
   marks: SessionsMarksStore
   commitOpen: CommitOpenStore
@@ -159,7 +159,8 @@ export type TerminalPanelProps = IDockviewPanelProps & {
  * The panel is never remounted by hiding, revealing, dragging or splitting a tab; the lifecycle
  * probe panel beside this one is the proof, and it is what lets an attach live as long as the tab.
  */
-export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
+export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
+{
   const holder = useRef<HTMLDivElement | null>(null)
   const reading = TerminalPanelState.readingOf(props.params as Record<string, unknown>)
   const target = reading.target
@@ -179,9 +180,10 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const openTerminalRef = useRef(props.openTerminal)
   openTerminalRef.current = props.openTerminal
   const hasOpenTerminal = props.openTerminal !== undefined
-  const taskPorts = useMemo(() => {
+  const taskPorts = useMemo(() =>
+  {
     if (!workspace.tasks) return null
-    return { ...workspace.tasks, ...(hasOpenTerminal ? { openTerminal: (runId: string) => openTerminalRef.current!({ ...target, sessionId: runId }, 'Script output') } : {}) }
+    return { ...workspace.tasks, ...(hasOpenTerminal ? { openTerminal: (runId: string) => openTerminalRef.current!({ ...target, sessionId: runId }, "Script output") } : {}) }
   }, [workspace, contentRevision, hasOpenTerminal, targetKey])
   const [attachEpoch, setAttachEpoch] = useState(0)
   const [restartNote, setRestartNote] = useState<string | null>(null)
@@ -198,7 +200,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const restarting = useRef(false)
   const info = useTerminalSessionInfo(props.sessions, props.remoteSessions, target)
   const readAgent = useCallback(() => info?.agent?.agentId ?? null, [info])
-  const openMenu = useCallback((context: TerminalMenuContext | null) => {
+  const openMenu = useCallback((context: TerminalMenuContext | null) =>
+  {
     // A new right click is a new question, so the last refusal stops being the answer to it.
     setMenuNote(null)
     setMenu(context)
@@ -240,7 +243,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const worktreeKind = info?.worktree?.kind ?? null
   const worktreePath = info?.worktree?.worktreePath ?? null
   const worktreeCleanup = info?.worktree?.cleanup?.summary ?? null
-  const sidebar = usePanelSidebar(props, 'workingTree')
+  const sidebar = usePanelSidebar(props, "workingTree")
   // The workflow of an action that runs or waits stays; the snapshot says which.
   const workflowOpen = info?.actions?.sections.some((section) => section.open) ?? info?.workflow?.open === true
   const closable = useCallback((item: PanelSplitItem): string | null =>
@@ -251,14 +254,15 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     !split.state.items.some((item) => TerminalSplitMarks.shows(review, item, sessionId)))
   const reviewItemOf = useCallback((review: (typeof pendingReviews)[number]): PanelSplitItem => review.workflow
     ? PanelSplitParams.workflowItemOf(sessionId, target) : {
-      kind: 'commit' as const, key: SessionWorkspaceKeys.of(target, review.draftId), target, reviewId: review.draftId,
+      kind: "commit" as const, key: SessionWorkspaceKeys.of(target, review.draftId), target, reviewId: review.draftId,
       vcs: review.vcs, scopeRoot: review.scopeRoot, paths: review.paths, title: `Commit ${review.vcs.toUpperCase()}`,
     }, [sessionId, target])
   // A session whose `!` says a review waits shows that review when somebody switches to it: its item
   // in the split comes forward, or opens when the split no longer holds it (a restored layout). Read
   // through a ref, because the activation listener below is subscribed once per terminal.
   const pendingFront = useRef<() => void>(() => {})
-  pendingFront.current = () => {
+  pendingFront.current = () =>
+  {
     const review = pendingReviews.find((candidate) => candidate.sessionId === sessionId)
     if (review === undefined) return
     const shown = split.state.items.find((item) => TerminalSplitMarks.shows(review, item, sessionId))
@@ -269,23 +273,25 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const shared = useRef<SharedSessionViews | null>(null)
   const sharedSplit = useRef(split)
   sharedSplit.current = split
-  useEffect(() => {
+  useEffect(() =>
+  {
     const ports = workspace.items
     if (!ports) return
     const reader = new SharedSessionViews(target, ports, localStorage,
-      (item) => sharedSplit.current.open(item, item.kind === 'commit' ? false : UiSettingsStore.current().activateSessionOnDocument === true), setSharedOverflow,
+      (item) => sharedSplit.current.open(item, item.kind === "commit" ? false : UiSettingsStore.current().activateSessionOnDocument === true), setSharedOverflow,
       (detail) => setMenuNote(detail))
     shared.current = reader
     return reader.start()
   }, [workspace, targetKey, contentRevision])
 
   useTerminalSplitPins(sessionId, localTools, split, props.splitPins)
-  const actionsShown = split.state.items.some((item) => item.kind === 'workflow')
+  const actionsShown = split.state.items.some((item) => item.kind === "workflow")
   const actionSessions = workspace.sessions ?? props.sessions
   // A local panel reads its own session through `info`; it listens to every session only while a
   // workflow item shows them. Listening always re-rendered every open panel on each change of any session.
   const actionState = useSnapshotStore(actionSessions, Boolean(workspace.sessions) || actionsShown)
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (!workspace.sessions || !actionsShown) return
     const stop = workspace.sessions.start()
     return stop
@@ -297,60 +303,68 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   // React detaches a ref before it removes the element, so the caret is still inside the pane that
   // is going. Its successor takes the caret, and Escape closes the split's items one after another.
   const splitPaneHadFocus = useRef(false)
-  const detachSplitPane = useCallback((): void => {
+  const detachSplitPane = useCallback((): void =>
+  {
     splitPaneHadFocus.current = splitPane.current?.contains(document.activeElement) === true
     splitPane.current = null
   }, [])
-  const attachFilePane = useCallback((element: HTMLElement | null) => {
+  const attachFilePane = useCallback((element: HTMLElement | null) =>
+  {
     if (element === null) return detachSplitPane()
     splitPane.current = element
     if (props.api.isActive) element.focus()
   }, [detachSplitPane, props.api])
   const visibleCommitPane = useCallback(
-    () => commitPanes.current?.querySelector<HTMLElement>('.commit-pane-slot:not([hidden]) .commit-pane') ?? null,
+    () => commitPanes.current?.querySelector<HTMLElement>(".commit-pane-slot:not([hidden]) .commit-pane") ?? null,
     [],
   )
   // Switching to a session is going back to work in it: a commit waiting for its message takes the
   // caret, and a file open beside the terminal does not, because it is read rather than typed into.
-  const focusPanel = useCallback((target: PanelFocusTarget = 'primary') => {
+  const focusPanel = useCallback((target: PanelFocusTarget = "primary") =>
+  {
     let pane: HTMLElement | null
-    switch (target) {
-      case 'primary': pane = visibleCommitPane() ?? splitPane.current?.querySelector<HTMLElement>('.session-actions__review:not([hidden])') ?? null; break
-      case 'content': pane = splitPane.current ?? visibleCommitPane(); break
+    switch (target)
+    {
+      case "primary": pane = visibleCommitPane() ?? splitPane.current?.querySelector<HTMLElement>(".session-actions__review:not([hidden])") ?? null; break
+      case "content": pane = splitPane.current ?? visibleCommitPane(); break
       default: throw new Error(`Unknown panel focus target: ${String(target satisfies never)}`)
     }
     if (pane) pane.focus()
     else focus()
   }, [focus, visibleCommitPane])
-  const focusSplitPane = useCallback(() => focusPanel('content'), [focusPanel])
+  const focusSplitPane = useCallback(() => focusPanel("content"), [focusPanel])
   useLayoutEffect(() => { splitRef.current = split }, [split])
   // The file in front gives its offset to a move away from it, so returning to it lands there.
-  const splitReading = useCallback((): PanelSplitReading | undefined => {
+  const splitReading = useCallback((): PanelSplitReading | undefined =>
+  {
     const current = splitRef.current
     const active = current.state.items.find((item) => item.key === current.state.active)
-    return active?.kind === 'file'
+    return active?.kind === "file"
       ? { key: active.key, scrollTop: FileViewerScrollTop.inViewer(splitPane.current) }
       : undefined
   }, [])
-  const stepSplit = useCallback((direction: PanelHistoryDirection): void => {
+  const stepSplit = useCallback((direction: PanelHistoryDirection): void =>
+  {
     const current = splitRef.current
     const reading = splitReading()
-    if (direction === 'back') setMenuNote(current.back(reading))
-    else if (direction === 'forward') setMenuNote(current.forward(reading))
+    if (direction === "back") setMenuNote(current.back(reading))
+    else if (direction === "forward") setMenuNote(current.forward(reading))
     else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
   }, [splitReading])
   useEffect(() => props.history.register(props.api.id, stepSplit), [props.api.id, props.history, stepSplit])
   // Runs after the new pane's ref is attached and the commit slots' `hidden` is written.
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     if (!splitPaneHadFocus.current) return
     splitPaneHadFocus.current = false
     focusSplitPane()
   }, [focusSplitPane, split.state.active])
   const toolsTab = PanelFileToolsRegistry.terminalTab(sidebar.state.activeView)
   // An ended session can still read as `live` until its attach goes, and nothing typed reaches it.
-  const writable = state.status === 'live' && !state.ended
+  const writable = state.status === "live" && !state.ended
   const agentId = info?.agent?.agentId ?? null
-  const pasteText = useCallback((text: string, preserveWhitespace = false): boolean => {
+  const pasteText = useCallback((text: string, preserveWhitespace = false): boolean =>
+  {
     const bytes = TerminalClipboard.pasteOf(preserveWhitespace ? text : text.trim())
     if (bytes === null || !writable || !sendCommand(bytes)) return false
     // Reported like typed keys: the pasted note is standing in the prompt and must hold off a compact.
@@ -360,45 +374,51 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   }, [focus, onTyped, sendCommand, writable])
   // Read when the Enter goes out, not when it was scheduled: a status move inside the delay re-makes it.
   const pressEnter = useRef((): void => {})
-  useLayoutEffect(() => {
+  useLayoutEffect(() =>
+  {
     pressEnter.current = () => { if (sendCommand(TerminalInputRegistry.enterConst)) onTyped(TerminalInputRegistry.enterConst) }
   }, [onTyped, sendCommand])
-  const insertPrompt = useCallback((text: string, mode: PromptInsertMode): PromptInsertResult => {
-    const refusal = info ? SessionPromptInsert.refusal(info) : 'not-live'
+  const insertPrompt = useCallback((text: string, mode: PromptInsertMode): PromptInsertResult =>
+  {
+    const refusal = info ? SessionPromptInsert.refusal(info) : "not-live"
     if (refusal !== null) return { ok: false, reason: refusal }
-    if (!pasteText(text, true)) return { ok: false, reason: 'not-writable' }
+    if (!pasteText(text, true)) return { ok: false, reason: "not-writable" }
     if (!props.api.isActive) props.api.setActive()
     // A menu closed by the same click hands the caret back to the viewer after pasteText's focus.
     setTimeout(() => requestAnimationFrame(focus), 0)
-    switch (mode) {
-      case 'insert': break
-      case 'submit': setTimeout(() => pressEnter.current(), TerminalInputRegistry.enterDelayMillisecondsConst); break
+    switch (mode)
+    {
+      case "insert": break
+      case "submit": setTimeout(() => pressEnter.current(), TerminalInputRegistry.enterDelayMillisecondsConst); break
       default: throw new Error(`Unknown prompt insert mode: ${String(mode satisfies never)}`)
     }
     return { ok: true }
   }, [focus, info, pasteText, props.api])
   // A session row dropped from the sessions tree pastes what its "Copy unique session id" copies.
-  const onSessionDragOver = useCallback((event: React.DragEvent): void => {
+  const onSessionDragOver = useCallback((event: React.DragEvent): void =>
+  {
     if (!SessionDrag.carries(event.dataTransfer)) return
     event.preventDefault()
-    event.dataTransfer.dropEffect = writable ? 'copy' : 'none'
+    event.dataTransfer.dropEffect = writable ? "copy" : "none"
   }, [writable])
-  const onSessionDrop = useCallback((event: React.DragEvent): void => {
+  const onSessionDrop = useCallback((event: React.DragEvent): void =>
+  {
     if (!SessionDrag.carries(event.dataTransfer)) return
     event.preventDefault()
     const dropped = SessionDrag.targetOf(event.dataTransfer)
     if (dropped === null || !writable) return
-    void SessionOperations.sessionReferenceText(dropped.sessionId, TerminalTargetCodec.endpointOf(dropped), 'Pasting the session id')
-      .then((reference) => {
-        if (reference.kind === 'refused') setMenuNote(reference.detail)
-        else if (reference.kind === 'text') setMenuNote(pasteText(reference.text) ? null : 'The session id was not pasted: the terminal does not accept input.')
+    void SessionOperations.sessionReferenceText(dropped.sessionId, TerminalTargetCodec.endpointOf(dropped), "Pasting the session id")
+      .then((reference) =>
+      {
+        if (reference.kind === "refused") setMenuNote(reference.detail)
+        else if (reference.kind === "text") setMenuNote(pasteText(reference.text) ? null : "The session id was not pasted: the terminal does not accept input.")
         else throw new Error(`Unknown session reference answer: ${JSON.stringify(reference)}`)
       })
       .catch((error: unknown) => setMenuNote(ErrorText.of(error)))
   }, [pasteText, writable])
   const notes = useTerminalNotes({
     sessionId, ports: workspace.notes,
-    enabled: workspace.notes !== null && sidebar.state.visible && toolsTab === 'notes',
+    enabled: workspace.notes !== null && sidebar.state.visible && toolsTab === "notes",
     paste: pasteText,
     // The prompt was erased through the main process, which this window's draft count never saw.
     onTaken: () => { if (localTools) drafts.cleared(sessionId) },
@@ -409,23 +429,26 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const activeItemKeyRef = useRef(activeItemKey)
   activeItemKeyRef.current = activeItemKey
   const splitPrimaryActions = props.splitPrimaryActions
-  const reportSplitPrimary = useCallback((itemKey: string, action: SplitPrimaryAction | null): void => {
+  const reportSplitPrimary = useCallback((itemKey: string, action: SplitPrimaryAction | null): void =>
+  {
     if (action === null) splitPrimaryByItem.current.delete(itemKey)
     else splitPrimaryByItem.current.set(itemKey, action)
     if (itemKey === activeItemKeyRef.current)
       splitPrimaryActions?.set(targetKey, action)
   }, [splitPrimaryActions, targetKey])
-  useEffect(() => {
+  useEffect(() =>
+  {
     splitPrimaryActions?.set(targetKey, activeItemKey === null ? null : splitPrimaryByItem.current.get(activeItemKey) ?? null)
   }, [splitPrimaryActions, targetKey, activeItemKey])
   useEffect(() => () => { splitPrimaryActions?.delete(targetKey) }, [splitPrimaryActions, targetKey])
   const [splitDiffItemKey, setSplitDiffItemKey] = useState<string | null>(null)
-  const handleSplitDiffModeChange = useCallback((active: boolean) => {
+  const handleSplitDiffModeChange = useCallback((active: boolean) =>
+  {
     setSplitDiffItemKey(active ? activeItemKey : null)
   }, [activeItemKey])
-  const activeItemDiff = activeItem?.kind === 'file'
+  const activeItemDiff = activeItem?.kind === "file"
     && (activeItem.baselineHint !== undefined || splitDiffItemKey === activeItem.key)
-  const requiredWorkingTreeSource = panelVisible && workspace.changes !== null && activeItem?.kind === 'file'
+  const requiredWorkingTreeSource = panelVisible && workspace.changes !== null && activeItem?.kind === "file"
     ? activeItem.baselineHint?.workingTreeSource
     : undefined
   // One read for all readers. Only enable Changelog polling when the sidebar shows it, post-mortem
@@ -435,7 +458,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     sessionId,
     workspace.changes,
     panelVisible && workspace.changes !== null && (
-      (sidebar.state.visible && toolsTab === 'fileChanges')
+      (sidebar.state.visible && toolsTab === "fileChanges")
       || TerminalPanelState.showsPostMortem(state)
       || activeItemDiff
     ),
@@ -443,7 +466,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   const workingTree = useWorkingTreeChanges(
     sessionId,
     workspace.changes?.workingTree ?? null,
-    panelVisible && workspace.changes !== null && sidebar.state.visible && toolsTab === 'workingTree',
+    panelVisible && workspace.changes !== null && sidebar.state.visible && toolsTab === "workingTree",
     requiredWorkingTreeSource,
   )
 
@@ -455,39 +478,48 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     document: FileViewerDocument,
     baselineHint?: FileViewerBaselineHint,
     location?: FileViewerLocation,
-  ): string | null => {
-    const refusal = openSplitItem({ kind: 'file', key: document.documentKey, title: document.name, source: document.source,
-      ...(target.kind === 'remote' ? { target } : {}), baselineHint, location }, splitReading())
-    if (refusal === null && workspace.share) {
+  ): string | null =>
+  {
+    const refusal = openSplitItem({ kind: "file", key: document.documentKey, title: document.name, source: document.source,
+      ...(target.kind === "remote" ? { target } : {}), baselineHint, location }, splitReading())
+    if (refusal === null && workspace.share)
+    {
       const openId = crypto.randomUUID()
-      try {
+      try
+      {
         SharedSessionViews.remember(target, openId)
-        void workspace.share({ openId, item: { kind: 'file', documentId: document.documentId } }).then((answer) => { if (!answer.ok) setMenuNote(answer.error) })
-      } catch (error) { setMenuNote(String(error)) }
+        void workspace.share({ openId, item: { kind: "file", documentId: document.documentId } }).then((answer) => { if (!answer.ok) setMenuNote(answer.error) })
+      }
+      catch (error) { setMenuNote(String(error)) }
     }
     return refusal
   }, [openSplitItem, splitReading, targetKey, workspace])
 
-  const openSharedWorkflow = useCallback(() => {
+  const openSharedWorkflow = useCallback(() =>
+  {
     const refusal = splitRef.current.open(PanelSplitParams.workflowItemOf(sessionId, target))
     setMenuNote(refusal)
     if (refusal || !workspace.share) return
     const openId = crypto.randomUUID()
-    try {
+    try
+    {
       SharedSessionViews.remember(target, openId)
-      void workspace.share({ openId, item: { kind: 'workflow' } }).then((answer) => { if (!answer.ok) setMenuNote(answer.error) })
-    } catch (error) { setMenuNote(String(error)) }
+      void workspace.share({ openId, item: { kind: "workflow" } }).then((answer) => { if (!answer.ok) setMenuNote(answer.error) })
+    }
+    catch (error) { setMenuNote(String(error)) }
   }, [sessionId, targetKey, workspace])
 
   const todosPorts = workspace.todos
-  const openTodosInSplit = useCallback(() => {
+  const openTodosInSplit = useCallback(() =>
+  {
     setMenuNote(splitRef.current.open(PanelSplitParams.todosItemOf(sessionId)))
   }, [sessionId])
   const processesPorts = useMemo(() => localTools ? ProcessesPorts.local() : null, [localTools])
-  const openTaskInSplit = useCallback((task: TabControlTaskRef, title: string): void => {
+  const openTaskInSplit = useCallback((task: TabControlTaskRef, title: string): void =>
+  {
     const trimmed = title.length <= 200 ? title : `${title.slice(0, 199)}…`
     setMenuNote(openSplitItem({
-      kind: 'task',
+      kind: "task",
       key: TabControlTask.keyOf(sessionId, task),
       title: trimmed,
       sessionId,
@@ -499,41 +531,48 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     tasks: taskPorts ?? undefined }), [workspace, openInSplit, taskPorts])
 
   // A tab behind the one in front has no pane to reload; bringing it forward reads it from disk.
-  const reloadSplitItem = useCallback((key: string): void => {
+  const reloadSplitItem = useCallback((key: string): void =>
+  {
     if (key === splitRef.current.state.active) setSplitReload((value) => value + 1)
     else splitRef.current.activate(key)
   }, [])
-  const copySplitPath = useCallback((key: string): void => {
+  const copySplitPath = useCallback((key: string): void =>
+  {
     const item = splitRef.current.state.items.find((candidate) => candidate.key === key)
-    if (item?.kind !== 'file') return
+    if (item?.kind !== "file") return
     void window.appClient.clipboard.writeText(item.source.path).then((answer) =>
       setMenuNote(answer.ok ? null : `Copy path failed: ${answer.error}`))
   }, [])
-  const copySplitId = useCallback((key: string): void => {
+  const copySplitId = useCallback((key: string): void =>
+  {
     const item = splitRef.current.state.items.find((candidate) => candidate.key === key)
-    if (item?.kind !== 'task') return
+    if (item?.kind !== "task") return
     void window.appClient.clipboard.writeText(TabControlTask.idOf(item.task)).then((answer) =>
       setMenuNote(answer.ok ? null : `Copy id failed: ${answer.error}`))
   }, [])
 
   // A commit pane stays mounted while hidden, so no ref detach records the caret it held.
-  const closeCommitItem = useCallback((key: string): void => {
+  const closeCommitItem = useCallback((key: string): void =>
+  {
     const current = splitRef.current
     if (key === current.state.active && commitPanes.current?.contains(document.activeElement) === true)
       splitPaneHadFocus.current = true
     current.close(key)
   }, [])
 
-  const openCommitItem = useCallback((vcs: FileChangesVcsId, scopeRoot = '.'): void => {
+  const openCommitItem = useCallback((vcs: FileChangesVcsId, scopeRoot = "."): void =>
+  {
     void workspace.openCommit(vcs, scopeRoot).then(setMenuNote).catch((error) => setMenuNote(ErrorText.of(error)))
   }, [workspace])
 
-  const detach = useCallback(async (key: string): Promise<void> => {
+  const detach = useCallback(async (key: string): Promise<void> =>
+  {
     const capture = splitRef.current.capture(key)
-    if (capture === null || capture.item.kind !== 'file') return
-    if (workspace.files === null) { setMenuNote('Opening this source file in another tab is unavailable.'); return }
+    if (capture === null || capture.item.kind !== "file") return
+    if (workspace.files === null) { setMenuNote("Opening this source file in another tab is unavailable."); return }
     let detached: PanelOpenOutcome
-    try {
+    try
+    {
       detached = await props.openFile(
         capture.item.source,
         capture.item.key,
@@ -542,16 +581,18 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
         target,
       )
     }
-    catch (error) {
+    catch (error)
+    {
       setMenuNote(ErrorText.of(error))
       return
     }
-    if (detached.kind === 'failed')
+    if (detached.kind === "failed")
       setMenuNote(detached.detail)
-    else if (detached.kind === 'opened' || detached.kind === 'focusedExisting') {
+    else if (detached.kind === "opened" || detached.kind === "focusedExisting")
+    {
       setMenuNote(splitRef.current.closeCaptured(capture)
         ? null
-        : 'The split changed while the full tab was opening, so its item was kept.')
+        : "The split changed while the full tab was opening, so its item was kept.")
     }
     else
       throw new Error(`Unknown panel open outcome: ${JSON.stringify(detached)}`)
@@ -569,16 +610,19 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   // this session without knowing an attach id or owning one. What it registers refuses
   // by itself while the surface is not live, and the unregister retires this entry alone.
   const { inputs } = props
-  useEffect(() => {
-    switch (target.kind) {
-      case 'local': return inputs.registerPrompt(sessionId, insertPrompt)
-      case 'remote': return
+  useEffect(() =>
+  {
+    switch (target.kind)
+    {
+      case "local": return inputs.registerPrompt(sessionId, insertPrompt)
+      case "remote": return
       default: throw new Error(`Unknown terminal target: ${String(target satisfies never)}`)
     }
   }, [inputs, target.kind, sessionId, insertPrompt])
-  useEffect(() => {
+  useEffect(() =>
+  {
     return inputs.register(targetKey, {
-      writable: () => state.status === 'live',
+      writable: () => state.status === "live",
       write: sendCommand,
       focus,
     })
@@ -599,24 +643,29 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
    * nothing about the layout moves; what the reopen produced is learnt from the fresh attach the
    * bumped epoch mints, and a refusal is a sentence under the button rather than a state of its own.
    */
-  const restart = useCallback(async (): Promise<void> => {
+  const restart = useCallback(async (): Promise<void> =>
+  {
     if (restarting.current) return
     restarting.current = true
     let refusal: string | null
     // The latch is released whatever happened. Only a returned refusal used to release it, so a
     // rejected invoke - a handler that is not there, a frame torn down mid-call - left the ref true
     // and every later click a no-op, on a button that still looked live and said nothing.
-    try {
+    try
+    {
       refusal = await transport.reopen()
     }
-    catch (error) {
+    catch (error)
+    {
       setRestartNote(ErrorText.of(error))
       return
     }
-    finally {
+    finally
+    {
       restarting.current = false
     }
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setRestartNote(refusal)
       return
     }
@@ -629,21 +678,26 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
    * screen is asked for again. A remote one dials and selects the session first, which is what
    * Disconnect and Connect session did by hand. The bumped epoch builds a fresh terminal.
    */
-  const reconnect = useCallback(async (): Promise<void> => {
+  const reconnect = useCallback(async (): Promise<void> =>
+  {
     if (restarting.current) return
     restarting.current = true
     let refusal: string | null
-    try {
+    try
+    {
       refusal = await transport.reconnect()
     }
-    catch (error) {
+    catch (error)
+    {
       setRestartNote(ErrorText.of(error))
       return
     }
-    finally {
+    finally
+    {
       restarting.current = false
     }
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setRestartNote(refusal)
       return
     }
@@ -656,10 +710,11 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
    * connect ends well inside it, so the button does not flash on every open.
    */
   const [connectStalled, setConnectStalled] = useState(false)
-  const remoteTarget = target.kind === 'remote'
-  useEffect(() => {
+  const remoteTarget = target.kind === "remote"
+  useEffect(() =>
+  {
     setConnectStalled(false)
-    if (!remoteTarget || state.ended || state.status !== 'connecting') return
+    if (!remoteTarget || state.ended || state.status !== "connecting") return
     const timer = setTimeout(() => setConnectStalled(true), TerminalPanelState.reconnectOfferMillisecondsConst)
     return () => clearTimeout(timer)
   }, [remoteTarget, state.ended, state.status, attachEpoch])
@@ -670,7 +725,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     [publish, state, glyph, color, marked, commitOpen, uncommitted, worktreeKind, worktreePath, worktreeCleanup],
   )
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (!localTools && !workspace.files && !taskPorts) return
     return props.fileTools.register(props.api.id, {
       toggle: sidebar.toggle,
@@ -682,19 +738,24 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   // is what reaches the hidden textarea xterm actually listens on. A tab that OPENS active never
   // fires that event - it was already active before this subscribed - so the state is read once as
   // well: a session created from the launcher is one somebody is about to type into.
-  useEffect(() => {
-    if (props.api.isActive) {
+  useEffect(() =>
+  {
+    if (props.api.isActive)
+    {
       setActive(true)
       focusPanel()
     }
-    const disposable = props.api.onDidActiveChange((event) => {
+    const disposable = props.api.onDidActiveChange((event) =>
+    {
       setActive(event.isActive)
-      if (event.isActive) {
+      if (event.isActive)
+      {
         pendingFront.current()
         focusPanel()
       }
     })
-    return () => {
+    return () =>
+    {
       setActive(false)
       disposable.dispose()
     }
@@ -721,10 +782,12 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
    * safe and a frozen terminal never is, so the narrower signal wins and the cost of the corner
    * case is one panel parsing off screen until its next visibility event.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     setVisible(props.api.isVisible)
     setPanelVisible(props.api.isVisible)
-    const disposable = props.api.onDidVisibilityChange((event) => {
+    const disposable = props.api.onDidVisibilityChange((event) =>
+    {
       setVisible(event.isVisible)
       setPanelVisible(event.isVisible)
     })
@@ -739,12 +802,13 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   // Declared first: the commit after a bump must not judge the new attach by the old runtime.
   const attachedRuntime = useRef(runtime)
   useEffect(() => { attachedRuntime.current = runtime }, [attachEpoch])
-  useEffect(() => {
-    const awaited = TerminalPanelState.awaitsRuntime(state, previousLife.current) && life === 'live'
+  useEffect(() =>
+  {
+    const awaited = TerminalPanelState.awaitsRuntime(state, previousLife.current) && life === "live"
     const relaunched = TerminalPanelState.relaunched(state, attachedRuntime.current, runtime)
     previousLife.current = life
     // A working screen is attached to whatever the record names now.
-    if (state.status === 'live' && !state.ended) attachedRuntime.current = runtime
+    if (state.status === "live" && !state.ended) attachedRuntime.current = runtime
     if (awaited || relaunched) setAttachEpoch((epoch) => epoch + 1)
   }, [life, runtime, state])
 
@@ -756,21 +820,24 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
    */
   const hostInstance = useTerminalHostInstance(props.sessions, props.remoteSessions, target)
   const hostRetries = useRef<{ host: string | null; count: number }>({ host: null, count: 0 })
-  useEffect(() => {
-    if (state.status === 'live') hostRetries.current = { host: hostInstance, count: 0 }
+  useEffect(() =>
+  {
+    if (state.status === "live") hostRetries.current = { host: hostInstance, count: 0 }
     if (!TerminalPanelState.awaitsHost(state) || hostInstance === null) return
     if (hostRetries.current.host !== hostInstance) hostRetries.current = { host: hostInstance, count: 0 }
     const retries = hostRetries.current
     if (retries.count >= TerminalPanelState.hostRetriesConst) return
-    const timer = setTimeout(() => {
+    const timer = setTimeout(() =>
+    {
       retries.count += 1
       setAttachEpoch((epoch) => epoch + 1)
     }, retries.count * TerminalPanelState.hostRetryMillisecondsConst)
     return () => clearTimeout(timer)
   }, [state, hostInstance])
 
-  const actOnLimit = useCallback(async (action: LimitRecoveryAction): Promise<string | null> => {
-    const answer = await AppControl.value('sessions.limitRecovery', { sessionId, action })
+  const actOnLimit = useCallback(async (action: LimitRecoveryAction): Promise<string | null> =>
+  {
+    const answer = await AppControl.value("sessions.limitRecovery", { sessionId, action })
     return answer.ok ? null : answer.error
   }, [sessionId])
   const note = TerminalPanelState.noteOf(state, outcome, life, info?.awaitsSetupApproval === true, info?.endedReason)
@@ -779,10 +846,11 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
     <section className="jamat-terminal" aria-label={transport.label} onDragOver={onSessionDragOver} onDrop={onSessionDrop}>
       {hiddenReviews.length > 0 && <div className="jamat-terminal__pending-reviews" role="region" aria-label="Pending commit reviews">
         <span>Pending commit reviews ({hiddenReviews.length})</span>
-        {hiddenReviews.map((review) => {
+        {hiddenReviews.map((review) =>
+        {
           const checkedCount = review.paths?.filter((path) => VersioningCommitPaths.checked(path)).length
           return <button className="jamat-terminal__workspace-action" type="button" key={review.draftId}
-            title={JSON.stringify(review.paths ?? [review.scopeRoot])} onClick={() => setMenuNote(split.open(reviewItemOf(review), true))}>Open {review.vcs.toUpperCase()} review: {review.scopeRoot}{checkedCount === undefined ? '' : ` (${checkedCount} selected ${checkedCount === 1 ? 'path' : 'paths'})`}</button>
+            title={JSON.stringify(review.paths ?? [review.scopeRoot])} onClick={() => setMenuNote(split.open(reviewItemOf(review), true))}>Open {review.vcs.toUpperCase()} review: {review.scopeRoot}{checkedCount === undefined ? "" : ` (${checkedCount} selected ${checkedCount === 1 ? "path" : "paths"})`}</button>
         })}
       </div>}
       {sharedOverflow.length > 0 && <details><summary>Shared opens ({sharedOverflow.length})</summary>
@@ -792,7 +860,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
       <div className="jamat-terminal__screen" ref={holder} />
       {(localTools || workspace.notes) && (
         <ContextCompactionPanel
-          remoteEndpointId={target.kind === 'remote' ? target.remoteEndpointId : undefined}
+          remoteEndpointId={target.kind === "remote" ? target.remoteEndpointId : undefined}
           session={info}
           sessionModel={props.sessionModel}
           settings={props.settings}
@@ -801,25 +869,25 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
         />
       )}
       {info?.limitRecovery !== undefined && LimitRecoveryText.drawable(info.limitRecovery) && (
-        <LimitRecoveryPanel info={info.limitRecovery} {...(target.kind === 'remote' ? {} : { act: actOnLimit })} />
+        <LimitRecoveryPanel info={info.limitRecovery} {...(target.kind === "remote" ? {} : { act: actOnLimit })} />
       )}
       {recovery !== null && (
         <div className="jamat-terminal__interrupted">
           <p className="jamat-terminal__interrupted-text">
-            {recovery === 'reconnect'
-              ? state.status === 'connecting'
-                ? 'The remote terminal has not connected yet.'
+            {recovery === "reconnect"
+              ? state.status === "connecting"
+                ? "The remote terminal has not connected yet."
                 : TerminalPanelState.awaitsHost(state)
-                  ? 'This terminal could not reach the Host. The session is still running; it attaches again once the Host is reachable.'
-                  : 'This terminal lost its screen. The session is still running.'
-              : 'This session was forcibly interrupted.'}
+                  ? "This terminal could not reach the Host. The session is still running; it attaches again once the Host is reachable."
+                  : "This terminal lost its screen. The session is still running."
+              : "This session was forcibly interrupted."}
           </p>
           <button
             className="jamat-terminal__restart"
             type="button"
-            onClick={() => { if (recovery === 'reconnect') void reconnect(); else void restart() }}
+            onClick={() => { if (recovery === "reconnect") void reconnect(); else void restart() }}
           >
-            {recovery === 'reconnect' ? 'Reconnect' : 'Restart session'}
+            {recovery === "reconnect" ? "Reconnect" : "Restart session"}
           </button>
           {restartNote !== null && <p className="jamat-terminal__note">{restartNote}</p>}
         </div>
@@ -834,7 +902,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
           changes={changes}
         />
       )}
-      {menu?.kind === 'local' && (localTools || workspace.paths) && (
+      {menu?.kind === "local" && (localTools || workspace.paths) && (
         <TerminalContextMenu
           key={menu.clickId}
           context={menu}
@@ -853,7 +921,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
           onClose={() => setMenu(null)}
         />
       )}
-      {menu?.kind === 'remote' && (
+      {menu?.kind === "remote" && (
         <ContextMenu
           key={menu.clickId}
           position={menu.position}
@@ -886,7 +954,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
           onReload={reloadSplitItem}
           onCopyPath={copySplitPath}
           onCopyId={copySplitId}
-          onClose={(key) => {
+          onClose={(key) =>
+          {
             const refusal = split.close(key)
             if (refusal !== null) setMenuNote(refusal)
           }}
@@ -896,11 +965,11 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
       pane={activeItem === null
         ? null
         : (<>
-          {(activeItem.kind === 'file' && workspace.files === null || activeItem.kind === 'task' && workspace.tasks === null
-            || activeItem.kind === 'commit' && workspace.reviews === null || activeItem.kind === 'todos' && workspace.todos === null
-            || activeItem.kind === 'processes' && processesPorts === null)
+          {(activeItem.kind === "file" && workspace.files === null || activeItem.kind === "task" && workspace.tasks === null
+            || activeItem.kind === "commit" && workspace.reviews === null || activeItem.kind === "todos" && workspace.todos === null
+            || activeItem.kind === "processes" && processesPorts === null)
             && <p role="status">This pane is unavailable for this session workspace.</p>}
-          {activeItem.kind === 'file' && workspace.files !== null && <FileViewerPane ports={workspace.files} visible={panelVisible}
+          {activeItem.kind === "file" && workspace.files !== null && <FileViewerPane ports={workspace.files} visible={panelVisible}
             insertPrompt={localTools ? insertPrompt : undefined}
             key={`${activeItem.key}:${contentRevision}`}
             ref={attachFilePane}
@@ -909,43 +978,47 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
             workingTree={workingTree}
             backPath={PanelSplitParams.backTargetOf(split.state)?.source.path ?? null}
             reloadRequest={splitReload}
-            onBack={() => stepSplit('back')}
+            onBack={() => stepSplit("back")}
             onClose={() => split.close(activeItem.key)}
             onOpenItem={openSplitItem}
             onRememberReading={rememberSplitReading}
             onRefused={setMenuNote}
             onDiffModeChange={handleSplitDiffModeChange}
           />}
-          {activeItem.kind === 'task' && taskPorts !== null && <TaskPane key={activeItem.key} ports={taskPorts} ref={attachFilePane} item={activeItem} visible={panelVisible} />}
+          {activeItem.kind === "task" && taskPorts !== null && <TaskPane key={activeItem.key} ports={taskPorts} ref={attachFilePane} item={activeItem} visible={panelVisible} />}
           {/* A sibling diff must not release the review draft or reset its checked paths. */}
-          {split.state.items.filter((item) => item.kind === 'workflow').map((item) =>
+          {split.state.items.filter((item) => item.kind === "workflow").map((item) =>
             <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <SessionActionsPane ref={item.key === activeItem.key ? attachFilePane : undefined}
-                session={item.sessionId === sessionId ? actionInfo : null} sessions={actionSessions} unavailable={workspace.status() ?? actionState.error ?? (actionInfo === null ? 'Reading Session actions…' : null)} visible={panelVisible && item.key === activeItem.key} ports={workflowPorts}
+                session={item.sessionId === sessionId ? actionInfo : null} sessions={actionSessions} unavailable={workspace.status() ?? actionState.error ?? (actionInfo === null ? "Reading Session actions…" : null)} visible={panelVisible && item.key === activeItem.key} ports={workflowPorts}
                 onPrimaryAction={(action) => reportSplitPrimary(item.key, action)}
                 onOpenChanged={(value) => openInSplit(value.document, value.baselineHint ?? undefined)} onOpenSeparately={openCommitItem} />
             </div>)}
           {/* Kept mounted behind other inner tabs, so the filter and an open task survive a switch. */}
-          {todosPorts !== null && split.state.items.filter((item) => item.kind === 'todos').map((item) =>
+          {todosPorts !== null && split.state.items.filter((item) => item.kind === "todos").map((item) =>
             <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <ProjectTodosPanel key={item.sessionId} sessionId={item.sessionId} ports={todosPorts} variant="pane"
                 ref={item.key === activeItem.key ? attachFilePane : undefined} />
             </div>)}
-          {processesPorts !== null && split.state.items.filter((item) => item.kind === 'processes').map((item) =>
+          {processesPorts !== null && split.state.items.filter((item) => item.kind === "processes").map((item) =>
             <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <ProcessesPane key={item.sessionId} ref={item.key === activeItem.key ? attachFilePane : undefined}
                 sessionId={item.sessionId} runs={info?.scripts?.runs ?? []}
                 visible={panelVisible && item.key === activeItem.key}
                 ports={processesPorts} onOpen={openTaskInSplit} />
             </div>)}
-          <div ref={commitPanes} className="commit-pane-slots">{split.state.items.map((item) => {
-            if (item.kind === 'file' || item.kind === 'task' || item.kind === 'workflow' || item.kind === 'todos' || item.kind === 'processes') return null
-            else if (item.kind === 'commit') return workspace.reviews === null ? null : <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
+          <div ref={commitPanes} className="commit-pane-slots">{split.state.items.map((item) =>
+          {
+            if (item.kind === "file" || item.kind === "task" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes") return null
+            else if (item.kind === "commit") return workspace.reviews === null ? null : <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <CommitPane ports={workspace.reviews} sessionId={sessionId} item={item} visible={panelVisible && item.key === activeItem.key} onClose={() => closeCommitItem(item.key)}
                 onPrimaryAction={(action) => reportSplitPrimary(item.key, action)}
                 onOpenChanged={(value) => openInSplit(value.document, value.baselineHint ?? undefined)}
-                onOpenReview={(review) => { setMenuNote(split.open({ kind: 'commit', key: SessionWorkspaceKeys.of(target, review.draftId),
-                  target, reviewId: review.draftId, vcs: item.vcs, scopeRoot: review.scopeRoot, title: review.title }, true)) }}
+                onOpenReview={(review) =>
+                {
+ setMenuNote(split.open({ kind: "commit", key: SessionWorkspaceKeys.of(target, review.draftId),
+                  target, reviewId: review.draftId, vcs: item.vcs, scopeRoot: review.scopeRoot, title: review.title }, true))
+}}
                 onOpenSeparately={(root) => openCommitItem(item.vcs, root)} />
             </div>
             else throw new Error(`Unknown split item: ${JSON.stringify(item)}`)
@@ -977,12 +1050,14 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
             changes={changes}
             workingTree={workingTree}
             onSelect={sidebar.open}
-            onOpenCommit={workspace.reviews && info?.life === 'live' ? openCommitItem : undefined}
-            onOpenChanged={(value) => {
+            onOpenCommit={workspace.reviews && info?.life === "live" ? openCommitItem : undefined}
+            onOpenChanged={(value) =>
+            {
               setMenuNote(openInSplit(value.document, value.baselineHint ?? undefined))
               void workspace.files?.viewer.release(value.document.documentId)
             }}
-            onOpenDocument={(document) => {
+            onOpenDocument={(document) =>
+            {
               setMenuNote(openInSplit(document))
               void workspace.files?.viewer.release(document.documentId)
             }}
@@ -1005,12 +1080,14 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element {
   )
 }
 
-class TerminalPanelState {
+class TerminalPanelState
+{
   /**
    * The panel id is derived from these params, so a missing one would open a second tab that looks
    * like the first and attaches to nothing. It is a wiring mistake and it says so.
    */
-  static readingOf(params: Record<string, unknown>): TerminalPanelReading {
+  static readingOf(params: Record<string, unknown>): TerminalPanelReading
+  {
     const reading = TerminalTargetCodec.read(params)
     if (reading === null)
       throw new Error(`A terminal panel was opened without a session target: ${JSON.stringify(params)}`)
@@ -1040,14 +1117,15 @@ class TerminalPanelState {
    * offered a reconnect too: the screen it waits for may never come, and Reconnect runs the whole
    * connection process again.
    */
-  static recoveryOf(state: TerminalSurfaceState, info: SessionInfo | null, connectStalled: boolean): TerminalRecovery {
-    if (state.ended || state.refusalCode === 'unknown-session') return null
-    if (state.status === 'connecting') return connectStalled ? 'reconnect' : null
-    if (state.status !== 'lost') return null
+  static recoveryOf(state: TerminalSurfaceState, info: SessionInfo | null, connectStalled: boolean): TerminalRecovery
+  {
+    if (state.ended || state.refusalCode === "unknown-session") return null
+    if (state.status === "connecting") return connectStalled ? "reconnect" : null
+    if (state.status !== "lost") return null
     // `live` alone, not `starting`: a starting record belongs to the reconciler, which is the same
     // reason the library admits no restart under one.
-    if (info?.life === 'live') return 'reconnect'
-    if (info === null || info.admits.includes('restart')) return 'restart'
+    if (info?.life === "live") return "reconnect"
+    if (info === null || info.admits.includes("restart")) return "restart"
     return null
   }
 
@@ -1059,28 +1137,30 @@ class TerminalPanelState {
    * number tells the reader their own Finish went wrong. Where the library has nothing to say - a
    * panel with no record behind it - the code is still the best the panel has.
    */
-  static noteOf(state: TerminalSurfaceState, outcome: SessionOutcome | null, life: SessionInfo['life'] | null,
-    awaitsSetupApproval: boolean, endedReason?: string): string | null {
+  static noteOf(state: TerminalSurfaceState, outcome: SessionOutcome | null, life: SessionInfo["life"] | null,
+    awaitsSetupApproval: boolean, endedReason?: string): string | null
+    {
     // No runtime stands behind it yet, so the refused attach says nothing about the session.
-    if (awaitsSetupApproval) return 'Setup waits for your approval of its commands in Session actions.'
-    if (life === 'ended' && state.status === 'lost' && state.refusalCode === 'not-live' && endedReason !== undefined)
-      return TerminalPanelState.withDetail('The session has ended', endedReason)
-    if (TerminalPanelState.awaitsRuntime(state, life)) return 'The session is starting.'
-    if (outcome === 'finished' && state.ended) return 'The session finished.'
+    if (awaitsSetupApproval) return "Setup waits for your approval of its commands in Session actions."
+    if (life === "ended" && state.status === "lost" && state.refusalCode === "not-live" && endedReason !== undefined)
+      return TerminalPanelState.withDetail("The session has ended", endedReason)
+    if (TerminalPanelState.awaitsRuntime(state, life)) return "The session is starting."
+    if (outcome === "finished" && state.ended) return "The session finished."
     if (state.exitCode !== null) return `The session ended with exit code ${state.exitCode}.`
     // It is over and the Host had no code to give for it, which a signalled process leaves behind.
-    if (state.ended) return TerminalPanelState.withDetail('The session has ended', state.detail)
-    if (state.status === 'live') return null
-    if (state.status === 'connecting') return TerminalPanelState.withDetail('Connecting', state.detail)
-    if (state.status === 'read-only')
-      return TerminalPanelState.withDetail('Read-only: what you type is not being sent', state.detail)
+    if (state.ended) return TerminalPanelState.withDetail("The session has ended", state.detail)
+    if (state.status === "live") return null
+    if (state.status === "connecting") return TerminalPanelState.withDetail("Connecting", state.detail)
+    if (state.status === "read-only")
+      return TerminalPanelState.withDetail("Read-only: what you type is not being sent", state.detail)
     if (TerminalPanelState.awaitsHost(state))
-      return TerminalPanelState.withDetail('Not connected to the Host: what you type is not sent', state.detail)
-    if (state.status === 'lost') return TerminalPanelState.withDetail('This terminal is gone', state.detail)
+      return TerminalPanelState.withDetail("Not connected to the Host: what you type is not sent", state.detail)
+    if (state.status === "lost") return TerminalPanelState.withDetail("This terminal is gone", state.detail)
     throw new Error(`Unknown terminal status: ${JSON.stringify(state.status)}`)
   }
 
-  private static withDetail(text: string, detail: string | null): string {
+  private static withDetail(text: string, detail: string | null): string
+  {
     return detail === null ? `${text}.` : `${text}. ${detail}`
   }
 
@@ -1106,37 +1186,38 @@ class TerminalPanelState {
     /** Files the session changed and has not committed: a grey `*` that the red one replaces. */
     uncommitted: SessionUncommittedEntry | null,
     /** `cleanup` is the library's sentence for a worktree that waits to be removed or was kept. */
-    worktree: Pick<SessionWorktreeInfo, 'kind' | 'worktreePath'> & { cleanup: string | null } | null,
-  ): TabDecorations {
-    const attachment = glyph === 'starting' && TerminalPanelState.awaitsRuntime(state, 'starting')
+    worktree: Pick<SessionWorktreeInfo, "kind" | "worktreePath"> & { cleanup: string | null } | null,
+  ): TabDecorations
+  {
+    const attachment = glyph === "starting" && TerminalPanelState.awaitsRuntime(state, "starting")
       ? null
       : TerminalPanelState.attachmentSignalOf(state)
     // The first badge a session tab has ever published: a commit review that waits for the person.
     // Uncommitted changes share its key, so the two never take both badge slots.
     const badges: TabBadge[] = commitOpen
-      ? [{ key: 'vcs', text: '*', tone: 'danger', title: 'Commit review pending' }]
-      : uncommitted === null ? [] : [{ key: 'vcs', text: '*', tone: 'muted', title: UncommittedStore.titleOf(uncommitted) }]
+      ? [{ key: "vcs", text: "*", tone: "danger", title: "Commit review pending" }]
+      : uncommitted === null ? [] : [{ key: "vcs", text: "*", tone: "muted", title: UncommittedStore.titleOf(uncommitted) }]
     // A badge and not the second slot: that slot carries the attachment, which a worktree session
     // needs as much as any other.
     if (worktree !== null)
       badges.push({
-        key: 'worktree',
-        text: 'WT',
-        tone: 'accent',
+        key: "worktree",
+        text: "WT",
+        tone: "accent",
         title: `${SessionNodeState.worktreeKindLabelOf(worktree.kind)} worktree ${worktree.worktreePath}${
-          worktree.cleanup === null ? '' : `; ${worktree.cleanup}`}`,
+          worktree.cleanup === null ? "" : `; ${worktree.cleanup}`}`,
       })
     // Undefined rather than null where there is none: the tab puts it straight on an attribute, and
     // an attribute set to nothing is an attribute the CSS still matches.
     const painted = color === null ? {} : { color }
     if (commitOpen)
-      return { primary: { glyph: '!', tone: 'danger', title: 'Commit review required' },
+      return { primary: { glyph: "!", tone: "danger", title: "Commit review required" },
         secondary: glyph === null ? attachment : TerminalPanelState.sessionSignalOf(glyph, marked), badges, ...painted }
     if (glyph === null)
       return { primary: attachment, secondary: null, badges, ...painted }
     return {
       primary: TerminalPanelState.sessionSignalOf(glyph, marked),
-      secondary: glyph === 'ended' || glyph === 'lost' ? null : attachment,
+      secondary: glyph === "ended" || glyph === "lost" ? null : attachment,
       badges,
       ...painted,
     }
@@ -1149,7 +1230,8 @@ class TerminalPanelState {
    *
    * This is also where a tab gained an unseen mark at all - it had none before the ladder.
    */
-  private static sessionSignalOf(glyph: SessionGlyph, marked: boolean): TabSignal {
+  private static sessionSignalOf(glyph: SessionGlyph, marked: boolean): TabSignal
+  {
     return {
       glyph: SessionNodeState.characterOf(glyph, marked),
       tone: SessionNodeState.paintOf(glyph, marked),
@@ -1165,8 +1247,9 @@ class TerminalPanelState {
    * that it has no such runtime at all, which is what its next start leaves behind - and until now
    * that was an empty panel with an exit code under it.
    */
-  static showsPostMortem(state: TerminalSurfaceState): boolean {
-    return state.status === 'lost' && state.refusalCode === 'not-live'
+  static showsPostMortem(state: TerminalSurfaceState): boolean
+  {
+    return state.status === "lost" && state.refusalCode === "not-live"
   }
 
   /**
@@ -1174,8 +1257,9 @@ class TerminalPanelState {
    * starts, and a tab opened meanwhile is refused `not-live`; a restart leaves the screen of the run
    * before it. Neither is a lost terminal; the panel attaches again when the record goes live.
    */
-  static awaitsRuntime(state: TerminalSurfaceState, life: SessionInfo['life'] | null): boolean {
-    return life === 'starting' && (state.ended || state.status === 'lost' && state.refusalCode === 'not-live')
+  static awaitsRuntime(state: TerminalSurfaceState, life: SessionInfo["life"] | null): boolean
+  {
+    return life === "starting" && (state.ended || state.status === "lost" && state.refusalCode === "not-live")
   }
 
   /**
@@ -1184,8 +1268,9 @@ class TerminalPanelState {
    * after a restart; the screen attaches again to the runtime the record names now. `before` is the
    * runtime of the current attach, so a reconnect lost after the record moved on still attaches again.
    */
-  static relaunched(state: TerminalSurfaceState, before: string | null, now: string | null): boolean {
-    return now !== null && now !== before && (before !== null || state.ended || state.status === 'lost')
+  static relaunched(state: TerminalSurfaceState, before: string | null, now: string | null): boolean
+  {
+    return now !== null && now !== before && (before !== null || state.ended || state.status === "lost")
   }
 
   static readonly reconnectOfferMillisecondsConst = 3_000
@@ -1193,27 +1278,29 @@ class TerminalPanelState {
   static readonly hostRetryMillisecondsConst = 2_000
 
   /** The attach was refused because the Host could not be reached; the session itself may run on. */
-  static awaitsHost(state: TerminalSurfaceState): boolean {
-    return !state.ended && state.status === 'lost' && state.refusalCode === 'host-unreachable'
+  static awaitsHost(state: TerminalSurfaceState): boolean
+  {
+    return !state.ended && state.status === "lost" && state.refusalCode === "host-unreachable"
   }
 
   /** Nothing while the screen is simply attached and writable. */
-  private static attachmentSignalOf(state: TerminalSurfaceState): TabSignal | null {
+  private static attachmentSignalOf(state: TerminalSurfaceState): TabSignal | null
+  {
     if (state.ended)
       return {
-        glyph: '✕',
-        tone: 'muted',
+        glyph: "✕",
+        tone: "muted",
         title: state.exitCode === null
-          ? 'The session has ended'
+          ? "The session has ended"
           : `Ended with exit code ${state.exitCode}`,
       }
-    if (state.status === 'read-only')
-      return { glyph: '◌', tone: 'attention', title: 'Read-only: input is not being sent' }
-    if (state.status === 'lost')
-      return { glyph: '!', tone: 'danger', title: 'This terminal is gone' }
-    if (state.status === 'connecting')
-      return { glyph: '·', tone: 'muted', title: 'Connecting' }
-    if (state.status === 'live')
+    if (state.status === "read-only")
+      return { glyph: "◌", tone: "attention", title: "Read-only: input is not being sent" }
+    if (state.status === "lost")
+      return { glyph: "!", tone: "danger", title: "This terminal is gone" }
+    if (state.status === "connecting")
+      return { glyph: "·", tone: "muted", title: "Connecting" }
+    if (state.status === "live")
       return null
     throw new Error(`Unknown terminal status: ${JSON.stringify(state.status)}`)
   }

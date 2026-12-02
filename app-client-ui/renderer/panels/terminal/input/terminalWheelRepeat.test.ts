@@ -1,10 +1,12 @@
-import type { Terminal } from '@xterm/xterm'
-import { afterEach, describe, expect, it } from 'vitest'
+import type { Terminal } from "@xterm/xterm"
+import { afterEach, describe, expect, it } from "vitest"
 
-import { TerminalWheelRepeat } from './terminalWheelRepeat'
+import { TerminalWheelRepeat } from "./terminalWheelRepeat"
 
-describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () => {
-  afterEach(() => {
+describe("app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat", () =>
+{
+  afterEach(() =>
+  {
     document.body.replaceChildren()
   })
 
@@ -17,21 +19,24 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
     element: HTMLElement
     seen: readonly WheelEvent[]
     answerTo: (event: WheelEvent) => boolean
-  } {
-    const element = document.createElement('div')
+  }
+  {
+    const element = document.createElement("div")
     document.body.append(element)
     const seen: WheelEvent[] = []
     const answers = new Map<WheelEvent, boolean>()
-    element.addEventListener('wheel', (event) => {
+    element.addEventListener("wheel", (event) =>
+    {
       seen.push(event)
       answers.set(event, allow(event))
     })
     return {
       element,
       seen,
-      answerTo: (event) => {
+      answerTo: (event) =>
+      {
         const answer = answers.get(event)
-        if (answer === undefined) throw new Error('The screen was never asked about that event')
+        if (answer === undefined) throw new Error("The screen was never asked about that event")
         return answer
       },
     }
@@ -44,18 +49,20 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
    */
   function install(
     factorOf: () => number,
-    scrolls: 'application' | 'viewport' = 'application',
-  ): (event: WheelEvent) => boolean {
+    scrolls: "application" | "viewport" = "application",
+  ): (event: WheelEvent) => boolean
+  {
     let handler: ((event: WheelEvent) => boolean) | null = null
     const terminal = {
-      modes: { mouseTrackingMode: scrolls === 'application' ? 'any' : 'none' },
-      buffer: { active: { type: scrolls === 'application' ? 'alternate' : 'normal' } },
-      attachCustomWheelEventHandler: (given: (event: WheelEvent) => boolean) => {
+      modes: { mouseTrackingMode: scrolls === "application" ? "any" : "none" },
+      buffer: { active: { type: scrolls === "application" ? "alternate" : "normal" } },
+      attachCustomWheelEventHandler: (given: (event: WheelEvent) => boolean) =>
+      {
         handler = given
       },
     } as unknown as Terminal
     TerminalWheelRepeat.install(terminal, factorOf)
-    if (handler === null) throw new Error('The repeat installed no handler')
+    if (handler === null) throw new Error("The repeat installed no handler")
     return handler
   }
 
@@ -63,8 +70,9 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
   function turn(
     view: { element: HTMLElement; answerTo: (event: WheelEvent) => boolean },
     init: WheelEventInit,
-  ): boolean {
-    const event = new WheelEvent('wheel', { bubbles: true, cancelable: true, ...init })
+  ): boolean
+  {
+    const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init })
     view.element.dispatchEvent(event)
     return view.answerTo(event)
   }
@@ -73,7 +81,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
    * The default is the case that must not change: an agent holding the mouse behaves exactly as it
    * did before the slider existed, so nothing is copied and nothing is dropped.
    */
-  it('sends one notch per turn at 100 %', () => {
+  it("sends one notch per turn at 100 %", () =>
+  {
     const view = screen(install(() => 1))
 
     expect(turn(view, { deltaY: 100 })).toBe(true)
@@ -81,7 +90,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
     expect(view.seen.length).toBe(1)
   })
 
-  it('turns one notch into three at 300 %', () => {
+  it("turns one notch into three at 300 %", () =>
+  {
     const view = screen(install(() => 3))
 
     expect(turn(view, { deltaY: 100 })).toBe(true)
@@ -90,7 +100,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
     expect(view.seen.length).toBe(3)
   })
 
-  it('carries the pointer, because the mouse report encodes where the wheel turned', () => {
+  it("carries the pointer, because the mouse report encodes where the wheel turned", () =>
+  {
     const view = screen(install(() => 2))
 
     turn(view, { deltaY: 120, clientX: 40, clientY: 90 })
@@ -105,7 +116,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
    * A copy has to pass straight through, or each one spawns copies of its own and one turn of the
    * wheel becomes a flood the agent never stops scrolling on.
    */
-  it('multiplies the turn once, never the copies it made', () => {
+  it("multiplies the turn once, never the copies it made", () =>
+  {
     const view = screen(install(() => 4))
 
     turn(view, { deltaY: 100 })
@@ -118,15 +130,17 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
    * `scrollSensitivity` has already multiplied the distance. A copy on that path would multiply the
    * same setting twice - 250 % would scroll six and a quarter times as far.
    */
-  it('copies nothing where xterm scrolls its own viewport', () => {
-    const view = screen(install(() => 3, 'viewport'))
+  it("copies nothing where xterm scrolls its own viewport", () =>
+  {
+    const view = screen(install(() => 3, "viewport"))
 
     expect(turn(view, { deltaY: 100 })).toBe(true)
 
     expect(view.seen.length).toBe(1)
   })
 
-  it('drops notches below 100 %, which is the same slider going the other way', () => {
+  it("drops notches below 100 %, which is the same slider going the other way", () =>
+  {
     const view = screen(install(() => 0.5))
 
     const answers = [turn(view, { deltaY: 100 }), turn(view, { deltaY: 100 })]
@@ -136,7 +150,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
     expect(view.seen.length).toBe(2)
   })
 
-  it('spends the fraction a speed like 250 % leaves behind', () => {
+  it("spends the fraction a speed like 250 % leaves behind", () =>
+  {
     const view = screen(install(() => 2.5))
 
     turn(view, { deltaY: 100 })
@@ -151,7 +166,8 @@ describe('app-client-ui/renderer/panels/terminal/input/terminalWheelRepeat', () 
    * The fraction belongs to the direction it was earned in. Carried across, a turn back up would
    * arrive with somebody else's remainder and move one line further than it was asked to.
    */
-  it('starts the count again when the wheel turns the other way', () => {
+  it("starts the count again when the wheel turns the other way", () =>
+  {
     const view = screen(install(() => 1.5))
 
     turn(view, { deltaY: 100 })

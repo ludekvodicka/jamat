@@ -1,14 +1,15 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from "@testing-library/react"
+import { describe, expect, it, vi } from "vitest"
 
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
-} from './fileViewerPanel.types'
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import { FileToolsSidebar } from './fileToolsSidebar'
+} from "./fileViewerPanel.types"
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import { FileToolsSidebar } from "./fileToolsSidebar"
 
-describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
+describe("app-client-ui/renderer/fileViewer/fileToolsSidebar", () =>
+{
   const changesConst: FileChangesViewModel = {
     snapshot: null,
     groups: [],
@@ -33,23 +34,27 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
     snapshotFor: () => null,
   }
 
-  it.each(['svn', 'git', 'checkpoint', 'worktree-base'] as const)('offers Commit only for a writable %s source', (source) => {
+  it.each(["svn", "git", "checkpoint", "worktree-base"] as const)("offers Commit only for a writable %s source", (source) =>
+  {
     const open = vi.fn()
-    render(<FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()} sessionId="session" documentId={null} selected="workingTree" changes={changesConst}
+    render(<FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()} sessionId="session" documentId={null} selected="workingTree" changes={changesConst}
       workingTree={{ ...workingConst, selectedSource: source }} onSelect={vi.fn()} onOpenChanged={vi.fn()} onOpenDocument={vi.fn()} onOpenCommit={open} />)
-    const commit = screen.queryByRole('button', { name: 'Commit…' })
-    if (source === 'svn' || source === 'git') {
+    const commit = screen.queryByRole("button", { name: "Commit…" })
+    if (source === "svn" || source === "git")
+    {
       expect(commit).not.toBeNull()
       fireEvent.click(commit!)
       expect(open).toHaveBeenCalledWith(source)
-    } else if (source === 'checkpoint' || source === 'worktree-base') expect(commit).toBeNull()
+    }
+    else if (source === "checkpoint" || source === "worktree-base") expect(commit).toBeNull()
     else throw new Error(`Unexpected source ${String(source)}`)
   })
 
-  it('shows File Changes, Changelog and Explorer in that order', () => {
+  it("shows File Changes, Changelog and Explorer in that order", () =>
+  {
     const onSelect = vi.fn()
     render(
-      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()}
+      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()}
         sessionId="session-1"
         documentId={null}
         selected="workingTree"
@@ -61,18 +66,19 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
       />,
     )
 
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent))
-      .toEqual(['File Changes', 'Changelog', 'Explorer'])
-    expect(screen.getByRole('tab', { name: 'File Changes' })).toHaveAttribute(
-      'aria-selected', 'true',
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent))
+      .toEqual(["File Changes", "Changelog", "Explorer"])
+    expect(screen.getByRole("tab", { name: "File Changes" })).toHaveAttribute(
+      "aria-selected", "true",
     )
-    fireEvent.click(screen.getByRole('tab', { name: 'Changelog' }))
-    expect(onSelect).toHaveBeenCalledWith('fileChanges')
+    fireEvent.click(screen.getByRole("tab", { name: "Changelog" }))
+    expect(onSelect).toHaveBeenCalledWith("fileChanges")
   })
 
-  it('renders the old fileChanges key as Changelog', () => {
+  it("renders the old fileChanges key as Changelog", () =>
+  {
     const view = render(
-      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()}
+      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()}
         sessionId="session-1"
         documentId={null}
         selected="fileChanges"
@@ -84,14 +90,15 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
       />,
     )
 
-    expect(screen.getByRole('tab', { name: 'Changelog' })).toHaveAttribute('aria-selected', 'true')
-    expect(view.container.querySelector('.file-tools-changes')).not.toBeNull()
+    expect(screen.getByRole("tab", { name: "Changelog" })).toHaveAttribute("aria-selected", "true")
+    expect(view.container.querySelector(".file-tools-changes")).not.toBeNull()
   })
 
-  it('adds Notes as the fourth tab only when Notes content is given', () => {
+  it("adds Notes as the fourth tab only when Notes content is given", () =>
+  {
     const onSelect = vi.fn()
     const view = render(
-      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()}
+      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()}
         sessionId="session-1"
         documentId={null}
         selected="workingTree"
@@ -104,16 +111,17 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
       />,
     )
 
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent))
-      .toEqual(['File Changes', 'Changelog', 'Explorer', 'Notes'])
-    expect(view.container.querySelector('.notes-probe')).toBeNull()
-    fireEvent.click(screen.getByRole('tab', { name: 'Notes' }))
-    expect(onSelect).toHaveBeenCalledWith('notes')
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent))
+      .toEqual(["File Changes", "Changelog", "Explorer", "Notes"])
+    expect(view.container.querySelector(".notes-probe")).toBeNull()
+    fireEvent.click(screen.getByRole("tab", { name: "Notes" }))
+    expect(onSelect).toHaveBeenCalledWith("notes")
   })
 
-  it('draws the Notes content as the body when Notes is selected', () => {
+  it("draws the Notes content as the body when Notes is selected", () =>
+  {
     const view = render(
-      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()}
+      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()}
         sessionId="session-1"
         documentId={null}
         selected="notes"
@@ -126,15 +134,16 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
       />,
     )
 
-    expect(screen.getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true')
-    expect(view.container.querySelector('.file-tools-body .notes-probe')?.textContent).toBe('notes body')
-    expect(view.container.querySelector('.file-tools-working-tree, .file-tools-changes, .file-tools-explorer')).toBeNull()
+    expect(screen.getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true")
+    expect(view.container.querySelector(".file-tools-body .notes-probe")?.textContent).toBe("notes body")
+    expect(view.container.querySelector(".file-tools-working-tree, .file-tools-changes, .file-tools-explorer")).toBeNull()
   })
 
-  it('refuses Notes selected without Notes content', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+  it("refuses Notes selected without Notes content", () =>
+  {
+    vi.spyOn(console, "error").mockImplementation(() => undefined)
     expect(() => render(
-      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge['fileChanges']} release={vi.fn()}
+      <FileToolsSidebar changesPorts={{ openFile: vi.fn() } as unknown as AppClientUiBridge["fileChanges"]} release={vi.fn()}
         sessionId="session-1"
         documentId={null}
         selected="notes"
@@ -144,7 +153,7 @@ describe('app-client-ui/renderer/fileViewer/fileToolsSidebar', () => {
         onOpenChanged={vi.fn()}
         onOpenDocument={vi.fn()}
       />,
-    )).toThrow('Notes selected without Notes content')
+    )).toThrow("Notes selected without Notes content")
     vi.restoreAllMocks()
   })
 

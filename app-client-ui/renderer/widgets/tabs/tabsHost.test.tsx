@@ -1,23 +1,25 @@
-import { act, render, waitFor } from '@testing-library/react'
-import type { DockviewApi, IDockviewPanelProps } from 'dockview'
-import { describe, expect, it, vi } from 'vitest'
+import { act, render, waitFor } from "@testing-library/react"
+import type { DockviewApi, IDockviewPanelProps } from "dockview"
+import { describe, expect, it, vi } from "vitest"
 
-import { CommandRegistry } from '../../commands/commandRegistry'
-import { PanelFocusRegistry } from '../../shell/panelFocusRegistry'
-import { PanelRegistry } from './panelRegistry'
-import { usePanelSplit, type PanelSplitHandle } from './panelSplit'
-import { usePanelSidebar, type PanelSidebarHandle } from './panelSidebar'
-import { TabDecorationsStore } from './tabDecorations'
-import { TabDecorationsProvider } from './tabDecorationsContext'
-import { TabsController } from './tabsController'
-import { TabsHost } from './tabsHost'
+import { CommandRegistry } from "../../commands/commandRegistry"
+import { PanelFocusRegistry } from "../../shell/panelFocusRegistry"
+import { PanelRegistry } from "./panelRegistry"
+import { usePanelSplit, type PanelSplitHandle } from "./panelSplit"
+import { usePanelSidebar, type PanelSidebarHandle } from "./panelSidebar"
+import { TabDecorationsStore } from "./tabDecorations"
+import { TabDecorationsProvider } from "./tabDecorationsContext"
+import { TabsController } from "./tabsController"
+import { TabsHost } from "./tabsHost"
 
-describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
-  function wiring() {
+describe("app-client-ui/renderer/widgets/tabs/tabsHost", () =>
+{
+  function wiring()
+  {
     const registry = new PanelRegistry()
     registry.register({
-      key: 'welcome',
-      title: 'Home',
+      key: "welcome",
+      title: "Home",
       component: () => null,
     })
     const saved: string[] = []
@@ -25,7 +27,7 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
       registry,
       saveLayout: (layout) => { saved.push(layout); return Promise.resolve(true) },
       clearLayout: () => Promise.resolve(true),
-      claimPanel: () => Promise.resolve({ kind: 'granted' }),
+      claimPanel: () => Promise.resolve({ kind: "granted" }),
       reconcilePanels: (panels) => Promise.resolve({
         acceptedPanelIds: panels.map((panel) => panel.panelId),
         rejectedPanelIds: [],
@@ -55,10 +57,11 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
    * workspace of four panels with three empty groups. Letting go here means the teardown is not
    * even heard.
    */
-  it('lets go of the controller when the surface unmounts', async () => {
+  it("lets go of the controller when the surface unmounts", async () =>
+  {
     const { registry, controller, commands, panelFocus } = wiring()
     const onReady = vi.fn()
-    const dispose = vi.spyOn(controller, 'dispose')
+    const dispose = vi.spyOn(controller, "dispose")
 
     const view = render(
       <TabsHost
@@ -77,9 +80,10 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     expect(dispose).toHaveBeenCalledTimes(1)
   })
 
-  it('hands the controller the api it was given, once', async () => {
+  it("hands the controller the api it was given, once", async () =>
+  {
     const { registry, controller, commands, panelFocus } = wiring()
-    const attach = vi.spyOn(controller, 'attach')
+    const attach = vi.spyOn(controller, "attach")
 
     render(
       <TabsHost
@@ -95,10 +99,12 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     await waitFor(() => expect(attach).toHaveBeenCalledTimes(1))
   })
 
-  it.each(['debounce', 'shutdown', 'preview replacement'] as const)('restores inner files, commits and sidebar after %s', async (save) => {
+  it.each(["debounce", "shutdown", "preview replacement"] as const)("restores inner files, commits and sidebar after %s", async (save) =>
+  {
     let split: PanelSplitHandle
     let sidebar: PanelSidebarHandle
-    function SplitPanel(props: IDockviewPanelProps): React.JSX.Element {
+    function SplitPanel(props: IDockviewPanelProps): React.JSX.Element
+    {
       split = usePanelSplit(props)
       sidebar = usePanelSidebar(props)
       return <>
@@ -106,9 +112,10 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
         <output data-testid="sidebar-state">{JSON.stringify(sidebar.state)}</output>
       </>
     }
-    function mount(saved: string | null) {
+    function mount(saved: string | null)
+    {
       const context = wiring()
-      context.registry.register({ key: 'terminal', title: 'Session', component: SplitPanel })
+      context.registry.register({ key: "terminal", title: "Session", component: SplitPanel })
       const ready = vi.fn(() => context.controller.restoreAndReconcile(saved, false))
       const view = render(<TabDecorationsProvider store={new TabDecorationsStore()}>
         <TabsHost {...context} sessionFacts={() => null} onReady={ready} />
@@ -117,30 +124,32 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     }
     const first = mount(null)
     await waitFor(() => expect(first.ready).toHaveBeenCalledOnce())
-    await act(() => first.controller.openPanel('terminal', 'Session', { sessionId: 's1' }, undefined, { preview: true }))
-    const panelId = 'terminal:{"sessionId":"s1"}'
+    await act(() => first.controller.openPanel("terminal", "Session", { sessionId: "s1" }, undefined, { preview: true }))
+    const panelId = "terminal:{\"sessionId\":\"s1\"}"
     expect(first.controller.isPreview(panelId)).toBe(true)
     await waitFor(() => expect(first.saved).toHaveLength(1))
-    act(() => {
-      split.open({ kind: 'file', key: 'file', title: 'Readme', source: { kind: 'workspace', sessionId: 's1', path: 'README.md' }, location: { line: 12 }, zoomPercent: 125 })
+    act(() =>
+    {
+      split.open({ kind: "file", key: "file", title: "Readme", source: { kind: "workspace", sessionId: "s1", path: "README.md" }, location: { line: 12 }, zoomPercent: 125 })
       expect(first.controller.isPreview(panelId)).toBe(true)
-      split.keepOpen('file')
-      split.open({ kind: 'commit', key: 'svn', title: 'Commit SVN', vcs: 'svn', scopeRoot: 'Q:/app', paths: ['README.md'] })
-      split.open({ kind: 'commit', key: 'git', title: 'Commit Git', vcs: 'git', scopeRoot: 'Q:/app' })
+      split.keepOpen("file")
+      split.open({ kind: "commit", key: "svn", title: "Commit SVN", vcs: "svn", scopeRoot: "Q:/app", paths: ["README.md"] })
+      split.open({ kind: "commit", key: "git", title: "Commit Git", vcs: "git", scopeRoot: "Q:/app" })
       split.resize(0.63)
-      split.activate('file')
-      sidebar.open('directoryExplorer')
+      split.activate("file")
+      sidebar.open("directoryExplorer")
       sidebar.resize(370)
-      if (save === 'shutdown') first.controller.dispose()
+      if (save === "shutdown") first.controller.dispose()
     })
-    const expected = first.view.getByTestId('split-state').textContent
-    const expectedSidebar = first.view.getByTestId('sidebar-state').textContent
-    if (save === 'preview replacement') {
-      await act(() => first.controller.openPanel('terminal', 'Other', { sessionId: 's2' }, undefined, { preview: true }))
-      expect(first.view.getByTestId('split-state').textContent).not.toBe(expected)
-      await act(() => first.controller.openPanel('terminal', 'Session', { sessionId: 's1' }, undefined, { preview: true }))
-      expect(first.view.getByTestId('split-state').textContent).toBe(expected)
-      expect(first.view.getByTestId('sidebar-state').textContent).toBe(expectedSidebar)
+    const expected = first.view.getByTestId("split-state").textContent
+    const expectedSidebar = first.view.getByTestId("sidebar-state").textContent
+    if (save === "preview replacement")
+    {
+      await act(() => first.controller.openPanel("terminal", "Other", { sessionId: "s2" }, undefined, { preview: true }))
+      expect(first.view.getByTestId("split-state").textContent).not.toBe(expected)
+      await act(() => first.controller.openPanel("terminal", "Session", { sessionId: "s1" }, undefined, { preview: true }))
+      expect(first.view.getByTestId("split-state").textContent).toBe(expected)
+      expect(first.view.getByTestId("sidebar-state").textContent).toBe(expectedSidebar)
       expect(first.controller.isPreview(panelId)).toBe(true)
       first.view.unmount()
       return
@@ -149,15 +158,16 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     const saved = first.saved.at(-1)!
     first.view.unmount()
     const second = mount(saved)
-    await waitFor(() => expect(second.view.getByTestId('split-state').textContent).toBe(expected))
-    expect(second.view.getByTestId('sidebar-state').textContent).toBe(expectedSidebar)
+    await waitFor(() => expect(second.view.getByTestId("split-state").textContent).toBe(expected))
+    expect(second.view.getByTestId("sidebar-state").textContent).toBe(expectedSidebar)
     expect((JSON.parse(expected) as { items: unknown[] }).items).toHaveLength(3)
     second.view.unmount()
   })
 
-  it('moves the only active marker when dockview activates another tab', async () => {
+  it("moves the only active marker when dockview activates another tab", async () =>
+  {
     const { registry, controller, commands, panelFocus } = wiring()
-    const attach = vi.spyOn(controller, 'attach')
+    const attach = vi.spyOn(controller, "attach")
     const { container } = render(
       <TabDecorationsProvider store={new TabDecorationsStore()}>
         <TabsHost
@@ -173,16 +183,17 @@ describe('app-client-ui/renderer/widgets/tabs/tabsHost', () => {
     await waitFor(() => expect(attach).toHaveBeenCalledTimes(1))
     const api: DockviewApi = attach.mock.calls[0][0]
     const activeTitles = (): string[] => [
-      ...container.querySelectorAll('.jamat-tab.is-active .jamat-tab__title'),
-    ].map((title) => title.textContent ?? '')
+      ...container.querySelectorAll(".jamat-tab.is-active .jamat-tab__title"),
+    ].map((title) => title.textContent ?? "")
 
-    act(() => {
-      api.addPanel({ id: 'panel-a', component: 'welcome', title: 'A' })
-      api.addPanel({ id: 'panel-b', component: 'welcome', title: 'B' })
+    act(() =>
+    {
+      api.addPanel({ id: "panel-a", component: "welcome", title: "A" })
+      api.addPanel({ id: "panel-b", component: "welcome", title: "B" })
     })
-    await waitFor(() => expect(activeTitles()).toEqual(['B']))
+    await waitFor(() => expect(activeTitles()).toEqual(["B"]))
 
-    act(() => api.getPanel('panel-a')?.api.setActive())
-    await waitFor(() => expect(activeTitles()).toEqual(['A']))
+    act(() => api.getPanel("panel-a")?.api.setActive())
+    await waitFor(() => expect(activeTitles()).toEqual(["A"]))
   })
 })

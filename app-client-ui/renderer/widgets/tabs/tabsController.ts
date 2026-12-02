@@ -6,10 +6,10 @@ import type {
   DockviewIDisposable,
   IDockviewPanel,
   SerializedDockview,
-} from 'dockview'
+} from "dockview"
 
-import { ErrorText } from '../../../shared/errorText'
-import { TerminalTargetCodec } from '../../../shared/terminalTarget'
+import { ErrorText } from "../../../shared/errorText"
+import { TerminalTargetCodec } from "../../../shared/terminalTarget"
 import type {
   ClaimPanelResult,
   ReconcilePanelsResult,
@@ -18,22 +18,22 @@ import type {
   TabTransferLease,
   TabTransferPayload,
   WorkspacePanelPresence,
-} from '../../../shared/tabTransfer'
-import { PanelKeysConst, TabTransferDrag } from '../../../shared/tabTransfer'
-import { WorkspaceSaveLimits } from '../workspaceSaveLimits'
-import type { PanelOpenOutcome } from '../../shell/appShell.types'
-import type { PanelRegistry } from './panelRegistry'
-import { PanelFocusHistory } from './panelFocusHistory'
-import { type MoveDirection, type TabGroupBox, TabGroupNeighbour } from './tabGroupNeighbour'
+} from "../../../shared/tabTransfer"
+import { PanelKeysConst, TabTransferDrag } from "../../../shared/tabTransfer"
+import { WorkspaceSaveLimits } from "../workspaceSaveLimits"
+import type { PanelOpenOutcome } from "../../shell/appShell.types"
+import type { PanelRegistry } from "./panelRegistry"
+import { PanelFocusHistory } from "./panelFocusHistory"
+import { type MoveDirection, type TabGroupBox, TabGroupNeighbour } from "./tabGroupNeighbour"
 
-type LayoutWrite = { kind: 'save'; layout: string } | { kind: 'clear' }
+type LayoutWrite = { kind: "save"; layout: string } | { kind: "clear" }
 
 /**
  * The two directions this shell splits in; dockview's own vocabulary for the second one is 'below'.
  * A subset of the four a panel MOVES in rather than a list of its own, so the two cannot drift and
  * `positionOf` answers both.
  */
-export type SplitDirection = Extract<MoveDirection, 'right' | 'below'>
+export type SplitDirection = Extract<MoveDirection, "right" | "below">
 
 export interface TabsControllerPorts {
   registry: PanelRegistry
@@ -72,7 +72,8 @@ export interface TabsControllerPorts {
  * serialized against it, a failed restore never overwrites the document it failed to read, and
  * closing a tab hides a panel and never ends a runtime.
  */
-export class TabsController {
+export class TabsController
+{
   private api: DockviewApi | null = null
   /**
    * What this controller is listening to on the api it is attached to. One list rather than seven
@@ -104,29 +105,34 @@ export class TabsController {
   private receivingTransferCount = 0
 
     private readonly ports: TabsControllerPorts
-constructor(ports: TabsControllerPorts) {
+constructor(ports: TabsControllerPorts)
+{
     this.ports = ports
   }
 
-  attach(api: DockviewApi): void {
+  attach(api: DockviewApi): void
+  {
     // The previous subscriptions go with the api they were made on: two live ones would save every
     // layout change twice, and the second write would be the one nobody looked for.
     this.releaseSubscriptions()
     this.api = api
     this.setPreviewPanelId(this.previewPanelId)
-    this.subscriptions.push(api.onDidLayoutChange(() => {
+    this.subscriptions.push(api.onDidLayoutChange(() =>
+    {
       this.scheduleSave()
       this.notifyPanels()
     }))
     // Its own event, though `onDidLayoutChange` carries it too: that one also fires for every
     // splitter drag and every panel added, and what hangs off this one redraws on the answer.
-    this.subscriptions.push(api.onDidActivePanelChange(() => {
+    this.subscriptions.push(api.onDidActivePanelChange(() =>
+    {
       this.recordActivePanel()
       this.notifyActivePanel()
     }))
-    this.subscriptions.push(api.onDidRemovePanel((panel) => {
+    this.subscriptions.push(api.onDidRemovePanel((panel) =>
+    {
       void this.ports.releasePanel(panel.id)
-        .catch((error: unknown) => this.report('Panel ownership could not be released', error))
+        .catch((error: unknown) => this.report("Panel ownership could not be released", error))
       this.focusHistory.removed(panel.id)
       // Every way a panel leaves passes here: the cross, a replacement, a transfer out, close-others
       // and the reset. One line, instead of the same line on each of those paths.
@@ -136,7 +142,8 @@ constructor(ports: TabsControllerPorts) {
     // A tab someone MOVED is a tab someone decided to keep: dockview reports the move once it has
     // happened, unlike `onWillDragPanel`, which fires on a drag that may still be abandoned.
     this.subscriptions.push(api.onDidMovePanel((event) => this.keepOpen(event.panel.id)))
-    this.subscriptions.push(api.onWillDragPanel((event) => {
+    this.subscriptions.push(api.onWillDragPanel((event) =>
+    {
       if (event.panel.view.contentComponent === PanelKeysConst.welcome)
         return
       const dataTransfer = event.nativeEvent.dataTransfer
@@ -144,37 +151,42 @@ constructor(ports: TabsControllerPorts) {
         return
       const token = crypto.randomUUID()
       TabTransferDrag.write(dataTransfer, token)
-      dataTransfer.effectAllowed = 'move'
+      dataTransfer.effectAllowed = "move"
       void this.ports.tabDragStarted(token, this.transferPayload(event.panel.id))
-        .catch((error: unknown) => this.report('Tab drag could not be registered', error))
+        .catch((error: unknown) => this.report("Tab drag could not be registered", error))
     }))
-    this.subscriptions.push(api.onUnhandledDragOverEvent((event) => {
+    this.subscriptions.push(api.onUnhandledDragOverEvent((event) =>
+    {
       if (TabTransferDrag.mayContainToken(event.nativeEvent.dataTransfer))
         event.accept()
     }))
-    this.subscriptions.push(api.onDidDrop((event) => {
+    this.subscriptions.push(api.onDidDrop((event) =>
+    {
       const token = TabTransferDrag.tokenOf(event.nativeEvent.dataTransfer)
       if (token !== null)
         void this.receiveTransfer(token, TabsController.placementOf(event))
-          .catch((error: unknown) => this.report('Tab transfer failed', error))
+          .catch((error: unknown) => this.report("Tab transfer failed", error))
     }))
     this.notifyPanels()
   }
 
-  private recordActivePanel(): void {
+  private recordActivePanel(): void
+  {
     const panel = this.api?.activePanel
     if (this.removingCount === 0 && panel && panel.view.contentComponent !== PanelKeysConst.welcome)
       this.focusHistory.visited(panel.id)
   }
 
-  private notifyActivePanel(): void {
+  private notifyActivePanel(): void
+  {
     if (this.indexReady && this.receivingTransferCount === 0)
       void this.ports.setActivePanel(this.indexedActivePanelId())
-        .catch((error: unknown) => this.report('Active panel could not be published', error))
+        .catch((error: unknown) => this.report("Active panel could not be published", error))
   }
 
   /** Panel ids are derived, not random: reopening the same thing must find the same panel. */
-  static panelIdOf(key: string, params: Record<string, unknown>): string {
+  static panelIdOf(key: string, params: Record<string, unknown>): string
+  {
     return `${key}:${JSON.stringify(params)}`
   }
 
@@ -187,7 +199,8 @@ constructor(ports: TabsControllerPorts) {
     panelId: string,
     params?: Record<string, unknown>,
     title?: string,
-  ): boolean {
+  ): boolean
+  {
     const panel = this.api?.getPanel(panelId)
     if (!panel)
       return false
@@ -200,7 +213,8 @@ constructor(ports: TabsControllerPorts) {
   applyPanelParameters(
     panelId: string,
     merge: (params: Record<string, unknown>) => Record<string, unknown>,
-  ): boolean {
+  ): boolean
+  {
     const panel = this.api?.getPanel(panelId)
     if (!panel)
       return false
@@ -212,37 +226,45 @@ constructor(ports: TabsControllerPorts) {
   }
 
   /** For `useSyncExternalStore` in the tab; the snapshot is `isPreview`, which is a primitive. */
-  subscribePreview(listener: () => void): () => void {
+  subscribePreview(listener: () => void): () => void
+  {
     this.previewListeners.add(listener)
-    return () => {
+    return () =>
+    {
       this.previewListeners.delete(listener)
     }
   }
 
-  subscribePanels(listener: () => void): () => void {
+  subscribePanels(listener: () => void): () => void
+  {
     this.panelListeners.add(listener)
     return () => { this.panelListeners.delete(listener) }
   }
 
-  openPanels(): readonly WorkspacePanelPresence[] {
+  openPanels(): readonly WorkspacePanelPresence[]
+  {
     return this.api === null ? [] : this.inventoryWithoutWelcome()
   }
 
-  private notifyPanels(): void {
+  private notifyPanels(): void
+  {
     for (const listener of this.panelListeners) listener()
   }
 
-  isPreview(panelId: string): boolean {
+  isPreview(panelId: string): boolean
+  {
     return this.previewPanelId === panelId
   }
 
   /** Promotion: the tab stops being provisional and stays until someone closes it. */
-  keepOpen(panelId: string): void {
+  keepOpen(panelId: string): void
+  {
     if (panelId === this.previewPanelId)
       this.setPreviewPanelId(null)
   }
 
-  private setPreviewPanelId(next: string | null): void {
+  private setPreviewPanelId(next: string | null): void
+  {
     const changed = next !== this.previewPanelId
     this.previewPanelId = next
     if (changed)
@@ -257,9 +279,11 @@ constructor(ports: TabsControllerPorts) {
     panelId?: string,
     /** `inPlaceOf`: the panel whose place in its group a new panel takes, wherever that group is. */
     options?: { preview?: true; activate?: boolean; inPlaceOf?: string; preservePreview?: true },
-  ): Promise<PanelOpenOutcome> {
+  ): Promise<PanelOpenOutcome>
+  {
     let granted: string | null = null
-    try {
+    try
+    {
       this.ports.registry.assertComponent(key)
       const resolvedPanelId = panelId ?? TabsController.panelIdOf(key, params)
       const remembered = this.closedPanelParameters.get(resolvedPanelId)
@@ -272,29 +296,31 @@ constructor(ports: TabsControllerPorts) {
       )
       const api = this.requireApi()
       const existing = api.getPanel(presence.panelId)
-      if (existing) {
+      if (existing)
+      {
         this.closedPanelParameters.delete(presence.panelId)
         return this.focusExisting(existing, presence.panelId, title, params, panelId !== undefined, options)
       }
       // A hand-off follows a collapse in the background, so it never raises the window that owns the
       // session already.
       const claim = await this.ports.claimPanel(presence, options?.inPlaceOf === undefined ? options?.activate : false)
-      if (claim.kind === 'owned')
+      if (claim.kind === "owned")
         return {
-          kind: 'focusedExisting',
+          kind: "focusedExisting",
           panelId: claim.panelId,
           windowId: claim.windowId,
         }
-      else if (claim.kind === 'refused')
-        return { kind: 'failed', detail: claim.detail }
-      else if (claim.kind !== 'granted')
+      else if (claim.kind === "refused")
+        return { kind: "failed", detail: claim.detail }
+      else if (claim.kind !== "granted")
         throw new Error(`Unknown panel claim result: ${JSON.stringify(claim)}`)
       granted = presence.panelId
       // The claim was awaited, and a second click on the same row arrives during exactly that gap.
       // Whoever got here first has already added this panel, and dockview refuses a duplicate id;
       // the claim is not released, because that first panel is live and holds it.
       const raced = api.getPanel(presence.panelId)
-      if (raced) {
+      if (raced)
+      {
         granted = null
         this.closedPanelParameters.delete(presence.panelId)
         return this.focusExisting(raced, presence.panelId, title, params, panelId !== undefined, options)
@@ -306,7 +332,7 @@ constructor(ports: TabsControllerPorts) {
         ? this.replacementPositionOf(oldPreviewId)
         : TabsController.placeOf(api.getPanel(options.inPlaceOf))
       if (options?.inPlaceOf !== undefined && position === null)
-        throw new Error('The tab it was to replace has closed')
+        throw new Error("The tab it was to replace has closed")
       const opening = this.openingOf(options)
       const focused = api.activePanel
       api.addPanel({
@@ -320,7 +346,8 @@ constructor(ports: TabsControllerPorts) {
       this.closedPanelParameters.delete(presence.panelId)
       if (options?.inPlaceOf !== undefined)
         this.giveFocusBack(focused, options.inPlaceOf, presence.panelId)
-      if (opening.preview) {
+      if (opening.preview)
+      {
         // The new flag is set BEFORE the old panel goes, so the cleanup in `onDidRemovePanel` -
         // which only fires on a matching id - cannot wipe the one just written. The close carries
         // its own catch: losing the old tab must not turn an open that SUCCEEDED into a failure,
@@ -329,23 +356,26 @@ constructor(ports: TabsControllerPorts) {
         this.setPreviewPanelId(presence.panelId)
         const oldPreview = options?.inPlaceOf === undefined && oldPreviewId !== null && oldPreviewId !== presence.panelId
           ? api.getPanel(oldPreviewId) : undefined
-        if (oldPreview) {
+        if (oldPreview)
+        {
           this.focusHistory.replaced(oldPreview.id, {
             key: oldPreview.view.contentComponent,
             title: oldPreview.title ?? this.ports.registry.titleOf(oldPreview.view.contentComponent),
             params: { ...(oldPreview.params ?? {}) },
           })
           await this.hidePanel(oldPreview.id)
-            .catch((error: unknown) => this.report('The previous preview tab could not be closed', error))
+            .catch((error: unknown) => this.report("The previous preview tab could not be closed", error))
         }
       }
-      return { kind: 'opened', panelId: presence.panelId }
-    } catch (error) {
+      return { kind: "opened", panelId: presence.panelId }
+    }
+    catch (error)
+    {
       if (granted !== null)
         await this.ports.releasePanel(granted)
           .catch((releaseError: unknown) =>
-            this.report('Panel ownership could not be released', releaseError))
-      return { kind: 'failed', detail: ErrorText.of(error) }
+            this.report("Panel ownership could not be released", releaseError))
+      return { kind: "failed", detail: ErrorText.of(error) }
     }
   }
 
@@ -362,8 +392,10 @@ constructor(ports: TabsControllerPorts) {
     params: Record<string, unknown>,
     rewrite: boolean,
     options?: { preview?: true; activate?: boolean; inPlaceOf?: string; preservePreview?: true },
-  ): PanelOpenOutcome {
-    if (rewrite) {
+  ): PanelOpenOutcome
+  {
+    if (rewrite)
+    {
       panel.api.updateParameters(params)
       panel.api.setTitle(title)
     }
@@ -374,7 +406,7 @@ constructor(ports: TabsControllerPorts) {
       this.giveFocusBack(focused, options.inPlaceOf, panelId)
     if (!opening.preview && options?.preservePreview !== true && panelId === this.previewPanelId)
       this.setPreviewPanelId(null)
-    return { kind: 'opened', panelId }
+    return { kind: "opened", panelId }
   }
 
   /**
@@ -384,7 +416,8 @@ constructor(ports: TabsControllerPorts) {
    */
   private openingOf(
     options?: { preview?: true; activate?: boolean; inPlaceOf?: string },
-  ): { preview: boolean; activate: boolean } {
+  ): { preview: boolean; activate: boolean }
+  {
     if (options?.inPlaceOf === undefined)
       return { preview: options?.preview === true, activate: options?.activate !== false }
     const outgoing = this.api?.getPanel(options.inPlaceOf)
@@ -398,14 +431,16 @@ constructor(ports: TabsControllerPorts) {
    * Showing a panel in a group that is not the focused one moves the focus there, so a hand-off gives
    * it back to the panel that had it, unless that was the outgoing tab or the focus has moved since.
    */
-  private giveFocusBack(focused: IDockviewPanel | undefined, inPlaceOf: string, activated: string): void {
+  private giveFocusBack(focused: IDockviewPanel | undefined, inPlaceOf: string, activated: string): void
+  {
     const api = this.api
     if (!api || focused === undefined || focused.id === inPlaceOf || api.activePanel?.id !== activated)
       return
     api.getPanel(focused.id)?.api.setActive()
   }
 
-  focusPanelContent(panelId: string): void {
+  focusPanelContent(panelId: string): void
+  {
     if (this.activePanelId() === panelId) this.ports.focusPanelContent?.(panelId)
   }
 
@@ -414,7 +449,8 @@ constructor(ports: TabsControllerPorts) {
    * jump while someone reads down the tree. Only when that tab is in the group being looked at -
    * anywhere else the new panel belongs where any other new panel would go.
    */
-  private replacementPositionOf(oldPreviewId: string | null): AddPanelPositionOptions | null {
+  private replacementPositionOf(oldPreviewId: string | null): AddPanelPositionOptions | null
+  {
     if (oldPreviewId === null)
       return null
     const api = this.requireApi()
@@ -424,12 +460,13 @@ constructor(ports: TabsControllerPorts) {
     return TabsController.placeOf(old)
   }
 
-  private static placeOf(panel: IDockviewPanel | undefined): AddPanelPositionOptions | null {
+  private static placeOf(panel: IDockviewPanel | undefined): AddPanelPositionOptions | null
+  {
     if (!panel)
       return null
     return {
       referenceGroup: panel.group,
-      direction: 'within',
+      direction: "within",
       index: panel.group.panels.indexOf(panel),
     }
   }
@@ -445,25 +482,28 @@ constructor(ports: TabsControllerPorts) {
     key: string,
     title: string,
     params: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<void>
+  {
     if (!this.api?.getPanel(panelId))
       return
     const outcome = await this.openPanel(key, title, params, undefined, { inPlaceOf: panelId })
     // A run tab that closed while the claim was answered has nothing left to hand over.
-    if (outcome.kind === 'failed' && this.api?.getPanel(panelId))
+    if (outcome.kind === "failed" && this.api?.getPanel(panelId))
       this.ports.reportError(`The tab could not be handed to ${title}: ${outcome.detail}`)
     await this.hidePanel(panelId, { silent: true })
   }
 
   /** The one way in, so a reset, a failed restore and the watermark all open the same panel. */
-  openWelcome(): void {
+  openWelcome(): void
+  {
     const api = this.api
     if (!api)
       return
     const params = {}
     const id = TabsController.panelIdOf(PanelKeysConst.welcome, params)
     const existing = api.getPanel(id)
-    if (existing) {
+    if (existing)
+    {
       existing.api.setActive()
       return
     }
@@ -476,7 +516,8 @@ constructor(ports: TabsControllerPorts) {
   }
 
   /** Moves the ACTIVE panel into a new group beside its own, through the public move API. */
-  splitActivePanel(direction: SplitDirection): void {
+  splitActivePanel(direction: SplitDirection): void
+  {
     const api = this.api
     const panel = api?.activePanel
     if (!api || !panel)
@@ -493,14 +534,16 @@ constructor(ports: TabsControllerPorts) {
    * does. V1's behaviour and V1's keys: the first press in a single-group window makes the second
    * group, and every press after that walks the panel across the ones already there.
    */
-  moveActivePanelInDirection(direction: MoveDirection): void {
+  moveActivePanelInDirection(direction: MoveDirection): void
+  {
     const api = this.api
     const panel = api?.activePanel
     if (!api || !panel)
       return
     const neighbour = TabsController.neighbourOf(panel.group, direction, api.groups)
-    if (neighbour !== null) {
-      panel.api.moveTo({ group: neighbour, position: 'center' })
+    if (neighbour !== null)
+    {
+      panel.api.moveTo({ group: neighbour, position: "center" })
       return
     }
     // Nothing that way, so the panel leaves its own group instead - which it can only do if it
@@ -519,7 +562,8 @@ constructor(ports: TabsControllerPorts) {
    * another window, dropping one the index refused - and those parameters are not remembered for a
    * re-open, because nobody closed that tab meaning to come back to it.
    */
-  async hidePanel(panelId: string, options?: { silent?: true }): Promise<void> {
+  async hidePanel(panelId: string, options?: { silent?: true }): Promise<void>
+  {
     await this.hide(panelId, options?.silent === true, true)
   }
 
@@ -527,7 +571,8 @@ constructor(ports: TabsControllerPorts) {
    * `followHistory`: the panel in front closing brings back the one in front before it. Bulk closes
    * (close others, reset, restore rejections, transfer rollback) pass false and take the neighbour.
    */
-  private async hide(panelId: string, silent: boolean, followHistory: boolean): Promise<void> {
+  private async hide(panelId: string, silent: boolean, followHistory: boolean): Promise<void>
+  {
     const api = this.api
     if (!api?.getPanel(panelId))
       return
@@ -544,11 +589,14 @@ constructor(ports: TabsControllerPorts) {
     const neighbour = index >= 0 ? siblings[index + 1] ?? siblings[index - 1] : undefined
     const remembered = silent ? null : { ...(panel.params ?? {}) }
     this.removingCount += 1
-    try {
+    try
+    {
       api.removePanel(panel)
       if (wasActive && previous === null && neighbour && api.getPanel(neighbour.id))
         neighbour.api.setActive()
-    } finally {
+    }
+    finally
+    {
       this.removingCount -= 1
     }
     if (remembered !== null)
@@ -562,19 +610,22 @@ constructor(ports: TabsControllerPorts) {
    * The panel in front before `panelId`: one still open, or a replaced preview reopened in the leaving
    * panel's place. Entries that can no longer come back leave the history on the way.
    */
-  private async previousOf(panelId: string): Promise<IDockviewPanel | null> {
+  private async previousOf(panelId: string): Promise<IDockviewPanel | null>
+  {
     const api = this.requireApi()
-    for (const entry of this.focusHistory.before(panelId)) {
+    for (const entry of this.focusHistory.before(panelId))
+    {
       const open = api.getPanel(entry.panelId)
       if (open)
         return open
       const reopen = entry.reopen
-      if (reopen === null || !this.ports.mayReopen(this.presenceOf(reopen.key, reopen.title, reopen.params, entry.panelId))) {
+      if (reopen === null || !this.ports.mayReopen(this.presenceOf(reopen.key, reopen.title, reopen.params, entry.panelId)))
+      {
         this.focusHistory.forget(entry.panelId)
         continue
       }
       const outcome = await this.openPanel(reopen.key, reopen.title, reopen.params, entry.panelId, { inPlaceOf: panelId })
-      const reopened = outcome.kind === 'opened' ? api.getPanel(outcome.panelId) : undefined
+      const reopened = outcome.kind === "opened" ? api.getPanel(outcome.panelId) : undefined
       if (reopened)
         return reopened
       this.focusHistory.forget(entry.panelId)
@@ -585,11 +636,13 @@ constructor(ports: TabsControllerPorts) {
   }
 
   /** What every surface that names no panel means: the menu, the accelerators, the context menu. */
-  activePanelId(): string | null {
+  activePanelId(): string | null
+  {
     return this.api?.activePanel?.id ?? null
   }
 
-  keyOf(panelId: string): string | null {
+  keyOf(panelId: string): string | null
+  {
     return this.api?.getPanel(panelId)?.view.contentComponent ?? null
   }
 
@@ -598,9 +651,10 @@ constructor(ports: TabsControllerPorts) {
    * on a real difference: every window applies every snapshot, so a write without the comparison
    * would have two windows re-saving their layouts for names that already match.
    */
-  applySessionTitles(titles: readonly { sessionId: string; tabTitle: string }[]): void {
+  applySessionTitles(titles: readonly { sessionId: string; tabTitle: string }[]): void
+  {
     this.applyTerminalTitles(new Map(titles.map((title) => [
-      TerminalTargetCodec.key({ kind: 'local', sessionId: title.sessionId }),
+      TerminalTargetCodec.key({ kind: "local", sessionId: title.sessionId }),
       title.tabTitle,
     ])))
   }
@@ -608,10 +662,11 @@ constructor(ports: TabsControllerPorts) {
   applyRemoteSessionTitles(endpoints: readonly {
     remoteEndpointId: string
     titles: readonly { sessionId: string; tabTitle: string }[]
-  }[]): void {
+  }[]): void
+  {
     this.applyTerminalTitles(new Map(endpoints.flatMap((endpoint) => endpoint.titles.map((title) => [
       TerminalTargetCodec.key({
-        kind: 'remote',
+        kind: "remote",
         remoteEndpointId: endpoint.remoteEndpointId,
         sessionId: title.sessionId,
       }),
@@ -619,8 +674,10 @@ constructor(ports: TabsControllerPorts) {
     ]))))
   }
 
-  private applyTerminalTitles(byTarget: ReadonlyMap<string, string>): void {
-    for (const panel of this.api?.panels ?? []) {
+  private applyTerminalTitles(byTarget: ReadonlyMap<string, string>): void
+  {
+    for (const panel of this.api?.panels ?? [])
+    {
       if (panel.view.contentComponent !== PanelKeysConst.terminal)
         continue
       const reading = TerminalTargetCodec.read(panel.params)
@@ -632,12 +689,13 @@ constructor(ports: TabsControllerPorts) {
     }
   }
 
-  transferPayload(panelId: string): TabTransferPayload {
+  transferPayload(panelId: string): TabTransferPayload
+  {
     const panel = this.requireApi().getPanel(panelId)
     if (!panel)
       throw new Error(`Unknown panel: ${panelId}`)
     if (panel.view.contentComponent === PanelKeysConst.welcome)
-      throw new Error('The welcome panel cannot be transferred')
+      throw new Error("The welcome panel cannot be transferred")
     return this.presenceOf(
       panel.view.contentComponent,
       panel.title ?? this.ports.registry.titleOf(panel.view.contentComponent),
@@ -646,22 +704,25 @@ constructor(ports: TabsControllerPorts) {
     )
   }
 
-  async moveActivePanel(target: TabMoveTarget): Promise<void> {
+  async moveActivePanel(target: TabMoveTarget): Promise<void>
+  {
     const panelId = this.activePanelId()
     if (panelId === null || this.keyOf(panelId) === PanelKeysConst.welcome)
       return
     await this.ports.movePanel(this.transferPayload(panelId), target)
   }
 
-  hasOnlyWelcome(): boolean {
+  hasOnlyWelcome(): boolean
+  {
     const panels = this.api?.panels ?? []
     return panels.length === 1
       && panels[0]?.view.contentComponent === PanelKeysConst.welcome
   }
 
-  addTransferredPanel(panel: TabTransferPayload, placement: TabDropPlacement): void {
+  addTransferredPanel(panel: TabTransferPayload, placement: TabDropPlacement): void
+  {
     if (panel.key === PanelKeysConst.welcome)
-      throw new Error('The welcome panel cannot be transferred')
+      throw new Error("The welcome panel cannot be transferred")
     this.ports.registry.assertComponent(panel.key)
     const api = this.requireApi()
     if (api.getPanel(panel.panelId))
@@ -676,11 +737,13 @@ constructor(ports: TabsControllerPorts) {
     })
   }
 
-  async removeTransferred(panelId: string): Promise<void> {
+  async removeTransferred(panelId: string): Promise<void>
+  {
     await this.hide(panelId, true, false)
   }
 
-  async receiveTransfer(token: string, placement: TabDropPlacement): Promise<void> {
+  async receiveTransfer(token: string, placement: TabDropPlacement): Promise<void>
+  {
     const lease = await this.ports.transferPrepare(token)
     if (lease === null)
       return
@@ -688,46 +751,64 @@ constructor(ports: TabsControllerPorts) {
     let added = false
     let welcomeRemoved = false
     this.receivingTransferCount += 1
-    try {
+    try
+    {
       this.addTransferredPanel(lease.panel, placement)
       added = true
-      if (hadSolitaryWelcome) {
+      if (hadSolitaryWelcome)
+      {
         this.removeWelcomeSilently()
         welcomeRemoved = true
       }
       await this.flushLayoutOrThrow()
       await this.ports.transferCommit(token)
-    } catch (error) {
-      try {
+    }
+    catch (error)
+    {
+      try
+      {
         await this.ports.transferAbort(token)
-      } catch (abortError) {
-        this.report('Tab transfer abort failed', abortError)
+      }
+      catch (abortError)
+      {
+        this.report("Tab transfer abort failed", abortError)
       }
       if (added)
-        try {
+        try
+        {
           await this.removeTransferred(lease.panel.panelId)
-        } catch (removeError) {
-          this.report('Transferred panel rollback failed', removeError)
         }
-      try {
-        if (this.panelCount() === 0) {
+        catch (removeError)
+        {
+          this.report("Transferred panel rollback failed", removeError)
+        }
+      try
+      {
+        if (this.panelCount() === 0)
+        {
           await this.clearLayoutOrThrow()
           if (welcomeRemoved)
             this.openWelcome()
-        } else
+        }
+        else
           await this.flushLayoutOrThrow()
-      } catch (layoutError) {
-        this.report('Transferred panel layout rollback failed', layoutError)
+      }
+      catch (layoutError)
+      {
+        this.report("Transferred panel layout rollback failed", layoutError)
       }
       throw error
-    } finally {
+    }
+    finally
+    {
       this.receivingTransferCount -= 1
       if (this.receivingTransferCount === 0)
         this.notifyActivePanel()
     }
   }
 
-  async closeOtherPanels(panelId: string): Promise<void> {
+  async closeOtherPanels(panelId: string): Promise<void>
+  {
     const api = this.api
     if (!api)
       return
@@ -738,7 +819,8 @@ constructor(ports: TabsControllerPorts) {
     api.getPanel(panelId)?.api.setActive()
   }
 
-  toggleMaximizeActiveGroup(): void {
+  toggleMaximizeActiveGroup(): void
+  {
     const api = this.api
     if (!api)
       return
@@ -748,7 +830,8 @@ constructor(ports: TabsControllerPorts) {
       api.maximizeGroup(api.activePanel)
   }
 
-  async resetLayout(): Promise<void> {
+  async resetLayout(): Promise<void>
+  {
     const api = this.api
     if (!api)
       return
@@ -763,25 +846,31 @@ constructor(ports: TabsControllerPorts) {
    * `failed` carries the main process's own read failure, so one latch covers both halves: a file
    * this side could not parse and a file the other side could not read.
    */
-  private restoreLayout(saved: string | null, failed: boolean): void {
+  private restoreLayout(saved: string | null, failed: boolean): void
+  {
     const api = this.api
     if (!api)
       return
-    if (failed) {
+    if (failed)
+    {
       this.restoreFailed = true
-      this.ports.reportError('Saved layout could not be read; this session will not overwrite it')
+      this.ports.reportError("Saved layout could not be read; this session will not overwrite it")
       this.openWelcome()
       return
     }
-    if (!saved) {
+    if (!saved)
+    {
       this.openWelcome()
       return
     }
-    try {
+    try
+    {
       api.fromJSON(JSON.parse(saved) as SerializedDockview)
       this.persistedLayout = saved
       return
-    } catch (error) {
+    }
+    catch (error)
+    {
       this.restoreFailed = true
       this.ports.reportError(
         `Layout restore failed; saved data was preserved: ${ErrorText.of(error)}`,
@@ -790,9 +879,11 @@ constructor(ports: TabsControllerPorts) {
     }
   }
 
-  async restoreAndReconcile(saved: string | null, failed: boolean): Promise<void> {
+  async restoreAndReconcile(saved: string | null, failed: boolean): Promise<void>
+  {
     this.restoreLayout(saved, failed)
-    if (this.restoreFailed) {
+    if (this.restoreFailed)
+    {
       this.indexReady = true
       await this.ports.setActivePanel(null)
       return
@@ -800,21 +891,25 @@ constructor(ports: TabsControllerPorts) {
     const answer = await this.ports.reconcilePanels(this.inventoryWithoutWelcome())
     for (const panelId of answer.rejectedPanelIds)
       await this.hide(panelId, true, false)
-    if (this.inventoryWithoutWelcome().length === 0) {
+    if (this.inventoryWithoutWelcome().length === 0)
+    {
       this.removeWelcomeSilently()
       await this.clearLayoutOrThrow()
       this.openWelcome()
-    } else if (answer.rejectedPanelIds.length > 0)
+    }
+    else if (answer.rejectedPanelIds.length > 0)
       await this.flushLayoutOrThrow()
     this.indexReady = true
     await this.ports.setActivePanel(this.indexedActivePanelId())
   }
 
-  panelCount(): number {
+  panelCount(): number
+  {
     return this.api?.panels.length ?? 0
   }
 
-  removeWelcomeSilently(): void {
+  removeWelcomeSilently(): void
+  {
     const api = this.api
     if (!api)
       return
@@ -823,31 +918,35 @@ constructor(ports: TabsControllerPorts) {
         api.removePanel(panel)
   }
 
-  async flushLayoutOrThrow(): Promise<void> {
+  async flushLayoutOrThrow(): Promise<void>
+  {
     this.cancelPendingSave()
     if (this.restoreFailed)
-      throw new Error('Layout writes are disabled after a failed restore')
-    for (;;) {
+      throw new Error("Layout writes are disabled after a failed restore")
+    for (;;)
+    {
       if (this.panelCount() === 0)
-        throw new Error('Empty layout requires clearLayoutOrThrow')
+        throw new Error("Empty layout requires clearLayoutOrThrow")
       const api = this.requireApi()
       const serialized = JSON.stringify(api.toJSON())
-      await this.enqueueWrite({ kind: 'save', layout: serialized })
+      await this.enqueueWrite({ kind: "save", layout: serialized })
       if (JSON.stringify(api.toJSON()) === serialized)
         return
     }
   }
 
-  async clearLayoutOrThrow(): Promise<void> {
+  async clearLayoutOrThrow(): Promise<void>
+  {
     this.cancelPendingSave()
     if (this.panelCount() !== 0)
-      throw new Error('Cannot clear a non-empty workspace')
+      throw new Error("Cannot clear a non-empty workspace")
     if (this.restoreFailed)
-      throw new Error('Layout writes are disabled after a failed restore')
-    await this.enqueueWrite({ kind: 'clear' })
+      throw new Error("Layout writes are disabled after a failed restore")
+    await this.enqueueWrite({ kind: "clear" })
   }
 
-  dispose(): void {
+  dispose(): void
+  {
     this.releaseSubscriptions()
     this.cancelPendingSave()
     // Dockview buffers layout events, so the final parameter change may precede our save timer.
@@ -857,18 +956,21 @@ constructor(ports: TabsControllerPorts) {
   }
 
   /** Every subscription goes together, whichever way this controller lets go of its api. */
-  private releaseSubscriptions(): void {
+  private releaseSubscriptions(): void
+  {
     for (const subscription of this.subscriptions)
       subscription.dispose()
     this.subscriptions = []
   }
 
-  private scheduleSave(): void {
+  private scheduleSave(): void
+  {
     if (this.restoreFailed || !this.api)
       return
     if (this.saveTimer)
       clearTimeout(this.saveTimer)
-    this.saveTimer = setTimeout(() => {
+    this.saveTimer = setTimeout(() =>
+    {
       this.saveTimer = null
       this.persist()
     }, WorkspaceSaveLimits.debounceMilliseconds)
@@ -878,7 +980,8 @@ constructor(ports: TabsControllerPorts) {
    * The latch is read here rather than only where the timer is armed: a restore that fails while a
    * save is already pending must stop that save too, not only the ones scheduled after it.
    */
-  private persist(): void {
+  private persist(): void
+  {
     const api = this.api
     if (!api || this.restoreFailed)
       return
@@ -888,7 +991,8 @@ constructor(ports: TabsControllerPorts) {
     // the teardown. That is how a real workspace was lost here on 2026-08-03: three groups survived
     // in the grid with not one view left in them. Closing every tab by hand lands in the same shape
     // and costs one click to rebuild; the stored layout is worth more than that.
-    if (api.panels.length === 0) {
+    if (api.panels.length === 0)
+    {
       this.reportEmptyRefusal()
       return
     }
@@ -899,44 +1003,50 @@ constructor(ports: TabsControllerPorts) {
     // layout it has just restored and spends one of the ten recovery points on a byte-identical copy.
     if (serialized === this.persistedLayout)
       return
-    void this.enqueueWrite({ kind: 'save', layout: serialized })
-      .then(() => {
+    void this.enqueueWrite({ kind: "save", layout: serialized })
+      .then(() =>
+      {
         if (this.api && JSON.stringify(this.api.toJSON()) !== serialized)
           this.persist()
       })
-      .catch((error: unknown) => this.report('Layout could not be stored', error))
+      .catch((error: unknown) => this.report("Layout could not be stored", error))
   }
 
-  private enqueueWrite(write: LayoutWrite): Promise<void> {
-    const operation = this.writeTail.catch(() => undefined).then(async () => {
-      if (write.kind === 'save' && write.layout === this.persistedLayout)
+  private enqueueWrite(write: LayoutWrite): Promise<void>
+  {
+    const operation = this.writeTail.catch(() => undefined).then(async () =>
+    {
+      if (write.kind === "save" && write.layout === this.persistedLayout)
         return
-      const stored = write.kind === 'save'
+      const stored = write.kind === "save"
         ? await this.ports.saveLayout(write.layout)
         : await this.ports.clearLayout()
       if (!stored)
         throw new Error(`The main process refused layout ${write.kind}`)
-      this.persistedLayout = write.kind === 'save' ? write.layout : null
+      this.persistedLayout = write.kind === "save" ? write.layout : null
     })
     this.writeTail = operation
     return operation
   }
 
-  private cancelPendingSave(): void {
+  private cancelPendingSave(): void
+  {
     if (this.saveTimer)
       clearTimeout(this.saveTimer)
     this.saveTimer = null
   }
 
   /** Once per session: a teardown fires this on every panel it removes. */
-  private reportEmptyRefusal(): void {
+  private reportEmptyRefusal(): void
+  {
     if (this.emptyRefusalReported)
       return
     this.emptyRefusalReported = true
-    this.ports.reportError('Refusing to store an empty workspace; the saved layout was kept')
+    this.ports.reportError("Refusing to store an empty workspace; the saved layout was kept")
   }
 
-  private inventoryWithoutWelcome(): readonly WorkspacePanelPresence[] {
+  private inventoryWithoutWelcome(): readonly WorkspacePanelPresence[]
+  {
     const api = this.requireApi()
     return api.panels
       .filter((panel) => panel.view.contentComponent !== PanelKeysConst.welcome)
@@ -953,15 +1063,17 @@ constructor(ports: TabsControllerPorts) {
     title: string,
     params: Record<string, unknown>,
     panelId = TabsController.panelIdOf(key, params),
-  ): WorkspacePanelPresence {
+  ): WorkspacePanelPresence
+  {
     let sessionId: string | null = null
-    if (key === PanelKeysConst.terminal) {
+    if (key === PanelKeysConst.terminal)
+    {
       const reading = TerminalTargetCodec.read(params)
       if (reading === null)
         throw new Error(`A terminal panel requires a valid target: ${JSON.stringify(params)}`)
-      if (reading.target.kind === 'local')
+      if (reading.target.kind === "local")
         sessionId = reading.target.sessionId
-      else if (reading.target.kind === 'remote') return {
+      else if (reading.target.kind === "remote") return {
         panelId,
         key,
         title,
@@ -974,32 +1086,36 @@ constructor(ports: TabsControllerPorts) {
     return { panelId, key, title, params: { ...params }, sessionId }
   }
 
-  private indexedActivePanelId(): string | null {
+  private indexedActivePanelId(): string | null
+  {
     const panel = this.api?.activePanel
     if (!panel || panel.view.contentComponent === PanelKeysConst.welcome)
       return null
     return panel.id
   }
 
-  private requireApi(): DockviewApi {
+  private requireApi(): DockviewApi
+  {
     if (!this.api)
-      throw new Error('Tabs controller is not attached')
+      throw new Error("Tabs controller is not attached")
     return this.api
   }
 
-  private report(prefix: string, error: unknown): void {
+  private report(prefix: string, error: unknown): void
+  {
     this.ports.reportError(`${prefix}: ${ErrorText.of(error)}`)
   }
 
-  private static positionOf(direction: MoveDirection): 'left' | 'right' | 'top' | 'bottom' {
-    if (direction === 'right')
-      return 'right'
-    else if (direction === 'below')
-      return 'bottom'
-    else if (direction === 'left')
-      return 'left'
-    else if (direction === 'above')
-      return 'top'
+  private static positionOf(direction: MoveDirection): "left" | "right" | "top" | "bottom"
+  {
+    if (direction === "right")
+      return "right"
+    else if (direction === "below")
+      return "bottom"
+    else if (direction === "left")
+      return "left"
+    else if (direction === "above")
+      return "top"
     else
       throw new Error(`Unknown move direction: ${JSON.stringify(direction)}`)
   }
@@ -1009,8 +1125,10 @@ constructor(ports: TabsControllerPorts) {
     current: DockviewGroupPanel,
     direction: MoveDirection,
     groups: readonly DockviewGroupPanel[],
-  ): DockviewGroupPanel | null {
-    const boxOf = (group: DockviewGroupPanel): TabGroupBox => {
+  ): DockviewGroupPanel | null
+  {
+    const boxOf = (group: DockviewGroupPanel): TabGroupBox =>
+    {
       const rect = group.element.getBoundingClientRect()
       return { id: group.id, left: rect.left, top: rect.top, width: rect.width, height: rect.height }
     }
@@ -1018,25 +1136,28 @@ constructor(ports: TabsControllerPorts) {
     return found === null ? null : groups.find((group) => group.id === found.id) ?? null
   }
 
-  static placementOf(event: DockviewDidDropEvent): TabDropPlacement {
-    if (event.panel && event.group) {
+  static placementOf(event: DockviewDidDropEvent): TabDropPlacement
+  {
+    if (event.panel && event.group)
+    {
       const index = event.group.panels.indexOf(event.panel)
       if (index < 0)
         throw new Error(`Dockview drop panel is absent from group: ${event.panel.id}`)
-      return { kind: 'tab', referencePanelId: event.panel.id, index }
-    } else if (event.group && event.position === 'center')
-      return { kind: 'group', referenceGroupId: event.group.id }
+      return { kind: "tab", referencePanelId: event.panel.id, index }
+    }
+    else if (event.group && event.position === "center")
+      return { kind: "group", referenceGroupId: event.group.id }
     else if (event.group && TabsController.isEdge(event.position))
       return {
-        kind: 'split',
+        kind: "split",
         referenceGroupId: event.group.id,
         direction: TabsController.directionOf(event.position),
       }
-    else if (!event.group && event.position === 'center')
-      return { kind: 'empty' }
+    else if (!event.group && event.position === "center")
+      return { kind: "empty" }
     else if (!event.group && TabsController.isEdge(event.position))
       return {
-        kind: 'split',
+        kind: "split",
         referenceGroupId: null,
         direction: TabsController.directionOf(event.position),
       }
@@ -1044,53 +1165,57 @@ constructor(ports: TabsControllerPorts) {
       throw new Error(`Unknown dockview drop: ${JSON.stringify(event.position)}`)
   }
 
-  private static addPositionOf(placement: TabDropPlacement): AddPanelPositionOptions | undefined {
-    if (placement.kind === 'tab')
+  private static addPositionOf(placement: TabDropPlacement): AddPanelPositionOptions | undefined
+  {
+    if (placement.kind === "tab")
       return { referencePanel: placement.referencePanelId, index: placement.index }
-    else if (placement.kind === 'group')
+    else if (placement.kind === "group")
       return { referenceGroup: placement.referenceGroupId }
-    else if (placement.kind === 'split' && placement.referenceGroupId !== null)
+    else if (placement.kind === "split" && placement.referenceGroupId !== null)
       return {
         referenceGroup: placement.referenceGroupId,
         direction: placement.direction,
       }
-    else if (placement.kind === 'split' && placement.referenceGroupId === null)
+    else if (placement.kind === "split" && placement.referenceGroupId === null)
       return { direction: placement.direction }
-    else if (placement.kind === 'empty')
+    else if (placement.kind === "empty")
       return undefined
     else
       throw new Error(`Unknown tab drop placement: ${JSON.stringify(placement)}`)
   }
 
-  private static isEdge(position: DockviewDidDropEvent['position']): boolean {
-    if (position === 'top' || position === 'bottom'
-      || position === 'left' || position === 'right')
+  private static isEdge(position: DockviewDidDropEvent["position"]): boolean
+  {
+    if (position === "top" || position === "bottom"
+      || position === "left" || position === "right")
       return true
-    else if (position === 'center')
+    else if (position === "center")
       return false
     else
       throw new Error(`Unknown dockview drop position: ${JSON.stringify(position)}`)
   }
 
   private static directionOf(
-    position: DockviewDidDropEvent['position'],
-  ): Extract<TabDropPlacement, { kind: 'split' }>['direction'] {
-    if (position === 'top')
-      return 'above'
-    else if (position === 'bottom')
-      return 'below'
-    else if (position === 'left')
-      return 'left'
-    else if (position === 'right')
-      return 'right'
-    else if (position === 'center')
-      throw new Error('A center drop has no split direction')
+    position: DockviewDidDropEvent["position"],
+  ): Extract<TabDropPlacement, { kind: "split" }>["direction"]
+  {
+    if (position === "top")
+      return "above"
+    else if (position === "bottom")
+      return "below"
+    else if (position === "left")
+      return "left"
+    else if (position === "right")
+      return "right"
+    else if (position === "center")
+      throw new Error("A center drop has no split direction")
     else
       throw new Error(`Unknown dockview edge: ${JSON.stringify(position)}`)
   }
 
   /** Removal mutates the list the api hands back, so every close loop walks a copy of it. */
-  private static snapshotOf(api: DockviewApi): IDockviewPanel[] {
+  private static snapshotOf(api: DockviewApi): IDockviewPanel[]
+  {
     return [...api.panels]
   }
 }

@@ -1,1 +1,1 @@
-export type { ContextCompactionDelivery } from '../../lib-orchestrator/clientApi/contextCompactionDelivery'
+export type { ContextCompactionDelivery } from "../../lib-orchestrator/clientApi/contextCompactionDelivery"

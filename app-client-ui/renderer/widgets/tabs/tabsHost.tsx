@@ -3,17 +3,17 @@ import {
   type DockviewReadyEvent,
   type IDockviewPanelHeaderProps,
   type IWatermarkPanelProps,
-} from 'dockview'
-import { useEffect, useMemo } from 'react'
-import 'dockview/dist/styles/dockview.css'
+} from "dockview"
+import { useEffect, useMemo } from "react"
+import "dockview/dist/styles/dockview.css"
 
-import type { CommandRegistry } from '../../commands/commandRegistry'
-import type { PanelFocusRegistry } from '../../shell/panelFocusRegistry'
-import { CustomTab } from './customTab'
-import type { TabSessionFacts } from './tabContextMenu'
-import type { PanelRegistry } from './panelRegistry'
-import type { TabsController } from './tabsController'
-import './tabs.css'
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import type { PanelFocusRegistry } from "../../shell/panelFocusRegistry"
+import { CustomTab } from "./customTab"
+import type { TabSessionFacts } from "./tabContextMenu"
+import type { PanelRegistry } from "./panelRegistry"
+import type { TabsController } from "./tabsController"
+import "./tabs.css"
 
 /**
  * The dockview surface. It owns nothing but the mount: what a panel key means lives in the
@@ -28,7 +28,8 @@ export function TabsHost(props: {
   /** Where a clicked tab hands the caret back to the panel below it. */
   panelFocus: PanelFocusRegistry
   onReady: () => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   // Built once: dockview treats a new component map as new components and would remount every
   // panel, which for a terminal means dropping and re-establishing its attachment.
   const components = useMemo(() => props.registry.components(), [props.registry])
@@ -43,7 +44,8 @@ export function TabsHost(props: {
   // The tab renderer is memoised for the same reason as the map above, not for the render cost.
   const tabComponent = useMemo(() => function Tab(
     tabProps: IDockviewPanelHeaderProps,
-  ): React.JSX.Element {
+  ): React.JSX.Element
+  {
     return (
       <CustomTab
         {...tabProps}
@@ -57,7 +59,8 @@ export function TabsHost(props: {
 
   const watermark = useMemo(() => function EmptyWatermark(
     _props: IWatermarkPanelProps,
-  ): React.JSX.Element {
+  ): React.JSX.Element
+  {
     return (
       <div className="jamat-watermark">
         <span className="jamat-watermark__text">No panels open</span>
@@ -79,7 +82,8 @@ export function TabsHost(props: {
       defaultTabComponent={tabComponent}
       watermarkComponent={watermark}
       defaultRenderer="always"
-      onReady={(event: DockviewReadyEvent) => {
+      onReady={(event: DockviewReadyEvent) =>
+      {
         props.controller.attach(event.api)
         props.onReady()
       }}

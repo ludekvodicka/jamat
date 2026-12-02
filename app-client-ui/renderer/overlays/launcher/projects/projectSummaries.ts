@@ -1,5 +1,5 @@
-import type { SessionAgentId } from '../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { ProjectSessionsResult } from '../../../../../lib-orchestrator/projectManager/projectManagerApi.types'
+import type { SessionAgentId } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { ProjectSessionsResult } from "../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
 
 export interface ProjectSummary {
   /** As many as the library was willing to enumerate; it caps a history of its own accord. */
@@ -22,7 +22,8 @@ export interface SummaryRequest {
  * no signal. What it does is stop starting new ones and drop answers to questions nobody is looking
  * at any more, which is what keeps a category the user left from filling in over the one they opened.
  */
-export class ProjectSummaryLoader {
+export class ProjectSummaryLoader
+{
   private static readonly concurrencyConst = 4
   private readonly cache = new Map<string, ProjectSummary>()
   private generation = 0
@@ -30,16 +31,19 @@ export class ProjectSummaryLoader {
     private readonly fetch: (categoryId: string, name: string) => Promise<ProjectSessionsResult | null>
 constructor(
     fetch: (categoryId: string, name: string) => Promise<ProjectSessionsResult | null>,
-  ) {
+  )
+  {
     this.fetch = fetch
   }
 
   /** Supersedes the batch before it. Anything already known is handed back before anything is asked. */
-  load(requests: readonly SummaryRequest[], onSummary: (request: SummaryRequest, summary: ProjectSummary) => void): void {
+  load(requests: readonly SummaryRequest[], onSummary: (request: SummaryRequest, summary: ProjectSummary) => void): void
+  {
     this.generation += 1
     const generation = this.generation
     const queue: SummaryRequest[] = []
-    for (const request of requests) {
+    for (const request of requests)
+    {
       const known = this.cache.get(ProjectSummaryLoader.keyOf(request))
       if (known)
         onSummary(request, known)
@@ -52,7 +56,8 @@ constructor(
   }
 
   /** Called after a mutation moved a project: its counts are about a path that no longer holds. */
-  invalidate(request: SummaryRequest): void {
+  invalidate(request: SummaryRequest): void
+  {
     this.cache.delete(ProjectSummaryLoader.keyOf(request))
   }
 
@@ -60,8 +65,10 @@ constructor(
     generation: number,
     queue: SummaryRequest[],
     onSummary: (request: SummaryRequest, summary: ProjectSummary) => void,
-  ): Promise<void> {
-    for (;;) {
+  ): Promise<void>
+  {
+    for (;;)
+    {
       const request = queue.shift()
       if (!request || generation !== this.generation)
         return
@@ -79,14 +86,16 @@ constructor(
   }
 
   /** `merged` arrives newest first, so the agent of the last session is the first row of it. */
-  private static summaryOf(result: ProjectSessionsResult): ProjectSummary {
+  private static summaryOf(result: ProjectSessionsResult): ProjectSummary
+  {
     return {
       sessionCount: result.merged.length,
       lastAgentId: result.merged[0]?.agentId ?? null,
     }
   }
 
-  private static keyOf(request: SummaryRequest): string {
+  private static keyOf(request: SummaryRequest): string
+  {
     return `${request.categoryId}/${request.name}`
   }
 }

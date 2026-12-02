@@ -1,35 +1,37 @@
-import type { AppClientUiBridge } from '../../shared/appClientUiIpc'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
+import { useEffect, useMemo, useRef, useState } from "react"
 
 import type {
   FileChangeBaseline,
   FileChangeEntry,
   FileChangeGroup,
-} from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
-import { IpcFailure } from '../ipc/ipcFailure'
-import { FileChangesOpen } from './fileChangesOpen'
-import { FileChangesSort, type FileChangesSortKey } from './fileChangesSort'
-import { FileChangesTime } from './fileChangesTime'
-import { FileChangesStatusMark, type FileChangesMarkConventions } from './fileChangesStatusMark'
-import type { FileViewerChangedOpen, FileChangesViewModel } from './fileViewerPanel.types'
-import './fileTools.css'
+} from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import { IpcFailure } from "../ipc/ipcFailure"
+import { FileChangesOpen } from "./fileChangesOpen"
+import { FileChangesSort, type FileChangesSortKey } from "./fileChangesSort"
+import { FileChangesTime } from "./fileChangesTime"
+import { FileChangesStatusMark, type FileChangesMarkConventions } from "./fileChangesStatusMark"
+import type { FileViewerChangedOpen, FileChangesViewModel } from "./fileViewerPanel.types"
+import "./fileTools.css"
 
 export function FileChangesWidget(props: {
-  openFile: AppClientUiBridge['fileChanges']['openFile']
-  release: AppClientUiBridge['fileViewer']['release']
+  openFile: AppClientUiBridge["fileChanges"]["openFile"]
+  release: AppClientUiBridge["fileViewer"]["release"]
   model: FileChangesViewModel
   visible?: boolean
   onOpen: (value: FileViewerChangedOpen) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [opening, setOpening] = useState<string | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   /** Which open is the current one, so a slower answer cannot outrank a later click. */
   const openings = useRef(0)
-  const [sort, setSort] = useState<FileChangesSortKey>('recent')
+  const [sort, setSort] = useState<FileChangesSortKey>("recent")
   const snapshot = props.model.snapshot
   const visible = props.visible !== false
   const latestSnapshot = useRef(snapshot)
-  useEffect(() => {
+  useEffect(() =>
+  {
     latestSnapshot.current = snapshot
     setOpening(null)
     setOpenError(null)
@@ -43,24 +45,27 @@ export function FileChangesWidget(props: {
    * another that opened fine. Click a large file and then a small one: the small one opened and the
    * panel then jumped to the large one.
    */
-  const open = async (entry: FileChangeEntry, baseline: FileChangeBaseline | null): Promise<void> => {
-    if (!snapshot || entry.nodeKind !== 'file') return
+  const open = async (entry: FileChangeEntry, baseline: FileChangeBaseline | null): Promise<void> =>
+  {
+    if (!snapshot || entry.nodeKind !== "file") return
     const current = ++openings.current
     setOpening(entry.fileId)
     setOpenError(null)
-    const isCurrent = (fresh: FileViewerChangedOpen['snapshot']): boolean => current === openings.current
+    const isCurrent = (fresh: FileViewerChangedOpen["snapshot"]): boolean => current === openings.current
       && (latestSnapshot.current?.snapshotId === snapshot.snapshotId || latestSnapshot.current?.snapshotId === fresh.snapshotId)
     const opened = await FileChangesOpen.read({ snapshot, entry, openFile: props.openFile,
       baselineHint: baseline === null ? null : { kind: baseline.kind, revision: baseline.revision },
       refresh: () => props.model.reload(), isCurrent })
     const { answer } = opened
-    if (!isCurrent(opened.snapshot)) {
+    if (!isCurrent(opened.snapshot))
+    {
       if (answer.ok && answer.value.ok) await props.release(answer.value.value.documentId)
       return
     }
     setOpening(null)
     const refusal = IpcFailure.of(answer)
-    if (refusal !== null) {
+    if (refusal !== null)
+    {
       setOpenError(refusal)
       return
     }
@@ -79,11 +84,12 @@ export function FileChangesWidget(props: {
         {snapshot && snapshot.vcs.available.length > 1 && (
           <select
             aria-label="Version control system"
-            value={props.model.preferredVcs ?? ''}
-            onChange={(event) => {
+            value={props.model.preferredVcs ?? ""}
+            onChange={(event) =>
+            {
               const value = event.target.value
-              if (value === '') void props.model.reload(null)
-              else if (value === 'git' || value === 'svn') void props.model.reload(value)
+              if (value === "") void props.model.reload(null)
+              else if (value === "git" || value === "svn") void props.model.reload(value)
               else throw new Error(`Unknown VCS selection: ${JSON.stringify(value)}`)
             }}
           >
@@ -98,14 +104,15 @@ export function FileChangesWidget(props: {
           aria-label="Sort changed files"
           title="Sort changed files"
           value={sort}
-          onChange={(event) => {
+          onChange={(event) =>
+          {
             const value = event.target.value
-            if (value === 'recent' || value === 'name') setSort(value)
+            if (value === "recent" || value === "name") setSort(value)
             else throw new Error(`Unknown sort selection: ${JSON.stringify(value)}`)
           }}
         >
-          <option value="recent">{FileChangesSort.labelOf('recent')}</option>
-          <option value="name">{FileChangesSort.labelOf('name')}</option>
+          <option value="recent">{FileChangesSort.labelOf("recent")}</option>
+          <option value="name">{FileChangesSort.labelOf("name")}</option>
         </select>
         <button
           type="button"
@@ -132,7 +139,7 @@ export function FileChangesWidget(props: {
             <p className="file-tools-warning" key={warning}>{warning}</p>
           ))}
           <div className="file-tools-summary">
-            <span>{snapshot.vcs.selected?.toUpperCase() ?? 'No VCS'}</span>
+            <span>{snapshot.vcs.selected?.toUpperCase() ?? "No VCS"}</span>
             <span>{snapshot.entries.length} changed</span>
           </div>
           <FileChangeEntries
@@ -163,7 +170,7 @@ export function FileChangesWidget(props: {
               disabled={props.model.loadingMore}
               onClick={() => void props.model.loadMore()}
             >
-              {props.model.loadingMore ? 'Loading...' : 'Load older changes'}
+              {props.model.loadingMore ? "Loading..." : "Load older changes"}
             </button>
           )}
         </>
@@ -172,7 +179,8 @@ export function FileChangesWidget(props: {
   )
 }
 
-class FileChangesWidgetConst {
+class FileChangesWidgetConst
+{
   static readonly secondTickMilliseconds = 1_000
   static readonly minuteTickMilliseconds = 60_000
   /**
@@ -181,7 +189,8 @@ class FileChangesWidgetConst {
    */
   static readonly tickWhileYoungerThanMilliseconds = 60 * 60_000
 
-  static nextTickDelay(elapsedMs: number): number | null {
+  static nextTickDelay(elapsedMs: number): number | null
+  {
     const elapsed = Math.max(0, elapsedMs)
     if (elapsed >= FileChangesWidgetConst.tickWhileYoungerThanMilliseconds) return null
     if (elapsed < FileChangesWidgetConst.minuteTickMilliseconds) return FileChangesWidgetConst.secondTickMilliseconds
@@ -197,12 +206,15 @@ function FileChangeAge(props: {
   modifiedAt: number | null
   status: string
   visible: boolean
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (!props.visible || props.modifiedAt === null) return
     let timer: ReturnType<typeof setTimeout> | null = null
-    const schedule = (): void => {
+    const schedule = (): void =>
+    {
       const current = Date.now()
       setNow(current)
       const delay = FileChangesWidgetConst.nextTickDelay(current - props.modifiedAt!)
@@ -230,7 +242,8 @@ function FileChangeHistoryGroup(props: {
   visible: boolean
   opening: string | null
   onOpen: (entry: FileChangeEntry, baseline: FileChangeBaseline | null) => Promise<void>
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const [open, setOpen] = useState(false)
   const createdLabel = useMemo(() => new Date(props.group.createdAt).toLocaleString(), [props.group.createdAt])
   return (
@@ -271,7 +284,8 @@ function FileChangeEntries(props: {
   onOpen: (entry: FileChangeEntry, baseline: FileChangeBaseline | null) => Promise<void>
   /** False when something above this list failed, so an empty list is not an answer about the tree. */
   measured?: boolean
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const sorted = useMemo(
     () => FileChangesSort.apply(props.entries, props.sort),
     [props.entries, props.sort],
@@ -286,7 +300,7 @@ function FileChangeEntries(props: {
         <li key={`${entry.fileId}:${entry.displayPath}`}>
           <button
             type="button"
-            disabled={entry.nodeKind === 'directory' || props.opening === entry.fileId}
+            disabled={entry.nodeKind === "directory" || props.opening === entry.fileId}
             title={entry.path}
             onClick={() => void props.onOpen(entry, props.baseline)}
           >
@@ -307,7 +321,7 @@ function FileChangeEntries(props: {
                 {entry.gitState.index}/{entry.gitState.worktree}
               </span>
             )}
-            <span className="file-tools-location">{entry.location === 'external' ? 'outside' : ''}</span>
+            <span className="file-tools-location">{entry.location === "external" ? "outside" : ""}</span>
           </button>
         </li>
       ))}

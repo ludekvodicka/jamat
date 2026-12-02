@@ -1,59 +1,59 @@
-import type { RemoteChangesRequest, RemoteFileRequest } from '../../../../lib-orchestrator/remoteControl/remoteContentApi.types'
-import { CommitOpenStore } from '../../versioning/commitOpenStore'
-import { UncommittedStore } from '../../versioning/uncommittedStore'
-import type { SessionUncommittedEntry } from '../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
-import { act, cleanup, fireEvent, render, type RenderResult, waitFor, within } from '@testing-library/react'
-import type { IDockviewPanelProps } from 'dockview'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RemoteChangesRequest, RemoteFileRequest } from "../../../../lib-orchestrator/remoteControl/remoteContentApi.types"
+import { CommitOpenStore } from "../../versioning/commitOpenStore"
+import { UncommittedStore } from "../../versioning/uncommittedStore"
+import type { SessionUncommittedEntry } from "../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types"
+import { act, cleanup, fireEvent, render, type RenderResult, waitFor, within } from "@testing-library/react"
+import type { IDockviewPanelProps } from "dockview"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import type {
   FileChangesWorkingTreeSnapshot,
   FileChangesWorkingTreeSource,
-} from '../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+} from "../../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type {
   FileViewerDirectory,
   FileViewerDocument,
   FileViewerDocumentSource,
-} from '../../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+} from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type {
   SessionInfo,
   SessionsSnapshot,
   TerminalFrame,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
   RemoteConnectionsSnapshot,
-} from '../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types'
+} from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
 import type {
   TerminalDetection,
-} from '../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types'
+} from "../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
 import type {
   SessionTranscriptReading,
-} from '../../../../lib-orchestrator/sessionTranscriptReader/sessionTranscriptReaderApi.types'
-import type { AppClientUiBridge, IpcResult } from '../../../shared/appClientUiIpc'
-import type { DirectoryNote, DirectoryNotesImportResult } from '../../../shared/directoryNotes'
-import type { SplitPinRecord } from '../../../shared/splitPinsState'
-import type { TerminalSplitPinsStore } from './split/useTerminalSplitPins'
-import { AgentSettingsStore } from '../../contextCompaction/agentSettingsStore'
-import { SessionCompact } from '../../contextCompaction/sessionCompact'
-import { SnapshotStore } from '../../ipc/snapshotStore'
-import { SessionNodeState } from '../../views/sessionsTree/sessionNodeState'
-import { SessionModelStore } from '../../sessionModel/sessionModelStore'
-import { SessionRefreshRegistry } from '../../shell/sessionRefreshRegistry'
-import { TerminalDraftRegistry } from '../../shell/terminalDraftRegistry'
-import { TerminalInputRegistry } from '../../shell/terminalInputRegistry'
-import { SessionsFixtures } from '../../sessions/fixtures/sessionsFixtures'
-import { PanelFileToolsRegistry } from '../../fileViewer/panelFileToolsRegistry'
-import { PanelFocusRegistry } from '../../shell/panelFocusRegistry'
-import { PanelHistoryRegistry } from '../../shell/panelHistoryRegistry'
-import type { PanelOpenOutcome } from '../../shell/appShell.types'
-import { SessionsMarksStore } from '../../sessions/sessionsMarksStore'
-import { SessionDrag } from '../../sessions/sessionDrag'
-import { TabDecorationsStore } from '../../widgets/tabs/tabDecorations'
-import { TabDecorationsProvider } from '../../widgets/tabs/tabDecorationsContext'
-import { PanelSplitParams, type PanelSplitFileItem } from '../../widgets/tabs/panelSplit'
-import { TerminalHeldOutput } from './attach/terminalHeldOutput'
-import { TerminalPanel, type TerminalPanelProps } from './terminalPanel'
-import { ControlBridgeFixture } from '../../ipc/fixtures/controlBridgeFixture'
+} from "../../../../lib-orchestrator/sessionTranscriptReader/sessionTranscriptReaderApi.types"
+import type { AppClientUiBridge, IpcResult } from "../../../shared/appClientUiIpc"
+import type { DirectoryNote, DirectoryNotesImportResult } from "../../../shared/directoryNotes"
+import type { SplitPinRecord } from "../../../shared/splitPinsState"
+import type { TerminalSplitPinsStore } from "./split/useTerminalSplitPins"
+import { AgentSettingsStore } from "../../contextCompaction/agentSettingsStore"
+import { SessionCompact } from "../../contextCompaction/sessionCompact"
+import { SnapshotStore } from "../../ipc/snapshotStore"
+import { SessionNodeState } from "../../views/sessionsTree/sessionNodeState"
+import { SessionModelStore } from "../../sessionModel/sessionModelStore"
+import { SessionRefreshRegistry } from "../../shell/sessionRefreshRegistry"
+import { TerminalDraftRegistry } from "../../shell/terminalDraftRegistry"
+import { TerminalInputRegistry } from "../../shell/terminalInputRegistry"
+import { SessionsFixtures } from "../../sessions/fixtures/sessionsFixtures"
+import { PanelFileToolsRegistry } from "../../fileViewer/panelFileToolsRegistry"
+import { PanelFocusRegistry } from "../../shell/panelFocusRegistry"
+import { PanelHistoryRegistry } from "../../shell/panelHistoryRegistry"
+import type { PanelOpenOutcome } from "../../shell/appShell.types"
+import { SessionsMarksStore } from "../../sessions/sessionsMarksStore"
+import { SessionDrag } from "../../sessions/sessionDrag"
+import { TabDecorationsStore } from "../../widgets/tabs/tabDecorations"
+import { TabDecorationsProvider } from "../../widgets/tabs/tabDecorationsContext"
+import { PanelSplitParams, type PanelSplitFileItem } from "../../widgets/tabs/panelSplit"
+import { TerminalHeldOutput } from "./attach/terminalHeldOutput"
+import { TerminalPanel, type TerminalPanelProps } from "./terminalPanel"
+import { ControlBridgeFixture } from "../../ipc/fixtures/controlBridgeFixture"
 
 const xtermMock = vi.hoisted(() => ({
   focuses: 0,
@@ -64,23 +64,24 @@ const xtermMock = vi.hoisted(() => ({
   data: null as ((data: string) => void) | null,
 }))
 
-vi.mock('@xterm/xterm', () => ({
-  Terminal: class {
+vi.mock("@xterm/xterm", () => ({
+  Terminal: class
+  {
     cols = 80
     rows = 24
     readonly parser = { registerOscHandler: (): void => {} }
     /** The width table the surface registers on every terminal it opens. */
-    readonly unicode = { activeVersion: '6' }
+    readonly unicode = { activeVersion: "6" }
     /** Enough for a right click to be scanned: jsdom lays nothing out, so the scan finds no cell. */
     readonly buffer = {
-      active: { getLine: (): undefined => undefined, type: 'normal' as const, viewportY: 0, length: 0 },
+      active: { getLine: (): undefined => undefined, type: "normal" as const, viewportY: 0, length: 0 },
     }
     /** Read per wheel event by the repeat the attachment installs. */
     attachCustomKeyEventHandler(): void {}
     attachCustomWheelEventHandler(): void {}
     onData(handler: (data: string) => void): void { xtermMock.data = handler }
     onSelectionChange(): void {}
-    getSelection(): string { return '' }
+    getSelection(): string { return "" }
     clearSelection(): void {}
     loadAddon(): void {}
     open(): void {}
@@ -93,20 +94,22 @@ vi.mock('@xterm/xterm', () => ({
   },
 }))
 
-vi.mock('@xterm/addon-fit', () => ({ FitAddon: class { fit(): void {} } }))
+vi.mock("@xterm/addon-fit", () => ({ FitAddon: class { fit(): void {} } }))
 
 const commitPanePortsSeen: unknown[] = []
 
 /** The focus target and nothing else: the dialog's own reads have their own test. */
-vi.mock('../../versioning/commitPane', () => ({
-  CommitPane: (props: { item: { vcs: string }; ports?: unknown }) => {
+vi.mock("../../versioning/commitPane", () => ({
+  CommitPane: (props: { item: { vcs: string }; ports?: unknown }) =>
+  {
     commitPanePortsSeen.push(props.ports)
     return <section className="commit-pane" tabIndex={-1} aria-label={`${props.item.vcs.toUpperCase()} commit dialog`} />
   },
 }))
 
 /** The one dockview event this panel listens to, and the id its decorations are published under. */
-class PanelApiFake {
+class PanelApiFake
+{
   private readonly active: ((event: { isActive: boolean }) => void)[] = []
   /** Visibility is the other half of dockview's panel api: a split shows two, one of them active. */
   private readonly visibility: ((event: { isVisible: boolean }) => void)[] = []
@@ -117,12 +120,14 @@ class PanelApiFake {
   /** A tab opened by the launcher is active before its content mounts, so it fires no event. */
     private readonly panelId: string
   private readonly startsActive: boolean
-constructor(panelId: string, startsActive = false) {
+constructor(panelId: string, startsActive = false)
+{
     this.panelId = panelId
     this.startsActive = startsActive
   }
 
-  props(params: Record<string, unknown>): IDockviewPanelProps {
+  props(params: Record<string, unknown>): IDockviewPanelProps
+  {
     this.parameters = params
     return {
       api: {
@@ -132,28 +137,34 @@ constructor(panelId: string, startsActive = false) {
         setActive: () => this.activate(),
         getParameters: () => this.parameters,
         updateParameters: (next: Record<string, unknown>) => this.writeParameters(next),
-        onDidParametersChange: (listener: (params: Record<string, unknown>) => void) => {
+        onDidParametersChange: (listener: (params: Record<string, unknown>) => void) =>
+        {
           this.parameterChanges.push(listener)
           return {
-            dispose: () => {
+            dispose: () =>
+            {
               const at = this.parameterChanges.indexOf(listener)
               if (at >= 0) this.parameterChanges.splice(at, 1)
             },
           }
         },
-        onDidActiveChange: (listener: (event: { isActive: boolean }) => void) => {
+        onDidActiveChange: (listener: (event: { isActive: boolean }) => void) =>
+        {
           this.active.push(listener)
           return {
-            dispose: () => {
+            dispose: () =>
+            {
               const at = this.active.indexOf(listener)
               if (at >= 0) this.active.splice(at, 1)
             },
           }
         },
-        onDidVisibilityChange: (listener: (event: { isVisible: boolean }) => void) => {
+        onDidVisibilityChange: (listener: (event: { isVisible: boolean }) => void) =>
+        {
           this.visibility.push(listener)
           return {
-            dispose: () => {
+            dispose: () =>
+            {
               const at = this.visibility.indexOf(listener)
               if (at >= 0) this.visibility.splice(at, 1)
             },
@@ -165,42 +176,52 @@ constructor(panelId: string, startsActive = false) {
     } as unknown as IDockviewPanelProps
   }
 
-  activate(): void {
+  activate(): void
+  {
     this.emitActive(true)
   }
 
-  emitActive(isActive: boolean): void {
-    act(() => {
+  emitActive(isActive: boolean): void
+  {
+    act(() =>
+    {
       for (const listener of [...this.active]) listener({ isActive })
     })
   }
 
-  emitVisibility(isVisible: boolean): void {
-    act(() => {
+  emitVisibility(isVisible: boolean): void
+  {
+    act(() =>
+    {
       for (const listener of [...this.visibility]) listener({ isVisible })
     })
   }
 
-  listenerCount(): number {
+  listenerCount(): number
+  {
     return this.active.length
   }
 
-  paramsValue(): Record<string, unknown> {
+  paramsValue(): Record<string, unknown>
+  {
     return this.parameters
   }
 
-  writeParameters(next: Record<string, unknown>): void {
+  writeParameters(next: Record<string, unknown>): void
+  {
     this.parameters = next
     for (const listener of [...this.parameterChanges]) listener(next)
   }
 }
 
-class TerminalPanelTest {
+class TerminalPanelTest
+{
   /** One frame of output, which is all a held-output case needs to be about. */
-  static data(delta: string): TerminalFrame {
+  static data(delta: string): TerminalFrame
+  {
     return {
-      type: 'terminal.data',
-      runtimeSessionId: 'session-1',
+      type: "terminal.data",
+      runtimeSessionId: "session-1",
       generation: 1,
       outputEpoch: 1,
       delta,
@@ -210,74 +231,78 @@ class TerminalPanelTest {
   }
 }
 
-class TerminalPanelFixtures {
+class TerminalPanelFixtures
+{
   static document(
     path: string,
     documentId: string,
-    source: FileViewerDocumentSource = { kind: 'workspace', sessionId: 'session-1', path },
-  ): FileViewerDocument {
+    source: FileViewerDocumentSource = { kind: "workspace", sessionId: "session-1", path },
+  ): FileViewerDocument
+  {
     return {
       documentId,
       documentKey: `key:${path}`,
       source,
       path,
-      name: path.split(/[/\\]/).at(-1) ?? 'file',
+      name: path.split(/[/\\]/).at(-1) ?? "file",
       size: 10,
-      contentVersion: '10:1',
-      kind: { kind: 'text' },
-      modes: ['raw', 'diff'],
+      contentVersion: "10:1",
+      kind: { kind: "text" },
+      modes: ["raw", "diff"],
     }
   }
 
-  static workingTree(): FileChangesWorkingTreeSnapshot {
+  static workingTree(): FileChangesWorkingTreeSnapshot
+  {
     return {
-      snapshotId: 'working-tree-snapshot',
-      sessionId: 'session-1',
+      snapshotId: "working-tree-snapshot",
+      sessionId: "session-1",
       createdAt: 1,
       externalRoots: [],
       source: {
         requested: null,
-        selected: 'checkpoint',
-        available: ['checkpoint', 'svn'],
+        selected: "checkpoint",
+        available: ["checkpoint", "svn"],
         fallbackReason: null,
       },
       defaultBaseline: {
-        baselineId: 'working-tree-baseline',
-        kind: 'git-head',
-        label: 'Checkpoint HEAD',
-        revision: 'HEAD',
+        baselineId: "working-tree-baseline",
+        kind: "git-head",
+        label: "Checkpoint HEAD",
+        revision: "HEAD",
         createdAt: null,
       },
       entries: [{
-        fileId: 'report-file',
-        path: 'C:/work/report.ts',
-        displayPath: 'report.ts',
-        nodeKind: 'file',
-        location: 'workspace',
-        status: 'modified',
+        fileId: "report-file",
+        path: "C:/work/report.ts",
+        displayPath: "report.ts",
+        nodeKind: "file",
+        location: "workspace",
+        status: "modified",
         previousPath: null,
         previousDisplayPath: null,
         modifiedAt: 1,
-        sources: ['vcs'],
+        sources: ["vcs"],
         gitState: null,
       }],
       warnings: [],
     }
   }
 
-  static directory(): FileViewerDirectory {
+  static directory(): FileViewerDirectory
+  {
     return {
-      directoryId: 'root-directory',
-      rootPath: 'C:/work',
-      path: 'C:/work',
-      relativePath: '',
+      directoryId: "root-directory",
+      rootPath: "C:/work",
+      path: "C:/work",
+      relativePath: "",
       canGoParent: false,
       entries: [{
-        entryId: 'report-entry',
-        name: 'report.ts',
-        path: 'C:/work/report.ts',
-        nodeKind: 'file',
-        targetKind: 'file',
+        entryId: "report-entry",
+        name: "report.ts",
+        path: "C:/work/report.ts",
+        nodeKind: "file",
+        targetKind: "file",
         size: 10,
         modifiedAt: 1,
         openable: true,
@@ -289,20 +314,22 @@ class TerminalPanelFixtures {
 
   static splitItem(
     index: number,
-    baselineHint?: PanelSplitFileItem['baselineHint'],
-  ): PanelSplitFileItem {
+    baselineHint?: PanelSplitFileItem["baselineHint"],
+  ): PanelSplitFileItem
+  {
     const path = `C:/work/file-${index}.ts`
     return {
-      kind: 'file',
+      kind: "file",
       key: `key:${path}`,
       title: `file-${index}.ts`,
-      source: { kind: 'workspace', sessionId: 'session-1', path },
+      source: { kind: "workspace", sessionId: "session-1", path },
       baselineHint,
     }
   }
 }
 
-describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
+describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
+{
   let serve: ((attachId: string, frame: TerminalFrame) => void) | null = null
   /**
    * Every subscription, not just the last: two panels open beside each other is the case that shows
@@ -341,35 +368,38 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
   let terminalFileOpens: { requestId: string; detectionId: string }[] = []
   let transcriptReads: string[] = []
   let transcriptAnswer: SessionTranscriptReading = {
-    kind: 'none',
-    code: 'transcript-not-found',
-    reason: 'nothing was written',
+    kind: "none",
+    code: "transcript-not-found",
+    reason: "nothing was written",
   }
   let fileChangesAnswer: unknown = {
     ok: false as const,
-    code: 'invalid-context',
-    detail: 'no repository here',
+    code: "invalid-context",
+    detail: "no repository here",
   }
   let detectCalls = 0
   /** What the Notes tab reads, writes and imports, per session. */
   let notesReads: string[] = []
   let notesSaves: { sessionId: string; notes: readonly DirectoryNote[] }[] = []
-  let notesStored: readonly DirectoryNote[] = [{ text: '' }]
+  let notesStored: readonly DirectoryNote[] = [{ text: "" }]
   let notesImports: string[] = []
-  let importAnswer: DirectoryNotesImportResult = { kind: 'empty' }
+  let importAnswer: DirectoryNotesImportResult = { kind: "empty" }
 
-  function installBridge(): void {
+  function installBridge(): void
+  {
     const bridge = {
       control: ControlBridgeFixture.routes({
-        'sessions.reopen': {
-          library: (body: { session: { sessionId: string } }) => {
+        "sessions.reopen": {
+          library: (body: { session: { sessionId: string } }) =>
+          {
             reopened.push(body.session.sessionId)
             if (reopenRejects !== null) return Promise.reject(new Error(reopenRejects))
             return Promise.resolve({ ok: true as const, value: reopenAnswer })
           },
         },
-        'sessions.transcript': {
-          value: (body: { session: { sessionId: string } }) => {
+        "sessions.transcript": {
+          value: (body: { session: { sessionId: string } }) =>
+          {
             transcriptReads.push(body.session.sessionId)
             return Promise.resolve({
               ok: true as const,
@@ -377,39 +407,44 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
             })
           },
         },
-        'sessions.reference': {
+        "sessions.reference": {
           library: (body: { session: { sessionId: string } }) =>
             Promise.resolve({ ok: true as const, value: { ok: true as const, value: { text: `reference of ${body.session.sessionId}` } } }),
         },
-        'directoryNotes.get': {
-          library: (body: { sessionId: string }) => {
+        "directoryNotes.get": {
+          library: (body: { sessionId: string }) =>
+          {
             notesReads.push(body.sessionId)
             return Promise.resolve({
               ok: true as const,
-              value: { ok: true as const, value: { directory: 'C:/work', notes: notesStored } },
+              value: { ok: true as const, value: { directory: "C:/work", notes: notesStored } },
             })
           },
         },
-        'directoryNotes.save': {
-          library: (body: { sessionId: string; notes: readonly DirectoryNote[] }) => {
+        "directoryNotes.save": {
+          library: (body: { sessionId: string; notes: readonly DirectoryNote[] }) =>
+          {
             notesSaves.push({ sessionId: body.sessionId, notes: body.notes })
             return Promise.resolve({ ok: true as const, value: { ok: true as const } })
           },
         },
-        'directoryNotes.importPrompt': {
-          value: (body: { sessionId: string }) => {
+        "directoryNotes.importPrompt": {
+          value: (body: { sessionId: string }) =>
+          {
             notesImports.push(body.sessionId)
             return Promise.resolve({ ok: true as const, value: importAnswer })
           },
         },
       }),
       terminal: {
-        attach: (id: string) => {
+        attach: (id: string) =>
+        {
           attachId = id
           attachIds.push(id)
           return Promise.resolve({ ok: true as const, value: attachAnswer })
         },
-        input: (id: string, data: string) => {
+        input: (id: string, data: string) =>
+        {
           inputCalls.push({ attachId: id, data })
           return Promise.resolve({ ok: true as const, value: undefined })
         },
@@ -419,21 +454,23 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         detach: () => Promise.resolve({ ok: true as const, value: undefined }),
       },
       remote: {
-        reopenSession: (endpointId: string, sessionId: string) => {
+        reopenSession: (endpointId: string, sessionId: string) =>
+        {
           remoteReopened.push({ endpointId, sessionId })
           return Promise.resolve({
             ok: true as const,
             value: {
-              protocol: 'appjamat-v3-control.v1' as const,
-              requestId: 'remote-reopen',
-              operation: 'sessions.reopen' as const,
+              protocol: "appjamat-v3-control.v1" as const,
+              requestId: "remote-reopen",
+              operation: "sessions.reopen" as const,
               operationId: null,
               ok: true as const,
               value: { sessionId },
             },
           })
         },
-        terminalAttach: (endpointId: string, id: string, spec: { sessionId: string }) => {
+        terminalAttach: (endpointId: string, id: string, spec: { sessionId: string }) =>
+        {
           remoteAttachCalls.push({ endpointId, attachId: id, sessionId: spec.sessionId })
           const answer = remoteAttachAnswer.ok
             ? { ok: true as const, value: { attachId: id, sessionId: spec.sessionId } }
@@ -462,11 +499,13 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       },
       // The panel's file-changes read, which the post-mortem block is handed rather than repeating.
       fileChanges: {
-        list: () => {
+        list: () =>
+        {
           fileChangesReads += 1
           return Promise.resolve({ ok: true as const, value: fileChangesAnswer })
         },
-        workingTree: (_sessionId: string, source: FileChangesWorkingTreeSource | null) => {
+        workingTree: (_sessionId: string, source: FileChangesWorkingTreeSource | null) =>
+        {
           workingTreeReads.push(source)
           return Promise.resolve({ ok: true as const, value: workingTreeAnswer })
         },
@@ -478,13 +517,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           ok: true as const,
           value: {
             ok: true as const,
-            kind: 'source-unavailable' as const,
-            detail: 'not needed by this test',
+            kind: "source-unavailable" as const,
+            detail: "not needed by this test",
           },
         }),
       },
       fileViewer: {
-        restore: (source: FileViewerDocumentSource) => {
+        restore: (source: FileViewerDocumentSource) =>
+        {
           restoredSources.push(source)
           return Promise.resolve({
             ok: true as const,
@@ -502,9 +542,9 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           ok: true as const,
           value: {
             ok: true as const,
-            kind: 'text' as const,
-            text: 'restored body',
-            contentVersion: '10:1',
+            kind: "text" as const,
+            text: "restored body",
+            contentVersion: "10:1",
           },
         }),
         // Every open document is polled by useFileViewerFreshness on a timer, so a mock that leaves
@@ -514,13 +554,15 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         // to do with it. That is what turned the eight-file split case red on the push gate.
         version: () => Promise.resolve({
           ok: true as const,
-          value: { ok: true as const, kind: 'unchanged' as const },
+          value: { ok: true as const, kind: "unchanged" as const },
         }),
-        release: (documentId: string) => {
+        release: (documentId: string) =>
+        {
           releasedDocuments.push(documentId)
           return Promise.resolve({ ok: true as const, value: undefined })
         },
-        rootDirectory: (sessionId: string) => {
+        rootDirectory: (sessionId: string) =>
+        {
           rootDirectoryReads.push(sessionId)
           return Promise.resolve({
             ok: true as const,
@@ -533,19 +575,21 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         }),
         relativeResource: () => Promise.resolve({
           ok: true as const,
-          value: { ok: false as const, code: 'invalid-reference' as const, detail: 'not needed' },
+          value: { ok: false as const, code: "invalid-reference" as const, detail: "not needed" },
         }),
         openExternal: () => Promise.resolve({ ok: true as const, value: undefined }),
       },
       terminalMenu: {
-        detect: () => {
+        detect: () =>
+        {
           detectCalls += 1
           return Promise.resolve({
             ok: true as const,
             value: { requestId: `request-${detectCalls}`, detections: detections.shift() ?? [] },
           })
         },
-        openFile: (requestId: string, detectionId: string) => {
+        openFile: (requestId: string, detectionId: string) =>
+        {
           terminalFileOpens.push({ requestId, detectionId })
           return Promise.resolve({
             ok: true as const,
@@ -554,10 +598,12 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         },
       },
       onDirectoryNotesChanged: () => () => undefined,
-      onTerminalFrame: (callback: (id: string, frame: TerminalFrame) => void) => {
+      onTerminalFrame: (callback: (id: string, frame: TerminalFrame) => void) =>
+      {
         listeners.push(callback)
         serve = callback
-        return () => {
+        return () =>
+        {
           listeners = listeners.filter((listener) => listener !== callback)
           serve = listeners.at(-1) ?? null
         }
@@ -566,9 +612,11 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         endpointId: string,
         id: string,
         frame: TerminalFrame,
-      ) => void) => {
+      ) => void) =>
+      {
         remoteListeners.push(callback)
-        return () => {
+        return () =>
+        {
           remoteListeners = remoteListeners.filter((listener) => listener !== callback)
         }
       },
@@ -596,31 +644,34 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * started, so it answers "no record" - which is what every test that is only about the attachment
    * wants, and it is the same state a tab is in before the first snapshot lands.
    */
-  async function withSessions(snapshot: SessionsSnapshot | (() => SessionsSnapshot)): Promise<void> {
-    sessions = new SnapshotStore<SessionsSnapshot>('The sessions snapshot', {
-      read: () => Promise.resolve({ ok: true as const, value: typeof snapshot === 'function' ? snapshot() : snapshot }),
+  async function withSessions(snapshot: SessionsSnapshot | (() => SessionsSnapshot)): Promise<void>
+  {
+    sessions = new SnapshotStore<SessionsSnapshot>("The sessions snapshot", {
+      read: () => Promise.resolve({ ok: true as const, value: typeof snapshot === "function" ? snapshot() : snapshot }),
       subscribe: () => () => undefined,
       reportError: () => undefined,
     })
     marks = new SessionsMarksStore(sessions)
     marks.start()
     stopSessions = sessions.start()
-    await act(async () => {
+    await act(async () =>
+    {
       await Promise.resolve()
       await Promise.resolve()
     })
   }
 
-  async function withContext(sessionId: string): Promise<void> {
+  async function withContext(sessionId: string): Promise<void>
+  {
     sessionModel = new SessionModelStore({
       read: () => Promise.resolve({
         ok: true as const,
         value: {
-          kind: 'ok' as const,
+          kind: "ok" as const,
           info: {
-            model: 'claude-sonnet-4-5-20260101',
-            modelLabel: 'Sonnet 4.5',
-            effortLevel: 'high',
+            model: "claude-sonnet-4-5-20260101",
+            modelLabel: "Sonnet 4.5",
+            effortLevel: "high",
             contextTokens: 160_000,
             contextWindow: 200_000,
           },
@@ -635,22 +686,25 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
   interface MountOptions {
     params?: Record<string, unknown>
-    openFile?: TerminalPanelProps['openFile']
+    openFile?: TerminalPanelProps["openFile"]
     commitOpen?: CommitOpenStore
     uncommitted?: UncommittedStore
     fileTools?: PanelFileToolsRegistry
   }
 
-  function uncommittedOf(sessions: Readonly<Record<string, SessionUncommittedEntry>> = {}): UncommittedStore {
+  function uncommittedOf(sessions: Readonly<Record<string, SessionUncommittedEntry>> = {}): UncommittedStore
+  {
     return new UncommittedStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessions } }), subscribe: () => () => undefined, reportError: vi.fn() })
   }
 
-  function mount(api: PanelApiFake, sessionId = 'session-1', options: MountOptions = {}): RenderResult {
+  function mount(api: PanelApiFake, sessionId = "session-1", options: MountOptions = {}): RenderResult
+  {
     return render(panelOf(api, sessionId, options))
   }
 
   /** The same panel element again, so a rerender with new params is dockview restoring a layout in place. */
-  function panelOf(api: PanelApiFake, sessionId: string, options: MountOptions): React.JSX.Element {
+  function panelOf(api: PanelApiFake, sessionId: string, options: MountOptions): React.JSX.Element
+  {
     return (
       <TabDecorationsProvider store={store}>
         <TerminalPanel
@@ -665,14 +719,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           sessionModel={sessionModel}
           settings={settings}
           compact={compact}
-          compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
+          compaction={{ inspect: () => Promise.resolve({ reason: "Test session", nextCheckAt: null, cooldown: null }) }}
           marks={marks}
           commitOpen={options.commitOpen ?? new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={options.uncommitted ?? uncommittedOf()}
           fileTools={options.fileTools ?? new PanelFileToolsRegistry()}
           splitPins={splitPins}
           openFile={options.openFile ?? (() => Promise.resolve({
-            kind: 'opened', panelId: 'file:default',
+            kind: "opened", panelId: "file:default",
           }))}
           openDirectoryAt={() => undefined}
         />
@@ -682,17 +736,18 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
   function mountRemote(
     api: PanelApiFake,
-    endpointId = 'remote-pc::default::stable',
-    sessionId = 'remote-session',
+    endpointId = "remote-pc::default::stable",
+    sessionId = "remote-session",
     params: Record<string, unknown> = {},
-    taskOptions: Pick<TerminalPanelProps, 'openTerminal'> = {},
+    taskOptions: Pick<TerminalPanelProps, "openTerminal"> = {},
     uncommitted: UncommittedStore = uncommittedOf(),
-  ): RenderResult {
+  ): RenderResult
+  {
     return render(
       <TabDecorationsProvider store={store}>
         <TerminalPanel
           {...taskOptions}
-          {...api.props({ target: { kind: 'remote', remoteEndpointId: endpointId, sessionId }, ...params })}
+          {...api.props({ target: { kind: "remote", remoteEndpointId: endpointId, sessionId }, ...params })}
           refresh={refresh}
           inputs={inputs}
           drafts={drafts}
@@ -703,29 +758,32 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           sessionModel={sessionModel}
           settings={settings}
           compact={compact}
-          compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
+          compaction={{ inspect: () => Promise.resolve({ reason: "Test session", nextCheckAt: null, cooldown: null }) }}
           marks={marks}
           commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommitted}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}
-          openFile={() => Promise.resolve({ kind: 'opened', panelId: 'file:remote' })}
+          openFile={() => Promise.resolve({ kind: "opened", panelId: "file:remote" })}
           openDirectoryAt={() => undefined}
         />
       </TabDecorationsProvider>,
     )
   }
 
-  function push(frame: TerminalFrame): void {
-    if (serve === null || attachId === null) throw new Error('nothing has attached yet')
-    act(() => { void serve?.(attachId ?? '', frame) })
+  function push(frame: TerminalFrame): void
+  {
+    if (serve === null || attachId === null) throw new Error("nothing has attached yet")
+    act(() => { void serve?.(attachId ?? "", frame) })
   }
 
-  function noteOf(view: RenderResult): string | null {
-    return view.container.querySelector('.jamat-terminal__note')?.textContent ?? null
+  function noteOf(view: RenderResult): string | null
+  {
+    return view.container.querySelector(".jamat-terminal__note")?.textContent ?? null
   }
 
-  beforeEach(() => {
+  beforeEach(() =>
+  {
     xtermMock.focuses = 0
     xtermMock.writes = []
     xtermMock.resets = 0
@@ -743,7 +801,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     sessionModel = new SessionModelStore({
       read: () => Promise.resolve({
         ok: true as const,
-        value: { kind: 'none' as const, reason: 'nothing was written' },
+        value: { kind: "none" as const, reason: "nothing was written" },
       }),
       reportError: () => undefined,
     })
@@ -760,7 +818,7 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       claimAutomatic: () => Promise.resolve({ ok: true, value: true }),
       cooldown: () => Promise.resolve({ ok: true, value: null }),
       noteManual: () => Promise.resolve({ ok: true, value: undefined }),
-      deliver: () => Promise.resolve({ ok: true, value: { kind: 'delivered', proof: 'working' } }),
+      deliver: () => Promise.resolve({ ok: true, value: { kind: "delivered", proof: "working" } }),
       reportError: () => undefined,
     })
     attachAnswer = { ok: true }
@@ -770,12 +828,12 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     remoteReopened = []
     remoteAttachAnswer = {
       ok: true,
-      value: { attachId: 'filled by bridge', sessionId: 'filled by bridge' },
+      value: { attachId: "filled by bridge", sessionId: "filled by bridge" },
     }
     fileChangesReads = 0
     workingTreeReads = []
-    workingTreeAnswer = { ok: false as const, code: 'invalid-context', detail: 'no repository here' }
-    changedDocument = TerminalPanelFixtures.document('C:/work/report.ts', 'changed-document')
+    workingTreeAnswer = { ok: false as const, code: "invalid-context", detail: "no repository here" }
+    changedDocument = TerminalPanelFixtures.document("C:/work/report.ts", "changed-document")
     restoredSources = []
     releasedDocuments = []
     rootDirectoryReads = []
@@ -785,25 +843,25 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     detectCalls = 0
     notesReads = []
     notesSaves = []
-    notesStored = [{ text: '' }]
+    notesStored = [{ text: "" }]
     notesImports = []
-    importAnswer = { kind: 'empty' }
+    importAnswer = { kind: "empty" }
     transcriptReads = []
     transcriptAnswer = {
-      kind: 'none',
-      code: 'transcript-not-found',
-      reason: 'nothing was written',
+      kind: "none",
+      code: "transcript-not-found",
+      reason: "nothing was written",
     }
-    fileChangesAnswer = { ok: false as const, code: 'invalid-context', detail: 'no repository here' }
+    fileChangesAnswer = { ok: false as const, code: "invalid-context", detail: "no repository here" }
     store = new TabDecorationsStore()
     refresh = new SessionRefreshRegistry()
-    sessions = new SnapshotStore<SessionsSnapshot>('The sessions snapshot', {
-      read: () => Promise.reject(new Error('no test asked for the sessions document')),
+    sessions = new SnapshotStore<SessionsSnapshot>("The sessions snapshot", {
+      read: () => Promise.reject(new Error("no test asked for the sessions document")),
       subscribe: () => () => undefined,
       reportError: () => undefined,
     })
-    remoteSessions = new SnapshotStore<RemoteConnectionsSnapshot>('The remote sessions snapshot', {
-      read: () => Promise.reject(new Error('no test asked for the remote sessions document')),
+    remoteSessions = new SnapshotStore<RemoteConnectionsSnapshot>("The remote sessions snapshot", {
+      read: () => Promise.reject(new Error("no test asked for the remote sessions document")),
       subscribe: () => () => undefined,
       reportError: () => undefined,
     })
@@ -813,114 +871,122 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     installBridge()
   })
 
-  afterEach(async () => {
+  afterEach(async () =>
+  {
     vi.useRealTimers()
     cleanup()
     stopSessions?.()
     stopSessions = null
-    await act(async () => {
+    await act(async () =>
+    {
       await Promise.resolve()
       await Promise.resolve()
     })
     delete (window as unknown as { appClient?: unknown }).appClient
   })
 
-  it('opens source Session actions beside a remote terminal and never calls local file owners', async () => {
+  it("opens source Session actions beside a remote terminal and never calls local file owners", async () =>
+  {
     const snapshot = SessionsFixtures.mixed()
-    const summary = { ...snapshot.sessions[0], sessionId: 'remote-session' }
-    const detail = { ...summary, actions: { sections: [{ kind: 'finish', workflowId: 'remote-workflow', title: 'Remote finish',
-      open: true, badge: '', summary: 'Source action state', rounds: [], actions: [{ id: 'later', label: 'Later', primary: false, place: 'footer' }] }] } }
-    const remote = { revision: 1, inbound: [], outbound: [{ remoteEndpointId: 'remote-pc::default::stable', status: 'connected', connectionId: 'epoch',
-      workspaceCapabilities: ['session-workspace.read', 'session-workspace.views', 'session-workspace.actions'],
+    const summary = { ...snapshot.sessions[0], sessionId: "remote-session" }
+    const detail = { ...summary, actions: { sections: [{ kind: "finish", workflowId: "remote-workflow", title: "Remote finish",
+      open: true, badge: "", summary: "Source action state", rounds: [], actions: [{ id: "later", label: "Later", primary: false, place: "footer" }] }] } }
+    const remote = { revision: 1, inbound: [], outbound: [{ remoteEndpointId: "remote-pc::default::stable", status: "connected", connectionId: "epoch",
+      workspaceCapabilities: ["session-workspace.read", "session-workspace.views", "session-workspace.actions"],
       sessions: { ...snapshot, sessions: [summary] } }] } as unknown as RemoteConnectionsSnapshot
-    remoteSessions = new SnapshotStore('remote test', { read: () => Promise.resolve({ ok: true, value: remote }), subscribe: () => () => {}, reportError: vi.fn() })
+    remoteSessions = new SnapshotStore("remote test", { read: () => Promise.resolve({ ok: true, value: remote }), subscribe: () => () => {}, reportError: vi.fn() })
     const stop = remoteSessions.start()
-    const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: 'view', epoch: 'epoch', viewerId: 'viewer', sessionId: 'remote-session' } } }))
+    const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: "view", epoch: "epoch", viewerId: "viewer", sessionId: "remote-session" } } }))
     const readView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { revision: 7, session: detail } } }))
     const pressAction = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
     const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
     Object.assign(window.appClient.remote, { openView, readView, pressAction, closeView })
     await act(async () => { await Promise.resolve() })
-    const view = mountRemote(new PanelApiFake('terminal:remote-actions'))
-    fireEvent.click(within(view.container).getByRole('button', { name: 'Session actions' }))
-    await within(view.container).findByText('Source action state')
-    expect(view.container.querySelector('.jamat-terminal__screen')).toBeTruthy()
-    fireEvent.click(within(view.container).getByRole('button', { name: 'Later' }))
-    await waitFor(() => expect(pressAction).toHaveBeenCalledWith('remote-pc::default::stable', 'view',
-      { revision: 7, workflowId: 'remote-workflow', actionId: 'later', agreement: {} }, expect.any(String)))
+    const view = mountRemote(new PanelApiFake("terminal:remote-actions"))
+    fireEvent.click(within(view.container).getByRole("button", { name: "Session actions" }))
+    await within(view.container).findByText("Source action state")
+    expect(view.container.querySelector(".jamat-terminal__screen")).toBeTruthy()
+    fireEvent.click(within(view.container).getByRole("button", { name: "Later" }))
+    await waitFor(() => expect(pressAction).toHaveBeenCalledWith("remote-pc::default::stable", "view",
+      { revision: 7, workflowId: "remote-workflow", actionId: "later", agreement: {} }, expect.any(String)))
     expect(fileChangesReads).toBe(0)
     expect(workingTreeReads).toEqual([])
     expect(restoredSources).toEqual([])
     view.unmount()
-    await waitFor(() => expect(closeView).toHaveBeenCalledWith('remote-pc::default::stable', 'view'))
+    await waitFor(() => expect(closeView).toHaveBeenCalledWith("remote-pc::default::stable", "view"))
     stop()
   })
 
-  it('restores a mounted file-only pane after an explicit source epoch change and releases on unmount', async () => {
+  it("restores a mounted file-only pane after an explicit source epoch change and releases on unmount", async () =>
+  {
     const snapshot = SessionsFixtures.mixed()
-    let epoch = 'one'
+    let epoch = "one"
     let revision = 1
     let documentSequence = 0
-    const target = { kind: 'remote' as const, remoteEndpointId: 'remote-pc::default::stable', sessionId: 'remote-session' }
-    remoteSessions = new SnapshotStore('remote file test', { read: () => Promise.resolve({ ok: true, value: { revision, inbound: [], outbound: [{
-      remoteEndpointId: target.remoteEndpointId, status: 'connected', connectionId: epoch,
-      workspaceCapabilities: ['session-workspace.views', 'session-workspace.files', 'session-workspace.changes'], sessions: { ...snapshot, sessions: [{ ...snapshot.sessions[0], sessionId: target.sessionId }] },
+    const target = { kind: "remote" as const, remoteEndpointId: "remote-pc::default::stable", sessionId: "remote-session" }
+    remoteSessions = new SnapshotStore("remote file test", { read: () => Promise.resolve({ ok: true, value: { revision, inbound: [], outbound: [{
+      remoteEndpointId: target.remoteEndpointId, status: "connected", connectionId: epoch,
+      workspaceCapabilities: ["session-workspace.views", "session-workspace.files", "session-workspace.changes"], sessions: { ...snapshot, sessions: [{ ...snapshot.sessions[0], sessionId: target.sessionId }] },
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn() })
     const stop = remoteSessions.start()
     await waitFor(() => expect(remoteSessions.current().snapshot).not.toBeNull())
     const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
-    const requestFiles = vi.fn((_endpoint: string, _viewId: string, request: RemoteFileRequest) => {
+    const requestFiles = vi.fn((_endpoint: string, _viewId: string, request: RemoteFileRequest) =>
+    {
       const content = `Source epoch ${epoch}`
-      const document = { documentId: `${epoch}:${++documentSequence}`, documentKey: 'source-file', source: { kind: 'workspace', sessionId: target.sessionId, path: 'C:/same/file.txt' },
-        path: 'C:/same/file.txt', name: 'file.txt', size: content.length, contentVersion: epoch, kind: { kind: 'text' }, modes: ['raw'] }
-      const value = request.kind === 'restore' ? { ok: true, value: document } : request.kind === 'bytes'
+      const document = { documentId: `${epoch}:${++documentSequence}`, documentKey: "source-file", source: { kind: "workspace", sessionId: target.sessionId, path: "C:/same/file.txt" },
+        path: "C:/same/file.txt", name: "file.txt", size: content.length, contentVersion: epoch, kind: { kind: "text" }, modes: ["raw"] }
+      const value = request.kind === "restore" ? { ok: true, value: document } : request.kind === "bytes"
         ? { ok: true, value: { version: epoch, offset: 0, length: content.length, totalSize: content.length, base64: btoa(content), eof: true } }
-        : request.kind === 'version' ? { ok: true, kind: 'unchanged' } : null
+        : request.kind === "version" ? { ok: true, kind: "unchanged" } : null
       const encoded = JSON.stringify(value)
-      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'transfer', version: 'transfer-version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
+      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: "transfer", version: "transfer-version", offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
     })
-    const requestChanges = vi.fn((_endpoint: string, _view: string, request: RemoteChangesRequest) => {
+    const requestChanges = vi.fn((_endpoint: string, _view: string, request: RemoteChangesRequest) =>
+    {
       const base = TerminalPanelFixtures.workingTree()
-      const value = request.kind === 'working-tree' ? { ok: true, value: { ...base, sessionId: target.sessionId,
+      const value = request.kind === "working-tree" ? { ok: true, value: { ...base, sessionId: target.sessionId,
         entries: [{ ...base.entries[0], displayPath: `remote-change-${epoch}.txt`, path: `C:/same/remote-change-${epoch}.txt` }] } }
-        : { ok: false, code: 'invalid-context', detail: 'Source changelog unavailable' }
+        : { ok: false, code: "invalid-context", detail: "Source changelog unavailable" }
       const encoded = JSON.stringify(value)
-      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: 'changes', version: 'version', offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
+      return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: "changes", version: "version", offset: 0, totalBytes: encoded.length, base64: btoa(encoded) } } })
     })
     Object.assign(window.appClient.remote, { requestChanges, requestFiles, closeView,
       openView: () => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: target.sessionId } } }),
     })
-    const item = { kind: 'file', key: 'source-file', title: 'file.txt', source: { kind: 'workspace', sessionId: target.sessionId, path: 'C:/same/file.txt' }, target }
-    const api = new PanelApiFake('terminal:remote-file')
-    const mounted = mountRemote(api, target.remoteEndpointId, target.sessionId, { sidebar: { visible: true, width: 320, activeView: 'workingTree' }, split: { ratio: 0.61, active: item.key, items: [item] } })
-    await mounted.findByText('Source epoch one')
-    await mounted.findByText('remote-change-one.txt')
-    epoch = 'two'; revision++
+    const item = { kind: "file", key: "source-file", title: "file.txt", source: { kind: "workspace", sessionId: target.sessionId, path: "C:/same/file.txt" }, target }
+    const api = new PanelApiFake("terminal:remote-file")
+    const mounted = mountRemote(api, target.remoteEndpointId, target.sessionId, { sidebar: { visible: true, width: 320, activeView: "workingTree" }, split: { ratio: 0.61, active: item.key, items: [item] } })
+    await mounted.findByText("Source epoch one")
+    await mounted.findByText("remote-change-one.txt")
+    epoch = "two"; revision++
     act(() => remoteSessions.refresh())
-    await mounted.findByText('Source epoch two')
-    await mounted.findByText('remote-change-two.txt')
+    await mounted.findByText("Source epoch two")
+    await mounted.findByText("remote-change-two.txt")
     expect(workingTreeReads).toEqual([])
     expect(PanelSplitParams.of(api.paramsValue()).ratio).toBe(0.61)
     expect(restoredSources).toEqual([])
     expect(fileChangesReads).toBe(0)
     mounted.unmount()
-    await waitFor(() => expect(closeView).toHaveBeenCalledWith(target.remoteEndpointId, 'two'))
+    await waitFor(() => expect(closeView).toHaveBeenCalledWith(target.remoteEndpointId, "two"))
     stop()
   })
 
-  it('shows an explicit offline actions state while leaving the legacy remote terminal attached', async () => {
-    const view = mountRemote(new PanelApiFake('terminal:remote-offline-actions'))
-    fireEvent.click(within(view.container).getByRole('button', { name: 'Session actions' }))
+  it("shows an explicit offline actions state while leaving the legacy remote terminal attached", async () =>
+  {
+    const view = mountRemote(new PanelApiFake("terminal:remote-offline-actions"))
+    fireEvent.click(within(view.container).getByRole("button", { name: "Session actions" }))
     expect(await within(view.container).findByText(/Remote session is offline/)).toBeTruthy()
     expect(remoteAttachCalls).toHaveLength(1)
     expect(restoredSources).toEqual([])
   })
 
-  it('draws a screen and says what it is waiting for until it is attached', () => {
-    const view = mount(new PanelApiFake('terminal:1'))
-    expect(view.container.querySelector('.jamat-terminal__screen')).toBeTruthy()
-    expect(noteOf(view)).toBe('Connecting.')
-    expect(store.get('terminal:1').primary).toMatchObject({ glyph: '·', tone: 'muted' })
+  it("draws a screen and says what it is waiting for until it is attached", () =>
+  {
+    const view = mount(new PanelApiFake("terminal:1"))
+    expect(view.container.querySelector(".jamat-terminal__screen")).toBeTruthy()
+    expect(noteOf(view)).toBe("Connecting.")
+    expect(store.get("terminal:1").primary).toMatchObject({ glyph: "·", tone: "muted" })
   })
 
   /**
@@ -928,43 +994,45 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * every keystroke. Twenty tabs of working agents therefore parsed twenty screens to show one, and
    * the cost landed where typing happens.
    */
-  it('parses nothing while it is hidden and writes the held output when it is shown', async () => {
-    const api = new PanelApiFake('terminal:held')
+  it("parses nothing while it is hidden and writes the held output when it is shown", async () =>
+  {
+    const api = new PanelApiFake("terminal:held")
     mount(api)
     await act(async () => { await Promise.resolve() })
     push({
-      type: 'terminal.snapshot',
+      type: "terminal.snapshot",
       projection: {
-        runtimeSessionId: 'session-1',
+        runtimeSessionId: "session-1",
         generation: 1,
         outputEpoch: 1,
         outputSeq: 6,
-        screen: 'opened',
+        screen: "opened",
         cols: 80,
         rows: 24,
         alive: true,
         lastOutputAt: null,
       },
     })
-    expect(xtermMock.writes).toEqual(['opened'])
+    expect(xtermMock.writes).toEqual(["opened"])
 
     api.emitVisibility(false)
-    push(TerminalPanelTest.data('hidden one'))
-    push(TerminalPanelTest.data(' and two'))
-    expect(xtermMock.writes).toEqual(['opened'])
+    push(TerminalPanelTest.data("hidden one"))
+    push(TerminalPanelTest.data(" and two"))
+    expect(xtermMock.writes).toEqual(["opened"])
 
     api.emitVisibility(true)
-    expect(xtermMock.writes).toEqual(['opened', 'hidden one and two'])
+    expect(xtermMock.writes).toEqual(["opened", "hidden one and two"])
   })
 
-  it('re-attaches for a clean snapshot when hidden output outgrows the held-output bound', async () => {
-    const api = new PanelApiFake('terminal:held-overflow')
+  it("re-attaches for a clean snapshot when hidden output outgrows the held-output bound", async () =>
+  {
+    const api = new PanelApiFake("terminal:held-overflow")
     mount(api)
     await act(async () => { await Promise.resolve() })
     const initialAttaches = attachIds.length
 
     api.emitVisibility(false)
-    push(TerminalPanelTest.data('x'.repeat(TerminalHeldOutput.maxCharsConst + 1)))
+    push(TerminalPanelTest.data("x".repeat(TerminalHeldOutput.maxCharsConst + 1)))
     expect(attachIds.length).toBe(initialAttaches)
     expect(xtermMock.resets).toBe(0)
 
@@ -973,28 +1041,30 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     expect(xtermMock.resets).toBe(0)
   })
 
-  it('draws the context warning over a local agent terminal', async () => {
+  it("draws the context warning over a local agent terminal", async () =>
+  {
     await withSessions(SessionsFixtures.mixed())
-    await withContext('s-working')
+    await withContext("s-working")
 
-    const view = mount(new PanelApiFake('terminal:working'), 's-working')
+    const view = mount(new PanelApiFake("terminal:working"), "s-working")
 
-    expect(view.container.querySelector('[aria-label="Context usage warning"]')).not.toBeNull()
-    expect(view.container.textContent).toContain('Context is at 80%')
+    expect(view.container.querySelector("[aria-label=\"Context usage warning\"]")).not.toBeNull()
+    expect(view.container.textContent).toContain("Context is at 80%")
   })
 
-  it('does not draw the context warning for shell or remote terminals', async () => {
+  it("does not draw the context warning for shell or remote terminals", async () =>
+  {
     const mixed = SessionsFixtures.mixed()
-    const shell = mixed.sessions.find((candidate) => candidate.kind === 'shell')
-    if (shell === undefined) throw new Error('The fixture has no shell session')
+    const shell = mixed.sessions.find((candidate) => candidate.kind === "shell")
+    if (shell === undefined) throw new Error("The fixture has no shell session")
     await withSessions({ ...mixed, sessions: [shell] })
     await withContext(shell.sessionId)
 
-    const local = mount(new PanelApiFake('terminal:shell'), shell.sessionId)
-    const remote = mountRemote(new PanelApiFake('terminal:remote'))
+    const local = mount(new PanelApiFake("terminal:shell"), shell.sessionId)
+    const remote = mountRemote(new PanelApiFake("terminal:remote"))
 
-    expect(local.container.querySelector('[aria-label="Context usage warning"]')).toBeNull()
-    expect(remote.container.querySelector('[aria-label="Context usage warning"]')).toBeNull()
+    expect(local.container.querySelector("[aria-label=\"Context usage warning\"]")).toBeNull()
+    expect(remote.container.querySelector("[aria-label=\"Context usage warning\"]")).toBeNull()
   })
 
   /**
@@ -1002,59 +1072,66 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * what decides whether a restart is offered at all: `not-found` is the peer saying there is no
    * record left, so the button would answer its own refusal on every click.
    */
-  it('offers no restart for a remote session the peer no longer knows', async () => {
+  it("offers no restart for a remote session the peer no longer knows", async () =>
+  {
     remoteAttachAnswer = {
       ok: false,
-      error: { code: 'not-found', detail: 'no session remote-session' },
+      error: { code: "not-found", detail: "no session remote-session" },
     }
-    const view = mountRemote(new PanelApiFake('terminal:remote'))
+    const view = mountRemote(new PanelApiFake("terminal:remote"))
     await act(async () => { await Promise.resolve() })
 
-    expect(view.container.querySelector('.jamat-terminal__restart')).toBeNull()
+    expect(view.container.querySelector(".jamat-terminal__restart")).toBeNull()
   })
 
   // Merely not reachable right now is not a fact about the session, so nothing is said about it.
-  it('says only that it is connecting while the peer is unavailable', async () => {
+  it("says only that it is connecting while the peer is unavailable", async () =>
+  {
     remoteAttachAnswer = {
       ok: false,
-      error: { code: 'unavailable', detail: 'the peer is offline' },
+      error: { code: "unavailable", detail: "the peer is offline" },
     }
-    const view = mountRemote(new PanelApiFake('terminal:remote'))
+    const view = mountRemote(new PanelApiFake("terminal:remote"))
     await act(async () => { await Promise.resolve() })
 
-    expect(noteOf(view)).toBe('Connecting.')
-    expect(view.container.querySelector('.jamat-terminal__restart')).toBeNull()
+    expect(noteOf(view)).toBe("Connecting.")
+    expect(view.container.querySelector(".jamat-terminal__restart")).toBeNull()
   })
 
-  it('restarts a remote target through its endpoint without registering local session tools', async () => {
-    const endpointId = 'remote-pc::default::stable'
+  it("restarts a remote target through its endpoint without registering local session tools", async () =>
+  {
+    const endpointId = "remote-pc::default::stable"
     remoteAttachAnswer = {
       ok: false,
-      error: { code: 'operation-failed', detail: 'the remote runtime was interrupted' },
+      error: { code: "operation-failed", detail: "the remote runtime was interrupted" },
     }
-    const view = mountRemote(new PanelApiFake('terminal:remote'), endpointId, 'remote-session')
+    const view = mountRemote(new PanelApiFake("terminal:remote"), endpointId, "remote-session")
     await waitFor(() => expect(
-      view.container.querySelector('.jamat-terminal__restart'),
+      view.container.querySelector(".jamat-terminal__restart"),
     ).toBeTruthy())
 
     expect(view.getByLabelText(
       `Remote terminal ${endpointId} for session remote-session`,
     )).toBeTruthy()
-    expect(inputs.submit('remote-session', '/compact')).toBe(false)
+    expect(inputs.submit("remote-session", "/compact")).toBe(false)
     expect(attachIds).toEqual([])
     expect(remoteAttachCalls).toHaveLength(1)
     remoteAttachAnswer = {
       ok: true,
-      value: { attachId: 'filled by bridge', sessionId: 'filled by bridge' },
+      value: { attachId: "filled by bridge", sessionId: "filled by bridge" },
     }
 
-    await act(() => { return Promise.resolve().then(() => {
-      const button = view.container.querySelector('.jamat-terminal__restart')
-      if (!(button instanceof HTMLButtonElement)) throw new Error('no remote restart button')
+    await act(() =>
+    {
+ return Promise.resolve().then(() =>
+ {
+      const button = view.container.querySelector(".jamat-terminal__restart")
+      if (!(button instanceof HTMLButtonElement)) throw new Error("no remote restart button")
       button.click()
-    }) })
+    })
+})
 
-    expect(remoteReopened).toEqual([{ endpointId, sessionId: 'remote-session' }])
+    expect(remoteReopened).toEqual([{ endpointId, sessionId: "remote-session" }])
     expect(reopened).toEqual([])
     expect(remoteAttachCalls).toHaveLength(2)
     expect(fileChangesReads).toBe(0)
@@ -1067,114 +1144,124 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * screen under a new parent and the xterm stayed in the holder that was gone: a black screen that
    * only Disconnect and Connect cleared.
    */
-  it('keeps the remote screen holder when the peer connection brings its tools', async () => {
+  it("keeps the remote screen holder when the peer connection brings its tools", async () =>
+  {
     let connected = false
-    remoteSessions = new SnapshotStore('remote tools test', { read: () => Promise.resolve({ ok: true, value: { revision: connected ? 2 : 1, inbound: [], outbound: [{
-      remoteEndpointId: 'remote-pc::default::stable', status: connected ? 'connected' : 'offline', connectionId: connected ? 'epoch' : null,
-      ...(connected ? { workspaceCapabilities: ['session-workspace.views', 'session-workspace.files', 'session-workspace.tasks'] } : {}),
+    remoteSessions = new SnapshotStore("remote tools test", { read: () => Promise.resolve({ ok: true, value: { revision: connected ? 2 : 1, inbound: [], outbound: [{
+      remoteEndpointId: "remote-pc::default::stable", status: connected ? "connected" : "offline", connectionId: connected ? "epoch" : null,
+      ...(connected ? { workspaceCapabilities: ["session-workspace.views", "session-workspace.files", "session-workspace.tasks"] } : {}),
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn() })
     const stop = remoteSessions.start()
     await waitFor(() => expect(remoteSessions.current().snapshot).not.toBeNull())
-    const view = mountRemote(new PanelApiFake('terminal:remote-tools'))
-    const screen = view.container.querySelector('.jamat-terminal__screen')
+    const view = mountRemote(new PanelApiFake("terminal:remote-tools"))
+    const screen = view.container.querySelector(".jamat-terminal__screen")
     expect(screen).not.toBeNull()
-    expect(view.container.querySelector('.jamat-sidebar')).toBeNull()
+    expect(view.container.querySelector(".jamat-sidebar")).toBeNull()
 
     connected = true
     act(() => remoteSessions.refresh())
-    await waitFor(() => expect(view.container.querySelector('.jamat-sidebar')).not.toBeNull())
+    await waitFor(() => expect(view.container.querySelector(".jamat-sidebar")).not.toBeNull())
 
-    expect(view.container.querySelector('.jamat-terminal__screen')).toBe(screen)
+    expect(view.container.querySelector(".jamat-terminal__screen")).toBe(screen)
     expect(remoteAttachCalls).toHaveLength(1)
     stop()
   })
 
-  it('offers Reconnect on a remote screen that stays connecting and runs the connection again', async () => {
+  it("offers Reconnect on a remote screen that stays connecting and runs the connection again", async () =>
+  {
     vi.useFakeTimers()
-    remoteAttachAnswer = { ok: false, error: { code: 'unavailable', detail: 'the peer is offline' } }
+    remoteAttachAnswer = { ok: false, error: { code: "unavailable", detail: "the peer is offline" } }
     const steps: string[] = []
     Object.assign(window.appClient.remote, {
-      connect: vi.fn((reason: string, endpointId: string) => {
+      connect: vi.fn((reason: string, endpointId: string) =>
+      {
         steps.push(`connect ${reason} ${endpointId}`)
         return Promise.resolve({ ok: true, value: { ok: true, value: undefined } })
       }),
-      selectSession: vi.fn((endpointId: string, sessionId: string) => {
+      selectSession: vi.fn((endpointId: string, sessionId: string) =>
+      {
         steps.push(`select ${endpointId} ${sessionId}`)
         return Promise.resolve({ ok: true, value: { ok: true, value: undefined } })
       }),
-      release: vi.fn((reason: string) => {
+      release: vi.fn((reason: string) =>
+      {
         steps.push(`release ${reason}`)
         return Promise.resolve({ ok: true, value: undefined })
       }),
     })
-    const view = mountRemote(new PanelApiFake('terminal:remote-stalled'))
+    const view = mountRemote(new PanelApiFake("terminal:remote-stalled"))
     await act(async () => { await Promise.resolve() })
-    expect(view.container.querySelector('.jamat-terminal__restart')).toBeNull()
+    expect(view.container.querySelector(".jamat-terminal__restart")).toBeNull()
 
     await act(() => { vi.advanceTimersByTime(3_000); return Promise.resolve() })
-    const button = view.container.querySelector('.jamat-terminal__restart')
-    expect(button?.textContent).toBe('Reconnect')
-    expect(view.container.textContent).toContain('The remote terminal has not connected yet.')
+    const button = view.container.querySelector(".jamat-terminal__restart")
+    expect(button?.textContent).toBe("Reconnect")
+    expect(view.container.textContent).toContain("The remote terminal has not connected yet.")
 
-    remoteAttachAnswer = { ok: true, value: { attachId: 'filled by bridge', sessionId: 'filled by bridge' } }
-    await act(async () => {
-      if (!(button instanceof HTMLButtonElement)) throw new Error('no Reconnect button')
+    remoteAttachAnswer = { ok: true, value: { attachId: "filled by bridge", sessionId: "filled by bridge" } }
+    await act(async () =>
+    {
+      if (!(button instanceof HTMLButtonElement)) throw new Error("no Reconnect button")
       button.click()
       await Promise.resolve()
     })
     await act(async () => { for (let turn = 0; turn < 5; turn++) await Promise.resolve() })
 
     expect(steps).toEqual([
-      'connect terminal-reconnect remote-pc::default::stable',
-      'select remote-pc::default::stable remote-session',
-      'release terminal-reconnect',
+      "connect terminal-reconnect remote-pc::default::stable",
+      "select remote-pc::default::stable remote-session",
+      "release terminal-reconnect",
     ])
     expect(remoteAttachCalls).toHaveLength(2)
     expect(remoteAttachCalls[1].attachId).not.toBe(remoteAttachCalls[0].attachId)
-    expect(view.container.querySelector('.jamat-terminal__restart')).toBeNull()
+    expect(view.container.querySelector(".jamat-terminal__restart")).toBeNull()
   })
 
-  it('keeps the screen and says why when Reconnect cannot reach the remote computer', async () => {
+  it("keeps the screen and says why when Reconnect cannot reach the remote computer", async () =>
+  {
     vi.useFakeTimers()
-    remoteAttachAnswer = { ok: false, error: { code: 'unavailable', detail: 'the peer is offline' } }
+    remoteAttachAnswer = { ok: false, error: { code: "unavailable", detail: "the peer is offline" } }
     const release = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
     Object.assign(window.appClient.remote, {
-      connect: vi.fn(() => Promise.resolve({ ok: true, value: { ok: false, error: { code: 'unavailable', detail: 'Remote computer is offline' } } })),
+      connect: vi.fn(() => Promise.resolve({ ok: true, value: { ok: false, error: { code: "unavailable", detail: "Remote computer is offline" } } })),
       selectSession: vi.fn(),
       release,
     })
-    const view = mountRemote(new PanelApiFake('terminal:remote-offline-reconnect'))
+    const view = mountRemote(new PanelApiFake("terminal:remote-offline-reconnect"))
     await act(async () => { await Promise.resolve() })
     await act(() => { vi.advanceTimersByTime(3_000); return Promise.resolve() })
 
-    await act(async () => {
-      const button = view.container.querySelector('.jamat-terminal__restart')
-      if (!(button instanceof HTMLButtonElement)) throw new Error('no Reconnect button')
+    await act(async () =>
+    {
+      const button = view.container.querySelector(".jamat-terminal__restart")
+      if (!(button instanceof HTMLButtonElement)) throw new Error("no Reconnect button")
       button.click()
       await Promise.resolve()
     })
     await act(async () => { for (let turn = 0; turn < 5; turn++) await Promise.resolve() })
 
-    expect(view.container.textContent).toContain('Remote computer is offline')
+    expect(view.container.textContent).toContain("Remote computer is offline")
     expect(window.appClient.remote.selectSession).not.toHaveBeenCalled()
-    expect(release).toHaveBeenCalledWith('terminal-reconnect')
+    expect(release).toHaveBeenCalledWith("terminal-reconnect")
     expect(remoteAttachCalls).toHaveLength(1)
   })
 
-  describe('the file split', () => {
+  describe("the file split", () =>
+  {
     const visibleFileChanges = {
       visible: true,
       width: 440,
-      activeView: 'workingTree',
+      activeView: "workingTree",
     }
 
-    it('reads no file model for a live terminal with a closed sidebar and empty split', async () => {
-      const view = mount(new PanelApiFake('terminal:no-file-tools'))
+    it("reads no file model for a live terminal with a closed sidebar and empty split", async () =>
+    {
+      const view = mount(new PanelApiFake("terminal:no-file-tools"))
       push({
-        type: 'terminal.attached',
+        type: "terminal.attached",
         writer: true,
         session: {
-          runtimeSessionId: 'session-1',
+          runtimeSessionId: "session-1",
           generation: 1,
           alive: true,
           cols: 80,
@@ -1187,26 +1274,27 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
       await act(async () => { await Promise.resolve() })
 
-      expect(view.container.querySelector('.jamat-panel-split__pane')).toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__pane")).toBeNull()
       expect(fileChangesReads).toBe(0)
       expect(workingTreeReads).toEqual([])
       expect(restoredSources).toEqual([])
     })
 
-    it('does not poll fileChanges for a plain markdown split item or workingTree while hidden', async () => {
-      const api = new PanelApiFake('terminal:plain-md-split')
+    it("does not poll fileChanges for a plain markdown split item or workingTree while hidden", async () =>
+    {
+      const api = new PanelApiFake("terminal:plain-md-split")
       api.startsVisible = false
-      const view = mount(api, 'session-1', {
+      const view = mount(api, "session-1", {
         params: {
           sidebar: visibleFileChanges,
           split: {
             ratio: 0.5,
-            active: 'doc-md',
+            active: "doc-md",
             items: [{
-              kind: 'file',
-              key: 'doc-md',
-              title: 'notes.md',
-              source: { kind: 'workspace', sessionId: 'session-1', path: 'Q:/work/notes.md' },
+              kind: "file",
+              key: "doc-md",
+              title: "notes.md",
+              source: { kind: "workspace", sessionId: "session-1", path: "Q:/work/notes.md" },
             }],
           },
         },
@@ -1224,129 +1312,133 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       view.unmount()
     })
 
-    it('opens a File Changes row beside the terminal and releases the incoming grant', async () => {
+    it("opens a File Changes row beside the terminal and releases the incoming grant", async () =>
+    {
       const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
       workingTreeAnswer = { ok: true as const, value: TerminalPanelFixtures.workingTree() }
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
-        kind: 'opened' as const,
-        panelId: 'file:full',
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => Promise.resolve({
+        kind: "opened" as const,
+        panelId: "file:full",
       }))
-      const api = new PanelApiFake('terminal:split')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:split")
+      const view = mount(api, "session-1", {
         params: { sidebar: visibleFileChanges },
         openFile,
       })
-      const terminalScreen = view.container.querySelector('.jamat-terminal__screen')
+      const terminalScreen = view.container.querySelector(".jamat-terminal__screen")
 
-      fireEvent.click(await view.findByRole('button', { name: 'report.ts, modified' }))
+      fireEvent.click(await view.findByRole("button", { name: "report.ts, modified" }))
 
       await waitFor(() => expect(
-        view.container.querySelector('.jamat-panel-split__pane'),
+        view.container.querySelector(".jamat-panel-split__pane"),
       ).not.toBeNull())
-      expect(view.container.querySelector('.jamat-panel-split__tab')?.textContent)
-        .toContain('report.ts')
-      const previewTab = view.container.querySelector('.jamat-panel-split__tab')
-      expect(previewTab?.classList.contains('is-preview')).toBe(true)
-      expect(view.container.querySelector('.jamat-terminal__screen')).toBe(terminalScreen)
+      expect(view.container.querySelector(".jamat-panel-split__tab")?.textContent)
+        .toContain("report.ts")
+      const previewTab = view.container.querySelector(".jamat-panel-split__tab")
+      expect(previewTab?.classList.contains("is-preview")).toBe(true)
+      expect(view.container.querySelector(".jamat-terminal__screen")).toBe(terminalScreen)
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
-      expect(releasedDocuments).toContain('changed-document')
+      expect(share).toHaveBeenCalledWith("session-1", { openId: expect.any(String) as unknown, item: { kind: "file", documentId: "changed-document" } })
+      expect(releasedDocuments).toContain("changed-document")
       expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([{
-        kind: 'file',
-        key: 'key:C:/work/report.ts',
-        title: 'report.ts',
+        kind: "file",
+        key: "key:C:/work/report.ts",
+        title: "report.ts",
         source: changedDocument.source,
         baselineHint: {
-          kind: 'git-head',
-          revision: 'HEAD',
-          workingTreeSource: 'checkpoint',
+          kind: "git-head",
+          revision: "HEAD",
+          workingTreeSource: "checkpoint",
         },
       }])
-      expect(PanelSplitParams.of(api.paramsValue()).preview).toBe('key:C:/work/report.ts')
-      if (!(previewTab instanceof HTMLElement)) throw new Error('the preview tab is not drawn')
+      expect(PanelSplitParams.of(api.paramsValue()).preview).toBe("key:C:/work/report.ts")
+      if (!(previewTab instanceof HTMLElement)) throw new Error("the preview tab is not drawn")
       fireEvent.doubleClick(previewTab)
-      expect(previewTab.classList.contains('is-preview')).toBe(false)
+      expect(previewTab.classList.contains("is-preview")).toBe(false)
       expect(PanelSplitParams.of(api.paramsValue()).preview).toBe(null)
-      fireEvent.click(view.getByRole('button', { name: 'Close report.ts' }))
-      expect(view.container.querySelector('.jamat-panel-split__pane')).toBeNull()
-      expect(view.container.querySelector('.jamat-terminal__screen')).toBe(terminalScreen)
+      fireEvent.click(view.getByRole("button", { name: "Close report.ts" }))
+      expect(view.container.querySelector(".jamat-panel-split__pane")).toBeNull()
+      expect(view.container.querySelector(".jamat-terminal__screen")).toBe(terminalScreen)
     })
 
-    it('opens an Explorer file beside the terminal instead of a full tab', async () => {
+    it("opens an Explorer file beside the terminal instead of a full tab", async () =>
+    {
       const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
-        kind: 'opened' as const,
-        panelId: 'file:full',
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => Promise.resolve({
+        kind: "opened" as const,
+        panelId: "file:full",
       }))
-      const api = new PanelApiFake('terminal:explorer-split')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:explorer-split")
+      const view = mount(api, "session-1", {
         params: {
-          sidebar: { ...visibleFileChanges, activeView: 'directoryExplorer' },
+          sidebar: { ...visibleFileChanges, activeView: "directoryExplorer" },
         },
         openFile,
       })
 
-      fireEvent.click(await view.findByTitle('C:/work/report.ts'))
+      fireEvent.click(await view.findByTitle("C:/work/report.ts"))
 
       await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toHaveLength(1))
-      expect(rootDirectoryReads).toEqual(['session-1'])
+      expect(rootDirectoryReads).toEqual(["session-1"])
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
-      expect(releasedDocuments).toContain('changed-document')
+      expect(share).toHaveBeenCalledWith("session-1", { openId: expect.any(String) as unknown, item: { kind: "file", documentId: "changed-document" } })
+      expect(releasedDocuments).toContain("changed-document")
     })
 
-    it('opens a ninth sidebar file beside eight existing items', async () => {
+    it("opens a ninth sidebar file beside eight existing items", async () =>
+    {
       workingTreeAnswer = { ok: true as const, value: TerminalPanelFixtures.workingTree() }
       const items = Array.from({ length: 8 }, (_, index) =>
         TerminalPanelFixtures.splitItem(index + 1))
-      const api = new PanelApiFake('terminal:full-split')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:full-split")
+      const view = mount(api, "session-1", {
         params: {
           sidebar: visibleFileChanges,
           split: { ratio: 0.5, active: items[0].key, items },
         },
       })
 
-      fireEvent.click(await view.findByRole('button', { name: 'report.ts, modified' }))
+      fireEvent.click(await view.findByRole("button", { name: "report.ts, modified" }))
 
       await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toHaveLength(9))
     })
 
-    it('detaches into a full tab only after that tab opens', async () => {
+    it("detaches into a full tab only after that tab opens", async () =>
+    {
       const item = {
-        ...TerminalPanelFixtures.splitItem(1, { kind: 'git-head', revision: 'HEAD' }),
+        ...TerminalPanelFixtures.splitItem(1, { kind: "git-head", revision: "HEAD" }),
         location: { line: 1571 },
       }
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
-        kind: 'opened' as const,
-        panelId: 'file:detached',
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => Promise.resolve({
+        kind: "opened" as const,
+        panelId: "file:detached",
       }))
-      const api = new PanelApiFake('terminal:detach')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:detach")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.61, active: item.key, items: [item] } },
         openFile,
       })
 
-      const tab = view.container.querySelector('.jamat-panel-split__tab')
-      if (!(tab instanceof HTMLElement)) throw new Error('the split tab is not drawn')
+      const tab = view.container.querySelector(".jamat-panel-split__tab")
+      if (!(tab instanceof HTMLElement)) throw new Error("the split tab is not drawn")
       fireEvent.contextMenu(tab, { clientX: 20, clientY: 30 })
-      fireEvent.click(await view.findByRole('menuitem', { name: 'Detach from split' }))
+      fireEvent.click(await view.findByRole("menuitem", { name: "Detach from split" }))
 
       await waitFor(() => expect(
-        view.container.querySelector('.jamat-panel-split__pane'),
+        view.container.querySelector(".jamat-panel-split__pane"),
       ).toBeNull())
       expect(openFile).toHaveBeenCalledWith(
         item.source,
         item.key,
         item.baselineHint,
         item.location,
-        { kind: 'local', sessionId: 'session-1' },
+        { kind: "local", sessionId: "session-1" },
       )
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({
         ratio: 0.61,
@@ -1355,21 +1447,23 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
     })
 
-    it('keeps a reopened incarnation when an older detach finishes', async () => {
+    it("keeps a reopened incarnation when an older detach finishes", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1)
       let settle: ((outcome: PanelOpenOutcome) => void) | null = null
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => new Promise<PanelOpenOutcome>((resolve) => {
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => new Promise<PanelOpenOutcome>((resolve) =>
+      {
         settle = resolve
       }))
-      const api = new PanelApiFake('terminal:detach-aba')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:detach-aba")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.61, active: item.key, items: [item] } },
         openFile,
       })
-      const tab = view.container.querySelector('.jamat-panel-split__tab')
-      if (!(tab instanceof HTMLElement)) throw new Error('the split tab is not drawn')
+      const tab = view.container.querySelector(".jamat-panel-split__tab")
+      if (!(tab instanceof HTMLElement)) throw new Error("the split tab is not drawn")
       fireEvent.contextMenu(tab, { clientX: 20, clientY: 30 })
-      fireEvent.click(await view.findByRole('menuitem', { name: 'Detach from split' }))
+      fireEvent.click(await view.findByRole("menuitem", { name: "Detach from split" }))
       await waitFor(() => expect(openFile).toHaveBeenCalledTimes(1))
 
       api.writeParameters(PanelSplitParams.merged(api.paramsValue(), {
@@ -1386,133 +1480,144 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         preview: null,
         items: [item],
       }))
-      if (settle === null) throw new Error('the full-tab open did not start')
-      await act(async () => {
-        settle?.({ kind: 'opened', panelId: 'file:detached' })
+      if (settle === null) throw new Error("the full-tab open did not start")
+      await act(async () =>
+      {
+        settle?.({ kind: "opened", panelId: "file:detached" })
         await Promise.resolve()
       })
 
       expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([item])
       expect(await view.findByText(
-        'The split changed while the full tab was opening, so its item was kept.',
+        "The split changed while the full tab was opening, so its item was kept.",
       )).toBeInTheDocument()
     })
 
-    it('finishes a pending detach after only the sidebar changes', async () => {
+    it("finishes a pending detach after only the sidebar changes", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1)
       let settle: ((outcome: PanelOpenOutcome) => void) | null = null
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => new Promise<PanelOpenOutcome>((resolve) => {
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => new Promise<PanelOpenOutcome>((resolve) =>
+      {
         settle = resolve
       }))
-      const api = new PanelApiFake('terminal:detach-sidebar')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:detach-sidebar")
+      const view = mount(api, "session-1", {
         params: {
           sidebar: { visible: false, width: 440, activeView: null },
           split: { ratio: 0.61, active: item.key, items: [item] },
         },
         openFile,
       })
-      const tab = view.container.querySelector('.jamat-panel-split__tab')
-      if (!(tab instanceof HTMLElement)) throw new Error('the split tab is not drawn')
+      const tab = view.container.querySelector(".jamat-panel-split__tab")
+      if (!(tab instanceof HTMLElement)) throw new Error("the split tab is not drawn")
       fireEvent.contextMenu(tab, { clientX: 20, clientY: 30 })
-      fireEvent.click(await view.findByRole('menuitem', { name: 'Detach from split' }))
+      fireEvent.click(await view.findByRole("menuitem", { name: "Detach from split" }))
       await waitFor(() => expect(openFile).toHaveBeenCalledTimes(1))
 
       act(() => api.writeParameters({
         ...api.paramsValue(),
-        sidebar: { visible: true, width: 320, activeView: 'workingTree' },
+        sidebar: { visible: true, width: 320, activeView: "workingTree" },
       }))
-      if (settle === null) throw new Error('the full-tab open did not start')
-      await act(async () => {
-        settle?.({ kind: 'opened', panelId: 'file:detached' })
+      if (settle === null) throw new Error("the full-tab open did not start")
+      await act(async () =>
+      {
+        settle?.({ kind: "opened", panelId: "file:detached" })
         await Promise.resolve()
       })
 
       expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
       expect(view.queryByText(
-        'The split changed while the full tab was opening, so its item was kept.',
+        "The split changed while the full tab was opening, so its item was kept.",
       )).toBeNull()
     })
 
-    it('keeps a split item when detaching its full tab fails', async () => {
+    it("keeps a split item when detaching its full tab fails", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1)
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
-        kind: 'failed' as const,
-        detail: 'The full tab could not be opened.',
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => Promise.resolve({
+        kind: "failed" as const,
+        detail: "The full tab could not be opened.",
       }))
-      const api = new PanelApiFake('terminal:detach-refused')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:detach-refused")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.5, active: item.key, items: [item] } },
         openFile,
       })
 
-      const tab = view.container.querySelector('.jamat-panel-split__tab')
-      if (!(tab instanceof HTMLElement)) throw new Error('the split tab is not drawn')
+      const tab = view.container.querySelector(".jamat-panel-split__tab")
+      if (!(tab instanceof HTMLElement)) throw new Error("the split tab is not drawn")
       fireEvent.contextMenu(tab, { clientX: 20, clientY: 30 })
-      fireEvent.click(await view.findByRole('menuitem', { name: 'Detach from split' }))
+      fireEvent.click(await view.findByRole("menuitem", { name: "Detach from split" }))
 
-      expect(await view.findByText('The full tab could not be opened.')).toBeInTheDocument()
+      expect(await view.findByText("The full tab could not be opened.")).toBeInTheDocument()
       expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([item])
-      expect(view.container.querySelector('.jamat-panel-split__pane')).not.toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__pane")).not.toBeNull()
     })
 
-    it('steps the split Back and Forward from the mouse buttons with the offset of the file it leaves', async () => {
+    it("steps the split Back and Forward from the mouse buttons with the offset of the file it leaves", async () =>
+    {
       const first = TerminalPanelFixtures.splitItem(1)
       const second = TerminalPanelFixtures.splitItem(2)
-      const api = new PanelApiFake('terminal:history')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:history")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.5, active: second.key, preview: second.key, items: [second], history: [first] } },
       })
-      const body = await waitFor(() => {
-        const element = view.container.querySelector<HTMLElement>('.jamat-panel-split__pane .file-viewer-body')
-        if (element === null) throw new Error('the split file is not drawn')
+      const body = await waitFor(() =>
+      {
+        const element = view.container.querySelector<HTMLElement>(".jamat-panel-split__pane .file-viewer-body")
+        if (element === null) throw new Error("the split file is not drawn")
         return element
       })
       body.scrollTop = 75
 
-      act(() => panelHistory.step('terminal:history', 'back'))
+      act(() => panelHistory.step("terminal:history", "back"))
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({ active: first.key, history: [],
         forward: [{ ...second, scrollTop: 75 }] })
 
-      act(() => panelHistory.step('terminal:history', 'forward'))
+      act(() => panelHistory.step("terminal:history", "forward"))
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({ active: second.key, forward: [],
         items: [{ ...second, scrollTop: 75 }], history: [first] })
     })
 
-    it('keeps the offset of the file a split tab click leaves', async () => {
+    it("keeps the offset of the file a split tab click leaves", async () =>
+    {
       const first = TerminalPanelFixtures.splitItem(1)
       const second = TerminalPanelFixtures.splitItem(2)
-      const api = new PanelApiFake('terminal:tab-switch')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:tab-switch")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.5, active: second.key, preview: null, items: [first, second], history: [] } },
       })
-      const body = await waitFor(() => {
-        const element = view.container.querySelector<HTMLElement>('.jamat-panel-split__pane .file-viewer-body')
-        if (element === null) throw new Error('the split file is not drawn')
+      const body = await waitFor(() =>
+      {
+        const element = view.container.querySelector<HTMLElement>(".jamat-panel-split__pane .file-viewer-body")
+        if (element === null) throw new Error("the split file is not drawn")
         return element
       })
       body.scrollTop = 75
 
-      fireEvent.click(view.getByRole('tab', { name: new RegExp(first.title) }))
+      fireEvent.click(view.getByRole("tab", { name: new RegExp(first.title) }))
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({ active: first.key,
         items: [first, { ...second, scrollTop: 75 }] })
     })
 
-    it('persists the active split file scroll offset into panel parameters on scroll so a reload restores it', async () => {
+    it("persists the active split file scroll offset into panel parameters on scroll so a reload restores it", async () =>
+    {
       const first = TerminalPanelFixtures.splitItem(1)
-      const api = new PanelApiFake('terminal:scroll-persist')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:scroll-persist")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.5, active: first.key, preview: first.key, items: [first], history: [] } },
       })
-      const body = await waitFor(() => {
-        const element = view.container.querySelector<HTMLElement>('.jamat-panel-split__pane .file-viewer-body')
-        if (element === null) throw new Error('the split file is not drawn')
+      const body = await waitFor(() =>
+      {
+        const element = view.container.querySelector<HTMLElement>(".jamat-panel-split__pane .file-viewer-body")
+        if (element === null) throw new Error("the split file is not drawn")
         return element
       })
-      await waitFor(() => expect(body.textContent).toContain('body'))
+      await waitFor(() => expect(body.textContent).toContain("body"))
       body.scrollTop = 415
       fireEvent.scroll(body)
-      fireEvent(body, new Event('scrollend'))
+      fireEvent(body, new Event("scrollend"))
 
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({
         active: first.key,
@@ -1520,16 +1625,17 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
     })
 
-    it('hides the last closed item without forgetting the ratio', async () => {
+    it("hides the last closed item without forgetting the ratio", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1)
-      const api = new PanelApiFake('terminal:close-split')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:close-split")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.73, active: item.key, items: [item] } },
       })
 
-      fireEvent.click(await view.findByRole('button', { name: 'Close file-1.ts' }))
+      fireEvent.click(await view.findByRole("button", { name: "Close file-1.ts" }))
 
-      expect(view.container.querySelector('.jamat-panel-split__pane')).toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__pane")).toBeNull()
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({
         ratio: 0.73,
         active: null,
@@ -1537,65 +1643,69 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
     })
 
-    it('restores an active pane and keeps both its Changelog and required working source alive', async () => {
+    it("restores an active pane and keeps both its Changelog and required working source alive", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1, {
-        kind: 'git-head',
-        revision: 'HEAD',
-        workingTreeSource: 'checkpoint',
+        kind: "git-head",
+        revision: "HEAD",
+        workingTreeSource: "checkpoint",
       })
       workingTreeAnswer = { ok: true as const, value: TerminalPanelFixtures.workingTree() }
-      const view = mount(new PanelApiFake('terminal:restored-split'), 'session-1', {
+      const view = mount(new PanelApiFake("terminal:restored-split"), "session-1", {
         params: { split: { ratio: 0.5, active: item.key, items: [item] } },
       })
 
       await waitFor(() => expect(restoredSources).toEqual([item.source]))
       await waitFor(() => expect(fileChangesReads).toBe(1))
-      expect(workingTreeReads).toEqual(['checkpoint'])
-      expect(view.container.querySelector('.jamat-panel-split__pane')).not.toBeNull()
+      expect(workingTreeReads).toEqual(["checkpoint"])
+      expect(view.container.querySelector(".jamat-panel-split__pane")).not.toBeNull()
     })
 
-    it('pins a split file from its menu and stores it for the session', async () => {
+    it("pins a split file from its menu and stores it for the session", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1)
-      const api = new PanelApiFake('terminal:pin')
-      const view = mount(api, 'session-1', {
+      const api = new PanelApiFake("terminal:pin")
+      const view = mount(api, "session-1", {
         params: { split: { ratio: 0.5, active: item.key, preview: item.key, items: [item] } },
       })
-      await waitFor(() => expect(splitPins.loads).toEqual(['session-1']))
+      await waitFor(() => expect(splitPins.loads).toEqual(["session-1"]))
 
-      const tab = view.container.querySelector('.jamat-panel-split__tab')
-      if (!(tab instanceof HTMLElement)) throw new Error('the split tab is not drawn')
+      const tab = view.container.querySelector(".jamat-panel-split__tab")
+      if (!(tab instanceof HTMLElement)) throw new Error("the split tab is not drawn")
       fireEvent.contextMenu(tab, { clientX: 20, clientY: 30 })
-      fireEvent.click(await view.findByRole('menuitem', { name: 'Pin' }))
+      fireEvent.click(await view.findByRole("menuitem", { name: "Pin" }))
 
-      await waitFor(() => expect(splitPins.stored.get('session-1')).toEqual([{ ...item, pinned: true }]))
-      expect(tab.classList.contains('is-pinned')).toBe(true)
-      expect(tab.classList.contains('is-preview')).toBe(false)
+      await waitFor(() => expect(splitPins.stored.get("session-1")).toEqual([{ ...item, pinned: true }]))
+      expect(tab.classList.contains("is-pinned")).toBe(true)
+      expect(tab.classList.contains("is-preview")).toBe(false)
       expect(PanelSplitParams.of(api.paramsValue()).preview).toBe(null)
 
-      fireEvent.click(view.getByRole('button', { name: 'Close file-1.ts' }))
-      await waitFor(() => expect(splitPins.stored.get('session-1')).toEqual([]))
+      fireEvent.click(view.getByRole("button", { name: "Close file-1.ts" }))
+      await waitFor(() => expect(splitPins.stored.get("session-1")).toEqual([]))
     })
 
-    it('brings the stored pins back into a tab opened with an empty split', async () => {
+    it("brings the stored pins back into a tab opened with an empty split", async () =>
+    {
       const item = { ...TerminalPanelFixtures.splitItem(1), pinned: true as const }
-      splitPins.stored.set('session-1', [item])
-      const api = new PanelApiFake('terminal:pin-restore')
-      const view = mount(api, 'session-1')
+      splitPins.stored.set("session-1", [item])
+      const api = new PanelApiFake("terminal:pin-restore")
+      const view = mount(api, "session-1")
 
       await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([item]))
       expect(PanelSplitParams.of(api.paramsValue()).active).toBe(item.key)
-      expect(view.container.querySelector('.jamat-panel-split__tab.is-pinned')).not.toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__tab.is-pinned")).not.toBeNull()
       expect(splitPins.saves).toBe(0)
     })
 
-    it('does not draw or read local split state for a remote panel', async () => {
+    it("does not draw or read local split state for a remote panel", async () =>
+    {
       const item = TerminalPanelFixtures.splitItem(1, {
-        kind: 'git-head',
-        revision: 'HEAD',
-        workingTreeSource: 'checkpoint',
+        kind: "git-head",
+        revision: "HEAD",
+        workingTreeSource: "checkpoint",
       })
       const view = mountRemote(
-        new PanelApiFake('terminal:remote-split'),
+        new PanelApiFake("terminal:remote-split"),
         undefined,
         undefined,
         { split: { ratio: 0.5, active: item.key, items: [item] } },
@@ -1603,8 +1713,8 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       await act(async () => { await Promise.resolve() })
 
       // The split row itself stays, so the screen holder never moves; it draws no pane or tab.
-      expect(view.container.querySelector('.jamat-panel-split__pane')).toBeNull()
-      expect(view.container.querySelector('.jamat-panel-split__tab')).toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__pane")).toBeNull()
+      expect(view.container.querySelector(".jamat-panel-split__tab")).toBeNull()
       expect(fileChangesReads).toBe(0)
       expect(workingTreeReads).toEqual([])
       expect(restoredSources).toEqual([])
@@ -1613,106 +1723,115 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     })
   })
 
-  it('restores a persisted Processes sidebar as File Changes and keeps it usable', async () => {
-    const api = new PanelApiFake('terminal:retired-processes')
+  it("restores a persisted Processes sidebar as File Changes and keeps it usable", async () =>
+  {
+    const api = new PanelApiFake("terminal:retired-processes")
     const fileTools = new PanelFileToolsRegistry()
-    const view = mount(api, 'session-1', {
-      params: { sidebar: { visible: true, width: 440, activeView: 'processes' } }, fileTools,
+    const view = mount(api, "session-1", {
+      params: { sidebar: { visible: true, width: 440, activeView: "processes" } }, fileTools,
     })
     await act(async () => { await Promise.resolve() })
-    expect(view.getAllByRole('tab').map((tab) => tab.textContent))
-      .toEqual(['File Changes', 'Changelog', 'Explorer', 'Notes', 'Todo'])
-    expect(view.getByRole('tab', { name: 'File Changes' })).toHaveAttribute('aria-selected', 'true')
-    act(() => fileTools.toggle('terminal:retired-processes'))
-    act(() => fileTools.toggle('terminal:retired-processes'))
-    expect(view.getByRole('tab', { name: 'File Changes' })).toHaveAttribute('aria-selected', 'true')
-    fireEvent.click(view.getByRole('tab', { name: 'Changelog' }))
-    expect(view.getByRole('tab', { name: 'Changelog' })).toHaveAttribute('aria-selected', 'true')
+    expect(view.getAllByRole("tab").map((tab) => tab.textContent))
+      .toEqual(["File Changes", "Changelog", "Explorer", "Notes", "Todo"])
+    expect(view.getByRole("tab", { name: "File Changes" })).toHaveAttribute("aria-selected", "true")
+    act(() => fileTools.toggle("terminal:retired-processes"))
+    act(() => fileTools.toggle("terminal:retired-processes"))
+    expect(view.getByRole("tab", { name: "File Changes" })).toHaveAttribute("aria-selected", "true")
+    fireEvent.click(view.getByRole("tab", { name: "Changelog" }))
+    expect(view.getByRole("tab", { name: "Changelog" })).toHaveAttribute("aria-selected", "true")
   })
 
-  describe('the Notes tab', () => {
-    it('inserts a gated prompt as one bracketed paste, preserves its trailing space and refocuses', async () => {
+  describe("the Notes tab", () =>
+  {
+    it("inserts a gated prompt as one bracketed paste, preserves its trailing space and refocuses", async () =>
+    {
       const snapshot = SessionsFixtures.mixed()
-      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: 'session-1', life: 'live', agent: { agentId: 'claude' }, activity: 'idle' }
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "claude" }, activity: "idle" }
       await withSessions(snapshot)
-      const typed = vi.spyOn(drafts, 'typed')
-      mount(new PanelApiFake('terminal:prompt-insert', true))
-      attached('session-1')
+      const typed = vi.spyOn(drafts, "typed")
+      mount(new PanelApiFake("terminal:prompt-insert", true))
+      attached("session-1")
       await settled()
       const focuses = xtermMock.focuses
-      expect(inputs.promptTarget('session-1')?.('Question: ', 'insert')).toEqual({ ok: true })
-      const bytes = '\x1b[200~Question: \x1b[201~'
+      expect(inputs.promptTarget("session-1")?.("Question: ", "insert")).toEqual({ ok: true })
+      const bytes = "\x1b[200~Question: \x1b[201~"
       expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: bytes }])
-      expect(typed).toHaveBeenCalledWith('session-1', bytes)
-      expect(drafts.composing('session-1')).toBe(true)
+      expect(typed).toHaveBeenCalledWith("session-1", bytes)
+      expect(drafts.composing("session-1")).toBe(true)
       await waitFor(() => expect(xtermMock.focuses).toBeGreaterThan(focuses + 1))
       await new Promise((resolve) => setTimeout(resolve, 150))
       expect(inputCalls).toHaveLength(1)
     })
 
-    it('submits a prompt with a delayed Enter and keeps the caret in the terminal', async () => {
+    it("submits a prompt with a delayed Enter and keeps the caret in the terminal", async () =>
+    {
       const snapshot = SessionsFixtures.mixed()
-      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: 'session-1', life: 'live', agent: { agentId: 'codex' }, activity: 'idle' }
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "codex" }, activity: "idle" }
       await withSessions(snapshot)
-      const typed = vi.spyOn(drafts, 'typed')
-      mount(new PanelApiFake('terminal:prompt-submit', true))
-      attached('session-1')
+      const typed = vi.spyOn(drafts, "typed")
+      mount(new PanelApiFake("terminal:prompt-submit", true))
+      attached("session-1")
       await settled()
       const focuses = xtermMock.focuses
-      expect(inputs.promptTarget('session-1')?.('Results', 'submit')).toEqual({ ok: true })
-      expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: '\x1b[200~Results\x1b[201~' }])
+      expect(inputs.promptTarget("session-1")?.("Results", "submit")).toEqual({ ok: true })
+      expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: "\x1b[200~Results\x1b[201~" }])
       await waitFor(() => expect(inputCalls).toEqual([
-        { attachId: attachIds.at(-1), data: '\x1b[200~Results\x1b[201~' },
-        { attachId: attachIds.at(-1), data: '\r' },
+        { attachId: attachIds.at(-1), data: "\x1b[200~Results\x1b[201~" },
+        { attachId: attachIds.at(-1), data: "\r" },
       ]))
-      expect(typed).toHaveBeenLastCalledWith('session-1', '\r')
+      expect(typed).toHaveBeenLastCalledWith("session-1", "\r")
       expect(xtermMock.focuses).toBeGreaterThan(focuses + 1)
     })
 
-    it('activates a hidden owning terminal before the deferred prompt focus', async () => {
+    it("activates a hidden owning terminal before the deferred prompt focus", async () =>
+    {
       const snapshot = SessionsFixtures.mixed()
-      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: 'session-1', life: 'live', agent: { agentId: 'claude' }, activity: 'idle' }
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "claude" }, activity: "idle" }
       await withSessions(snapshot)
-      const api = new PanelApiFake('terminal:hidden-prompt')
-      const activate = vi.spyOn(api, 'activate')
+      const api = new PanelApiFake("terminal:hidden-prompt")
+      const activate = vi.spyOn(api, "activate")
       mount(api)
-      attached('session-1')
+      attached("session-1")
       await settled()
       const focuses = xtermMock.focuses
-      expect(inputs.promptTarget('session-1')?.('Question: ', 'insert')).toEqual({ ok: true })
+      expect(inputs.promptTarget("session-1")?.("Question: ", "insert")).toEqual({ ok: true })
       expect(activate).toHaveBeenCalledOnce()
       await waitFor(() => expect(xtermMock.focuses).toBeGreaterThan(focuses + 2))
-      expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: '\x1b[200~Question: \x1b[201~' }])
+      expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: "\x1b[200~Question: \x1b[201~" }])
     })
 
-    it('refuses prompt insertion while the agent waits for permission', async () => {
+    it("refuses prompt insertion while the agent waits for permission", async () =>
+    {
       const snapshot = SessionsFixtures.mixed()
-      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: 'session-1', life: 'live', agent: { agentId: 'claude' }, activity: 'waiting' }
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "claude" }, activity: "waiting" }
       await withSessions(snapshot)
-      const api = new PanelApiFake('terminal:prompt-wait')
-      const activate = vi.spyOn(api, 'activate')
+      const api = new PanelApiFake("terminal:prompt-wait")
+      const activate = vi.spyOn(api, "activate")
       mount(api)
-      attached('session-1')
+      attached("session-1")
       await settled()
-      expect(inputs.promptTarget('session-1')?.('Question: ', 'insert')).toEqual({ ok: false, reason: 'agent-waiting' })
+      expect(inputs.promptTarget("session-1")?.("Question: ", "insert")).toEqual({ ok: false, reason: "agent-waiting" })
       expect(inputCalls).toEqual([])
       expect(activate).not.toHaveBeenCalled()
     })
 
-    it('registers no prompt target for remote terminals', async () => {
-      const registerPrompt = vi.spyOn(inputs, 'registerPrompt')
-      mountRemote(new PanelApiFake('terminal:remote-prompt'))
+    it("registers no prompt target for remote terminals", async () =>
+    {
+      const registerPrompt = vi.spyOn(inputs, "registerPrompt")
+      mountRemote(new PanelApiFake("terminal:remote-prompt"))
       await settled()
-      expect(inputs.promptTarget('remote-session')).toBeUndefined()
+      expect(inputs.promptTarget("remote-session")).toBeUndefined()
       expect(registerPrompt).not.toHaveBeenCalled()
     })
-    function sidebarAt(activeView: string): Record<string, unknown> {
+    function sidebarAt(activeView: string): Record<string, unknown>
+    {
       return { sidebar: { visible: true, width: 440, activeView } }
     }
 
-    function attached(sessionId: string): void {
+    function attached(sessionId: string): void
+    {
       push({
-        type: 'terminal.attached',
+        type: "terminal.attached",
         writer: true,
         session: {
           runtimeSessionId: sessionId,
@@ -1728,136 +1847,148 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
     }
 
-    async function settled(): Promise<void> {
-      await act(async () => {
+    async function settled(): Promise<void>
+    {
+      await act(async () =>
+      {
         await Promise.resolve()
         await Promise.resolve()
       })
     }
 
-    it('draws five tabs under a dock titled Tools', () => {
-      const view = mount(new PanelApiFake('terminal:notes-tabs'), 'session-1', { params: sidebarAt('workingTree') })
+    it("draws five tabs under a dock titled Tools", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:notes-tabs"), "session-1", { params: sidebarAt("workingTree") })
 
-      const dock = view.getByRole('complementary', { name: 'Tools' })
-      expect(within(dock).getAllByRole('tab').map((tab) => tab.textContent))
-        .toEqual(['File Changes', 'Changelog', 'Explorer', 'Notes', 'Todo'])
-      expect(view.queryByRole('complementary', { name: 'File tools' })).toBeNull()
+      const dock = view.getByRole("complementary", { name: "Tools" })
+      expect(within(dock).getAllByRole("tab").map((tab) => tab.textContent))
+        .toEqual(["File Changes", "Changelog", "Explorer", "Notes", "Todo"])
+      expect(view.queryByRole("complementary", { name: "File tools" })).toBeNull()
       expect(notesReads).toEqual([])
     })
 
-    it('draws no sidebar and reads no notes for a remote terminal', async () => {
-      const view = mountRemote(new PanelApiFake('terminal:remote-notes'), undefined, undefined, sidebarAt('notes'))
+    it("draws no sidebar and reads no notes for a remote terminal", async () =>
+    {
+      const view = mountRemote(new PanelApiFake("terminal:remote-notes"), undefined, undefined, sidebarAt("notes"))
       await settled()
 
-      expect(view.container.querySelector('.jamat-sidebar')).toBeNull()
-      expect(view.queryAllByRole('tab')).toEqual([])
+      expect(view.container.querySelector(".jamat-sidebar")).toBeNull()
+      expect(view.queryAllByRole("tab")).toEqual([])
       expect(notesReads).toEqual([])
     })
 
-    it('stores a click on Notes in the layout and reads the notes once', async () => {
-      notesStored = [{ text: 'remember the release notes' }]
-      const api = new PanelApiFake('terminal:notes-click')
-      const view = mount(api, 'session-1', { params: sidebarAt('workingTree') })
+    it("stores a click on Notes in the layout and reads the notes once", async () =>
+    {
+      notesStored = [{ text: "remember the release notes" }]
+      const api = new PanelApiFake("terminal:notes-click")
+      const view = mount(api, "session-1", { params: sidebarAt("workingTree") })
 
-      fireEvent.click(view.getByRole('tab', { name: 'Notes' }))
+      fireEvent.click(view.getByRole("tab", { name: "Notes" }))
 
-      expect(api.paramsValue().sidebar).toMatchObject({ visible: true, activeView: 'notes' })
-      expect(await view.findByRole('textbox', { name: 'Note 1' })).toHaveValue('remember the release notes')
-      expect(notesReads).toEqual(['session-1'])
+      expect(api.paramsValue().sidebar).toMatchObject({ visible: true, activeView: "notes" })
+      expect(await view.findByRole("textbox", { name: "Note 1" })).toHaveValue("remember the release notes")
+      expect(notesReads).toEqual(["session-1"])
     })
 
-    it('opens Notes from a restored layout and keeps it through the sidebar toggle', async () => {
+    it("opens Notes from a restored layout and keeps it through the sidebar toggle", async () =>
+    {
       const fileTools = new PanelFileToolsRegistry()
-      const view = mount(new PanelApiFake('terminal:notes-restore'), 'session-1', {
-        params: sidebarAt('notes'),
+      const view = mount(new PanelApiFake("terminal:notes-restore"), "session-1", {
+        params: sidebarAt("notes"),
         fileTools,
       })
 
-      await view.findByRole('textbox', { name: 'Note 1' })
-      expect(notesReads).toEqual(['session-1'])
-      act(() => fileTools.toggle('terminal:notes-restore'))
-      expect(view.container.querySelector('.jamat-sidebar')).toHaveAttribute('aria-hidden', 'true')
+      await view.findByRole("textbox", { name: "Note 1" })
+      expect(notesReads).toEqual(["session-1"])
+      act(() => fileTools.toggle("terminal:notes-restore"))
+      expect(view.container.querySelector(".jamat-sidebar")).toHaveAttribute("aria-hidden", "true")
 
-      act(() => fileTools.toggle('terminal:notes-restore'))
-      const dock = view.getByRole('complementary', { name: 'Tools' })
-      expect(within(dock).getByRole('tab', { name: 'Notes' })).toHaveAttribute('aria-selected', 'true')
-      expect(within(dock).getByRole('textbox', { name: 'Note 1' })).toBeTruthy()
-      expect(notesReads).toEqual(['session-1'])
+      act(() => fileTools.toggle("terminal:notes-restore"))
+      const dock = view.getByRole("complementary", { name: "Tools" })
+      expect(within(dock).getByRole("tab", { name: "Notes" })).toHaveAttribute("aria-selected", "true")
+      expect(within(dock).getByRole("textbox", { name: "Note 1" })).toBeTruthy()
+      expect(notesReads).toEqual(["session-1"])
     })
 
-    it('reads neither the working tree nor the Changelog while Notes is shown', async () => {
-      const view = mount(new PanelApiFake('terminal:notes-quiet'), 'session-1', { params: sidebarAt('notes') })
-      attached('session-1')
+    it("reads neither the working tree nor the Changelog while Notes is shown", async () =>
+    {
+      const view = mount(new PanelApiFake("terminal:notes-quiet"), "session-1", { params: sidebarAt("notes") })
+      attached("session-1")
 
-      await view.findByRole('textbox', { name: 'Note 1' })
+      await view.findByRole("textbox", { name: "Note 1" })
       await settled()
 
       expect(workingTreeReads).toEqual([])
       expect(fileChangesReads).toBe(0)
     })
 
-    it('restores the four sidebar tabs and the retired Processes key without rebuilding the terminal', async () => {
-      const api = new PanelApiFake('terminal:notes-layout')
-      const view = mount(api, 'session-1', { params: sidebarAt('workingTree') })
-      const screen = view.container.querySelector('.jamat-terminal__screen')
+    it("restores the four sidebar tabs and the retired Processes key without rebuilding the terminal", async () =>
+    {
+      const api = new PanelApiFake("terminal:notes-layout")
+      const view = mount(api, "session-1", { params: sidebarAt("workingTree") })
+      const screen = view.container.querySelector(".jamat-terminal__screen")
       const attaches = attachIds.length
 
       for (const [key, name] of [
-        ['fileChanges', 'Changelog'],
-        ['directoryExplorer', 'Explorer'],
-        ['notes', 'Notes'],
-        ['processes', 'File Changes'],
-        ['workingTree', 'File Changes'],
-      ] as const) {
-        view.rerender(panelOf(api, 'session-1', { params: sidebarAt(key) }))
+        ["fileChanges", "Changelog"],
+        ["directoryExplorer", "Explorer"],
+        ["notes", "Notes"],
+        ["processes", "File Changes"],
+        ["workingTree", "File Changes"],
+      ] as const)
+      {
+        view.rerender(panelOf(api, "session-1", { params: sidebarAt(key) }))
         await settled()
-        expect(view.getByRole('tab', { name })).toHaveAttribute('aria-selected', 'true')
-        expect(view.container.querySelector('.jamat-terminal__screen')).toBe(screen)
+        expect(view.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true")
+        expect(view.container.querySelector(".jamat-terminal__screen")).toBe(screen)
       }
       expect(attachIds).toHaveLength(attaches)
     })
 
-    it('pastes a note as one bracketed paste without Enter, counts it as typed and gives the caret back', async () => {
-      notesStored = [{ text: '  fix the build\n' }]
-      const typed = vi.spyOn(drafts, 'typed')
-      const view = mount(new PanelApiFake('terminal:notes-paste'), 'session-1', { params: sidebarAt('notes') })
-      attached('session-1')
-      await view.findByRole('textbox', { name: 'Note 1' })
+    it("pastes a note as one bracketed paste without Enter, counts it as typed and gives the caret back", async () =>
+    {
+      notesStored = [{ text: "  fix the build\n" }]
+      const typed = vi.spyOn(drafts, "typed")
+      const view = mount(new PanelApiFake("terminal:notes-paste"), "session-1", { params: sidebarAt("notes") })
+      attached("session-1")
+      await view.findByRole("textbox", { name: "Note 1" })
       const focuses = xtermMock.focuses
 
-      fireEvent.click(view.getByRole('button', { name: 'Paste' }))
+      fireEvent.click(view.getByRole("button", { name: "Paste" }))
 
-      const bytes = '\x1b[200~fix the build\x1b[201~'
+      const bytes = "\x1b[200~fix the build\x1b[201~"
       expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: bytes }])
-      expect(typed).toHaveBeenCalledWith('session-1', bytes)
-      expect(drafts.composing('session-1')).toBe(true)
+      expect(typed).toHaveBeenCalledWith("session-1", bytes)
+      expect(drafts.composing("session-1")).toBe(true)
       await waitFor(() => expect(xtermMock.focuses).toBe(focuses + 1))
-      expect(view.getByRole('textbox', { name: 'Note 1' })).toHaveValue('')
+      expect(view.getByRole("textbox", { name: "Note 1" })).toHaveValue("")
     })
 
-    it('pastes the reference of a session row dropped from the sessions tree', async () => {
-      const typed = vi.spyOn(drafts, 'typed')
-      const view = mount(new PanelApiFake('terminal:session-drop'), 'session-1')
-      attached('session-1')
+    it("pastes the reference of a session row dropped from the sessions tree", async () =>
+    {
+      const typed = vi.spyOn(drafts, "typed")
+      const view = mount(new PanelApiFake("terminal:session-drop"), "session-1")
+      attached("session-1")
       const data = new Map<string, string>()
-      SessionDrag.write({ setData: (format, value) => data.set(format, value) }, { kind: 'local', sessionId: 'session-2' })
-      const dataTransfer = { types: [...data.keys()], getData: (format: string) => data.get(format) ?? '', dropEffect: 'none' }
-      const section = view.container.querySelector('.jamat-terminal')!
+      SessionDrag.write({ setData: (format, value) => data.set(format, value) }, { kind: "local", sessionId: "session-2" })
+      const dataTransfer = { types: [...data.keys()], getData: (format: string) => data.get(format) ?? "", dropEffect: "none" }
+      const section = view.container.querySelector(".jamat-terminal")!
 
       expect(fireEvent.dragOver(section, { dataTransfer })).toBe(false)
-      expect(dataTransfer.dropEffect).toBe('copy')
+      expect(dataTransfer.dropEffect).toBe("copy")
       fireEvent.drop(section, { dataTransfer })
 
-      const bytes = '\x1b[200~reference of session-2\x1b[201~'
+      const bytes = "\x1b[200~reference of session-2\x1b[201~"
       await waitFor(() => expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: bytes }]))
-      expect(typed).toHaveBeenCalledWith('session-1', bytes)
+      expect(typed).toHaveBeenCalledWith("session-1", bytes)
     })
 
-    it('leaves a drag without a session row to dockview', async () => {
-      const view = mount(new PanelApiFake('terminal:other-drop'), 'session-1')
-      attached('session-1')
-      const dataTransfer = { types: ['text/plain'], getData: () => 'jamat-tab:token', dropEffect: 'none' }
-      const section = view.container.querySelector('.jamat-terminal')!
+    it("leaves a drag without a session row to dockview", async () =>
+    {
+      const view = mount(new PanelApiFake("terminal:other-drop"), "session-1")
+      attached("session-1")
+      const dataTransfer = { types: ["text/plain"], getData: () => "jamat-tab:token", dropEffect: "none" }
+      const section = view.container.querySelector(".jamat-terminal")!
 
       expect(fireEvent.dragOver(section, { dataTransfer })).toBe(true)
       fireEvent.drop(section, { dataTransfer })
@@ -1866,86 +1997,91 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       expect(inputCalls).toEqual([])
     })
 
-    it('offers no Paste while the terminal is not live, and reports nothing', async () => {
-      notesStored = [{ text: 'draft' }]
-      const typed = vi.spyOn(drafts, 'typed')
-      const view = mount(new PanelApiFake('terminal:notes-not-live'), 'session-1', { params: sidebarAt('notes') })
-      await view.findByRole('textbox', { name: 'Note 1' })
-      expect(view.getByRole('button', { name: 'Paste' })).toBeDisabled()
+    it("offers no Paste while the terminal is not live, and reports nothing", async () =>
+    {
+      notesStored = [{ text: "draft" }]
+      const typed = vi.spyOn(drafts, "typed")
+      const view = mount(new PanelApiFake("terminal:notes-not-live"), "session-1", { params: sidebarAt("notes") })
+      await view.findByRole("textbox", { name: "Note 1" })
+      expect(view.getByRole("button", { name: "Paste" })).toBeDisabled()
 
-      push({ type: 'terminal.status', status: 'read-only', detail: null })
-      fireEvent.click(view.getByRole('button', { name: 'Paste' }))
+      push({ type: "terminal.status", status: "read-only", detail: null })
+      fireEvent.click(view.getByRole("button", { name: "Paste" }))
 
-      expect(view.getByRole('button', { name: 'Paste' })).toBeDisabled()
+      expect(view.getByRole("button", { name: "Paste" })).toBeDisabled()
       expect(inputCalls).toEqual([])
       expect(typed).not.toHaveBeenCalled()
-      expect(view.getByRole('textbox', { name: 'Note 1' })).toHaveValue('draft')
+      expect(view.getByRole("textbox", { name: "Note 1" })).toHaveValue("draft")
     })
 
-    it('empties the draft count after an import took the prompt, and keeps it after a partial one', async () => {
+    it("empties the draft count after an import took the prompt, and keeps it after a partial one", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      const view = mount(new PanelApiFake('terminal:notes-import'), 's-working', { params: sidebarAt('notes') })
-      attached('s-working')
-      await view.findByRole('textbox', { name: 'Note 1' })
-      drafts.typed('s-working', 'hello')
-      const importButton = (): HTMLElement => view.getByRole('button', { name: 'Import from prompt' })
+      const view = mount(new PanelApiFake("terminal:notes-import"), "s-working", { params: sidebarAt("notes") })
+      attached("s-working")
+      await view.findByRole("textbox", { name: "Note 1" })
+      drafts.typed("s-working", "hello")
+      const importButton = (): HTMLElement => view.getByRole("button", { name: "Import from prompt" })
 
       importAnswer = {
-        kind: 'partial',
-        notes: [{ text: 'hello' }],
+        kind: "partial",
+        notes: [{ text: "hello" }],
         index: 0,
-        reason: 'text-remains',
-        detail: 'part of the prompt is still there',
+        reason: "text-remains",
+        detail: "part of the prompt is still there",
       }
       fireEvent.click(importButton())
       await waitFor(() => expect(importButton()).not.toBeDisabled())
-      expect(notesImports).toEqual(['s-working'])
-      expect(drafts.status('s-working').characters).toBe(5)
+      expect(notesImports).toEqual(["s-working"])
+      expect(drafts.status("s-working").characters).toBe(5)
 
-      importAnswer = { kind: 'taken', notes: [{ text: 'hello' }, { text: 'hello' }], index: 1 }
+      importAnswer = { kind: "taken", notes: [{ text: "hello" }, { text: "hello" }], index: 1 }
       fireEvent.click(importButton())
-      await waitFor(() => expect(view.getAllByRole('textbox')).toHaveLength(2))
+      await waitFor(() => expect(view.getAllByRole("textbox")).toHaveLength(2))
       await waitFor(() => expect(importButton()).not.toBeDisabled())
-      expect(notesImports).toEqual(['s-working', 's-working'])
-      expect(drafts.status('s-working').characters).toBe(0)
+      expect(notesImports).toEqual(["s-working", "s-working"])
+      expect(drafts.status("s-working").characters).toBe(0)
     })
 
     it.each([
-      ['a live Claude session', 's-working', true],
-      ['a live Codex session', 's-waiting', true],
-      ['a plain shell', 's-shell', false],
-    ] as const)('offers Import from prompt for %s: %s', async (_label, sessionId, offered) => {
+      ["a live Claude session", "s-working", true],
+      ["a live Codex session", "s-waiting", true],
+      ["a plain shell", "s-shell", false],
+    ] as const)("offers Import from prompt for %s: %s", async (_label, sessionId, offered) =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      const view = mount(new PanelApiFake('terminal:notes-offer'), sessionId, { params: sidebarAt('notes') })
+      const view = mount(new PanelApiFake("terminal:notes-offer"), sessionId, { params: sidebarAt("notes") })
       attached(sessionId)
-      await view.findByRole('textbox', { name: 'Note 1' })
+      await view.findByRole("textbox", { name: "Note 1" })
 
-      expect(view.queryByRole('button', { name: 'Import from prompt' }) !== null).toBe(offered)
+      expect(view.queryByRole("button", { name: "Import from prompt" }) !== null).toBe(offered)
     })
 
-    it('keeps the editors of an ended agent and offers neither Paste nor Import', async () => {
+    it("keeps the editors of an ended agent and offers neither Paste nor Import", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      notesStored = [{ text: 'after the run' }]
-      const view = mount(new PanelApiFake('terminal:notes-ended'), 's-working', { params: sidebarAt('notes') })
-      attached('s-working')
-      push({ type: 'terminal.exit', runtimeSessionId: 's-working', generation: 1, exitCode: 0 })
-      const editor = await view.findByRole('textbox', { name: 'Note 1' })
+      notesStored = [{ text: "after the run" }]
+      const view = mount(new PanelApiFake("terminal:notes-ended"), "s-working", { params: sidebarAt("notes") })
+      attached("s-working")
+      push({ type: "terminal.exit", runtimeSessionId: "s-working", generation: 1, exitCode: 0 })
+      const editor = await view.findByRole("textbox", { name: "Note 1" })
 
-      expect(view.getByRole('button', { name: 'Paste' })).toBeDisabled()
-      expect(view.queryByRole('button', { name: 'Import from prompt' })).toBeNull()
-      expect(editor).not.toHaveAttribute('readonly')
-      fireEvent.change(editor, { target: { value: 'edited after the run' } })
-      expect(editor).toHaveValue('edited after the run')
+      expect(view.getByRole("button", { name: "Paste" })).toBeDisabled()
+      expect(view.queryByRole("button", { name: "Import from prompt" })).toBeNull()
+      expect(editor).not.toHaveAttribute("readonly")
+      fireEvent.change(editor, { target: { value: "edited after the run" } })
+      expect(editor).toHaveValue("edited after the run")
     })
   })
 
-  it('says nothing at all once it is simply working', () => {
-    const view = mount(new PanelApiFake('terminal:1'))
+  it("says nothing at all once it is simply working", () =>
+  {
+    const view = mount(new PanelApiFake("terminal:1"))
     push({
-      type: 'terminal.attached',
+      type: "terminal.attached",
       writer: true,
       session: {
-        runtimeSessionId: 'session-1',
+        runtimeSessionId: "session-1",
         generation: 1,
         alive: true,
         cols: 80,
@@ -1957,301 +2093,339 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       },
     })
     expect(noteOf(view)).toBeNull()
-    expect(store.get('terminal:1')).toEqual({ primary: null, secondary: null, badges: [] })
+    expect(store.get("terminal:1")).toEqual({ primary: null, secondary: null, badges: [] })
   })
 
-  it('attaches again when the document refresh registry announces its session', async () => {
-    mount(new PanelApiFake('terminal:1'))
+  it("attaches again when the document refresh registry announces its session", async () =>
+  {
+    mount(new PanelApiFake("terminal:1"))
     const before = [...attachIds]
 
-    act(() => refresh.restarted('session-1'))
+    act(() => refresh.restarted("session-1"))
     await act(async () => { await Promise.resolve() })
 
     expect(attachIds).toHaveLength(before.length + 1)
     expect(attachIds.at(-1)).not.toBe(before.at(-1))
   })
 
-  it('carries the library\'s own words into the note and a mark onto the tab', () => {
-    const view = mount(new PanelApiFake('terminal:1'))
-    push({ type: 'terminal.status', status: 'read-only', detail: 'another controller holds the Host' })
+  it("carries the library's own words into the note and a mark onto the tab", () =>
+  {
+    const view = mount(new PanelApiFake("terminal:1"))
+    push({ type: "terminal.status", status: "read-only", detail: "another controller holds the Host" })
     expect(noteOf(view))
-      .toBe('Read-only: what you type is not being sent. another controller holds the Host')
-    expect(store.get('terminal:1').primary).toMatchObject({ tone: 'attention' })
+      .toBe("Read-only: what you type is not being sent. another controller holds the Host")
+    expect(store.get("terminal:1").primary).toMatchObject({ tone: "attention" })
 
-    push({ type: 'terminal.status', status: 'lost', detail: null })
-    expect(noteOf(view)).toBe('This terminal is gone.')
-    expect(store.get('terminal:1').primary).toMatchObject({ tone: 'danger' })
+    push({ type: "terminal.status", status: "lost", detail: null })
+    expect(noteOf(view)).toBe("This terminal is gone.")
+    expect(store.get("terminal:1").primary).toMatchObject({ tone: "danger" })
   })
 
   // A session that finished on its own is not one a restart interrupted: the exit code is what
   // the panel is for reading there, and there is nothing to offer beside it.
-  it('reports an exit and offers nothing beyond it', () => {
-    const view = mount(new PanelApiFake('terminal:1'))
-    push({ type: 'terminal.exit', runtimeSessionId: 'session-1', generation: 1, exitCode: 7 })
-    expect(noteOf(view)).toBe('The session ended with exit code 7.')
-    expect(view.container.querySelectorAll('.jamat-terminal button')).toHaveLength(0)
-    expect(store.get('terminal:1').primary).toMatchObject({ glyph: '✕' })
+  it("reports an exit and offers nothing beyond it", () =>
+  {
+    const view = mount(new PanelApiFake("terminal:1"))
+    push({ type: "terminal.exit", runtimeSessionId: "session-1", generation: 1, exitCode: 7 })
+    expect(noteOf(view)).toBe("The session ended with exit code 7.")
+    expect(view.container.querySelectorAll(".jamat-terminal button")).toHaveLength(0)
+    expect(store.get("terminal:1").primary).toMatchObject({ glyph: "✕" })
   })
 
   /**
    * The complaint this answers: a row two inches away went green and the tab beside it stayed blank.
    * The mark is the tree's own character, taken from the same document, so the two cannot drift.
    */
-  describe('the session mark', () => {
-    it('shows a broom while context compaction is running', async () => {
+  describe("the session mark", () =>
+  {
+    it("shows a broom while context compaction is running", async () =>
+    {
       const mixed = SessionsFixtures.mixed()
       await withSessions({
         ...mixed,
-        sessions: mixed.sessions.map((session) => session.sessionId === 's-working'
+        sessions: mixed.sessions.map((session) => session.sessionId === "s-working"
           ? { ...session, compacting: true as const } : session),
       })
-      mount(new PanelApiFake('terminal:1'), 's-working')
-      expect(store.get('terminal:1').primary)
-        .toEqual({ glyph: '🧹', tone: 'ok', title: 'compacting context' })
+      mount(new PanelApiFake("terminal:1"), "s-working")
+      expect(store.get("terminal:1").primary)
+        .toEqual({ glyph: "🧹", tone: "ok", title: "compacting context" })
     })
 
-    it('draws what the sessions document says this session is doing', async () => {
+    it("draws what the sessions document says this session is doing", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      mount(new PanelApiFake('terminal:1'), 's-working')
+      mount(new PanelApiFake("terminal:1"), "s-working")
 
-      expect(store.get('terminal:1').primary)
-        .toEqual({ glyph: '●', tone: 'ok', title: 'working' })
+      expect(store.get("terminal:1").primary)
+        .toEqual({ glyph: "●", tone: "ok", title: "working" })
     })
 
-    it('distinguishes background work without losing the green tone', async () => {
+    it("distinguishes background work without losing the green tone", async () =>
+    {
       const mixed = SessionsFixtures.mixed()
       await withSessions({
         ...mixed,
-        sessions: mixed.sessions.map((session) => session.sessionId === 's-working'
-          ? { ...session, activityDetail: 'background' as const }
+        sessions: mixed.sessions.map((session) => session.sessionId === "s-working"
+          ? { ...session, activityDetail: "background" as const }
           : session),
       })
-      mount(new PanelApiFake('terminal:1'), 's-working')
+      mount(new PanelApiFake("terminal:1"), "s-working")
 
-      expect(store.get('terminal:1').primary)
-        .toEqual({ glyph: '◉', tone: 'ok', title: 'background work' })
+      expect(store.get("terminal:1").primary)
+        .toEqual({ glyph: "◉", tone: "ok", title: "background work" })
     })
 
-    it('keeps the attachment in the second slot while the record says the session runs', async () => {
+    it("keeps the attachment in the second slot while the record says the session runs", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      mount(new PanelApiFake('terminal:1'), 's-waiting')
+      mount(new PanelApiFake("terminal:1"), "s-waiting")
 
-      expect(store.get('terminal:1').primary)
-        .toEqual({ glyph: '◆', tone: 'attention', title: 'waiting' })
-      expect(store.get('terminal:1').secondary).toMatchObject({ glyph: '·', tone: 'muted' })
+      expect(store.get("terminal:1").primary)
+        .toEqual({ glyph: "◆", tone: "attention", title: "waiting" })
+      expect(store.get("terminal:1").secondary).toMatchObject({ glyph: "·", tone: "muted" })
     })
 
-    it('carries only the worktree badge for a worktree session with no commit review open', async () => {
+    it("carries only the worktree badge for a worktree session with no commit review open", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      mount(new PanelApiFake('terminal:1'), 's-clean')
+      mount(new PanelApiFake("terminal:1"), "s-clean")
 
-      expect(store.get('terminal:1').badges.map((badge) => badge.key)).toEqual(['worktree'])
+      expect(store.get("terminal:1").badges.map((badge) => badge.key)).toEqual(["worktree"])
     })
 
-    it('carries no badge at all for a session outside a worktree with a clean copy', async () => {
+    it("carries no badge at all for a session outside a worktree with a clean copy", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      mount(new PanelApiFake('terminal:1'), 's-shell')
+      mount(new PanelApiFake("terminal:1"), "s-shell")
 
-      expect(store.get('terminal:1').badges).toEqual([])
+      expect(store.get("terminal:1").badges).toEqual([])
     })
 
-    it('marks an SVN worktree session on its tab and keeps the attachment signal', async () => {
+    it("marks an SVN worktree session on its tab and keeps the attachment signal", async () =>
+    {
       const svn = SessionsFixtures.svnWorktrees()
       await withSessions({
         ...svn,
-        sessions: svn.sessions.map((session) => session.sessionId === 's-svn'
-          ? { ...session, life: 'live' as const, activity: 'waiting' as const } : session),
+        sessions: svn.sessions.map((session) => session.sessionId === "s-svn"
+          ? { ...session, life: "live" as const, activity: "waiting" as const } : session),
       })
-      mount(new PanelApiFake('terminal:1'), 's-svn')
+      mount(new PanelApiFake("terminal:1"), "s-svn")
 
-      expect(store.get('terminal:1').badges).toEqual([{
-        key: 'worktree',
-        text: 'WT',
-        tone: 'accent',
-        title: 'SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree',
+      expect(store.get("terminal:1").badges).toEqual([{
+        key: "worktree",
+        text: "WT",
+        tone: "accent",
+        title: "SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree",
       }])
-      expect(store.get('terminal:1').secondary).toMatchObject({ glyph: '·', tone: 'muted' })
+      expect(store.get("terminal:1").secondary).toMatchObject({ glyph: "·", tone: "muted" })
     })
 
-    it('says on the worktree badge why the worktree is still there', async () => {
+    it("says on the worktree badge why the worktree is still there", async () =>
+    {
       const svn = SessionsFixtures.svnWorktrees()
       await withSessions({
         ...svn,
-        sessions: svn.sessions.map((session) => session.sessionId === 's-svn' && session.worktree
-          ? { ...session, worktree: { ...session.worktree, cleanup: { phase: 'kept' as const, reason: '2 changes', summary: 'kept: 2 changes' } } }
+        sessions: svn.sessions.map((session) => session.sessionId === "s-svn" && session.worktree
+          ? { ...session, worktree: { ...session.worktree, cleanup: { phase: "kept" as const, reason: "2 changes", summary: "kept: 2 changes" } } }
           : session),
       })
-      mount(new PanelApiFake('terminal:1'), 's-svn')
+      mount(new PanelApiFake("terminal:1"), "s-svn")
 
-      expect(store.get('terminal:1').badges).toEqual([{
-        key: 'worktree',
-        text: 'WT',
-        tone: 'accent',
-        title: 'SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree; kept: 2 changes',
+      expect(store.get("terminal:1").badges).toEqual([{
+        key: "worktree",
+        text: "WT",
+        tone: "accent",
+        title: "SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree; kept: 2 changes",
       }])
     })
 
-    it('marks a clean session red while its commit dialog remains open', async () => {
+    it("marks a clean session red while its commit dialog remains open", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ["s-clean"] } }), subscribe: () => () => undefined, reportError: vi.fn() })
       const stop = commitOpen.start()
-      try {
-        mount(new PanelApiFake('terminal:1'), 's-clean', { commitOpen })
-        await waitFor(() => expect(store.get('terminal:1').badges[0]).toEqual(
-          { key: 'vcs', text: '*', tone: 'danger', title: 'Commit review pending' },
+      try
+      {
+        mount(new PanelApiFake("terminal:1"), "s-clean", { commitOpen })
+        await waitFor(() => expect(store.get("terminal:1").badges[0]).toEqual(
+          { key: "vcs", text: "*", tone: "danger", title: "Commit review pending" },
         ))
-        expect(store.get('terminal:1').primary).toEqual({ glyph: '!', tone: 'danger', title: 'Commit review required' })
-      } finally { stop() }
+        expect(store.get("terminal:1").primary).toEqual({ glyph: "!", tone: "danger", title: "Commit review required" })
+      }
+      finally { stop() }
     })
 
-    it('marks a session with uncommitted changes grey, with the tree\'s title', async () => {
+    it("marks a session with uncommitted changes grey, with the tree's title", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const uncommitted = uncommittedOf({ 's-clean': { files: 2, sample: ['app/a.ts', 'docs/b.md'] } })
+      const uncommitted = uncommittedOf({ "s-clean": { files: 2, sample: ["app/a.ts", "docs/b.md"] } })
       const stop = uncommitted.start()
-      try {
-        mount(new PanelApiFake('terminal:1'), 's-clean', { uncommitted })
-        await waitFor(() => expect(store.get('terminal:1').badges.filter((badge) => badge.key === 'vcs')).toEqual([
-          { key: 'vcs', text: '*', tone: 'muted', title: 'Uncommitted session changes: 2 files\napp/a.ts\ndocs/b.md' },
+      try
+      {
+        mount(new PanelApiFake("terminal:1"), "s-clean", { uncommitted })
+        await waitFor(() => expect(store.get("terminal:1").badges.filter((badge) => badge.key === "vcs")).toEqual([
+          { key: "vcs", text: "*", tone: "muted", title: "Uncommitted session changes: 2 files\napp/a.ts\ndocs/b.md" },
         ]))
-        expect(store.get('terminal:1').primary?.glyph).not.toBe('!')
-      } finally { stop() }
+        expect(store.get("terminal:1").primary?.glyph).not.toBe("!")
+      }
+      finally { stop() }
     })
 
-    it('turns the uncommitted mark red while a commit review is open', async () => {
+    it("turns the uncommitted mark red while a commit review is open", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const uncommitted = uncommittedOf({ 's-clean': { files: 1, sample: ['a.ts'] } })
-      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'] } }), subscribe: () => () => undefined, reportError: vi.fn() })
+      const uncommitted = uncommittedOf({ "s-clean": { files: 1, sample: ["a.ts"] } })
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ["s-clean"] } }), subscribe: () => () => undefined, reportError: vi.fn() })
       const stops = [uncommitted.start(), commitOpen.start()]
-      try {
-        mount(new PanelApiFake('terminal:1'), 's-clean', { uncommitted, commitOpen })
-        await waitFor(() => expect(store.get('terminal:1').badges.filter((badge) => badge.key === 'vcs')).toEqual([
-          { key: 'vcs', text: '*', tone: 'danger', title: 'Commit review pending' },
+      try
+      {
+        mount(new PanelApiFake("terminal:1"), "s-clean", { uncommitted, commitOpen })
+        await waitFor(() => expect(store.get("terminal:1").badges.filter((badge) => badge.key === "vcs")).toEqual([
+          { key: "vcs", text: "*", tone: "danger", title: "Commit review pending" },
         ]))
-      } finally { for (const stop of stops) stop() }
+      }
+      finally { for (const stop of stops) stop() }
     })
 
-    it('keeps the worktree badge beside the uncommitted mark, under unique keys', async () => {
+    it("keeps the worktree badge beside the uncommitted mark, under unique keys", async () =>
+    {
       const svn = SessionsFixtures.svnWorktrees()
       await withSessions({
         ...svn,
-        sessions: svn.sessions.map((session) => session.sessionId === 's-svn'
-          ? { ...session, life: 'live' as const, activity: 'waiting' as const } : session),
+        sessions: svn.sessions.map((session) => session.sessionId === "s-svn"
+          ? { ...session, life: "live" as const, activity: "waiting" as const } : session),
       })
-      const uncommitted = uncommittedOf({ 's-svn': { files: 1, sample: ['a.ts'] } })
+      const uncommitted = uncommittedOf({ "s-svn": { files: 1, sample: ["a.ts"] } })
       const stop = uncommitted.start()
-      try {
-        mount(new PanelApiFake('terminal:1'), 's-svn', { uncommitted })
-        await waitFor(() => expect(store.get('terminal:1').badges).toEqual([
-          { key: 'vcs', text: '*', tone: 'muted', title: 'Uncommitted session changes: 1 file\na.ts' },
-          { key: 'worktree', text: 'WT', tone: 'accent', title: 'SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree' },
+      try
+      {
+        mount(new PanelApiFake("terminal:1"), "s-svn", { uncommitted })
+        await waitFor(() => expect(store.get("terminal:1").badges).toEqual([
+          { key: "vcs", text: "*", tone: "muted", title: "Uncommitted session changes: 1 file\na.ts" },
+          { key: "worktree", text: "WT", tone: "accent", title: "SVN worktree C:/Projects/NodeJs/AppJamatV3/.worktrees/014-svn-worktree" },
         ]))
-      } finally { stop() }
+      }
+      finally { stop() }
     })
 
-    it('draws no uncommitted mark on the tab of a remote session', async () => {
-      const uncommitted = uncommittedOf({ 'remote-session': { files: 1, sample: ['a.ts'] } })
+    it("draws no uncommitted mark on the tab of a remote session", async () =>
+    {
+      const uncommitted = uncommittedOf({ "remote-session": { files: 1, sample: ["a.ts"] } })
       const stop = uncommitted.start()
-      try {
+      try
+      {
         await act(async () => { await Promise.resolve() })
-        expect(uncommitted.current().snapshot?.sessions).toHaveProperty('remote-session')
-        mountRemote(new PanelApiFake('terminal:remote'), 'remote-pc::default::stable', 'remote-session', {}, {}, uncommitted)
+        expect(uncommitted.current().snapshot?.sessions).toHaveProperty("remote-session")
+        mountRemote(new PanelApiFake("terminal:remote"), "remote-pc::default::stable", "remote-session", {}, {}, uncommitted)
         await act(async () => { await Promise.resolve() })
-        expect(store.get('terminal:remote').badges).toEqual([])
-      } finally { stop() }
+        expect(store.get("terminal:remote").badges).toEqual([])
+      }
+      finally { stop() }
     })
 
-    it('offers a hidden review again after closing its pane and removes the offer when cancelled', async () => {
+    it("offers a hidden review again after closing its pane and removes the offer when cancelled", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const review = { draftId: 'failed-review', sessionId: 's-clean', vcs: 'svn' as const,
-        scopeRoot: 'C:/outside/project', paths: ['C:/outside/project/report.md'], workflow: false }
-      let snapshot = { revision: 1, sessionIds: ['s-clean'], reviews: [review, { ...review, draftId: 'foreign', sessionId: 'other' }] }
+      const review = { draftId: "failed-review", sessionId: "s-clean", vcs: "svn" as const,
+        scopeRoot: "C:/outside/project", paths: ["C:/outside/project/report.md"], workflow: false }
+      let snapshot = { revision: 1, sessionIds: ["s-clean"], reviews: [review, { ...review, draftId: "foreign", sessionId: "other" }] }
       let changed = (): void => {}
       const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: snapshot }),
         subscribe: (listener) => { changed = listener; return () => {} }, reportError: vi.fn() })
       const stop = commitOpen.start()
-      try {
-        const api = new PanelApiFake('terminal:1')
-        const view = mount(api, 's-clean', { commitOpen })
-        const pending = await view.findByRole('region', { name: 'Pending commit reviews' })
-        expect(within(pending).getAllByRole('button')).toHaveLength(1)
-        fireEvent.click(within(pending).getByRole('button', { name: /Open SVN review/ }))
+      try
+      {
+        const api = new PanelApiFake("terminal:1")
+        const view = mount(api, "s-clean", { commitOpen })
+        const pending = await view.findByRole("region", { name: "Pending commit reviews" })
+        expect(within(pending).getAllByRole("button")).toHaveLength(1)
+        fireEvent.click(within(pending).getByRole("button", { name: /Open SVN review/ }))
         expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
-          kind: 'commit', reviewId: 'failed-review', scopeRoot: review.scopeRoot, paths: review.paths,
+          kind: "commit", reviewId: "failed-review", scopeRoot: review.scopeRoot, paths: review.paths,
         }) as unknown])
-        expect(view.queryByRole('region', { name: 'Pending commit reviews' })).toBeNull()
-        fireEvent.click(view.getByRole('button', { name: 'Close Commit SVN' }))
-        expect(await view.findByRole('region', { name: 'Pending commit reviews' })).not.toBeNull()
+        expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull()
+        fireEvent.click(view.getByRole("button", { name: "Close Commit SVN" }))
+        expect(await view.findByRole("region", { name: "Pending commit reviews" })).not.toBeNull()
         snapshot = { revision: 2, sessionIds: [], reviews: [] }
         act(() => changed())
-        await waitFor(() => expect(view.queryByRole('region', { name: 'Pending commit reviews' })).toBeNull())
-        expect(store.get('terminal:1').primary?.title).not.toBe('Commit review required')
-      } finally { stop() }
+        await waitFor(() => expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull())
+        expect(store.get("terminal:1").primary?.title).not.toBe("Commit review required")
+      }
+      finally { stop() }
     })
 
-    it('brings the pending review forward when somebody switches to its session', async () => {
+    it("brings the pending review forward when somebody switches to its session", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const review = { draftId: 'waiting-review', sessionId: 's-clean', vcs: 'svn' as const, scopeRoot: 'C:/outside/project', workflow: false }
-      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'], reviews: [review] } }),
+      const review = { draftId: "waiting-review", sessionId: "s-clean", vcs: "svn" as const, scopeRoot: "C:/outside/project", workflow: false }
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ["s-clean"], reviews: [review] } }),
         subscribe: () => () => {}, reportError: vi.fn() })
       const stop = commitOpen.start()
-      try {
-        const api = new PanelApiFake('terminal:1')
-        const view = mount(api, 's-clean', { commitOpen })
-        await view.findByRole('region', { name: 'Pending commit reviews' })
+      try
+      {
+        const api = new PanelApiFake("terminal:1")
+        const view = mount(api, "s-clean", { commitOpen })
+        await view.findByRole("region", { name: "Pending commit reviews" })
         api.emitActive(true)
         await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
-          kind: 'commit', reviewId: 'waiting-review' }) as unknown]))
+          kind: "commit", reviewId: "waiting-review" }) as unknown]))
         const split = PanelSplitParams.of(api.paramsValue())
         expect(split.active).toBe(split.items[0].key)
         // A second switch finds it already shown and opens no second item.
         api.emitActive(false)
         api.emitActive(true)
         expect(PanelSplitParams.of(api.paramsValue()).items).toHaveLength(1)
-      } finally { stop() }
+      }
+      finally { stop() }
     })
 
-    it('recovers a pending Finish review through Session actions', async () => {
+    it("recovers a pending Finish review through Session actions", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ['s-clean'],
-        reviews: [{ draftId: 'finish-review', sessionId: 's-clean', vcs: 'svn', scopeRoot: 'C:/worktree', workflow: true }] } }),
+      const commitOpen = new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 1, sessionIds: ["s-clean"],
+        reviews: [{ draftId: "finish-review", sessionId: "s-clean", vcs: "svn", scopeRoot: "C:/worktree", workflow: true }] } }),
         subscribe: () => () => {}, reportError: vi.fn() })
       const stop = commitOpen.start()
-      try {
-        const api = new PanelApiFake('terminal:1')
-        const view = mount(api, 's-clean', { commitOpen })
-        fireEvent.click(await view.findByRole('button', { name: /Open SVN review/ }))
-        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({ kind: 'workflow', sessionId: 's-clean' }) as unknown])
-        expect(view.queryByRole('region', { name: 'Pending commit reviews' })).toBeNull()
-      } finally { stop() }
+      try
+      {
+        const api = new PanelApiFake("terminal:1")
+        const view = mount(api, "s-clean", { commitOpen })
+        fireEvent.click(await view.findByRole("button", { name: /Open SVN review/ }))
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({ kind: "workflow", sessionId: "s-clean" }) as unknown])
+        expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull()
+      }
+      finally { stop() }
     })
 
     // Two crosses beside each other read as a bug, not as two facts.
-    it('says a session is over once, not twice', async () => {
+    it("says a session is over once, not twice", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      const view = mount(new PanelApiFake('terminal:1'), 's-ended')
-      push({ type: 'terminal.exit', runtimeSessionId: 's-ended', generation: 1, exitCode: 1 })
+      const view = mount(new PanelApiFake("terminal:1"), "s-ended")
+      push({ type: "terminal.exit", runtimeSessionId: "s-ended", generation: 1, exitCode: 1 })
 
-      expect(noteOf(view)).toBe('The session ended with exit code 1.')
-      expect(store.get('terminal:1').primary).toEqual({ glyph: '×', tone: 'muted', title: 'ended' })
-      expect(store.get('terminal:1').secondary).toBeNull()
+      expect(noteOf(view)).toBe("The session ended with exit code 1.")
+      expect(store.get("terminal:1").primary).toEqual({ glyph: "×", tone: "muted", title: "ended" })
+      expect(store.get("terminal:1").secondary).toBeNull()
     })
 
     /**
      * The colour comes from the same document the mark does, so a session drawn on a tab and on a
      * row cannot end up two different colours.
      */
-    it('publishes the colour the document gives this session, and none where it gives one', async () => {
+    it("publishes the colour the document gives this session, and none where it gives one", async () =>
+    {
       const mixed = SessionsFixtures.mixed()
       await withSessions({
         ...mixed,
         sessions: mixed.sessions.map((session) =>
-          session.sessionId === 's-working' ? { ...session, color: 'teal' as const } : session),
+          session.sessionId === "s-working" ? { ...session, color: "teal" as const } : session),
       })
-      mount(new PanelApiFake('terminal:1'), 's-working')
-      mount(new PanelApiFake('terminal:2'), 's-waiting')
+      mount(new PanelApiFake("terminal:1"), "s-working")
+      mount(new PanelApiFake("terminal:2"), "s-waiting")
 
-      expect(store.get('terminal:1').color).toBe('teal')
-      expect(store.get('terminal:2').color).toBeUndefined()
+      expect(store.get("terminal:1").color).toBe("teal")
+      expect(store.get("terminal:2").color).toBeUndefined()
     })
 
     /**
@@ -2260,39 +2434,43 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * `0xC000013A` behind. Saying that number back to the person who pressed Finish reads as their
      * own action having gone wrong.
      */
-    it('says a session finished rather than reciting the code the kill left behind', async () => {
+    it("says a session finished rather than reciting the code the kill left behind", async () =>
+    {
       await withSessions(SessionsFixtures.stoppedWorktree())
-      const view = mount(new PanelApiFake('terminal:1'), 's-dirty')
+      const view = mount(new PanelApiFake("terminal:1"), "s-dirty")
       push({
-        type: 'terminal.exit',
-        runtimeSessionId: 's-dirty',
+        type: "terminal.exit",
+        runtimeSessionId: "s-dirty",
         generation: 1,
         exitCode: -1073741510,
       })
 
-      expect(noteOf(view)).toBe('The session finished.')
+      expect(noteOf(view)).toBe("The session finished.")
     })
 
-    it('keeps the code where the ending was not asked for', async () => {
+    it("keeps the code where the ending was not asked for", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      const view = mount(new PanelApiFake('terminal:1'), 's-ended')
-      push({ type: 'terminal.exit', runtimeSessionId: 's-ended', generation: 1, exitCode: 1 })
+      const view = mount(new PanelApiFake("terminal:1"), "s-ended")
+      push({ type: "terminal.exit", runtimeSessionId: "s-ended", generation: 1, exitCode: 1 })
 
-      expect(noteOf(view)).toBe('The session ended with exit code 1.')
+      expect(noteOf(view)).toBe("The session ended with exit code 1.")
     })
 
     // The record is gone but the screen is still open: the mark the panel had is better than none.
-    it('falls back to the attachment when there is no record to read', async () => {
+    it("falls back to the attachment when there is no record to read", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      mount(new PanelApiFake('terminal:1'), 'session-nobody-has')
+      mount(new PanelApiFake("terminal:1"), "session-nobody-has")
 
-      expect(store.get('terminal:1').primary).toMatchObject({ glyph: '·', tone: 'muted' })
-      expect(store.get('terminal:1').secondary).toBeNull()
+      expect(store.get("terminal:1").primary).toMatchObject({ glyph: "·", tone: "muted" })
+      expect(store.get("terminal:1").secondary).toBeNull()
     })
   })
 
-  it('focuses the terminal when its tab becomes active, and not when it stops being', () => {
-    const api = new PanelApiFake('terminal:1')
+  it("focuses the terminal when its tab becomes active, and not when it stops being", () =>
+  {
+    const api = new PanelApiFake("terminal:1")
     mount(api)
 
     api.emitActive(false)
@@ -2305,43 +2483,46 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * A tab that OPENS active never fires that event: it was active before this panel mounted. That is
    * every session created from the launcher, and it is the one somebody is about to type into.
    */
-  it('focuses a terminal that opens already active', () => {
-    mount(new PanelApiFake('terminal:1', true))
+  it("focuses a terminal that opens already active", () =>
+  {
+    mount(new PanelApiFake("terminal:1", true))
 
     expect(xtermMock.focuses).toBe(1)
   })
 
   /** A file beside the terminal is read, not typed into, so going back to the session is the prompt. */
-  it.each([true, false])('gives a switch to the terminal and not to a file in the split (%s)', async (active) => {
-    const outside = render(<button type="button">Other panel</button>).getByRole('button')
+  it.each([true, false])("gives a switch to the terminal and not to a file in the split (%s)", async (active) =>
+  {
+    const outside = render(<button type="button">Other panel</button>).getByRole("button")
     outside.focus()
     const item = TerminalPanelFixtures.splitItem(1)
-    const api = new PanelApiFake('terminal:file-focus', active)
-    const view = mount(api, 'session-1', {
+    const api = new PanelApiFake("terminal:file-focus", active)
+    const view = mount(api, "session-1", {
       params: { split: { ratio: 0.5, active: item.key, items: [item] } },
     })
-    await view.findByLabelText('Split file')
+    await view.findByLabelText("Split file")
     expect(xtermMock.focuses).toBe(active ? 1 : 0)
     if (!active) expect(outside).toHaveFocus()
 
     api.emitActive(true)
     expect(xtermMock.focuses).toBe(active ? 2 : 1)
-    act(() => { panelFocus.focus('terminal:file-focus') })
+    act(() => { panelFocus.focus("terminal:file-focus") })
     expect(xtermMock.focuses).toBe(active ? 3 : 2)
   })
 
-  it('gives a switch to the commit shown in the split', async () => {
-    const outside = render(<button type="button">Other panel</button>).getByRole('button')
-    const commit = { kind: 'commit', key: PanelSplitParams.commitKeyOf('svn', '.'), title: 'Commit', vcs: 'svn', scopeRoot: '.' }
-    const api = new PanelApiFake('terminal:commit-focus', true)
-    const view = mount(api, 'session-1', {
+  it("gives a switch to the commit shown in the split", async () =>
+  {
+    const outside = render(<button type="button">Other panel</button>).getByRole("button")
+    const commit = { kind: "commit", key: PanelSplitParams.commitKeyOf("svn", "."), title: "Commit", vcs: "svn", scopeRoot: "." }
+    const api = new PanelApiFake("terminal:commit-focus", true)
+    const view = mount(api, "session-1", {
       params: { split: { ratio: 0.5, active: commit.key, items: [commit] } },
     })
-    const dialog = await view.findByLabelText('SVN commit dialog')
+    const dialog = await view.findByLabelText("SVN commit dialog")
     expect(dialog).toHaveFocus()
 
     outside.focus()
-    act(() => { panelFocus.focus('terminal:commit-focus') })
+    act(() => { panelFocus.focus("terminal:commit-focus") })
     expect(dialog).toHaveFocus()
     outside.focus()
     api.emitActive(true)
@@ -2349,45 +2530,47 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
     expect(xtermMock.focuses).toBe(0)
   })
 
-  it('gives a switch to the terminal while the commit waits behind a file', async () => {
+  it("gives a switch to the terminal while the commit waits behind a file", async () =>
+  {
     const file = TerminalPanelFixtures.splitItem(1)
-    const commit = { kind: 'commit', key: PanelSplitParams.commitKeyOf('svn', '.'), title: 'Commit', vcs: 'svn', scopeRoot: '.' }
-    const view = mount(new PanelApiFake('terminal:hidden-commit', true), 'session-1', {
+    const commit = { kind: "commit", key: PanelSplitParams.commitKeyOf("svn", "."), title: "Commit", vcs: "svn", scopeRoot: "." }
+    const view = mount(new PanelApiFake("terminal:hidden-commit", true), "session-1", {
       params: { split: { ratio: 0.5, active: file.key, items: [commit, file] } },
     })
-    await view.findByLabelText('Split file')
+    await view.findByLabelText("Split file")
     expect(xtermMock.focuses).toBe(1)
 
-    act(() => { panelFocus.focus('terminal:hidden-commit') })
+    act(() => { panelFocus.focus("terminal:hidden-commit") })
     expect(xtermMock.focuses).toBe(2)
   })
 
-  it('keeps a workflow review mounted while a sibling diff is selected', async () => {
+  it("keeps a workflow review mounted while a sibling diff is selected", async () =>
+  {
     const snapshot = SessionsFixtures.mixed()
-    const info = snapshot.sessions.find((session) => session.sessionId === 's-working')!
-    info.actions = { sections: [{ kind: 'finish', workflowId: 'finish-1', title: 'Finish', badge: 'waits', summary: '', open: true,
-      actions: [{ id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step', requiresCommit: true }],
-      rounds: [{ title: 'Finish', steps: [{ key: '1:changes', title: 'Changes', detail: '', state: 'waits', startedAt: null, endedAt: null,
-        target: { kind: 'none' }, body: { kind: 'commit', vcs: 'svn', scopeRoot: 'Q:/work' } }] }] }] }
+    const info = snapshot.sessions.find((session) => session.sessionId === "s-working")!
+    info.actions = { sections: [{ kind: "finish", workflowId: "finish-1", title: "Finish", badge: "waits", summary: "", open: true,
+      actions: [{ id: "finish-again", label: "Commit & merge", primary: true, place: "step", requiresCommit: true }],
+      rounds: [{ title: "Finish", steps: [{ key: "1:changes", title: "Changes", detail: "", state: "waits", startedAt: null, endedAt: null,
+        target: { kind: "none" }, body: { kind: "commit", vcs: "svn", scopeRoot: "Q:/work" } }] }] }] }
     await withSessions(snapshot)
     const file = TerminalPanelFixtures.splitItem(1)
-    const workflow = PanelSplitParams.workflowItemOf('s-working')
-    const view = mount(new PanelApiFake('terminal:workflow-review', true), 's-working', {
+    const workflow = PanelSplitParams.workflowItemOf("s-working")
+    const view = mount(new PanelApiFake("terminal:workflow-review", true), "s-working", {
       params: { split: { ratio: 0.5, active: workflow.key, items: [workflow, file] } },
     })
-    const editor = await view.findByLabelText('SVN commit dialog')
-    act(() => { panelFocus.focus('terminal:workflow-review') })
-    expect(view.getByRole('region', { name: 'Review changes' })).toHaveFocus()
-    fireEvent.click(view.getByRole('tab', { name: /file-1/ }))
+    const editor = await view.findByLabelText("SVN commit dialog")
+    act(() => { panelFocus.focus("terminal:workflow-review") })
+    expect(view.getByRole("region", { name: "Review changes" })).toHaveFocus()
+    fireEvent.click(view.getByRole("tab", { name: /file-1/ }))
     expect(editor).toBeInTheDocument()
     expect(editor).not.toBeVisible()
-    fireEvent.click(view.getByRole('tab', { name: /Session actions/ }))
-    expect(view.getByLabelText('SVN commit dialog')).toBe(editor)
+    fireEvent.click(view.getByRole("tab", { name: /Session actions/ }))
+    expect(view.getByLabelText("SVN commit dialog")).toBe(editor)
     expect(editor).toBeVisible()
-    fireEvent.click(view.getByRole('button', { name: 'Back to Session actions' }))
-    fireEvent.click(view.getByRole('tab', { name: /file-1/ }))
-    fireEvent.click(view.getByRole('tab', { name: /Session actions/ }))
-    expect(view.getByRole('button', { name: 'Review changes' })).toBeVisible()
+    fireEvent.click(view.getByRole("button", { name: "Back to Session actions" }))
+    fireEvent.click(view.getByRole("tab", { name: /file-1/ }))
+    fireEvent.click(view.getByRole("tab", { name: /Session actions/ }))
+    expect(view.getByRole("button", { name: "Review changes" })).toBeVisible()
     expect(editor).not.toBeVisible()
   })
 
@@ -2395,61 +2578,69 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * The two clicks dockview reports nothing for: a tab, or a tree row, of the session ALREADY in
    * front. Nothing becomes active, and the click has just taken the focus for the element under it.
    */
-  it('offers its caret under its panel id, for a click that activates nothing', () => {
-    mount(new PanelApiFake('terminal:1', true))
+  it("offers its caret under its panel id, for a click that activates nothing", () =>
+  {
+    mount(new PanelApiFake("terminal:1", true))
     expect(xtermMock.focuses).toBe(1)
 
-    expect(panelFocus.focus('terminal:1')).toBe(true)
+    expect(panelFocus.focus("terminal:1")).toBe(true)
 
     expect(xtermMock.focuses).toBe(2)
   })
 
-  it('takes its caret away with it when the tab goes', () => {
-    const view = mount(new PanelApiFake('terminal:1', true))
+  it("takes its caret away with it when the tab goes", () =>
+  {
+    const view = mount(new PanelApiFake("terminal:1", true))
 
     view.unmount()
 
-    expect(panelFocus.focus('terminal:1')).toBe(false)
+    expect(panelFocus.focus("terminal:1")).toBe(false)
   })
 
   /** The menu is the panel's, not the hook's: the hook hands over one right click and this draws it. */
-  describe('the menu a right click opens', () => {
-    function labels(): string[] {
-      return [...document.querySelectorAll('.jamat-context-menu__label')]
-        .map((label) => label.textContent ?? '')
+  describe("the menu a right click opens", () =>
+  {
+    function labels(): string[]
+    {
+      return [...document.querySelectorAll(".jamat-context-menu__label")]
+        .map((label) => label.textContent ?? "")
     }
 
-    function rightClick(view: RenderResult): void {
-      const screen = view.container.querySelector('.jamat-terminal__screen')
-      if (screen === null) throw new Error('the terminal drew no screen')
-      act(() => {
+    function rightClick(view: RenderResult): void
+    {
+      const screen = view.container.querySelector(".jamat-terminal__screen")
+      if (screen === null) throw new Error("the terminal drew no screen")
+      act(() =>
+      {
         screen.dispatchEvent(
-          new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }),
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 }),
         )
       })
     }
 
-    it('draws it where the click was, and closes it on Escape', async () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("draws it where the click was, and closes it on Escape", async () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
 
       rightClick(view)
 
-      expect(document.querySelector('.jamat-context-menu')).toBeTruthy()
-      expect(labels()).toEqual(['Loading…'])
+      expect(document.querySelector(".jamat-context-menu")).toBeTruthy()
+      expect(labels()).toEqual(["Loading…"])
       await act(async () => { await Promise.resolve() })
-      expect(labels()).toEqual(['Open project in VS Code', 'Paste as text', 'Paste'])
+      expect(labels()).toEqual(["Open project in VS Code", "Paste as text", "Paste"])
 
-      act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })) })
-      expect(document.querySelector('.jamat-context-menu')).toBeNull()
+      act(() => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })) })
+      expect(document.querySelector(".jamat-context-menu")).toBeNull()
     })
 
-    it('takes the menu with it when the tab closes', () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("takes the menu with it when the tab closes", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
       rightClick(view)
 
       view.unmount()
 
-      expect(document.querySelector('.jamat-context-menu')).toBeNull()
+      expect(document.querySelector(".jamat-context-menu")).toBeNull()
     })
 
     /**
@@ -2457,66 +2648,69 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * would otherwise still be drawn - and still be clickable - over a place nobody pointed at,
      * where opening it silently succeeds for as long as the request is good for.
      */
-    it('draws a second click with nothing of the first click\'s findings', async () => {
+    it("draws a second click with nothing of the first click's findings", async () =>
+    {
       detections = [[{
-        kind: 'file',
-        detectionId: 'detection-file',
-        path: 'D:\\notes\\report.md',
-        name: 'report.md',
+        kind: "file",
+        detectionId: "detection-file",
+        path: "D:\\notes\\report.md",
+        name: "report.md",
         line: 12,
         column: null,
-        via: 'direct',
+        via: "direct",
         opensExternally: false,
       }]]
-      const view = mount(new PanelApiFake('terminal:1'))
+      const view = mount(new PanelApiFake("terminal:1"))
 
       rightClick(view)
       await act(async () => { await Promise.resolve() })
-      expect(labels()).toContain('Open report.md:12')
+      expect(labels()).toContain("Open report.md:12")
 
       rightClick(view)
 
-      expect(labels()).toEqual(['Loading…'])
+      expect(labels()).toEqual(["Loading…"])
       await act(async () => { await Promise.resolve() })
-      expect(labels()).toEqual(['Open project in VS Code', 'Paste as text', 'Paste'])
+      expect(labels()).toEqual(["Open project in VS Code", "Paste as text", "Paste"])
     })
 
-    it('opens a detected file in this panel split, never through the full-tab callback', async () => {
+    it("opens a detected file in this panel split, never through the full-tab callback", async () =>
+    {
       const share = vi.fn(() => Promise.resolve({ ok: true as const, value: undefined }))
       Object.assign(window.appClient, { tabs: { openSharedItem: share } })
 
       detections = [[{
-        kind: 'file',
-        detectionId: 'detection-file',
-        path: 'C:/work/report.ts',
-        name: 'report.ts',
+        kind: "file",
+        detectionId: "detection-file",
+        path: "C:/work/report.ts",
+        name: "report.ts",
         line: 12,
         column: null,
-        via: 'direct',
+        via: "direct",
         opensExternally: false,
       }]]
-      const api = new PanelApiFake('terminal:1')
-      const openFile: TerminalPanelProps['openFile'] = vi.fn(() => Promise.resolve({
-        kind: 'opened' as const,
-        panelId: 'full-file-tab',
+      const api = new PanelApiFake("terminal:1")
+      const openFile: TerminalPanelProps["openFile"] = vi.fn(() => Promise.resolve({
+        kind: "opened" as const,
+        panelId: "full-file-tab",
       }))
-      const view = mount(api, 'session-1', { openFile })
+      const view = mount(api, "session-1", { openFile })
 
       rightClick(view)
       await act(async () => { await Promise.resolve() })
-      fireEvent.click(view.getByRole('menuitem', { name: 'Open report.ts:12' }))
-      await act(async () => {
+      fireEvent.click(view.getByRole("menuitem", { name: "Open report.ts:12" }))
+      await act(async () =>
+      {
         await Promise.resolve()
         await Promise.resolve()
       })
 
       expect(terminalFileOpens).toEqual([
-        { requestId: 'request-1', detectionId: 'detection-file' },
+        { requestId: "request-1", detectionId: "detection-file" },
       ])
       expect(openFile).not.toHaveBeenCalled()
       expect(share).toHaveBeenCalledOnce()
-      expect(share).toHaveBeenCalledWith('session-1', { openId: expect.any(String) as unknown, item: { kind: 'file', documentId: 'changed-document' } })
-      expect(releasedDocuments).toContain('changed-document')
+      expect(share).toHaveBeenCalledWith("session-1", { openId: expect.any(String) as unknown, item: { kind: "file", documentId: "changed-document" } })
+      expect(releasedDocuments).toContain("changed-document")
       expect(PanelSplitParams.of(api.paramsValue())).toMatchObject({
         active: changedDocument.documentKey,
         items: [{
@@ -2529,69 +2723,78 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
 
     // Every item is bound to the attach the click happened on, so an attach that has been replaced
     // leaves a menu that can only fail.
-    it('takes the menu back when its session is attached again', () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("takes the menu back when its session is attached again", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
       rightClick(view)
-      expect(document.querySelector('.jamat-context-menu')).toBeTruthy()
+      expect(document.querySelector(".jamat-context-menu")).toBeTruthy()
 
-      act(() => refresh.restarted('session-1'))
+      act(() => refresh.restarted("session-1"))
 
-      expect(document.querySelector('.jamat-context-menu')).toBeNull()
+      expect(document.querySelector(".jamat-context-menu")).toBeNull()
     })
   })
 
-  it('lets go of the dockview subscription and its decorations when it unmounts', () => {
-    const api = new PanelApiFake('terminal:1')
+  it("lets go of the dockview subscription and its decorations when it unmounts", () =>
+  {
+    const api = new PanelApiFake("terminal:1")
     const view = mount(api)
     expect(api.listenerCount()).toBe(1)
 
     view.unmount()
     expect(api.listenerCount()).toBe(0)
-    expect(store.get('terminal:1')).toEqual({ primary: null, secondary: null, badges: [] })
+    expect(store.get("terminal:1")).toEqual({ primary: null, secondary: null, badges: [] })
   })
 
   /**
    * A restart the person asks for, in the tab they are already looking at. The panel still holds no
    * standing opinion about liveness: it acts on a click and learns the outcome from its own attach.
    */
-  describe('a session that was interrupted', () => {
-    function block(view: RenderResult): HTMLElement | null {
-      return view.container.querySelector('.jamat-terminal__interrupted')
+  describe("a session that was interrupted", () =>
+  {
+    function block(view: RenderResult): HTMLElement | null
+    {
+      return view.container.querySelector(".jamat-terminal__interrupted")
     }
 
-    function restartButton(view: RenderResult): HTMLButtonElement {
-      const button = view.container.querySelector('.jamat-terminal__restart')
-      if (!(button instanceof HTMLButtonElement)) throw new Error('no restart button is drawn')
+    function restartButton(view: RenderResult): HTMLButtonElement
+    {
+      const button = view.container.querySelector(".jamat-terminal__restart")
+      if (!(button instanceof HTMLButtonElement)) throw new Error("no restart button is drawn")
       return button
     }
 
     async function mountRefused(
       code: string,
-      detail = 'session session-1 has no live runtime',
-    ): Promise<RenderResult> {
+      detail = "session session-1 has no live runtime",
+    ): Promise<RenderResult>
+    {
       attachAnswer = { ok: false, code, detail }
-      const view = mount(new PanelApiFake('terminal:1'))
+      const view = mount(new PanelApiFake("terminal:1"))
       // The refusal travels back on the attach's own promise.
       await act(async () => { await Promise.resolve() })
       return view
     }
 
-    it('offers to start the session again when there is no live runtime', async () => {
-      const view = await mountRefused('not-live')
-      expect(block(view)?.textContent).toContain('This session was forcibly interrupted.')
+    it("offers to start the session again when there is no live runtime", async () =>
+    {
+      const view = await mountRefused("not-live")
+      expect(block(view)?.textContent).toContain("This session was forcibly interrupted.")
       expect(restartButton(view)).toBeTruthy()
     })
 
-    it('offers it when the Host could not be reached either', async () => {
-      const view = await mountRefused('host-unreachable', 'no Host descriptor is published')
+    it("offers it when the Host could not be reached either", async () =>
+    {
+      const view = await mountRefused("host-unreachable", "no Host descriptor is published")
       expect(restartButton(view)).toBeTruthy()
     })
 
     // There is no record left to reopen, so the button would answer `not-found` every time.
-    it('offers nothing when the session is not known any more', async () => {
-      const view = await mountRefused('unknown-session', 'no session session-1')
+    it("offers nothing when the session is not known any more", async () =>
+    {
+      const view = await mountRefused("unknown-session", "no session session-1")
       expect(block(view)).toBeNull()
-      expect(noteOf(view)).toContain('This terminal is gone')
+      expect(noteOf(view)).toContain("This terminal is gone")
     })
 
     /**
@@ -2599,19 +2802,22 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * the session exited on is gone and an attach can only be refused; until now the panel was empty
      * with an exit code under it. Both of the things that DO survive are read here.
      */
-    describe('the post-mortem of a session whose runtime is gone', () => {
-      function postMortem(view: RenderResult): HTMLElement | null {
-        return view.container.querySelector('.jamat-postmortem')
+    describe("the post-mortem of a session whose runtime is gone", () =>
+    {
+      function postMortem(view: RenderResult): HTMLElement | null
+      {
+        return view.container.querySelector(".jamat-postmortem")
       }
 
-      function entryOf(fileId: string, path: string): unknown {
+      function entryOf(fileId: string, path: string): unknown
+      {
         return {
           fileId,
           path,
           displayPath: path,
-          nodeKind: 'file',
-          location: 'worktree',
-          status: 'modified',
+          nodeKind: "file",
+          location: "worktree",
+          status: "modified",
           previousPath: null,
           previousDisplayPath: null,
           modifiedAt: 1,
@@ -2619,71 +2825,75 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         }
       }
 
-      async function mountEnded(sessionId: string): Promise<RenderResult> {
+      async function mountEnded(sessionId: string): Promise<RenderResult>
+      {
         await withSessions(SessionsFixtures.stoppedWorktree())
-        attachAnswer = { ok: false, code: 'not-live', detail: `session ${sessionId} is not live` }
-        const view = mount(new PanelApiFake('terminal:1'), sessionId)
+        attachAnswer = { ok: false, code: "not-live", detail: `session ${sessionId} is not live` }
+        const view = mount(new PanelApiFake("terminal:1"), sessionId)
         await act(async () => { await Promise.resolve() })
         return view
       }
 
-      it('says how the session ended and what it last said', async () => {
+      it("says how the session ended and what it last said", async () =>
+      {
         transcriptAnswer = {
-          kind: 'messages',
+          kind: "messages",
           messages: [{
-            role: 'assistant',
-            text: 'the merge is clean',
+            role: "assistant",
+            text: "the merge is clean",
             at: 1754400001000,
             textTruncated: false,
           }],
           bounds: { maxMessages: 10, maxCharactersPerMessage: 2_000, scannedBytes: 200 },
           earlierContentOmitted: false,
         }
-        const view = await mountEnded('s-dirty')
+        const view = await mountEnded("s-dirty")
         await act(async () => { await Promise.resolve() })
 
-        expect(postMortem(view)?.textContent).toContain('Finished')
-        expect(postMortem(view)?.textContent).toContain('the merge is clean')
-        expect(transcriptReads).toEqual(['s-dirty'])
+        expect(postMortem(view)?.textContent).toContain("Finished")
+        expect(postMortem(view)?.textContent).toContain("the merge is clean")
+        expect(transcriptReads).toEqual(["s-dirty"])
       })
 
       /**
        * The other half of what outlives the Host: what the session changed on disk. It is the panel's
        * own read handed down, so a dead session costs one list call rather than two.
        */
-      it('says how many files the session changed', async () => {
+      it("says how many files the session changed", async () =>
+      {
         fileChangesAnswer = {
           ok: true as const,
           value: {
-            snapshotId: 'snap-1',
-            sessionId: 's-dirty',
+            snapshotId: "snap-1",
+            sessionId: "s-dirty",
             createdAt: 1,
-            vcs: { id: 'git', available: ['git'] },
+            vcs: { id: "git", available: ["git"] },
             defaultBaseline: null,
-            entries: [entryOf('f1', 'src/one.ts'), entryOf('f2', 'src/two.ts')],
+            entries: [entryOf("f1", "src/one.ts"), entryOf("f2", "src/two.ts")],
             history: { groups: [], nextCursor: null },
             warnings: [],
           },
         }
-        const view = await mountEnded('s-dirty')
+        const view = await mountEnded("s-dirty")
         await act(async () => { await Promise.resolve() })
 
-        await waitFor(() => expect(postMortem(view)?.textContent).toContain('2 files changed'))
+        await waitFor(() => expect(postMortem(view)?.textContent).toContain("2 files changed"))
       })
 
       // A block with the verdict is still worth having: a missing transcript says so in one line
       // rather than replacing what the panel could say with an error.
-      it('keeps the verdict when there is no transcript to read', async () => {
+      it("keeps the verdict when there is no transcript to read", async () =>
+      {
         transcriptAnswer = {
-          kind: 'none',
-          code: 'transcript-not-found',
-          reason: 'no transcript for this session',
+          kind: "none",
+          code: "transcript-not-found",
+          reason: "no transcript for this session",
         }
-        const view = await mountEnded('s-dirty')
+        const view = await mountEnded("s-dirty")
         await act(async () => { await Promise.resolve() })
 
-        expect(postMortem(view)?.textContent).toContain('Finished')
-        expect(postMortem(view)?.textContent).toContain('No transcript')
+        expect(postMortem(view)?.textContent).toContain("Finished")
+        expect(postMortem(view)?.textContent).toContain("No transcript")
       })
 
       /**
@@ -2691,49 +2901,54 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
        * The session is one the snapshot DOES know, so the verdict is there and it is the attachment
        * state alone that keeps the block off - which is the guard this is about.
        */
-      it('draws nothing while the screen of the exited runtime is still there', async () => {
+      it("draws nothing while the screen of the exited runtime is still there", async () =>
+      {
         await withSessions(SessionsFixtures.stoppedWorktree())
-        const view = mount(new PanelApiFake('terminal:1'), 's-dirty')
-        push({ type: 'terminal.exit', runtimeSessionId: 's-dirty', generation: 1, exitCode: 7 })
+        const view = mount(new PanelApiFake("terminal:1"), "s-dirty")
+        push({ type: "terminal.exit", runtimeSessionId: "s-dirty", generation: 1, exitCode: 7 })
 
-        expect(noteOf(view)).toBe('The session finished.')
+        expect(noteOf(view)).toBe("The session finished.")
         expect(postMortem(view)).toBeNull()
         expect(transcriptReads).toEqual([])
       })
 
       // A worktree session whose setup waits for "Agree and run" has no runtime yet and failed nothing.
-      it('says the setup waits for approval rather than that the session failed', async () => {
+      it("says the setup waits for approval rather than that the session failed", async () =>
+      {
         const stopped = SessionsFixtures.stoppedWorktree()
-        await withSessions({ ...stopped, sessions: stopped.sessions.map((session) => {
+        await withSessions({ ...stopped, sessions: stopped.sessions.map((session) =>
+        {
           const { outcome: _outcome, exitCode: _exitCode, ...rest } = session
-          return { ...rest, life: 'ended' as const, awaitsSetupApproval: true as const, endedReason: 'Setup waits for command approval' }
+          return { ...rest, life: "ended" as const, awaitsSetupApproval: true as const, endedReason: "Setup waits for command approval" }
         }) })
-        attachAnswer = { ok: false, code: 'not-live', detail: 'session s-dirty is not live' }
-        const view = mount(new PanelApiFake('terminal:1'), 's-dirty')
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-dirty is not live" }
+        const view = mount(new PanelApiFake("terminal:1"), "s-dirty")
         await act(async () => { await Promise.resolve() })
 
-        expect(noteOf(view)).toBe('Setup waits for your approval of its commands in Session actions.')
+        expect(noteOf(view)).toBe("Setup waits for your approval of its commands in Session actions.")
         expect(postMortem(view)).toBeNull()
-        expect(view.container.textContent).not.toContain('Failed')
-        expect(view.container.textContent).not.toContain('This terminal is gone')
+        expect(view.container.textContent).not.toContain("Failed")
+        expect(view.container.textContent).not.toContain("This terminal is gone")
       })
 
-      it('shows the reason for a cancelled setup without claiming its absent terminal was lost (UA2-J01-01)', async () => {
+      it("shows the reason for a cancelled setup without claiming its absent terminal was lost (UA2-J01-01)", async () =>
+      {
         const stopped = SessionsFixtures.stoppedWorktree()
         await withSessions({ ...stopped, sessions: stopped.sessions.map((session) => ({ ...session,
-          life: 'ended' as const, outcome: 'finished' as const, endedReason: 'Setup cancelled; worktree removed' })) })
-        attachAnswer = { ok: false, code: 'not-live', detail: 'session s-dirty has no live runtime' }
-        const view = mount(new PanelApiFake('terminal:1'), 's-dirty')
+          life: "ended" as const, outcome: "finished" as const, endedReason: "Setup cancelled; worktree removed" })) })
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-dirty has no live runtime" }
+        const view = mount(new PanelApiFake("terminal:1"), "s-dirty")
         await act(async () => { await Promise.resolve() })
 
-        expect(noteOf(view)).toBe('The session has ended. Setup cancelled; worktree removed')
-        expect(view.container.textContent).not.toContain('Failed')
-        expect(view.container.textContent).not.toContain('This terminal is gone')
+        expect(noteOf(view)).toBe("The session has ended. Setup cancelled; worktree removed")
+        expect(view.container.textContent).not.toContain("Failed")
+        expect(view.container.textContent).not.toContain("This terminal is gone")
       })
 
       // No record behind the panel is no verdict, and a block with nothing to say is not drawn.
-      it('draws nothing for a session the snapshot knows nothing about', async () => {
-        const view = await mountRefused('not-live')
+      it("draws nothing for a session the snapshot knows nothing about", async () =>
+      {
+        const view = await mountRefused("not-live")
 
         expect(postMortem(view)).toBeNull()
         expect(transcriptReads).toEqual([])
@@ -2744,13 +2959,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * The whole point of attaching to a runtime that already exited: the screen it died on is on
      * screen, and the panel says it ended rather than offering to start what is already over.
      */
-    it('shows the screen of a runtime that had already exited, and says it ended', () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("shows the screen of a runtime that had already exited, and says it ended", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
       push({
-        type: 'terminal.attached',
+        type: "terminal.attached",
         writer: false,
         session: {
-          runtimeSessionId: 'session-1',
+          runtimeSessionId: "session-1",
           generation: 1,
           alive: false,
           cols: 80,
@@ -2763,20 +2979,21 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         },
       })
 
-      expect(noteOf(view)).toBe('The session ended with exit code 1.')
+      expect(noteOf(view)).toBe("The session ended with exit code 1.")
       expect(block(view)).toBeNull()
-      expect(store.get('terminal:1').primary).toMatchObject({ glyph: '✕' })
+      expect(store.get("terminal:1").primary).toMatchObject({ glyph: "✕" })
     })
 
     // A signalled process leaves no code behind, and "read-only" would read as somebody else holding
     // the lease rather than as a terminal there is nothing left to type at.
-    it('says a runtime that exited without a code has ended', () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("says a runtime that exited without a code has ended", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
       push({
-        type: 'terminal.attached',
+        type: "terminal.attached",
         writer: false,
         session: {
-          runtimeSessionId: 'session-1',
+          runtimeSessionId: "session-1",
           generation: 1,
           alive: false,
           cols: 80,
@@ -2788,44 +3005,47 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         },
       })
 
-      expect(noteOf(view)).toBe('The session has ended.')
+      expect(noteOf(view)).toBe("The session has ended.")
       expect(block(view)).toBeNull()
     })
 
-    it('offers nothing once the session has simply ended', () => {
-      const view = mount(new PanelApiFake('terminal:1'))
+    it("offers nothing once the session has simply ended", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"))
       push({
-        type: 'terminal.exit',
-        runtimeSessionId: 'session-1',
+        type: "terminal.exit",
+        runtimeSessionId: "session-1",
         generation: 1,
         exitCode: 0,
       })
       expect(block(view)).toBeNull()
     })
 
-    it('attaches again after a reopen it accepted, into the same panel', async () => {
-      const view = await mountRefused('not-live')
+    it("attaches again after a reopen it accepted, into the same panel", async () =>
+    {
+      const view = await mountRefused("not-live")
       const first = [...attachIds]
       attachAnswer = { ok: true }
 
       await act(() => { restartButton(view).click(); return Promise.resolve() })
 
-      expect(reopened).toEqual(['session-1'])
+      expect(reopened).toEqual(["session-1"])
       expect(attachIds).toHaveLength(first.length + 1)
       expect(attachIds.at(-1)).not.toBe(first.at(-1))
       expect(block(view)).toBeNull()
-      expect(noteOf(view)).toBe('Connecting.')
+      expect(noteOf(view)).toBe("Connecting.")
     })
 
-    it('says why a refused reopen was refused, and attaches nothing', async () => {
-      const view = await mountRefused('not-live')
+    it("says why a refused reopen was refused, and attaches nothing", async () =>
+    {
+      const view = await mountRefused("not-live")
       const before = attachIds.length
-      reopenAnswer = { ok: false, code: 'launch-pending', detail: 'a launch is waiting' }
+      reopenAnswer = { ok: false, code: "launch-pending", detail: "a launch is waiting" }
 
       await act(() => { restartButton(view).click(); return Promise.resolve() })
 
       expect(attachIds).toHaveLength(before)
-      expect(block(view)?.textContent).toContain('launch-pending: a launch is waiting')
+      expect(block(view)?.textContent).toContain("launch-pending: a launch is waiting")
       expect(restartButton(view)).toBeTruthy()
     })
 
@@ -2835,20 +3055,21 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * only on the returned path, so one rejection left the button live-looking, silent and dead for
      * the rest of the panel's life.
      */
-    it('says why a thrown reopen failed, and can be clicked again', async () => {
-      const view = await mountRefused('not-live')
-      reopenRejects = 'the frame was torn down'
+    it("says why a thrown reopen failed, and can be clicked again", async () =>
+    {
+      const view = await mountRefused("not-live")
+      reopenRejects = "the frame was torn down"
 
       await act(() => { restartButton(view).click(); return Promise.resolve() })
 
-      expect(block(view)?.textContent).toContain('the frame was torn down')
-      expect(reopened).toEqual(['session-1'])
+      expect(block(view)?.textContent).toContain("the frame was torn down")
+      expect(reopened).toEqual(["session-1"])
 
       reopenRejects = null
       attachAnswer = { ok: true }
       await act(() => { restartButton(view).click(); return Promise.resolve() })
 
-      expect(reopened).toEqual(['session-1', 'session-1'])
+      expect(reopened).toEqual(["session-1", "session-1"])
       expect(block(view)).toBeNull()
     })
 
@@ -2857,10 +3078,11 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * tree already asks it; this surface decided alone out of three fields of attach state, so one
      * operation had two answers and the losing one drew a button whose only reply is a refusal.
      */
-    it('offers nothing where the record does not admit a restart', async () => {
+    it("offers nothing where the record does not admit a restart", async () =>
+    {
       await withSessions(SessionsFixtures.mixed())
-      attachAnswer = { ok: false, code: 'not-live', detail: 'session s-home has no live runtime' }
-      const view = mount(new PanelApiFake('terminal:1'), 's-home')
+      attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+      const view = mount(new PanelApiFake("terminal:1"), "s-home")
       await act(async () => { await Promise.resolve() })
 
       expect(block(view)).toBeNull()
@@ -2871,25 +3093,28 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * is refused `not-live`. The tab carried a red `!` and the note said the terminal was gone, while
      * the sessions tree showed the session starting.
      */
-    describe('a session whose setup still runs', () => {
-      it('marks the tab with the session state alone and says it is starting', async () => {
+    describe("a session whose setup still runs", () =>
+    {
+      it("marks the tab with the session state alone and says it is starting", async () =>
+      {
         await withSessions(SessionsFixtures.mixed())
-        attachAnswer = { ok: false, code: 'not-live', detail: 'session s-home has no live runtime' }
-        const view = mount(new PanelApiFake('terminal:1'), 's-home')
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+        const view = mount(new PanelApiFake("terminal:1"), "s-home")
         await act(async () => { await Promise.resolve() })
 
-        expect(store.get('terminal:1').primary?.glyph).toBe(SessionNodeState.characterOf('starting', false))
-        expect(store.get('terminal:1').secondary).toBeNull()
-        expect(noteOf(view)).toBe('The session is starting.')
+        expect(store.get("terminal:1").primary?.glyph).toBe(SessionNodeState.characterOf("starting", false))
+        expect(store.get("terminal:1").secondary).toBeNull()
+        expect(noteOf(view)).toBe("The session is starting.")
         expect(block(view)).toBeNull()
       })
 
-      it('attaches by itself once the session goes live', async () => {
+      it("attaches by itself once the session goes live", async () =>
+      {
         const starting = SessionsFixtures.mixed()
         let current = starting
         await withSessions(() => current)
-        attachAnswer = { ok: false, code: 'not-live', detail: 'session s-home has no live runtime' }
-        const view = mount(new PanelApiFake('terminal:1'), 's-home')
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+        const view = mount(new PanelApiFake("terminal:1"), "s-home")
         await act(async () => { await Promise.resolve() })
         const before = attachIds.length
         attachAnswer = { ok: true }
@@ -2897,14 +3122,14 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         current = {
           ...starting,
           revision: starting.revision + 1,
-          sessions: starting.sessions.map((session) => session.sessionId === 's-home'
-            ? { ...session, life: 'live' as const, activity: 'idle' as const }
+          sessions: starting.sessions.map((session) => session.sessionId === "s-home"
+            ? { ...session, life: "live" as const, activity: "idle" as const }
             : session),
         }
         await act(() => { sessions.refresh(); return Promise.resolve() })
 
         await waitFor(() => expect(attachIds).toHaveLength(before + 1))
-        expect(noteOf(view)).toBe('Connecting.')
+        expect(noteOf(view)).toBe("Connecting.")
       })
     })
 
@@ -2912,22 +3137,23 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * A restart answers before the new runtime is bound, so the panel attached to the record's old,
      * dead runtime and replayed its last screen; 023 showed "ended with exit code 0" over a running Codex.
      */
-    it('attaches again to the runtime a restart bound, over the ended screen of the old one', async () => {
+    it("attaches again to the runtime a restart bound, over the ended screen of the old one", async () =>
+    {
       const mixed = SessionsFixtures.mixed()
       const withRuntime = (runtime: string, revision: number) => ({ ...mixed, revision,
-        sessions: mixed.sessions.map((session) => session.sessionId === 's-working' ? { ...session, runtime } : session) })
-      let current = withRuntime('host-a:3', mixed.revision)
+        sessions: mixed.sessions.map((session) => session.sessionId === "s-working" ? { ...session, runtime } : session) })
+      let current = withRuntime("host-a:3", mixed.revision)
       await withSessions(() => current)
-      const view = mount(new PanelApiFake('terminal:1'), 's-working')
+      const view = mount(new PanelApiFake("terminal:1"), "s-working")
       await act(async () => { await Promise.resolve() })
-      push({ type: 'terminal.exit', runtimeSessionId: 's-working', generation: 3, exitCode: 0 })
+      push({ type: "terminal.exit", runtimeSessionId: "s-working", generation: 3, exitCode: 0 })
       const before = attachIds.length
 
-      current = withRuntime('host-a:4', mixed.revision + 1)
+      current = withRuntime("host-a:4", mixed.revision + 1)
       await act(() => { sessions.refresh(); return Promise.resolve() })
 
       await waitFor(() => expect(attachIds).toHaveLength(before + 1))
-      expect(noteOf(view)).toBe('Connecting.')
+      expect(noteOf(view)).toBe("Connecting.")
     })
 
     /**
@@ -2935,26 +3161,27 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * was still reconnecting; the reconnect then answered not-live. The panel had already seen the new
      * runtime, so the tab said "lost its screen" over a running session until Reconnect (UA1-J10-6).
      */
-    it('attaches again to the runtime a Host restart bound, although its reconnect was lost afterwards', async () => {
+    it("attaches again to the runtime a Host restart bound, although its reconnect was lost afterwards", async () =>
+    {
       const mixed = SessionsFixtures.mixed()
       const withWorking = (patch: Partial<SessionInfo>, revision: number) => ({ ...mixed, revision,
-        sessions: mixed.sessions.map((session) => session.sessionId === 's-working' ? { ...session, ...patch } : session) })
-      let current = withWorking({ runtime: 'host-a:3' }, mixed.revision)
+        sessions: mixed.sessions.map((session) => session.sessionId === "s-working" ? { ...session, ...patch } : session) })
+      let current = withWorking({ runtime: "host-a:3" }, mixed.revision)
       await withSessions(() => current)
-      mount(new PanelApiFake('terminal:1'), 's-working')
+      mount(new PanelApiFake("terminal:1"), "s-working")
       await act(async () => { await Promise.resolve() })
-      push({ type: 'terminal.status', status: 'connecting', detail: 'the Host is gone' })
-      current = withWorking({ life: 'lost', runtime: undefined }, mixed.revision + 1)
+      push({ type: "terminal.status", status: "connecting", detail: "the Host is gone" })
+      current = withWorking({ life: "lost", runtime: undefined }, mixed.revision + 1)
       await act(() => { sessions.refresh(); return Promise.resolve() })
       const before = attachIds.length
 
-      current = withWorking({ life: 'live', runtime: 'host-b:1' }, mixed.revision + 2)
+      current = withWorking({ life: "live", runtime: "host-b:1" }, mixed.revision + 2)
       await act(() => { sessions.refresh(); return Promise.resolve() })
-      push({ type: 'terminal.status', status: 'lost', detail: 'this session has no live runtime', code: 'not-live' })
+      push({ type: "terminal.status", status: "lost", detail: "this session has no live runtime", code: "not-live" })
 
       await waitFor(() => expect(attachIds.length).toBeGreaterThan(before))
       const settled = attachIds.length
-      push({ type: 'terminal.status', status: 'lost', detail: 'this session has no live runtime', code: 'not-live' })
+      push({ type: "terminal.status", status: "lost", detail: "this session has no live runtime", code: "not-live" })
       await act(async () => { await Promise.resolve() })
       expect(attachIds).toHaveLength(settled)
     })
@@ -2965,23 +3192,27 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * button offered there was Restart, whose only possible answer is `live-refused` - so the way
      * back is another attach, and nobody is asked to start what never stopped.
      */
-    describe('a screen lost from under a session that is still running', () => {
-      async function mountLive(): Promise<RenderResult> {
+    describe("a screen lost from under a session that is still running", () =>
+    {
+      async function mountLive(): Promise<RenderResult>
+      {
         await withSessions(SessionsFixtures.mixed())
-        const view = mount(new PanelApiFake('terminal:1'), 's-working')
+        const view = mount(new PanelApiFake("terminal:1"), "s-working")
         await act(async () => { await Promise.resolve() })
-        push({ type: 'terminal.status', status: 'lost', detail: 'the Host refused a terminal frame' })
+        push({ type: "terminal.status", status: "lost", detail: "the Host refused a terminal frame" })
         return view
       }
 
-      it('offers a reconnect rather than a restart', async () => {
+      it("offers a reconnect rather than a restart", async () =>
+      {
         const view = await mountLive()
 
-        expect(restartButton(view).textContent).toBe('Reconnect')
-        expect(block(view)?.textContent).toContain('The session is still running.')
+        expect(restartButton(view).textContent).toBe("Reconnect")
+        expect(block(view)?.textContent).toContain("The session is still running.")
       })
 
-      it('attaches again on the click, and asks the library for nothing', async () => {
+      it("attaches again on the click, and asks the library for nothing", async () =>
+      {
         const view = await mountLive()
         const first = [...attachIds]
 
@@ -2994,17 +3225,18 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
 
       // The same loss on a record that is NOT running keeps the offer it always had.
-      it('still offers a restart where the record has ended', async () => {
+      it("still offers a restart where the record has ended", async () =>
+      {
         await withSessions(SessionsFixtures.mixed())
-        attachAnswer = { ok: false, code: 'not-live', detail: 'session s-lost has no live runtime' }
-        const view = mount(new PanelApiFake('terminal:1'), 's-lost')
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-lost has no live runtime" }
+        const view = mount(new PanelApiFake("terminal:1"), "s-lost")
         await act(async () => { await Promise.resolve() })
 
-        expect(restartButton(view).textContent).toBe('Restart session')
+        expect(restartButton(view).textContent).toBe("Restart session")
 
         await act(() => { restartButton(view).click(); return Promise.resolve() })
 
-        expect(reopened).toEqual(['s-lost'])
+        expect(reopened).toEqual(["s-lost"])
       })
     })
 
@@ -3013,20 +3245,22 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * session runs on, so the panel attaches again by itself once the Host is reachable, and until then
      * says that what is typed is not sent rather than dropping it without a word (UA1-J13-6).
      */
-    describe('a screen refused while the Host could not be reached', () => {
-      const unreachable = { ok: false as const, code: 'host-unreachable', detail: 'terminal.attach: no Host descriptor is published' }
+    describe("a screen refused while the Host could not be reached", () =>
+    {
+      const unreachable = { ok: false as const, code: "host-unreachable", detail: "terminal.attach: no Host descriptor is published" }
 
-      it('attaches again by itself once the Host is reachable, and sends nothing typed meanwhile', async () => {
+      it("attaches again by itself once the Host is reachable, and sends nothing typed meanwhile", async () =>
+      {
         const mixed = SessionsFixtures.mixed()
-        let current: SessionsSnapshot = { ...mixed, host: { ...mixed.host, presence: 'unreachable', hostInstanceId: null } }
+        let current: SessionsSnapshot = { ...mixed, host: { ...mixed.host, presence: "unreachable", hostInstanceId: null } }
         await withSessions(() => current)
         attachAnswer = unreachable
-        const view = mount(new PanelApiFake('terminal:1'), 's-working')
+        const view = mount(new PanelApiFake("terminal:1"), "s-working")
         await act(async () => { await Promise.resolve() })
 
-        expect(noteOf(view)).toBe('Not connected to the Host: what you type is not sent. host-unreachable: terminal.attach: no Host descriptor is published')
-        expect(block(view)?.textContent).toContain('This terminal could not reach the Host. The session is still running;')
-        act(() => xtermMock.data?.('ls\r'))
+        expect(noteOf(view)).toBe("Not connected to the Host: what you type is not sent. host-unreachable: terminal.attach: no Host descriptor is published")
+        expect(block(view)?.textContent).toContain("This terminal could not reach the Host. The session is still running;")
+        act(() => xtermMock.data?.("ls\r"))
         expect(inputCalls).toEqual([])
         const before = attachIds.length
 
@@ -3037,17 +3271,18 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
         await waitFor(() => expect(attachIds).toHaveLength(before + 1))
       })
 
-      it('tries a few times against a Host the snapshot already names, then leaves Reconnect to the person', async () => {
+      it("tries a few times against a Host the snapshot already names, then leaves Reconnect to the person", async () =>
+      {
         await withSessions(SessionsFixtures.mixed())
         attachAnswer = unreachable
         vi.useFakeTimers()
-        const view = mount(new PanelApiFake('terminal:1'), 's-working')
+        const view = mount(new PanelApiFake("terminal:1"), "s-working")
         for (let pass = 0; pass < 8; pass += 1)
           await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
         vi.useRealTimers()
 
         expect(attachIds).toHaveLength(4)
-        expect(restartButton(view).textContent).toBe('Reconnect')
+        expect(restartButton(view).textContent).toBe("Reconnect")
       })
     })
 
@@ -3056,11 +3291,12 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
      * list moves with it and the tab was already active, so no activation event fires: the panel was
      * left holding a live terminal that owned no focus, and typing went nowhere until it was clicked.
      */
-    it('focuses the terminal the restart built, without a click', async () => {
-      mount(new PanelApiFake('terminal:1', true))
+    it("focuses the terminal the restart built, without a click", async () =>
+    {
+      mount(new PanelApiFake("terminal:1", true))
       expect(xtermMock.focuses).toBe(1)
 
-      await act(() => { refresh.restarted('session-1'); return Promise.resolve() })
+      await act(() => { refresh.restarted("session-1"); return Promise.resolve() })
 
       expect(xtermMock.focuses).toBe(2)
     })
@@ -3072,12 +3308,15 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
    * bytes leave through that attach and no other. The main process's ownership check on
    * `terminal:input` sits under all of this, untouched.
    */
-  describe('the way into this session the bar writes through', () => {
-    function live(sessionId: string, ownAttachId: string): void {
-      act(() => {
+  describe("the way into this session the bar writes through", () =>
+  {
+    function live(sessionId: string, ownAttachId: string): void
+    {
+      act(() =>
+      {
         for (const listener of [...listeners])
           listener(ownAttachId, {
-            type: 'terminal.attached',
+            type: "terminal.attached",
             writer: true,
             session: {
               runtimeSessionId: sessionId,
@@ -3094,83 +3333,88 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
       })
     }
 
-    it('registers its session while it is mounted, and writes through its own attach', () => {
-      mount(new PanelApiFake('terminal:1'), 'session-1')
-      const own = attachIds.at(-1) ?? ''
-      live('session-1', own)
+    it("registers its session while it is mounted, and writes through its own attach", () =>
+    {
+      mount(new PanelApiFake("terminal:1"), "session-1")
+      const own = attachIds.at(-1) ?? ""
+      live("session-1", own)
       vi.useFakeTimers()
 
-      expect(inputs.submit('session-1', '/compact')).toBe(true)
+      expect(inputs.submit("session-1", "/compact")).toBe(true)
       expect(xtermMock.focuses).toBe(1)
-      expect(inputCalls).toEqual([{ attachId: own, data: '/compact' }])
+      expect(inputCalls).toEqual([{ attachId: own, data: "/compact" }])
 
       act(() => { vi.advanceTimersByTime(100) })
       expect(inputCalls).toEqual([
-        { attachId: own, data: '/compact' },
-        { attachId: own, data: '\r' },
+        { attachId: own, data: "/compact" },
+        { attachId: own, data: "\r" },
       ])
     })
 
-    it('refuses while its own surface is not live, and writes nothing', () => {
-      mount(new PanelApiFake('terminal:1'), 'session-1')
+    it("refuses while its own surface is not live, and writes nothing", () =>
+    {
+      mount(new PanelApiFake("terminal:1"), "session-1")
 
-      expect(inputs.submit('session-1', '/compact')).toBe(false)
+      expect(inputs.submit("session-1", "/compact")).toBe(false)
       expect(xtermMock.focuses).toBe(1)
       expect(inputCalls).toEqual([])
     })
 
-    it('gives each session beside it an entry of its own', () => {
-      mount(new PanelApiFake('terminal:1'), 'session-1')
-      const first = attachIds.at(-1) ?? ''
-      mount(new PanelApiFake('terminal:2'), 'session-2')
-      const second = attachIds.at(-1) ?? ''
-      live('session-1', first)
-      live('session-2', second)
+    it("gives each session beside it an entry of its own", () =>
+    {
+      mount(new PanelApiFake("terminal:1"), "session-1")
+      const first = attachIds.at(-1) ?? ""
+      mount(new PanelApiFake("terminal:2"), "session-2")
+      const second = attachIds.at(-1) ?? ""
+      live("session-1", first)
+      live("session-2", second)
       vi.useFakeTimers()
 
-      expect(inputs.submit('session-2', '/compact')).toBe(true)
+      expect(inputs.submit("session-2", "/compact")).toBe(true)
       expect(xtermMock.focuses).toBe(1)
-      expect(inputCalls).toEqual([{ attachId: second, data: '/compact' }])
+      expect(inputCalls).toEqual([{ attachId: second, data: "/compact" }])
 
       act(() => { vi.advanceTimersByTime(100) })
       expect(inputCalls).toEqual([
-        { attachId: second, data: '/compact' },
-        { attachId: second, data: '\r' },
+        { attachId: second, data: "/compact" },
+        { attachId: second, data: "\r" },
       ])
     })
 
-    it('takes its registration back when the tab is closed', () => {
-      const view = mount(new PanelApiFake('terminal:1'), 'session-1')
-      live('session-1', attachIds.at(-1) ?? '')
+    it("takes its registration back when the tab is closed", () =>
+    {
+      const view = mount(new PanelApiFake("terminal:1"), "session-1")
+      live("session-1", attachIds.at(-1) ?? "")
 
       view.unmount()
 
-      expect(inputs.submit('session-1', '/compact')).toBe(false)
+      expect(inputs.submit("session-1", "/compact")).toBe(false)
       expect(inputCalls).toEqual([])
     })
   })
 
-  it('keeps the embedded Session actions commit review ports stable across inner split switches and parent rerenders', async () => {
+  it("keeps the embedded Session actions commit review ports stable across inner split switches and parent rerenders", async () =>
+  {
     commitPanePortsSeen.length = 0
     const workflow = {
-      kind: 'finish' as const, workflowId: 'finish-1', title: 'Finish', open: true, badge: 'Ready for validation', summary: '',
-      actions: [{ id: 'finish-again' as const, label: 'Publish verified changes', primary: true, place: 'step' as const, requiresCommit: true as const }],
-      rounds: [{ title: 'Finish', steps: [{ key: '1:changes', title: 'Changes', detail: '', state: 'waits' as const, startedAt: null, endedAt: null,
-        target: { kind: 'none' as const }, body: { kind: 'commit' as const, vcs: 'svn' as const, scopeRoot: 'Q:/work' } }] }],
+      kind: "finish" as const, workflowId: "finish-1", title: "Finish", open: true, badge: "Ready for validation", summary: "",
+      actions: [{ id: "finish-again" as const, label: "Publish verified changes", primary: true, place: "step" as const, requiresCommit: true as const }],
+      rounds: [{ title: "Finish", steps: [{ key: "1:changes", title: "Changes", detail: "", state: "waits" as const, startedAt: null, endedAt: null,
+        target: { kind: "none" as const }, body: { kind: "commit" as const, vcs: "svn" as const, scopeRoot: "Q:/work" } }] }],
     }
     const mixed = SessionsFixtures.mixed()
     const baseSession = mixed.sessions[0]
     await withSessions({
       ...mixed,
-      sessions: [{ ...baseSession, sessionId: 'session-1', actions: { sections: [workflow] } }],
+      sessions: [{ ...baseSession, sessionId: "session-1", actions: { sections: [workflow] } }],
     })
-    const api = new PanelApiFake('terminal:1', true)
-    const workflowItem = { kind: 'workflow' as const, key: 'workflow:session-1', title: 'Session actions', sessionId: 'session-1' }
-    const fileItem = { kind: 'file' as const, key: 'file:a', title: 'a.ts', source: { kind: 'workspace' as const, sessionId: 'session-1', path: 'Q:/work/a.ts' } }
-    const renderWith = (active: string, openTerminal: TerminalPanelProps['openTerminal']) => (
+    const api = new PanelApiFake("terminal:1", true)
+    const workflowItem = { kind: "workflow" as const, key: "workflow:session-1", title: "Session actions", sessionId: "session-1" }
+    const fileItem = { kind: "file" as const, key: "file:a", title: "a.ts", source: { kind: "workspace" as const, sessionId: "session-1", path: "Q:/work/a.ts" } }
+    const renderWith = (active: string, openTerminal: TerminalPanelProps["openTerminal"]) => (
       <TabDecorationsProvider store={store}>
         <TerminalPanel
-          {...api.props({ sessionId: 'session-1', split: { items: [workflowItem, fileItem], active, ratio: 0.5, preview: null, history: [active], historyIndex: 0 } })}
+          {...api.props({ sessionId: "session-1", split: { items: [workflowItem, fileItem], active, ratio: 0.5, preview: null, history: [active], historyIndex: 0 } })}
           refresh={refresh}
           inputs={inputs}
           drafts={drafts}
@@ -3182,29 +3426,30 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           sessionModel={sessionModel}
           settings={settings}
           compact={compact}
-          compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
+          compaction={{ inspect: () => Promise.resolve({ reason: "Test session", nextCheckAt: null, cooldown: null }) }}
           marks={marks}
           commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommittedOf()}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}
-          openFile={() => Promise.resolve({ kind: 'opened', panelId: 'file:default' })}
+          openFile={() => Promise.resolve({ kind: "opened", panelId: "file:default" })}
           openDirectoryAt={() => undefined}
         />
       </TabDecorationsProvider>
     )
-    const view = render(renderWith('workflow:session-1', () => Promise.resolve(null)))
-    await view.findByRole('region', { name: 'Review changes' })
-    view.rerender(renderWith('file:a', () => Promise.resolve(null)))
-    view.rerender(renderWith('workflow:session-1', () => Promise.resolve(null)))
+    const view = render(renderWith("workflow:session-1", () => Promise.resolve(null)))
+    await view.findByRole("region", { name: "Review changes" })
+    view.rerender(renderWith("file:a", () => Promise.resolve(null)))
+    view.rerender(renderWith("workflow:session-1", () => Promise.resolve(null)))
     expect(commitPanePortsSeen.length).toBeGreaterThanOrEqual(3)
     expect(new Set(commitPanePortsSeen).size).toBe(1)
   })
 
   // The panel id is derived from the params, so a panel opened without one would look like a
   // terminal and attach to nothing.
-  it('refuses to be opened without a session', () => {
-    const api = new PanelApiFake('terminal:1')
+  it("refuses to be opened without a session", () =>
+  {
+    const api = new PanelApiFake("terminal:1")
     expect(() => render(
       <TabDecorationsProvider store={store}>
         <TerminalPanel
@@ -3219,13 +3464,13 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
           sessionModel={sessionModel}
           settings={settings}
           compact={compact}
-          compaction={{ inspect: () => Promise.resolve({ reason: 'Test session', nextCheckAt: null, cooldown: null }) }}
+          compaction={{ inspect: () => Promise.resolve({ reason: "Test session", nextCheckAt: null, cooldown: null }) }}
           marks={marks}
           commitOpen={new CommitOpenStore({ read: () => Promise.resolve({ ok: true, value: { revision: 0, sessionIds: [] } }), subscribe: () => () => undefined, reportError: vi.fn() })}
           uncommitted={uncommittedOf()}
           fileTools={new PanelFileToolsRegistry()}
           splitPins={splitPins}
-          openFile={() => Promise.resolve({ kind: 'opened', panelId: 'file:invalid' })}
+          openFile={() => Promise.resolve({ kind: "opened", panelId: "file:invalid" })}
           openDirectoryAt={() => undefined}
         />
       </TabDecorationsProvider>,
@@ -3233,17 +3478,20 @@ describe('app-client-ui/renderer/panels/terminal/terminalPanel', () => {
   })
 })
 
-class SplitPinsFake implements TerminalSplitPinsStore {
+class SplitPinsFake implements TerminalSplitPinsStore
+{
   readonly stored = new Map<string, readonly SplitPinRecord[]>()
   readonly loads: string[] = []
   saves = 0
 
-  loadSplitPins(sessionId: string): Promise<IpcResult<readonly SplitPinRecord[]>> {
+  loadSplitPins(sessionId: string): Promise<IpcResult<readonly SplitPinRecord[]>>
+  {
     this.loads.push(sessionId)
     return Promise.resolve({ ok: true, value: this.stored.get(sessionId) ?? [] })
   }
 
-  saveSplitPins(sessionId: string, items: readonly SplitPinRecord[]): Promise<IpcResult<boolean>> {
+  saveSplitPins(sessionId: string, items: readonly SplitPinRecord[]): Promise<IpcResult<boolean>>
+  {
     this.saves += 1
     this.stored.set(sessionId, structuredClone(items))
     return Promise.resolve({ ok: true, value: true })

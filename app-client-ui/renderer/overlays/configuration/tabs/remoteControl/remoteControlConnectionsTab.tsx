@@ -1,22 +1,22 @@
-import { useId } from 'react'
+import { useId } from "react"
 
-import { RemoteControlSettings } from '../../../../../shared/remoteControlSettings'
+import { RemoteControlSettings } from "../../../../../shared/remoteControlSettings"
 import type {
   RemoteSettingsInboundPeerDto,
   RemoteSettingsProfileDto,
-} from '../../../../../shared/remoteSettingsSnapshot'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import type { RemoteControlSettingsPorts } from './remoteControlSettingsEffects'
+} from "../../../../../shared/remoteSettingsSnapshot"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import type { RemoteControlSettingsPorts } from "./remoteControlSettingsEffects"
 import {
   RemoteControlSettingsModel,
   type RemoteControlSettingsModelState,
-} from './remoteControlSettingsModel'
+} from "./remoteControlSettingsModel"
 import {
   RemoteControlSettingsScreen,
   RemoteOutcomeLine,
   type RemoteControlBodyProps,
-} from './remoteControlSettingsScreen'
+} from "./remoteControlSettingsScreen"
 
 /**
  * Every remote computer this one has a relationship with, in both directions and in one place: the
@@ -27,7 +27,8 @@ import {
  * on one screen anyway because they answer the same question, "which computers are there and what
  * is each one doing right now", and that is the question somebody opens this screen with.
  */
-export function RemoteControlConnectionsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function RemoteControlConnectionsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   return (
     <RemoteControlSettingsScreen
       onDirtyChange={props.onDirtyChange}
@@ -36,7 +37,8 @@ export function RemoteControlConnectionsTab(props: ConfigurationTabProps): React
   )
 }
 
-function ConnectionsBody(props: RemoteControlBodyProps): React.JSX.Element {
+function ConnectionsBody(props: RemoteControlBodyProps): React.JSX.Element
+{
   const { state, snapshot, ports } = props
   return (
     <>
@@ -82,13 +84,14 @@ function PairedRow(props: {
   profile: RemoteSettingsProfileDto
   state: RemoteControlSettingsModelState
   ports: RemoteControlSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { profile, state, ports } = props
   const hostId = useId()
   const portId = useId()
   const last = state.outcome
   const outcome = last !== null
-    && 'profileId' in last.command
+    && "profileId" in last.command
     && last.command.profileId === profile.profileId
     ? last
     : null
@@ -109,13 +112,13 @@ function PairedRow(props: {
         <dt>Fingerprint</dt>
         <dd><code>{profile.fingerprint}</code></dd>
         <dt>Last connected</dt>
-        <dd>{RemoteMoment.orAbsent(profile.lastConnectedAt, 'never')}</dd>
+        <dd>{RemoteMoment.orAbsent(profile.lastConnectedAt, "never")}</dd>
         <dt>Next retry</dt>
-        <dd>{RemoteMoment.orAbsent(profile.nextRetryAt, 'none waiting')}</dd>
+        <dd>{RemoteMoment.orAbsent(profile.nextRetryAt, "none waiting")}</dd>
         <dt>Version over there</dt>
-        <dd>{profile.applicationVersion ?? 'not answered yet'}</dd>
+        <dd>{profile.applicationVersion ?? "not answered yet"}</dd>
         <dt>Last error</dt>
-        <dd>{profile.error ?? 'none'}</dd>
+        <dd>{profile.error ?? "none"}</dd>
       </dl>
       {edit !== null && (
         <div className="jamat-configuration-remote__fields">
@@ -127,7 +130,7 @@ function PairedRow(props: {
             disabled={busy}
             value={edit.host}
             onChange={(event) => ports.dispatch({
-              input: 'endpoint-host',
+              input: "endpoint-host",
               value: event.currentTarget.value,
             })}
           />
@@ -141,7 +144,7 @@ function PairedRow(props: {
             disabled={busy}
             value={edit.port}
             onChange={(event) => ports.dispatch({
-              input: 'endpoint-port',
+              input: "endpoint-port",
               value: event.currentTarget.value,
             })}
           />
@@ -153,7 +156,7 @@ function PairedRow(props: {
           className="jamat-configuration__button"
           type="button"
           disabled={busy}
-          onClick={() => ports.dispatch({ input: 'profile-retry', profileId: profile.profileId })}
+          onClick={() => ports.dispatch({ input: "profile-retry", profileId: profile.profileId })}
         >Connect</button>
         {edit === null && (
           <button
@@ -161,7 +164,7 @@ function PairedRow(props: {
             type="button"
             disabled={busy}
             onClick={() => ports.dispatch({
-              input: 'endpoint-open',
+              input: "endpoint-open",
               profileId: profile.profileId,
               endpoint: profile.endpoint,
             })}
@@ -173,12 +176,12 @@ function PairedRow(props: {
               className="jamat-configuration__button jamat-configuration__button--primary"
               type="button"
               disabled={busy}
-              onClick={() => ports.dispatch({ input: 'endpoint-save' })}
+              onClick={() => ports.dispatch({ input: "endpoint-save" })}
             >Save endpoint</button>
             <button
               className="jamat-configuration__button"
               type="button"
-              onClick={() => ports.dispatch({ input: 'endpoint-cancel' })}
+              onClick={() => ports.dispatch({ input: "endpoint-cancel" })}
             >Cancel</button>
           </>
         )}
@@ -187,14 +190,14 @@ function PairedRow(props: {
           type="button"
           disabled={busy}
           onClick={() => ports.dispatch(armed
-            ? { input: 'forget-confirm' }
-            : { input: 'forget-ask', profileId: profile.profileId })}
-        >{armed ? 'Confirm forget' : 'Forget'}</button>
+            ? { input: "forget-confirm" }
+            : { input: "forget-ask", profileId: profile.profileId })}
+        >{armed ? "Confirm forget" : "Forget"}</button>
         {armed && (
           <button
             className="jamat-configuration__button"
             type="button"
-            onClick={() => ports.dispatch({ input: 'forget-cancel' })}
+            onClick={() => ports.dispatch({ input: "forget-cancel" })}
           >Keep</button>
         )}
       </div>
@@ -211,11 +214,12 @@ function AllowedInRow(props: {
   peer: RemoteSettingsInboundPeerDto
   state: RemoteControlSettingsModelState
   ports: RemoteControlSettingsPorts
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { peer, state, ports } = props
   const last = state.outcome
   const outcome = last !== null
-    && last.command.command === 'inbound-revoke'
+    && last.command.command === "inbound-revoke"
     && last.command.remoteEndpointId === peer.remoteEndpointId
     ? last
     : null
@@ -226,9 +230,9 @@ function AllowedInRow(props: {
         <strong>{peer.displayName}</strong>
         <span
           className={peer.connected
-            ? 'jamat-configuration-remote__live jamat-configuration-remote__live--now'
-            : 'jamat-configuration-remote__live'}
-        >{peer.connected ? 'connected now' : 'not connected'}</span>
+            ? "jamat-configuration-remote__live jamat-configuration-remote__live--now"
+            : "jamat-configuration-remote__live"}
+        >{peer.connected ? "connected now" : "not connected"}</span>
       </div>
       <dl className="jamat-configuration-remote__facts">
         <dt>Fingerprint</dt>
@@ -243,7 +247,7 @@ function AllowedInRow(props: {
           type="button"
           disabled={busy}
           onClick={() => ports.dispatch({
-            input: 'inbound-revoke',
+            input: "inbound-revoke",
             remoteComputerId: peer.remoteComputerId,
             remoteEndpointId: peer.remoteEndpointId,
           })}
@@ -254,12 +258,15 @@ function AllowedInRow(props: {
 }
 
 /** A moment as this screen reads it, and the sentence for one that has never happened. */
-class RemoteMoment {
-  static of(timestamp: number): string {
+class RemoteMoment
+{
+  static of(timestamp: number): string
+  {
     return new Date(timestamp).toLocaleString()
   }
 
-  static orAbsent(timestamp: number | null, absent: string): string {
+  static orAbsent(timestamp: number | null, absent: string): string
+  {
     if (timestamp === null) return absent
     return RemoteMoment.of(timestamp)
   }

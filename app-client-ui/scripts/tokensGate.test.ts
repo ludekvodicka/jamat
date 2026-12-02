@@ -46,7 +46,7 @@ class TokensGate {
   static windowBackground(): string {
     return TokensGate.matchOne(
       TokensGate.windowFileConst,
-      /backgroundColorConst\s*=\s*'(#[0-9a-fA-F]{3,8})'/,
+      /backgroundColorConst\s*=\s*['"](#[0-9a-fA-F]{3,8})['"]/,
     )
   }
 

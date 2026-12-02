@@ -122,7 +122,7 @@ Bash:
 
 ```bash
 pnpm dev:testbed --force
-pnpm smoke:file-viewer
+pnpm smoke:ui
 ```
 
 Fence bez jazyka zůstane blok, jen bez zvýraznění:

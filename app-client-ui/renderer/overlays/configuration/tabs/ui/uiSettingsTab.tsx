@@ -1,17 +1,17 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from "react"
 
 import {
   type TerminalThemeName,
   UiSettings,
   type UiSettingsNestingKey,
   type UiSettingsRange,
-} from '../../../../../shared/uiSettings'
-import { UiSettingsStore } from '../../../../uiSettings/uiSettingsStore'
-import { ConfigurationSection } from '../../configurationSection'
-import type { ConfigurationTabProps } from '../../configurationTab.types'
-import './uiSettings.css'
-import { UiSettingsEffects, type UiSettingsPorts } from './uiSettingsEffects'
-import { UiSettingsModel, type UiSettingsModelState } from './uiSettingsModel'
+} from "../../../../../shared/uiSettings"
+import { UiSettingsStore } from "../../../../uiSettings/uiSettingsStore"
+import { ConfigurationSection } from "../../configurationSection"
+import type { ConfigurationTabProps } from "../../configurationTab.types"
+import "./uiSettings.css"
+import { UiSettingsEffects, type UiSettingsPorts } from "./uiSettingsEffects"
+import { UiSettingsModel, type UiSettingsModelState } from "./uiSettingsModel"
 
 /**
  * Appearance and document activation preferences share one saved UI section. Main reads document
@@ -22,7 +22,8 @@ import { UiSettingsModel, type UiSettingsModelState } from './uiSettingsModel'
  * than a number, and nothing has been written while the question is open. Leaving the tab drops the
  * preview, whichever way it is left.
  */
-export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
+export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element
+{
   const [start] = useState(() => UiSettingsModel.initial())
   const [state, setState] = useState<UiSettingsModelState>(start.state)
   // Read through a ref rather than through the rendered state: a preview has to apply what the
@@ -39,21 +40,24 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
   const scrollSliderId = useId()
   const terminalScrollSliderId = useId()
 
-  const [ports] = useState<UiSettingsPorts>(() => {
+  const [ports] = useState<UiSettingsPorts>(() =>
+  {
     const self: UiSettingsPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = UiSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
         // A write of our own is handed to the store rather than waited for: see `committed`. Until
         // that call, `persisted` is still the size before this save, and everything that falls back
         // to it - leaving the tab, switching group - would drop the window there and jump back.
-        if (input.input === 'saved' && input.ok && step.state.loaded !== null)
+        if (input.input === "saved" && input.ok && step.state.loaded !== null)
           UiSettingsStore.committed(step.state.loaded)
         // The one fact the window is told, and only when it changes: it draws a mark and it asks
         // before leaving, and both are about whether anything would be lost.
         const modified = UiSettingsModel.isModified(step.state)
-        if (modified !== reportedDirty.current) {
+        if (modified !== reportedDirty.current)
+        {
           reportedDirty.current = modified
           dirtyChange.current(modified)
         }
@@ -64,7 +68,8 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
     return self
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     for (const effect of start.effects)
       void UiSettingsEffects.run(effect, ports)
   }, [start, ports])
@@ -82,22 +87,26 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
    * a burst of keypresses one preview; a mouse release is a single event and still previews at once,
    * one frame later.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     const node = terminalSlider.current
     if (node === null)
       return
     let settleTimer: ReturnType<typeof setTimeout> | null = null
-    const released = (): void => {
+    const released = (): void =>
+    {
       if (settleTimer !== null) clearTimeout(settleTimer)
-      settleTimer = setTimeout(() => {
+      settleTimer = setTimeout(() =>
+      {
         settleTimer = null
         UiSettingsPreview.of(stateRef.current)
       }, UiSettingsPreview.settleMillisecondsConst)
     }
-    node.addEventListener('change', released)
-    return () => {
+    node.addEventListener("change", released)
+    return () =>
+    {
       if (settleTimer !== null) clearTimeout(settleTimer)
-      node.removeEventListener('change', released)
+      node.removeEventListener("change", released)
     }
   }, [])
 
@@ -132,8 +141,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
       <ConfigurationSection title="Documents">
         <label><input type="checkbox" checked={buffer?.activateSessionOnDocument === true}
           disabled={buffer === null || saving}
-          onChange={(event) => {
-            ports.dispatch({ input: 'activate-session-on-document', value: event.currentTarget.checked })
+          onChange={(event) =>
+          {
+            ports.dispatch({ input: "activate-session-on-document", value: event.currentTarget.checked })
             UiSettingsPreview.of(stateRef.current)
           }} />
           Activate session when an agent opens a document</label>
@@ -142,11 +152,11 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
       <ConfigurationSection title="Notifications">
         <label><input type="checkbox" checked={buffer?.sessionCompletedNotice !== false}
           disabled={buffer === null || saving}
-          onChange={(event) => ports.dispatch({ input: 'session-completed-notice', value: event.currentTarget.checked })} />
+          onChange={(event) => ports.dispatch({ input: "session-completed-notice", value: event.currentTarget.checked })} />
           Notify when a session completes while Jamat is in the background</label>
         <label><input type="checkbox" checked={buffer?.sessionCompletedNoticeSound === true}
           disabled={buffer === null || saving || buffer.sessionCompletedNotice === false}
-          onChange={(event) => ports.dispatch({ input: 'session-completed-notice-sound', value: event.currentTarget.checked })} />
+          onChange={(event) => ports.dispatch({ input: "session-completed-notice-sound", value: event.currentTarget.checked })} />
           Play a sound</label>
         <p className="jamat-configuration-ui__note">A Windows notice "Jamat session completed" with the session name, when an agent finishes its turn and no Jamat window has the focus. A click shows the session. Enabled and silent by default.</p>
       </ConfigurationSection>
@@ -159,8 +169,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           percent={buffer?.fontScalePercent ?? UiSettings.fontRangeConst.defaultPercent}
           range={UiSettings.fontRangeConst}
           // Live while the thumb moves: the window behind this card is the answer to how big 115 % is.
-          onSlide={(percent) => {
-            ports.dispatch({ input: 'ui-scale', percent })
+          onSlide={(percent) =>
+          {
+            ports.dispatch({ input: "ui-scale", percent })
             UiSettingsPreview.of(stateRef.current)
           }}
         />
@@ -173,8 +184,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           range={UiSettings.fontRangeConst}
           // Live, like the interface scale and unlike the terminal's: a viewer is styled by the same
           // document this card sits in, so a step of the drag is a repaint and nothing more.
-          onSlide={(percent) => {
-            ports.dispatch({ input: 'file-viewer-scale', percent })
+          onSlide={(percent) =>
+          {
+            ports.dispatch({ input: "file-viewer-scale", percent })
             UiSettingsPreview.of(stateRef.current)
           }}
         />
@@ -186,7 +198,7 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           percent={buffer?.terminalFontScalePercent ?? UiSettings.fontRangeConst.defaultPercent}
           range={UiSettings.fontRangeConst}
           sliderRef={terminalSlider}
-          onSlide={(percent) => ports.dispatch({ input: 'terminal-scale', percent })}
+          onSlide={(percent) => ports.dispatch({ input: "terminal-scale", percent })}
         />
       </ConfigurationSection>
       <ConfigurationSection title="Scrolling">
@@ -199,8 +211,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           range={UiSettings.scrollRangeConst}
           // Live, like the two scales this card applies at once: the window behind the card is
           // scrollable, so the answer to how fast 250 % is comes from turning the wheel on it.
-          onSlide={(percent) => {
-            ports.dispatch({ input: 'scroll-speed', percent })
+          onSlide={(percent) =>
+          {
+            ports.dispatch({ input: "scroll-speed", percent })
             UiSettingsPreview.of(stateRef.current)
           }}
         />
@@ -215,8 +228,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           range={UiSettings.scrollRangeConst}
           // Live, unlike the terminal's font size: a multiplier on the wheel changes no cell, so
           // nothing renegotiates the PTY geometry and there is no drag to settle.
-          onSlide={(percent) => {
-            ports.dispatch({ input: 'terminal-scroll-speed', percent })
+          onSlide={(percent) =>
+          {
+            ports.dispatch({ input: "terminal-scroll-speed", percent })
             UiSettingsPreview.of(stateRef.current)
           }}
         />
@@ -230,8 +244,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           name={buffer?.terminalTheme ?? UiSettings.defaultTerminalThemeConst}
           // At once, and with no timer between: a list has no drag to settle, so the one choice made
           // is the one preview applied.
-          onChoose={(name) => {
-            ports.dispatch({ input: 'terminal-theme', name })
+          onChoose={(name) =>
+          {
+            ports.dispatch({ input: "terminal-theme", name })
             UiSettingsPreview.of(stateRef.current)
           }}
         />
@@ -240,16 +255,18 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
         {UiSettingsNestingConst.rows.map((row) => (
           <label key={row.key}><input type="checkbox" checked={buffer?.[row.key] !== false}
             disabled={buffer === null || saving}
-            onChange={(event) => {
-              ports.dispatch({ input: 'sessions-nest', key: row.key, value: event.currentTarget.checked })
+            onChange={(event) =>
+            {
+              ports.dispatch({ input: "sessions-nest", key: row.key, value: event.currentTarget.checked })
               UiSettingsPreview.of(stateRef.current)
             }} />
             {row.label}</label>
         ))}
         <label><input type="checkbox" checked={buffer?.sessionsShowHelperProcesses === true}
           disabled={buffer === null || saving}
-          onChange={(event) => {
-            ports.dispatch({ input: 'sessions-show-helper-processes', value: event.currentTarget.checked })
+          onChange={(event) =>
+          {
+            ports.dispatch({ input: "sessions-show-helper-processes", value: event.currentTarget.checked })
             UiSettingsPreview.of(stateRef.current)
           }} />
           Show background shells and script runs in tree</label>
@@ -260,8 +277,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           className="jamat-configuration__button"
           disabled={buffer === null || saving}
           type="button"
-          onClick={() => {
-            ports.dispatch({ input: 'reset' })
+          onClick={() =>
+          {
+            ports.dispatch({ input: "reset" })
             UiSettingsPreview.of(stateRef.current)
           }}
         >
@@ -271,9 +289,9 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
           className="jamat-configuration__button jamat-configuration__button--primary"
           disabled={!UiSettingsModel.isModified(state) || saving}
           type="button"
-          onClick={() => ports.dispatch({ input: 'save' })}
+          onClick={() => ports.dispatch({ input: "save" })}
         >
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? "Saving…" : "Save"}
         </button>
       </div>
     </div>
@@ -286,30 +304,34 @@ export function UiSettingsTab(props: ConfigurationTabProps): React.JSX.Element {
  * generation it comes from that is worth reading, so it is named after that. The value in
  * `config.json` stays `soft` - a file written by hand keeps the name it was written with.
  */
-class UiSettingsThemeConst {
+class UiSettingsThemeConst
+{
   static readonly labels: Record<TerminalThemeName, string> = {
-    original: 'Jamat',
-    soft: 'Jamat v1',
-    vscodeDark: 'VS Code Dark',
+    original: "Jamat",
+    soft: "Jamat v1",
+    vscodeDark: "VS Code Dark",
   }
 }
 
 /** In the order the section draws them. Sub-agents also covers shell rows and pp `worker` children. */
-class UiSettingsNestingConst {
+class UiSettingsNestingConst
+{
   static readonly rows: readonly { key: UiSettingsNestingKey; label: string }[] = [
-    { key: 'sessionsNestSubagents', label: 'Nest sub-agents' },
-    { key: 'sessionsNestWorktrees', label: 'Nest worktree sessions' },
-    { key: 'sessionsNestTickets', label: 'Nest ticket passes' },
+    { key: "sessionsNestSubagents", label: "Nest sub-agents" },
+    { key: "sessionsNestWorktrees", label: "Nest worktree sessions" },
+    { key: "sessionsNestTickets", label: "Nest ticket passes" },
   ]
 }
 
 /** What a control shows the moment it is touched, applied to this document and written nowhere. */
-class UiSettingsPreview {
+class UiSettingsPreview
+{
   /** Long enough to swallow a held arrow key at Chromium's repeat rate, short enough to read as
    *  immediate after a mouse release, which arrives as one event and waits out exactly one of these. */
   static readonly settleMillisecondsConst = 200
 
-  static of(state: UiSettingsModelState): void {
+  static of(state: UiSettingsModelState): void
+  {
     if (state.buffer !== null)
       UiSettingsStore.preview(state.buffer)
   }
@@ -334,7 +356,8 @@ function UiSettingsSlider(props: {
   range: UiSettingsRange
   sliderRef?: React.Ref<HTMLInputElement>
   onSlide: (percent: number) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div className="jamat-configuration-ui__row">
       <div className="jamat-configuration-ui__heading">
@@ -379,7 +402,8 @@ function UiSettingsThemeChoice(props: {
   label: string
   name: TerminalThemeName
   onChoose: (name: TerminalThemeName) => void
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   return (
     <div className="jamat-configuration-ui__row">
       <div className="jamat-configuration-ui__heading">

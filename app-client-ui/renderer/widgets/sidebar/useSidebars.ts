@@ -1,14 +1,14 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 
-import type { LoadSidebarsResult } from '../../../shared/appClientUiIpc'
-import { ErrorText } from '../../../shared/errorText'
+import type { LoadSidebarsResult } from "../../../shared/appClientUiIpc"
+import { ErrorText } from "../../../shared/errorText"
 import {
   type SidebarSide,
   SidebarsState,
   type SidebarsStateValue,
-} from '../../../shared/sidebarsState'
-import { WorkspaceSaveLimits } from '../workspaceSaveLimits'
-import type { SidebarRegistry } from './sidebarRegistry'
+} from "../../../shared/sidebarsState"
+import { WorkspaceSaveLimits } from "../workspaceSaveLimits"
+import type { SidebarRegistry } from "./sidebarRegistry"
 
 export interface SidebarsPorts {
   load: () => Promise<LoadSidebarsResult>
@@ -30,7 +30,8 @@ export interface SidebarsHandle {
  * failed read latches and never writes again, a state identical to the one read is not written
  * back, and a drag of the splitter is one write rather than one per pixel.
  */
-export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): SidebarsHandle {
+export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): SidebarsHandle
+{
   const [state, setState] = useState<SidebarsStateValue>(() =>
     SidebarsState.withKnownViews(SidebarsState.default(), (side) => registry.keysOf(side)))
   const latched = useRef(false)
@@ -42,21 +43,25 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
   const latest = useRef(state)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     let disposed = false
     // The armed timer is deliberately left alone: `persist` refuses once the latch is set, so this
     // is one rule in one place. Clearing it here as well would answer the latch test with the
     // clearTimeout and leave the check that actually protects the file untested.
-    const latch = (message: string): void => {
+    const latch = (message: string): void =>
+    {
       latched.current = true
       ports.reportError(message)
     }
     void ports.load()
-      .then((result) => {
+      .then((result) =>
+      {
         if (disposed)
           return
-        if (result.failed) {
-          latch('Stored sidebar state could not be read; this session will not overwrite it')
+        if (result.failed)
+        {
+          latch("Stored sidebar state could not be read; this session will not overwrite it")
           return
         }
         if (!result.sidebars)
@@ -71,7 +76,8 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
       })
       // A read that rejects is a read that failed. Without this the hook keeps a fully writable
       // default and the first toggle stores it over whatever the file holds.
-      .catch((error: unknown) => {
+      .catch((error: unknown) =>
+      {
         if (!disposed)
           latch(`Stored sidebar state could not be read (${ErrorText.of(error)}); this session will not overwrite it`)
       })
@@ -84,7 +90,8 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
    * window leaves an armed timer holding a state that is no longer current; reading `latest` at
    * fire time is what stops it from writing the state the user already took back.
    */
-  const persist = useCallback(() => {
+  const persist = useCallback(() =>
+  {
     if (latched.current)
       return
     const value = latest.current
@@ -95,7 +102,8 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
     // pending instead of being remembered as stored.
     inFlight.current = serialized
     void ports.save(value)
-      .then((stored) => {
+      .then((stored) =>
+      {
         inFlight.current = null
         if (!stored)
           return
@@ -106,7 +114,8 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
         if (JSON.stringify(latest.current) !== serialized)
           persist()
       })
-      .catch((error: unknown) => {
+      .catch((error: unknown) =>
+      {
         // Without this the guard would hold this value forever and the same state could never be
         // written again, silently.
         inFlight.current = null
@@ -114,14 +123,16 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
       })
   }, [ports])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     latest.current = state
     if (latched.current)
       return
     const serialized = JSON.stringify(state)
     // The first state this effect sees is the default nobody asked for; storing it would write a
     // file on every start of an app the user never touched.
-    if (persisted.current === null) {
+    if (persisted.current === null)
+    {
       persisted.current = serialized
       return
     }
@@ -129,20 +140,23 @@ export function useSidebars(registry: SidebarRegistry, ports: SidebarsPorts): Si
       return
     if (timer.current)
       clearTimeout(timer.current)
-    timer.current = setTimeout(() => {
+    timer.current = setTimeout(() =>
+    {
       timer.current = null
       persist()
     }, WorkspaceSaveLimits.debounceMilliseconds)
   }, [state, persist])
 
   // A timer that outlives the window would call into a closure that is gone.
-  useEffect(() => () => {
+  useEffect(() => () =>
+  {
     if (timer.current)
       clearTimeout(timer.current)
     timer.current = null
   }, [])
 
-  const flush = useCallback(() => {
+  const flush = useCallback(() =>
+  {
     if (!timer.current)
       return
     clearTimeout(timer.current)

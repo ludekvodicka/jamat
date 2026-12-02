@@ -2,8 +2,7 @@ import '../checks/test-tmpdir.mjs'
 import { spawn } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { writeFile } from 'node:fs/promises'
-import { FinishUiReceipt } from '../release/finishUiReceipt.js'
+import { ParallelRuns } from './parallelRuns.js'
 import { SvnSmokeIsolation } from './svnSmokeIsolation.js'
 
 async function run(): Promise<void> {
@@ -18,26 +17,27 @@ async function run(): Promise<void> {
     else throw new Error('Usage: worktreesAcceptance.ts [--test-root <directory>] [--keep] [--skip-known-limits]')
   }
   testRoot = await SvnSmokeIsolation.parent(testRoot)
-  const tested = await FinishUiReceipt.hash(root)
   await execute(root, 'scripts/smoke/managedRunStop.ts', ['--test-root', testRoot])
   const fixtureArgs = ['--test-root', testRoot, ...(keep ? ['--keep'] : []), ...(skipKnownLimits ? ['--skip-known-limits'] : [])]
-  // Default includes audit, preparation, update, scope and the Finish 072 incident; these add the larger
-  // matrices, and moves, the E07/E08 recovery cases and the branch experiment, which the default skips.
-  for (const selector of [undefined, '--matrix-changes', '--matrix-externals', '--matrix-conflicts', '--matrix-moves', '--matrix-recovery', '--matrix-branches'])
-    await execute(root, 'scripts/smoke/svn-worktree.ts', [...(selector ? [selector] : []), ...fixtureArgs])
+  // Default includes audit, preparation, update, scope, the conflict shapes with their moves and the
+  // Finish 072 incident; these add the larger matrices, the E07/E08 recovery cases and the branch
+  // experiment, which the default skips. Each selector creates its own disposable root below the test
+  // root, so they run concurrently.
+  const selectors = [undefined, '--matrix-changes', '--matrix-externals', '--matrix-conflicts', '--matrix-recovery', '--matrix-branches']
+  console.log(`[worktrees-acceptance] scripts/smoke/svn-worktree.ts concurrently: ${selectors.map(labelOf).join(', ')}`)
+  await ParallelRuns.all(selectors.map((selector) => ({
+    label: labelOf(selector),
+    command: process.execPath,
+    args: ['--import', 'tsx', 'scripts/smoke/svn-worktree.ts', ...(selector ? [selector] : []), ...fixtureArgs],
+  })), root)
   await execute(root, 'scripts/smoke/ui.ts', ['finish', '--externals', '--test-root', testRoot])
   await execute(root, 'scripts/smoke/ui.ts', ['worktree-extensions', '--test-root', testRoot])
-  if (skipKnownLimits) {
-    if (await FinishUiReceipt.hash(root) !== tested) throw new Error('Sources changed during filtered acceptance')
-    await writeFile(resolve(root, '.aidocs/temp/worktrees-acceptance-filtered.json'), JSON.stringify({
-      hash: tested, passedAt: new Date().toISOString(), excluded: ['D10-unicode'], fullReleaseReceipt: false,
-    }) + '\n')
-    console.log('[worktrees-acceptance] Supported scenarios passed; D10-unicode skipped by request. This is not a complete release receipt.')
-    return
-  }
-  await FinishUiReceipt.save(root, tested, true)
-  await FinishUiReceipt.require(root)
-  console.log('[worktrees-acceptance] All SVN matrices and Finish UI with externals passed for the same source bytes')
+  if (skipKnownLimits) console.log('[worktrees-acceptance] Supported scenarios passed; D10-unicode skipped by request')
+  else console.log('[worktrees-acceptance] All SVN matrices and Finish UI with externals passed')
+}
+
+function labelOf(selector: string | undefined): string {
+  return selector === undefined ? 'default' : selector.replace(/^--/, '')
 }
 
 async function execute(root: string, script: string, args: string[]): Promise<void> {

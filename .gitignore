@@ -42,6 +42,10 @@ AGENTS.md
 .axapp.json
 **/.*-shared.json
 
+# The import boundaries and their exceptions, read by the internal structure checker
+# (`axtoolsv2 check --all`). SVN carries the file; the public mirror has no checker to read it.
+.axcheck.json
+
 # The FileViewer testbed is a generated working copy with its own git repository and its own SVN
 # working copy inside it. Its source lives in configs/testbed/; the built tree never belongs here.
 # Rebuild it with `pnpm dev:testbed --force`.

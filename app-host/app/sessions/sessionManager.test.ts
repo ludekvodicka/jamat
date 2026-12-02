@@ -248,6 +248,23 @@ describe('app-host/app/sessions/sessionManager', () => {
     ])
   })
 
+  it('lists the newest session first and sessions of one startedAt millisecond by their id', async () => {
+    const harness = SessionManagerTest.harness(directories)
+    let now = 1_000
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now)
+    for (const runtimeSessionId of ['runtime-b', 'runtime-a'])
+      await harness.manager.create({ ...SessionManagerTest.createRequest(`create-${runtimeSessionId}`), runtimeSessionId })
+    now = 2_000
+    await harness.manager.create({ ...SessionManagerTest.createRequest('create-runtime-c'), runtimeSessionId: 'runtime-c' })
+    clock.mockRestore()
+
+    expect(harness.manager.list().map((session) => [session.runtimeSessionId, session.startedAt])).toEqual([
+      ['runtime-c', 2_000],
+      ['runtime-a', 1_000],
+      ['runtime-b', 1_000],
+    ])
+  })
+
   it('rejects lifecycle mutations queued after a Host-wide stop', async () => {
     const harness = SessionManagerTest.harness(directories)
     await harness.manager.create(SessionManagerTest.createRequest('create-before-quiesce'))

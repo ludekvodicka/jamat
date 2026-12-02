@@ -1,10 +1,10 @@
-import { useCallback, useSyncExternalStore } from 'react'
+import { useCallback, useSyncExternalStore } from "react"
 
-import type { SessionCompact } from '../contextCompaction/sessionCompact'
-import { SessionContextUsage } from '../sessionModel/sessionContextUsage'
-import { SessionModelLine } from './sessionModelLine'
-import type { SessionModelCurrent, SessionModelStore } from '../sessionModel/sessionModelStore'
-import type { ActiveAgentTerminal } from './useActiveAgentTerminal'
+import type { SessionCompact } from "../contextCompaction/sessionCompact"
+import { SessionContextUsage } from "../sessionModel/sessionContextUsage"
+import { SessionModelLine } from "./sessionModelLine"
+import type { SessionModelCurrent, SessionModelStore } from "../sessionModel/sessionModelStore"
+import type { ActiveAgentTerminal } from "./useActiveAgentTerminal"
 
 /**
  * What this document has to say about the session behind its active tab, or null while it has
@@ -14,7 +14,8 @@ import type { ActiveAgentTerminal } from './useActiveAgentTerminal'
 export function useSessionModel(
   store: SessionModelStore,
   focus: ActiveAgentTerminal | null,
-): SessionModelCurrent | null {
+): SessionModelCurrent | null
+{
   const subscribe = useCallback((onChanged: () => void) => store.subscribe(onChanged), [store])
   const current = useCallback(() => store.current(), [store])
   const reading = useSyncExternalStore(subscribe, current, current)
@@ -43,7 +44,8 @@ export function SessionModelItem(props: {
   compact: SessionCompact
   /** Injected so a test can age a reading without waiting for one. */
   now?: number
-}): React.JSX.Element {
+}): React.JSX.Element
+{
   const { focus, info, readAt } = props.reading
   const percent = SessionContextUsage.percentOf(info)
   const level = SessionModelLine.levelOf(percent)
@@ -54,8 +56,8 @@ export function SessionModelItem(props: {
   return (
     <span
       className={`jamat-session-model jamat-session-model--${level}`
-        + (stale ? ' jamat-session-model--stale' : '')}
-      title={(focus.remoteEndpointId ? `Source computer: ${focus.remoteEndpointId}\n` : '') + SessionModelLine.tooltipOf(info, focus.agentId, age)}
+        + (stale ? " jamat-session-model--stale" : "")}
+      title={(focus.remoteEndpointId ? `Source computer: ${focus.remoteEndpointId}\n` : "") + SessionModelLine.tooltipOf(info, focus.agentId, age)}
     >
       {SessionModelLine.lineOf(info)}
       {!stale && SessionModelLine.compactVisible(focus.life) && (

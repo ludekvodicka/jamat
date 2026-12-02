@@ -1,13 +1,13 @@
 import type {
   SessionModelInfo,
   SessionModelReading,
-} from '../../../lib-orchestrator/sessionModelReader/sessionModelReaderApi.types'
-import type { IpcResult } from '../../shared/appClientUiIpc'
-import { ErrorText } from '../../shared/errorText'
+} from "../../../lib-orchestrator/sessionModelReader/sessionModelReaderApi.types"
+import type { IpcResult } from "../../shared/appClientUiIpc"
+import { ErrorText } from "../../shared/errorText"
 import {
   type ActiveAgentTerminal,
   ActiveAgentTerminals,
-} from '../statusBar/useActiveAgentTerminal'
+} from "../statusBar/useActiveAgentTerminal"
 
 export interface SessionModelPorts {
   read: (sessionId: string, remoteEndpointId?: string) => Promise<IpcResult<SessionModelReading>>
@@ -58,7 +58,8 @@ export interface SessionModelHeld {
  * getting closer to an answer, and behind a Codex rollout that cannot be resolved each of those asks
  * walks the whole rollout store on the client's main thread, for as long as the tab is in front.
  */
-export class SessionModelStore {
+export class SessionModelStore
+{
   private static readonly warmMillisecondsConst = 20_000
   private static readonly coldMillisecondsConst = 8_000
   private static readonly maxRememberedConst = 16
@@ -91,24 +92,28 @@ constructor(
     ports: SessionModelPorts,
     /** Injected so a test can age a reading without waiting for one. */
     now: () => number = Date.now,
-  ) {
+  )
+  {
     this.ports = ports
     this.now = now
   }
 
   /** Arms this document's poll and hands back the one function that disarms it. */
-  start(): () => void {
+  start(): () => void
+  {
     this.stopped = false
     void this.tick()
     return () => this.stop()
   }
 
   /** Told by the document. A window coming back reads at once rather than after a whole interval. */
-  setWindowVisible(visible: boolean): void {
+  setWindowVisible(visible: boolean): void
+  {
     if (this.visible === visible)
       return
     this.visible = visible
-    if (!visible) {
+    if (!visible)
+    {
       this.clearTimer()
       return
     }
@@ -116,7 +121,8 @@ constructor(
   }
 
   /** The tab in front changed: the timer is re-keyed to the new session and read immediately. */
-  setFocus(focus: ActiveAgentTerminal | null): void {
+  setFocus(focus: ActiveAgentTerminal | null): void
+  {
     if (ActiveAgentTerminals.same(this.focus, focus))
       return
     this.focus = focus
@@ -126,38 +132,45 @@ constructor(
     void this.tick()
   }
 
-  subscribe(onChanged: () => void): () => void {
+  subscribe(onChanged: () => void): () => void
+  {
     this.subscribers.add(onChanged)
-    return () => {
+    return () =>
+    {
       this.subscribers.delete(onChanged)
     }
   }
 
   /** Held rather than built per call: `useSyncExternalStore` reads this on every render. */
-  current(): SessionModelCurrent | null {
+  current(): SessionModelCurrent | null
+  {
     return this.state
   }
 
-  readingFor(sessionId: string, remoteEndpointId?: string): SessionModelHeld | null {
+  readingFor(sessionId: string, remoteEndpointId?: string): SessionModelHeld | null
+  {
     return this.readings.get(SessionModelStore.key(sessionId, remoteEndpointId)) ?? null
   }
 
-  async readNow(sessionId: string, remoteEndpointId?: string): Promise<SessionModelInfo | null> {
+  async readNow(sessionId: string, remoteEndpointId?: string): Promise<SessionModelInfo | null>
+  {
     const reading = await this.readSession(sessionId, remoteEndpointId)
-    if (reading === null || reading.kind === 'none') return null
-    else if (reading.kind === 'ok') return reading.info
+    if (reading === null || reading.kind === "none") return null
+    else if (reading.kind === "ok") return reading.info
     else
       throw new Error(`Unknown session model reading: ${JSON.stringify(reading)}`)
   }
 
   private static key(sessionId: string, endpointId?: string): string { return endpointId ? JSON.stringify([endpointId, sessionId]) : sessionId }
 
-  private stop(): void {
+  private stop(): void
+  {
     this.stopped = true
     this.clearTimer()
   }
 
-  private async tick(): Promise<void> {
+  private async tick(): Promise<void>
+  {
     const focus = this.focus
     if (focus === null || this.stopped || this.reading || !this.visible)
       return
@@ -167,10 +180,13 @@ constructor(
     // `accept` refuses a reading it was never taught, and this runs behind a bare `void tick()`:
     // uncaught, the throw would both escape as a rejected promise and skip the re-arm below, so
     // the widget would freeze on its last value until another tab came forward.
-    try {
+    try
+    {
       if (answer !== null)
         this.accept(answer)
-    } catch (thrown) {
+    }
+    catch (thrown)
+    {
       this.ports.reportError(`The session model reading could not be taken: ${ErrorText.of(thrown)}`)
     }
     // The tab moved while the read was in flight, so the answer in hand is about the tab that left:
@@ -182,46 +198,58 @@ constructor(
   }
 
   /** Null is a read that never landed. It is reported, and what is drawn is left alone. */
-  private async readOf(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null> {
-    try {
+  private async readOf(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null>
+  {
+    try
+    {
       const answer = await (remoteEndpointId ? this.ports.read(sessionId, remoteEndpointId) : this.ports.read(sessionId))
       if (answer.ok)
         return answer.value
       this.ports.reportError(`The session model could not be read: ${answer.error}`)
       return null
-    } catch (thrown) {
+    }
+    catch (thrown)
+    {
       this.ports.reportError(`The session model could not be read: ${ErrorText.of(thrown)}`)
       return null
     }
   }
 
-  private readSession(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null> {
+  private readSession(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null>
+  {
     const key = SessionModelStore.key(sessionId, remoteEndpointId)
     const current = this.inFlight.get(key)
     if (current !== undefined) return current
     const reading = this.readAndRemember(sessionId, remoteEndpointId)
-      .finally(() => {
+      .finally(() =>
+      {
         if (this.inFlight.get(key) === reading) this.inFlight.delete(key)
       })
     this.inFlight.set(key, reading)
     return reading
   }
 
-  private async readAndRemember(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null> {
+  private async readAndRemember(sessionId: string, remoteEndpointId?: string): Promise<SessionModelReading | null>
+  {
     const reading = await this.readOf(sessionId, remoteEndpointId)
-    if (reading === null || reading.kind === 'none') return reading
-    else if (reading.kind === 'ok') {
-      try {
+    if (reading === null || reading.kind === "none") return reading
+    else if (reading.kind === "ok")
+    {
+      try
+      {
         this.remember(SessionModelStore.key(sessionId, remoteEndpointId), reading.info)
         return reading
-      } catch (error) {
+      }
+      catch (error)
+      {
         this.ports.reportError(
           `The session model reading could not be taken: ${ErrorText.of(error)}`,
         )
         return null
       }
     }
-    else {
+    else
+    {
       this.ports.reportError(
         `The session model reading could not be taken: `
         + `Unknown session model reading: ${JSON.stringify(reading)}`,
@@ -230,11 +258,13 @@ constructor(
     }
   }
 
-  private accept(reading: SessionModelReading): void {
-    if (reading.kind === 'ok') {
+  private accept(reading: SessionModelReading): void
+  {
+    if (reading.kind === "ok")
+    {
       this.silentAsks = 0
     }
-    else if (reading.kind === 'none')
+    else if (reading.kind === "none")
       // Not an erasure. A session with nothing to say yet and one that has ended answer the same
       // way, and the last reading that WAS true stays the truest thing this window knows about it.
       // Counted, so the fast cadence stops asking a session that will not start answering.
@@ -243,7 +273,8 @@ constructor(
       throw new Error(`Unknown session model reading: ${JSON.stringify(reading)}`)
   }
 
-  private remember(sessionId: string, info: SessionModelInfo): void {
+  private remember(sessionId: string, info: SessionModelInfo): void
+  {
     this.readings.delete(sessionId)
     this.readings.set(sessionId, { info, readAt: this.now() })
     while (this.readings.size > SessionModelStore.maxRememberedConst)
@@ -251,7 +282,8 @@ constructor(
     this.settle()
   }
 
-  private arm(): void {
+  private arm(): void
+  {
     this.clearTimer()
     if (this.stopped || this.focus === null || !this.visible)
       return
@@ -260,13 +292,15 @@ constructor(
     const delay = warm
       ? SessionModelStore.warmMillisecondsConst
       : SessionModelStore.coldMillisecondsConst
-    this.timer = setTimeout(() => {
+    this.timer = setTimeout(() =>
+    {
       this.timer = null
       void this.tick()
     }, delay)
   }
 
-  private settle(): void {
+  private settle(): void
+  {
     const next = this.readingOf()
     if (next === null && this.state === null)
       return
@@ -279,7 +313,8 @@ constructor(
       subscriber()
   }
 
-  private readingOf(): SessionModelCurrent | null {
+  private readingOf(): SessionModelCurrent | null
+  {
     if (this.focus === null)
       return null
     const held = this.readings.get(SessionModelStore.key(this.focus.sessionId, this.focus.remoteEndpointId))
@@ -288,7 +323,8 @@ constructor(
       : { focus: this.focus, info: held.info, readAt: held.readAt }
   }
 
-  private clearTimer(): void {
+  private clearTimer(): void
+  {
     if (this.timer !== null)
       clearTimeout(this.timer)
     this.timer = null

@@ -1,4 +1,4 @@
-import type { DirectoryNote } from '../../../../shared/directoryNotes'
+import type { DirectoryNote } from "../../../../shared/directoryNotes"
 
 export type TerminalNotesSaveOutcome = { ok: true } | { ok: false; detail: string }
 
@@ -7,7 +7,8 @@ export type TerminalNotesSaveOutcome = { ok: true } | { ok: false; detail: strin
  * waits behind it. A failed write is kept as pending, so the editor still counts as unsaved and the
  * next `flush` (Retry, blur, an import) writes the newest state again.
  */
-export class TerminalNotesSaveQueue {
+export class TerminalNotesSaveQueue
+{
   static readonly debounceMillisecondsConst = 500
   private readonly save: (notes: readonly DirectoryNote[]) => Promise<TerminalNotesSaveOutcome>
   private readonly onOutcome: (outcome: TerminalNotesSaveOutcome) => void
@@ -19,17 +20,20 @@ export class TerminalNotesSaveQueue {
   constructor(
     save: (notes: readonly DirectoryNote[]) => Promise<TerminalNotesSaveOutcome>,
     onOutcome: (outcome: TerminalNotesSaveOutcome) => void,
-  ) {
+  )
+  {
     this.save = save
     this.onOutcome = onOutcome
   }
 
   /** Replaces whatever waits and starts the debounce again. */
-  schedule(notes: readonly DirectoryNote[]): void {
+  schedule(notes: readonly DirectoryNote[]): void
+  {
     if (this.disposed) return
     this.pending = notes
     this.clearTimer()
-    this.timer = setTimeout(() => {
+    this.timer = setTimeout(() =>
+    {
       this.timer = null
       this.start()
     }, TerminalNotesSaveQueue.debounceMillisecondsConst)
@@ -40,12 +44,15 @@ export class TerminalNotesSaveQueue {
    * last outcome; a failure of a write this call started ends it, so a dead channel is not retried
    * in a loop.
    */
-  async flush(): Promise<TerminalNotesSaveOutcome> {
+  async flush(): Promise<TerminalNotesSaveOutcome>
+  {
     this.clearTimer()
     let outcome: TerminalNotesSaveOutcome = { ok: true }
     let wrote = false
-    for (;;) {
-      if (this.inFlight !== null) {
+    for (;;)
+    {
+      if (this.inFlight !== null)
+      {
         outcome = await this.inFlight
         continue
       }
@@ -55,34 +62,40 @@ export class TerminalNotesSaveQueue {
     }
   }
 
-  dirty(): boolean {
+  dirty(): boolean
+  {
     return this.pending !== null || this.inFlight !== null
   }
 
   /** A closing panel still sends its last edit, once, and nobody is told how it went. */
-  dispose(): void {
+  dispose(): void
+  {
     if (this.disposed) return
     this.disposed = true
     this.clearTimer()
     this.start()
   }
 
-  private clearTimer(): void {
+  private clearTimer(): void
+  {
     if (this.timer === null) return
     clearTimeout(this.timer)
     this.timer = null
   }
 
-  private start(): void {
+  private start(): void
+  {
     if (this.inFlight !== null || this.pending === null) return
     const notes = this.pending
     this.pending = null
     this.inFlight = this.save(notes).then((outcome) => this.settled(notes, outcome))
   }
 
-  private settled(notes: readonly DirectoryNote[], outcome: TerminalNotesSaveOutcome): TerminalNotesSaveOutcome {
+  private settled(notes: readonly DirectoryNote[], outcome: TerminalNotesSaveOutcome): TerminalNotesSaveOutcome
+  {
     this.inFlight = null
-    if (this.disposed) {
+    if (this.disposed)
+    {
       // The one write `dispose` owes: whatever was pending when the panel closed.
       this.start()
       return outcome

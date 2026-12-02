@@ -172,7 +172,7 @@ export class SessionManager {
           ? terminal.info(stored.startedAt)
           : stored
       })
-      .sort((a, b) => b.startedAt - a.startedAt)
+      .sort((a, b) => b.startedAt - a.startedAt || a.runtimeSessionId.localeCompare(b.runtimeSessionId))
   }
 
   get(runtimeSessionId: string): RuntimeSessionInfo | undefined {

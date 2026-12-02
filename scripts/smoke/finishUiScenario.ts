@@ -263,7 +263,8 @@ export class FinishUiScenario {
         validationRun = await readFile(join(proof.cwd, 'validation-proof.json'), 'utf8').then(JSON.parse).catch(() => undefined)
         return validationRun?.cwd.toLowerCase().replace(/\\/g, '/') === proof.cwd.toLowerCase().replace(/\\/g, '/')
       }, 'The managed validation application runs inside the prepared worktree')
-      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`document.querySelector('[data-session="${id}"]').textContent.includes('Ready for validation')`), 'Waiting review badge survives the later running application')
+      // The row draws the short waiting chip `ready`; the section badge is in its tooltip (3.24.1).
+      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`(() => { const chip = document.querySelector('[data-session="${id}"] .jamat-sessions__actions-chip--waiting'); return chip !== null && chip.textContent === 'ready' && chip.title.startsWith('Ready for validation') })()`), 'Waiting review badge survives the later running application')
       assert.equal(await ui.evaluate(`document.querySelector('.session-actions__review-header [role="status"]').textContent`), 'Ready for validation')
       console.log(`[smoke:ui] managed validation application PID ${validationRun!.pid} runs in the WT while publication waits`)
       await click(ui, '.session-actions__review button', 'Back to Session actions')

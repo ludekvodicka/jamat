@@ -1,52 +1,52 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from "react"
 
-import type { TerminalTarget } from '../../../shared/terminalTarget'
-import type { PanelOpenOutcome } from '../../shell/appShell.types'
+import type { TerminalTarget } from "../../../shared/terminalTarget"
+import type { PanelOpenOutcome } from "../../shell/appShell.types"
 import {
   type ComputersScreenInput,
   ComputersScreenModel,
   type ComputersScreenState,
-} from './computers/computersScreenModel'
-import { LauncherComputersScreen } from './computers/launcherComputersScreen'
-import { LauncherRemoteWorkspace } from './computers/launcherRemoteWorkspace'
+} from "./computers/computersScreenModel"
+import { LauncherComputersScreen } from "./computers/launcherComputersScreen"
+import { LauncherRemoteWorkspace } from "./computers/launcherRemoteWorkspace"
 import {
   type CreateScreenInput,
   CreateScreenModel,
   type CreateScreenState,
-} from './create/createScreenModel'
-import { CreateTypes, LauncherCreateScreen } from './create/launcherCreateScreen'
-import { FlowCatalog } from './flows/flowCatalog'
-import { LauncherFlowScreen } from './flows/launcherFlowScreen'
-import { FlowScreenModel, type FlowScreenState } from './flows/flowScreenModel'
-import './launcher.css'
-import { LauncherEffects, type LauncherPorts } from './launcherEffects'
-import type { LauncherBinding } from './launcherBinding'
-import type { LauncherIntent, LauncherIntentStore, LauncherPrefill } from './launcherIntentStore'
-import { HistoricSessionsOverlay } from './history/historicSessionsOverlay'
-import type { LauncherRemoteTarget, LauncherTarget } from './launcherTarget'
-import { type LauncherInput, LauncherModel, type LauncherState } from './projects/launcherModel'
-import { LauncherProjectsScreen, NewProjectEdit } from './projects/launcherProjectsScreen'
-import { ManageStrip } from './projects/manageStrip'
+} from "./create/createScreenModel"
+import { CreateTypes, LauncherCreateScreen } from "./create/launcherCreateScreen"
+import { FlowCatalog } from "./flows/flowCatalog"
+import { LauncherFlowScreen } from "./flows/launcherFlowScreen"
+import { FlowScreenModel, type FlowScreenState } from "./flows/flowScreenModel"
+import "./launcher.css"
+import { LauncherEffects, type LauncherPorts } from "./launcherEffects"
+import type { LauncherBinding } from "./launcherBinding"
+import type { LauncherIntent, LauncherIntentStore, LauncherPrefill } from "./launcherIntentStore"
+import { HistoricSessionsOverlay } from "./history/historicSessionsOverlay"
+import type { LauncherRemoteTarget, LauncherTarget } from "./launcherTarget"
+import { type LauncherInput, LauncherModel, type LauncherState } from "./projects/launcherModel"
+import { LauncherProjectsScreen, NewProjectEdit } from "./projects/launcherProjectsScreen"
+import { ManageStrip } from "./projects/manageStrip"
 import {
   type ManageInput,
   ManageModel,
   type ManageOperation,
   type ManageState,
-} from './projects/manageModel'
-import { ProjectSummaryLoader, type SummaryRequest } from './projects/projectSummaries'
-import { AppControl } from '../../ipc/appControl'
+} from "./projects/manageModel"
+import { ProjectSummaryLoader, type SummaryRequest } from "./projects/projectSummaries"
+import { AppControl } from "../../ipc/appControl"
 
 /**
  * Which screen the card is showing. A union rather than one nullable state per screen: three screens
  * would be eight combinations of which only three are legal, and nothing would be enforcing that.
  */
 type LauncherScreen =
-  | { kind: 'computers' }
-  | { kind: 'projects' }
-  | { kind: 'create'; state: CreateScreenState }
-  | { kind: 'flow'; state: FlowScreenState }
+  | { kind: "computers" }
+  | { kind: "projects" }
+  | { kind: "create"; state: CreateScreenState }
+  | { kind: "flow"; state: FlowScreenState }
 
-type LauncherScreenKind = LauncherScreen['kind']
+type LauncherScreenKind = LauncherScreen["kind"]
 
 /** The member of the union a given kind names, so a descriptor sees only its own screen's state. */
 type ScreenOf<K extends LauncherScreenKind> = Extract<LauncherScreen, { kind: K }>
@@ -61,7 +61,7 @@ type ScreenOf<K extends LauncherScreenKind> = Extract<LauncherScreen, { kind: K 
  * form - a Tab let through to the browser would take focus out of an overlay the user cannot see
  * they have left.
  */
-type LauncherScreenTab = 'category' | 'agent' | 'focus'
+type LauncherScreenTab = "category" | "agent" | "focus"
 
 /**
  * Everything a launcher screen answers for, in one place per screen.
@@ -113,7 +113,7 @@ interface LauncherScreenDescriptor<K extends LauncherScreenKind> {
  * that "two screens at once" is not a state that can be reached.
  */
 /** What a flow's own form is, from the model that owns it: this file never reads inside it. */
-type LauncherScreenFlowForm = FlowScreenState['form']
+type LauncherScreenFlowForm = FlowScreenState["form"]
 
 interface LauncherOverlayProps {
   intents: LauncherIntentStore
@@ -132,23 +132,26 @@ interface LauncherOverlayProps {
   onClose: () => void
 }
 
-export function LauncherOverlay(props: LauncherOverlayProps): React.JSX.Element {
+export function LauncherOverlay(props: LauncherOverlayProps): React.JSX.Element
+{
   const [intent] = useState(() => props.intents.consume())
-  if (intent?.purpose === 'history')
+  if (intent?.purpose === "history")
     return <HistoricSessionsOverlay onOpenTerminal={props.onOpenTerminal} onClose={props.onClose} />
   return <SessionLauncherOverlay {...props} intent={intent} />
 }
 
-function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: LauncherIntent | null }): React.JSX.Element {
+function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: LauncherIntent | null }): React.JSX.Element
+{
   const card = useRef<HTMLDivElement | null>(null)
   /** Set when a terminal was opened from here: focus belongs to that tab, not to whatever opened this. */
   const handedOff = useRef(false)
   const intent = props.intent
   // Read once and held for the life of the card, not for the life of one screen: Escape back to the
   // projects and Enter again is still the network card.
-  const remoteProfile = intent?.purpose === 'remote'
-  useEffect(() => () => {
-    if (remoteProfile) void window.appClient.remote.release('launcher-computers')
+  const remoteProfile = intent?.purpose === "remote"
+  useEffect(() => () =>
+  {
+    if (remoteProfile) void window.appClient.remote.release("launcher-computers")
   }, [remoteProfile])
   const [start] = useState(() => LauncherModel.initial(
     remoteProfile ? null : intent?.category ?? null,
@@ -160,8 +163,8 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   const [computers, setComputers] = useState(computersStart.state)
   const computersRef = useRef(computersStart.state)
   const [opening] = useState<LauncherScreen>(() => (remoteProfile && intent?.remote === undefined
-    ? { kind: 'computers' }
-    : { kind: 'projects' }))
+    ? { kind: "computers" }
+    : { kind: "projects" }))
   const [state, setState] = useState<LauncherState>(start.state)
   const [manage, setManage] = useState<ManageState>(() => ManageModel.initial())
   const [screen, setScreen] = useState<LauncherScreen>(opening)
@@ -170,8 +173,8 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   const screenRef = useRef<LauncherScreen>(opening)
   const agentPreference = useRef<{
     ready: boolean
-    agentId: CreateScreenState['agentId']
-  }>({ ready: false, agentId: 'claude' })
+    agentId: CreateScreenState["agentId"]
+  }>({ ready: false, agentId: "claude" })
   /** A binding chosen before the stored agent arrived, with whatever the opener said about it. */
   const pendingBinding = useRef<{
     binding: LauncherBinding
@@ -190,15 +193,18 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   const openRemoteSettingsRef = useRef(props.onOpenRemoteSettings)
   openRemoteSettingsRef.current = props.onOpenRemoteSettings
 
-  const [summaries] = useState(() => new ProjectSummaryLoader(async (categoryId, name) => {
-    const answer = await AppControl.projects('projects.sessions', { categoryId: categoryId, projectName: name })
+  const [summaries] = useState(() => new ProjectSummaryLoader(async (categoryId, name) =>
+  {
+    const answer = await AppControl.projects("projects.sessions", { categoryId: categoryId, projectName: name })
     if (!answer.ok || !answer.value.ok)
       return null
     return answer.value.value
   }))
-  const [ports] = useState<LauncherPorts>(() => {
+  const [ports] = useState<LauncherPorts>(() =>
+  {
     const self: LauncherPorts = {
-      dispatch: (input) => {
+      dispatch: (input) =>
+      {
         const step = LauncherModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
@@ -208,53 +214,61 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
         // abandons whatever was half-started on the row being left.
         LauncherOverlayRows.syncTarget(step.state, manageRef.current, self)
       },
-      manage: (input) => {
+      manage: (input) =>
+      {
         const step = ManageModel.transition(manageRef.current, input)
         manageRef.current = step.state
         setManage(step.state)
-        for (const effect of step.effects) {
+        for (const effect of step.effects)
+        {
           // A moved project's counts are about a path that no longer holds.
-          if (effect.effect === 'refetchProjects')
+          if (effect.effect === "refetchProjects")
             summaries.invalidate({ categoryId: effect.categoryId, name: effect.name })
           void LauncherEffects.runManage(effect, self)
         }
       },
-      computers: (input) => {
+      computers: (input) =>
+      {
         const previous = computersRef.current
         let step = ComputersScreenModel.transition(previous, input)
-        if (input.input === 'snapshotLoaded' && !previous.loaded && intent?.remote) {
+        if (input.input === "snapshotLoaded" && !previous.loaded && intent?.remote)
+        {
           const index = step.state.rows.findIndex((row) => row.remoteEndpointId === intent.remote?.remoteEndpointId)
-          if (index >= 0) step = ComputersScreenModel.transition(step.state, { input: 'setCursor', index })
+          if (index >= 0) step = ComputersScreenModel.transition(step.state, { input: "setCursor", index })
         }
         computersRef.current = step.state
         setComputers(step.state)
-        if (input.input === 'setCursor' || input.input === 'moveCursor') {
+        if (input.input === "setCursor" || input.input === "moveCursor")
+        {
           pendingBinding.current = null
-          screenRef.current = { kind: 'computers' }
+          screenRef.current = { kind: "computers" }
           setScreen(screenRef.current)
         }
         for (const effect of step.effects)
           void LauncherEffects.runComputers(effect, self)
       },
-      create: (input) => {
+      create: (input) =>
+      {
         // A number read or a create can answer after Escape took the screen away. That is a late
         // answer, not a fault: there is nothing left to tell, and a throw here would surface as an
         // unhandled rejection from a card the user has already left.
         const current = screenRef.current
-        if (current.kind === 'flow' && input.input === 'accountsLoaded') {
+        if (current.kind === "flow" && input.input === "accountsLoaded")
+        {
           const step = CreateScreenModel.transition(current.state.options, input)
           screenRef.current = { ...current, state: { ...current.state, options: step.state } }
           setScreen(screenRef.current)
           return
         }
-        if (current.kind !== 'create')
+        if (current.kind !== "create")
           return
         const step = CreateScreenModel.transition(current.state, input)
-        if (step.state.agentId !== current.state.agentId) {
+        if (step.state.agentId !== current.state.agentId)
+        {
           agentPreference.current = { ready: true, agentId: step.state.agentId }
           void LauncherEffects.saveNewSessionAgent(step.state.agentId)
         }
-        screenRef.current = { kind: 'create', state: step.state }
+        screenRef.current = { kind: "create", state: step.state }
         setScreen(screenRef.current)
         for (const effect of step.effects)
           void LauncherEffects.runCreate(effect, screenRef.current.state, self)
@@ -262,8 +276,10 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
       // Enter on a project means one thing again: start a session in it. It meant two while the
       // manage mode existed - in the mode it pointed the actions at the row instead - and `from` was
       // how the mouse kept meaning open. The actions have their own keys now, so nothing branches.
-      chooseBinding: (binding, prefill) => {
-        if (!agentPreference.current.ready) {
+      chooseBinding: (binding, prefill) =>
+      {
+        if (!agentPreference.current.ready)
+        {
           pendingBinding.current = { binding, prefill: prefill ?? null }
           return
         }
@@ -278,7 +294,7 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
           ...(prefill?.session === undefined ? {} : { source: prefill.session }),
           ...(prefill?.reference === undefined ? {} : { reference: prefill.reference }),
         })
-        screenRef.current = { kind: 'create', state: step.state }
+        screenRef.current = { kind: "create", state: step.state }
         setScreen(screenRef.current)
         for (const effect of step.effects)
           void LauncherEffects.runCreate(effect, step.state, self)
@@ -286,54 +302,61 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
       // A flow is configured before it starts, and what the create screen already answered travels
       // with it: the flow proposes a title and an isolation, and what the person chose one screen
       // back still wins over the proposal.
-      openFlow: (flowId, options) => {
+      openFlow: (flowId, options) =>
+      {
         // What was typed into this flow last time, if the card has been open once already.
         const step = FlowScreenModel.opened(flowId, options, flowForms.current.get(flowId))
-        screenRef.current = { kind: 'flow', state: step.state }
+        screenRef.current = { kind: "flow", state: step.state }
         setScreen(screenRef.current)
         for (const effect of step.effects)
           void LauncherEffects.runFlow(effect, step.state, self)
       },
-      flow: (input) => {
+      flow: (input) =>
+      {
         const current = screenRef.current
-        if (current.kind !== 'flow')
+        if (current.kind !== "flow")
           return
         const step = FlowScreenModel.transition(current.state, input)
         // Kept on every step rather than only on the way out: a submit that is refused leaves
         // the same screen up, and this is what Escape after it goes back to.
         flowForms.current.set(step.state.flowId, step.state.form)
-        screenRef.current = { kind: 'flow', state: step.state }
+        screenRef.current = { kind: "flow", state: step.state }
         setScreen(screenRef.current)
         for (const effect of step.effects)
           void LauncherEffects.runFlow(effect, screenRef.current.state, self)
       },
-      showCreate: (options) => {
-        screenRef.current = { kind: 'create', state: { ...options, submitting: false } }
+      showCreate: (options) =>
+      {
+        screenRef.current = { kind: "create", state: { ...options, submitting: false } }
         setScreen(screenRef.current)
       },
-      showProjects: () => {
-        screenRef.current = { kind: 'projects' }
+      showProjects: () =>
+      {
+        screenRef.current = { kind: "projects" }
         setScreen(screenRef.current)
       },
       // The chosen computer starts the projects screen over rather than filtering the one that is
       // there: a catalog belongs to one machine, and half of another machine's listing left on
       // screen would be a project row that opens nothing.
-      chooseComputer: (target) => {
+      chooseComputer: (target) =>
+      {
         const step = LauncherModel.initial(null, target)
         stateRef.current = step.state
         setState(step.state)
-        screenRef.current = { kind: 'projects' }
+        screenRef.current = { kind: "projects" }
         setScreen(screenRef.current)
         for (const effect of step.effects)
           void LauncherEffects.run(effect, self)
       },
-      showComputers: () => {
+      showComputers: () =>
+      {
         pendingBinding.current = null
-        screenRef.current = { kind: 'computers' }
+        screenRef.current = { kind: "computers" }
         setScreen(screenRef.current)
-        void LauncherEffects.runComputers({ effect: 'fetchComputers' }, self)
+        void LauncherEffects.runComputers({ effect: "fetchComputers" }, self)
       },
-      openRemoteSettings: () => {
+      openRemoteSettings: () =>
+      {
         closeRef.current()
         openRemoteSettingsRef.current()
       },
@@ -350,20 +373,24 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   // Unless this card handed focus on: a session that was just created is drawn in a terminal somebody
   // is about to type into, and giving the caret back to the button that opened the card would make
   // them click into it first.
-  useEffect(() => {
+  useEffect(() =>
+  {
     const restore = document.activeElement
     card.current?.focus()
-    if (opening.kind === 'projects' && !intent?.prefill)
-      ports.dispatch({ input: 'searchOpen' })
-    return () => {
+    if (opening.kind === "projects" && !intent?.prefill)
+      ports.dispatch({ input: "searchOpen" })
+    return () =>
+    {
       if (!handedOff.current && restore instanceof HTMLElement)
         restore.focus()
     }
   }, [])
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     let disposed = false
-    void LauncherEffects.loadNewSessionAgent().then((agentId) => {
+    void LauncherEffects.loadNewSessionAgent().then((agentId) =>
+    {
       if (disposed) return
       agentPreference.current = { ready: true, agentId }
       const pending = pendingBinding.current
@@ -384,7 +411,8 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   // settings card `Ctrl+,` opens over this one is exactly that: a guard that asked only "is it
   // inside me" pulled the caret back out of it on the next summary that arrived. The hand-off is
   // the same case - the terminal that was just opened is where somebody is about to type.
-  useEffect(() => {
+  useEffect(() =>
+  {
     const element = card.current
     if (handedOff.current || !element)
       return
@@ -393,11 +421,12 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
       element.focus()
   })
 
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (remoteProfile)
       for (const effect of computersStart.effects)
         void LauncherEffects.runComputers(effect, ports)
-    if (opening.kind === 'computers') return
+    if (opening.kind === "computers") return
     for (const effect of start.effects)
       void LauncherEffects.run(effect, ports)
     // An opener that already knew where skips the screen that picks one: from a project node in
@@ -412,22 +441,25 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
    * list, the form stays holding what was typed, and the card says why nothing can start from it.
    * Without this the only way to find out was to press Enter and read a transport error.
    */
-  useEffect(() => {
+  useEffect(() =>
+  {
     if (!remoteProfile) return
-    return window.appClient.onRemoteChanged(() => {
-      void LauncherEffects.readRemoteSnapshot().then((snapshot) => {
+    return window.appClient.onRemoteChanged(() =>
+    {
+      void LauncherEffects.readRemoteSnapshot().then((snapshot) =>
+      {
         if (snapshot === null) return
-        ports.computers({ input: 'snapshotLoaded', rows: ComputersScreenModel.rowsOf(snapshot) })
+        ports.computers({ input: "snapshotLoaded", rows: ComputersScreenModel.rowsOf(snapshot) })
         const target = stateRef.current.remote
-        if (screenRef.current.kind === 'computers' || target === null) return
+        if (screenRef.current.kind === "computers" || target === null) return
         const endpoint = snapshot.outbound
           .find((candidate) => candidate.remoteEndpointId === target.remoteEndpointId)
-        if (endpoint !== undefined && endpoint.status === 'connected') return
+        if (endpoint !== undefined && endpoint.status === "connected") return
         ports.dispatch({
-          input: 'loadFailed',
+          input: "loadFailed",
           detail: `${target.displayName} is no longer connected.`,
         })
-        ports.create({ input: 'targetLost' })
+        ports.create({ input: "targetLost" })
       })
     })
   }, [remoteProfile, ports])
@@ -435,10 +467,11 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   const visible = LauncherOverlayRows.visibleOf(state)
   // Keyed by which rows are on screen, not by the state: moving the cursor must not supersede a
   // batch that is halfway through reading the projects it is standing among.
-  const visibleKey = visible.map((request) => `${request.categoryId}/${request.name}`).join('\n')
-  useEffect(() => {
+  const visibleKey = visible.map((request) => `${request.categoryId}/${request.name}`).join("\n")
+  useEffect(() =>
+  {
     summaries.load(visible, (request, summary) => ports.dispatch({
-      input: 'summaryLoaded',
+      input: "summaryLoaded",
       categoryId: request.categoryId,
       name: request.name,
       summary,
@@ -453,16 +486,17 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
       // The backdrop closes and the card does not, so the press must have landed on the backdrop
       // itself. mousedown rather than click: a drag that starts inside the card and ends outside it
       // is a text selection, not a request to close.
-      onMouseDown={(event) => {
+      onMouseDown={(event) =>
+      {
         if (event.target === event.currentTarget)
           props.onClose()
       }}
     >
       <div
         className={`jamat-launcher__card${
-          remoteProfile || screen.kind === 'create' && CreateScreenModel.typeOf(screen.state).kind === 'existing'
-            ? ' jamat-launcher__card--wide'
-            : ''}${remoteProfile ? ' jamat-launcher__card--remote' : ''}`}
+          remoteProfile || screen.kind === "create" && CreateScreenModel.typeOf(screen.state).kind === "existing"
+            ? " jamat-launcher__card--wide"
+            : ""}${remoteProfile ? " jamat-launcher__card--remote" : ""}`}
         role="dialog"
         aria-modal="true"
         aria-label={LauncherScreens.titleOf(screen, state)}
@@ -487,9 +521,9 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
         </header>
         <div className="jamat-launcher__body">
           {remoteProfile
-            ? <LauncherRemoteWorkspace state={computers} creating={screen.kind !== 'computers'}
-              configuring={screen.kind === 'create' || screen.kind === 'flow'}
-              locked={screen.kind === 'create' && screen.state.submitting}
+            ? <LauncherRemoteWorkspace state={computers} creating={screen.kind !== "computers"}
+              configuring={screen.kind === "create" || screen.kind === "flow"}
+              locked={screen.kind === "create" && screen.state.submitting}
               dispatch={ports.computers} onSessions={ports.showComputers} onProjects={ports.showProjects}>
               {LauncherScreens.render(screen, state, ports, computers)}
             </LauncherRemoteWorkspace>
@@ -499,14 +533,14 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
             a strip would open below the fold and the key that opened it would look like it did
             nothing. Above it, because that line is the open strip's own legend. One at a time - the
             keys that would open the second are not live while the first is up, and the line says so. */}
-        {screen.kind === 'projects' && state.newProject !== null && (
+        {screen.kind === "projects" && state.newProject !== null && (
           <NewProjectEdit
             name={state.newProject.name}
             place={LauncherModel.placeLabelOf(state)}
-            onChanged={(name) => ports.dispatch({ input: 'newProjectChanged', name })}
+            onChanged={(name) => ports.dispatch({ input: "newProjectChanged", name })}
           />
         )}
-        {screen.kind === 'projects' && state.newProject === null && ManageModel.hasStrip(manage) && (
+        {screen.kind === "projects" && state.newProject === null && ManageModel.hasStrip(manage) && (
           <ManageStrip
             manage={manage}
             folders={LauncherModel.foldersOf(state)}
@@ -545,94 +579,100 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
  * every step: a line naming R while a rename edit is open would name a key that types a letter into
  * it.
  */
-class LauncherScreens {
+class LauncherScreens
+{
   /**
    * One descriptor per screen. The `satisfies` is the whole point: a kind added to `LauncherScreen`
    * with no entry here stops the compile, which is what six hand-written sites could not do.
    */
   private static readonly catalogConst = {
     computers: {
-      titleOf: () => 'Remote computers',
+      titleOf: () => "Remote computers",
       footKeysOf: () => LauncherFootKeys.legend([
-        ['Esc', 'Close'],
-        ['↑↓', 'Row'],
-        ['Enter', 'Connect'],
+        ["Esc", "Close"],
+        ["↑↓", "Row"],
+        ["Enter", "Connect"],
       ]),
       render: (_screen, _state, ports, computers) => (
         <LauncherComputersScreen state={computers} dispatch={ports.computers} />
       ),
       // The empty state carries a button, and it is the only thing here Tab can reach.
-      tab: 'focus',
-      escape: (ports) => ports.computers({ input: 'escape' }),
-      enter: (ports) => ports.computers({ input: 'activate' }),
-      press: (event, _screen, ports) => {
+      tab: "focus",
+      escape: (ports) => ports.computers({ input: "escape" }),
+      enter: (ports) => ports.computers({ input: "activate" }),
+      press: (event, _screen, ports) =>
+      {
         const chosen = LauncherKeys.computersInputOf(event.key)
         if (!chosen)
           return
         event.preventDefault()
         ports.computers(chosen)
       },
-    } satisfies LauncherScreenDescriptor<'computers'>,
+    } satisfies LauncherScreenDescriptor<"computers">,
 
     projects: {
       titleOf: (_screen, state) => (state.remote === null
-        ? 'Projects'
+        ? "Projects"
         : `Projects on ${state.remote.displayName}`),
       footKeysOf: (_screen, state, manage) => LauncherFootKeys.projectsKeys(state, manage),
       render: (_screen, state, ports) => (
         <LauncherProjectsScreen state={state} now={Date.now()} dispatch={ports.dispatch} />
       ),
-      tab: 'category',
-      escape: (ports, manage) => {
+      tab: "category",
+      escape: (ports, manage) =>
+      {
         // An open operation is the innermost thing on screen and belongs to the other model.
         // Everything below it is the launcher's own ladder, which `LauncherModel.escaped` peels in
         // its own order: the name being typed, then the filter, then the folder, and the card last.
         if (manage.operation)
-          return ports.manage({ input: 'cancel' })
-        ports.dispatch({ input: 'escape' })
+          return ports.manage({ input: "cancel" })
+        ports.dispatch({ input: "escape" })
       },
-      enter: (ports, manage) => {
-        if (manage.operation?.op === 'rename')
-          return ports.manage({ input: 'renameConfirm' })
-        ports.dispatch({ input: 'activate' })
+      enter: (ports, manage) =>
+      {
+        if (manage.operation?.op === "rename")
+          return ports.manage({ input: "renameConfirm" })
+        ports.dispatch({ input: "activate" })
       },
       press: (event, _screen, ports, context) =>
         LauncherKeys.projectsKey(event, context.state, context.manage, ports),
-    } satisfies LauncherScreenDescriptor<'projects'>,
+    } satisfies LauncherScreenDescriptor<"projects">,
 
     create: {
       titleOf: (_screen, state) => (state.remote === null
-        ? 'New session'
+        ? "New session"
         : `New session on ${state.remote.displayName}`),
       /*
        * Type-driven, because the card draws the type row. The last hint follows the choice rather
        * than naming both: what Enter does here is exactly one of them, and a footer that says
        * otherwise is a footer nobody trusts.
        */
-      footKeysOf: (screen) => {
+      footKeysOf: (screen) =>
+      {
         const type = CreateScreenModel.typeOf(screen.state)
         // Continue/Fork says both its words until a row settles which, and only one of its rows has
         // a name to type: a fork founds a session that is still to be called something.
-        if (type.kind === 'existing') {
+        if (type.kind === "existing")
+        {
           const acting = CreateScreenModel.actingOn(screen.state)
           return LauncherFootKeys.legend([
-            ['Esc', 'Back'],
-            ['↑↓', 'Row'],
-            ['←→', 'Choose'],
-            ['Enter', CreateTypes.submitLabelOf(type, acting)],
-            ...(acting?.mode === 'fork' ? [['N', 'Name'] as const] : []),
-            ['Tab', screen.state.target.kind === 'remote' ? 'Focus' : 'Agent filter'],
+            ["Esc", "Back"],
+            ["↑↓", "Row"],
+            ["←→", "Choose"],
+            ["Enter", CreateTypes.submitLabelOf(type, acting)],
+            ...(acting?.mode === "fork" ? [["N", "Name"] as const] : []),
+            ["Tab", screen.state.target.kind === "remote" ? "Focus" : "Agent filter"],
           ])
         }
-        else if (type.kind === 'flow' || type.kind === 'raw' || type.kind === 'shell')
+        else if (type.kind === "flow" || type.kind === "raw" || type.kind === "shell")
           return LauncherFootKeys.legend([
-            ['Esc', 'Back'],
-            ['↑↓', 'Row'],
-            ['←→', 'Choose'],
-            ['Enter', type.kind === 'flow' ? 'Configure' : 'Start'],
-            ['Tab', screen.state.target.kind === 'remote' ? 'Focus' : 'Agent'],
-            ...(screen.state.target.kind === 'remote' ? [] : [['W', 'Worktree'] as const]),
-            ['N', 'Name'],
+            ["Esc", "Back"],
+            ["↑↓", "Row"],
+            ["←→", "Choose"],
+            ["Enter", type.kind === "flow" ? "Configure" : "Start"],
+            ["Tab", screen.state.target.kind === "remote" ? "Focus" : "Agent"],
+            ...(screen.state.target.kind === "remote" ? [] : [["W", "Worktree"] as const]),
+            ["N", "Name"],
           ])
         else
           throw new Error(`Unknown create type: ${JSON.stringify(type)}`)
@@ -640,22 +680,23 @@ class LauncherScreens {
       render: (screen, _state, ports) => (
         <LauncherCreateScreen state={screen.state} dispatch={ports.create} />
       ),
-      tab: 'agent',
-      escape: (ports) => ports.create({ input: 'escape' }),
-      enter: (ports) => ports.create({ input: 'activate' }),
-      press: (event, screen, ports) => {
+      tab: "agent",
+      escape: (ports) => ports.create({ input: "escape" }),
+      enter: (ports) => ports.create({ input: "activate" }),
+      press: (event, screen, ports) =>
+      {
         const chosen = LauncherKeys.createInputOf(event, screen.state)
         if (!chosen)
           return
         event.preventDefault()
         ports.create(chosen)
       },
-    } satisfies LauncherScreenDescriptor<'create'>,
+    } satisfies LauncherScreenDescriptor<"create">,
 
     flow: {
       titleOf: (screen) => FlowCatalog.byId(screen.state.flowId).title,
       // All fields, so it names only the two keys that are not typing.
-      footKeysOf: () => LauncherFootKeys.legend([['Esc', 'Back'], ['Enter', 'Start session']]),
+      footKeysOf: () => LauncherFootKeys.legend([["Esc", "Back"], ["Enter", "Start session"]]),
       render: (screen, _state, ports) => (
         <LauncherFlowScreen state={screen.state} dispatch={ports.flow} />
       ),
@@ -664,12 +705,12 @@ class LauncherScreens {
        * left a keyboard user able to fill the first field and nothing else, in an overlay whose
        * whole premise is that every action names its key.
        */
-      tab: 'focus',
-      escape: (ports) => ports.flow({ input: 'escape' }),
-      enter: (ports) => ports.flow({ input: 'activate' }),
+      tab: "focus",
+      escape: (ports) => ports.flow({ input: "escape" }),
+      enter: (ports) => ports.flow({ input: "activate" }),
       // Enter and Escape are the flow's only keys and both are taken before this runs.
       press: () => undefined,
-    } satisfies LauncherScreenDescriptor<'flow'>,
+    } satisfies LauncherScreenDescriptor<"flow">,
   } satisfies { [K in LauncherScreenKind]: LauncherScreenDescriptor<K> }
 
   /**
@@ -681,11 +722,13 @@ class LauncherScreens {
    * `satisfies` one descriptor per kind, and each descriptor names the screen type it is written
    * for - so the only thing unproven is the correlation, and the map is keyed BY that correlation.
    */
-  private static of(screen: LauncherScreen): LauncherScreenDescriptor<LauncherScreenKind> {
+  private static of(screen: LauncherScreen): LauncherScreenDescriptor<LauncherScreenKind>
+  {
     return LauncherScreens.catalogConst[screen.kind] as unknown as LauncherScreenDescriptor<LauncherScreenKind>
   }
 
-  static titleOf(screen: LauncherScreen, state: LauncherState): string {
+  static titleOf(screen: LauncherScreen, state: LauncherState): string
+  {
     return LauncherScreens.of(screen).titleOf(screen, state)
   }
 
@@ -693,7 +736,8 @@ class LauncherScreens {
     screen: LauncherScreen,
     state: LauncherState,
     manage: ManageState,
-  ): readonly FootHint[] {
+  ): readonly FootHint[]
+  {
     return LauncherScreens.of(screen).footKeysOf(screen, state, manage)
   }
 
@@ -702,19 +746,23 @@ class LauncherScreens {
     state: LauncherState,
     ports: LauncherPorts,
     computers: ComputersScreenState,
-  ): React.JSX.Element {
+  ): React.JSX.Element
+  {
     return LauncherScreens.of(screen).render(screen, state, ports, computers)
   }
 
-  static tabOf(screen: LauncherScreen): LauncherScreenTab {
+  static tabOf(screen: LauncherScreen): LauncherScreenTab
+  {
     return LauncherScreens.of(screen).tab
   }
 
-  static escape(screen: LauncherScreen, ports: LauncherPorts, manage: ManageState): void {
+  static escape(screen: LauncherScreen, ports: LauncherPorts, manage: ManageState): void
+  {
     LauncherScreens.of(screen).escape(ports, manage)
   }
 
-  static enter(screen: LauncherScreen, ports: LauncherPorts, manage: ManageState): void {
+  static enter(screen: LauncherScreen, ports: LauncherPorts, manage: ManageState): void
+  {
     LauncherScreens.of(screen).enter(ports, manage)
   }
 
@@ -723,7 +771,8 @@ class LauncherScreens {
     screen: LauncherScreen,
     ports: LauncherPorts,
     context: { state: LauncherState; manage: ManageState; card: HTMLElement | null },
-  ): void {
+  ): void
+  {
     LauncherScreens.of(screen).press(event, screen, ports, context)
   }
 }
@@ -733,10 +782,10 @@ class LauncherScreens {
  * state and a test can assert that the hint named `F8` carries the input `F8` sends.
  */
 type FootPress =
-  | { to: 'launcher'; input: LauncherInput }
-  | { to: 'manage'; input: ManageInput }
+  | { to: "launcher"; input: LauncherInput }
+  | { to: "manage"; input: ManageInput }
   /** The one that is not a single input: Escape peels a ladder across both models and the card. */
-  | { to: 'escape' }
+  | { to: "escape" }
 
 interface FootHint {
   key: string
@@ -745,19 +794,21 @@ interface FootHint {
   press: FootPress | null
 }
 
-class LauncherFootKeys {
+class LauncherFootKeys
+{
   /**
    * Only the projects screen's line is clickable. The other three carry their own controls - the
    * start button, the mode cards, the form - so a second way to press them would be a second code
    * path for something already on screen.
    */
-  static projectsKeys(state: LauncherState, manage: ManageState): readonly FootHint[] {
+  static projectsKeys(state: LauncherState, manage: ManageState): readonly FootHint[]
+  {
     // An open strip owns the line: it is the strip's legend while it is up, and the keys that would
     // open the other one are not live under it.
     if (state.newProject !== null)
       return [
-        { key: 'Enter', label: 'Create project', press: { to: 'launcher', input: { input: 'activate' } } },
-        { key: 'Esc', label: 'Cancel the edit', press: { to: 'escape' } },
+        { key: "Enter", label: "Create project", press: { to: "launcher", input: { input: "activate" } } },
+        { key: "Esc", label: "Cancel the edit", press: { to: "escape" } },
       ]
     const operation = manage.operation
     if (operation !== null)
@@ -775,48 +826,49 @@ class LauncherFootKeys {
    * in one place. Those five would name keys that answer nothing on a folder row and on the two tail
    * rows, and ten hints on one line is enough without the ones that do not apply.
    */
-  private static browseKeys(state: LauncherState, manage: ManageState): readonly FootHint[] {
+  private static browseKeys(state: LauncherState, manage: ManageState): readonly FootHint[]
+  {
     const hints: readonly (FootHint & { needsProject?: true; needsLocal?: true })[] = [
-      { key: 'Esc', label: LauncherFootKeys.escapeLabelOf(state), press: { to: 'escape' } },
-      { key: 'F1', label: 'Search', press: { to: 'launcher', input: { input: 'searchOpen' } } },
+      { key: "Esc", label: LauncherFootKeys.escapeLabelOf(state), press: { to: "escape" } },
+      { key: "F1", label: "Search", press: { to: "launcher", input: { input: "searchOpen" } } },
       {
-        key: 'F3',
-        label: state.view === 'grouped' ? 'Grouped' : 'Flat',
-        press: { to: 'launcher', input: { input: 'toggleView' } },
+        key: "F3",
+        label: state.view === "grouped" ? "Grouped" : "Flat",
+        press: { to: "launcher", input: { input: "toggleView" } },
       },
       {
-        key: 'F4',
+        key: "F4",
         label: `Sort: ${state.sort}`,
-        press: { to: 'launcher', input: { input: 'cycleSort' } },
+        press: { to: "launcher", input: { input: "cycleSort" } },
       },
       {
-        key: 'F6',
-        label: 'Rename',
-        press: { to: 'manage', input: { input: 'renameStart' } },
+        key: "F6",
+        label: "Rename",
+        press: { to: "manage", input: { input: "renameStart" } },
         needsProject: true,
       },
       {
-        key: '⇧F6',
-        label: 'Move',
-        press: { to: 'manage', input: { input: 'movePrefixStart' } },
+        key: "⇧F6",
+        label: "Move",
+        press: { to: "manage", input: { input: "movePrefixStart" } },
         needsProject: true,
       },
       {
-        key: 'F7',
-        label: 'Create project',
-        press: { to: 'launcher', input: { input: 'newProjectStart' } },
+        key: "F7",
+        label: "Create project",
+        press: { to: "launcher", input: { input: "newProjectStart" } },
         needsLocal: true,
       },
       {
-        key: 'F8',
-        label: 'Archive',
-        press: { to: 'manage', input: { input: 'archiveStart' } },
+        key: "F8",
+        label: "Archive",
+        press: { to: "manage", input: { input: "archiveStart" } },
         needsProject: true,
       },
       {
-        key: '⇧F8',
-        label: 'Delete…',
-        press: { to: 'manage', input: { input: 'deleteStart' } },
+        key: "⇧F8",
+        label: "Delete…",
+        press: { to: "manage", input: { input: "deleteStart" } },
         needsProject: true,
       },
     ]
@@ -828,28 +880,30 @@ class LauncherFootKeys {
     return local.filter((hint) => hint.needsProject !== true)
   }
 
-  private static operationKeys(operation: ManageOperation): readonly FootHint[] {
-    if (operation.op === 'rename')
+  private static operationKeys(operation: ManageOperation): readonly FootHint[]
+  {
+    if (operation.op === "rename")
       return [
-        { key: 'Enter', label: 'Confirm', press: { to: 'manage', input: { input: 'renameConfirm' } } },
-        { key: 'Esc', label: 'Cancel the edit', press: { to: 'escape' } },
+        { key: "Enter", label: "Confirm", press: { to: "manage", input: { input: "renameConfirm" } } },
+        { key: "Esc", label: "Cancel the edit", press: { to: "escape" } },
       ]
-    else if (operation.op === 'movePrefix')
-      return [{ key: 'Esc', label: 'Cancel', press: { to: 'escape' } }]
-    else if (operation.op === 'archive')
+    else if (operation.op === "movePrefix")
+      return [{ key: "Esc", label: "Cancel", press: { to: "escape" } }]
+    else if (operation.op === "archive")
       return [
-        { key: 'F8', label: 'Confirm the archive', press: { to: 'manage', input: { input: 'archiveStart' } } },
-        { key: 'Esc', label: 'Cancel', press: { to: 'escape' } },
+        { key: "F8", label: "Confirm the archive", press: { to: "manage", input: { input: "archiveStart" } } },
+        { key: "Esc", label: "Cancel", press: { to: "escape" } },
       ]
     // The delete confirms on its own button and nowhere else: the button carries the file count, and
     // no key can carry a number the user has read.
-    else if (operation.op === 'delete')
-      return [{ key: 'Esc', label: 'Cancel', press: { to: 'escape' } }]
+    else if (operation.op === "delete")
+      return [{ key: "Esc", label: "Cancel", press: { to: "escape" } }]
     else
       throw new Error(`Unknown manage operation: ${JSON.stringify(operation)}`)
   }
 
-  static legend(pairs: readonly (readonly [string, string])[]): readonly FootHint[] {
+  static legend(pairs: readonly (readonly [string, string])[]): readonly FootHint[]
+  {
     return pairs.map(([key, label]) => ({ key, label, press: null }))
   }
 
@@ -859,12 +913,13 @@ class LauncherFootKeys {
     screen: LauncherScreen,
     ports: LauncherPorts,
     manage: ManageState,
-  ): void {
+  ): void
+  {
     const press = hint.press
     if (press === null) return
-    else if (press.to === 'launcher') ports.dispatch(press.input)
-    else if (press.to === 'manage') ports.manage(press.input)
-    else if (press.to === 'escape') LauncherScreens.escape(screen, ports, manage)
+    else if (press.to === "launcher") ports.dispatch(press.input)
+    else if (press.to === "manage") ports.manage(press.input)
+    else if (press.to === "escape") LauncherScreens.escape(screen, ports, manage)
     else
       throw new Error(`Unknown foot press: ${JSON.stringify(press)}`)
   }
@@ -875,24 +930,28 @@ class LauncherFootKeys {
    * offered `Close` while Escape was clearing the filter. The edit is the rung above these and is
    * answered by the caller, which returns before it reaches here.
    */
-  private static escapeLabelOf(state: LauncherState): string {
+  private static escapeLabelOf(state: LauncherState): string
+  {
     if (state.search.text.length > 0)
-      return 'Clear the filter'
+      return "Clear the filter"
     if (state.virtualFolderPrefix !== null || state.groupName !== null)
-      return 'Leave folder'
+      return "Leave folder"
     // The rung below a remote catalog is the computer list, not the way out.
-    return state.remote === null ? 'Close' : 'Computers'
+    return state.remote === null ? "Close" : "Computers"
   }
 }
 
 /** The one place the projects screen's computer becomes the create screen's target. */
-class LauncherOverlayTarget {
-  static of(remote: LauncherRemoteTarget | null): LauncherTarget {
-    return remote === null ? { kind: 'local' } : { kind: 'remote', ...remote }
+class LauncherOverlayTarget
+{
+  static of(remote: LauncherRemoteTarget | null): LauncherTarget
+  {
+    return remote === null ? { kind: "local" } : { kind: "remote", ...remote }
   }
 }
 
-class LauncherOverlayRows {
+class LauncherOverlayRows
+{
   /**
    * How far down the list the counts are fetched. One call per row reads a project's whole history
    * the first time, so a root with two hundred projects would otherwise spend two hundred reads on
@@ -900,49 +959,54 @@ class LauncherOverlayRows {
    */
   private static readonly visibleConst = 30
 
-  static visibleOf(state: LauncherState): readonly SummaryRequest[] {
+  static visibleOf(state: LauncherState): readonly SummaryRequest[]
+  {
     // The counts are read from this machine's own records, so a remote catalog draws none rather
     // than drawing local numbers beside another computer's project names.
     if (state.remote !== null) return []
     return LauncherModel.rowsOf(state)
-      .flatMap((row) => (row.kind === 'project'
+      .flatMap((row) => (row.kind === "project"
         ? [{ categoryId: row.categoryId, name: row.project.name }]
         : []))
       .slice(0, LauncherOverlayRows.visibleConst)
   }
 
-  static syncTarget(state: LauncherState, manage: ManageState, ports: LauncherPorts): void {
+  static syncTarget(state: LauncherState, manage: ManageState, ports: LauncherPorts): void
+  {
     // Renaming, moving, archiving and deleting all act on a directory of THIS machine. Aiming them
     // at a row of another computer's catalog is how a project here gets archived by a card that was
     // showing a project there, so a remote card aims them at nothing at all.
-    if (state.remote !== null) {
+    if (state.remote !== null)
+    {
       if (manage.target !== null)
-        ports.manage({ input: 'untarget' })
+        ports.manage({ input: "untarget" })
       return
     }
     const row = LauncherModel.rowsOf(state)[state.cursor]
-    if (!row || row.kind !== 'project') {
+    if (!row || row.kind !== "project")
+    {
       // Standing on a folder or on the create row: leaving the actions on the project below would
       // offer a delete for something the cursor is not on.
       if (manage.target !== null)
-        ports.manage({ input: 'untarget' })
+        ports.manage({ input: "untarget" })
       return
     }
     if (manage.target?.categoryId === row.categoryId
       && manage.target.projectName === row.project.name)
       return
     ports.manage({
-      input: 'aim',
+      input: "aim",
       target: { categoryId: row.categoryId, projectName: row.project.name },
     })
   }
 }
 
-class LauncherKeys {
+class LauncherKeys
+{
   /** What a Tab may land on inside the card, in the order the eye reads them. */
   private static readonly focusableConst =
-    'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), '
-    + 'button:not([disabled]), [href], [tabindex]:not([tabindex="-1"])'
+    "input:not([disabled]), textarea:not([disabled]), select:not([disabled]), "
+    + "button:not([disabled]), [href], [tabindex]:not([tabindex=\"-1\"])"
 
   /**
    * Focus to the next or previous control inside the card, wrapping at both ends.
@@ -951,7 +1015,8 @@ class LauncherKeys {
    * Tab walks out of it at the last control, into a document the user cannot see, and back is
    * then a Tab through everything behind the overlay.
    */
-  private static stepFocus(card: HTMLElement | null, delta: 1 | -1): void {
+  private static stepFocus(card: HTMLElement | null, delta: 1 | -1): void
+  {
     if (card === null) return
     const stops = [...card.querySelectorAll<HTMLElement>(LauncherKeys.focusableConst)]
     if (stops.length === 0) return
@@ -973,32 +1038,37 @@ class LauncherKeys {
     ports: LauncherPorts,
     card: HTMLElement | null,
     remoteProfile: boolean,
-  ): void {
+  ): void
+  {
     // Tab is never left to the browser: at the edge it would take focus out of an overlay the user
     // cannot see they have left. Which of the three meanings it has belongs to the screen.
-    if (event.key === 'Tab') {
+    if (event.key === "Tab")
+    {
       event.preventDefault()
-      if (event.ctrlKey || event.altKey || event.metaKey || !remoteProfile && screen.kind !== 'computers' && LauncherKeys.typing(event.target))
+      if (event.ctrlKey || event.altKey || event.metaKey || !remoteProfile && screen.kind !== "computers" && LauncherKeys.typing(event.target))
         return
-      return LauncherKeys.tab(remoteProfile ? 'focus' : LauncherScreens.tabOf(screen), event, state, ports, card)
+      return LauncherKeys.tab(remoteProfile ? "focus" : LauncherScreens.tabOf(screen), event, state, ports, card)
     }
     if (event.ctrlKey || event.altKey || event.metaKey)
       return
     // Escape and Enter belong to the surface wherever focus sits: they end an edit rather than type
     // into it, and which edit that is depends on how many layers are open.
-    if (event.key === 'Escape') {
+    if (event.key === "Escape")
+    {
       event.preventDefault()
-      if (screen.kind === 'projects' && state.search.active && event.target instanceof HTMLInputElement) {
+      if (screen.kind === "projects" && state.search.active && event.target instanceof HTMLInputElement)
+      {
         event.target.blur()
         card?.focus()
       }
       return LauncherScreens.escape(screen, ports, manage)
     }
-    if (event.key === 'Enter') {
-      if ((remoteProfile || screen.kind === 'computers') && event.target instanceof HTMLButtonElement) return
+    if (event.key === "Enter")
+    {
+      if ((remoteProfile || screen.kind === "computers") && event.target instanceof HTMLButtonElement) return
       // The one place Enter is not the surface's: a flow's multi-line fields are where a newline is
       // typed, and a screen that submits instead is a screen nobody can write a paragraph in.
-      if (screen.kind === 'flow' && event.target instanceof HTMLTextAreaElement)
+      if (screen.kind === "flow" && event.target instanceof HTMLTextAreaElement)
         return
       event.preventDefault()
       return LauncherScreens.enter(screen, ports, manage)
@@ -1012,18 +1082,20 @@ class LauncherKeys {
     // caret", and the create screen's `field` says the same thing about its name row - and never
     // from a class name on the element: a styling rename nothing gates would otherwise take the
     // only keyboard way out of the field with it.
-    if (LauncherKeys.typing(event.target)) {
-      if (screen.kind === 'projects' && state.search.active && state.search.text.length === 0
-        && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    if (LauncherKeys.typing(event.target))
+    {
+      if (screen.kind === "projects" && state.search.active && state.search.text.length === 0
+        && (event.key === "ArrowLeft" || event.key === "ArrowRight"))
+        {
         event.preventDefault()
-        const input = LauncherKeys.categoryStep(state, event.key === 'ArrowLeft' ? -1 : 1)
+        const input = LauncherKeys.categoryStep(state, event.key === "ArrowLeft" ? -1 : 1)
         if (input)
           ports.dispatch(input)
         return
       }
-      if (event.key !== 'ArrowDown' || !(event.target instanceof HTMLElement))
+      if (event.key !== "ArrowDown" || !(event.target instanceof HTMLElement))
         return
-      const leavingName = screen.kind === 'create' && screen.state.field === 'name'
+      const leavingName = screen.kind === "create" && screen.state.field === "name"
       if (!state.search.active && !leavingName)
         return
       event.preventDefault()
@@ -1031,7 +1103,7 @@ class LauncherKeys {
       if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus()
       // The caret and the cursor row are the same fact, so the row moves with the caret rather
       // than being left on a field nothing is typing into.
-      if (leavingName) ports.create({ input: 'moveField', delta: 1 })
+      if (leavingName) ports.create({ input: "moveField", delta: 1 })
       return
     }
     /*
@@ -1049,16 +1121,19 @@ class LauncherKeys {
     state: LauncherState,
     ports: LauncherPorts,
     card: HTMLElement | null,
-  ): void {
-    if (behaviour === 'agent')
-      ports.create({ input: 'cycleAgent' })
-    else if (behaviour === 'focus')
+  ): void
+  {
+    if (behaviour === "agent")
+      ports.create({ input: "cycleAgent" })
+    else if (behaviour === "focus")
       LauncherKeys.stepFocus(card, event.shiftKey ? -1 : 1)
-    else if (behaviour === 'category') {
+    else if (behaviour === "category")
+    {
       const step = LauncherKeys.categoryStep(state, event.shiftKey ? -1 : 1)
       if (step)
         ports.dispatch(step)
-    } else
+    }
+    else
       throw new Error(`Unknown launcher Tab behaviour: ${JSON.stringify(behaviour)}`)
   }
 
@@ -1067,17 +1142,20 @@ class LauncherKeys {
     state: LauncherState,
     manage: ManageState,
     ports: LauncherPorts,
-  ): void {
+  ): void
+  {
     // Making a project belongs to the CATEGORY, so it answers wherever the cursor stands - including
     // on a folder row and in a root holding nothing at all, which is the root somebody wants the
     // first project in. Not while the other strip is up: one strip at a time, and the key line under
     // it names that strip's keys rather than this one.
-    if (event.key === 'F7' && manage.operation === null) {
+    if (event.key === "F7" && manage.operation === null)
+    {
       event.preventDefault()
-      return ports.dispatch({ input: 'newProjectStart' })
+      return ports.dispatch({ input: "newProjectStart" })
     }
     const action = LauncherKeys.manageInputOf(event, state, manage)
-    if (action) {
+    if (action)
+    {
       event.preventDefault()
       return ports.manage(action)
     }
@@ -1089,11 +1167,12 @@ class LauncherKeys {
   }
 
   /** The computer list answers the two arrows and nothing else; Enter and Escape are taken above. */
-  static computersInputOf(key: string): ComputersScreenInput | null {
-    if (key === 'ArrowDown')
-      return { input: 'moveCursor', delta: 1 }
-    if (key === 'ArrowUp')
-      return { input: 'moveCursor', delta: -1 }
+  static computersInputOf(key: string): ComputersScreenInput | null
+  {
+    if (key === "ArrowDown")
+      return { input: "moveCursor", delta: 1 }
+    if (key === "ArrowUp")
+      return { input: "moveCursor", delta: -1 }
     return null
   }
 
@@ -1104,16 +1183,17 @@ class LauncherKeys {
   static createInputOf(
     event: { key: string; code?: string; shiftKey?: boolean },
     state: CreateScreenState,
-  ): CreateScreenInput | null {
+  ): CreateScreenInput | null
+  {
     const key = event.key
-    if (key === 'ArrowDown')
-      return { input: 'moveField', delta: 1 }
-    if (key === 'ArrowUp')
-      return { input: 'moveField', delta: -1 }
-    if (key === 'ArrowLeft')
-      return { input: 'stepChoice', delta: -1 }
-    if (key === 'ArrowRight')
-      return { input: 'stepChoice', delta: 1 }
+    if (key === "ArrowDown")
+      return { input: "moveField", delta: 1 }
+    if (key === "ArrowUp")
+      return { input: "moveField", delta: -1 }
+    if (key === "ArrowLeft")
+      return { input: "stepChoice", delta: -1 }
+    if (key === "ArrowRight")
+      return { input: "stepChoice", delta: 1 }
     return CreateScreenModel.shortcutInputOf(state, key, {
       code: event.code,
       shiftKey: event.shiftKey,
@@ -1140,64 +1220,69 @@ class LauncherKeys {
     event: React.KeyboardEvent,
     state: LauncherState,
     manage: ManageState,
-  ): ManageInput | null {
+  ): ManageInput | null
+  {
     // A field holding the caret takes every key it can use, and both strips are a field.
     if (manage.target === null || state.newProject !== null || LauncherKeys.typing(event.target))
       return null
     if (manage.operation !== null)
-      return manage.operation.op === 'archive' && event.key === 'F8'
-        ? { input: 'archiveStart' }
+      return manage.operation.op === "archive" && event.key === "F8"
+        ? { input: "archiveStart" }
         : null
-    if (event.key === 'F6')
-      return event.shiftKey ? { input: 'movePrefixStart' } : { input: 'renameStart' }
-    if (event.key === 'F8')
-      return event.shiftKey ? { input: 'deleteStart' } : { input: 'archiveStart' }
+    if (event.key === "F6")
+      return event.shiftKey ? { input: "movePrefixStart" } : { input: "renameStart" }
+    if (event.key === "F8")
+      return event.shiftKey ? { input: "deleteStart" } : { input: "archiveStart" }
     return null
   }
 
   private static browseInputOf(
     event: React.KeyboardEvent,
     state: LauncherState,
-  ): LauncherInput | null {
+  ): LauncherInput | null
+  {
     const key = event.key
-    if (key === 'ArrowDown')
-      return { input: 'moveCursor', delta: 1 }
-    if (key === 'ArrowUp')
-      return { input: 'moveCursor', delta: -1 }
-    if (key === 'ArrowLeft')
+    if (key === "ArrowDown")
+      return { input: "moveCursor", delta: 1 }
+    if (key === "ArrowUp")
+      return { input: "moveCursor", delta: -1 }
+    if (key === "ArrowLeft")
       return LauncherKeys.categoryStep(state, -1)
-    if (key === 'ArrowRight')
+    if (key === "ArrowRight")
       return LauncherKeys.categoryStep(state, 1)
-    if (key === 'Backspace')
-      return { input: 'backspace' }
-    if (key === 'F1')
-      return { input: 'searchOpen' }
-    if (key === 'F3')
-      return { input: 'toggleView' }
-    if (key === 'F4')
-      return { input: 'cycleSort' }
-    if (key >= '1' && key <= '9')
+    if (key === "Backspace")
+      return { input: "backspace" }
+    if (key === "F1")
+      return { input: "searchOpen" }
+    if (key === "F3")
+      return { input: "toggleView" }
+    if (key === "F4")
+      return { input: "cycleSort" }
+    if (key >= "1" && key <= "9")
       return LauncherKeys.categoryAt(state, Number(key) - 1)
     if (key.length === 1)
-      return { input: 'typed', character: key }
+      return { input: "typed", character: key }
     return null
   }
 
-  private static categoryStep(state: LauncherState, step: number): LauncherInput | null {
+  private static categoryStep(state: LauncherState, step: number): LauncherInput | null
+  {
     const at = state.categories.findIndex((category) => category.id === state.activeCategoryId)
     if (at < 0)
       return null
     return LauncherKeys.categoryAt(state, at + step)
   }
 
-  private static categoryAt(state: LauncherState, index: number): LauncherInput | null {
+  private static categoryAt(state: LauncherState, index: number): LauncherInput | null
+  {
     const category = state.categories[index]
     if (!category)
       return null
-    return { input: 'selectCategory', categoryId: category.id }
+    return { input: "selectCategory", categoryId: category.id }
   }
 
-  private static typing(target: EventTarget): boolean {
+  private static typing(target: EventTarget): boolean
+  {
     return target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
   }
 }

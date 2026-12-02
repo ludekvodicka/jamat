@@ -1,10 +1,10 @@
-import { SessionFolder } from '../../sessions/sessionFolder'
+import { SessionFolder } from "../../sessions/sessionFolder"
 import type {
   SessionAgentId,
   SessionColorName,
   SessionDetailsUpdate,
   SessionInfo,
-} from '../../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+} from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /** What the command hands the shell: which session, and a serial so a repeat is a fresh card. */
 export interface SessionDetailsOpenRequest {
@@ -34,7 +34,7 @@ export interface SessionDetailsBaseline {
   note: string
   color: SessionColorName | null
   agentId: SessionAgentId | null
-  life: SessionInfo['life']
+  life: SessionInfo["life"]
   /** What the read-only block shows: the agent's own id where one exists, the record's otherwise. */
   displaySessionId: string
   projectLabel: string
@@ -44,15 +44,17 @@ export interface SessionDetailsBaseline {
 }
 
 /** The card's decisions, kept out of the component so each one is a call a test can make. */
-export class SessionDetailsModel {
+export class SessionDetailsModel
+{
   /** Renderer-side, like SessionModelCompact's `/compact`: typing a slash command is keystrokes. */
 
-  static baselineOf(info: SessionInfo): SessionDetailsBaseline {
+  static baselineOf(info: SessionInfo): SessionDetailsBaseline
+  {
     return {
       sessionId: info.sessionId,
       numberChip: info.titleParts.number,
       name: info.titleParts.name,
-      note: info.note ?? '',
+      note: info.note ?? "",
       color: info.color ?? null,
       agentId: info.agent?.agentId ?? null,
       life: info.life,
@@ -71,29 +73,32 @@ export class SessionDetailsModel {
   static updateOf(
     baseline: SessionDetailsBaseline,
     draft: SessionDetailsDraft,
-  ): SessionDetailsUpdate | null {
+  ): SessionDetailsUpdate | null
+  {
     const name = draft.name.trim()
     const note = draft.note.trim()
     const update: SessionDetailsUpdate = {}
     if (name !== baseline.name) update.name = name
-    if (note !== baseline.note) update.note = note === '' ? null : note
+    if (note !== baseline.note) update.note = note === "" ? null : note
     if (draft.color !== baseline.color) update.color = draft.color
     return Object.keys(update).length === 0 ? null : update
   }
 
-  private static projectLabelOf(project: SessionInfo['project']): string {
-    if (project.kind === 'project') return project.projectName
-    else if (project.kind === 'adHoc') return project.path
-    else if (project.kind === 'none') return 'None'
+  private static projectLabelOf(project: SessionInfo["project"]): string
+  {
+    if (project.kind === "project") return project.projectName
+    else if (project.kind === "adHoc") return project.path
+    else if (project.kind === "none") return "None"
     else
       throw new Error(`Unknown project binding: ${JSON.stringify(project)}`)
   }
 
-  private static agentLabelOf(agentId: SessionAgentId | null): string {
-    if (agentId === 'claude') return 'Claude'
-    else if (agentId === 'codex') return 'Codex'
-    else if (agentId === 'antigravity') return 'Antigravity'
-    else if (agentId === null) return 'Shell'
+  private static agentLabelOf(agentId: SessionAgentId | null): string
+  {
+    if (agentId === "claude") return "Claude"
+    else if (agentId === "codex") return "Codex"
+    else if (agentId === "antigravity") return "Antigravity"
+    else if (agentId === null) return "Shell"
     else
       throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
