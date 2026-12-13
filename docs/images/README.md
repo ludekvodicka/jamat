@@ -31,7 +31,7 @@ same sources, and a change to the brand has to be carried into both places by ha
 
 ## Screenshots
 
-Seven shots, in the order the README uses them. Capture them from a running client and put them
+Twelve shots, in the order the README uses them. Capture them from a running client and put them
 here under exactly these names.
 
 | # | File | Shows |
@@ -43,6 +43,11 @@ here under exactly these names.
 | 05 | `05-remote.png` | A paired computer's sessions in the sessions tree, under the Remote section |
 | 06 | `06-status-bar.png` | The status bar in detail: Host, the model and context readout, and the rate meters |
 | 07 | `07-groups.png` | The sessions tree with all six group sections filled, and the Groups submenu open on a session row |
+| 08 | `08-timed-sessions.png` | The Timed sessions tab: the schedule list, one schedule selected with its next runs and a recorded run |
+| 09 | `09-favorites.png` | The Favorites list open over an agent session, with one ended favorite, and the session toolbar |
+| 10 | `10-tickets-plans.png` | A plan session in the Tickets & Plans section, its plan opened from the toolbar's plan button in a split beside the working agent |
+| 11 | `11-documents.png` | The session toolbar's Documents menu open, with the current plan and the documents the session wrote |
+| 12 | `12-file-edit.png` | A Markdown file in the file viewer's Edit mode, with wrap on and an unsaved change |
 
 ### Capture notes
 

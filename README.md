@@ -89,6 +89,8 @@ things in your life that are not software.
   the worktree state, Session actions and Finish. Mark a session as a favorite and find it again in
   **Favorites** (`Ctrl+Shift+H`), also after it has ended.
 
+  ![The Favorites list over a session, with the session toolbar above the terminal](docs/images/09-favorites.png)
+
 - **Sections you file work into.** Every session sits in one: Pinned, Priority, the ordinary
   Sessions list, or a section you add. Choose it per session, or per project so new ones land there
   by themselves. A fork takes its parent's section. An agent starting work on your behalf marks the
@@ -124,9 +126,13 @@ things in your life that are not software.
   the **Tickets & Plans** section, and after the commit Jamat closes the tickets with a comment that
   names the revision.
 
+  ![A plan session in the Tickets & Plans section, with its plan open beside the agent working on it](docs/images/10-tickets-plans.png)
+
 - **Scheduled sessions.** Start an agent session daily, weekly, monthly, at an interval, once, or on
   a cron expression, with a prompt and a title template. The Timed sessions tab shows a preview of
   the next runs and the run history; the `timed` command of the CLI does the same from a script.
+
+  ![The Timed sessions tab: schedules, the next runs and the run history](docs/images/08-timed-sessions.png)
 
 - **Background agent tasks.** Merges, conflict resolution and ticket triage run as headless tasks on
   Claude, Codex or Antigravity, on your subscription login. A task shows as a row under its session,
@@ -137,6 +143,8 @@ things in your life that are not software.
   skill teaches the agent to write in it, so a plan or a report comes back as a document instead of a
   wall of text. **Edit** turns a text file into an editor with syntax highlighting and `Ctrl+S`,
   also on a paired computer, and warns you when the file changed on disk.
+
+  ![A Markdown file in the file viewer's Edit mode, with unsaved changes](docs/images/12-file-edit.png)
 
   ![A document rendered in the file viewer, with a diagram and highlighted code](docs/images/04-mdext.png)
 
@@ -164,7 +172,9 @@ things in your life that are not software.
 | <img src="docs/images/01-workspace.png" alt="The workspace"><br>**The workspace** - sessions tree, tabs, and a live agent session in a terminal panel. | <img src="docs/images/02-launcher.png" alt="The launcher"><br>**The launcher** - pick a project, then the agent, the model, and whether the session gets its own worktree. |
 | <img src="docs/images/03-file-changes.png" alt="File changes"><br>**File changes** - what this session touched, diffed against the baseline you choose. | <img src="docs/images/04-mdext.png" alt="A rendered document"><br>**Rendered documents** - diagrams, tables and highlighted code in the file viewer. |
 | <img src="docs/images/05-remote.png" alt="A remote computer's sessions"><br>**Another computer's sessions** - a paired machine's sessions in your own tree. | <img src="docs/images/06-status-bar.png" alt="The status bar"><br>**The status bar** - model, effort, context used, and the rate meters. |
-| <img src="docs/images/07-groups.png" alt="Session groups"><br>**Session groups** - Pinned, Priority and the sections you add: which section a session sits in is yours to choose. | |
+| <img src="docs/images/07-groups.png" alt="Session groups"><br>**Session groups** - Pinned, Priority and the sections you add: which section a session sits in is yours to choose. | <img src="docs/images/08-timed-sessions.png" alt="Timed sessions"><br>**Timed sessions** - schedules that start agent sessions, with the next runs and the run history. |
+| <img src="docs/images/09-favorites.png" alt="Favorites"><br>**Favorites** - the sessions you marked, running or ended, one key away. | <img src="docs/images/10-tickets-plans.png" alt="Tickets and plans"><br>**Tickets & Plans** - a plan session with its plan open beside the agent that works on it. |
+| <img src="docs/images/11-documents.png" alt="The Documents menu"><br>**Documents** - the plan and the documents a session wrote, from its toolbar. | <img src="docs/images/12-file-edit.png" alt="Edit mode"><br>**Edit mode** - edit a text file in the file viewer, here or on a paired computer. |
 
 ## Remote computers
 
