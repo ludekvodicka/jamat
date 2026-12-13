@@ -17,7 +17,7 @@ describe('app-client-ui/app/worktrees/worktreeSettingsSection', () => {
     expect(WorktreeSettingsSection.spec.coerce(
       { node: { pnpm: { globalVirtualStore: 'yes' } } },
       (message) => messages.push(message),
-    )).toEqual({ node: { pnpm: { globalVirtualStore: false } } })
+    )).toEqual(WorktreeSettings.defaultValue())
     expect(messages).toHaveLength(1)
   })
 })

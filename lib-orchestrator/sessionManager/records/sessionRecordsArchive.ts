@@ -72,6 +72,7 @@ export class SessionRecordsArchive extends JsonDocumentStore<Map<string, Session
   private static isTerminalWorktree(record: SessionRecord): boolean {
     if (record.worktree !== undefined || record.svnAction !== undefined || record.worktreeMerge !== undefined
       || record.pendingSetup !== undefined || record.worktreeFinish !== undefined || record.worktreeCleanup !== undefined) return false
+    if (record.continuation !== undefined && record.continuation.delivered !== true) return false
     const phase = record.worktreeLifecycle?.phase
     return phase === undefined || phase === 'landed' || phase === 'kept' || phase === 'removed'
   }

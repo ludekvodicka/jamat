@@ -9,7 +9,6 @@ import type { SvnConflictJournal, SvnConflictKind, SvnWorktreeStatus } from '../
 import { SvnWorktreeEvidence } from '../../svn/svnWorktreeEvidence'
 import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { OperationOutcomes } from '../../sessionManager/worktreeSessionRuntime'
-import { ScriptRunLauncher } from '../../sessionManager/worktreeSessionRuntime'
 import type { SessionSteps } from '../../sessionManager/worktreeSessionRuntime'
 import type {
 SessionRecord,
@@ -41,6 +40,7 @@ import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
 import { LandedRows } from './landedRows'
 import { relative, resolve } from 'node:path'
 import { WorktreeUpdate, WorktreeUpdateFailure } from '../worktreeUpdate'
+import { WorktreeAgentTasks } from '../worktreeAgentTasks'
 
 export class MainCopyUpdate {
   private readonly updates: WorktreeUpdate
@@ -63,7 +63,9 @@ export class MainCopyUpdate {
   private readonly detach: (work: Promise<unknown>, what: string) => void
   private readonly changed: () => void
   private readonly steps: Pick<SessionSteps, 'at' | 'clear'>
-  private readonly createResolver: SvnActionFlowDeps['createResolver']
+  private readonly startRun: SvnActionFlowDeps['startRun']
+  private readonly taskChoice: SvnActionFlowDeps['taskChoice']
+  private readonly taskRunOf: SvnActionFlowDeps['taskRunOf']
   private readonly stopRun: (runId: string) => Promise<boolean>
   private readonly ended: WorktreeEnded
   private readonly mainCopyUpdated: (update: MainCopyUpdated) => void
@@ -87,8 +89,6 @@ export class MainCopyUpdate {
       resolutions: deps.resolutions,
       savedDirectoryOf: (actionId) => deps.results.savedDirectoryOf(actionId),
       withMarkers: (root, paths) => deps.resolver.withMarkers(root, paths),
-      unavailable: () => deps.resolver.unavailable(),
-      cli: () => deps.resolver.cli(),
       now: deps.now,
     })
     this.resolver = deps.resolver
@@ -99,7 +99,9 @@ export class MainCopyUpdate {
     this.detach = deps.detach
     this.changed = deps.changed
     this.steps = deps.steps
-    this.createResolver = deps.createResolver
+    this.startRun = deps.startRun
+    this.taskChoice = deps.taskChoice
+    this.taskRunOf = deps.taskRunOf
     this.stopRun = deps.stopRun
     this.logs = deps.logs
     this.report = deps.report
@@ -109,10 +111,10 @@ export class MainCopyUpdate {
 
 
   /**
-   * `press` false: the UPDATE a published Finish starts by itself. It runs the rules, and a conflict
-   * they leave waits for a press (Resolve with agent) before any resolver starts.
+   * Also the UPDATE a published Finish starts by itself: it runs the rules and starts the resolver on
+   * the text conflicts they leave, as a press does (2026-12-04).
    */
-  async startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait = false, press = true): Promise<SessionsOpResult<{ actionId: string }>> {
+  async startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait = false): Promise<SessionsOpResult<{ actionId: string }>> {
     const current = this.records.get(sessionId)?.svnAction
     if (current !== undefined && current.stage !== 'main-update' && current.needs === undefined)
       return { ok: false, code: 'merge-pending', detail: 'An SVN action is already running' }
@@ -120,7 +122,7 @@ export class MainCopyUpdate {
       return { ok: false, code: 'merge-pending', detail: 'An UPDATE is already using this main copy; wait for it to end' }
     try {
       await this.lease.checkAndRelease(mainCopy)
-      const answer = await this.lease.within(mainCopy, 'update', () => this.beginUpdate(sessionId, mainCopy, requestedBy, wait, press), false)
+      const answer = await this.lease.within(mainCopy, 'update', () => this.beginUpdate(sessionId, mainCopy, requestedBy, wait), false)
       if (answer.ok && !wait) this.due(sessionId)
       return answer
     } catch (error) {
@@ -138,7 +140,7 @@ export class MainCopyUpdate {
     return next
   }
 
-  private async beginUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait: boolean, press: boolean)
+  private async beginUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait: boolean)
     : Promise<SessionsOpResult<{ actionId: string }>> {
     const record = this.records.get(sessionId)
     if (!record) return OperationOutcomes.notFound(sessionId)
@@ -158,13 +160,11 @@ export class MainCopyUpdate {
     }
     if (wait && current?.stage === 'main-update') return { ok: true, value: { actionId: current.actionId } }
     const resuming = current?.kind === 'update-main' && this.updates.pending(sessionId)
-    // Each press may start the resolver once more; an UPDATE nobody pressed starts none.
-    const spent = press ? {} : { resolverSpent: true as const }
+    // Each start may run the resolver once more.
     const action: SessionRecordSvnAction = resuming
       ? { ...current, stage: 'updating', retryAt: this.now(), runId: undefined, verdict: undefined, needs: undefined,
-        rounds: { ...current.rounds, lock: 0 }, resolverSpent: undefined, ...spent }
+        rounds: { ...current.rounds, lock: 0 }, resolverSpent: undefined }
       : {
-      ...spent,
       kind: 'update-main',
       actionId: current?.needs === undefined ? current?.actionId ?? this.newId() : this.newId(),
       stage: wait ? 'main-update' : 'updating',
@@ -185,7 +185,7 @@ export class MainCopyUpdate {
     if (resuming) await this.updates.retry(sessionId)
     if (!wait)
       try { await this.commands.accept(mainCopy) }
-      catch (error) { await this.needs(this.records.get(sessionId)!, action, 'svn-failed', ErrorText.of(error)) }
+      catch (error) { await this.needs(this.records.get(sessionId)!, action, 'svn-failed', MainCopyUpdate.failureReasonOf(mainCopy, { detail: ErrorText.of(error) })) }
     this.changed()
     if (wait) return { ok: true, value: { actionId: action.actionId } }
     return { ok: true, value: { actionId: action.actionId } }
@@ -197,13 +197,16 @@ async noteVerdict(parentId: string, verdict: { kind: 'succeeded' } | { kind: 'fa
     if (!parent || !action?.runId || !SessionScriptDefinitions.judging('action', parent)) return false
     const runId = action.runId
     const run = this.records.get(runId)
-    if (run?.life === 'live' || run?.life === 'starting') return false
+    // The resolver is an agent task (D8): no record holds its id, so its life is read off the task.
+    const task = run === null ? this.taskRunOf(runId) : null
+    const life = WorktreeAgentTasks.lifeOf(run, task)
+    if (life === 'live' || life === 'starting') return false
     // Reconciliation judges gates before it captures ended runs. Commit recovery and revision
     // receipts need that saved output, including a settled failure to capture it.
     if (run !== null && !parent.scriptRuns?.some((entry) => entry.runId === runId)) return false
-    // The resolver's pointer is written before the create writes its record, so a pass between the two
-    // finds no record; while this process drives the action that is a run on its way, not a gone one.
-    if (run === null && this.driving.has(parentId)) return false
+    // The resolver's pointer is written before its task starts, so a pass between the two finds
+    // neither; while this process drives the action that is a run on its way, not a gone one.
+    if (run === null && task === null && this.driving.has(parentId)) return false
     const savedRun = parent.scriptRuns?.find((entry) => entry.runId === runId)
     try {
       if (action.kind !== 'update-main')
@@ -319,7 +322,7 @@ async recoverStep(sessionId: string, entry: SvnStepJournalEntry): Promise<boolea
       }
   }
 
-async resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor })
+async resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor; mergerRunId?: string })
     : Promise<SessionsOpResult<SessionConflictResolved>> {
     let resume = false
     const answer = await this.underDrive<SessionsOpResult<SessionConflictResolved>>(sessionId, async () => {
@@ -556,15 +559,19 @@ private async launchResolver(parent: SessionRecord, action: SessionRecordSvnActi
     if (unsafe.length > 0)
       return this.needs(parent, action, 'conflict',
         `${MainCopyUpdate.listed('svn cannot take the names of these conflicted files', unsafe)}; resolve them in an SVN client, then ${'press Update again'}`)
-    const unavailable = this.resolver.unavailable()
-    if (unavailable !== null)
-      return this.needs(parent, action, 'conflict',
-        `${MainCopyUpdate.listed('conflicts after the update', paths)}; nobody can resolve them here (${unavailable})`)
-    const brief = await this.resolver.briefs.writeBrief(parent.sessionId, action.actionId,
-      SvnResolverLauncher.briefOf({ kind: action.kind, title: parent.title, root: action.root, paths }))
+    const text = SvnResolverLauncher.briefOf({ kind: action.kind, title: parent.title, root: action.root, paths })
+    const brief = await this.resolver.briefs.writeBrief(parent.sessionId, action.actionId, text)
     if (!brief.ok)
       return this.needs(parent, action, 'conflict',
         `${MainCopyUpdate.listed('conflicts after the update', paths)}; the brief for a resolver could not be written (${brief.detail})`)
+    // Every driver is asked (D15, V12): a machine without Claude still resolves on Codex.
+    const choice = await this.taskChoice()
+    const draft = SvnResolverLauncher.draftOf({ parentId: parent.sessionId, root: action.root, paths, brief: text,
+      briefFile: this.resolver.briefs.briefPathOf(parent.sessionId, action.actionId) })
+    const proposal = await WorktreeAgentTasks.propose(parent, draft, choice, 'fallback')
+    if (!proposal.ok)
+      return this.needs(parent, action, 'conflict',
+        `${MainCopyUpdate.listed('conflicts after the update', paths)}; nobody can resolve them here (${proposal.reasons.join('; ')})`)
     const runId = this.newId()
     const pointed: SessionRecordSvnAction = {
       ...action,
@@ -576,22 +583,11 @@ private async launchResolver(parent: SessionRecord, action: SessionRecordSvnActi
       retryAt: undefined,
     }
     if (!await this.write(parent, pointed)) return
-    // The resolver's row speaks from here, and its create takes a while.
+    // The resolver's row speaks from here, and its start takes a while.
     if (this.steps.clear(parent.sessionId)) this.changed()
-    const spec = SvnResolverLauncher.specOf(parent, { root: action.root, briefFile: this.resolver.briefs.briefPathOf(parent.sessionId, action.actionId) })
-    const created = await this.createResolver(spec, {
-      sessionId: runId,
-      oneShot: true,
-      permission: 'accept-edits',
-      scriptOf: SessionScriptDefinitions.linkOf(parent.sessionId, 'after', 'svn-resolve', 'resolver'),
-    })
+    const created = await this.startRun({ ...draft, ...proposal.value }, runId)
     if (created.ok) return
-    // An undecided refusal leaves the resolver pending, and the reconciler starts it under the same
-    // id; taking the pointer back then would leave an agent in the worktree that nothing judges.
-    if (ScriptRunLauncher.replayArmed(this.records.get(runId))) {
-      this.report(`Session ${parent.sessionId}: the conflict resolver could not be started yet (${created.detail}); it is retried`)
-      return
-    }
+    // A refused start stores no task, so nothing will run under the pointer: the person settles the files.
     const latest = this.records.get(parent.sessionId)
     const now = latest?.svnAction
     if (!latest || now?.actionId !== action.actionId || now.runId !== runId || now.verdict !== undefined) return
@@ -642,7 +638,7 @@ private async recordUpdate(parent: SessionRecord, action: SessionRecordSvnAction
       return
     }
     const revision = await this.svn.revisionOf(action.root)
-    if (!revision.ok) return this.needs(parent, action, 'svn-failed', revision.detail)
+    if (!revision.ok) return this.needs(parent, action, 'svn-failed', MainCopyUpdate.failureReasonOf(action.root, revision))
     const by = action.requestedBy === 'window' ? 'person' : 'agent'
     // The revision each root of the main copy was updated to, the external mounts among them: a result
     // that published only to an external holds that mount's revision, not the root's (UA1-J13-7).
@@ -749,7 +745,13 @@ private static listed(what: string, paths: readonly string[]): string {
 
   private async failed(sessionId: string, action: SessionRecordSvnAction, error: unknown): Promise<void> {
     const parent = this.records.get(sessionId)
-    if (parent !== null) await this.needs(parent, action, 'svn-failed', ErrorText.of(error))
+    if (parent !== null) await this.needs(parent, action, 'svn-failed', MainCopyUpdate.failureReasonOf(action.root, { detail: ErrorText.of(error) }))
+  }
+
+  private static failureReasonOf(root: string, failure: { code?: string; detail: string }): string {
+    if (failure.code === 'not-a-working-copy' || /E155007|is not a working copy/i.test(failure.detail))
+      return `${root} is not an SVN working copy.`
+    return failure.detail
   }
 
   private async needs(parent: SessionRecord, action: SessionRecordSvnAction, kind: SvnActionNeed, reason: string): Promise<void> {
@@ -764,9 +766,9 @@ private static listed(what: string, paths: readonly string[]): string {
     if (kind === null) throw new Error('Unsupported UPDATE command')
     if (kind === 'update' && action.updateProtection === undefined) action = await this.protect(parent, action)
     const base = await this.svn.revisionOf(action.root)
-    if (!base.ok) return this.needs(parent, action, 'svn-failed', base.detail)
+    if (!base.ok) return this.needs(parent, action, 'svn-failed', MainCopyUpdate.failureReasonOf(action.root, base))
     const target = kind === 'update' ? await this.svn.headRevisionOf(action.root) : null
-    if (target !== null && !target.ok) return this.needs(parent, action, 'svn-failed', target.detail)
+    if (target !== null && !target.ok) return this.needs(parent, action, 'svn-failed', MainCopyUpdate.failureReasonOf(action.root, target))
     const next = { ...action, baseRevision: base.value, runId: undefined, verdict: undefined, retryAt: undefined, needs: undefined }
     const args = kind === 'update' ? ['update', '-r', String(target!.value), '--accept', 'postpone', '--', '.']
       : kind === 'cleanup' ? ['cleanup', '--', '.'] : ['diff', '--old', '.@BASE', '--new', '.', '--', ...(action.conflicts?.paths ?? []).slice(0, MainCopyUpdate.diffPathsConst)]
@@ -790,7 +792,7 @@ private static listed(what: string, paths: readonly string[]): string {
 
   private async protect(parent: SessionRecord, action: SessionRecordSvnAction): Promise<SessionRecordSvnAction> {
     const before = await this.svn.status(action.root)
-    if (!before.ok) throw new Error(before.detail)
+    if (!before.ok) throw new Error(MainCopyUpdate.failureReasonOf(action.root, before))
     const landed = this.records.list().flatMap((record) => {
       const landing = LandedRows.landingOf(record)
       return landing !== null && PathCompare.comparable(landing.mainCopy) === PathCompare.comparable(action.root) ? landing.landed : []

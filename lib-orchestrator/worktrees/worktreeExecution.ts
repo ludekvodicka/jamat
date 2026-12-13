@@ -2,6 +2,9 @@ import type { CommitMessageSource, CommitMessageFinding } from '../svn/svnCommit
 import type { SessionRecordScriptStep } from '../sessionManager/sessionScriptTypes'
 import type { SvnActionVerdict, SvnActionConflicts, SvnActionFixed, SvnActionMerger, SvnActionNotice, SvnActionRoot, SvnLabelledRevision, SvnFinishWorktreeResult, SvnActionPass } from './worktreeContracts'
 
+/** What Finish does with the worktree and its session after publishing. Absent on disk means `'remove'`. */
+export type FinishEnding = 'remove' | 'keep' | 'continue'
+
 /** A press that has to stop the run of the current step before it goes on. */
 export type WorktreeStopPress = 'back-to-work' | 'keep' | 'discard' | 'commit'
 
@@ -12,6 +15,12 @@ export interface WorktreeExecution {
   stopRefusedPress?: WorktreeStopPress
   updateProtection?: { before: string[]; overlaps: string[]; saved: string[] }
   neverStartedReason?: string
+  /**
+   * What Finish does after verified publication: `'remove'` (or absent) removes the worktree and ends
+   * the session, `'keep'` keeps the worktree and worker, `'continue'` removes the worktree and
+   * switches the session into the main copy.
+   */
+  ending?: FinishEnding
   removalLines?: string[]
   flowVersion?: 1
   commit?: { selection: string[]; message: string; messageSource?: CommitMessageSource; acknowledgedFindings?: CommitMessageFinding[]; hashes: Record<string, string>; preparedAdds?: string[]; files?: { targetsFile: string; messageFile: string } }

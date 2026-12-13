@@ -11,6 +11,7 @@ import type { AccountAgentId, AccountId, AccountIdentity, AccountLaunchSettings,
 import { LoginLinkCapture } from './profiles/loginLinkCapture'
 import { ProfileProvisioner } from './profiles/profileProvisioner'
 import type { AgentProfileSpec, IdentityProbe } from './profiles/profileShareTable'
+import { QuotaRoutes, type AccountRouteView } from './quotaRoutes'
 
 export interface StoredAccount {
   id: AccountId
@@ -59,6 +60,7 @@ export class AgentAccounts {
   private readonly problems = new Map<AccountId, string>()
   private readonly probes = new Map<string, { at: number; result: Promise<IdentityProbe | null> }>()
   private spend: { at: number; samples: Promise<readonly RateSample[]> } | null = null
+  private homesSync: Promise<void> = Promise.resolve()
 
   constructor(deps: AgentAccountsDeps) {
     this.deps = deps
@@ -313,12 +315,40 @@ export class AgentAccounts {
     })
   }
 
+  /**
+   * The quota routes of the active source logins (`QuotaRoutes`), never part of `list()`: a route is
+   * no profile to launch, switch to or remove. A route carries `defaultChoice` when the account choice
+   * of its served agent, with the routes among the candidates, picks it.
+   */
+  async routes(): Promise<readonly AccountRouteView[]> {
+    const listed = await this.list()
+    const sourceRates = this.deps.rates?.() ?? []
+    // A route without a reading of its pool would only count as an unread account in the pool.
+    const routes = QuotaRoutes.usable(listed).filter(route => QuotaRoutes.read(route, sourceRates))
+    if (routes.length === 0) return []
+    const views = routes.map(route => QuotaRoutes.viewOf(route))
+    const rates = [...sourceRates, ...routes.flatMap(route => QuotaRoutes.rateOf(route, sourceRates) ?? [])]
+    const now = Date.now()
+    const candidates = [...listed, ...views]
+    const burns = await this.burns(candidates, now)
+    for (const view of views) {
+      const quota = accountQuota(rates.find(rate => rate.key.agentId === view.agentId && rate.key.accountId === view.accountId))
+      if (quota !== null) view.quota = quota
+    }
+    for (const agentId of new Set(views.map(view => view.agentId))) {
+      const choice = chooseDefault(agentId, candidates, rates, burns, now)
+      const chosen = views.find(view => view.agentId === agentId && view.accountId === choice.accountId)
+      if (chosen) chosen.defaultChoice = { noFreeAccount: choice.noFreeAccount, resetsAt: choice.resetsAt ?? null }
+    }
+    return views
+  }
+
   /** Each account's weekly spend per hour over the last day and three hours; samples are read at most once a minute. */
   private async burns(accounts: readonly AccountView[], now: number): Promise<readonly AccountBurn[]> {
     if (!this.deps.history) return []
     if (!this.spend || now - this.spend.at >= 60_000)
       this.spend = { at: now, samples: this.deps.history({ from: now - 24 * 3_600_000, to: now })
-        .then(samples => [...samples].sort((a, b) => a.at - b.at)).catch((): readonly RateSample[] => []) }
+        .then(samples => [...samples, ...QuotaRoutes.samplesOf(samples)].sort((a, b) => a.at - b.at)).catch((): readonly RateSample[] => []) }
     const samples = await this.spend.samples
     return accounts.map(account => {
       const key = { agentId: account.agentId, accountId: account.accountId }
@@ -331,8 +361,20 @@ export class AgentAccounts {
   }
 
   async launchEnv(agentId: AccountAgentId, accountId: AccountId, cwd?: string, settings?: AccountLaunchSettings): Promise<Record<string, string>> {
-    if (accountId === 'main') return {}
-    return this.prepareProfile(agentId, accountId, true, cwd, settings)
+    const env = accountId === 'main' ? {} : await this.prepareProfile(agentId, accountId, true, cwd, settings)
+    await this.syncHomes(agentId)
+    return env
+  }
+
+  /** One sync at a time, since two launches would otherwise rewrite the same files together. */
+  private syncHomes(agentId: AccountAgentId): Promise<void> {
+    const spec = this.specs.get(agentId)
+    if (spec?.syncHomes === undefined) return Promise.resolve()
+    const homes = this.homesOf(agentId)
+    const sync = spec.syncHomes.bind(spec)
+    // The shared knowledge only spares the person a question in the agent; a home it could not update never refuses a launch.
+    this.homesSync = this.homesSync.then(() => sync(homes)).catch(() => {})
+    return this.homesSync
   }
 
   private async prepareProfile(agentId: AccountAgentId, accountId: AccountId, requireIdentity: boolean, cwd?: string,

@@ -11,6 +11,7 @@ export class TabControlTask {
       case 'subagent': return task.subagentId
       case 'shell': return task.shellId
       case 'script': return task.runId
+      case 'agent-task': return task.taskId
       default: throw new Error(`Unknown session task: ${JSON.stringify(task satisfies never)}`)
     }
   }

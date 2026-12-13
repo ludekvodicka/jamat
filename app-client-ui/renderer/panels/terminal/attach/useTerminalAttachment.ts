@@ -12,6 +12,7 @@ import { type TerminalTarget, TerminalTargetCodec } from "../../../../shared/ter
 import { UiSettings } from "../../../../shared/uiSettings"
 import { UiSettingsStore } from "../../../uiSettings/uiSettingsStore"
 import { TerminalBufferScan } from "../menu/terminalBufferScan"
+import { TerminalSlashCommand } from "../menu/terminalSlashCommand"
 import { TerminalClipboard } from "../input/terminalClipboard"
 import { TerminalInterrupt } from "../input/terminalInterrupt"
 import { TerminalKeyGate } from "../input/terminalKeyGate"
@@ -20,6 +21,7 @@ import { TerminalWheelRepeat } from "../input/terminalWheelRepeat"
 import { TerminalOutput } from "./terminalOutput"
 import { type TerminalRefusalCode, type TerminalAttachTransport, TerminalTransports } from "./terminalTransport"
 import { type TerminalAgentId, TerminalPromptNewline } from "../input/terminalPromptNewline"
+import { TerminalPromptSubmit } from "../input/terminalPromptSubmit"
 import { TerminalLinks } from "../view/terminalLinks"
 import { TerminalTheme } from "../view/terminalTheme"
 import { TerminalUnicode } from "../view/terminalUnicode"
@@ -49,8 +51,10 @@ interface TerminalMenuContextBase {
   /** This click. A menu drawn for the one before it is a component instance that has been dropped. */
   clickId: string
   position: { x: number; y: number }
-  /** Read at the click: the menu is drawn once and does not ask again. */
-  hasSelection: boolean
+  /** The selected text, read at the click: the menu is drawn once and does not ask again. */
+  selection: string
+  /** The agent command under the click, such as `/commit-svn`, or null. */
+  command: string | null
   paste: () => void
   pasteAsText: () => void
   copySelection: () => void
@@ -316,6 +320,8 @@ export function useTerminalAttachment(
     terminal.attachCustomKeyEventHandler((event) =>
     {
       if (!TerminalKeyGate.allowXterm(event)) return false
+      // Only told, never taken: the Enter still reaches the agent through xterm below.
+      if (TerminalPromptSubmit.isSubmit(event, readAgentRef.current())) void window.appClient.attention.submitted()
       const scrollLines = TerminalViewportScroll.linesOf(
         event,
         terminal.buffer.active.type,
@@ -444,7 +450,9 @@ export function useTerminalAttachment(
       const common: TerminalMenuContextBase = {
         clickId: crypto.randomUUID(),
         position: { x: event.clientX, y: event.clientY },
-        hasSelection: terminal.getSelection().length > 0,
+        selection: terminal.getSelection(),
+        // The single-row run first: a command is never wrapped, and a stitch could join it to the next row.
+        command: TerminalSlashCommand.of(capture.fallbackToken ?? capture.token),
         paste: () => { void pasteIn() },
         pasteAsText: () => { void pasteAsText() },
         copySelection: () =>

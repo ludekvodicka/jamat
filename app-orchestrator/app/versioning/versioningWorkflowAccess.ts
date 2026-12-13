@@ -61,7 +61,9 @@ export class VersioningWorkflowAccess implements VersioningWorkflowPort {
     if (request.reviewVersion === undefined && snapshot.revision !== request.revision)
       return 'Session actions changed. Read the current Finish before approving.'
     const section = this.sections(draft.sessionId).find((entry) => entry.workflowId === request.workflowId)
-    if (!section?.open || !section.actions.some((action) => action.id === request.actionId && action.requiresCommit)
+    const requestedEnding = request.agreement.ending ?? (request.agreement.keepWorktree === true ? 'keep' : 'remove')
+    if (!section?.open || !section.actions.some((action) => action.id === request.actionId && action.requiresCommit
+      && (action.ending ?? (action.keepWorktree === true ? 'keep' : 'remove')) === requestedEnding)
       || !section.rounds.some((round) => round.steps.some((step) => step.state === 'waits' && step.body?.kind === 'commit'
         && step.body.vcs === draft.vcs && PathCompare.comparable(step.body.scopeRoot) === PathCompare.comparable(draft.scopeRoot))))
       return 'This review no longer belongs to the waiting Finish. Read Session actions again.'

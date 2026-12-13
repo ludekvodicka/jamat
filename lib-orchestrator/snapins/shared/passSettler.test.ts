@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SessionInfo, WorktreeResultDto } from '../../sessionManager/sessionManagerApi.types'
 import { PassInbox, type PassEvent } from './passInbox'
-import { SnapinTestRig } from './snapinTestFixtures'
+import { SnapinGate, SnapinTestRig } from './snapinTestFixtures'
 import type { AttemptRecord } from './snapinContract'
 
 describe('pass settlement', () => {
@@ -137,15 +137,15 @@ describe('pass settlement', () => {
 
   it('drains a done event arriving during the evidence read before ending a vanished worker', async () => {
     const a = await rig.attempt({ goneObservedAt: rig.now - 120_000 })
-    let finish!: () => void
+    const gate = new SnapinGate()
     vi.mocked(rig.definitions[0]!.evidence).mockImplementationOnce(async () => {
-      await new Promise<void>((resolve) => { finish = resolve })
+      await gate.hold()
       return { published: false }
     })
     const ticking = rig.tick()
-    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    await gate.reached
     await event(a, { kind: 'done', at: rig.now, outcome: 'ready', detail: 'review' })
-    finish(); await ticking
+    gate.release(); await ticking
     expect(rig.store().current.attempts[0]).toMatchObject({ phase: 'review', appliedThrough: 1 })
   })
 
@@ -154,5 +154,20 @@ describe('pass settlement', () => {
     await event(a, { kind: 'working', at: rig.now }); await rig.tick()
     expect(rig.store().current.attempts[0]).toMatchObject({ phase: 'ended', appliedThrough: 1 })
     expect((await rig.manager['kinds'].get('test')!.log.read()).some((line) => line.text.endsWith(': working'))).toBe(true)
+  })
+
+  it('ends a WT attempt with ended evidence immediately without waiting for the 30s evidence throttle', async () => {
+    const a = await rig.attempt({ mode: 'wt', phase: 'review', leaseHeld: false })
+    const session = worker(a, 'active')
+    await rig.tick()
+    expect(rig.store().current.attempts[0]?.phase).toBe('review')
+    vi.mocked(rig.definitions[0]!.evidence).mockResolvedValue({ ended: 'partial' })
+    rig.now += 1_000
+    await rig.tick()
+    expect(rig.store().current.attempts[0]?.phase).toBe('review')
+    session.worktreeView!.phase = 'removed'
+    rig.now += 1_000
+    await rig.tick()
+    expect(rig.store().current.attempts[0]).toMatchObject({ phase: 'ended', endedReason: 'partial' })
   })
 })

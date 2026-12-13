@@ -38,8 +38,9 @@ on a big dataset, or automatic light/dark.
 
 | Your job | Use | Fence | Notes |
 |---|---|---|---|
+| How three or more parts of a system relate (project, modules, communication, change, ...) | **`:::diagram`**: free SVG file beside the document + DOT model | `:::diagram{src kind}` around ` ```dot ` | read `Q:/Tooling/agent_extensions/instructions/architecture-diagrams.md` first |
 | Bespoke chart / report / illustration / **anything custom** | **Hand-SVG** | ` ```svg ` | you draw it — see [svg-style.md](./svg-style.md) |
-| System / component architecture, boundaries (VPC, security group) | **Archify** `architecture` | ` ```archify ` | deterministic + themed |
+| Cloud infrastructure with VPC or security-group boundaries | **Archify** `architecture` | ` ```archify ` | deterministic + themed |
 | Interaction / messages over time | **Archify** `sequence` | ` ```archify ` | |
 | Multi-actor process across swimlanes | **Archify** `workflow` | ` ```archify ` | |
 | Data pipeline / movement, PII / classification | **Archify** `dataflow` | ` ```archify ` | |

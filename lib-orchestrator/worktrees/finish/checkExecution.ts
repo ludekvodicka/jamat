@@ -1,5 +1,5 @@
-import { ScriptRunRecords } from '../../sessionManager/worktreeSessionScripts'
-import { SessionScriptDefinitions } from '../../sessionManager/worktreeSessionScripts'
+import { readFile } from 'node:fs/promises'
+import { ScriptLogText, ScriptRunRecords, SessionScriptDefinitions } from '../../sessionManager/worktreeSessionScripts'
 import type { ChecksStep } from './checksStep'
 import type { FinishDriverDeps } from './finishDriver.types'
 import type { FinishState } from './finishState'
@@ -65,8 +65,9 @@ export class CheckExecution {
       await this.checks.recordChanges(sessionId, current.execution!.checkBefore!, await this.state.changedHashes(root))
       await this.deps.commands.accept(root)
       if (execution.verdict.kind === 'failed') {
+        const lastLine = await CheckExecution.lastOutputLineOf(logPath)
         await this.checks.complete(sessionId, { passed: false, logPath, at: this.deps.now() },
-          { check: execution.checks[execution.checkCursor].name, reason: execution.verdict.reason, stopped })
+          { check: execution.checks[execution.checkCursor].name, reason: execution.verdict.reason, stopped, lastLine })
         return false
       }
       await this.state.write(sessionId, (latest) => ({ ...latest, execution: { ...latest.execution!, checkCursor: execution.checkCursor + 1, runId: undefined, verdict: undefined, checkLogPath: logPath } }))
@@ -113,5 +114,10 @@ export class CheckExecution {
     await this.state.writeWithRun(sessionId, run, (latest) => ({ ...latest, execution: { ...latest.execution!, runId, checkStartedAt: this.deps.now() } }))
     await this.deps.runs.launch(run)
     return false
+  }
+
+  private static async lastOutputLineOf(logPath: string): Promise<string | null> {
+    try { return ScriptLogText.lastOutputLineOf(await readFile(logPath, 'utf8')) }
+    catch { return null }
   }
 }

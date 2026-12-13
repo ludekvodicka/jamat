@@ -146,6 +146,20 @@ export class WindowPeers {
         if (!RemoteSessionCommandsContract.operations.some(operation => operation === command.operation)) throw new Error('This session command is not admitted')
         return outbound.execute(endpointId, { ...command, protocol: RemoteControlConst.protocol, requestId: randomUUID() })
       }
+      case 'remote:agent-tasks-list': return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.list', body: {} }))
+      case 'remote:agent-tasks-read': return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.read', body: structuredClone(call.args[1]) }))
+      case 'remote:agent-tasks-answer':
+        this.admit()
+        return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.answer', operationId: randomUUID(), body: structuredClone(call.args[1]) }))
+      case 'remote:agent-tasks-permission':
+        this.admit()
+        return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.permission', operationId: randomUUID(), body: structuredClone(call.args[1]) }))
+      case 'remote:agent-tasks-cancel':
+        this.admit()
+        return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.cancel', operationId: randomUUID(), body: structuredClone(call.args[1]) }))
+      case 'remote:agent-tasks-open-in-terminal':
+        this.admit()
+        return outbound.execute(call.args[0], this.request({ operation: 'agentTasks.openInTerminal', operationId: randomUUID(), body: structuredClone(call.args[1]) }))
       case 'remote:sessions-create': {
         this.admit()
         const [endpointId, spec, operationId] = call.args

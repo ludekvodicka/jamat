@@ -33,6 +33,7 @@ export class SessionWaitAttentionSource implements AttentionSource {
           sessionId: session.sessionId,
           panelId: this.panelIdOf(session.sessionId),
           title: session.tabTitle,
+          endsByPersonOnly: true,
           show: () => this.ports.openWorkflow(session.sessionId, session.tabTitle),
         })
       if (session.script === undefined && session.kind === 'agent' && session.life === 'live' && session.activity === 'waiting')

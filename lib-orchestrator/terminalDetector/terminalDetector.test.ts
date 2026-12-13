@@ -56,11 +56,25 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
 
     const result = await subject.detect('s1', capture('src/report.md'))
 
-    expect(result.detections).to.have.length(1)
+    expect(result.detections).toHaveLength(1)
     const detection = result.detections[0]
-    expect(detection.kind).to.equal('file')
-    expect(subject.pathOf(result.requestId, detection.detectionId))
-      .to.deep.equal({ sessionId: 's1', path: target, kind: 'file', line: null, opensExternally: false })
+    expect(detection.kind).toBe('file')
+    expect('endLine' in detection).toBe(false)
+    expect(subject.pathOf(result.requestId, detection.detectionId)).toStrictEqual({ sessionId: 's1', path: target, kind: 'file', line: null, opensExternally: false })
+  })
+
+  it('includes endLine on a file detection when the token names a line range', async () => {
+    const root = workspace(['instructions/writing-rules.md'])
+    const target = join(root, 'instructions', 'writing-rules.md')
+    const subject = detector(root)
+
+    const result = await subject.detect('s1', capture(`${target.replace(/\\/g, '/')}:68-74`))
+
+    expect(result.detections).toHaveLength(1)
+    const detection = result.detections[0]
+    if (detection.kind !== 'file') throw new Error('expected a file detection')
+    expect(detection).toEqual(expect.objectContaining({ path: target, line: 68, endLine: 74 }))
+    expect(subject.pathOf(result.requestId, detection.detectionId)).toStrictEqual({ sessionId: 's1', path: target, kind: 'file', line: 68, opensExternally: false })
   })
 
   /**
@@ -76,14 +90,14 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const detection = result.detections[0]
 
     if (detection.kind !== 'file') throw new Error('expected a file detection')
-    expect(detection.opensExternally).to.equal(true)
-    expect(subject.pathOf(result.requestId, detection.detectionId)?.opensExternally).to.equal(true)
+    expect(detection.opensExternally).toBe(true)
+    expect(subject.pathOf(result.requestId, detection.detectionId)?.opensExternally).toBe(true)
 
     const plain = await subject.detect('s1', capture('docs/report.md'))
     const other = plain.detections[0]
     if (other.kind !== 'file') throw new Error('expected a file detection')
-    expect(other.opensExternally).to.equal(false)
-    expect(subject.pathOf(plain.requestId, other.detectionId)?.opensExternally).to.equal(false)
+    expect(other.opensExternally).toBe(false)
+    expect(subject.pathOf(plain.requestId, other.detectionId)?.opensExternally).toBe(false)
   })
 
   /** The extension is read however it was printed: a shell prints what the filesystem holds. */
@@ -95,8 +109,7 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const detection = result.detections[0]
 
     if (detection.kind !== 'directory') throw new Error('expected a directory detection')
-    expect(detection.children.map((child) => [child.name, child.opensExternally]))
-      .to.deep.equal([['a.md', false], ['manual.PDF', true]])
+    expect(detection.children.map((child) => [child.name, child.opensExternally])).toStrictEqual([['a.md', false], ['manual.PDF', true]])
   })
 
   /** A directory named `notes.pdf` is still a directory, and the desktop is not how one opens. */
@@ -107,8 +120,8 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const result = await subject.detect('s1', capture(join(root, 'notes.pdf')))
     const detection = result.detections[0]
 
-    expect(detection.kind).to.equal('directory')
-    expect(subject.pathOf(result.requestId, detection.detectionId)?.opensExternally).to.equal(false)
+    expect(detection.kind).toBe('directory')
+    expect(subject.pathOf(result.requestId, detection.detectionId)?.opensExternally).toBe(false)
   })
 
   it('reads a detected directory and gives every child its own id', async () => {
@@ -118,12 +131,11 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const result = await subject.detect('s1', capture(join(root, 'src')))
     const detection = result.detections[0]
 
-    expect(detection.kind).to.equal('directory')
+    expect(detection.kind).toBe('directory')
     if (detection.kind !== 'directory') throw new Error('expected a directory detection')
-    expect(detection.children.map((child) => child.name)).to.deep.equal(['a.md', 'b.md'])
-    expect(detection.childrenTruncated).to.equal(false)
-    expect(subject.pathOf(result.requestId, detection.children[0].detectionId))
-      .to.include({ path: join(root, 'src', 'a.md'), kind: 'file' })
+    expect(detection.children.map((child) => child.name)).toStrictEqual(['a.md', 'b.md'])
+    expect(detection.childrenTruncated).toBe(false)
+    expect(subject.pathOf(result.requestId, detection.children[0].detectionId)).toEqual(expect.objectContaining({ path: join(root, 'src', 'a.md'), kind: 'file' }))
   })
 
   it('caps the children it lists and says it did', async () => {
@@ -135,8 +147,8 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const detection = (await subject.detect('s1', capture(join(root, 'src')))).detections[0]
 
     if (detection.kind !== 'directory') throw new Error('expected a directory detection')
-    expect(detection.children).to.have.length(TerminalDetectorLimits.directoryChildrenMax)
-    expect(detection.childrenTruncated).to.equal(true)
+    expect(detection.children).toHaveLength(TerminalDetectorLimits.directoryChildrenMax)
+    expect(detection.childrenTruncated).toBe(true)
   })
 
   it('takes the selection as a second token and does not repeat the same one', async () => {
@@ -146,8 +158,8 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const both = await subject.detect('s1', capture('a.md', 'b.md'))
     const same = await subject.detect('s1', capture('a.md', 'a.md'))
 
-    expect(both.detections).to.have.length(2)
-    expect(same.detections).to.have.length(1)
+    expect(both.detections).toHaveLength(2)
+    expect(same.detections).toHaveLength(1)
   })
 
   /*
@@ -161,9 +173,9 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
 
     const result = await subject.detect('s1', capture('src/report.mdsrc/other.md', null, 'src/report.md'))
 
-    expect(result.detections.map((detection) => detection.kind)).to.deep.equal(['file'])
+    expect(result.detections.map((detection) => detection.kind)).toStrictEqual(['file'])
     const found = result.detections[0]
-    expect(found.kind === 'file' ? found.path : null).to.equal(join(root, 'src', 'report.md'))
+    expect(found.kind === 'file' ? found.path : null).toBe(join(root, 'src', 'report.md'))
   })
 
   it('carries a :line:col reference into the detection and the hit behind it', async () => {
@@ -172,11 +184,11 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
 
     const result = await subject.detect('s1', capture(`${join(root, 'src', 'report.md')}:42:7`))
 
-    expect(result.detections).to.have.length(1)
+    expect(result.detections).toHaveLength(1)
     const detection = result.detections[0]
     if (detection.kind !== 'file') throw new Error('expected a file detection')
-    expect([detection.path, detection.line, detection.column]).to.deep.equal([join(root, 'src', 'report.md'), 42, 7])
-    expect(subject.pathOf(result.requestId, detection.detectionId)?.line).to.equal(42)
+    expect([detection.path, detection.line, detection.column]).toStrictEqual([join(root, 'src', 'report.md'), 42, 7])
+    expect(subject.pathOf(result.requestId, detection.detectionId)?.line).toBe(42)
   })
 
   it('offers a URL from the surrounding text beside the path detections', async () => {
@@ -190,17 +202,16 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
       contextText: 'wrote a.md, see https://example.com/why for the reason',
     })
 
-    expect(result.detections.map((detection) => detection.kind)).to.deep.equal(['file', 'url'])
+    expect(result.detections.map((detection) => detection.kind)).toStrictEqual(['file', 'url'])
     const url = result.detections[1]
     if (url.kind !== 'url') throw new Error('expected a url detection')
-    expect(subject.pathOf(result.requestId, url.detectionId))
-      .to.include({ path: 'https://example.com/why', kind: 'url' })
+    expect(subject.pathOf(result.requestId, url.detectionId)).toEqual(expect.objectContaining({ path: 'https://example.com/why', kind: 'url' }))
   })
 
   it('detects nothing at all when the session is unknown and the token is relative', async () => {
     const subject = detector(null)
 
-    expect((await subject.detect('gone', capture('src/report.md'))).detections).to.deep.equal([])
+    expect((await subject.detect('gone', capture('src/report.md'))).detections).toStrictEqual([])
   })
 
   it('asks the change log with the session working context', async () => {
@@ -215,8 +226,8 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
 
     const result = await subject.detect('s1', capture('cut\\report.md'))
 
-    expect(seen).to.deep.equal({ sessionId: 's1', cwd: root, agent: null })
-    expect(result.detections[0].kind).to.equal('file')
+    expect(seen).toStrictEqual({ sessionId: 's1', cwd: root, agent: null })
+    expect(result.detections[0].kind).toBe('file')
   })
 
   it('forgets a request once its time is up', async () => {
@@ -226,7 +237,7 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const result = await subject.detect('s1', capture('a.md'))
     clock += TerminalDetectorLimits.requestTtlMilliseconds + 1
 
-    expect(subject.pathOf(result.requestId, result.detections[0].detectionId)).to.equal(null)
+    expect(subject.pathOf(result.requestId, result.detections[0].detectionId)).toBe(null)
   })
 
   it('refuses an id that belongs to another request, and an unknown one', async () => {
@@ -236,9 +247,9 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     const first = await subject.detect('s1', capture('a.md'))
     const second = await subject.detect('s1', capture('b.md'))
 
-    expect(subject.pathOf(first.requestId, second.detections[0].detectionId)).to.equal(null)
-    expect(subject.pathOf(first.requestId, 'made-up')).to.equal(null)
-    expect(subject.pathOf('made-up', first.detections[0].detectionId)).to.equal(null)
+    expect(subject.pathOf(first.requestId, second.detections[0].detectionId)).toBe(null)
+    expect(subject.pathOf(first.requestId, 'made-up')).toBe(null)
+    expect(subject.pathOf('made-up', first.detections[0].detectionId)).toBe(null)
   })
 
   it('drops the oldest request once too many are open', async () => {
@@ -249,7 +260,7 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
     for (let index = 0; index < TerminalDetectorLimits.requestsMax; index++)
       await subject.detect('s1', capture('a.md'))
 
-    expect(subject.pathOf(first.requestId, first.detections[0].detectionId)).to.equal(null)
+    expect(subject.pathOf(first.requestId, first.detections[0].detectionId)).toBe(null)
   })
 
   describe('register of proven opens', () => {
@@ -257,23 +268,23 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
       const subject = detector(null)
       subject.markOpened('Q:\\Proj\\src\\a.ts', 'file')
 
-      expect(subject.wasOpened('Q:\\Proj\\src\\a.ts')).to.equal(true)
-      expect(subject.wasOpened('Q:\\Proj\\src\\b.ts')).to.equal(false)
+      expect(subject.wasOpened('Q:\\Proj\\src\\a.ts')).toBe(true)
+      expect(subject.wasOpened('Q:\\Proj\\src\\b.ts')).toBe(false)
     })
 
     it('covers a file inside a directory that was opened', () => {
       const subject = detector(null)
       subject.markOpened('Q:\\Proj\\src', 'directory')
 
-      expect(subject.wasOpened('Q:\\Proj\\src\\deep\\a.ts')).to.equal(true)
-      expect(subject.wasOpened('Q:\\Proj\\other\\a.ts')).to.equal(false)
+      expect(subject.wasOpened('Q:\\Proj\\src\\deep\\a.ts')).toBe(true)
+      expect(subject.wasOpened('Q:\\Proj\\other\\a.ts')).toBe(false)
     })
 
     it('does not let an opened file cover its siblings', () => {
       const subject = detector(null)
       subject.markOpened('Q:\\Proj\\src\\a.ts', 'file')
 
-      expect(subject.wasOpened('Q:\\Proj\\src\\a.ts\\nested.ts')).to.equal(false)
+      expect(subject.wasOpened('Q:\\Proj\\src\\a.ts\\nested.ts')).toBe(false)
     })
 
     it('forgets the least recently opened path once it is full', () => {
@@ -282,7 +293,7 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
       for (let index = 0; index < TerminalDetectorLimits.openedPathsMax; index++)
         subject.markOpened(`Q:\\Proj\\f${index}.ts`, 'file')
 
-      expect(subject.wasOpened('Q:\\Proj\\first.ts')).to.equal(false)
+      expect(subject.wasOpened('Q:\\Proj\\first.ts')).toBe(false)
     })
 
     it('forgets a path nothing asked for within the time limit', () => {
@@ -290,11 +301,11 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
       subject.markOpened('Q:\\Proj\\a.ts', 'file')
 
       clock += TerminalDetectorLimits.openedPathTtlMilliseconds - 1
-      expect(subject.wasOpened('Q:\\Proj\\a.ts')).to.equal(true)
+      expect(subject.wasOpened('Q:\\Proj\\a.ts')).toBe(true)
       clock += TerminalDetectorLimits.openedPathTtlMilliseconds - 1
-      expect(subject.wasOpened('Q:\\Proj\\a.ts')).to.equal(true)
+      expect(subject.wasOpened('Q:\\Proj\\a.ts')).toBe(true)
       clock += TerminalDetectorLimits.openedPathTtlMilliseconds
-      expect(subject.wasOpened('Q:\\Proj\\a.ts')).to.equal(false)
+      expect(subject.wasOpened('Q:\\Proj\\a.ts')).toBe(false)
     })
 
     it('carries a proven open into the next process through its register', async () => {
@@ -305,22 +316,22 @@ describe('lib-orchestrator/terminalDetector/terminalDetector', () => {
 
       // Wait by reading only: a detector's wasOpened writes its proof back, and a poller that loaded the
       // first write would overwrite the second with it.
-      await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).to.have.length(2))
+      await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).toHaveLength(2))
       const next = detector(null, { register: OpenedPathsStore.load(file, () => undefined) })
-      expect(next.wasOpened('E:\\Reports\\a.md')).to.equal(true)
-      expect(next.wasOpened('E:\\Logs\\today.log')).to.equal(true)
-      expect(next.wasOpened('E:\\Reports\\b.md')).to.equal(false)
+      expect(next.wasOpened('E:\\Reports\\a.md')).toBe(true)
+      expect(next.wasOpened('E:\\Logs\\today.log')).toBe(true)
+      expect(next.wasOpened('E:\\Reports\\b.md')).toBe(false)
     })
 
     it('drops a stored open that expired while no process was running', async () => {
       const file = join(workspace([]), 'terminal-opened-paths.json')
       detector(null, { register: OpenedPathsStore.load(file, () => undefined) })
         .markOpened('E:\\Reports\\a.md', 'file')
-      await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).to.have.length(1))
+      await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).toHaveLength(1))
 
       clock += TerminalDetectorLimits.openedPathTtlMilliseconds
       const next = detector(null, { register: OpenedPathsStore.load(file, () => undefined) })
-      expect(next.wasOpened('E:\\Reports\\a.md')).to.equal(false)
+      expect(next.wasOpened('E:\\Reports\\a.md')).toBe(false)
     })
   })
 })

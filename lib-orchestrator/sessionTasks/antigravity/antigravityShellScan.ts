@@ -23,6 +23,8 @@ export interface AntigravityShellFacts {
 export interface AntigravityShellReading {
   shells: readonly AntigravityShellFacts[]
   olderFinished: number
+  /** When the person last prompted the agent (`USER_INPUT`); null when the scan has seen none. */
+  lastPromptAt: number | null
   catchingUp: boolean
 }
 
@@ -41,6 +43,7 @@ interface ScanState {
   shells: Map<string, AntigravityShellFacts>
   droppedFinished: number
   earlyEnds: Map<string, AntigravityTaskEnd>
+  lastPromptAt: number | null
 }
 
 /**
@@ -52,6 +55,8 @@ interface ScanState {
  * with `GENERIC` rows naming `Task "<conversationId>/<task-N>" cancelled.`, and delivers their
  * completion or cancellation as `SYSTEM_MESSAGE` rows naming
  * `Task id "<conversationId>/<task-N>" finished with result:` or `was canceled with result:`.
+ * Such a message wakes the agent, so a shell started after the person's latest `USER_INPUT` is one
+ * the agent waits on; an `ask_question` answer arrives as `GENERIC` inside the turn and is no prompt.
  */
 export class AntigravityShellScan {
   static readonly maxBytesPerCallConst = 4 * 1024 * 1024
@@ -195,9 +200,15 @@ export class AntigravityShellScan {
       || line.includes('was cancelled with result:')
       || line.includes('cancelled.')
       || line.includes('canceled.')
+      || line.includes('"USER_INPUT"')
   }
 
   private static apply(state: ScanState, record: Record<string, unknown>): void {
+    if (record['type'] === 'USER_INPUT') {
+      const at = AntigravityShellScan.timeOf(record['created_at'])
+      if (at !== null && (state.lastPromptAt === null || at > state.lastPromptAt)) state.lastPromptAt = at
+      return
+    }
     if (record['type'] === 'PLANNER_RESPONSE' && Array.isArray(record['tool_calls'])) {
       for (const item of record['tool_calls']) {
         const call = JsonShape.record(item)
@@ -319,6 +330,7 @@ export class AntigravityShellScan {
     return {
       shells: [...state.shells.values()].map((shell) => ({ ...shell, end: shell.end === null ? null : { ...shell.end } })),
       olderFinished: state.droppedFinished,
+      lastPromptAt: state.lastPromptAt,
       catchingUp: state.offset < size,
     }
   }
@@ -334,6 +346,7 @@ export class AntigravityShellScan {
       shells: new Map(),
       droppedFinished: 0,
       earlyEnds: new Map(),
+      lastPromptAt: null,
     }
   }
 }

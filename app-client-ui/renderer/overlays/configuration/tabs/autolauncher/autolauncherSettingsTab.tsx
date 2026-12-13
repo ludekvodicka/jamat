@@ -1,6 +1,12 @@
 import type { AutolauncherSnapshot } from "../../../../../shared/autolauncher"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import {
+  SettingsPage,
+  SettingsPageHeader,
+  SettingsStatusFooter,
+  SettingsStatusPill,
+} from "../../settingsPrimitives"
 import { useAutolauncherSettings } from "./useAutolauncherSettings"
 import { AutolauncherTargetDetails, AutolauncherTargetEditor } from "./autolauncherTargetEditor"
 import "./autolauncherSettings.css"
@@ -17,66 +23,145 @@ export function AutolauncherSettingsTab(props: ConfigurationTabProps): React.JSX
     || !!state.inspection.warning && !state.selection.temporaryPathConfirmed
 
   return (
-    <div className="jamat-configuration-autolauncher">
+    <SettingsPage
+      className="jamat-configuration-autolauncher"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Devices & Network"
+          title="Autolauncher"
+          description="Start this Jamat remotely from the Jamat relay even when Jamat is closed (Windows UAC on apply)."
+          action={(
+            <button className="jamat-configuration__button" type="button" disabled={busy} onClick={refresh}>
+              Refresh status
+            </button>
+          )}
+        />
+      )}
+      footer={(
+        <SettingsStatusFooter>
+          You must remain signed in to Windows. Enabling, updating or disabling Autolauncher may show a Windows administrator permission prompt (UAC).
+        </SettingsStatusFooter>
+      )}
+    >
       <ConfigurationSection title="Remote startup">
-        <p className="jamat-configuration-autolauncher__note">
-          Start this Jamat from the Jamat relay, even when Jamat is closed. Autolauncher
-          starts when you sign in to Windows and keeps running independently of Jamat.
-        </p>
-        <p className="jamat-configuration-autolauncher__note">
-          You must remain signed in to Windows. Enabling, updating or disabling Autolauncher
-          may show a Windows administrator permission prompt (UAC).
-        </p>
-        {snapshot === null && <p role="status">Reading Autolauncher status…</p>}
+        {snapshot === null && (
+          <p className="jamat-configuration-autolauncher__status-line" role="status">Reading Autolauncher status…</p>
+        )}
         {snapshot !== null && !snapshot.supported && (
           <p className="jamat-configuration-autolauncher__note">Autolauncher is available on Windows only.</p>
         )}
         {snapshot !== null && (
-          <dl className="jamat-configuration-autolauncher__details">
-            <dt>Installation</dt><dd>{installationText(snapshot)}</dd>
-            <dt>Launcher</dt><dd>{snapshot.running ? "Running" : "Stopped"}</dd>
-            <dt>MiniWol connection</dt><dd>{snapshot.connectionReady ? "Configured" : "Invitation required"}</dd>
-            {snapshot.launcherUrl !== null && <><dt>Launcher address</dt><dd>{snapshot.launcherUrl}</dd></>}
-          </dl>
+          <>
+            <div className="jamat-configuration-autolauncher__summary">
+              <div className="jamat-configuration-autolauncher__stat">
+                <span className="jamat-configuration-autolauncher__stat-label">Installation</span>
+                <SettingsStatusPill tone={snapshot.installedForThisProfile ? "ok" : snapshot.installed ? "attention" : "neutral"} dot>
+                  {installationText(snapshot)}
+                </SettingsStatusPill>
+              </div>
+              <div className="jamat-configuration-autolauncher__stat">
+                <span className="jamat-configuration-autolauncher__stat-label">Launcher</span>
+                <SettingsStatusPill tone={snapshot.running ? "ok" : "neutral"} dot>
+                  {snapshot.running ? "Running" : "Stopped"}
+                </SettingsStatusPill>
+              </div>
+              <div className="jamat-configuration-autolauncher__stat">
+                <span className="jamat-configuration-autolauncher__stat-label">MiniWol connection</span>
+                <SettingsStatusPill tone={snapshot.connectionReady ? "accent" : "attention"}>
+                  {snapshot.connectionReady ? "Configured" : "Invitation required"}
+                </SettingsStatusPill>
+              </div>
+            </div>
+            {snapshot.launcherUrl !== null && (
+              <dl className="jamat-configuration-autolauncher__details">
+                <dt>Launcher address</dt><dd>{snapshot.launcherUrl}</dd>
+              </dl>
+            )}
+          </>
         )}
       </ConfigurationSection>
+
       {snapshot !== null && (
-        <ConfigurationSection title="This Jamat">
+        <details className="jamat-configuration-autolauncher__details-box">
+          <summary className="jamat-configuration-autolauncher__details-trigger">
+            <span>Profile &amp; installed target details</span>
+            <span className="jamat-configuration-autolauncher__details-meta">
+              {snapshot.installedTarget ? "Profile & installed" : "Profile"}
+            </span>
+          </summary>
+          <div className="jamat-configuration-autolauncher__details-body">
+            <p className="jamat-configuration-autolauncher__note">
+              The selected target uses this profile and runtime channel.
+            </p>
+            <dl className="jamat-configuration-autolauncher__details">
+              <dt>Profile directory</dt><dd>{snapshot.target.configDir}</dd>
+              <dt>Profile identity</dt><dd>{snapshot.target.configIdentity}</dd>
+              <dt>Runtime channel</dt><dd>{channelText(snapshot.target.runtimeChannel)}</dd>
+            </dl>
+            {snapshot.installedTarget && (
+              <AutolauncherTargetDetails view={snapshot.installedTarget} />
+            )}
+          </div>
+        </details>
+      )}
+
+      {snapshot?.currentTarget.recipe && (
+        <ConfigurationSection
+          title="Selected target"
+          headerAction={state.inspection
+            ? (
+              <SettingsStatusPill
+                tone={state.inspection.availability.state === "available" ? "ok" : "danger"}
+              >
+                {state.inspection.availability.state === "available" ? "Available" : state.inspection.availability.state}
+              </SettingsStatusPill>
+            )
+            : undefined}
+        >
+          <AutolauncherTargetEditor
+            snapshot={snapshot}
+            recipe={state.selection?.recipe ?? snapshot.currentTarget.recipe}
+            disabled={locked}
+            onChange={setRecipe}
+          />
+          {state.checking && (
+            <p className="jamat-configuration-autolauncher__status-line">Checking target…</p>
+          )}
+          {state.inspection && <AutolauncherTargetDetails view={state.inspection} />}
+          {state.inspection?.warning && (
+            <div className="jamat-configuration-autolauncher__warning">
+              <p>{state.inspection.warning}</p>
+              <label className="jamat-configuration-autolauncher__checkbox">
+                <input
+                  type="checkbox"
+                  disabled={locked}
+                  checked={state.selection?.temporaryPathConfirmed ?? false}
+                  onChange={(event) => confirmTemporary(event.target.checked)}
+                />
+                Keep this exact temporary location
+              </label>
+            </div>
+          )}
           <p className="jamat-configuration-autolauncher__note">
-            The selected target uses this profile and runtime channel.
+            Applying a target updates the installed launcher and may show Windows UAC. The existing pairing and key are kept.
           </p>
-          <dl className="jamat-configuration-autolauncher__details">
-            <dt>Profile directory</dt><dd>{snapshot.target.configDir}</dd>
-            <dt>Profile identity</dt><dd>{snapshot.target.configIdentity}</dd>
-            <dt>Runtime channel</dt><dd>{channelText(snapshot.target.runtimeChannel)}</dd>
-          </dl>
         </ConfigurationSection>
       )}
-      {snapshot?.installedTarget && <ConfigurationSection title="Installed target">
-        <AutolauncherTargetDetails view={snapshot.installedTarget} />
-      </ConfigurationSection>}
-      {snapshot?.currentTarget.recipe && <ConfigurationSection title="Selected target">
-        <AutolauncherTargetEditor snapshot={snapshot}
-          recipe={state.selection?.recipe ?? snapshot.currentTarget.recipe} disabled={locked} onChange={setRecipe} />
-        {state.checking && <p>Checking target…</p>}
-        {state.inspection && <AutolauncherTargetDetails view={state.inspection} />}
-        {state.inspection?.warning && <div className="jamat-configuration-autolauncher__warning">
-          <p>{state.inspection.warning}</p>
-          <label><input type="checkbox" disabled={locked} checked={state.selection?.temporaryPathConfirmed ?? false}
-            onChange={event => confirmTemporary(event.target.checked)} />Keep this exact temporary location</label>
-        </div>}
-        <p className="jamat-configuration-autolauncher__note">
-          Applying a target updates the installed launcher and may show Windows UAC. The existing pairing and key are kept.
-        </p>
-      </ConfigurationSection>}
+
       <ConfigurationSection title="Setup">
         <label className="jamat-configuration-autolauncher__invitation">
           <span>MiniWol invitation</span>
-          <input type="password" autoComplete="off" spellCheck={false}
+          <input
+            className="jamat-settings-input"
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
             aria-describedby="autolauncher-invitation-hint"
             placeholder="Paste the one-time invitation from the Jamat relay"
-            value={state.invitation} disabled={locked}
-            onChange={(event) => setInvitation(event.target.value)} />
+            value={state.invitation}
+            disabled={locked}
+            onChange={(event) => setInvitation(event.target.value)}
+          />
         </label>
         <p id="autolauncher-invitation-hint" className="jamat-configuration-autolauncher__note">
           Copy a one-time invitation for this PC from the Jamat relay (Nastavit spouštění Jamatu), paste it here, then enable
@@ -99,26 +184,34 @@ export function AutolauncherSettingsTab(props: ConfigurationTabProps): React.JSX
             A MiniWol connection is saved. Retry installation with that connection, or paste a new invitation to replace it.
           </p>
         )}
-        {state.outcome !== null && <p className="jamat-configuration-autolauncher__note" role="status">{state.outcome}</p>}
-        {busy && <p role="status">{pendingText(state.pending, snapshot?.operation ?? "idle")}</p>}
+        {state.outcome !== null && <p className="jamat-settings-success" role="status">{state.outcome}</p>}
+        {busy && (
+          <p className="jamat-configuration-autolauncher__status-line" role="status">
+            {pendingText(state.pending, snapshot?.operation ?? "idle")}
+          </p>
+        )}
         <div className="jamat-configuration__actions">
-          <button className="jamat-configuration__button jamat-configuration__button--primary" type="button"
+          <button
+            className="jamat-configuration__button jamat-configuration__button--primary"
+            type="button"
             disabled={locked || invalidTarget || (!snapshot?.connectionReady && state.invitation.trim().length === 0)}
-            onClick={canRetrySavedConnection ? retrySavedConnection : enable}>
+            onClick={canRetrySavedConnection ? retrySavedConnection : enable}
+          >
             {canRetrySavedConnection ? "Retry with saved connection"
               : otherProfile ? "Replace other profile with this Jamat"
               : snapshot?.installed ? "Apply target and update launcher" : "Enable for this Jamat"}
           </button>
-          <button className="jamat-configuration__button jamat-configuration__button--danger" type="button"
-            disabled={locked || !snapshot?.installed || !snapshot.installedForThisProfile} onClick={disable}>
+          <button
+            className="jamat-configuration__button jamat-configuration__button--danger"
+            type="button"
+            disabled={locked || !snapshot?.installed || !snapshot.installedForThisProfile}
+            onClick={disable}
+          >
             Disable
-          </button>
-          <button className="jamat-configuration__button" type="button" disabled={busy} onClick={refresh}>
-            Refresh status
           </button>
         </div>
       </ConfigurationSection>
-    </div>
+    </SettingsPage>
   )
 }
 

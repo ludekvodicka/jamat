@@ -304,8 +304,9 @@ export class TabWindowRouter implements TabRequestPort
 
   private static shouldFocus(command: TabControlCommand): boolean
   {
-    if (command.kind === "open-session" || command.kind === "open-commit") return command.activate !== false
-    else if (command.kind === "focus-panel" || command.kind === "open-snapin" || command.kind === "open-task" || command.kind === "open-workflow" || command.kind === "open-todos" || command.kind === "open-processes") return true
+    if (command.kind === "open-session" || command.kind === "open-commit") return command.activate !== false && command.raise !== false
+    else if (command.kind === "focus-panel" || command.kind === "open-task" || command.kind === "open-workflow") return command.raise !== false
+    else if (command.kind === "open-snapin" || command.kind === "open-todos" || command.kind === "open-processes") return true
     else if (command.kind === "open-file" || command.kind === "close-panel") return false
     else throw new Error(`Unknown tab control command: ${JSON.stringify(command satisfies never)}`)
   }

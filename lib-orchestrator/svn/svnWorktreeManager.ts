@@ -183,6 +183,35 @@ export class SvnWorktreeManager {
     })
   }
 
+  /**
+   * The URLs mounted below `dir` through `svn:externals`, without peg revisions. A relative definition
+   * resolves against its carrier, so `svn info` runs only for carriers that have one.
+   */
+  async externals(dir: string): Promise<SvnResult<string[]>> {
+    const read = await this.run(dir, ['propget', 'svn:externals', '-R', '--xml', '--', '.'])
+    if (!read.ok) return read
+    return this.attempt(async () => {
+      const root = resolve(dir)
+      const properties = SvnExternalDefinitions.properties(read.value.stdout, root)
+      const definitions = Object.entries(properties).map(([carrier, value]) => ({ carrier, rows: SvnExternalDefinitions.parse(carrier, value) }))
+      const relativeCarriers = definitions.filter(({ rows }) => rows.some((row) => !/^[a-z][a-z\d+.-]*:\/\//i.test(row.url))).map(({ carrier }) => carrier)
+      const carrierInfos = new Map<string, SvnInfoEntry>()
+      // Bounded, so a working copy with many carriers stays below the Windows command-line limit.
+      for (let start = 0; start < relativeCarriers.length; start += 40) {
+        const batch = relativeCarriers.slice(start, start + 40)
+        const info = SvnWorktreeManager.must(await this.run(dir, ['info', '--xml', '--', ...batch.map((carrier) => `${relative(root, carrier) || '.'}@`)]))
+        const entries = SvnWorktreeEvidence.infoEntries(info.stdout)
+        if (entries.length !== batch.length) throw new Error(`svn info did not identify exactly one entry per external carrier of ${dir}`)
+        batch.forEach((carrier, index) => carrierInfos.set(carrier, entries[index]))
+      }
+      return definitions.flatMap(({ carrier, rows }) => rows.map((row) => {
+        const info = carrierInfos.get(carrier)
+        const url = info ? SvnExternalDefinitions.url(row.url, info.url, info.repository) : row.url
+        return SvnExternalDefinitions.peg(url) === undefined ? url : url.slice(0, url.lastIndexOf('@'))
+      }))
+    })
+  }
+
   async changedNames(dir: string): Promise<SvnResult<string[]>> {
     const status = await this.status(dir)
     if (!status.ok) return status

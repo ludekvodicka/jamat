@@ -64,7 +64,7 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
 
       const read = await reader.text(path, await versionOf(reader, path))
 
-      expect(read.kind).to.equal('text')
+      expect(read.kind).toBe('text')
     })
 
     it('refuses one byte past it WITHOUT reading the file', async () => {
@@ -76,13 +76,13 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
 
       const read = await reader.text(path, await versionOf(reader, path))
 
-      expect(read).to.deep.equal({
+      expect(read).toStrictEqual({
         kind: 'too-large',
         size: FileViewerLimits.fullTextBytes + 1,
         limit: FileViewerLimits.fullTextBytes,
       })
       // The whole point of the limit: the bytes never entered this process.
-      expect(vi.mocked(readFile).mock.calls.length).to.equal(0)
+      expect(vi.mocked(readFile).mock.calls.length).toBe(0)
     })
   })
 
@@ -92,14 +92,12 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
       const path = join(cwd, 'a.txt')
       await writeFile(path, 'one')
 
-      expect(await new FileContentReader().text(path, 'some-older-version'))
-        .to.deep.equal({ kind: 'changed' })
+      expect(await new FileContentReader().text(path, 'some-older-version')).toStrictEqual({ kind: 'changed' })
     })
 
     it('says missing for a file that is not there', async () => {
       const cwd = await root()
-      expect(await new FileContentReader().text(join(cwd, 'gone.txt'), null))
-        .to.deep.equal({ kind: 'missing' })
+      expect(await new FileContentReader().text(join(cwd, 'gone.txt'), null)).toStrictEqual({ kind: 'missing' })
     })
 
     it('says binary for NUL bytes and for text that is not UTF-8', async () => {
@@ -110,10 +108,8 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
       const notUtf8 = join(cwd, 'latin.txt')
       await writeFile(notUtf8, Buffer.from([0xc3, 0x28]))
 
-      expect(await reader.text(withNul, await versionOf(reader, withNul)))
-        .to.deep.include({ kind: 'binary' })
-      expect(await reader.text(notUtf8, await versionOf(reader, notUtf8)))
-        .to.deep.include({ kind: 'binary' })
+      expect(await reader.text(withNul, await versionOf(reader, withNul))).toEqual(expect.objectContaining({ kind: 'binary' }))
+      expect(await reader.text(notUtf8, await versionOf(reader, notUtf8))).toEqual(expect.objectContaining({ kind: 'binary' }))
     })
   })
 
@@ -123,10 +119,8 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
       const path = join(cwd, 'a.bin')
       await writeFile(path, Buffer.alloc(8, 1))
 
-      expect(await new FileContentReader().chunk(path, null, -1))
-        .to.deep.include({ kind: 'invalid-range' })
-      expect(await new FileContentReader().chunk(path, null, 1.5))
-        .to.deep.include({ kind: 'invalid-range' })
+      expect(await new FileContentReader().chunk(path, null, -1)).toEqual(expect.objectContaining({ kind: 'invalid-range' }))
+      expect(await new FileContentReader().chunk(path, null, 1.5)).toEqual(expect.objectContaining({ kind: 'invalid-range' }))
     })
 
     it('hands back one chunk at a time and says which one is the last', async () => {
@@ -137,13 +131,13 @@ describe('lib-orchestrator/fileViewer/content/fileContentReader', () => {
       const version = await versionOf(reader, path)
 
       const first = await reader.chunk(path, version, 0)
-      expect(first.kind).to.equal('chunk')
+      expect(first.kind).toBe('chunk')
       if (first.kind !== 'chunk') return
-      expect(first.value.length).to.equal(FileViewerLimits.chunkBytes)
-      expect(first.value.eof).to.equal(false)
+      expect(first.value.length).toBe(FileViewerLimits.chunkBytes)
+      expect(first.value.eof).toBe(false)
 
       const second = await reader.chunk(path, version, first.value.length)
-      expect(second.kind === 'chunk' ? second.value.eof : null).to.equal(true)
+      expect(second.kind === 'chunk' ? second.value.eof : null).toBe(true)
     })
   })
 })

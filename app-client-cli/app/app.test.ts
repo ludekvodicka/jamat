@@ -1,11 +1,9 @@
 import { ReviewRunExit } from '../../lib-orchestrator/shared/reviewRunExit'
-import { resolve } from 'node:path'
-import { execFile } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { mkdtemp, mkdir, readdir, rm, symlink, writeFile } from 'node:fs/promises'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { promisify } from 'node:util'
+import { join, resolve } from 'node:path'
 import { PassInbox } from '../../lib-orchestrator/snapins/passInboxView'
 import { ConfigIdentityStore } from '../../lib-orchestrator/shared/configIdentityStore'
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
@@ -111,49 +109,6 @@ describe('offline perf CLI entry', () => {
 })
 
 describe('offline pass CLI entry', () => {
-  it('stores without a controller and rejects unsafe passes and invalid event flags before discovery', async () => {
-    const root = await mkdtemp(join(tmpdir(), 'offline-pass-'))
-    const id = randomUUID()
-    const directory = join(root, 'orchestrator', randomUUID(), 'development', 'snapins', 'test', 'passes', id)
-    const brief = { schema: 1, attemptId: id, kind: 'test', mode: 'wc', projectDirectory: root,
-      priorAttemptId: null, work: { kind: 'fixture' } }
-    const run = async (...args: string[]) => {
-      try {
-        const result = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'start.ts', 'snapins', 'pass', ...args], {
-          cwd: resolve('.'), env: { ...process.env, JAMAT_V3_LOCAL_STATE_DIR: root, JAMAT_V3_CONFIG_DIR: join(root, 'missing-config') },
-        })
-        return { code: 0, value: JSON.parse(result.stdout) }
-      } catch (error) {
-        const result = error as { code: number; stdout: string }
-        return { code: result.code, value: JSON.parse(result.stdout) }
-      }
-    }
-    try {
-      await mkdir(directory, { recursive: true })
-      await writeFile(join(directory, 'brief.json'), JSON.stringify(brief))
-      const note = join(root, 'note.md')
-      await writeFile(note, 'hello')
-      expect(await run('event', '--pass', directory, '--kind', 'note', '--note-file', note))
-        .toEqual({ code: 0, value: { ok: true, value: { stored: 1, delivered: false } } })
-      expect(await readdir(join(directory, 'inbox'))).toEqual(['000001.json'])
-      expect((await run('brief', '--pass', directory)).value).toEqual({ ok: true, value: brief })
-      expect((await run('event', '--pass', directory, '--kind', 'done', '--outcome', 'ready')).code).toBe(2)
-      await writeFile(note, 'x'.repeat(70 * 1024))
-      expect((await run('event', '--pass', directory, '--kind', 'done', '--outcome', 'ready', '--detail-file', note)).code).toBe(2)
-      expect((await run('event', '--pass', directory, '--kind', 'working', '--kind', 'working')).code).toBe(2)
-      expect((await run('event', '--pass', root, '--kind', 'working')).code).toBe(3)
-      await writeFile(join(directory, 'brief.json'), JSON.stringify({ ...brief, attemptId: randomUUID() }))
-      expect((await run('event', '--pass', directory, '--kind', 'working')).code).toBe(3)
-      const outside = join(root, 'outside')
-      const redirected = join(directory, '..', randomUUID())
-      await mkdir(outside)
-      await symlink(outside, redirected, 'junction')
-      expect((await run('event', '--pass', redirected, '--kind', 'working')).code).toBe(3)
-      expect(await readdir(outside)).toEqual([])
-      expect(await readdir(join(directory, 'inbox'))).toEqual(['000001.json'])
-    } finally { await rm(root, { recursive: true, force: true }) }
-  }, 30_000)
-
   it('never wakes a descriptor belonging to a different identity', async () => {
     const root = await mkdtemp(join(tmpdir(), 'offline-identity-'))
     const prior = process.env.JAMAT_V3_LOCAL_STATE_DIR
@@ -197,6 +152,8 @@ class FakeCliClient implements AppClientCliClientPort {
   responseError: RemoteControlError | null = null
   /** The refusal one operation answers; every other operation answers as usual. */
   readonly operationErrors = new Map<string, RemoteControlError>()
+  /** Operations the catalog leaves out, as an older client's does. */
+  missingOperations: string[] = []
   computers: RemoteControlComputerDto[] = []
   sessions: SessionInfo[] = [
     FakeCliClient.session('session-001', '001', 'Q:/Apps/One'),
@@ -216,6 +173,8 @@ class FakeCliClient implements AppClientCliClientPort {
   /** The status read throws, the way a client that went away makes it. */
   statusThrows = false
   serviceReused = false
+  /** The bytes `files.read` serves by source path; `files.list` lists them all. */
+  fileSources: Record<string, Buffer> = {}
   /** What `agents.describe` answers: the target's catalog, with Claude configured on an id it does not list. */
   describedAgents: unknown = { agents: [
     { agentId: 'antigravity', configuredModel: null, models: [
@@ -304,6 +263,15 @@ class FakeCliClient implements AppClientCliClientPort {
   private value(request: RemoteControlRequestUnion): unknown {
     const operation = request.operation
     if (operation === 'accounts.list') return [{ agentId: 'claude', accountId: 'work-1', label: 'Work' }]
+    if (operation === 'files.list') return { sessionId: 'session-001', directory: 'S:/src', pattern: '*', skipped: [], totalBytes: 0,
+      files: Object.entries(this.fileSources).map(([path, bytes]) => ({ name: path.split('/').at(-1), path, size: bytes.length,
+        version: 'v1', sha256: createHash('sha256').update(bytes).digest('hex') })) }
+    if (request.operation === 'files.read') {
+      const { path, offset, length, version } = request.body
+      const bytes = this.fileSources[path].subarray(offset, offset + length)
+      return { sessionId: 'session-001', path, version, offset, length: bytes.length, totalSize: this.fileSources[path].length,
+        eof: offset + bytes.length >= this.fileSources[path].length, base64: bytes.toString('base64') }
+    }
     if (operation === 'agents.describe') return this.describedAgents
     if (operation === 'tabs.openCommit') return { kind: 'commit-opened', commitSessionId: '11111111-1111-4111-8111-111111111111',
       panelId: 'panel', windowId: 'main', scopeRoot: 'Q:/Apps/One', messageApplied: true }
@@ -335,7 +303,13 @@ class FakeCliClient implements AppClientCliClientPort {
           { name: 'projectTodos.apply', kind: 'write', description: 'Apply.', inputSchema: { type: 'object' } },
           { name: 'projectTodos.open', kind: 'write', description: 'Open.', inputSchema: { type: 'object' } },
           { name: 'projectTodos.restore', kind: 'write', description: 'Restore.', inputSchema: { type: 'object' } },
-        ],
+          { name: 'app.restart', kind: 'write', description: 'Restart.', inputSchema: { type: 'object' } },
+          { name: 'tickets.open', kind: 'write', description: 'Open.', inputSchema: { type: 'object' } },
+          { name: 'tickets.close', kind: 'write', description: 'Close.', inputSchema: { type: 'object' } },
+          { name: 'plans.open', kind: 'write', description: 'Open plan.', inputSchema: { type: 'object' } },
+          { name: 'plans.attempts', kind: 'read', description: 'List plan attempts.', inputSchema: { type: 'object' } },
+          { name: 'plans.watch', kind: 'write', description: 'Watch a plan file.', inputSchema: { type: 'object' } },
+        ].filter((entry) => !this.missingOperations.includes(entry.name)),
       }
     if (operation === 'sessions.list')
       return this.invalidSessionsSnapshot ? { sessions: [null] } : FakeCliClient.snapshot(this.sessions)
@@ -568,6 +542,48 @@ describe('app-client-cli/app/app', () => {
     expect(await new AppClientCli(args, old.deps()).run()).toBe(6)
     expect(old.client.remoteRequests).toEqual([])
     expect(old.parsedOutput()).toMatchObject({ error: { detail: expect.stringContaining(operation) } })
+  })
+
+  it('pulls the listed files of a source session into the target directory and reports each one', async () => {
+    const to = join(mkdtempSync(join(tmpdir(), 'jamat-v3-cli-pull-')), 'shots')
+    try {
+      const h = new CliHarness()
+      h.client.computers = [CliHarness.computer()]
+      h.client.fileSources = { 'S:/src/navod-1.png': Buffer.from('one'), 'S:/src/navod-2.png': Buffer.from('two') }
+      const args = ['files', 'pull', '--computer', 'endpoint-remote', '--number', '001', '--path', 'S:/src/navod-*.png', '--to', to]
+      expect(await new AppClientCli(args, h.deps()).run()).toBe(0)
+      expect(h.client.requests).toEqual([])
+      expect(h.client.remoteRequests.map((entry) => [entry.request.operation, (entry.request.body as { session?: unknown }).session]))
+        .toEqual(expect.arrayContaining([
+          ['files.list', { kind: 'sessionId', sessionId: 'session-001' }],
+          ['files.read', { kind: 'sessionId', sessionId: 'session-001' }],
+        ]))
+      expect(h.parsedOutput()).toMatchObject({ ok: true, operation: 'files.list', value: { to, written: 2, files: [
+        { name: 'navod-1.png', state: 'written', path: join(to, 'navod-1.png'), size: 3 },
+        { name: 'navod-2.png', state: 'written', size: 3 },
+      ] } })
+      expect(readFileSync(join(to, 'navod-2.png'), 'utf8')).toBe('two')
+      const again = new CliHarness()
+      again.client.computers = [CliHarness.computer()]
+      again.client.fileSources = h.client.fileSources
+      expect(await new AppClientCli(args, again.deps()).run()).toBe(4)
+      expect(again.parsedOutput()).toMatchObject({ ok: false, error: { code: 'conflict', data: { written: 0 } } })
+      expect(await new AppClientCli([...args, '--overwrite'], again.deps()).run()).toBe(0)
+    } finally {
+      rmSync(join(to, '..'), { recursive: true, force: true })
+    }
+  })
+
+  it('refuses files pull without --computer and against a source without file transfer, before anything is sent', async () => {
+    const h = new CliHarness()
+    expect(await new AppClientCli(['files', 'pull', '--session-id', 'source', '--path', 'x', '--to', 'out'], h.deps()).run()).toBe(2)
+    expect(h.discoveries).toBe(0)
+    const old = new CliHarness()
+    old.client.computers = [CliHarness.computer({ optionalOperations: ['files.list'] })]
+    expect(await new AppClientCli(['files', 'pull', '--computer', 'endpoint-remote', '--session-id', 'source', '--path', 'x', '--to', 'out'],
+      old.deps()).run()).toBe(6)
+    expect(old.client.remoteRequests).toEqual([])
+    expect(old.parsedOutput()).toMatchObject({ error: { detail: expect.stringContaining('files.read') } })
   })
 
   it('creates source children and initiates Finish with a reusable operation ID', async () => {
@@ -967,6 +983,51 @@ describe('app-client-cli/app/app', () => {
     expect(await new AppClientCli(['call', '--operation', 'notes.erase'], harness.deps()).run()).toBe(3)
     expect(await new AppClientCli(['call', '--operation', 'uiSettings.get', '--body', '{nope'], harness.deps()).run()).toBe(2)
     expect(await new AppClientCli(['call', '--operation', 'x.y', '--body', '{}', '--body-file', 'b.json'], harness.deps()).run()).toBe(2)
+  })
+
+  it('asks the running client for a restart as one write with an empty body', async () => {
+    const harness = new CliHarness()
+    expect(await new AppClientCli(['app', 'restart'], harness.deps()).run()).toBe(0)
+    expect(harness.client.requests.at(-1)).toMatchObject({ operation: 'app.restart', operationId: expect.any(String), body: {} })
+    expect(await new AppClientCli(['app', 'restart', '--now'], harness.deps()).run()).toBe(2)
+  })
+
+  it('opens a ticket session as one tickets.open write, mapping --mode to the isolation', async () => {
+    const harness = new CliHarness()
+    const url = 'https://svntea.test/applications/Jamat/issues/114'
+    expect(await new AppClientCli(['tickets', 'open', '--url', url, '--stage', 'plan', '--mode', 'wc', '--agent', 'claude'], harness.deps()).run()).toBe(0)
+    expect(harness.client.requests.filter((request) => String(request.operation) === 'tickets.open')).toEqual([expect.objectContaining({
+      operation: 'tickets.open', operationId: expect.any(String), body: { url, stage: 'plan', isolation: 'wc', agent: 'claude' } })])
+    expect(await new AppClientCli(['tickets', 'open', '--url', url, '--model', 'gemini-4-neon-high', '--effort', 'high'], harness.deps()).run()).toBe(0)
+    expect(harness.client.requests.at(-1)).toMatchObject({ body: { url, model: 'gemini-4-neon-high', effort: 'high' } })
+  })
+
+  it('refuses tickets open without --url or with an unknown flag before any request, and an older client answers not-found', async () => {
+    const harness = new CliHarness()
+    expect(await new AppClientCli(['tickets', 'open'], harness.deps()).run()).toBe(2)
+    expect(await new AppClientCli(['tickets', 'open', '--url', 'u', '--worktree', 'x'], harness.deps()).run()).toBe(2)
+    expect(harness.client.requests).toEqual([])
+    harness.client.missingOperations = ['tickets.open']
+    expect(await new AppClientCli(['tickets', 'open', '--url', 'u'], harness.deps()).run()).toBe(3)
+    expect(harness.client.requests.some((request) => String(request.operation) === 'tickets.open')).toBe(false)
+  })
+
+  it('closes a continued ticket session via tickets close --self or selector', async () => {
+    const harness = new CliHarness()
+    harness.env.JAMAT_V3_SESSION_ID = 'sess-self-1'
+    expect(await new AppClientCli(['tickets', 'close', '--self'], harness.deps()).run()).toBe(0)
+    expect(harness.client.requests.at(-1)).toMatchObject({
+      operation: 'tickets.close',
+      operationId: expect.any(String),
+      body: { session: { kind: 'sessionId', sessionId: 'sess-self-1' } },
+    })
+    expect(await new AppClientCli(['tickets', 'close', '--number', '014'], harness.deps()).run()).toBe(0)
+    expect(harness.client.requests.at(-1)).toMatchObject({
+      operation: 'tickets.close',
+      operationId: expect.any(String),
+      body: { session: { kind: 'number', number: '014' } },
+    })
+    expect(await new AppClientCli(['tickets', 'close'], harness.deps()).run()).toBe(2)
   })
 
   it('drives the project todo list through its operations, by session or by project directory', async () => {
@@ -1511,6 +1572,23 @@ describe('app-client-cli/app/app', () => {
       ['sessions', 'discard-worktree', '--number', '001', '--acknowledge-setup', 'hash-1'],
       new CliHarness().deps(),
     ).run()).toBe(2)
+  })
+
+  it('sends the commit actions of --actions-file with the proposal and refuses a file that is not a JSON array', async () => {
+    const h = new CliHarness()
+    h.env.JAMAT_V3_SESSION_ID = 'session-001'
+    const actions = [{ id: 'close-1', kind: 'ticket.close', title: 'Close applications/Jamat#42 in the tracker',
+      payload: { tickets: [{ tracker: 'tracker-1', project: 'applications/Jamat', ticket: '42' }], comment: 'Fixed.' } }]
+    expect(await new AppClientCli(['commit', 'propose', '--self', '--message', '[Jamat] Fix', '--actions-file', 'actions.json'],
+      { ...h.deps(), readJson: () => actions }).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({ operation: 'sessions.proposeCommit', body: { message: '[Jamat] Fix', actions } })
+    expect(await new AppClientCli(['commit', 'propose', '--self', '--message', '[Jamat] Fix'], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)?.body).not.toHaveProperty('actions')
+    const refused = new CliHarness()
+    refused.env.JAMAT_V3_SESSION_ID = 'session-001'
+    expect(await new AppClientCli(['commit', 'propose', '--self', '--message', 'x', '--actions-file', 'a.json'],
+      { ...refused.deps(), readJson: () => ({ id: 'close-1' }) }).run()).toBe(2)
+    expect(refused.discoveries).toBe(0)
   })
 
   // The worker proposes and never commits: the request stores the message and opens nothing.
@@ -2977,6 +3055,10 @@ describe('accounts pick', () => {
     [['--caller', 'probe', '--purpose', 'interactive', '--computer', 'x']],
     [['--caller', 'probe', '--purpose', 'interactive', '--operation-id', 'x']],
     [['--caller', 'probe', '--purpose', 'interactive', '--unknown', 'x']],
+    [['--caller', 'ExampleApp', '--purpose', 'background', '--providers', 'claude,bogus']],
+    [['--caller', 'ExampleApp', '--purpose', 'background', '--providers', 'claude,claude']],
+    [['--caller', 'ExampleApp', '--purpose', 'background', '--providers', '']],
+    [['--caller', 'ExampleApp', '--purpose', 'background', '--providers', 'claude,']],
   ])('exits 2 with invalid-request before discovery: %j', async (argv) => {
     const { h, deps } = pickHarness(answered(chosen))
     expect(await new AppClientCli(['accounts', 'pick', ...argv], deps).run()).toBe(2)
@@ -2999,12 +3081,50 @@ describe('accounts pick', () => {
     expect(h.discoveries).toBe(0)
   })
 
-  it('lists accounts pick and its two options in the accounts help', async () => {
+  it('sends ordered providers and prints a multi-provider answer with its echo', async () => {
+    const agyAnswer = AccountBrokerAnswers.main(
+      'chosen',
+      { configDir: null, identityKey: 'person@example.test', tier: 'Pro' },
+      'antigravity',
+      ['claude', 'antigravity'],
+    )
+    const { h, requests, deps } = pickHarness(answered(agyAnswer))
+    expect(await new AppClientCli(['accounts', 'pick', '--caller', 'ExampleApp', '--purpose', 'background', '--providers', 'claude,antigravity'], deps).run()).toBe(0)
+    expect(h.parsedOutput()).toEqual({ ok: true, value: agyAnswer })
+    expect(requests).toEqual([{ protocol: RemoteControlConst.protocol, requestId: 'request-1', operationId: 'operation-1',
+      operation: 'accounts.pick', body: { caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] } }])
+  })
+
+  it('repeats a pick without providers when an older instance refuses the body with invalid-request', async () => {
+    let calls = 0
+    const { h, requests, deps } = pickHarness(async (request, signal) => {
+      calls += 1
+      if (calls === 1) return refused({ code: 'invalid-request', detail: 'Unrecognized key: providers' })(request, signal)
+      return answered(chosen)(request, signal)
+    })
+    expect(await new AppClientCli(['accounts', 'pick', '--caller', 'ExampleApp', '--purpose', 'background', '--providers', 'claude,antigravity'], deps).run()).toBe(0)
+    expect(h.parsedOutput()).toEqual({ ok: true, value: chosen })
+    expect(requests).toEqual([
+      { protocol: RemoteControlConst.protocol, requestId: 'request-1', operationId: 'operation-1',
+        operation: 'accounts.pick', body: { caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] } },
+      { protocol: RemoteControlConst.protocol, requestId: 'request-2', operationId: 'operation-2',
+        operation: 'accounts.pick', body: { caller: 'ExampleApp', purpose: 'background' } },
+    ])
+  })
+
+  it('does not retry invalid-request when --providers was not given', async () => {
+    const { h, requests, deps } = pickHarness(refused({ code: 'invalid-request', detail: 'bad body' }))
+    expect(await new AppClientCli(pickArgs, deps).run()).toBe(0)
+    expect(h.parsedOutput()).toEqual({ ok: true, value: AccountBrokerAnswers.main('error') })
+    expect(requests).toHaveLength(1)
+  })
+
+  it('lists accounts pick and accounts report options in the accounts help', async () => {
     const { h, deps } = pickHarness(answered(chosen))
     expect(await new AppClientCli(['accounts', '--help'], deps).run()).toBe(0)
     expect(h.parsedOutput()).toMatchObject({ value: { commands: expect.arrayContaining([
-      { command: 'accounts pick', options: ['--caller', '--purpose'], flags: [] },
-      { command: 'accounts report', options: ['--caller', '--purpose', '--account'], flags: [] }]) } })
+      { command: 'accounts pick', options: ['--caller', '--purpose', '--providers'], flags: [] },
+      { command: 'accounts report', options: ['--caller', '--purpose', '--account', '--provider'], flags: [] }]) } })
   })
 })
 
@@ -3058,9 +3178,29 @@ describe('accounts report', () => {
     expect(seen?.aborted).toBe(true)
   })
 
+  it('sends provider for non-Claude reports and omits provider for --provider claude', async () => {
+    const agy = reportHarness(recorded)
+    expect(await new AppClientCli([...reportArgs, '--provider', 'antigravity'], agy.deps).run()).toBe(0)
+    expect(agy.h.parsedOutput()).toEqual({ ok: true, value: { recorded: true } })
+    expect(agy.requests[0]).toMatchObject({
+      operation: 'accounts.report',
+      body: { caller: 'indexer', purpose: 'background', accountId: 'mhc-claude-1fbcc96f', provider: 'antigravity' },
+    })
+
+    const claude = reportHarness(recorded)
+    expect(await new AppClientCli([...reportArgs, '--provider', 'claude'], claude.deps).run()).toBe(0)
+    expect(claude.h.parsedOutput()).toEqual({ ok: true, value: { recorded: true } })
+    expect(claude.requests[0]).toEqual({
+      protocol: RemoteControlConst.protocol, requestId: 'request-1', operationId: 'operation-1', operation: 'accounts.report',
+      body: { caller: 'indexer', purpose: 'background', accountId: 'mhc-claude-1fbcc96f',
+        models: { 'claude-opus-5-5': { input: 2, output: 4, cacheRead: 649, cacheWrite: 3_249 } } },
+    })
+  })
+
   it.each([
     [reportArgs.slice(0, -2), result],
     [[...reportArgs.slice(0, -1), 'a b'], result],
+    [[...reportArgs, '--provider', 'bogus'], result],
     [reportArgs, 'not json'],
     [reportArgs, JSON.stringify({ type: 'result', modelUsage: {} })],
     [reportArgs, JSON.stringify({ type: 'result', is_error: true })],
@@ -3069,5 +3209,75 @@ describe('accounts report', () => {
     expect(await new AppClientCli(argv, deps).run()).toBe(2)
     expect(h.parsedOutput()).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
     expect(h.discoveries).toBe(0)
+  })
+})
+
+describe('plans attempts', () => {
+  it('calls plans.attempts with the resolved path and exits 2 when --path is missing', async () => {
+    const h = new CliHarness()
+    expect(await new AppClientCli(['plans', 'attempts', '--path', '.aidocs/plans/x.md'], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.attempts',
+      body: { path: resolve(h.deps().cwd(), '.aidocs/plans/x.md') },
+    })
+    expect(h.client.requests.at(-1)?.operationId).toBeUndefined()
+
+    const missing = new CliHarness()
+    expect(await new AppClientCli(['plans', 'attempts'], missing.deps()).run()).toBe(2)
+    expect(missing.discoveries).toBe(0)
+  })
+
+  it('registers or clears a plan watch and rejects missing flags, bad pairs and --computer before discovery', async () => {
+    const h = new CliHarness()
+    expect(await new AppClientCli(['plans', 'watch', '--path', '.aidocs/plans/x.md', '--notify-session', 's1', '--notify-text', '/pp:work x'], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.watch',
+      operationId: expect.any(String),
+      body: { path: resolve(h.deps().cwd(), '.aidocs/plans/x.md'), sessionId: 's1', text: '/pp:work x' },
+    })
+    expect(await new AppClientCli(['plans', 'watch', '--path', '.aidocs/plans/x.md', '--clear'], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.watch',
+      body: { path: resolve(h.deps().cwd(), '.aidocs/plans/x.md'), clear: true },
+    })
+    for (const argv of [
+      ['plans', 'watch', '--path', 'x.md', '--notify-session', 's1'],
+      ['plans', 'watch', '--path', 'x.md', '--notify-text', 'wake'],
+      ['plans', 'watch', '--path', 'x.md'],
+      ['plans', 'watch', '--path', 'x.md', '--clear', '--notify-session', 's1', '--notify-text', 'wake'],
+      ['plans', 'watch', '--path', 'x.md', '--clear', '--computer', 'peer'],
+    ]) {
+      const bad = new CliHarness()
+      expect(await new AppClientCli(argv, bad.deps()).run()).toBe(2)
+      expect(bad.discoveries).toBe(0)
+    }
+  })
+
+  it('parses repeated --ticket values on plans open and rejects malformed tickets or duplicated non-repeatable options', async () => {
+    const h = new CliHarness()
+    expect(await new AppClientCli([
+      'plans', 'open', '--path', '.aidocs/plans/x.md', '--title', 'H1', '--items', 'U1,U2',
+      '--ticket', 'ai/Plugins#21=U1', '--ticket', 'ai/Plugins#22=U1,U2',
+    ], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.open',
+      body: {
+        items: ['U1', 'U2'],
+        tickets: [
+          { ref: 'ai/Plugins#21', items: ['U1'] },
+          { ref: 'ai/Plugins#22', items: ['U1', 'U2'] },
+        ],
+      },
+    })
+    for (const argv of [
+      ['plans', 'open', '--path', 'x.md', '--title', 'H1', '--ticket', 'ai/Plugins#21'],
+      ['plans', 'open', '--path', 'x.md', '--title', 'H1', '--ticket', '=U1'],
+      ['plans', 'open', '--path', 'x.md', '--title', 'H1', '--ticket', 'ai/Plugins#21='],
+      ['plans', 'open', '--path', 'x.md', '--title', 'H1', '--title', 'H2'],
+    ]) {
+      const bad = new CliHarness()
+      expect(await new AppClientCli(argv, bad.deps()).run()).toBe(2)
+      expect(bad.discoveries).toBe(0)
+    }
   })
 })

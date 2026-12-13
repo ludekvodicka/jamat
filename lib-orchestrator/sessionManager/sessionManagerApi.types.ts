@@ -37,13 +37,48 @@ export type SessionProcessPriorityLevel = 'below-normal' | 'normal'
 /** Who started a session, as its creator states it. Display only: nothing waits, wakes or stops by it. */
 export type SessionParentKind = 'worktree' | 'ticket' | 'worker'
 
+export type SessionTicketStage = 'plan' | 'plan-coop' | 'implement'
+/**
+ * The tickets a ticket session works on, as the Tickets snap-in opened it: the tracker refs, the work
+ * stage, the snap-in's group key and the plan the ticket's work spec names. `SessionTicketFacets` guards it.
+ */
+export interface SessionTicketFacet {
+  tickets: { tracker: string; project: string; ticket: string }[]
+  stage: SessionTicketStage
+  group: string
+  plan: { path: string; ticket: string } | null
+}
+
+export type SessionSourceKind = 'plan' | 'task'
+/**
+ * The plan or task file a source session works, as the plans source opened it: the absolute file path, the
+ * part of a split plan it works (`T2`) or null, and the session that asked for a WC start while it works
+ * in the same main copy, or null. `SessionSourceFacets` guards it.
+ */
+export interface SessionSourceFacet {
+  kind: SessionSourceKind
+  path: string
+  label: string | null
+  caller: string | null
+}
+
+/**
+ * The timed schedule that launched this session: schedule id, run id and schedule display name.
+ * `SessionTimedFacets` guards it.
+ */
+export interface SessionTimedFacet {
+  scheduleId: string
+  runId: string
+  scheduleName: string
+}
+
 export interface SessionCreateSpec {
   account?: { agentId: SessionAgentId; accountId: string }
   /** Create a waiting worktree session whose commands are approved in Session actions. */
   deferSetupAgreement?: true
   kind: 'shell' | 'agent'
   directory:
-    | { mode: 'project'; categoryId: string; projectPath: string }
+    | { mode: 'project'; categoryId: string; projectPath: string; cwd?: string }
     | { mode: 'adHoc'; path: string }
     | { mode: 'default' }
   agent?: {
@@ -156,6 +191,15 @@ export interface SessionCreateSpec {
    * An older target refuses the whole create (exact keys); the CLI checks the capability first.
    */
   automationState?: AutomationState
+  /**
+   * The ticket facet this session is born with. An older target refuses the whole create (exact keys),
+   * so a caller that may talk to one checks the capability first.
+   */
+  ticket?: SessionTicketFacet
+  /** The plan or task source this session is born with; refused by an older target like the ticket facet. */
+  source?: SessionSourceFacet
+  /** The timed schedule that launched this session; used for overlap checks and opening the schedule in UI. */
+  timedSession?: SessionTimedFacet
   /**
    * Which flow composed this session, if one did. Opaque here on purpose: the library stores it and
    * never branches on it, so a new flow is a change to the renderer's catalog and to nothing else.
@@ -357,6 +401,7 @@ export interface SessionWorktreePreview {
 
 /** What Finish offers for a worktree, composed by the library; a surface never derives it from the kind. */
 export type SessionFinishChoice = 'commit' | 'merge' | 'keep' | 'discard'
+export type { FinishEnding } from '../worktrees/worktreeExecution'
 
 /** One press of Finish on a worktree: the choice, what the person agreed to, and where it came from. */
 export interface SessionFinishPress {
@@ -377,6 +422,10 @@ export interface SessionFinishPress {
   acknowledgeSetup?: string
   /** The person finishes a session that is still working. */
   confirmWorking?: true
+  /** An approved non-empty selection only: how Finish ends after publication (`remove` | `keep` | `continue`). */
+  ending?: import('../worktrees/worktreeExecution').FinishEnding
+  /** Older peers only: maps to `ending: 'keep'`. */
+  keepWorktree?: true
   /** Commit on a conflict wait only: start the merger for what is left (Resolve with agent). */
   agent?: true
   /** Discard by an agent only: why it asks the person to discard a worktree with changes. */
@@ -558,6 +607,7 @@ export type SessionWorkflowTarget =
 export type SessionWorkflowActionId = 'refresh-preparation' | 'prepare-worktree' | 'confirm-environment' | 'review-correction' | 'override-checks' | 'finish-again' | 'keep' | 'discard' | 'retry-setup' | 'stop-agent' | 'open-in-vscode'
   | 'resolve-with-agent' | 'open-merger' | 'solve-with-agent' | 'agree-setup' | 'cancel-setup' | 'update-main' | 'later' | 'remove-row' | 'back-to-work' | 'confirm-stopped' | 'stop-run' | 'remove-run'
   | 'confirm-busy' | 'resume-worker' | 'commit-close' | 'commit-continue' | 'close-session' | 'cancel-finish' | 'check-finish'
+  | 'continue-main' | 'start-linked-session'
 
 export interface SessionWorkflowStep {
   /** Stable within the workflow: `1:updating`, `1:check:lint`, `2:review:lib`. */
@@ -599,7 +649,7 @@ export interface SessionWorkflowRound {
 
 export interface SessionWorkflowCommand {
   operation: 'sessions.retrySetup' | 'sessions.discardWorktree' | 'sessions.finishWorktree' | 'sessions.updateMain' | 'sessions.solveWithAgent' | 'sessions.backToWork' | 'sessions.finalize'
-    | 'sessions.remove' | 'sessions.reopen' | 'sessions.finishMain'
+    | 'sessions.remove' | 'sessions.reopen' | 'sessions.finishMain' | 'sessions.retryContinuation' | 'sessions.startLinkedContinuation'
   sessionId?: string
   body: { choice?: 'commit' | 'keep' | 'discard'; agent?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true; confirmWorking?: true; acknowledgeSetup?: string; confirmLive?: readonly string[]; expect?: 'stop'; confirmStoppedRunId?: string; mainChoice?: SessionMainFinishChoice }
 }
@@ -618,6 +668,10 @@ export interface SessionWorkflowAction {
   /** The exact live-session list displayed with Update, including an empty list. */
   confirmLive?: readonly string[]
   requiresCommit?: true
+  /** `requiresCommit` only: the approval publishes with this ending (`SessionFinishPress.ending`). */
+  ending?: import('../worktrees/worktreeExecution').FinishEnding
+  /** Older peers only: maps to `ending: 'keep'`. */
+  keepWorktree?: true
   confirm?: string
   /** `step`: the press belongs to the step that waits or runs now, and is drawn under it; absent: under the whole workflow. */
   place?: 'step'
@@ -1144,6 +1198,7 @@ export interface SessionDetailsUpdate {
 }
 
 export interface SessionLocalHistoryEntry {
+  sessionId: string
   category: SessionsSnapshot['categories'][number]
   project: Extract<ProjectBinding, { kind: 'project' }>
   agentId: SessionAgentId
@@ -1155,6 +1210,31 @@ export interface SessionLocalHistoryEntry {
   /** When the session ended, null while it runs or where no ending was ever recorded. */
   endedAt: number | null
   active: boolean
+}
+
+export interface SessionFavoriteRecord {
+  sessionId: string
+  title: string
+  tabTitle: string
+  project: ProjectBinding
+  category: SessionsSnapshot['categories'][number] | null
+  agentId: SessionAgentId
+  nativeSessionId: string | null
+  model: string | null
+  color: SessionColorName | null
+  createdAt: number
+  lastActivity: number | null
+  endedAt: number | null
+  active: boolean
+  retiredWorktree: boolean
+}
+
+export interface SessionContinuationInfo {
+  step: import('./records/sessionRecord.types').ContinuationStep
+  mainDir: string
+  revisions: readonly number[]
+  delivered?: true
+  failed?: { step: import('./records/sessionRecord.types').ContinuationStep; reason: string; fallback?: 'linked-session' }
 }
 
 export interface SessionInfo {
@@ -1177,12 +1257,20 @@ export interface SessionInfo {
   limitRecovery?: SessionLimitRecoveryInfo
   worktree?: SessionWorktreeInfo
   retiredWorktree?: SessionRetiredWorktreeInfo
+  /** Present when Finish ended with `continue`: tracks the switch into the main copy. */
+  continuation?: SessionContinuationInfo
   /** Absent = None. A name only; what it looks like is the renderer's to decide. */
   color?: SessionColorName
   /** The person's note about this session. Absent = none. */
   note?: string
   /** The bot state, drawn as a chip. Absent = none; a value this build does not know reads as absent. */
   automationState?: AutomationState
+  /** The tickets this session works on. Absent = not a ticket session; a malformed facet reads as absent. */
+  ticket?: SessionTicketFacet
+  /** The plan or task file this session works. Absent = no source session; a malformed facet reads as absent. */
+  source?: SessionSourceFacet
+  /** The timed schedule that launched this session. Absent = manual session; a malformed facet reads as absent. */
+  timedSession?: SessionTimedFacet
   /** The control operation id of the sessions.create that made this session. Absent = none. */
   callerOperationId?: string
   life: 'starting' | 'live' | 'ended' | 'lost'
@@ -1202,12 +1290,23 @@ export interface SessionInfo {
   awaitsSetupApproval?: true
   /** Null for a shell: nothing classifies a plain terminal. */
   activity: SessionActivity | null
-  /** Absent unless `activity` is `working` specifically because work remains in the background. */
+  /**
+   * Absent unless `activity` is `working` because the agent waits on a running sub-agent or agent
+   * shell. Shells it only left running (a dev instance, a helper) leave it idle.
+   */
   activityDetail?: SessionActivityDetail
   /** Separate optional field: older peers strictly validate the existing activityDetail values. */
   compacting?: true
-  /** Only with `activity` `idle`: a service of this session is starting or live. Older peers draw it as the empty ring. */
+  /**
+   * Only with `activity` `idle`: a service of this session is starting or live, or the agent left a
+   * background shell running a dev instance. Older peers draw it as the empty ring.
+   */
   shellsRunning?: true
+  /**
+   * Agent sessions only, for debugging the glyph: the screen hint, the running children and the
+   * activity they gave, as one line. Display only; nothing decides on it.
+   */
+  workDebug?: string
   /** Mandatory, and empty where nothing applies: "no operations" is an answer, absence is not. */
   admits: readonly SessionOperation[]
   /*

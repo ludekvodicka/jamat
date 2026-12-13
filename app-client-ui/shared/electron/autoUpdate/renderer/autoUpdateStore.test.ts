@@ -1,5 +1,4 @@
-import { describe, it, vi } from "vitest";
-import { expect } from "chai";
+import { expect, describe, it, vi } from "vitest";
 import type { DtoAutoUpdateStatus } from "../common/autoUpdate.dto";
 import type { AutoUpdateApi } from "../common/autoUpdateApi";
 import { AutoUpdateStore } from "./autoUpdateStore";
@@ -34,11 +33,11 @@ describe("electron/autoUpdate/renderer/AutoUpdateStore", () =>
     let notified = 0;
     store.subscribe(() => notified++);
     store.start();
-    expect(store.getSnapshot()).to.equal(null);
+    expect(store.getSnapshot()).toBe(null);
     answer(idle);
     await Promise.resolve();
-    expect(store.getSnapshot()).to.equal(idle);
-    expect(notified).to.equal(1);
+    expect(store.getSnapshot()).toBe(idle);
+    expect(notified).toBe(1);
   });
 
   it("keeps a change that arrives during the pull over the stale pull answer", async () =>
@@ -49,7 +48,7 @@ describe("electron/autoUpdate/renderer/AutoUpdateStore", () =>
     change(checking);
     answer(idle);
     await Promise.resolve();
-    expect(store.getSnapshot()).to.equal(checking);
+    expect(store.getSnapshot()).toBe(checking);
   });
 
   it("survives a rejected pull and takes the next push", async () =>
@@ -61,10 +60,10 @@ describe("electron/autoUpdate/renderer/AutoUpdateStore", () =>
     store.start();
     await Promise.resolve();
     await Promise.resolve();
-    expect(store.getSnapshot()).to.equal(null);
-    expect(warn.mock.calls).to.have.length(1);
+    expect(store.getSnapshot()).toBe(null);
+    expect(warn.mock.calls).toHaveLength(1);
     change(idle);
-    expect(store.getSnapshot()).to.equal(idle);
+    expect(store.getSnapshot()).toBe(idle);
     warn.mockRestore();
   });
 
@@ -73,17 +72,17 @@ describe("electron/autoUpdate/renderer/AutoUpdateStore", () =>
     const { api, isSubscribed } = createApi();
     const store = new AutoUpdateStore(api);
     store.start();
-    expect(isSubscribed()).to.equal(true);
+    expect(isSubscribed()).toBe(true);
     store.stop();
-    expect(isSubscribed()).to.equal(false);
+    expect(isSubscribed()).toBe(false);
   });
 
   it("keeps the identity of subscribe and getSnapshot", () =>
   {
     const store = new AutoUpdateStore(createApi().api);
     const { subscribe, getSnapshot } = store;
-    expect(store.subscribe).to.equal(subscribe);
-    expect(store.getSnapshot).to.equal(getSnapshot);
-    expect(getSnapshot()).to.equal(null);
+    expect(store.subscribe).toBe(subscribe);
+    expect(store.getSnapshot).toBe(getSnapshot);
+    expect(getSnapshot()).toBe(null);
   });
 });

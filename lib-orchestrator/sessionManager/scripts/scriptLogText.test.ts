@@ -77,4 +77,13 @@ describe('lib-orchestrator/sessionManager/scripts/scriptLogText', () => {
     expect(truncated).toBe(true)
     expect(Buffer.byteLength(text, 'utf8')).toBeLessThanOrEqual(ScriptLogText.maxBytesConst)
   })
+
+  it('reads the last non-empty ANSI-stripped output line below the header separator', () => {
+    const { text } = ScriptLogText.of(headerConst, ['first line', '\u001b[31mlint: 1 problem in src/catalog.ts\u001b[0m', '   '])
+    expect(ScriptLogText.lastOutputLineOf(text)).toBe('lint: 1 problem in src/catalog.ts')
+    expect(ScriptLogText.lastOutputLineOf(ScriptLogText.of(headerConst, []).text)).toBeNull()
+    expect(ScriptLogText.lastOutputLineOf('plain line\n\n')).toBe('plain line')
+    const clipped = ScriptLogText.lastOutputLineOf('x'.repeat(ScriptLogText.lastOutputLimitConst + 50))
+    expect(clipped).toBe(`${'x'.repeat(ScriptLogText.lastOutputLimitConst)}...`)
+  })
 })

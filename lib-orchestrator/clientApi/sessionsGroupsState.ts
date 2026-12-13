@@ -32,12 +32,17 @@ export type SessionGroupsSaveResult =
  *
  * The four bot sections (Automation, Waiting, Completed, Blocked) left the defaults on 2026-11-25:
  * a bot state is a chip on the session's own row, and the startup cleanup removes them from a
- * stored list.
+ * stored list. Tickets joined the defaults on top on 2026-12-07; a stored list gets it once from
+ * `DefaultSectionInsertion`. It holds plan and task sessions too since 2026-12-08, titled Tickets & Plans;
+ * `TicketsGroupTitle` renames a stored "Tickets" once. Scheduled sessions, the default group of timed
+ * sessions, joined on 2026-12-12 through the same insertion.
  */
 export class SessionsGroupsState {
   static readonly adHocRootConst = SessionTreeHierarchy.adHocRootConst
   static readonly noProjectRootConst = SessionTreeHierarchy.noProjectRootConst
   static readonly defaultsConst: readonly SessionGroupDefinition[] = [
+    { id: 'tickets', title: 'Tickets & Plans' },
+    { id: 'scheduled-sessions', title: 'Scheduled sessions' },
     { id: 'pinned', title: 'Pinned' },
     { id: 'priority', title: 'Priority' },
     { id: 'none', title: 'Sessions' },
@@ -146,8 +151,21 @@ export class SessionsGroupsState {
       && SessionsGroupsState.isGroup(assignment.group, definitions))
   }
 
-  static groupOf(keys: readonly string[], assignments: ReadonlyMap<string, SessionGroup> | undefined): SessionGroup {
-    for (const key of keys) {
+  /**
+   * The section of one session: what its own key holds, then the section it falls into by itself
+   * (`derived`, Tickets for a ticket session), then what its project and root hold. `keys` is
+   * `keysOf`'s list, the session's own key first.
+   */
+  static groupOf(
+    keys: readonly string[],
+    assignments: ReadonlyMap<string, SessionGroup> | undefined,
+    derived: SessionGroup | null = null,
+  ): SessionGroup {
+    const [own, ...inherited] = keys
+    const manual = own === undefined ? undefined : assignments?.get(own)
+    if (manual !== undefined) return manual
+    if (derived !== null) return derived
+    for (const key of inherited) {
       const group = assignments?.get(key)
       if (group !== undefined) return group
     }
@@ -235,6 +253,33 @@ export class SessionsGroupsState {
   static withShownWhenRemote(keys: readonly string[], key: string, shown: boolean): readonly string[] {
     const others = keys.filter((held) => held !== key)
     return shown ? [...others, key] : others
+  }
+
+  /** Local session keys marked as favorites, surviving Finish so archived sessions stay reachable. */
+  static isFavoritesList(value: unknown): value is readonly string[] {
+    return SessionsGroupsState.isShownWhenRemoteList(value)
+  }
+
+  static coerceFavorites(value: unknown, report: (message: string) => void): readonly string[] {
+    if (value === undefined) return []
+    if (SessionsGroupsState.isFavoritesList(value)) return structuredClone(value)
+    report('Stored favorite sessions are invalid; using no favorites')
+    return []
+  }
+
+  static withFavorite(keys: readonly string[], key: string, favorite: boolean): readonly string[] {
+    const others = keys.filter((held) => held !== key)
+    return favorite ? [...others, key] : others
+  }
+
+  static localSessionKeyOf(sessionId: string): string {
+    return SessionsGroupsState.sessionKeyOf({ kind: 'local', sessionId })
+  }
+
+  static sessionIdOf(key: string): string | null {
+    if (!SessionsGroupsState.isSessionKey(key)) return null
+    const raw = key.slice(SessionsGroupsState.sessionKeyPrefixConst.length)
+    return raw.startsWith('remote:') ? null : raw
   }
 
   /**

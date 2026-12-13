@@ -2,6 +2,7 @@
    nothing wraps, and what overflows is cut rather than allowed to push the actions off the edge. */
 .jamat-sessions {
   --sessions-tree-indent: 0px;
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -140,7 +141,7 @@
   font-size: var(--fs-chip);
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: var(--color-text-5);
+  color: var(--color-text-4);
 }
 .jamat-sessions__section-heading {
   margin: var(--space-2) 0 0;
@@ -150,10 +151,11 @@
 .jamat-sessions__section-toggle {
   display: flex;
   align-items: center;
+  gap: var(--space-1);
   width: 100%;
   padding: 2px var(--space-2) 2px 0;
   font: inherit;
-  color: var(--color-text-5);
+  color: var(--color-text-4);
   background: none;
   border: none;
   text-align: left;
@@ -165,6 +167,39 @@
 }
 .jamat-sessions__section-toggle:hover .jamat-sessions__section {
   color: var(--color-text-2);
+}
+.jamat-sessions__section-toggle--attention .jamat-sessions__section {
+  color: var(--color-text-1);
+}
+.jamat-sessions__section-count {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  color: var(--color-text-4);
+  font-variant-numeric: tabular-nums;
+}
+.jamat-sessions__section-attention {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  color: var(--color-accent);
+  font-variant-numeric: tabular-nums;
+}
+.jamat-sessions__section-attention-mark {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+}
+.jamat-sessions__section-attention--waiting {
+  color: var(--color-attention);
+}
+.jamat-sessions__section-attention--waiting .jamat-sessions__section-attention-mark {
+  border-radius: 50%;
 }
 .jamat-sessions__section-twisty {
   display: inline-flex;
@@ -370,6 +405,23 @@
   font-size: 1.05em;
   font-weight: 600;
 }
+.jamat-sessions__group--compact {
+  gap: 0;
+}
+.jamat-sessions__group--compact > .jamat-sessions__compact-category {
+  flex: 0 1 auto;
+  font-weight: 400;
+  color: var(--color-text-4);
+}
+.jamat-sessions__compact-sep {
+  flex: none;
+  padding: 0 3px;
+  color: var(--color-text-5);
+}
+.jamat-sessions__group--compact > .jamat-sessions__compact-project {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 /* Hidden until the row is pointed at or reached by the keyboard, the same bargain the session actions
    make: a project row is read far more often than it is launched from. */
 .jamat-sessions__group-actions {
@@ -534,9 +586,15 @@
 /* The actions and bot chips and the worktree and agent marks never give way: a long name once hid
    them, and the actions chip is one short word (`actions`, `ready`), so it never crowds them out.
    The title's 8em floor still keeps the name from vanishing beside them. */
-.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent) {
+.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent) {
   flex: none;
   overflow: visible;
+}
+
+/* The reference id of a dual-id title (`t261210-001e`) follows the name inside the same button, so
+   the ellipsis cuts it before any of the name. Dimmer, because the name is what the row is read by. */
+.jamat-sessions__title-reference {
+  color: var(--color-text-3);
 }
 
 /* Before the hover and disabled rules, so a pointed-at or inert name still reads as theirs. */
@@ -633,6 +691,15 @@
   font-size: var(--fs-chip);
   line-height: 1.3;
   border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+}
+/* A ticket session's stage: filled and quiet, so it never reads as the outlined bot state beside it. */
+.jamat-sessions__ticket {
+  padding: 0 var(--space-1);
+  font-size: var(--fs-chip);
+  line-height: 1.3;
+  color: var(--color-text-3);
+  background: var(--color-surface-control);
   border-radius: var(--radius-control);
 }
 .jamat-sessions__automation--working {
@@ -797,8 +864,16 @@ button.jamat-sessions__script:hover {
 }
 .jamat-sessions__row:hover .jamat-sessions__actions,
 .jamat-sessions__row:has(:focus-visible) .jamat-sessions__actions,
-.jamat-sessions__row--confirming .jamat-sessions__actions {
+.jamat-sessions__row--confirming .jamat-sessions__actions,
+.jamat-sessions__task:hover .jamat-sessions__actions,
+.jamat-sessions__task:has(:focus-visible) .jamat-sessions__actions {
   display: flex;
+}
+.jamat-sessions__task > .jamat-sessions__actions {
+  margin-left: auto;
+}
+.jamat-sessions__task:has(.jamat-sessions__actions):hover {
+  background: var(--color-surface-control);
 }
 /* And the exit goes as the actions arrive, under the same conditions. It is the one thing on the
    row that sits where the buttons land and cannot be clicked, so a pointer heading for Remove reads
@@ -811,7 +886,7 @@ button.jamat-sessions__script:hover {
 }
 /* The fixed chips and right-edge marks go too, or a narrow tree clips the last button ("Fini"). A
    waiting actions chip has Open actions among the buttons; a running one is the only way in, so it stays. */
-.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__agent) {
+.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__favorite, .jamat-sessions__agent) {
   display: none;
 }
 .jamat-sessions__action {
@@ -874,3 +949,129 @@ button.jamat-sessions__script:hover {
 }
 
 .jamat-sessions__vcs.is-commit-open { color: var(--color-danger); }
+
+.jamat-sessions__favorite {
+  flex: none;
+  font-size: var(--fs-chip);
+  color: var(--color-text-4);
+}
+
+/* Favorites sheet overlaid from the top of the Sessions panel. */
+.jamat-favorites-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  background: rgba(0, 0, 0, 0.35);
+}
+.jamat-favorites-sheet {
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--color-surface-raised);
+  border-bottom: 1px solid var(--color-border-frame);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+.jamat-favorites-sheet__head {
+  display: flex;
+  flex: none;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-2) var(--space-1);
+}
+.jamat-favorites-sheet__heading {
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--color-text-4);
+}
+.jamat-favorites-sheet__summary {
+  font-size: var(--fs-chip);
+  color: var(--color-text-5);
+}
+.jamat-favorites-sheet__search {
+  display: flex;
+  flex: none;
+  padding: 0 var(--space-2) var(--space-1);
+}
+.jamat-favorites-sheet__filter {
+  flex: 1;
+  min-width: 0;
+}
+.jamat-favorites-sheet__body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-bottom: var(--space-1);
+}
+.jamat-favorites-sheet__foot {
+  flex: none;
+  padding: var(--space-1) var(--space-2);
+  border-top: 1px solid var(--color-border-hairline);
+  font-size: var(--fs-chip);
+  color: var(--color-text-5);
+}
+.jamat-favorites-row--selected {
+  background: var(--color-surface-control);
+  border-left-color: var(--color-accent);
+}
+.jamat-favorites-row__parked-glyph {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  color: var(--color-text-4);
+}
+.jamat-favorites-row__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--color-text-2);
+}
+.jamat-favorites-row--parked .jamat-favorites-row__title {
+  color: var(--color-text-3);
+}
+.jamat-favorites-row--selected .jamat-favorites-row__title {
+  color: var(--color-text-1);
+}
+.jamat-favorites-row__age {
+  flex: none;
+  font-size: var(--fs-chip);
+  color: var(--color-text-4);
+  font-variant-numeric: tabular-nums;
+}
+.jamat-favorites-row__actions {
+  display: none;
+  flex: none;
+  gap: 2px;
+}
+.jamat-favorites-row:is(:hover, .jamat-favorites-row--selected) .jamat-favorites-row__actions {
+  display: flex;
+}
+.jamat-favorites-row:is(:hover, .jamat-favorites-row--selected) .jamat-favorites-row__age,
+.jamat-favorites-row:is(:hover, .jamat-favorites-row--selected) .jamat-sessions__agent {
+  display: none;
+}
+.jamat-favorites-row__action {
+  padding: 0 var(--space-1);
+  font: inherit;
+  font-size: var(--fs-chip);
+  color: var(--color-text-3);
+  background: var(--color-surface-control);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+.jamat-favorites-row__action:hover:not(:disabled) {
+  color: var(--color-text-1);
+  background: var(--color-surface-control-hover);
+}
+.jamat-favorites-row__action:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

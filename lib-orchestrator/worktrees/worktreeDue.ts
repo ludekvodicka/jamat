@@ -7,12 +7,14 @@ import { BlockedRemovalRetry } from './removal/blockedRemovalRetry'
 import { CheckExecution } from './finish/checkExecution'
 import { FinishStepPolicy } from './finish/finishStepPolicy'
 import type { WorktreeDueChange } from './worktreeLifecycle.types'
+import { WorktreeAgentTasks, type AgentTaskRunReader } from './worktreeAgentTasks'
 
 export class WorktreeDue {
-  /** A Git merge resolver runs in print mode and ends by itself; one still running then is stuck, and nothing else would end it. */
+  /** A Git merge resolver (a one-shot run or an agent task) ends by itself; one still running then is stuck, and nothing else would end it. */
   static readonly gitResolverLimitMillisecondsConst = 20 * 60_000
 
-  static of(records: readonly SessionRecord[], now: number, clientStartedAt: number, held: ReadonlySet<string>): WorktreeDueChange[] {
+  static of(records: readonly SessionRecord[], now: number, clientStartedAt: number, held: ReadonlySet<string>,
+    tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks): WorktreeDueChange[] {
     const changes: WorktreeDueChange[] = []
     for (const record of records) {
       if (record.worktreeLifecycle?.unreadable !== undefined) continue
@@ -29,7 +31,7 @@ export class WorktreeDue {
         changes.push({ kind: 'svn-action-due', sessionId: record.sessionId })
         continue
       }
-      const resolver = WorktreeDue.overdueGitResolver(record, records, now)
+      const resolver = WorktreeDue.overdueGitResolver(record, records, now, tasks)
       if (resolver !== null) changes.push({ kind: 'stop-script-run', runId: resolver })
       const action = record.svnAction
       if (action !== undefined && !held.has(record.sessionId)
@@ -39,12 +41,19 @@ export class WorktreeDue {
     return changes
   }
 
-  private static overdueGitResolver(record: SessionRecord, records: readonly SessionRecord[], now: number): string | null {
+  /** The resolver's record first and its task second (D8): a task past the limit is stopped through the same change. */
+  private static overdueGitResolver(record: SessionRecord, records: readonly SessionRecord[], now: number, tasks: AgentTaskRunReader): string | null {
     const merge = record.worktreeMerge
     if (record.worktree?.kind === 'svn' || merge?.phase !== 'resolving' || merge.failure !== undefined || merge.resolveSessionId === undefined) return null
-    const run = records.find((candidate) => candidate.sessionId === merge.resolveSessionId)
-    if (run === undefined || (run.life !== 'live' && run.life !== 'starting')) return null
-    return now - run.createdAt >= WorktreeDue.gitResolverLimitMillisecondsConst ? run.sessionId : null
+    const runId = merge.resolveSessionId
+    const run = records.find((candidate) => candidate.sessionId === runId) ?? null
+    // A record that holds a task's id is its hand-off terminal (D13): the person steers it, so it never ends by itself.
+    if (run !== null && tasks(runId) !== null) return null
+    const task = run === null ? tasks(runId) : null
+    const life = WorktreeAgentTasks.lifeOf(run, task)
+    if (life !== 'live' && life !== 'starting') return null
+    const createdAt = run?.createdAt ?? task!.createdAt
+    return now - createdAt >= WorktreeDue.gitResolverLimitMillisecondsConst ? runId : null
   }
 
   private static cleanupDue(

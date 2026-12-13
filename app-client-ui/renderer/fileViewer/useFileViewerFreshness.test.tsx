@@ -108,7 +108,7 @@ describe("app-client-ui/renderer/fileViewer/useFileViewerFreshness", () =>
 
     version.mockResolvedValue({ ok: true, value: { ok: true, kind: "missing" } } as never)
     await FreshnessHarness.tick()
-    expect(view.result.current.missing).to.equal(true)
+    expect(view.result.current.missing).toBe(true)
     expect(reload).toHaveBeenCalledTimes(0)
 
     version.mockResolvedValue({
@@ -116,7 +116,7 @@ describe("app-client-ui/renderer/fileViewer/useFileViewerFreshness", () =>
       value: { ok: true, kind: "changed", contentVersion: "8:9" },
     } as never)
     await FreshnessHarness.tick()
-    expect(view.result.current.missing).to.equal(false)
+    expect(view.result.current.missing).toBe(false)
     expect(reload).toHaveBeenCalledTimes(1)
   })
 
@@ -139,5 +139,30 @@ describe("app-client-ui/renderer/fileViewer/useFileViewerFreshness", () =>
     view.unmount()
     await FreshnessHarness.tick(2)
     expect(version).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps polling while editing, suppresses auto-reload, and reports changed or deleted disk notes", async () =>
+  {
+    vi.useFakeTimers()
+    const { version } = FreshnessHarness.install()
+    const reload = vi.fn()
+    const view = renderHook(
+      ({ editing }) => useFileViewerFreshness("document-1", reload, window.appClient.fileViewer, true, editing),
+      { initialProps: { editing: true } },
+    )
+
+    version.mockResolvedValue({ ok: true, value: { ok: true, kind: "changed", contentVersion: "50:2" } } as never)
+    await FreshnessHarness.tick()
+    expect(reload).not.toHaveBeenCalled()
+    expect(view.result.current.diskNote).toBe("changed")
+
+    version.mockResolvedValue({ ok: true, value: { ok: true, kind: "missing" } } as never)
+    await FreshnessHarness.tick()
+    expect(reload).not.toHaveBeenCalled()
+    expect(view.result.current.diskNote).toBe("deleted")
+    expect(view.result.current.missing).toBe(true)
+
+    view.rerender({ editing: false })
+    expect(view.result.current.diskNote).toBeNull()
   })
 })

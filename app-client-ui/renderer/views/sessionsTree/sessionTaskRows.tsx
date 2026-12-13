@@ -2,9 +2,13 @@ import type {
   SessionShellState,
   SessionSubagentState,
 } from "../../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
+import { AgentGlyph } from "../../sessions/agentGlyph"
 import { SignalGlyph } from "../../widgets/signalGlyph"
 import type { SessionPaint } from "./sessionNodeState"
+import type { AgentTaskState } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
+import { SessionsTreeActionButton } from "./sessionsTreeActionButton"
 import type {
+  AgentTaskRowNode,
   ScriptRunNode,
   SessionProcessesMore,
   SessionProcessesNode,
@@ -17,6 +21,10 @@ export function SessionTaskRows(props: {
   renderRun?: (sessionId: string) => React.JSX.Element | null
   renderHistory?: (run: ScriptRunNode) => React.JSX.Element
   onOpen: (row: TaskRowNode, title: string) => void
+  /** Opens an agent task's pane; without it an agent task row is drawn but opens nothing. */
+  onOpenAgentTask?: (row: AgentTaskRowNode, title: string) => void
+  /** Closes an ended agent task row that stays until dismissed (`interrupted`, `failed`, `result-invalid`). */
+  onCloseAgentTask?: (row: AgentTaskRowNode) => void
   onOpenProcesses?: () => void
 }): React.JSX.Element
 {
@@ -33,6 +41,8 @@ export function SessionTaskRows(props: {
             return props.renderHistory?.(item.run) ?? null
           case "task":
             return <TaskRow key={item.row.id} row={item.row} numberPrefix={processes.numberPrefix} onOpen={props.onOpen} />
+          case "agent-task":
+            return <AgentTaskRow key={item.row.id} row={item.row} numberPrefix={processes.numberPrefix} onOpen={props.onOpenAgentTask} onClose={props.onCloseAgentTask} />
           default:
             throw new Error(`Unknown process row: ${JSON.stringify(item satisfies never)}`)
         }
@@ -112,6 +122,77 @@ function TaskRow(props: { row: TaskRowNode; numberPrefix: string | null; onOpen:
   )
 }
 
+/** An agent task of the session: its title and state; a click opens its pane. Ended sticky rows offer Close. */
+function AgentTaskRow(props: {
+  row: AgentTaskRowNode
+  numberPrefix: string | null
+  onOpen?: (row: AgentTaskRowNode, title: string) => void
+  onClose?: (row: AgentTaskRowNode) => void
+}): React.JSX.Element
+{
+  const { row } = props
+  const open = (): void => props.onOpen?.(row, row.title)
+  const glyph = AgentTaskGlyphs.of(row.state)
+  const agentName = AgentGlyph.nameOf(row.agentId)
+  return (
+    <div
+      className="jamat-sessions__task"
+      data-task={row.id}
+      data-depth={1}
+      data-state={row.state}
+      role="button"
+      tabIndex={0}
+      onClick={(event) =>
+      {
+        if (event.target instanceof Element && event.target.closest("button")) return
+        open()
+      }}
+      onKeyDown={(event) =>
+      {
+        if (event.target !== event.currentTarget) return
+        if (event.key !== "Enter" && event.key !== " ") return
+        event.preventDefault()
+        open()
+      }}
+    >
+      <span className={`jamat-sessions__glyph jamat-sessions__glyph--paint-${glyph.paint}`} data-paint={glyph.paint} title={glyph.title} aria-label={glyph.title}>
+        <SignalGlyph glyph={glyph.character} />
+      </span>
+      {props.numberPrefix !== null && <span className="jamat-sessions__task-number">{props.numberPrefix}</span>}
+      <span className="jamat-sessions__task-type" title={`${agentName} agent task`}>{agentName}</span>
+      <span className="jamat-sessions__task-description" title={row.title}>{row.title}</span>
+      {row.closeStamp !== undefined && props.onClose !== undefined && (
+        <span className="jamat-sessions__actions">
+          <SessionsTreeActionButton label="Close" ariaLabel={`Close ${row.title}`} onClick={() => props.onClose?.(row)} />
+        </span>
+      )}
+    </div>
+  )
+}
+
+/** An agent task's state as one character, one paint and its words, the shapes the other task rows use. */
+export class AgentTaskGlyphs
+{
+  static of(state: AgentTaskState): { character: string; paint: SessionPaint; title: string }
+  {
+    switch (state)
+    {
+      case "starting":
+      case "running": return { character: "●", paint: "accent", title: "Running" }
+      case "waiting-person": return { character: "●", paint: "attention", title: "Waits for you" }
+      case "cancelling": return { character: "●", paint: "muted", title: "Cancelling" }
+      case "handing-off": return { character: "●", paint: "muted", title: "Moving to a terminal" }
+      case "completed": return { character: "✓", paint: "ok", title: "Done" }
+      case "result-invalid": return { character: "×", paint: "danger", title: "Result not valid" }
+      case "failed": return { character: "×", paint: "danger", title: "Failed" }
+      case "cancelled": return { character: "■", paint: "muted", title: "Cancelled" }
+      case "handed-off": return { character: "■", paint: "muted", title: "Moved to a terminal" }
+      case "interrupted": return { character: "?", paint: "muted", title: "Interrupted" }
+      default: throw new Error(`Unknown agent task state: ${JSON.stringify(state satisfies never)}`)
+    }
+  }
+}
+
 function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element
 {
   const { row } = props
@@ -136,6 +217,9 @@ function TaskRowText(props: { row: TaskRowNode }): React.JSX.Element
           </span>
           {row.runs === "agent" && (
             <span className="jamat-sessions__task-tag" title="Background shell running an agent">agent</span>
+          )}
+          {row.runs === "server" && (
+            <span className="jamat-sessions__task-tag" title="Background shell running a dev instance">server</span>
           )}
         </>
       )

@@ -290,4 +290,46 @@ describe('lib-orchestrator/sessionTasks/antigravity', () => {
       endedAt: Date.parse('2026-11-27T08:17:15Z'),
     })
   })
+
+  // Agy 059 (2026-12-09): a deploy started after the person's prompt is awaited; an older one is left.
+  it('counts a running command started after the latest USER_INPUT as awaited, an older one as left', async () => {
+    const root = tempDir()
+    const home = join(root, 'agy-home')
+    const parentId = 'parent-conv-awaited'
+    const parentLogs = join(home, 'brain', parentId, '.system_generated', 'logs')
+    mkdirSync(parentLogs, { recursive: true })
+    const launch = (step: number, at: string, task: string, command: string) => [
+      JSON.stringify({
+        step_index: step,
+        type: 'PLANNER_RESPONSE',
+        created_at: at,
+        tool_calls: [{ name: 'run_command', args: { CommandLine: JSON.stringify(command) } }],
+      }),
+      JSON.stringify({
+        step_index: step + 1,
+        type: 'GENERIC',
+        status: 'RUNNING',
+        created_at: at,
+        content: `Tool is running as a background task with task id: ${parentId}/${task}\nTask Description: ${command}`,
+      }),
+    ]
+    const prompt = (step: number, at: string) => JSON.stringify({
+      step_index: step, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\ngo\n</USER_REQUEST>',
+    })
+    writeFileSync(join(parentLogs, 'transcript.jsonl'), [
+      prompt(0, '2026-12-09T13:00:00Z'),
+      ...launch(1, '2026-12-09T13:01:00Z', 'task-1', 'tail -f app.log'),
+      prompt(3, '2026-12-09T13:20:00Z'),
+      ...launch(4, '2026-12-09T13:27:36Z', 'task-834', 'axtoolsv2 deploy staging'),
+      JSON.stringify({ step_index: 6, type: 'GENERIC', status: 'DONE', created_at: '2026-12-09T13:27:40Z', content: 'A1: yes' }),
+      '',
+    ].join('\n'))
+
+    const tasks = new SessionTasks(new ProviderTranscriptView({ antigravityHome: home }))
+    const work = await tasks.runningWork(
+      { agentId: 'antigravity', cwd: root, nativeSessionId: parentId },
+      { live: true, busy: true, now: Date.parse('2026-12-09T13:30:00Z') },
+    )
+    expect(work).toEqual({ agents: 0, agentShells: 0, servers: 0, awaitedCommands: 1, commands: 1 })
+  })
 })

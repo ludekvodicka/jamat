@@ -108,3 +108,18 @@ it('uses the shipped console Node runtime for a packaged bridge and refuses a mi
   expect(wrapped.command).toBe(runtime)
   expect(wrapped.args[0]).toBe(join(resources, 'codex', 'start.cjs'))
 })
+
+it('starts the Jamat tools of a hand-off terminal in the app-server and keeps the token out of the launch file (V11, V21)', () => {
+  const {files} = harness()
+  const env = {JAMAT_V3_SESSION_ID: 'tab', JAMAT_V3_TASK_TOKEN: 'secret-token'}
+  const native = {command: 'codex', args: ['resume', nativeId], cwd: 'Q:/work', env, cols: 120, rows: 30}
+  const taskTools = {launch: {command: 'node', args: ['jamat-mcp.cjs', '--task', 'tab'], env: {JAMAT_V3_TASK_TOKEN: 'secret-token'}}, configFile: null}
+  const wrapped = files.launch(record, native, ['resume', nativeId], {taskTools})
+  expect(wrapped.env).toEqual(env)
+  const text = readFileSync(wrapped.args.at(-1)!, 'utf8')
+  expect(text).not.toContain('secret-token')
+  const launch = JSON.parse(text)
+  expect(launch.client.args).toEqual(['resume', nativeId])
+  expect(launch.server.args).toEqual(['-c', 'mcp_servers.jamat.command="node"', '-c', 'mcp_servers.jamat.args=["jamat-mcp.cjs","--task","tab"]',
+    '-c', 'mcp_servers.jamat.env_vars=["JAMAT_V3_TASK_TOKEN"]', 'app-server', '--listen', 'stdio://'])
+})

@@ -17,7 +17,7 @@ export class SessionFolder
   /** The directory the session was bound to, which for a worktree session names only the repo. */
   static ofDirectory(directory: SessionInfo["directory"]): string | null
   {
-    if (directory.mode === "project") return directory.projectPath
+    if (directory.mode === "project") return directory.cwd ?? directory.projectPath
     else if (directory.mode === "adHoc") return directory.path
     else if (directory.mode === "default") return null
     else throw new Error(`Unknown session directory: ${JSON.stringify(directory)}`)

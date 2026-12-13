@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { RemoteFileResults } from './remoteFileResults'
 
 const text = z.string().min(1).max(256)
+/** An `agent-task` item is absent on purpose: it belongs to this computer's window and never enters a shared page (D18). */
 export const sessionViewItemSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('file'), source: RemoteFileResults.document.shape.source }),
   z.strictObject({ kind: z.literal('review'), reviewId: text, vcs: z.enum(['svn', 'git']), scopeRoot: z.string().max(32768) }),

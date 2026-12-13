@@ -38,63 +38,61 @@ describe('lib-orchestrator/terminalDetector/resolve/suffixWalk', () => {
 
     await SuffixWalk.find(root, 'report.md')
 
-    expect(yielded).to.equal(true)
+    expect(yielded).toBe(true)
   })
 
   it('finds a file by its bare name', async () => {
     const root = workspace(['src/deep/report.md'])
 
-    expect(await SuffixWalk.find(root, 'report.md')).to.deep.equal([join(root, 'src', 'deep', 'report.md')])
+    expect(await SuffixWalk.find(root, 'report.md')).toStrictEqual([join(root, 'src', 'deep', 'report.md')])
   })
 
   it('prefers the longest matching suffix', async () => {
     const root = workspace(['a/report.md', 'src/deep/report.md'])
 
-    expect(await SuffixWalk.find(root, 'deep\\report.md')).to.deep.equal([join(root, 'src', 'deep', 'report.md')])
+    expect(await SuffixWalk.find(root, 'deep\\report.md')).toStrictEqual([join(root, 'src', 'deep', 'report.md')])
   })
 
   it('falls back to the bare filename when the leading segment does not match', async () => {
     const root = workspace(['src/deep/report.md'])
 
-    expect(await SuffixWalk.find(root, 'cut\\report.md')).to.deep.equal([join(root, 'src', 'deep', 'report.md')])
+    expect(await SuffixWalk.find(root, 'cut\\report.md')).toStrictEqual([join(root, 'src', 'deep', 'report.md')])
   })
 
   it('resolves a truncated name through the ellipsis wildcard', async () => {
     const root = workspace(['plans/2026-07-10-001-refactor-plan.md'])
 
-    expect(await SuffixWalk.find(root, '2026-07-10-001-…-plan.md'))
-      .to.deep.equal([join(root, 'plans', '2026-07-10-001-refactor-plan.md')])
+    expect(await SuffixWalk.find(root, '2026-07-10-001-…-plan.md')).toStrictEqual([join(root, 'plans', '2026-07-10-001-refactor-plan.md')])
   })
 
   it('never walks into an ignored directory', async () => {
     const root = workspace(['node_modules/pkg/report.md', '.git/report.md'])
 
-    expect(await SuffixWalk.find(root, 'report.md')).to.deep.equal([])
+    expect(await SuffixWalk.find(root, 'report.md')).toStrictEqual([])
   })
 
   it('stops at the result limit', async () => {
     const root = workspace(Array.from({ length: 12 }, (_, index) => `d${index}/report.md`))
 
-    expect(await SuffixWalk.find(root, 'report.md')).to.have.length(8)
+    expect(await SuffixWalk.find(root, 'report.md')).toHaveLength(8)
   })
 
   it('returns nothing for a token with no segments', async () => {
     const root = workspace(['a.md'])
 
-    expect(await SuffixWalk.find(root, '…')).to.deep.equal([])
+    expect(await SuffixWalk.find(root, '…')).toStrictEqual([])
   })
 
   it('stops descending at the depth ceiling', async () => {
     const root = workspace(['a/b/c/report.md'])
 
-    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 2, entriesMax: 20_000 })).to.deep.equal([])
-    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 3, entriesMax: 20_000 }))
-      .to.deep.equal([join(root, 'a', 'b', 'c', 'report.md')])
+    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 2, entriesMax: 20_000 })).toStrictEqual([])
+    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 3, entriesMax: 20_000 })).toStrictEqual([join(root, 'a', 'b', 'c', 'report.md')])
   })
 
   it('stops reading at the entry ceiling', async () => {
     const root = workspace([...Array.from({ length: 20 }, (_, index) => `f${index}.txt`), 'zz/report.md'])
 
-    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 12, entriesMax: 5 })).to.deep.equal([])
+    expect(await SuffixWalk.find(root, 'report.md', 8, { depthMax: 12, entriesMax: 5 })).toStrictEqual([])
   })
 })

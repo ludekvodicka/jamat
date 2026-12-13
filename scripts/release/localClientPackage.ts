@@ -94,6 +94,7 @@ export class LocalClientPackage {
     await this.runScript('scripts/setup/prepare-remarkable-sidecar.ts', snapshot)
     await this.runScript('scripts/release/prepare-launcher.ts', snapshot)
     await this.runScript('scripts/release/prepare-codex.ts', snapshot)
+    await this.runScript('scripts/release/prepare-mcp.ts', snapshot)
     await this.runScript('scripts/release/prepare-host-bundle.ts', snapshot)
     await this.runScript('scripts/release/prepare-skills.ts', snapshot)
     const ui = join(snapshot, 'app-client-ui')
@@ -193,6 +194,7 @@ export class LocalClientPackage {
     return [manifest.executablePath, join(directory, 'resources', 'app.asar'),
       join(directory, 'resources', 'host', 'start.cjs'),
       join(directory, 'resources', 'codex', 'start.cjs'),
+      join(directory, 'resources', 'mcp', 'start.cjs'),
       join(directory, 'resources', 'gateway', 'start.cjs'),
       ...['start', 'fileDiffWorker', 'tokenUsageWorker', 'svnAssemblyWorker', 'sessionUncommittedWorker'].map(name => join(directory, 'resources', 'orchestrator', name + '.cjs')),
       join(directory, 'resources', 'cli', 'jamat-v3.cjs'),

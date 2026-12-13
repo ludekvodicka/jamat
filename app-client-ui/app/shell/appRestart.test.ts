@@ -126,4 +126,21 @@ describe("app-client-ui/app/shell/appRestart", () =>
     expect(harness.counters).toEqual({ relaunch: 1, quit: 1 })
     expect(harness.reports).toEqual([])
   })
+
+  it("cancels before spawning or relaunching when beforeRestart answers Stay", async () =>
+  {
+    let checks = 0
+    const devHarness = build({ beforeRestart: () => { checks += 1; return Promise.resolve(false) } })
+    expect(await devHarness.restarter.restart()).toBe(false)
+    expect(checks).toBe(1)
+    expect(devHarness.spawns).toHaveLength(0)
+    expect(devHarness.counters).toEqual({ relaunch: 0, quit: 0 })
+
+    const packaged = build({ devRendererUrl: undefined, beforeRestart: () => Promise.resolve(false) })
+    expect(await packaged.restarter.restart()).toBe(false)
+    expect(packaged.counters).toEqual({ relaunch: 0, quit: 0 })
+
+    expect(await packaged.restarter.restart({ skipUnsavedCheck: true })).toBe(true)
+    expect(packaged.counters).toEqual({ relaunch: 1, quit: 1 })
+  })
 })

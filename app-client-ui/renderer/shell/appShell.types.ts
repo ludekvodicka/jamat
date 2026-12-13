@@ -1,4 +1,5 @@
 import type { RemoteSessionTasksStore } from "../sessions/remoteSessionTasksStore"
+import type { AgentTasksStore } from "../agentTasks/agentTasksStore"
 import type { CommitOpenStore } from "../versioning/commitOpenStore"
 import type { UncommittedStore } from "../versioning/uncommittedStore"
 import type {
@@ -18,6 +19,7 @@ import type { AutoUpdateApi } from "../../shared/electron/autoUpdate/common/auto
 import type { TerminalTarget } from "../../shared/terminalTarget"
 import type { SnapshotStore, SnapshotStorePorts } from "../ipc/snapshotStore"
 import type { SessionFinishRequests } from "../sessions/sessionFinishRequests"
+import type { FavoritesSheetController, SessionFavoritesStore } from "../sessions/sessionFavoritesStore"
 import type { SessionsMarksStore } from "../sessions/sessionsMarksStore"
 import type { SessionTasksStore } from "../sessions/sessionTasksStore"
 import type { HostStatusPorts } from "../statusBar/hostStatusItem"
@@ -45,6 +47,7 @@ import type { SplitPrimaryActionRegistry } from "./splitPrimaryActionRegistry"
 import type { SessionRefreshRegistry } from "./sessionRefreshRegistry"
 import type { SessionRestartChain } from "./sessionRestartChain"
 import type { TerminalInputRegistry } from "./terminalInputRegistry"
+import type { UnsavedEditsRegistry } from "../fileViewer/unsavedEditsRegistry"
 
 export type AppShellSessionPorts =
   SessionsTreePorts & HostStatusPorts & SnapshotStorePorts<SessionsSnapshot>
@@ -94,6 +97,7 @@ export interface WorkspaceShellWiring {
    * clicked is in this window, and so is the panel whose terminal the click is asking for.
    */
   panelFocus: PanelFocusRegistry
+  unsavedEdits: UnsavedEditsRegistry
   splitPrimaryActions: SplitPrimaryActionRegistry
   contextCompact: SessionCompact
   agentSettings: AgentSettingsStore
@@ -106,6 +110,8 @@ export interface WorkspaceShellWiring {
   sessionsSnapshot: SnapshotStore<SessionsSnapshot>
   sessionTasks: SessionTasksStore
   remoteTasks: RemoteSessionTasksStore
+  /** This computer's agent tasks; the shell starts its reader and the tree draws them as rows. */
+  agentTasks: AgentTasksStore
   remotePorts: AppShellRemotePorts
   remoteSnapshot: SnapshotStore<RemoteConnectionsSnapshot>
   /**
@@ -116,6 +122,7 @@ export interface WorkspaceShellWiring {
   commitOpen: CommitOpenStore
   /** The grey `*` of local sessions, read once per window like the red one above. */
   uncommitted: UncommittedStore
+  sessionFavorites: SessionFavoritesStore
   sessionsMarks: SessionsMarksStore
   /**
    * Every workspace draws the rate limits too: what is spent is the machine's, not this window's,
@@ -168,6 +175,8 @@ export interface MainShellWiring extends WorkspaceShellWiring {
   sidebarPorts: SidebarsPorts
   restartChain: SessionRestartChain
   sidebarCommands: LateBoundCommandPort<SidebarSide>
+  favoritesSheet: FavoritesSheetController
+  favoritesCommands: LateBoundCommandPort<void>
 }
 
 export interface HolderShellWiring extends WorkspaceShellWiring {

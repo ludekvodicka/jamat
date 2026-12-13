@@ -58,7 +58,7 @@ export class SessionsQuestionReveal
       else if (node.kind === "category" || node.kind === "project")
         this.walk(node.children, [...ancestors, node.id], open)
       else
-        throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)
+        throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
     }
   }
 }

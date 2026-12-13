@@ -733,11 +733,11 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
       latest().serve(attached())
       await attach('local', { sessionId: 'session-1', size: { cols: 80, rows: 24 } })
       latest().serve(attached())
-      expect((await world.gateway.resize('remote', 100, 30))).to.deep.equal({ kind: 'ignored' })
+      expect((await world.gateway.resize('remote', 100, 30))).toStrictEqual({ kind: 'ignored' })
 
-      expect((await world.gateway.setGeometryActive('local', false))).to.deep.equal({ kind: 'ignored' })
+      expect((await world.gateway.setGeometryActive('local', false))).toStrictEqual({ kind: 'ignored' })
 
-      expect((await world.gateway.resize('remote', 100, 30))).to.deep.equal({ kind: 'applied' })
+      expect((await world.gateway.resize('remote', 100, 30))).toStrictEqual({ kind: 'applied' })
     })
 
     /**
@@ -755,14 +755,13 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
       await attach('measured', { sessionId: 'session-1', size: { cols: 80, rows: 24 } }, 'remote')
       latest().serve(attached())
 
-      expect((await world.gateway.setGeometryActive('blind', true))).to.deep.equal({ kind: 'ignored' })
+      expect((await world.gateway.setGeometryActive('blind', true))).toStrictEqual({ kind: 'ignored' })
 
-      expect((await world.gateway.resize('measured', 100, 30))).to.deep.equal({ kind: 'applied' })
+      expect((await world.gateway.resize('measured', 100, 30))).toStrictEqual({ kind: 'applied' })
     })
 
     it('answers unknown-attach for an id it is not holding', async () => {
-      expect((await world.gateway.setGeometryActive('nobody', true)))
-        .to.deep.equal({ kind: 'unknown-attach' })
+      expect((await world.gateway.setGeometryActive('nobody', true))).toStrictEqual({ kind: 'unknown-attach' })
     })
   })
 
@@ -771,9 +770,8 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
 
     latest().serve({ type: 'error', code: 'bad-request', message: 'the attach frame is malformed' })
 
-    expect(world.errors)
-      .to.deep.equal(['The Host refused an attach frame: the attach frame is malformed'])
-    expect(world.gateway.attachmentCount()).to.equal(0)
+    expect(world.errors).toStrictEqual(['The Host refused an attach frame: the attach frame is malformed'])
+    expect(world.gateway.attachmentCount()).toBe(0)
   })
 
   /**
@@ -787,10 +785,9 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
 
     latest().serve({ type: 'error', code: 'bad-request', message: 'input exceeds 4096 bytes' })
 
-    expect(world.errors)
-      .to.deep.equal(['The Host refused a terminal frame: input exceeds 4096 bytes'])
-    expect(world.gateway.attachmentCount()).to.equal(1)
-    expect(world.frames.filter((entry) => entry.frame.type === 'terminal.status')).to.deep.equal([])
+    expect(world.errors).toStrictEqual(['The Host refused a terminal frame: input exceeds 4096 bytes'])
+    expect(world.gateway.attachmentCount()).toBe(1)
+    expect(world.frames.filter((entry) => entry.frame.type === 'terminal.status')).toStrictEqual([])
   })
 
   /**
@@ -803,21 +800,21 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
     latest().serve(attached())
     const paste = `\x1b[200~${'┌'.repeat(2_000)}\x1b[201~`
 
-    expect((await world.gateway.input('a1', paste))).to.deep.equal({ kind: 'sent' })
+    expect((await world.gateway.input('a1', paste))).toStrictEqual({ kind: 'sent' })
 
     const sent = inputsOf(latest())
-    expect(sent.length).to.be.greaterThan(1)
-    for (const data of sent) expect(Buffer.byteLength(data, 'utf8')).to.be.at.most(4_096)
-    expect(sent.join('')).to.equal(paste)
+    expect(sent.length).toBeGreaterThan(1)
+    for (const data of sent) expect(Buffer.byteLength(data, 'utf8')).toBeLessThanOrEqual(4_096)
+    expect(sent.join('')).toBe(paste)
   })
 
   it('sends a keystroke as the single frame it always was', async () => {
     await attach('a1', { sessionId: 'session-1', size: { cols: 80, rows: 24 } })
     latest().serve(attached())
 
-    expect((await world.gateway.input('a1', 'h'))).to.deep.equal({ kind: 'sent' })
+    expect((await world.gateway.input('a1', 'h'))).toStrictEqual({ kind: 'sent' })
 
-    expect(inputsOf(latest())).to.deep.equal(['h'])
+    expect(inputsOf(latest())).toStrictEqual(['h'])
   })
 
   it('does not reopen the socket when a key is pressed in a session that has already exited', async () => {
@@ -829,8 +826,8 @@ describe('lib-orchestrator/sessionManager/terminals/terminalGateway', () => {
     for (const character of ['h', 'e', 'l', 'l', 'o'])
       expect((await world.gateway.input('a1', character))).toEqual({ kind: 'not-writer' })
 
-    expect(world.sockets.length).to.equal(opened)
-    expect(latest().closed).to.equal(false)
+    expect(world.sockets.length).toBe(opened)
+    expect(latest().closed).toBe(false)
   })
 
   /**

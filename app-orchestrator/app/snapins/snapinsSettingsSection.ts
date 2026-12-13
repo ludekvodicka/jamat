@@ -12,6 +12,9 @@ const schema = z.strictObject({
 })
 
 export class SnapinsSettingsSection {
+  static readonly workerPromptConst = 'Read the worker brief in {pass}. Complete the requested work, run the tests, '
+    + 'and report the result through the pass inbox. Propose the commit for human review.'
+
   static readonly spec: ConfigSectionSpec<SnapinsSettings> = {
     key: 'snapins',
     coerce: (value, report) => {
@@ -23,8 +26,9 @@ export class SnapinsSettingsSection {
           const prompt = parsed.data.workerPrompts[id]
           if (prompt?.trim() && !prompt.includes('{pass}')) {
             report(`Invalid Snap-ins worker prompt for ${id}: must contain {pass}`)
-            delete parsed.data.workerPrompts[id]
           }
+          if (!prompt?.trim() || !prompt.includes('{pass}'))
+            parsed.data.workerPrompts[id] = SnapinsSettingsSection.workerPromptConst
         }
         for (const definition of BuiltInSnapins.all()) {
           const invalid = definition.settings.validate(parsed.data.kinds[definition.kind] ?? {})

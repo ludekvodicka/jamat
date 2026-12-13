@@ -53,6 +53,7 @@ import { TabDecorationsProvider } from "../../widgets/tabs/tabDecorationsContext
 import { PanelSplitParams, type PanelSplitFileItem } from "../../widgets/tabs/panelSplit"
 import { TerminalHeldOutput } from "./attach/terminalHeldOutput"
 import { TerminalPanel, type TerminalPanelProps } from "./terminalPanel"
+import { CommandRegistry } from "../../commands/commandRegistry"
 import { ControlBridgeFixture } from "../../ipc/fixtures/controlBridgeFixture"
 
 const xtermMock = vi.hoisted(() => ({
@@ -100,10 +101,14 @@ const commitPanePortsSeen: unknown[] = []
 
 /** The focus target and nothing else: the dialog's own reads have their own test. */
 vi.mock("../../versioning/commitPane", () => ({
-  CommitPane: (props: { item: { vcs: string }; ports?: unknown }) =>
+  CommitPane: (props: { item: { vcs: string }; ports?: unknown; onClose?: () => void }) =>
   {
     commitPanePortsSeen.push(props.ports)
-    return <section className="commit-pane" tabIndex={-1} aria-label={`${props.item.vcs.toUpperCase()} commit dialog`} />
+    return (
+      <section className="commit-pane" tabIndex={-1} aria-label={`${props.item.vcs.toUpperCase()} commit dialog`}>
+        <button type="button" onClick={props.onClose}>Close commit</button>
+      </section>
+    )
   },
 }))
 
@@ -119,20 +124,21 @@ class PanelApiFake
 
   /** A tab opened by the launcher is active before its content mounts, so it fires no event. */
     private readonly panelId: string
-  private readonly startsActive: boolean
+  private isActiveNow: boolean
 constructor(panelId: string, startsActive = false)
 {
     this.panelId = panelId
-    this.startsActive = startsActive
+    this.isActiveNow = startsActive
   }
 
   props(params: Record<string, unknown>): IDockviewPanelProps
   {
     this.parameters = params
+    const fake = this
     return {
       api: {
         id: this.panelId,
-        isActive: this.startsActive,
+        get isActive() { return fake.isActiveNow },
         isVisible: this.startsVisible,
         setActive: () => this.activate(),
         getParameters: () => this.parameters,
@@ -183,6 +189,7 @@ constructor(panelId: string, startsActive = false)
 
   emitActive(isActive: boolean): void
   {
+    this.isActiveNow = isActive
     act(() =>
     {
       for (const listener of [...this.active]) listener({ isActive })
@@ -384,11 +391,20 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
   let notesStored: readonly DirectoryNote[] = [{ text: "" }]
   let notesImports: string[] = []
   let importAnswer: DirectoryNotesImportResult = { kind: "empty" }
+  /** The usage-limit popup's answers, as the orchestrator received them. */
+  let limitActs: unknown[] = []
 
   function installBridge(): void
   {
     const bridge = {
       control: ControlBridgeFixture.routes({
+        "sessions.limitRecovery": {
+          value: (body: unknown) =>
+          {
+            limitActs.push(body)
+            return Promise.resolve({ ok: true as const, value: {} })
+          },
+        },
         "sessions.reopen": {
           library: (body: { session: { sessionId: string } }) =>
           {
@@ -690,6 +706,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     commitOpen?: CommitOpenStore
     uncommitted?: UncommittedStore
     fileTools?: PanelFileToolsRegistry
+    commands?: CommandRegistry
   }
 
   function uncommittedOf(sessions: Readonly<Record<string, SessionUncommittedEntry>> = {}): UncommittedStore
@@ -729,6 +746,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
             kind: "opened", panelId: "file:default",
           }))}
           openDirectoryAt={() => undefined}
+          commands={options.commands ?? new CommandRegistry()}
+          sessionFacts={() => null}
         />
       </TabDecorationsProvider>
     )
@@ -766,6 +785,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
           splitPins={splitPins}
           openFile={() => Promise.resolve({ kind: "opened", panelId: "file:remote" })}
           openDirectoryAt={() => undefined}
+          commands={new CommandRegistry()}
+          sessionFacts={() => null}
         />
       </TabDecorationsProvider>,
     )
@@ -903,7 +924,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     Object.assign(window.appClient.remote, { openView, readView, pressAction, closeView })
     await act(async () => { await Promise.resolve() })
     const view = mountRemote(new PanelApiFake("terminal:remote-actions"))
-    fireEvent.click(within(view.container).getByRole("button", { name: "Session actions" }))
+    fireEvent.click(within(view.container).getByRole("button", { name: "Actions" }))
     await within(view.container).findByText("Source action state")
     expect(view.container.querySelector(".jamat-terminal__screen")).toBeTruthy()
     fireEvent.click(within(view.container).getByRole("button", { name: "Later" }))
@@ -975,7 +996,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
   it("shows an explicit offline actions state while leaving the legacy remote terminal attached", async () =>
   {
     const view = mountRemote(new PanelApiFake("terminal:remote-offline-actions"))
-    fireEvent.click(within(view.container).getByRole("button", { name: "Session actions" }))
+    fireEvent.click(within(view.container).getByRole("button", { name: "Actions" }))
     expect(await within(view.container).findByText(/Remote session is offline/)).toBeTruthy()
     expect(remoteAttachCalls).toHaveLength(1)
     expect(restoredSources).toEqual([])
@@ -1741,6 +1762,42 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     expect(view.getByRole("tab", { name: "Changelog" })).toHaveAttribute("aria-selected", "true")
   })
 
+  describe("the usage-limit popup", () =>
+  {
+    const waiting = { state: "waiting" as const, limit: { account: { accountId: "main", label: "Main" }, window: "session" as const,
+      resetsAt: null }, wakeAt: null, nextAccount: null }
+
+    async function mountWaiting(agentId: "antigravity" | "claude"): Promise<{ view: RenderResult; opened: unknown[] }>
+    {
+      limitActs = []
+      const snapshot = SessionsFixtures.mixed()
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId }, activity: "idle",
+        limitRecovery: waiting }
+      await withSessions(snapshot)
+      const commands = new CommandRegistry()
+      const opened: unknown[] = []
+      commands.register("session.newReferenceInClaude", (arg) => opened.push(arg))
+      const view = mount(new PanelApiFake(`terminal:limit-${agentId}`), "session-1", { commands })
+      await act(async () => { await Promise.resolve() })
+      return { view, opened }
+    }
+
+    it("hands a waiting Antigravity session to a Claude reference session, cancelling its own resume first", async () =>
+    {
+      const { view, opened } = await mountWaiting("antigravity")
+      await act(async () => { fireEvent.click(view.getByRole("button", { name: "Continue in Claude…" })) })
+      expect(limitActs).toEqual([{ sessionId: "session-1", action: "cancel" }])
+      expect(opened).toEqual([{ sessionId: "session-1" }])
+    })
+
+    it("offers no Claude hand-off to a Claude session", async () =>
+    {
+      const { view } = await mountWaiting("claude")
+      expect(view.getByRole("button", { name: "Cancel" })).toBeTruthy()
+      expect(view.queryByRole("button", { name: "Continue in Claude…" })).toBeNull()
+    })
+  })
+
   describe("the Notes tab", () =>
   {
     it("inserts a gated prompt as one bracketed paste, preserves its trailing space and refocuses", async () =>
@@ -2337,18 +2394,18 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
       {
         const api = new PanelApiFake("terminal:1")
         const view = mount(api, "s-clean", { commitOpen })
-        const pending = await view.findByRole("region", { name: "Pending commit reviews" })
-        expect(within(pending).getAllByRole("button")).toHaveLength(1)
-        fireEvent.click(within(pending).getByRole("button", { name: /Open SVN review/ }))
+        fireEvent.click(await view.findByRole("button", { name: "Pending commit reviews" }))
+        expect(view.getAllByRole("menuitem")).toHaveLength(1)
+        fireEvent.click(view.getByRole("menuitem", { name: /Open SVN review/ }))
         expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
           kind: "commit", reviewId: "failed-review", scopeRoot: review.scopeRoot, paths: review.paths,
         }) as unknown])
-        expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull()
+        expect(view.queryByRole("button", { name: "Pending commit reviews" })).toBeNull()
         fireEvent.click(view.getByRole("button", { name: "Close Commit SVN" }))
-        expect(await view.findByRole("region", { name: "Pending commit reviews" })).not.toBeNull()
+        expect(await view.findByRole("button", { name: "Pending commit reviews" })).not.toBeNull()
         snapshot = { revision: 2, sessionIds: [], reviews: [] }
         act(() => changed())
-        await waitFor(() => expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull())
+        await waitFor(() => expect(view.queryByRole("button", { name: "Pending commit reviews" })).toBeNull())
         expect(store.get("terminal:1").primary?.title).not.toBe("Commit review required")
       }
       finally { stop() }
@@ -2365,7 +2422,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
       {
         const api = new PanelApiFake("terminal:1")
         const view = mount(api, "s-clean", { commitOpen })
-        await view.findByRole("region", { name: "Pending commit reviews" })
+        await view.findByRole("button", { name: "Pending commit reviews" })
         api.emitActive(true)
         await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({
           kind: "commit", reviewId: "waiting-review" }) as unknown]))
@@ -2390,9 +2447,10 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
       {
         const api = new PanelApiFake("terminal:1")
         const view = mount(api, "s-clean", { commitOpen })
-        fireEvent.click(await view.findByRole("button", { name: /Open SVN review/ }))
+        fireEvent.click(await view.findByRole("button", { name: "Pending commit reviews" }))
+        fireEvent.click(view.getByRole("menuitem", { name: /Open SVN review/ }))
         expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([expect.objectContaining({ kind: "workflow", sessionId: "s-clean" }) as unknown])
-        expect(view.queryByRole("region", { name: "Pending commit reviews" })).toBeNull()
+        expect(view.queryByRole("button", { name: "Pending commit reviews" })).toBeNull()
       }
       finally { stop() }
     })
@@ -2527,6 +2585,23 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     outside.focus()
     api.emitActive(true)
     expect(dialog).toHaveFocus()
+    expect(xtermMock.focuses).toBe(0)
+  })
+
+  it("leaves the caret where it is when a commit that held it closes after its tab left the front", async () =>
+  {
+    const commit = { kind: "commit", key: PanelSplitParams.commitKeyOf("svn", "."), title: "Commit", vcs: "svn", scopeRoot: "." }
+    const api = new PanelApiFake("terminal:commit-closed-behind", true)
+    const view = mount(api, "session-1", {
+      params: { split: { ratio: 0.5, active: commit.key, items: [commit] } },
+    })
+    const dialog = await view.findByLabelText("SVN commit dialog")
+    expect(dialog).toHaveFocus()
+    view.getByRole("button", { name: "Close commit" }).focus()
+
+    api.emitActive(false)
+    fireEvent.click(view.getByRole("button", { name: "Close commit" }))
+    await waitFor(() => expect(view.queryByLabelText("SVN commit dialog")).toBeNull())
     expect(xtermMock.focuses).toBe(0)
   })
 
@@ -3108,6 +3183,43 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
         expect(block(view)).toBeNull()
       })
 
+      /**
+       * A plan session started from the Tickets & Plans row showed only "The session is starting." for
+       * four minutes of checkout and pnpm installs: only the launcher opened Session actions (ai-worker
+       * 159, 2026-12-09). Every open of the tab now shows the setup beside the empty terminal.
+       */
+      const withSetup = (open: boolean): SessionsSnapshot =>
+      {
+        const mixed = SessionsFixtures.mixed()
+        return { ...mixed, sessions: mixed.sessions.map((session) => session.sessionId === "s-home"
+          ? { ...session, workflow: { kind: "before" as const, workflowId: "setup:s-home", title: "Setup of s-home", badge: "setup runs",
+            summary: "Running Setup", open, rounds: [], actions: [] } }
+          : session) }
+      }
+
+      it("opens Session actions beside the terminal while setup runs", async () =>
+      {
+        await withSessions(withSetup(true))
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+        const api = new PanelApiFake("terminal:1")
+        mount(api, "s-home")
+
+        await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items)
+          .toEqual([expect.objectContaining({ kind: "workflow", sessionId: "s-home" }) as unknown]))
+        expect(PanelSplitParams.of(api.paramsValue()).active).toBe(PanelSplitParams.workflowItemOf("s-home").key)
+      })
+
+      it("leaves the split alone once setup ended", async () =>
+      {
+        await withSessions(withSetup(false))
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+        const api = new PanelApiFake("terminal:1")
+        mount(api, "s-home")
+        await act(async () => { await Promise.resolve() })
+
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
+      })
+
       it("attaches by itself once the session goes live", async () =>
       {
         const starting = SessionsFixtures.mixed()
@@ -3434,6 +3546,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
           splitPins={splitPins}
           openFile={() => Promise.resolve({ kind: "opened", panelId: "file:default" })}
           openDirectoryAt={() => undefined}
+          commands={new CommandRegistry()}
+          sessionFacts={() => null}
         />
       </TabDecorationsProvider>
     )
@@ -3472,6 +3586,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
           splitPins={splitPins}
           openFile={() => Promise.resolve({ kind: "opened", panelId: "file:invalid" })}
           openDirectoryAt={() => undefined}
+          commands={new CommandRegistry()}
+          sessionFacts={() => null}
         />
       </TabDecorationsProvider>,
     )).toThrow(/without a session/)

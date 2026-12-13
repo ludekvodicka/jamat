@@ -38,9 +38,12 @@ describe('ChecksStep', () => {
     expect(handoffs.pending()).toEqual([])
   })
 
-  it('names the check, its reason, its log and the answers in the wait it leaves', () => {
+  it('names the check, its reason, its last error line when present, its log and the answers in the wait it leaves', () => {
     expect(ChecksStep.failedReasonOf('typecheck', 'its check was stopped', '/logs/full.log')).toBe('The check typecheck did not pass: its check was stopped.'
       + ' Log: /logs/full.log. Retry checks, accept the failure, solve it with an agent, or go back to work to send the log to the worker.')
+    expect(ChecksStep.failedReasonOf('lint', 'the lint check ended with 3', '/logs/lint.log', 'lint: 1 problem in src/catalog.ts'))
+      .toBe('The check lint did not pass: the lint check ended with 3. Last output: lint: 1 problem in src/catalog.ts.'
+        + ' Log: /logs/lint.log. Retry checks, accept the failure, solve it with an agent, or go back to work to send the log to the worker.')
   })
 
   it('records check outputs without replacing prior worker changes with setup proof', async () => {

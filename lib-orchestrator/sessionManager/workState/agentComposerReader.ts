@@ -77,8 +77,12 @@ export class AgentComposerReader {
   private static readonly claudeSuggestionConst = /^try"[^"]+"$/
   /** `claude-live-queued-while-working.json`: the hint under a queued message. */
   private static readonly claudeQueuedConst = /ctrl\+xctrl\+stosendnow/
-  /** `claude-live-composer-pasted.json`: `[Pasted text #1 +14 lines]`, normalized. */
-  private static readonly claudePastedConst = /\[pastedtext#\d+(?:\+\d+lines)?\]/g
+  /**
+   * `claude-live-composer-pasted.json`, Antigravity 1.5.23 (`[Pasted text #1 +14 lines]`), and
+   * `antigravity-live-composer-pasted-chars.json` (Antigravity 1.5.28, `[Pasted text #1 1379 chars]`),
+   * normalized.
+   */
+  private static readonly claudePastedConst = /\[pastedtext#\d+(?:\+\d+lines?|\+?\d+chars?)?\]/g
   /** `codex-live-composer-text.json` and `codex-live-idle.json`: the box opens with `›`. */
   private static readonly codexMarkerConst = /^›(?:\s|$)/
   /**
@@ -93,9 +97,25 @@ export class AgentComposerReader {
    * shows `<Name> mode: ... (shift+tab to cycle)` for every mode but the default one, which leaves
    * the box empty: `antigravity-live-composer-placeholder.json` ("Auto mode: edits & safe commands
    * auto-approved") and `antigravity-live-composer-plan-mode.json` ("Plan mode: research & plan
-   * only"), and on screen "Accept-edits mode: file edits auto-approved". Normalized.
+   * only"), and on screen "Accept-edits mode: file edits auto-approved". At narrow widths such as
+   * a split beside Session actions (`antigravity-live-composer-placeholder-narrow.json`, agy 1.5.23
+   * at 68 cols), agy truncates the single-row hint with `...` before `(shift+tab to cycle)` ends.
+   * Normalized.
    */
   private static readonly antigravityModeHintConst = /^[a-z-]+mode:.*\(shift\+tabtocycle\)$/
+  private static readonly antigravityModeHintsConst = [
+    'automode:edits&safecommandsauto-approved(shift+tabtocycle)',
+    'accept-editsmode:fileeditsauto-approved(shift+tabtocycle)',
+    'planmode:research&planonly(shift+tabtocycle)',
+  ] as const
+  private static readonly antigravityTruncatedHintMinLengthConst = 'automode:'.length
+  /**
+   * `antigravity-live-composer-scrolled.json` (agy 1.5.28): when an inline-expanded draft overflows
+   * the composer height, agy draws `↑ N more lines` on the marker row and `↓ N more lines` on the
+   * last row when scrolled upward.
+   */
+  private static readonly antigravityScrollUpConst = /^↑\s+\d+\s+more\s+lines?$/i
+  private static readonly antigravityScrollDownConst = /^↓\s+\d+\s+more\s+lines?$/i
   /**
    * `antigravity-live-queued-while-working.json` (agy 1.5.18): queued follow-up messages sit as
    * contiguous `▸ <text>` rows directly above the box's top rule, the last one ending with
@@ -111,7 +131,7 @@ export class AgentComposerReader {
    */
   private static readonly codexMenuRowConst = /^\d+\.\s/
   /** `codex-live-composer-pasted.json`: `[Pasted Content 1129 chars]`, normalized. */
-  private static readonly codexPastedConst = /\[pastedcontent\d+chars\]/g
+  private static readonly codexPastedConst = /\[pastedcontent\d+chars?\]/g
   /**
    * `codex-live-queued-while-working.json`: the header over messages queued with Tab, a row of its
    * own as `• Queued follow-up inputs`. A message sent with Enter during a turn is a steer that Codex
@@ -169,7 +189,7 @@ export class AgentComposerReader {
     const rows = AgentComposerReader.rowsOf(viewport.rows.join('\n'))
     const box = AgentComposerReader.boxOf(agentId, rows)
     if (box === null || !box.closed) return { kind: 'absent' }
-    if (AgentComposerReader.clipped(agentId, box, viewport.height)) return { kind: 'clipped' }
+    if (AgentComposerReader.clipped(agentId, rows, box, viewport.height)) return { kind: 'clipped' }
     const composer = AgentComposerReader.composerIn(agentId, rows, box)
     if (composer.state === 'empty') return { kind: 'empty' }
     else if (composer.state === 'absent') return { kind: 'absent' }
@@ -207,20 +227,55 @@ export class AgentComposerReader {
       return AgentComposerReader.claudeSuggestionConst.test(normalized) ? { state: 'empty' } : read
     else if (agentId === 'codex')
       return AgentComposerReader.codexPlaceholderConst.test(normalized) ? { state: 'empty' } : read
-    else if (agentId === 'antigravity')
-      return AgentComposerReader.antigravityModeHintConst.test(normalized) ? { state: 'empty' } : read
+    else if (agentId === 'antigravity') {
+      if (AgentComposerReader.isAntigravityModeHint(read.text, normalized)) return { state: 'empty' }
+      return { state: 'text', text: AgentComposerReader.stripAntigravityScrollIndicators(read.text) }
+    }
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
+  }
+
+  private static isAntigravityModeHint(text: string, normalized: string): boolean {
+    if (text.includes('\n')) return false
+    if (AgentComposerReader.antigravityModeHintConst.test(normalized)) return true
+    const prefix = normalized.endsWith('...')
+      ? normalized.slice(0, -3)
+      : normalized.endsWith('…')
+        ? normalized.slice(0, -1)
+        : null
+    if (prefix === null || prefix.length < AgentComposerReader.antigravityTruncatedHintMinLengthConst)
+      return false
+    return AgentComposerReader.antigravityModeHintsConst.some(
+      (hint) => prefix.length < hint.length && hint.startsWith(prefix),
+    )
+  }
+
+  private static stripAntigravityScrollIndicators(text: string): string {
+    const lines = text.split('\n')
+    let start = 0
+    let end = lines.length
+    if (end - start > 1 && AgentComposerReader.antigravityScrollUpConst.test(lines[start].trim()))
+      start += 1
+    if (end - start > 1 && AgentComposerReader.antigravityScrollDownConst.test(lines[end - 1].trim()))
+      end -= 1
+    return start === 0 && end === lines.length ? text : lines.slice(start, end).join('\n')
+  }
+
+  private static hasAntigravityScrollIndicator(rows: readonly ComposerRow[], box: ComposerBox): boolean {
+    if (box.end - box.at <= 1) return false
+    const first = rows[box.at].plain.slice(1).trim()
+    const last = rows[box.end - 1].plain.trim()
+    return AgentComposerReader.antigravityScrollUpConst.test(first)
+      || AgentComposerReader.antigravityScrollDownConst.test(last)
   }
 
   private static holdsPlaceholder(agentId: SessionAgentId, text: string): boolean {
     const normalized = ScreenTail.normalizeTty(text)
-    if (agentId === 'claude')
+    if (agentId === 'claude' || agentId === 'antigravity')
       return normalized.match(AgentComposerReader.claudePastedConst) !== null
         || normalized.match(AgentComposerReader.claudeImageConst) !== null
     else if (agentId === 'codex')
       return normalized.match(AgentComposerReader.codexPastedConst) !== null
         || normalized.match(AgentComposerReader.codexImageConst) !== null
-    else if (agentId === 'antigravity') return false
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 
@@ -231,10 +286,16 @@ export class AgentComposerReader {
    * padding row is the top edge is the one that can scroll. Claude stops at a height of its own
    * (`claude-live-composer-tall.json`), so a box that tall is refused wherever it stands.
    */
-  private static clipped(agentId: SessionAgentId, box: ComposerBox, height: number): boolean {
+  private static clipped(
+    agentId: SessionAgentId,
+    rows: readonly ComposerRow[],
+    box: ComposerBox,
+    height: number,
+  ): boolean {
     if (box.top === 0) return true
     if (agentId === 'claude') return box.end - box.at >= AgentComposerReader.claudeDraftRowsMax(height)
-    else if (agentId === 'codex' || agentId === 'antigravity') return false
+    else if (agentId === 'codex') return false
+    else if (agentId === 'antigravity') return AgentComposerReader.hasAntigravityScrollIndicator(rows, box)
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 
@@ -285,8 +346,10 @@ export class AgentComposerReader {
       queuedRow: queuedCount > 0,
       queuedCount,
       echoHead: AgentComposerReader.claudeEcho(rows, box.top),
-      pastePlaceholders: 0,
-      onlyPlaceholders: false,
+      pastePlaceholders: AgentComposerReader.placeholders(
+        composer, AgentComposerReader.claudePastedConst),
+      onlyPlaceholders: AgentComposerReader.onlyPlaceholders(
+        composer, AgentComposerReader.claudePastedConst),
     }
   }
 

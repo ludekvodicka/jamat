@@ -717,6 +717,8 @@ export class PanelSplitParams
       return typeof ref.shellId === "string" && ref.shellId ? { kind: "shell", shellId: ref.shellId } : null
     else if (ref.kind === "script")
       return typeof ref.runId === "string" && ref.runId ? { kind: "script", runId: ref.runId } : null
+    else if (ref.kind === "agent-task")
+      return typeof ref.taskId === "string" && ref.taskId ? { kind: "agent-task", taskId: ref.taskId } : null
     else
       return null
   }
@@ -1067,15 +1069,28 @@ export function PanelSplitStrip(props: {
   onCopyId: (key: string) => void
   onClose: (key: string) => void
   onDetach: (key: string) => void
+  /** Optional guard run before leaving or closing the active item; false cancels the transition. */
+  beforeLeave?: (leavingKey: string) => Promise<boolean>
 }): React.JSX.Element
 {
   const [menu, setMenu] = useState<{ key: string; position: ContextMenuPosition } | null>(null)
+  const onActivate = props.onActivate
   const onDetach = props.onDetach
   const onClose = props.onClose
   const onSetPinned = props.onSetPinned
   const onReload = props.onReload
   const onCopyPath = props.onCopyPath
   const onCopyId = props.onCopyId
+  const beforeLeave = props.beforeLeave
+  const guarded = (leavingKey: string | null, run: () => void): void =>
+  {
+    if (beforeLeave === undefined || leavingKey === null)
+    {
+      run()
+      return
+    }
+    void beforeLeave(leavingKey).then((ok) => { if (ok) run() })
+  }
   const menuItem = menu === null ? undefined : props.items.find((item) => item.key === menu.key)
 
   return (
@@ -1087,7 +1102,7 @@ export function PanelSplitStrip(props: {
           role="tab"
           aria-selected={item.key === props.active}
           title={PanelSplitParams.tooltipOf(item)}
-          onClick={() => props.onActivate(item.key)}
+          onClick={() => guarded(item.key === props.active ? null : props.active, () => onActivate(item.key))}
           onDoubleClick={() => props.onKeepOpen(item.key)}
           onContextMenu={(event) =>
           {
@@ -1109,7 +1124,7 @@ export function PanelSplitStrip(props: {
             {
               // Without this the click reaches the tab and activates what it is about to remove.
               event.stopPropagation()
-              props.onClose(item.key)
+              guarded(item.key === props.active ? item.key : null, () => onClose(item.key))
             }}
           >
             ×
@@ -1121,12 +1136,12 @@ export function PanelSplitStrip(props: {
           position={menu.position}
           ariaLabel="Split tab actions"
           items={PanelSplitMenu.entries(menuItem, {
-            reload: () => onReload(menu.key),
+            reload: () => guarded(menu.key === props.active ? menu.key : null, () => onReload(menu.key)),
             copyPath: () => onCopyPath(menu.key),
             copyId: () => onCopyId(menu.key),
             setPinned: (pinned) => onSetPinned(menu.key, pinned),
-            detach: () => queueMicrotask(() => onDetach(menu.key)),
-            close: () => onClose(menu.key),
+            detach: () => queueMicrotask(() => guarded(menu.key === props.active ? menu.key : null, () => onDetach(menu.key))),
+            close: () => guarded(menu.key === props.active ? menu.key : null, () => onClose(menu.key)),
           })}
           onClose={() => setMenu(null)}
         />

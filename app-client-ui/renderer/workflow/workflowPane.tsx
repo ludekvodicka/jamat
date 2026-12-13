@@ -1,5 +1,6 @@
 import type { CommitPanePorts } from "../versioning/commitPanePorts"
 import type { TaskPanePorts } from "../taskView/taskPaneStore"
+import type { TicketLogPort } from "../sessionActions/ticketLogList"
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import { ScriptDuration } from "../../../lib-orchestrator/sessionManager/scripts/scriptDuration"
@@ -31,6 +32,8 @@ export interface WorkflowPorts {
   clearHistory?: () => Promise<string | null>
   reviews?: CommitPanePorts
   tasks?: TaskPanePorts
+  /** The action log of a ticket session; absent for a session of another computer. */
+  ticketLog?: TicketLogPort
   openStep: (target: SessionWorkflowTarget, title: string) => void
   press: (action: SessionWorkflowAction, agreement: FinalizeAgreement, commit?: WorkflowCommit) => Promise<WorkflowPressAnswer>
   /** What the rows of the conflict list do. */
@@ -73,7 +76,12 @@ export function WorkflowPane(props: {
   const workflow = props.session?.workflow
   const now = useSecondTicks(props.visible && workflow?.open === true)
   const runLines = useRunLines(props.sessions, workflow)
-  const [note, setNote] = useState<WorkflowFooterNote>({ kind: "none" })
+  const workflowStateKey = WorkflowFooterNotes.stateKeyOf(workflow)
+  const workflowStateKeyRef = useRef(workflowStateKey)
+  workflowStateKeyRef.current = workflowStateKey
+  const [noteState, setNoteState] = useState<{ value: WorkflowFooterNote; stateKey: string }>({ value: { kind: "none" }, stateKey: workflowStateKey })
+  const note = noteState.value.kind !== "none" && noteState.stateKey === workflowStateKey ? noteState.value : { kind: "none" as const }
+  const setNote = (value: WorkflowFooterNote): void => setNoteState({ value, stateKey: workflowStateKeyRef.current })
   const [busy, setBusy] = useState(false)
   const conflictsRef = useRef<HTMLElement>(null)
   const ports = props.ports
@@ -143,7 +151,7 @@ export function WorkflowPane(props: {
                   {showsConflicts(step) && conflicts !== null && summary !== null
                     && <ConflictList ref={conflictsRef} summary={summary} conflicts={conflicts}
                       mergeBrief={action?.mergeBrief ?? null}
-                      ports={workflow.kind === "finish" ? ports.conflicts : { ...ports.conflicts, delegateToAgent: undefined }} />}
+                      ports={ports.conflicts} />}
                 </li>
               ))}
             </ol>
@@ -231,6 +239,17 @@ export class WorkflowFooterNotes
       case "working": return { kind: "working", action, sentence: answer.sentence }
       default: throw new Error(`Unknown workflow press answer: ${JSON.stringify(kind satisfies never)}`)
     }
+  }
+
+  /**
+   * The workflow state a footer note belongs to. When the section leaves that state (a step finishes
+   * or fails, the section closes, or its badge changes), an earlier refusal or wait line clears.
+   */
+  static stateKeyOf(workflow: SessionWorkflowInfo | undefined): string
+  {
+    if (workflow === undefined) return ""
+    const steps = workflow.rounds.flatMap((round) => round.steps.map((step) => `${step.key}:${step.state}`)).join(",")
+    return `${workflow.workflowId}\0${String(workflow.open)}\0${workflow.badge}\0${steps}`
   }
 }
 

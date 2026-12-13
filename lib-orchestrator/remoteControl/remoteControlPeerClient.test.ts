@@ -14,10 +14,10 @@ describe('LibOrchestrator/RemoteControl/RemoteControlPeerClient', () => {
     const abort = new AbortController()
     const pending = fixture.client.connect(fixture.profile, abort.signal)
     abort.abort()
-    expect(await pending).to.deep.include({ ok: false, error: { code: 'unavailable', detail: 'Remote connection cancelled' } })
-    expect(fixture.socket.terminated).to.equal(true)
-    expect(fixture.socket.listenerCount('open')).to.equal(0)
-    expect(fixture.socket.listenerCount('message')).to.equal(0)
+    expect(await pending).toEqual(expect.objectContaining({ ok: false, error: { code: 'unavailable', detail: 'Remote connection cancelled' } }))
+    expect(fixture.socket.terminated).toBe(true)
+    expect(fixture.socket.listenerCount('open')).toBe(0)
+    expect(fixture.socket.listenerCount('message')).toBe(0)
     fixture.socket.emit('error', new Error('Late socket error after abort'))
   })
 
@@ -25,8 +25,8 @@ describe('LibOrchestrator/RemoteControl/RemoteControlPeerClient', () => {
     const fixture = new RemoteControlPeerClientTest()
     const abort = new AbortController()
     abort.abort()
-    expect((await fixture.client.connect(fixture.profile, abort.signal)).ok).to.equal(false)
-    expect(fixture.dials).to.equal(0)
+    expect((await fixture.client.connect(fixture.profile, abort.signal)).ok).toBe(false)
+    expect(fixture.dials).toBe(0)
   })
 
   it('retries a strict legacy vocabulary once with fresh key agreement, nonce and the same pin', async () => {
@@ -97,6 +97,25 @@ describe('LibOrchestrator/RemoteControl/RemoteControlPeerClient', () => {
     fixture.socket.emit('close', 1008)
     expect(fixture.dials).toBe(1)
   })
+
+  it('forwards explicit capabilities option and never widens it on legacy retry', async () => {
+    const requested = ['control:system.status', 'control:sessions.list', 'control:agents.describe'] as const
+    const fixture = new RemoteControlPeerClientTest(undefined, requested)
+    const pending = fixture.client.connect(fixture.profile)
+    fixture.socket.emit('open')
+    expect(fixture.socket.hello?.capabilities).toEqual(requested)
+    expect(fixture.socket.hello?.capabilities).not.toContain('session-workspace.edit')
+    fixture.socket.emit('close', 1008)
+    const retry = fixture.sockets[1]!
+    retry.emit('open')
+    expect(retry.hello?.capabilities).toEqual(['control:system.status', 'control:sessions.list'])
+    retry.emit('message', Buffer.from(JSON.stringify(fixture.acceptStrictLegacy(retry.hello!))), false)
+    const result = await pending
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.error.detail)
+    expect(result.value.capabilities).toEqual(['control:system.status', 'control:sessions.list'])
+    result.value.close()
+  })
 })
 
 class RemoteControlPeerClientTest {
@@ -109,7 +128,7 @@ class RemoteControlPeerClientTest {
   private readonly serverKeys = RemoteControlPeerKeys.generateSigningKeyPair()
   dials = 0
 
-  constructor(connectTimeoutMilliseconds?: number) {
+  constructor(connectTimeoutMilliseconds?: number, capabilities?: readonly (typeof RemoteControlPeerConst.capabilities[number])[]) {
     const keys = RemoteControlPeerKeys.generateSigningKeyPair()
     const identity: RemoteControlPeerIdentity = {
       remoteComputerId: 'computer', remoteEndpointId: 'endpoint', configIdentity: 'config',
@@ -128,6 +147,7 @@ class RemoteControlPeerClientTest {
     }
     this.client = new RemoteControlPeerClient(identity, (payload) => RemoteControlPeerKeys.sign(keys.privateKey, payload), {
       connectTimeoutMilliseconds,
+      capabilities,
       socket: () => {
         const socket = this.dials++ === 0 ? this.socket : new RemoteControlPeerClientTestSocket()
         this.sockets.push(socket)

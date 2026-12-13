@@ -8,10 +8,13 @@ import type { RemoteSessionInteraction } from './remoteSessionViews'
 export class RemoteSessionActions {
   private readonly read: () => SessionsSnapshot
   private readonly registry: Pick<RemoteControlRegistry, 'execute'>
+  /** Whether an agent task has the id; a session holding the id is read first (D8). */
+  private readonly isTask: (runId: string) => boolean
 
-  constructor(read: () => SessionsSnapshot, registry: Pick<RemoteControlRegistry, 'execute'>) {
+  constructor(read: () => SessionsSnapshot, registry: Pick<RemoteControlRegistry, 'execute'>, isTask: (runId: string) => boolean) {
     this.read = read
     this.registry = registry
+    this.isTask = isTask
   }
 
   async press(view: RemoteSessionInteraction, request: SessionViewOperationMap['actions.press']['request'], operationId: string): Promise<RemoteControlStepResult<null>> {
@@ -41,6 +44,10 @@ export class RemoteSessionActions {
     if (request.commit || action.requiresCommit)
       return { ok: false, error: { code: 'unavailable', detail: 'Open the source commit review to approve this selection.' } }
     if (action.id === 'later') return { ok: true, value: null }
+    // Stop agent of a run that is an agent task cancels the task: `sessions.finalize` knows no task.
+    const runId = action.runId
+    if (action.id === 'stop-agent' && runId !== undefined && !snapshot.sessions.some((session) => session.sessionId === runId) && this.isTask(runId))
+      return this.execute(view, 'agentTasks.cancel', { taskId: runId }, operationId)
     const command = action.command
     if (command === undefined) return { ok: false, error: { code: 'unavailable', detail: 'This action requires navigation on the source computer.' } }
     return this.execute(view, command.operation, { session: { kind: 'sessionId', sessionId: command.sessionId ?? view.sessionId },

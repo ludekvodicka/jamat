@@ -1,0 +1,31 @@
+{
+  "agent": "antigravity",
+  "expected": {
+    "hint": "waiting",
+    "composer": {
+      "state": "absent"
+    },
+    "queuedRow": false,
+    "echoHead": null,
+    "pastePlaceholders": 0
+  },
+  "provenance": {
+    "origin": "Observed live in AppJamatV3 (Antigravity CLI 1.5.26 ask_question dialog on 126x72 terminal, 2026-12-08)",
+    "case": "antigravity-live-question",
+    "capture": "interactive multi-question ask_question prompt replacing the composer box on a tall viewport with numbered options, navigation/select/skip footer, and esc to cancel",
+    "ported": "2026-12-08",
+    "identical": "sanitized question text and workspace path; Question heading, rule, Question 1/2 prefix, numbered options, Write-in..., navigation footer and model footer preserved verbatim"
+  },
+  "recorded": {
+    "build": "agy CLI 1.5.26 (2026-12-08)",
+    "capturedAt": "2026-12-08T13:39:50.948Z",
+    "cols": 126,
+    "rows": 72
+  },
+  "frame": {
+    "rawTail": "\u001b[33;1mQuestion\r\n\u001b[90;22m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n\r\n\u001b[39;1mQuestion 1/2: Which option should be implemented for project#122? (Details in\r\nQ:/PROJECT/.aidocs/temp/decision.mdext)\r\n\r\n\u001b[94;22m> 1. (Recommended) Remove the unused setting\r\n\u001b[0m  2. Honour the setting in every view\r\n  3. Write-in...\r\n\r\n  \u001b[94;1m↑/↓\u001b[90;22m Navigate · \u001b[94;1m→\u001b[90;22m Next · \u001b[94;1menter\u001b[90;22m Select · \u001b[94;1mesc\u001b[90;22m Skip\r\nesc to cancel                                                                                      \u001b[33mauto\u001b[39;2m · Gemini 4 Neon · high",
+    "screenTail": "Q:/PROJECT/.aidocs/temp/decision.mdext)\n\n> 1. (Recommended) Remove the unused setting\n  2. Honour the setting in every view\n  3. Write-in...\n\n  ↑/↓ Navigate · → Next · enter Select · esc Skip\nesc to cancel                                                                                      auto\u001b[2m · Gemini 4 Neon · high\u001b[22m",
+    "wideScreenTail": "? Which option should be implemented for project#122? (Details in\nQ:/PROJECT/.aidocs/temp/decision.mdext)\n? Add-ons: Anything else to add? Write free text in 'Other'.\n\nQuestion\n──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n\nQuestion 1/2: Which option should be implemented for project#122? (Details in\nQ:/PROJECT/.aidocs/temp/decision.mdext)\n\n> 1. (Recommended) Remove the unused setting\n  2. Honour the setting in every view\n  3. Write-in...\n\n  ↑/↓ Navigate · → Next · enter Select · esc Skip\nesc to cancel                                                                                      auto\u001b[2m · Gemini 4 Neon · high\u001b[22m",
+    "screenStyled": true
+  }
+}

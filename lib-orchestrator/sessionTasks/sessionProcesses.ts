@@ -1,8 +1,12 @@
+import type { AgentTaskInfo } from '../agentTasks/agentTasksApi.types'
 import type { SessionScriptRunInfo } from '../sessionManager/sessionManagerApi.types'
 import type { TabControlTaskRef } from '../shared/tabRequestPort.types'
 import type { SessionShellCommandKind, SessionTaskRow } from './sessionTasksApi.types'
 
-export type SessionProcessKind = 'service' | 'requested' | 'shell' | 'subagent'
+export type SessionProcessKind = 'service' | 'requested' | 'shell' | 'subagent' | 'agent-task'
+
+/** What a process row needs of an agent task of the session (D18). */
+export type SessionProcessAgentTask = Pick<AgentTaskInfo, 'taskId' | 'createdAt' | 'endedAt'>
 
 export interface SessionProcess {
   task: TabControlTaskRef
@@ -25,8 +29,11 @@ export interface SessionProcessesShown {
 export class SessionProcesses {
   static readonly treeRowsMaxConst = 3
 
-  /** Inner runs and task rows, running first, then newest. A setup or a Finish check is never a process. */
-  static listOf(runs: readonly SessionScriptRunInfo[], rows: readonly SessionTaskRow[]): SessionProcess[] {
+  /**
+   * Inner runs, task rows and the session's agent tasks, running first, then newest. A setup or a
+   * Finish check is never a process; an agent task runs until it ended.
+   */
+  static listOf(runs: readonly SessionScriptRunInfo[], rows: readonly SessionTaskRow[], agentTasks: readonly SessionProcessAgentTask[] = []): SessionProcess[] {
     const list: SessionProcess[] = []
     for (const run of runs) {
       const phase = run.phase
@@ -69,6 +76,15 @@ export class SessionProcesses {
         default:
           throw new Error(`Unknown session task row: ${JSON.stringify(row satisfies never)}`)
       }
+    for (const task of agentTasks)
+      list.push({
+        task: { kind: 'agent-task', taskId: task.taskId },
+        kind: 'agent-task',
+        running: task.endedAt === null,
+        row: false,
+        startedAt: task.createdAt,
+        endedAt: task.endedAt,
+      })
     return list.sort((left, right) => Number(right.running) - Number(left.running) || right.startedAt - left.startedAt)
   }
 
@@ -80,9 +96,10 @@ export class SessionProcesses {
     switch (process.kind) {
       case 'subagent':
       case 'service':
+      case 'agent-task':
         return true
       case 'shell':
-        return process.runs === 'agent'
+        return process.runs === 'agent' || process.runs === 'server'
       case 'requested':
         return false
       default:

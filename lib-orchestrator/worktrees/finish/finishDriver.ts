@@ -20,15 +20,18 @@ import { PathCompare } from '../../shared/pathCompare'
 import { SvnCommitMessageCheck } from '../../svn/svnCommitMessageCheck'
 import { SvnWorktreeEvidence } from '../../svn/svnWorktreeEvidence'
 import type { SessionRecord, SessionRecordCommitReceipt, SvnActionVerdict } from '../../sessionManager/worktreeSessionRecords'
-import type { SessionConflictDelegated, SessionCreateSpec, SessionFinishPress, SessionsOpResult, SvnConflictDelegateRequest, SvnFinishWorktreeResult } from '../../sessionManager/sessionManagerApi.types'
-import { SvnConflictFlow } from '../conflicts/svnConflictFlow'
+import type { SessionConflictDelegated, SessionFinishPress, SessionsOpResult, SvnConflictDelegateRequest, SvnFinishWorktreeResult } from '../../sessionManager/sessionManagerApi.types'
+import { SvnConflictFlow, type SvnOverrideSide } from '../conflicts/svnConflictFlow'
+import { SvnConflictIdentity } from '../conflicts/svnConflictIdentity'
+import { WorktreeWords } from '../view/worktreeWords'
 import { SvnConflictWords } from '../conflicts/svnConflictWords'
 import { SvnWorktreeRemoval } from '../removal/svnWorktreeRemoval'
 import { BlockedRemovalRetry } from '../removal/blockedRemovalRetry'
 import { WorktreeLifecycleMigration } from '../worktreeLifecycleMigration'
 import { WorktreeRecovery } from '../worktreeRecovery'
 import type { WorktreeLifecycle, SvnStepJournalEntry, WorktreeEvent } from '../worktreeState'
-import type { WorktreeStopPress } from '../worktreeExecution'
+import type { FinishEnding, WorktreeStopPress } from '../worktreeExecution'
+import { ContinueEligibility } from '../continueEligibility'
 import { WorktreeTransitions } from '../worktreeTransitions'
 import { WorktreePublication } from '../worktreePublication'
 import { ChecksStep } from './checksStep'
@@ -40,6 +43,7 @@ import { FinishProjection } from './finishProjection'
 import { SvnRevisionLabels } from './svnRevisionLabels'
 import type { MainCopyUpdate } from '../landing/mainCopyUpdate'
 import { LandedRows } from '../landing/landedRows'
+import { WorktreeAgentTasks } from '../worktreeAgentTasks'
 
 export class FinishDriver {
   static readonly stopLimitMillisecondsConst = 60_000
@@ -72,7 +76,7 @@ export class FinishDriver {
     this.dispositions = new DispositionStep(deps.records, deps.svn)
     this.conflicts = new SvnConflictFlow({ svn: deps.svn, briefs: deps.resolver.briefs, handover: deps.results,
       resolutions: deps.resolutions, savedDirectoryOf: (id) => deps.results.savedDirectoryOf(id),
-      withMarkers: deps.resolver.withMarkers, unavailable: deps.resolver.unavailable, cli: deps.resolver.cli, now: deps.now })
+      withMarkers: deps.resolver.withMarkers, now: deps.now })
     this.state = new FinishState(deps)
     this.preparation = new PreparationStep(deps, this.state)
     this.checkExecution = new CheckExecution(deps, this.state, this.checks, this.preparation)
@@ -96,9 +100,23 @@ export class FinishDriver {
           await this.preparation.invalidate(id, 'This older completion has no verified assembly. Prepare and confirm it before cleanup.')
           return false
         }
-        await this.dispositions.run(id, deps.results.savedDirectoryOf(state.actionId!))
-        await deps.liveness(id, 'disposing')
-        return true
+        const ending: FinishEnding = state.execution?.ending ?? 'remove'
+        switch (ending) {
+          case 'keep': {
+            // The result is written before the phase leaves `finishing`, so a restart in between records it again.
+            await this.completion.recordKept(id)
+            await this.dispositions.run(id, deps.results.savedDirectoryOf(state.actionId!), 'keep')
+            await deps.liveness(id, 'disposing')
+            this.updateAfterLanding(id)
+            return false
+          }
+          case 'remove': case 'continue': {
+            await this.dispositions.run(id, deps.results.savedDirectoryOf(state.actionId!), ending)
+            await deps.liveness(id, 'disposing')
+            return true
+          }
+          default: throw new Error(`Unknown Finish ending: ${JSON.stringify(ending satisfies never)}`)
+        }
       },
       'stopping-worker': (id) => this.completion.stop(id),
       removing: async (id) => {
@@ -124,6 +142,10 @@ export class FinishDriver {
     const initial = this.deps.records.get(sessionId)
     if (initial?.worktreeLifecycle?.unreadable !== undefined)
       return { ok: false, code: 'invalid-spec', detail: initial.worktreeLifecycle.unreadable }
+    if (press.ending === 'continue' && initial !== null) {
+      const eligibility = ContinueEligibility.of(initial, press.requestedBy === 'peer' ? 'remote' : 'local')
+      if (!eligibility.ok) return { ok: false, code: 'invalid-spec', detail: `${eligibility.refusal}: ${eligibility.reason}` }
+    }
     if (initial?.worktree?.kind !== 'svn') return { ok: false, code: 'invalid-spec', detail: 'Finish requires an SVN worktree' }
     // The press answers before its steps run, so a second press can meet this Finish's own svn write.
     try { await this.deps.commands.lease.checkAndRelease(initial.worktree.worktreePath) }
@@ -266,10 +288,12 @@ export class FinishDriver {
           const selection = press.selection.map((path) => relative(initial.worktree!.worktreePath, path).replace(/\\/g, '/') || '.')
           // Approve persists last, so a throw inside it left nothing approved: a refusal with its reason, never
           // the uncertain "may have accepted" outcome (Finish 072).
+          const ending: FinishEnding | undefined = press.ending ?? (press.keepWorktree === true ? 'keep' : undefined)
           let approved: Awaited<ReturnType<ReviewCandidates['approve']>>
           try {
             approved = await this.reviews.approve(sessionId, { selection, message: press.message ?? '', source: press.messageSource ?? 'unknown',
-              acknowledged: [...press.acknowledgedFindings ?? []], repositories: press.repositories, reviewVersion: press.reviewVersion })
+              acknowledged: [...press.acknowledgedFindings ?? []], repositories: press.repositories, reviewVersion: press.reviewVersion,
+              ...ending === undefined ? {} : { ending } })
           }
           catch (error) { return { ok: false, code: 'svn-failed', detail: ErrorText.of(error) } }
           if (!approved.ok) return approved
@@ -407,6 +431,7 @@ export class FinishDriver {
     const execution: NonNullable<WorktreeLifecycle['execution']> = old === undefined ? {
       root: record.worktree!.worktreePath, checks: declared.steps.map((step) => ({ ...step, scriptId: 'checks' as const })),
       checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: press?.requestedBy ?? 'cli', startedAt: this.deps.now(),
+      ...(press?.ending !== undefined && press.ending !== 'remove' ? { ending: press.ending } : {}),
       ...(record.worktree?.agentStartedAt === undefined ? { neverStartedReason: FinishDriver.neverStarted(record) } : {}),
     } : { ...FinishProjection.evidence(old), checks: old.checks.map((step) => ({ ...step, scriptId: 'checks' as const })) }
     const legacyCommit = old?.commit
@@ -580,7 +605,7 @@ export class FinishDriver {
         // The drive that ended may have started or recorded an UPDATE of this landing meanwhile.
         const due = this.landingUpdateOf(sessionId)
         if (due === null) return
-        const started = await this.deps.update.startUpdate(sessionId, due.mainCopy, due.requestedBy, false, false)
+        const started = await this.deps.update.startUpdate(sessionId, due.mainCopy, due.requestedBy, false)
         if (!started.ok) this.deps.report(`Session ${sessionId}: UPDATE of ${due.mainCopy} did not start after the Finish (${started.detail})`)
       } finally { this.updatesQueued.delete(sessionId) }
     }), `Updating the main copy of ${sessionId}`)
@@ -593,7 +618,14 @@ export class FinishDriver {
     const outcome = record?.worktreeOutcome?.result
     // A removal Windows refused no longer holds the UPDATE back: run 098's r980 reached its main copy only
     // with another run's UPDATE 49 minutes later (J8). The UPDATE needs no worktree, only the publication.
-    const ended = state?.phase === 'landed'
+    const ending: FinishEnding = state?.execution?.ending ?? 'remove'
+    let keptPublished: boolean
+    switch (ending) {
+      case 'keep': keptPublished = state?.phase === 'kept'; break
+      case 'remove': case 'continue': keptPublished = false; break
+      default: throw new Error(`Unknown Finish ending: ${JSON.stringify(ending satisfies never)}`)
+    }
+    const ended = state?.phase === 'landed' || keptPublished
       || state?.phase === 'waiting' && state.wait?.kind === 'removal-blocked' && state.step === 'removing' && state.purpose !== 'discard'
     if (record === null || state === undefined || !ended || outcome !== 'committed' && outcome !== 'partial') return null
     // An UPDATE of this landing runs or waits for a press already, or one recorded what it proved.
@@ -660,12 +692,14 @@ export class FinishDriver {
     const runId = state.execution.runId
     if (runId === undefined || state.phase !== 'finishing' || (state.step === undefined || !FinishStepPolicy.steps[state.step].verdict)) return false
     const run = this.deps.records.get(runId)
-    if (run?.life === 'live' || run?.life === 'starting') return false
+    // A run no record holds may be an agent task (D8): read its life off the task.
+    const life = WorktreeAgentTasks.lifeOf(run, run === null ? this.deps.taskRunOf(runId) : null)
+    if (life === 'live' || life === 'starting') return false
     if (run !== null && !this.deps.records.get(sessionId)?.scriptRuns?.some((entry) => entry.runId === runId)) return false
     // A lost run, or an ended one whose children the Host cannot account for, is judged all the same:
     // refusing its verdict left the step running for ever. The Finish waits for the person instead.
     const unproven = await this.deps.stopRun(runId) ? null
-      : `${ConflictStep.unprovenOf(run?.life ?? 'lost', FinishDriver.runWordOf(state, runId), ConflictStep.hostWordsOf(this.deps.stopRefusal?.(runId)))} Stop them, then press ${ConflictStep.confirmStoppedConst}.`
+      : `${ConflictStep.unprovenOf(life ?? 'lost', FinishDriver.runWordOf(state, runId), ConflictStep.hostWordsOf(this.deps.stopRefusal?.(runId)))} Stop them, then press ${ConflictStep.confirmStoppedConst}.`
     const saved = await this.deps.commands.lease.within(state.execution.root, 'finish', async () => {
       const latest = this.deps.records.get(sessionId)?.worktreeLifecycle
       if (latest?.actionId !== state.actionId || latest.execution?.runId !== runId || latest.phase !== 'finishing' || latest.step !== state.step) return false
@@ -692,13 +726,23 @@ export class FinishDriver {
     const requestedBy = request.by === 'person' ? 'window' as const : 'cli' as const
     // A ready or worker sync hands its conflicts to the worker before any Finish holds an execution (worker-agent 031).
     if (state?.execution === undefined && state?.step === 'worker-resolving' && state.syncConflictSet !== undefined
-      && this.deps.records.get(sessionId)?.svnAction?.kind !== 'update-main')
+      && this.deps.records.get(sessionId)?.svnAction?.kind !== 'update-main') {
+      if (request.mergerRunId !== undefined)
+        return { ok: false as const, code: 'invalid-spec' as const, detail: `Task ${request.mergerRunId} is not the live merger of session ${sessionId}` }
       return this.deps.sync.resolve(sessionId, { ...request, requestedBy })
-    if (state?.execution === undefined || this.deps.records.get(sessionId)?.svnAction?.kind === 'update-main') return this.deps.update.resolveConflict(sessionId, request)
+    }
+    if (state?.execution === undefined || this.deps.records.get(sessionId)?.svnAction?.kind === 'update-main') {
+      if (request.mergerRunId !== undefined)
+        return { ok: false as const, code: 'invalid-spec' as const, detail: `Task ${request.mergerRunId} is not the live merger of session ${sessionId}` }
+      return this.deps.update.resolveConflict(sessionId, request)
+    }
     let awaitingMerger = false
     const resolved = await this.deps.commands.lease.within(state.execution.root, 'resolve', async () => {
-      const current = this.deps.records.get(sessionId)!.worktreeLifecycle!
-      awaitingMerger = current.execution?.merger !== undefined && current.execution.merger.endedAt === undefined
+      const current = this.deps.records.get(sessionId)?.worktreeLifecycle
+      const merger = current?.execution?.merger
+      if (request.mergerRunId !== undefined && (merger === undefined || merger.endedAt !== undefined || merger.runId !== request.mergerRunId))
+        return { ok: false as const, code: 'invalid-spec' as const, detail: `Task ${request.mergerRunId} is not the live merger of session ${sessionId}` }
+      awaitingMerger = merger !== undefined && merger.endedAt === undefined
       const resolved = await this.deps.sync.resolve(sessionId, { ...request, requestedBy })
       // The last path settlement cannot outrun the merger's captured verdict and handover guards.
       if (resolved.ok && awaitingMerger) await this.state.write(sessionId, (latest) => ({ ...latest, step: 'worker-resolving' }))
@@ -710,9 +754,57 @@ export class FinishDriver {
   }
 
   /**
-   * Person delegates one open conflict occurrence to the agent (Let agent decide): marks the entry
-   * `agentAuthorized` so the worker or merger may choose any admitted option, including `keep-mine`,
-   * then wakes the live worker with a fresh handoff or starts a merger when the worker is not live.
+   * The person's override of one merger decision (D16, V13, V20): the saved side over the worktree
+   * file under the worktree lease, accepted as Jamat's change, and the entry settled by the person with
+   * that side. Only before the commit, once the merger ended, while the conflicts or the review wait;
+   * refused while the checks run and later. An override during the review cancels it: its
+   * preparation, checks and approval go, and the Finish waits on `review` until the checks run again.
+   */
+  async overrideConflict(sessionId: string, request: { runId: string; path: string; side: SvnOverrideSide }): Promise<SessionsOpResult<{ path: string }>> {
+    const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
+    if (root === undefined) return { ok: false, code: 'not-found', detail: 'The session has no worktree' }
+    const result = await this.deps.commands.lease.within(root, 'resolve', async (): Promise<SessionsOpResult<{ path: string }>> => {
+      const state = this.deps.records.get(sessionId)?.worktreeLifecycle
+      const merger = state?.execution?.merger
+      if (state === undefined || state.actionId === null || merger === undefined || merger.runId !== request.runId)
+        return { ok: false, code: 'invalid-spec', detail: 'This decision belongs to a merger this Finish no longer runs' }
+      if (merger.endedAt === undefined) return { ok: false, code: 'merge-pending', detail: 'The merger still works; override its decision once it ended' }
+      if (!WorktreeTransitions.beforeCommit(state) || (state.step !== 'worker-resolving' && state.step !== 'reviewing'))
+        return { ok: false, code: 'merge-pending', detail: `The Finish is ${state.step ?? state.phase}; a decision can be overridden only while its conflicts or its review wait` }
+      const entries = state.syncConflictSet?.entries ?? []
+      const entry = entries.find((candidate) => candidate.path === request.path && (candidate.kind === 'text' || candidate.kind === 'diverged'))
+        ?? entries.find((candidate) => candidate.path === request.path)
+      if (entry === undefined) return { ok: false, code: 'invalid-spec', detail: `${request.path} is not a conflict of this Finish` }
+      const overridden = await this.conflicts.override(this.state.action(sessionId), entry, request.side)
+      if (!overridden.ok) return overridden
+      await this.deps.commands.accept(root)
+      const settledWith = FinishDriver.optionOfSide(request.side)
+      const reviewing = state.step === 'reviewing'
+      await this.state.write(sessionId, (current) => ({ ...current,
+        syncConflictSet: current.syncConflictSet === undefined ? undefined : { ...current.syncConflictSet,
+          entries: current.syncConflictSet.entries.map((candidate) => SvnConflictIdentity.same(candidate, entry) ? { ...candidate, by: 'person' as const, settledWith } : candidate) },
+        ...reviewing ? { preparation: undefined, review: undefined, approvedAt: undefined, checks: undefined } : {} }))
+      if (reviewing)
+        await this.state.wait(sessionId, 'review', `You chose ${SvnConflictWords.sideLabelOf(request.side)} for ${request.path}, so the review was cancelled; `
+          + `press ${WorktreeWords.recheckConst} to run the checks again before you publish`)
+      return { ok: true, value: { path: request.path } }
+    })
+    if (result.ok) this.deps.changed()
+    return result
+  }
+
+  private static optionOfSide(side: SvnOverrideSide): 'keep-mine' | 'take-incoming' {
+    switch (side) {
+      case 'mine': return 'keep-mine'
+      case 'incoming': return 'take-incoming'
+      default: throw new Error(`Unknown conflict side: ${JSON.stringify(side satisfies never)}`)
+    }
+  }
+
+  /**
+   * Person hands one open conflict occurrence to the agent (`sessions.delegateConflict`, kept for older
+   * clients): records `agentAuthorized`, which every agent has anyway (2026-12-04), then wakes the live
+   * worker with a fresh handoff or starts a merger when the worker is not live.
    */
   async delegateConflict(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>> {
     if (request.requestedBy !== 'window')
@@ -764,20 +856,29 @@ export class FinishDriver {
     return result
   }
 
-  async helperOf(sessionId: string): Promise<SessionsOpResult<SessionCreateSpec>> {
+  /**
+   * Solve with agent (D19): the helper task beside the waiting action, on the worker's agent (D15).
+   * Its id is new and no pointer names it, so the action keeps waiting and nothing judges the task.
+   * When no agent can take it, the refusal names why each could not.
+   */
+  async solveWithAgent(sessionId: string): Promise<SessionsOpResult<{ taskId: string; title: string }>> {
     const record = this.deps.records.get(sessionId)
     const action = record === null ? undefined : FinishProjection.action(record)
     if (record === null || action?.needs === undefined || !SvnWaitHelper.offered(action))
       return { ok: false, code: 'invalid-spec', detail: 'Solve with agent needs a Finish that waits for the person' }
     const cli = this.deps.resolver.cli()
     if (!cli.ok) return { ok: false, code: 'invalid-spec', detail: cli.detail }
+    const draft = SvnWaitHelper.draftOf(record, { root: action.root, briefFile: this.deps.resolver.briefs.helpBriefPathOf(sessionId, action.actionId) })
+    const proposal = await WorktreeAgentTasks.propose(record, draft, await this.deps.taskChoice(), 'fallback')
+    if (!proposal.ok) return { ok: false, code: 'invalid-spec', detail: `No agent can solve this wait: ${proposal.reasons.join('; ')}` }
     const text = SvnWaitHelper.briefOf({ title: record.title, sessionId, action, need: action.needs,
       workflow: SessionWorkflows.of(record, (runId) => this.deps.records.get(runId)),
       logOf: (runId) => this.deps.resolver.briefs.pathOf(sessionId, runId), cli: cli.command, instance: this.deps.resolver.instance })
     const written = await this.deps.resolver.briefs.writeHelpBrief(sessionId, action.actionId, text)
     if (!written.ok) return { ok: false, code: 'invalid-spec', detail: written.detail }
-    return { ok: true, value: SvnWaitHelper.specOf(record, { root: action.root,
-      briefFile: this.deps.resolver.briefs.helpBriefPathOf(sessionId, action.actionId) }) }
+    const taskId = this.deps.newId()
+    const started = await this.deps.startRun({ ...draft, ...proposal.value }, taskId)
+    return started.ok ? { ok: true, value: { taskId, title: draft.title } } : started
   }
 
   async recoverCommit(sessionId: string, entry: SvnStepJournalEntry): Promise<boolean> {

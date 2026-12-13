@@ -29,5 +29,9 @@ export function endAttempt(doc: SnapinStateDocument, attempt: AttemptRecord, rea
       if (predecessor) predecessor.leaseHeld = true
     }
     attempt.leaseHeld = false
-  } else if (reason === 'released' || reason === 'discarded') attempt.leaseHeld = false
+  } else if (reason === 'released' || reason === 'discarded') {
+    attempt.leaseHeld = false
+    // Nothing of a released or discarded attempt reaches a commit, so nothing it delivered can be applied.
+    if (attempt.items) attempt.items.delivered = []
+  }
 }

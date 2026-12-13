@@ -2,7 +2,7 @@ import { Worker } from 'node:worker_threads'
 import { WorkerPerfSampler, type WorkerPerfSample } from '../perf/workerPerfSampler'
 
 import type { SessionUncommittedCandidate } from '../../../lib-orchestrator/sessionManager/sessionUncommittedView'
-import type { SessionUncommittedEntry } from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
+import type { SessionUncommittedScanResult } from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
 import { ErrorText } from '../../../lib-orchestrator/shared/errorText'
 import type {
   SessionUncommittedClaims,
@@ -62,10 +62,10 @@ export class SessionUncommittedWorker {
   }
 
   async scan(sessions: readonly SessionUncommittedCandidate[], reason: SessionUncommittedScanReason,
-    roots?: readonly string[]): Promise<Record<string, SessionUncommittedEntry>> {
+    roots?: readonly string[]): Promise<SessionUncommittedScanResult> {
     const answer = await this.ask((requestId) => ({ kind: 'scan', requestId, sessions, reason, ...roots === undefined ? {} : { roots } }), 'result')
     if (answer.kind !== 'result') throw new Error(`Unexpected session uncommitted answer: ${answer.kind}`)
-    return answer.sessions
+    return { sessions: answer.sessions, counts: answer.counts }
   }
 
   async observeStatus(root: string, entries: readonly SessionUncommittedStatusEntry[]): Promise<void> {

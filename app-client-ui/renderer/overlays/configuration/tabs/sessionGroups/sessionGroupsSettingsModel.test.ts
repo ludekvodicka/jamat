@@ -89,13 +89,29 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
     expect(SessionGroupsSettingsModel.isModified(state)).toBe(false)
   })
 
+  /*
+   * D15: Tickets is hidden by removing it from the list, and a section added under the title Tickets
+   * takes the id `tickets` again, so ticket sessions fill it once more.
+   */
+  it("removes Tickets like a section of the person's own and brings it back under its title", () =>
+  {
+    const hidden = after(seeded, { input: "remove", id: "tickets" })
+
+    expect(SessionGroupsSettingsModel.isFixed({ id: "tickets", title: "Tickets" })).toBe(false)
+    expect(hidden.buffer!.map((definition) => definition.id)).toEqual(["scheduled-sessions", "pinned", "priority", "none"])
+    expect(after(seeded, { input: "remove", id: "tickets" }, { input: "add", title: "Tickets" }).buffer!.map((definition) => definition.id))
+      .toEqual(["scheduled-sessions", "pinned", "priority", "none", "tickets"])
+    expect(after(seeded, { input: "remove", id: "scheduled-sessions" }, { input: "add", title: "Scheduled sessions" }).buffer!.map((definition) => definition.id))
+      .toEqual(["tickets", "pinned", "priority", "none", "scheduled-sessions"])
+  })
+
   it("moves a section one step and leaves the ends alone", () =>
   {
     const up = after(custom, { input: "move", id: "shipped", delta: -1 })
-    const stuck = after(custom, { input: "move", id: "pinned", delta: -1 })
+    const stuck = after(custom, { input: "move", id: "tickets", delta: -1 })
 
     expect(up.buffer!.map((definition) => definition.id))
-      .toEqual(["pinned", "priority", "none", "shipped", "review"])
+      .toEqual(["tickets", "scheduled-sessions", "pinned", "priority", "none", "shipped", "review"])
     expect(stuck.buffer).toEqual(custom)
   })
 
@@ -107,8 +123,8 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
   {
     const moved = after(seeded, { input: "move", id: "none", delta: -1 })
 
-    expect(moved.buffer!.map((definition) => definition.id).slice(0, 3))
-      .toEqual(["pinned", "none", "priority"])
+    expect(moved.buffer!.map((definition) => definition.id).slice(0, 5))
+      .toEqual(["tickets", "scheduled-sessions", "pinned", "none", "priority"])
     for (const id of ["none", "pinned"])
     {
       expect(SessionGroupsSettingsModel.isFixed({ id, title: "x" })).toBe(true)

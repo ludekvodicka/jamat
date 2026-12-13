@@ -37,7 +37,7 @@ describe("app-client-ui/app/shell/appMenu", () =>
       (id) => dispatched.main.push(id),
       (id) => dispatched.renderer.push(id),
       (windowId) => focused.push(windowId),
-      BuiltInSnapins.all(),
+      BuiltInSnapins.menu(),
       (kind) => focused.push(`snapin:${kind}`),
     )
     return { menu, template: menu.buildTemplate(), dispatched, focused }
@@ -91,14 +91,15 @@ describe("app-client-ui/app/shell/appMenu", () =>
   {
     const { menu, template, focused } = build()
     const snapins = () => submenuOf(menu.buildTemplate(), "Tools").filter((item) => item.id?.startsWith("snapin:"))
-    expect(snapins().map((item) => item.label)).toEqual(["Review todos", "Perf stalls"])
+    expect(snapins().map((item) => item.label)).toEqual(["Tickets", "Review todos", "Perf stalls"])
     click(snapins()[0])
-    expect(focused).toEqual(["snapin:review-todos"])
+    expect(focused).toEqual(["snapin:tickets"])
     click(snapins()[1])
-    expect(focused).toEqual(["snapin:review-todos", "snapin:perfStalls"])
+    click(snapins()[2])
+    expect(focused).toEqual(["snapin:tickets", "snapin:review-todos", "snapin:perfStalls"])
     menu.updateWindowEntries([{ windowId: "test", name: "Test" }])
-    expect(snapins().map((item) => item.label)).toEqual(["Review todos", "Perf stalls"])
-    expect(readOut(submenuOf(template, "Tools")).slice(-3)).toEqual(["separator", "Review todos", "Perf stalls"])
+    expect(snapins().map((item) => item.label)).toEqual(["Tickets", "Review todos", "Perf stalls"])
+    expect(readOut(submenuOf(template, "Tools")).slice(-4)).toEqual(["separator", "Tickets", "Review todos", "Perf stalls"])
   })
 
   it("separates the groups of a section and nothing else", () =>
@@ -131,9 +132,9 @@ describe("app-client-ui/app/shell/appMenu", () =>
       "Toggle DevTools",
     ])
     expect(readOut(submenuOf(template, "File")))
-      .toEqual(["New Session", "Historic sessions", "New Remote Session", "Settings", "separator", "Quit"])
+      .toEqual(["New Session", "Historic sessions", "Favorite sessions", "New Remote Session", "Settings", "separator", "Quit"])
     expect(readOut(submenuOf(template, "Tools")))
-      .toEqual(["Usage", "Remarkable", "Memory files", "separator", "Check for Updates…", "separator", "Review todos", "Perf stalls"])
+      .toEqual(["Usage", "Timed sessions", "Remarkable", "Memory files", "separator", "Check for Updates…", "separator", "Tickets", "Review todos", "Perf stalls"])
     expect(readOut(submenuOf(template, "Window"))).toEqual(["New Window", "Window Settings"])
     expect(readOut(submenuOf(template, "Debug")))
       .toEqual(["Debug", "Reload", "separator", "Restart App"])
@@ -187,6 +188,7 @@ describe("app-client-ui/app/shell/appMenu", () =>
     expect(accelerators).toEqual([
       ["New Session", "Ctrl+T"],
       ["Historic sessions", "Ctrl+H"],
+      ["Favorite sessions", "Ctrl+Shift+H"],
       ["New Remote Session", "Ctrl+N"],
       ["Settings", "Ctrl+,"],
       // The item is what registers the key: nothing else in this client can, which is the whole
@@ -220,6 +222,7 @@ describe("app-client-ui/app/shell/appMenu", () =>
     expect(dispatched.renderer).toEqual([
       "session.new",
       "session.history",
+      "session.favorites",
       "session.newRemote",
       "settings.open",
       "session.details",
@@ -239,6 +242,7 @@ describe("app-client-ui/app/shell/appMenu", () =>
       "view.projectTodos",
       "view.maximizeToggle",
       "tools.usage",
+      "tools.timedSessions",
       "tools.remarkable",
       "tools.memory",
       "window.settings",

@@ -126,36 +126,43 @@ export class AgentModels {
       efforts: [] },
   ]
 
-  /** `codex-auto-review` answers `visibility: hide` and is not a model anybody chooses. */
+  /**
+   * Measured 2026-12-11 against codex-cli 0.177.1 (`pnpm dev:models`).
+   * `codex-auto-review` answers `visibility: hide` and is not a model anybody chooses.
+   */
   private static readonly codexConst: readonly AgentModelOption[] = [
-    { id: 'gpt-5.6-sol', label: 'GPT-5.6-Sol',
+    { id: 'gpt-6.2-sol', label: 'GPT-6.2-Sol',
+      kind: 'version', context: 500_000,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      note: 'Fast, go-to model for coding and everyday work.' },
+    { id: 'gpt-6.2-astra', label: 'GPT-6.2-Astra',
       kind: 'version', context: 272_000,
       efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-      note: 'Latest frontier agentic coding model.' },
-    { id: 'gpt-5.6-terra', label: 'GPT-5.6-Terra',
+      note: 'Our most capable model for complex coding and professional work.' },
+    { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra',
+      kind: 'version', context: 500_000,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      note: 'Efficient model that excels at visual understanding and computer use.' },
+    { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol',
+      kind: 'version', context: 500_000,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      note: 'Previous generation model for coding and everyday work.' },
+    { id: 'gpt-6-astra', label: 'GPT-6-Astra',
       kind: 'version', context: 272_000,
       efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
-      note: 'Balanced agentic coding model for everyday work.' },
+      note: 'Previous generation model for complex coding and professional work.' },
+    { id: 'gpt-6-sol', label: 'GPT-6-Sol',
+      kind: 'version', context: 272_000,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
+      note: 'Legacy model for coding and everyday work.' },
+    { id: 'gpt-6-luna', label: 'GPT-6-Luna',
+      kind: 'version', context: 272_000,
+      efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+      note: 'Fast and affordable model for easier tasks.' },
     { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna',
       kind: 'version', context: 272_000,
       efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
-      note: 'Fast and affordable agentic coding model.' },
-    { id: 'gpt-5.5', label: 'GPT-5.5',
-      kind: 'version', context: 272_000,
-      efforts: ['low', 'medium', 'high', 'xhigh'],
-      note: 'Frontier model for complex coding, research, and real-world work.' },
-    { id: 'gpt-5.4', label: 'GPT-5.4',
-      kind: 'version', context: 272_000,
-      efforts: ['low', 'medium', 'high', 'xhigh'],
-      note: 'Strong model for everyday coding.' },
-    { id: 'gpt-5.4-mini', label: 'GPT-5.4-Mini',
-      kind: 'version', context: 272_000,
-      efforts: ['low', 'medium', 'high', 'xhigh'],
-      note: 'Small, fast, and cost-efficient model for simpler coding tasks.' },
-    { id: 'gpt-5.3-codex-spark', label: 'GPT-5.3-Codex-Spark',
-      kind: 'version', context: 128_000,
-      efforts: ['low', 'medium', 'high', 'xhigh'],
-      note: 'Ultra-fast coding model.' },
+      note: 'Legacy fast model for simpler tasks.' },
   ]
 
   /**
@@ -188,11 +195,43 @@ export class AgentModels {
     { id: 'gpt-oss-120b-medium', label: 'GPT-OSS 120B (Medium)', kind: 'version', context: 128_000, efforts: ['medium'] },
   ]
   private static readonly antigravityEffortsConst: readonly string[] = ['low', 'medium', 'high', 'xhigh', 'max']
+  /**
+   * Claude Code stores the last model picked inside it (`/model`) in `~/.claude/settings.json`
+   * (`"model": "fable"`) and starts every later conversation on it when launched without `--model`,
+   * so one Fable session turned every following Jamat Claude launch into Fable (measured 2026-12-11
+   * against Claude Code 2.1.345).
+   */
+  private static readonly claudeLaunchDefaultConst = 'opus'
+  /**
+   * Codex stores the last model picked inside it (`/model`) in `~/.codex/config.toml` (`model = "..."`)
+   * and starts every later conversation on it when launched without `-m` (measured 2026-12-11 against
+   * codex-cli 0.177.1).
+   */
+  private static readonly codexLaunchDefaultConst = 'gpt-6.2-astra'
+  /**
+   * `agy` stores the last model a person picked inside it (`/model`) in its global `settings.json`
+   * and starts every later conversation on it, so one Claude conversation turned every following
+   * Jamat launch into Claude (measured 2026-12-06, CLI settings `"model": "Claude Opus 5.5 (High)"`).
+   */
+  private static readonly antigravityLaunchDefaultConst = 'gemini-4-neon-high'
 
   static optionsFor(agentId: AgentSettingsAgentId): readonly AgentModelOption[] {
     if (agentId === 'claude') return AgentModels.claudeConst
     else if (agentId === 'codex') return AgentModels.codexConst
     else if (agentId === 'antigravity') return AgentModels.antigravityConst
+    else
+      throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
+  }
+
+  /**
+   * The model a new conversation starts on when neither the launch nor the settings name one.
+   * Every agent CLI persists an in-session `/model` choice into its own global config file, so
+   * Jamat always passes an explicit model flag on a founding launch.
+   */
+  static launchDefaultOf(agentId: AgentSettingsAgentId): string {
+    if (agentId === 'claude') return AgentModels.claudeLaunchDefaultConst
+    else if (agentId === 'codex') return AgentModels.codexLaunchDefaultConst
+    else if (agentId === 'antigravity') return AgentModels.antigravityLaunchDefaultConst
     else
       throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }

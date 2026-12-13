@@ -45,6 +45,20 @@ describe('lib-orchestrator/svn/svnWorktreeEvidence', () => {
     expect(SvnWorktreeEvidence.updateProblems(xml, root, 8)).toEqual(['mixed', 'switched', 'missing', 'obstructed', 'incomplete', 'copied/obstructed'])
   })
 
+  it('allows nodes ahead of the target revision in unpinned mode while still rejecting behind, switched and incomplete nodes', () => {
+    const rows = [
+      ['at-target', 'item="normal" revision="8"'],
+      ['ahead', 'item="normal" revision="9"'],
+      ['ahead-modified', 'item="modified" revision="10"'],
+      ['behind', 'item="normal" revision="7"'],
+      ['switched-ahead', 'item="normal" revision="9" switched="true"'],
+      ['missing-ahead', 'item="missing" revision="9"'],
+    ]
+    const xml = `<status><target path=".">${rows.map(([path, status]) => `<entry path="${path}"><wc-status ${status}/></entry>`).join('')}</target></status>`
+    expect(SvnWorktreeEvidence.updateProblems(xml, root, 8, false)).toEqual(['behind', 'switched-ahead', 'missing-ahead'])
+    expect(SvnWorktreeEvidence.updateProblems(xml, root, 8, true)).toEqual(['ahead', 'ahead-modified', 'behind', 'switched-ahead', 'missing-ahead'])
+  })
+
   describe('status', () => {
     it('reads every change kind, keeps a non-ASCII name and names paths relative to the root', () => {
       expect(SvnWorktreeEvidence.statusRows(fixture('status-before-update.xml'), root)).toEqual([

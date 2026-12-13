@@ -144,7 +144,7 @@ describe("app-client-ui/renderer/fileViewer/fileChangesWidget", () =>
     // anything near midnight.
     const old = now - 400 * 86_400_000
     expect(FileChangesTime.agoOf(old, now)).toBe(new Date(old).toLocaleDateString())
-    expect(new Date(old).getDate()).to.equal(Number.parseInt(
+    expect(new Date(old).getDate()).toBe(Number.parseInt(
       new Date(old).toLocaleDateString(undefined, { day: "numeric" }),
       10,
     ))

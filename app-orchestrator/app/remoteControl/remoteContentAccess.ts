@@ -1,12 +1,14 @@
 import type { RemoteFileRequest, RemoteContentCursor, RemoteContentPage } from '../../../lib-orchestrator/remoteControl/remoteContentApi.types'
-import type { RemoteControlStepResult } from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
+import type { RemoteControlErrorCode, RemoteControlStepResult } from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
 import { RemoteContentPages } from './remoteContentPages'
 import type { FileViewer } from '../../../lib-orchestrator/fileViewer/fileViewer'
-import type { FileViewerDocumentSource, FileViewerOpenResult } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+import type { FileViewerDocumentSource, FileViewerOpenResult, FileViewerSaveResult } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
+import { FileViewerLimits } from '../../../lib-orchestrator/fileViewer/fileViewerLimits'
 import type { FileViewerAccess } from '../fileViewer/fileViewerAccess'
 import type { RemoteSessionInteraction } from './remoteSessionViews'
 import type { TabFileOpenResolver } from '../tabs/tabFileOpenResolver'
 import type { SessionManager } from '../../../lib-orchestrator/sessionManager/sessionManager'
+import type { RemoteControlAudit } from './remoteControlAudit'
 import { join, isAbsolute } from 'node:path'
 import { PathCompare } from '../../../lib-orchestrator/shared/pathCompare'
 
@@ -15,16 +17,24 @@ export class RemoteContentAccess {
   private readonly viewer: FileViewer
   private readonly paths?: TabFileOpenResolver
   private readonly sessions?: Pick<SessionManager, 'snapshot' | 'workingContext'>
+  private readonly audit?: Pick<RemoteControlAudit, 'append'>
   private readonly pages = new RemoteContentPages()
   private readonly active = new Map<string, AbortController>()
   private readonly reading = new Map<string, number>()
   private readonly sources = new Map<string, Set<string>>()
 
-  constructor(access: FileViewerAccess, viewer: FileViewer, paths?: TabFileOpenResolver, sessions?: RemoteContentAccess['sessions']) {
+  constructor(
+    access: FileViewerAccess,
+    viewer: FileViewer,
+    paths?: TabFileOpenResolver,
+    sessions?: RemoteContentAccess['sessions'],
+    audit?: RemoteContentAccess['audit'],
+  ) {
     this.access = access
     this.viewer = viewer
     this.paths = paths
     this.sessions = sessions
+    this.audit = audit
   }
 
   async request(view: RemoteSessionInteraction, request: RemoteFileRequest): Promise<RemoteControlStepResult<RemoteContentPage>> {
@@ -103,7 +113,34 @@ export class RemoteContentAccess {
     else if (request.kind === 'export') return this.viewer.exportResource(owner, request.documentId)
     else if (request.kind === 'media') return this.viewer.mediaResource(owner, request.documentId)
     else if (request.kind === 'relative') return this.viewer.relativeResource(owner, request.documentId, request.reference)
-    else throw new Error(`Unknown file request: ${JSON.stringify(request)}`)
+    else if (request.kind === 'relative-text') return this.viewer.relativeText(owner, request.documentId, request.reference)
+    else if (request.kind === 'save') {
+      const resolved = this.viewer.path(owner, request.documentId)
+      const result: FileViewerSaveResult = !resolved.ok
+        ? resolved
+        : Buffer.byteLength(JSON.stringify(request.text), 'utf8') > FileViewerLimits.remoteSaveBytes
+          ? { ok: false, code: 'too-large', detail: 'The document exceeds the remote save size limit' }
+          : await this.viewer.save(owner, { documentId: request.documentId, baseVersion: request.baseVersion, text: request.text })
+      this.audit?.append({
+        at: Date.now(),
+        transport: 'peer-control',
+        callerId: view.peerId,
+        callerKind: 'remote-peer',
+        requestId: null,
+        operation: 'files.save',
+        operationId: null,
+        target: {
+          peerId: view.peerId,
+          sessionId: view.sessionId,
+          ...(resolved.ok ? { path: resolved.path } : {}),
+          ...(result.ok ? { size: result.value.size } : { code: result.code }),
+        },
+        ok: result.ok,
+        ...(result.ok ? {} : { errorCode: RemoteContentAccess.saveErrorCode(result.code) }),
+      })
+      return result
+    }
+    else throw new Error(`Unknown file request: ${JSON.stringify(request.kind satisfies never)}`)
   }
 
   async restore(view: RemoteSessionInteraction, source: FileViewerDocumentSource, supportsDiff: boolean): Promise<FileViewerOpenResult> {
@@ -152,5 +189,14 @@ export class RemoteContentAccess {
 
   static owner(view: RemoteSessionInteraction): string {
     return JSON.stringify(['session-view', view.peerId, view.epoch, view.sessionId, view.viewerId, view.viewId])
+  }
+
+  private static saveErrorCode(code: Extract<FileViewerSaveResult, { ok: false }>['code']): RemoteControlErrorCode {
+    if (code === 'conflict') return 'conflict'
+    else if (code === 'not-found') return 'not-found'
+    else if (code === 'wrong-owner' || code === 'read-only') return 'forbidden'
+    else if (code === 'not-editable' || code === 'too-large' || code === 'invalid-document') return 'invalid-request'
+    else if (code === 'document-expired' || code === 'io-error') return 'operation-failed'
+    else throw new Error(`Unknown file save error code: ${JSON.stringify(code satisfies never)}`)
   }
 }

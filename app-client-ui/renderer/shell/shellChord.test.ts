@@ -38,11 +38,11 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
   {
     const test = new ChordTest()
 
-    expect(test.press("t", { alt: true })).to.equal(true)
-    expect(test.ran).to.deep.equal([])
-    expect(test.press("n", { alt: true })).to.equal(true)
+    expect(test.press("t", { alt: true })).toBe(true)
+    expect(test.ran).toStrictEqual([])
+    expect(test.press("n", { alt: true })).toBe(true)
 
-    expect(test.ran).to.deep.equal(["tab.moveRight"])
+    expect(test.ran).toStrictEqual(["tab.moveRight"])
   })
 
   it("knows V1's four letters and nothing else", () =>
@@ -54,8 +54,7 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
       test.press(key, { alt: true })
     }
 
-    expect(test.ran)
-      .to.deep.equal(["tab.moveRight", "tab.moveLeft", "tab.moveUp", "tab.moveDown"])
+    expect(test.ran).toStrictEqual(["tab.moveRight", "tab.moveLeft", "tab.moveUp", "tab.moveDown"])
   })
 
   /**
@@ -68,10 +67,10 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
     const test = new ChordTest()
 
     test.press("t", { alt: true })
-    expect(test.press("Alt", { alt: true })).to.equal(false)
+    expect(test.press("Alt", { alt: true })).toBe(false)
     test.press("n", { alt: true })
 
-    expect(test.ran).to.deep.equal(["tab.moveRight"])
+    expect(test.ran).toStrictEqual(["tab.moveRight"])
   })
 
   it("lets a stroke that is not a direction through, and forgets the chord with it", () =>
@@ -79,10 +78,10 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
     const test = new ChordTest()
     test.press("t", { alt: true })
 
-    expect(test.press("x", { alt: true })).to.equal(false)
-    expect(test.press("n", { alt: true })).to.equal(false)
+    expect(test.press("x", { alt: true })).toBe(false)
+    expect(test.press("n", { alt: true })).toBe(false)
 
-    expect(test.ran).to.deep.equal([])
+    expect(test.ran).toStrictEqual([])
   })
 
   it("forgets a chord nobody finished", () =>
@@ -91,20 +90,20 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
     test.press("t", { alt: true })
     test.advance(ShellChord.windowMillisecondsConst + 1)
 
-    expect(test.press("n", { alt: true })).to.equal(false)
+    expect(test.press("n", { alt: true })).toBe(false)
 
-    expect(test.ran).to.deep.equal([])
+    expect(test.ran).toStrictEqual([])
   })
 
   it("arms again when the leader is pressed twice", () =>
   {
     const test = new ChordTest()
 
-    expect(test.press("t", { alt: true })).to.equal(true)
-    expect(test.press("t", { alt: true })).to.equal(true)
+    expect(test.press("t", { alt: true })).toBe(true)
+    expect(test.press("t", { alt: true })).toBe(true)
     test.press("n", { alt: true })
 
-    expect(test.ran).to.deep.equal(["tab.moveRight"])
+    expect(test.ran).toStrictEqual(["tab.moveRight"])
   })
 
   /** Alt and nothing else: a key somebody else claimed has to travel, armed or not. */
@@ -112,20 +111,20 @@ describe("app-client-ui/renderer/shell/shellChord", () =>
   {
     const test = new ChordTest()
 
-    expect(test.press("t", { alt: true, ctrl: true })).to.equal(false)
-    expect(test.press("t")).to.equal(false)
+    expect(test.press("t", { alt: true, ctrl: true })).toBe(false)
+    expect(test.press("t")).toBe(false)
     test.press("t", { alt: true })
-    expect(test.press("n", { alt: true, shift: true })).to.equal(false)
+    expect(test.press("n", { alt: true, shift: true })).toBe(false)
 
-    expect(test.ran).to.deep.equal([])
+    expect(test.ran).toStrictEqual([])
   })
 
   it("never acts on a stroke with no chord open", () =>
   {
     const test = new ChordTest()
 
-    expect(test.press("n", { alt: true })).to.equal(false)
+    expect(test.press("n", { alt: true })).toBe(false)
 
-    expect(test.ran).to.deep.equal([])
+    expect(test.ran).toStrictEqual([])
   })
 })

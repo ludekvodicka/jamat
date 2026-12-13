@@ -1,6 +1,6 @@
 import type { SessionFilePorts } from "../../shared/sessionWorkspace"
 import { MarkdownTaskLines } from "../../../lib-orchestrator/fileViewer/markdownTaskLines"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 
 import type { FileDiffResult } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
@@ -15,6 +15,7 @@ import {
   MdExtRenderer,
   MdExtSecurity,
   useHighlightedHtml,
+  type MdExtFileText,
   type MdExtInteraction,
 } from "../../../mdext-renderer/renderer"
 import { FileViewerProtocolUrl } from "../../shared/fileViewerProtocol"
@@ -27,7 +28,12 @@ import { FileViewerPath } from "./fileViewerPath"
 import { FileImageSurface } from "./fileImageSurface"
 import { FileViewerPrompts } from "./fileViewerPrompts"
 import { FileViewerChecklistStrip } from "./fileViewerChecklistStrip"
+import { useFileViewerEdit, type FileViewerDiskNote } from "./fileViewerEdit"
+import { FileViewerEditBar } from "./fileViewerEditBar"
+import { useUnsavedEditsRegistry } from "./unsavedEditsRegistry"
 import type { PromptInsertMode, PromptInsertTarget } from "../shell/terminalInputRegistry"
+
+const FileViewerEditorLazy = lazy(() => import("./fileViewerEditor"))
 
 /** Why there is no diff yet, in the three ways that are not the same thing. */
 export interface FileViewerBaselineState {
@@ -56,6 +62,11 @@ export function FileViewerContent(props: {
    * mounted yet; absent where the content stands alone, which draws it above the document instead.
    */
   toolbarSlot?: HTMLElement | null
+  panelId?: string
+  diskNote?: FileViewerDiskNote
+  editDisabledReason?: string
+  onEditingChange?: (editing: boolean) => void
+  onSaved?: (text: string, contentVersion: string, size: number, activeLine?: number) => void
 }): React.JSX.Element
 {
   const [exportError, setExportError] = useState<string | null>(null)
@@ -66,7 +77,29 @@ export function FileViewerContent(props: {
   {
     setScriptsAllowedKey(allow ? props.document.documentKey : null)
   }, [props.document.documentKey])
-  const tasks = useFileViewerTasks(props.document, props.text, props.ports, props.onReload, props.textReady !== false)
+  const unsavedEdits = useUnsavedEditsRegistry()
+  const editDisabledReason = props.editDisabledReason
+    ?? props.ports.saveDisabledReason
+    ?? (props.ports.saveLimitBytes !== undefined
+      && props.document.size !== null
+      && props.document.size > props.ports.saveLimitBytes
+      ? `File exceeds the ${Math.round(props.ports.saveLimitBytes / 1024)} KiB edit limit`
+      : undefined)
+  const edit = useFileViewerEdit({
+    document: props.document,
+    mode: props.mode,
+    text: props.text,
+    textReady: props.textReady !== false,
+    ports: props.ports,
+    panelId: props.panelId,
+    unsavedEdits,
+    diskNote: props.diskNote,
+    editDisabledReason,
+    onEditingChange: props.onEditingChange,
+    onReload: props.onReload,
+    onSaved: props.onSaved,
+  })
+  const tasks = useFileViewerTasks(props.document, edit.text, props.ports, props.onReload, props.textReady !== false)
   const insertPrompt = props.insertPrompt
   const currentInsert = useRef(insertPrompt)
   useLayoutEffect(() => { currentInsert.current = insertPrompt }, [insertPrompt])
@@ -117,6 +150,46 @@ export function FileViewerContent(props: {
       Allow scripts
     </button>
   ) : null
+  const editButton = edit.state.kind === "viewing" && edit.availability.kind !== "hidden" ? (
+    <button
+      type="button"
+      className="file-viewer-edit-button"
+      disabled={edit.availability.kind === "disabled"}
+      title={edit.availability.kind === "disabled" ? edit.availability.reason : "Edit this file"}
+      onClick={edit.start}
+    >
+      Edit
+    </button>
+  ) : null
+  if (edit.state.kind !== "viewing")
+  {
+    const editState = edit.state
+    return (
+      <div className="file-viewer-editor-surface">
+        <FileViewerEditBar
+          state={editState}
+          dirty={edit.dirty}
+          onSave={() => { void edit.save() }}
+          onCancel={() => { void edit.cancel() }}
+          onOverwrite={(currentVersion) => { void edit.overwrite(currentVersion) }}
+          onDiscardAndReload={edit.discardAndReload}
+          onKeepEditing={edit.keepEditing}
+        />
+        <Suspense fallback={<p className="file-viewer-note">Loading editor...</p>}>
+          <FileViewerEditorLazy
+            initialText={editState.initial}
+            language={FileViewerText.language(props.document)}
+            fileName={props.document.name}
+            wrapLines={props.wrapLines}
+            readOnly={editState.kind === "saving"}
+            onChange={edit.change}
+            onSave={() => { void edit.save() }}
+            onActiveLineChange={edit.setActiveLine}
+          />
+        </Suspense>
+      </div>
+    )
+  }
   let content: React.JSX.Element
   if (props.mode === "hex") content = <FileHexView ports={props.ports} documentId={props.document.documentId} />
   else if (props.mode === "preview") content = <FileMediaPreview ports={props.ports} document={props.document} />
@@ -145,7 +218,9 @@ export function FileViewerContent(props: {
       />
     )
   else throw new Error(`Unknown file viewer mode: ${JSON.stringify(props.mode)}`)
-  const displayed = props.location === undefined ? content : <FileViewerLineReveal location={props.location}>{content}</FileViewerLineReveal>
+  // Always wrapped: the first saved scroll offset clears the location, and a wrapper that came and
+  // went with it would unmount the whole document under the reader.
+  const displayed = <FileViewerLineReveal location={props.location}>{content}</FileViewerLineReveal>
   return <>{props.ports.exportFile && <button type="button" onClick={() =>
   {
     void props.ports.exportFile!(props.document.documentId, props.document.name).then((answer) => setExportError(answer.ok ? null : answer.error))
@@ -153,6 +228,7 @@ export function FileViewerContent(props: {
     {tasks.error && <p className="file-viewer-error" role="alert">{tasks.error}</p>}
     {promptError && <p className="file-viewer-error" role="alert">{promptError}</p>}
     {checklist && (props.toolbarSlot === undefined ? checklist : props.toolbarSlot && createPortal(checklist, props.toolbarSlot))}
+    {editButton && (props.toolbarSlot === undefined ? editButton : props.toolbarSlot && createPortal(editButton, props.toolbarSlot))}
     {htmlScriptsToggle && (props.toolbarSlot === undefined ? htmlScriptsToggle : props.toolbarSlot && createPortal(htmlScriptsToggle, props.toolbarSlot))}
     <FileImageSurface key={props.document.documentId} name={props.document.name} onAskSelection={onAskSelection}>
       {displayed}
@@ -261,13 +337,22 @@ function FileRenderedContent(props: {
   const drag = useFileViewerImageDrag(documentId, props.ports)
   const documentPath = props.document.path
   const documentSource = props.document.source
-  const onOpenSource = props.onOpenSource
+  // Read through a ref, so no caller can remount the document by handing over a new function: the
+  // split parses its items again on every saved scroll offset.
+  const onOpenSource = useRef(props.onOpenSource)
+  useLayoutEffect(() => { onOpenSource.current = props.onOpenSource })
   const resolveImage = useCallback(async (reference: string): Promise<string | null> =>
   {
     const answer = await props.ports.relativeResource(documentId, reference)
     return answer.ok && answer.value.ok
       ? FileViewerProtocolUrl.resource(answer.value.value.resourceId)
       : null
+  }, [documentId, props.ports])
+  const resolveText = useCallback(async (reference: string): Promise<MdExtFileText> =>
+  {
+    const answer = await props.ports.relativeText(documentId, reference)
+    if (!answer.ok) return { ok: false, detail: answer.error }
+    return answer.value.ok ? { ok: true, text: answer.value.value.text } : { ok: false, detail: answer.value.detail }
   }, [documentId, props.ports])
   const onLink = useCallback((reference: string): void =>
   {
@@ -282,14 +367,14 @@ function FileRenderedContent(props: {
       return
     }
     const path = FileViewerPath.resolve(documentPath, reference)
-    onOpenSource({ ...documentSource, path })
-  }, [documentPath, documentSource, onOpenSource])
+    onOpenSource.current({ ...documentSource, path })
+  }, [documentPath, documentSource, props.ports])
   const text = FileViewerText.value(props.result)
   if (!text.ok) return <p className={text.error ? "file-viewer-error" : "file-viewer-note"}>{text.detail}</p>
   const source = FileViewerText.withoutBom(text.value)
   const kind = props.document.kind
   if (kind.kind === "markdown")
-    return <MdExtRenderer source={source} resolveImage={resolveImage} onLink={onLink} interaction={props.interaction} />
+    return <MdExtRenderer source={source} resolveImage={resolveImage} resolveText={resolveText} onLink={onLink} interaction={props.interaction} />
   if (kind.kind === "html")
     return (
       <FileHtmlView ports={props.ports}
@@ -366,7 +451,7 @@ function FileSourceLines(props: { source: string; className: string }): React.JS
 }
 
 function FileViewerLineReveal(props: {
-  location: FileViewerLocation
+  location: FileViewerLocation | undefined
   children: React.ReactNode
 }): React.JSX.Element
 {
@@ -375,22 +460,30 @@ function FileViewerLineReveal(props: {
   useEffect(() =>
   {
     const container = root.current
-    if (container === null) return
-    let target: HTMLElement | null = null
+    const location = props.location
+    if (container === null || location === undefined) return
+    let targets: HTMLElement[] = []
     let timer: number | null = null
+    const clear = (): void =>
+    {
+      for (const element of targets) element.classList.remove(FileViewerLineTargets.classNameConst)
+    }
     const reveal = (): void =>
     {
-      const next = FileViewerLineTargets.find(container, props.location.line)
-      if (next === null || next === target) return
-      target?.classList.remove(FileViewerLineTargets.classNameConst)
-      target = next
-      for (const details of FileViewerLineTargets.closedDetailsOf(next)) details.open = true
-      next.classList.add(FileViewerLineTargets.classNameConst)
-      next.scrollIntoView({ block: "center", inline: "nearest" })
+      const next = FileViewerLineTargets.findAll(container, location)
+      if (next.length === 0 || FileViewerLineTargets.sameElements(next, targets)) return
+      clear()
+      targets = next
+      for (const element of next)
+      {
+        for (const details of FileViewerLineTargets.closedDetailsOf(element)) details.open = true
+        element.classList.add(FileViewerLineTargets.classNameConst)
+      }
+      next[0].scrollIntoView({ block: "center", inline: "nearest" })
       if (timer !== null) window.clearTimeout(timer)
       timer = window.setTimeout(() =>
       {
-        next.classList.remove(FileViewerLineTargets.classNameConst)
+        clear()
         timer = null
       }, FileViewerLineTargets.highlightMillisecondsConst)
     }
@@ -402,7 +495,7 @@ function FileViewerLineReveal(props: {
     {
       observer.disconnect()
       if (timer !== null) window.clearTimeout(timer)
-      target?.classList.remove(FileViewerLineTargets.classNameConst)
+      clear()
     }
   }, [props.location])
 
@@ -414,41 +507,80 @@ class FileViewerLineTargets
   static readonly classNameConst = "file-viewer-line-target"
   static readonly highlightMillisecondsConst = 1_800
 
-  static find(root: HTMLElement, line: number): HTMLElement | null
+  static sameElements(left: readonly HTMLElement[], right: readonly HTMLElement[]): boolean
   {
-    if (!Number.isSafeInteger(line) || line < 1) return null
-    const exact = root.querySelector<HTMLElement>(`[data-file-line="${line}"]`)
-    if (exact !== null) return FileViewerLineTargets.visibleTarget(exact)
+    return left.length === right.length && left.every((element, index) => element === right[index])
+  }
+
+  static findAll(root: HTMLElement, location: FileViewerLocation): HTMLElement[]
+  {
+    const start = location.line
+    if (!Number.isSafeInteger(start) || start < 1) return []
+    const end = location.endLine !== undefined
+      && Number.isSafeInteger(location.endLine)
+      && location.endLine > start
+      ? location.endLine
+      : start
+
+    if (end === start)
+    {
+      const exact = root.querySelector<HTMLElement>(`[data-file-line="${start}"]`)
+      if (exact !== null) return [FileViewerLineTargets.visibleTarget(exact)]
+    }
+    else
+    {
+      const exactLines = FileViewerLineTargets.exactRange(root, start, end)
+      if (exactLines.length > 0) return exactLines
+    }
+
     const codeLines = root.querySelectorAll<HTMLElement>(".file-viewer-code .line")
-    if (line <= codeLines.length) return codeLines.item(line - 1)
-    const ranged = [...root.querySelectorAll<HTMLElement>(
-      "[data-file-line-start][data-file-line-end]",
-    )]
-    const containing = ranged.filter((element) =>
+    if (start <= codeLines.length)
     {
-      const range = FileViewerLineTargets.rangeOf(element)
-      return range !== null && range.start <= line && line <= range.end
-    })
-    containing.sort((left, right) =>
-    {
-      const leftRange = FileViewerLineTargets.rangeOf(left)!
-      const rightRange = FileViewerLineTargets.rangeOf(right)!
-      const width = leftRange.end - leftRange.start - (rightRange.end - rightRange.start)
-      if (width !== 0) return width
-      if (left.contains(right)) return 1
-      if (right.contains(left)) return -1
-      return 0
-    })
-    if (containing.length > 0) return FileViewerLineTargets.visibleTarget(containing[0])
-    const positioned = ranged
+      const last = Math.min(end, codeLines.length)
+      const matched: HTMLElement[] = []
+      for (let line = start; line <= last; line++) matched.push(codeLines.item(line - 1))
+      return matched
+    }
+
+    const ranged = [...root.querySelectorAll<HTMLElement>("[data-file-line-start][data-file-line-end]")]
       .map((element) => ({ element, range: FileViewerLineTargets.rangeOf(element) }))
       .filter((item): item is { element: HTMLElement; range: { start: number; end: number } } =>
         item.range !== null)
-      .sort((left, right) => left.range.start - right.range.start)
-    const nearest = positioned.find((item) => item.range.start > line)?.element
+    if (ranged.length === 0) return []
+
+    if (end > start)
+    {
+      const overlapping = ranged.filter((item) => item.range.start <= end && item.range.end >= start)
+      if (overlapping.length > 0)
+      {
+        const contained = overlapping.filter((item) => item.range.start >= start && item.range.end <= end)
+        const outermostContained = contained.filter((item) =>
+          !contained.some((other) => other !== item && other.element.contains(item.element)))
+        const leafOverlapping = overlapping.filter((item) =>
+          !overlapping.some((other) => other !== item && item.element.contains(other.element)))
+        const selected = overlapping.filter((item) =>
+          outermostContained.includes(item)
+          || (leafOverlapping.includes(item)
+            && !outermostContained.some((outer) => outer.element.contains(item.element))))
+        return FileViewerLineTargets.uniqueVisible(selected.map((item) => item.element))
+      }
+    }
+
+    const containing = ranged.filter((item) => item.range.start <= start && start <= item.range.end)
+    containing.sort((left, right) =>
+    {
+      const width = left.range.end - left.range.start - (right.range.end - right.range.start)
+      if (width !== 0) return width
+      if (left.element.contains(right.element)) return 1
+      if (right.element.contains(left.element)) return -1
+      return 0
+    })
+    if (containing.length > 0) return [FileViewerLineTargets.visibleTarget(containing[0].element)]
+    const positioned = [...ranged].sort((left, right) => left.range.start - right.range.start)
+    const nearest = positioned.find((item) => item.range.start > start)?.element
       ?? positioned[positioned.length - 1]?.element
       ?? null
-    return nearest === null ? null : FileViewerLineTargets.visibleTarget(nearest)
+    return nearest === null ? [] : [FileViewerLineTargets.visibleTarget(nearest)]
   }
 
   static closedDetailsOf(target: HTMLElement): HTMLDetailsElement[]
@@ -457,6 +589,32 @@ class FileViewerLineTargets
     for (let current: Element | null = target; current !== null; current = current.parentElement)
       if (current instanceof HTMLDetailsElement && !current.open) details.push(current)
     return details
+  }
+
+  private static exactRange(root: HTMLElement, start: number, end: number): HTMLElement[]
+  {
+    const matched: HTMLElement[] = []
+    for (const element of root.querySelectorAll<HTMLElement>("[data-file-line]"))
+    {
+      const line = Number.parseInt(element.dataset.fileLine ?? "", 10)
+      if (Number.isSafeInteger(line) && line >= start && line <= end)
+        matched.push(element)
+    }
+    return FileViewerLineTargets.uniqueVisible(matched)
+  }
+
+  private static uniqueVisible(elements: readonly HTMLElement[]): HTMLElement[]
+  {
+    const seen = new Set<HTMLElement>()
+    const result: HTMLElement[] = []
+    for (const element of elements)
+    {
+      const visible = FileViewerLineTargets.visibleTarget(element)
+      if (seen.has(visible)) continue
+      seen.add(visible)
+      result.push(visible)
+    }
+    return result
   }
 
   private static rangeOf(element: HTMLElement): { start: number; end: number } | null
@@ -694,7 +852,8 @@ export class FileViewerText
  */
 export function FileViewerMarkdown(props: { source: string; onLink: (reference: string) => void }): React.JSX.Element
 {
-  return <MdExtRenderer source={props.source} resolveImage={noImage} onLink={props.onLink} />
+  return <MdExtRenderer source={props.source} resolveImage={noImage} resolveText={noText} onLink={props.onLink} />
 }
 
 const noImage = (): Promise<string | null> => Promise.resolve(null)
+const noText = (): Promise<MdExtFileText> => Promise.resolve({ ok: false, detail: "This text has no files beside it" })

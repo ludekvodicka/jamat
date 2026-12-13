@@ -25,6 +25,19 @@ export interface HostRuntimeReader {
   ): Promise<HostCallResult<RuntimeInspectResult>>
 }
 
+/**
+ * What runs inside one session now, as its task listing counted it: running sub-agents, background
+ * shells that start a coding agent, those that start a dev instance, and every other running shell,
+ * split into those started after the person's latest prompt (`awaitedCommands`) and older ones.
+ */
+export interface WorkStateChildren {
+  agents: number
+  agentShells: number
+  servers: number
+  awaitedCommands: number
+  commands: number
+}
+
 export interface WorkStateMonitorDeps {
   client: HostRuntimeReader
   /** Null for a shell and for a runtime with no record: nothing classifies a plain terminal. */
@@ -35,6 +48,11 @@ export interface WorkStateMonitorDeps {
     lastOutputAt: number | null,
     now: number,
   ) => Promise<AgentWorkInspection | null>
+  /**
+   * What runs inside the session, from its transcript; null when the listing cannot say. Absent: a
+   * background footer is work, as before this port existed.
+   */
+  childrenOf?: (runtimeSessionId: string) => Promise<WorkStateChildren | null>
   onChanged: () => void
 }
 
@@ -51,6 +69,9 @@ interface SessionWorkState {
    * missed plan prompt of 2026-08-19 needed a scratchpad probe to see at all.
    */
   inspection: AgentWorkInspection
+  /** The last children reading, kept beside the screen it was read for; null when none was needed or known. */
+  children: WorkStateChildren | null
+  childrenAt: number | null
 }
 
 /**
@@ -83,6 +104,8 @@ interface SessionWorkState {
  */
 export class WorkStateMonitor {
   private static readonly silenceMillisecondsConst = 15_000
+  /** A working screen reads its children at most this often; a background screen reads them every inspection. */
+  private static readonly childrenMillisecondsConst = 3_000
   private static readonly noEvidenceConst: AgentWorkInspection = {
     hint: 'unknown',
     evidence: [],
@@ -159,6 +182,26 @@ export class WorkStateMonitor {
     return this.states.get(runtimeSessionId)?.inspection ?? null
   }
 
+  /** The children read for the last screen that needed them; null when none was needed or the listing could not say. */
+  children(runtimeSessionId: string): WorkStateChildren | null {
+    return this.states.get(runtimeSessionId)?.children ?? null
+  }
+
+  /**
+   * One line for the status bar: the screen hint and its signals, the children reading and the
+   * activity they gave. Draws, decides nothing.
+   */
+  debugOf(runtimeSessionId: string): string | null {
+    const state = this.states.get(runtimeSessionId)
+    if (state === undefined) return null
+    const signals = [...new Set(state.inspection.evidence.map((item) => item.signal))].join(',')
+    const children = state.children === null
+      ? 'children ?'
+      : `children agents=${state.children.agents} agentShells=${state.children.agentShells} servers=${state.children.servers} awaitedCommands=${state.children.awaitedCommands} commands=${state.children.commands}`
+    const activity = state.activityDetail === null ? state.activity : `${state.activity}/${state.activityDetail}`
+    return `screen ${state.inspection.hint}${signals === '' ? '' : ` [${signals}]`} · ${children} · ${activity}`
+  }
+
   private async classifyListing(listing: RuntimeListResult): Promise<void> {
     const now = Date.now()
     const seen = new Set<string>()
@@ -177,7 +220,9 @@ export class WorkStateMonitor {
               ? status
               : AgentWorkInspectorAntigravity.mergeStatusLine(previous.inspection, status)
             if (next.hint !== previous.inspection.hint) {
-              changed = this.apply(session, next, agentId, now) || changed
+              const children = await this.childrenFor(session.runtimeSessionId, next.hint, now)
+              if (this.stopped) return
+              changed = this.apply(session, next, agentId, now, children) || changed
               continue
             }
           }
@@ -189,7 +234,9 @@ export class WorkStateMonitor {
       // Checked after every await: `stop` can land in any of these gaps, and what it means is that
       // nothing more is written and nobody is told.
       if (this.stopped) return
-      changed = this.apply(session, inspection, agentId, now) || changed
+      const children = await this.childrenFor(session.runtimeSessionId, inspection.hint, now)
+      if (this.stopped) return
+      changed = this.apply(session, inspection, agentId, now, children) || changed
     }
     changed = this.forget(seen) || changed
     if (changed) this.deps.onChanged()
@@ -212,6 +259,25 @@ export class WorkStateMonitor {
     return state.activity === 'working'
       && state.workingEvidenceAt !== null
       && now - state.workingEvidenceAt >= WorkStateMonitor.silenceMillisecondsConst
+  }
+
+  /**
+   * Children matter only while the screen shows work: they decide whether a background footer is a
+   * sub-agent the agent waits on or only shells it left running. A working screen reuses a reading
+   * younger than three seconds; a background screen is inspected at most every 15 seconds anyway.
+   */
+  private async childrenFor(
+    runtimeSessionId: string,
+    hint: AgentWorkHint,
+    now: number,
+  ): Promise<{ value: WorkStateChildren | null; at: number | null }> {
+    if (this.deps.childrenOf === undefined || (hint !== 'background' && hint !== 'working' && hint !== 'tool-use'))
+      return { value: null, at: null }
+    const previous = this.states.get(runtimeSessionId)
+    if (hint !== 'background' && previous?.childrenAt != null
+      && now - previous.childrenAt < WorkStateMonitor.childrenMillisecondsConst)
+      return { value: previous.children, at: previous.childrenAt }
+    return { value: await this.deps.childrenOf(runtimeSessionId), at: now }
   }
 
   private async classify(
@@ -243,11 +309,19 @@ export class WorkStateMonitor {
     return screen
   }
 
+  /**
+   * `children` decide what a background footer means (2026-12-09): with no sub-agent, no agent shell
+   * and no command started since the person's latest prompt running, the footer lists only shells
+   * the agent left behind - a dev instance, an older helper - and the agent itself is idle. Any of
+   * the three makes a working screen `background` too, because the agent waits on it: its CLI wakes
+   * the agent when it ends. An unknown reading keeps the footer as work.
+   */
   private apply(
     session: RuntimeSessionInfo,
     inspection: AgentWorkInspection,
     agentId: SessionRecordAgent['agentId'],
     now: number,
+    children: { value: WorkStateChildren | null; at: number | null } = { value: null, at: null },
   ): boolean {
     const state: SessionWorkState = this.states.get(session.runtimeSessionId)
       ?? {
@@ -257,16 +331,28 @@ export class WorkStateMonitor {
         outputSeq: session.outputSeq,
         workingEvidenceAt: null,
         inspection: WorkStateMonitor.noEvidenceConst,
+        children: null,
+        childrenAt: null,
       }
     const previousActivity = state.activity
     const previousDetail = state.activityDetail
     const previousCompacting = this.compacting(session.runtimeSessionId)
+    const previousChildren = state.children
     state.polledAt = now
     state.inspection = inspection
-    const mapped = WorkStateMonitor.activityOf(inspection.hint)
+    state.children = children.value
+    state.childrenAt = children.at
+    const waitsOnChild = children.value !== null
+      && children.value.agents + children.value.agentShells + children.value.awaitedCommands > 0
+    const leftShells = inspection.hint === 'background' && children.value !== null && !waitsOnChild
+    const mapped = leftShells ? 'idle' : WorkStateMonitor.activityOf(inspection.hint)
+    // A footer of left shells is no evidence of work; the clock a background sighting armed is dropped.
+    if (leftShells) { if (state.activityDetail === 'background') state.workingEvidenceAt = null }
     // Claude can leave a dead busy row on screen, so its foreground evidence ages by output. Codex
     // replaces `Working` with its finished layout, so a currently sighted row is authoritative.
-    if (inspection.hint === 'background' || inspection.hint === 'compacting') state.workingEvidenceAt = now
+    // A running sub-agent, agent shell or awaited command is current work by itself, as a footer is.
+    else if (inspection.hint === 'background' || inspection.hint === 'compacting' || (mapped === 'working' && waitsOnChild))
+      state.workingEvidenceAt = now
     else if (mapped === 'working') {
       if (agentId === 'claude' || agentId === 'antigravity') state.workingEvidenceAt = session.lastOutputAt ?? now
       // Codex's spinner title is read from the ring, which can outlive the turn: it ages by output.
@@ -281,12 +367,24 @@ export class WorkStateMonitor {
         && now - state.workingEvidenceAt < WorkStateMonitor.silenceMillisecondsConst,
       state.workingEvidenceAt !== null,
     )
-    if (inspection.hint === 'background') state.activityDetail = 'background'
+    if (leftShells) state.activityDetail = null
+    else if (inspection.hint === 'background') state.activityDetail = 'background'
+    else if (mapped === 'working' && waitsOnChild && state.activity === 'working' && inspection.hint !== 'compacting')
+      state.activityDetail = 'background'
     else if (mapped === 'working' || state.activity !== 'working') state.activityDetail = null
     state.outputSeq = session.outputSeq
     this.states.set(session.runtimeSessionId, state)
     return state.activity !== previousActivity || state.activityDetail !== previousDetail
       || this.compacting(session.runtimeSessionId) !== previousCompacting
+      // Children feed `shellsRunning` and the debug line; a moved reading must reach the snapshot.
+      || !WorkStateMonitor.sameChildren(state.children, previousChildren)
+  }
+
+  private static sameChildren(left: WorkStateChildren | null, right: WorkStateChildren | null): boolean {
+    if (left === null || right === null) return left === right
+    return left.agents === right.agents && left.agentShells === right.agentShells
+      && left.servers === right.servers && left.awaitedCommands === right.awaitedCommands
+      && left.commands === right.commands
   }
 
   /**

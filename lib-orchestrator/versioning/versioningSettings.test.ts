@@ -35,16 +35,16 @@ describe('app-client-ui/shared/versioningSettings', () => {
    * person types, and 0 is the old behaviour rather than a fourth state to explain: return whenever
    * the review ends, however long it ran.
    */
-  it('defaults the return window to five minutes and takes only whole minutes in range', () => {
+  it('defaults the return window to 30 minutes and takes only whole minutes in range', () => {
     const messages: string[] = []
     const report = (message: string) => messages.push(message)
-    expect(VersioningSettings.defaultValue().returnToPreviousSessionWithinMinutes).toBe(5)
-    expect(VersioningSettings.returnWindowMilliseconds(VersioningSettings.defaultValue())).toBe(300_000)
+    expect(VersioningSettings.defaultValue().returnToPreviousSessionWithinMinutes).toBe(30)
+    expect(VersioningSettings.returnWindowMilliseconds(VersioningSettings.defaultValue())).toBe(1_800_000)
     expect(VersioningSettings.returnWindowMilliseconds({ ...VersioningSettings.defaultValue(), returnToPreviousSessionWithinMinutes: 0 })).toBeNull()
     expect(VersioningSettings.coerce({ mode: 'git', returnToPreviousSessionWithinMinutes: 30 }, report).returnToPreviousSessionWithinMinutes).toBe(30)
     expect(messages).toEqual([])
     for (const unusable of [-1, 2.5, 1_441, '5', null])
-      expect(VersioningSettings.coerce({ mode: 'git', returnToPreviousSessionWithinMinutes: unusable }, report).returnToPreviousSessionWithinMinutes).toBe(5)
+      expect(VersioningSettings.coerce({ mode: 'git', returnToPreviousSessionWithinMinutes: unusable }, report).returnToPreviousSessionWithinMinutes).toBe(30)
     expect(messages).toHaveLength(5)
     expect(VersioningSettings.isValid({ ...VersioningSettings.defaultValue(), returnToPreviousSessionWithinMinutes: 2.5 })).toBe(false)
     expect(VersioningSettings.isValid({ ...VersioningSettings.defaultValue(), returnToPreviousSessionWithinMinutes: 0 })).toBe(true)
@@ -94,7 +94,7 @@ describe('app-client-ui/shared/versioningSettings', () => {
   it('migrates a mode-only document and validates external arguments before substituting paths', () => {
     const messages: string[] = []
     expect(VersioningSettings.coerce({ mode: 'git' }, (text) => messages.push(text)))
-      .toEqual({ mode: 'git', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 5, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
+      .toEqual({ mode: 'git', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 30, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
     expect(messages).toEqual([])
     const preset = VersioningSettings.tortoiseMerge()
     expect(VersioningSettings.isDiffTool(preset)).toBe(true)
@@ -112,11 +112,11 @@ describe('app-client-ui/shared/versioningSettings', () => {
   it('defaults a missing or unusable section to checkpoints and reports only real damage', () => {
     const messages: string[] = []
     expect(VersioningSettings.coerce(undefined, (message) => messages.push(message)))
-      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 5, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
+      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 30, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
     expect(VersioningSettings.coerce({ mode: 'jj' }, (message) => messages.push(message)))
-      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 5, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
+      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 30, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
     expect(VersioningSettings.coerce('not an object', (message) => messages.push(message)))
-      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 5, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
+      .toEqual({ mode: 'checkpoints', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 30, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
     // An absent section is not damage: it is a config nobody has written this key into yet.
     expect(messages).toHaveLength(2)
   })
@@ -127,6 +127,6 @@ describe('app-client-ui/shared/versioningSettings', () => {
     expect(VersioningSettings.isValid({ mode: 'jj' })).toBe(false)
     expect(VersioningSettings.isValid(undefined)).toBe(false)
     expect(VersioningSettings.coerce({ mode: 'git', note: 'keep', diffTool: { kind: 'internal' } }, () => undefined))
-      .toEqual({ mode: 'git', note: 'keep', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 5, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
+      .toEqual({ mode: 'git', note: 'keep', diffTool: { kind: 'internal' }, activateSessionOnCommit: true, returnToPreviousSessionAfterCommit: true, returnToPreviousSessionWithinMinutes: 30, switchAfterIdleSeconds: 30, closeCommitOnSuccess: true })
   })
 })

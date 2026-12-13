@@ -40,9 +40,20 @@ export class SessionTaskAccess {
     this.active.delete(key)
   }
 
-  /** What an older viewer's strict `RemoteTaskResults` accepts: no service runs, no `runs` on shell rows. */
-  static forViewer(value: RemoteTaskListing, processes: boolean): RemoteTaskListing {
-    if (processes) return value
+  /**
+   * What an older viewer's strict `RemoteTaskResults` accepts. Without `processes`: no service runs
+   * and no `runs` on shell rows. With `processes` but without `serverShells`: a `server` shell is a
+   * `command`, the kind that viewer knows.
+   */
+  static forViewer(value: RemoteTaskListing, viewer: { processes: boolean; serverShells: boolean }): RemoteTaskListing {
+    if (viewer.processes && viewer.serverShells) return value
+    if (viewer.processes) return value.listing.kind !== 'tasks' ? value : {
+      ...value,
+      listing: {
+        ...value.listing,
+        rows: value.listing.rows.map((row) => row.kind === 'shell' && row.runs === 'server' ? { ...row, runs: 'command' as const } : row),
+      },
+    }
     const scripts = value.scripts === null ? null : {
       ...value.scripts,
       runs: value.scripts.runs.filter((run) => run.scriptId !== 'service'),
@@ -66,7 +77,7 @@ export class SessionTaskAccess {
     switch (request.kind) {
       case 'list': return { ok: true, value: SessionTaskAccess.forViewer(
         { listing: await this.tasks.listingOf(sessionId), scripts: this.tasks.scriptsOf(sessionId) },
-        view.processes === true,
+        { processes: view.processes === true, serverShells: view.serverShells === true },
       ) }
       case 'transcript': return { ok: true, value: await this.tasks.transcriptOf(sessionId, request.subagentId, request.known ?? null) }
       case 'shell': return { ok: true, value: await this.tasks.shellOutputOf(sessionId, request.shellId, request.known ?? null) }

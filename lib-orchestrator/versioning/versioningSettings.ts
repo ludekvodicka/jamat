@@ -56,7 +56,7 @@ export type VersioningSettingsSaveResult =
 export class VersioningSettings {
   static readonly modeOptionsConst: readonly VersioningMode[] = ['checkpoints', 'git']
   static readonly defaultModeConst: VersioningMode = 'checkpoints'
-  static readonly defaultReturnWithinMinutesConst = 5
+  static readonly defaultReturnWithinMinutesConst = 30
   static readonly maxReturnWithinMinutesConst = 1_440
   static readonly defaultSwitchAfterIdleSecondsConst = 30
   static readonly maxSwitchAfterIdleSecondsConst = 600

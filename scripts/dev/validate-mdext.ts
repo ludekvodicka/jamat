@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { FileViewerLimits } from '../../lib-orchestrator/fileViewer/fileViewerLimits'
@@ -299,6 +299,181 @@ async function validateDotSource(source: string): Promise<string[]> {
   return []
 }
 
+export interface MdExtDiagramDirective {
+  line: number
+  attributes: Record<string, string>
+  models: MdExtFence[]
+}
+
+/** The SVG of a `:::diagram` may draw at most this many model nodes; a larger graph is drawn from its model. */
+const DIAGRAM_SVG_NODES_MAX = 20
+
+/**
+ * `:::diagram{src="x.diagrams/01-a.svg" kind="communication"}` around one ```dot fence: the free SVG
+ * beside the document is the picture, the DOT model is what a reader checks it by.
+ */
+export function extractDiagramDirectives(markdown: string): MdExtDiagramDirective[] {
+  const lines = markdown.split(/\r?\n/)
+  const directives: MdExtDiagramDirective[] = []
+  let fence = ''
+  let open: { line: number; colons: number; depth: number; attributes: Record<string, string>; models: MdExtFence[] } | null = null
+  let model: { language: string; line: number; body: string[] } | null = null
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (fence) {
+      if (new RegExp(`^ {0,3}${fence[0]}{${fence.length},}[ \\t]*$`).test(line)) {
+        if (open && model && DIAGRAM_LANGUAGES.has(model.language))
+          open.models.push({ language: model.language, line: model.line, source: model.body.join('\n') })
+        fence = ''
+        model = null
+      }
+      else model?.body.push(line)
+      continue
+    }
+    const fenceOpen = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/.exec(line)
+    if (fenceOpen && !(fenceOpen[1][0] === '`' && fenceOpen[2].includes('`'))) {
+      fence = fenceOpen[1]
+      model = { language: (fenceOpen[2].trim().split(/\s+/)[0] ?? '').toLowerCase(), line: i + 1, body: [] }
+      continue
+    }
+    const container = /^ {0,3}(:{3,})([A-Za-z][\w-]*)?(\{[^}]*\})?(?:\[[^\]]*\])?\s*$/.exec(line)
+    if (!container) continue
+    const [, colons, name, attributes] = container
+    if (open === null) {
+      if (name === 'diagram')
+        open = { line: i + 1, colons: colons.length, depth: 0, attributes: diagramAttributes(attributes ?? ''), models: [] }
+    }
+    else if (name) open.depth += 1
+    else if (open.depth > 0) open.depth -= 1
+    else if (colons.length >= open.colons) {
+      directives.push({ line: open.line, attributes: open.attributes, models: open.models })
+      open = null
+    }
+  }
+  return directives
+}
+
+function diagramAttributes(text: string): Record<string, string> {
+  const attributes: Record<string, string> = {}
+  for (const match of text.matchAll(/([A-Za-z][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'}]+))/g))
+    attributes[match[1]] = match[2] ?? match[3] ?? match[4] ?? ''
+  return attributes
+}
+
+interface DiagramModel {
+  nodes: Map<string, string>
+  edges: string[]
+}
+
+async function diagramModel(source: string): Promise<DiagramModel | null> {
+  const viz = await loadViz()
+  if (viz === null) return null
+  let parsed: { objects?: { name: string; label?: string; nodes?: unknown; subgraphs?: unknown }[]; edges?: { tail: number; head: number }[] }
+  try { parsed = JSON.parse(viz.renderString(source.trim(), { format: 'json0' })) }
+  catch { return null }
+  const objects = parsed.objects ?? []
+  const nodes = new Map<string, string>()
+  for (const object of objects)
+    if (object.nodes === undefined && object.subgraphs === undefined)
+      nodes.set(object.name, object.label === undefined || object.label === '\\N' ? object.name : object.label)
+  const edges = (parsed.edges ?? []).map((edge) => `${objects[edge.tail].name}->${objects[edge.head].name}`)
+  return { nodes, edges }
+}
+
+interface DiagramSvgMarks {
+  nodes: string[]
+  edges: string[]
+  legend: boolean
+  text: Map<string, string>
+}
+
+const XML_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+
+function diagramSvgMarks(svg: string): DiagramSvgMarks {
+  const marks: DiagramSvgMarks = { nodes: [], edges: [], legend: false, text: new Map() }
+  const stack: (string | null)[] = []
+  const stripped = svg.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '')
+  // An attribute value may hold ">" (data-edge="a->b"), so a tag ends only at a ">" outside quotes.
+  for (const match of stripped.matchAll(/<(\/?)([A-Za-z][\w:.-]*)((?:[^>"']|"[^"]*"|'[^']*')*?)(\/?)>|([^<]+)/g)) {
+    const [, closing, , attributes, selfClosing, text] = match
+    if (text !== undefined) {
+      const value = text.replace(/&(#x[0-9a-fA-F]+|#\d+|\w+);/g, (entity, code: string) =>
+        code[0] !== '#' ? XML_ENTITIES[code] ?? entity
+          : String.fromCodePoint(code[1] === 'x' ? parseInt(code.slice(2), 16) : Number(code.slice(1))))
+      for (const id of stack)
+        if (id !== null) marks.text.set(id, (marks.text.get(id) ?? '') + value)
+      continue
+    }
+    if (closing) {
+      stack.pop()
+      continue
+    }
+    const node = /\sdata-node\s*=\s*"([^"]*)"/.exec(attributes)?.[1] ?? null
+    const edge = /\sdata-edge\s*=\s*"([^"]*)"/.exec(attributes)?.[1]
+    if (node !== null) marks.nodes.push(node)
+    if (edge !== undefined) marks.edges.push(edge.replace(/\s+/g, '').replace('&gt;', '>'))
+    if (/\sdata-legend\b/.test(attributes)) marks.legend = true
+    if (!selfClosing) stack.push(node)
+  }
+  return marks
+}
+
+function counted(values: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>()
+  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1)
+  return counts
+}
+
+export async function validateDiagramDirective(file: string, directive: MdExtDiagramDirective): Promise<string[]> {
+  const issues: string[] = []
+  if (!directive.attributes.kind) issues.push('diagram directive needs kind="..." (project, modules, communication, change, ...)')
+  const dot = directive.models.filter((fence) => fence.language === 'dot' || fence.language === 'gv' || fence.language === 'graphviz')
+  if (dot.length !== 1 || directive.models.length !== 1) {
+    issues.push('diagram directive needs exactly one ```dot model fence and no other diagram fence')
+    return issues
+  }
+  const src = directive.attributes.src
+  if (src === undefined) return issues
+  if (isAbsolute(src) || /^[A-Za-z][\w+.-]*:/.test(src) || extname(src).toLowerCase() !== '.svg') {
+    issues.push(`diagram src "${src}" must be a relative path to an .svg file`)
+    return issues
+  }
+  const svgPath = resolve(dirname(file), src)
+  if (!existsSync(svgPath)) {
+    issues.push(`diagram file ${src} does not exist`)
+    return issues
+  }
+  const svg = readFileSync(svgPath, 'utf8')
+  issues.push(...validateSvgSource(svg).map((message) => `${src}: ${message}`))
+  const model = await diagramModel(dot[0].source)
+  if (model === null) return issues
+  if (model.nodes.size > DIAGRAM_SVG_NODES_MAX)
+    issues.push(`the model has ${model.nodes.size} nodes; an SVG diagram draws at most ${DIAGRAM_SVG_NODES_MAX} (split it, or omit src to draw the model itself)`)
+  const marks = diagramSvgMarks(svg)
+  if (!marks.legend) issues.push(`${src}: no element carries data-legend`)
+  const drawn = counted(marks.nodes)
+  for (const [id, label] of model.nodes) {
+    if (!drawn.has(id)) {
+      issues.push(`${src}: model node "${id}" has no data-node="${id}" group`)
+      continue
+    }
+    if (drawn.get(id)! > 1) issues.push(`${src}: data-node="${id}" appears ${drawn.get(id)} times`)
+    const text = (marks.text.get(id) ?? '').replace(/\s+/g, '')
+    if (!text.includes(label.replace(/\\[nlr]/g, '').replace(/\s+/g, '')))
+      issues.push(`${src}: data-node="${id}" does not show the model label "${label}"`)
+  }
+  for (const id of drawn.keys())
+    if (!model.nodes.has(id)) issues.push(`${src}: data-node="${id}" is not a node of the model`)
+  const expected = counted(model.edges)
+  const actual = counted(marks.edges)
+  for (const edge of new Set([...expected.keys(), ...actual.keys()])) {
+    const want = expected.get(edge) ?? 0
+    const have = actual.get(edge) ?? 0
+    if (want !== have) issues.push(`${src}: edge ${edge} is ${want}x in the model and ${have}x as data-edge`)
+  }
+  return issues
+}
+
 export async function validateMarkdownText(
   file: string,
   markdown: string,
@@ -320,6 +495,9 @@ export async function validateMarkdownText(
     for (const message of errors)
       issues.push({ file, line: fence.line, language: fence.language, message })
   }
+  for (const directive of extractDiagramDirectives(markdown))
+    for (const message of await validateDiagramDirective(file, directive))
+      issues.push({ file, line: directive.line, language: 'diagram', message })
   return { fences: fences.length, issues }
 }
 

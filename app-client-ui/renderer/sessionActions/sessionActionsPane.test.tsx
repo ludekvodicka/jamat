@@ -2,7 +2,7 @@ import { WorktreeWords } from "../../../lib-orchestrator/worktrees/worktreeViews
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
-import type { SessionInfo, SessionsSnapshot, SessionWorkflowBody, SessionWorkflowInfo } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SessionInfo, SessionsSnapshot, SessionWorkflowAction, SessionWorkflowBody, SessionWorkflowInfo } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { AppControl } from "../ipc/appControl"
 import type { WorkflowPorts } from "../workflow/workflowPane"
 import { SessionActionsPane } from "./sessionActionsPane"
@@ -74,7 +74,7 @@ const ports: WorkflowPorts = { clearHistory: vi.fn((): Promise<string | null> =>
   transcript: (request) => AppControl.call("sessionTasks.transcript", request),
   shellOutput: (request) => AppControl.call("sessionTasks.shellOutput", request),
 }, openStep: vi.fn(), press: vi.fn(() => Promise.resolve({ kind: "done" as const })),
-  conflicts: { resolve: vi.fn(), openFile: vi.fn(), openConflictEditor: vi.fn(), openBrief: vi.fn() } }
+  conflicts: { openFile: vi.fn(), openBrief: vi.fn() } }
 const store = { current: () => ({ snapshot: { sessions: [] } as unknown as SessionsSnapshot, error: null }), subscribe: () => () => {} }
 const section = (id: string, open: boolean): SessionWorkflowInfo => ({ kind: "before", workflowId: id, title: id, open, badge: "", summary: "",
   actions: [], rounds: [{ title: id, steps: [{ key: "run", title: "Checkout", detail: "", state: open ? "running" : "done",
@@ -206,6 +206,64 @@ describe("Session actions", () =>
   })
 
   afterEach(async () => { cleanup(); localStorage.clear(); vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.unstubAllGlobals(); await act(async () => { await Promise.resolve() }) })
+
+  it("lists each repository's commit actions under its message in a multi-repository Finish review", async () =>
+  {
+    const f = repositoryFixture()
+    const check = vi.fn(() => Promise.resolve({ ok: true as const, value: { checked: false } }))
+    f.bridge.commitActions = {
+      read: vi.fn((_session: string, root: string | null) => Promise.resolve({ ok: true as const, value: { runs: [],
+        proposal: root === "Q:/work/apps" ? [{ id: "close-1", kind: "ticket.close", title: "Close applications/Jamat#42 in the tracker", checked: true }] : [] } })),
+      check, checkChoice: vi.fn(), retry: vi.fn(),
+    }
+    render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={ports} />)
+    const row = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Close applications/Jamat#42 in the tracker" })
+    expect(row.checked).toBe(true)
+    fireEvent.click(row)
+    await waitFor(() => expect(check).toHaveBeenCalledWith("s1", "Q:/work/apps", "close-1", false))
+  })
+
+  it("shows the runs of the session's commit actions in its history, with Retry for a failed one", async () =>
+  {
+    const f = reviewFixture()
+    const retry = vi.fn(() => Promise.resolve({ ok: true as const, value: { started: true } }))
+    f.bridge.commitActions = {
+      read: vi.fn((_session: string, root: string | null) => Promise.resolve({ ok: true as const, value: { proposal: [], runs: root !== null ? [] : [
+        { runId: "run-1", root: "Q:/work", revisions: ["1235"], at: 1, actions: [
+          { id: "close-1", kind: "ticket.close", title: "Close #42", state: "failed" as const, detail: "writing is off for the tracker" },
+          { id: "close-2", kind: "ticket.close", title: "Close #48", state: "done" as const }] }] } })),
+      check: vi.fn(), checkChoice: vi.fn(), retry,
+    }
+    render(<SessionActionsPane session={session([{ ...section("Finish", false) }])} sessions={store} visible ports={ports} />)
+    const list = await screen.findByRole("region", { name: "Commit actions" })
+    expect(within(list).getByText("failed")).toBeTruthy()
+    expect(within(list).getByText("writing is off for the tracker")).toBeTruthy()
+    expect(within(list).getByText("done")).toBeTruthy()
+    fireEvent.click(within(list).getByRole("button", { name: "Retry" }))
+    await waitFor(() => expect(retry).toHaveBeenCalledWith("run-1", "close-1"))
+  })
+
+  it("lists the pre- and post-actions of a ticket session with their results, and reads none for a plain session", async () =>
+  {
+    const read = vi.fn((_sessionId: string) => Promise.resolve({ ok: true as const, value: { rows: [
+      { at: 1_700_000_000_000, title: "Ticket resolved", state: "done" as const, detail: "o/jamat#42 Checkout fails" },
+      { at: 1_700_000_001_000, title: "Assigned", state: "done" as const, detail: "o/jamat#42 to Me" },
+      { at: 1_700_000_002_000, title: "Prompt sent", state: "done" as const, detail: "implement stage prompt" },
+      { at: 1_700_000_003_000, title: "Released", state: "failed" as const, detail: "could not unassign o/jamat#42: PATCH answered 503" }] } }))
+    const ticket = { ...session([]), ticket: { tickets: [{ tracker: "svntea-1", project: "o/jamat", ticket: "42" }], stage: "implement" as const,
+      group: "tickets:0123456789abcdef", plan: null } }
+    const view = render(<SessionActionsPane session={ticket} sessions={store} visible ports={{ ...ports, ticketLog: { read } }} />)
+    const list = await screen.findByRole("region", { name: "Ticket actions" })
+    expect(read).toHaveBeenCalledWith("s1")
+    expect(within(list).getAllByRole("listitem").map((row) => row.textContent)).toEqual([
+      expect.stringContaining("Ticket resolvedo/jamat#42 Checkout fails"), expect.stringContaining("Assignedo/jamat#42 to Me"),
+      expect.stringContaining("Prompt sentimplement stage prompt"), expect.stringContaining("Releasedfailed: could not unassign o/jamat#42: PATCH answered 503")])
+    view.unmount()
+    read.mockClear()
+    render(<SessionActionsPane session={session([])} sessions={store} visible ports={{ ...ports, ticketLog: { read } }} />)
+    expect(screen.queryByRole("region", { name: "Ticket actions" })).toBeNull()
+    expect(read).not.toHaveBeenCalled()
+  })
 
   it("shows an empty log for a plain session and restores ended sections with their time after reopening", () =>
   {
@@ -406,6 +464,36 @@ describe("Session actions", () =>
     expect(screen.getByRole("alert").textContent).toContain("Discard the changes?")
     await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Confirm Discard" }))))
     expect(ports.press).toHaveBeenCalledWith(workflow.actions[1], {}, undefined)
+  })
+
+  it("sends the approval of Publish, keep worktree with its agreement, while the primary Publish stays the review submit", async () =>
+  {
+    const { workflow } = reviewFixture()
+    const keep: SessionWorkflowAction = { id: "finish-again", label: "Publish, keep worktree", primary: false, place: "step", requiresCommit: true, keepWorktree: true,
+      note: "Updates the main copy; the worktree and its agent stay for more work" }
+    workflow.actions = [workflow.actions[0], keep, ...workflow.actions.slice(1)]
+    const primary = vi.fn()
+    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} onPrimaryAction={primary} />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Publish, keep worktree" })).toBeEnabled())
+    await waitFor(() => expect(primary).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Commit & merge" })))
+    await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Publish, keep worktree" }))))
+    expect(ports.press).toHaveBeenCalledWith(expect.objectContaining(keep), { keepWorktree: true }, { selection: ["Q:/work/a.txt", "Q:/work/b.txt"], message: "Fix selection",
+      messageSource: "unknown", acknowledgedFindings: [] })
+  })
+
+  it("sends ending continue when Publish, continue in main copy is clicked, and shows failed continuation retry", async () =>
+  {
+    const { workflow } = reviewFixture()
+    const cont: SessionWorkflowAction = { id: "finish-again", label: "Publish, continue in main copy", primary: true, place: "step", requiresCommit: true, ending: "continue",
+      note: "Updates the main copy, removes the worktree and resumes this session in the main copy" }
+    workflow.actions = [cont, { ...workflow.actions[0], primary: false, ending: "remove" }, ...workflow.actions.slice(1)]
+    const primary = vi.fn()
+    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} onPrimaryAction={primary} />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Publish, continue in main copy" })).toBeEnabled())
+    await waitFor(() => expect(primary).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Publish, continue in main copy" })))
+    await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Publish, continue in main copy" }))))
+    expect(ports.press).toHaveBeenCalledWith(expect.objectContaining(cont), { ending: "continue" }, { selection: ["Q:/work/a.txt", "Q:/work/b.txt"], message: "Fix selection",
+      messageSource: "unknown", acknowledgedFindings: [] })
   })
 
   it("opens an embedded live script through the injected source terminal navigation", async () =>
@@ -1248,10 +1336,8 @@ describe("Session actions follow the end", () =>
     finally { focus.mockRestore() }
   })
 
-  it("draws open conflicts immediately outside the inner scrollbox, collapses fixed ones behind a toggle, and offers Let agent decide only for Finish", async () =>
+  it("draws open conflicts immediately outside the inner scrollbox as a status without presses, and collapses fixed ones behind a toggle", () =>
   {
-    const delegateToAgent = vi.fn(() => Promise.resolve(null))
-    const conflictPorts = { ...ports, conflicts: { ...ports.conflicts, delegateToAgent } }
     const conflictsBody: SessionWorkflowBody = {
       kind: "conflicts",
       summary: "2 conflicts: worker fixed 1, 1 needs you",
@@ -1276,24 +1362,41 @@ describe("Session actions follow the end", () =>
         state: "waits", startedAt: 1, endedAt: null, target: { kind: "conflicts" }, body: conflictsBody }] }],
     })
 
-    const view = render(<SessionActionsPane session={session([workflow("finish")])} sessions={store} visible ports={conflictPorts} />)
-    // Open conflict and its action buttons render directly outside .session-actions__body without clicking any toggle.
-    const keepMine = screen.getByRole("button", { name: "Keep mine" })
-    const letAgent = screen.getByRole("button", { name: "Let agent decide" })
-    expect(keepMine.closest(".session-actions__body")).toBeNull()
-    expect(letAgent.closest(".session-actions__body")).toBeNull()
-    expect(keepMine.closest(".session-actions__conflicts")).not.toBeNull()
+    render(<SessionActionsPane session={session([workflow("finish")])} sessions={store} visible ports={ports} />)
+    // The open conflict renders directly outside .session-actions__body without clicking any toggle, with no press of its own.
+    const open = screen.getByRole("button", { name: "AppWorkerAgentUi/renderer/flows" })
+    expect(open.closest(".session-actions__body")).toBeNull()
+    expect(open.closest(".session-actions__conflicts")).not.toBeNull()
+    expect(screen.queryByRole("button", { name: /^(Keep mine|Let agent decide)/ })).toBeNull()
     // Settled row stays collapsed until toggled.
     expect(screen.queryByText("AppDevelopmentUi/app/appHub.ts")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Show 1 fixed: Check the conflicts" }))
     expect(screen.getByText("AppDevelopmentUi/app/appHub.ts").closest(".session-actions__body")).not.toBeNull()
+  })
 
-    fireEvent.click(letAgent)
-    await waitFor(() => expect(delegateToAgent).toHaveBeenCalledWith("AppWorkerAgentUi/renderer/flows"))
+  it("clears the resolver wait alert once the resolver step fails or finishes", async () =>
+  {
+    const resolving: SessionWorkflowInfo = {
+      ...section("Finish", true),
+      kind: "git-finish",
+      badge: "resolving",
+      actions: [{ id: "finish-again", label: "Try again", primary: true }],
+      rounds: [{ title: "Finish", steps: [{ key: "merge:resolving", title: "The session's agent resolves the conflicts",
+        detail: "", state: "running", startedAt: 1, endedAt: null, target: { kind: "agent", runId: "r-1" } }] }],
+    }
+    const failed: SessionWorkflowInfo = {
+      ...resolving,
+      badge: "merge failed",
+      rounds: [{ title: "Finish", steps: [{ key: "merge:resolving", title: "The session's agent resolves the conflicts",
+        detail: "Conflicts are still open", state: "failed", startedAt: 1, endedAt: 2, target: { kind: "agent", runId: "r-1" } }] }],
+    }
+    vi.mocked(ports.press).mockResolvedValue({ kind: "refused",
+      sentence: "main conflicts with this session's work; a claude task is resolving it. Merge continues on its own if that finishes cleanly." })
+    const view = render(<SessionActionsPane session={session([resolving])} sessions={store} visible ports={ports} />)
 
-    // Main-copy UPDATE never offers Let agent decide.
-    view.rerender(<SessionActionsPane session={session([workflow("update-main")])} sessions={store} visible ports={conflictPorts} />)
-    expect(screen.queryByRole("button", { name: "Let agent decide" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Keep mine" })).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("a claude task is resolving it"))
+    view.rerender(<SessionActionsPane session={session([failed])} sessions={store} visible ports={ports} />)
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 })

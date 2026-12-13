@@ -1,8 +1,18 @@
 import { useEffect, useId, useRef, useState } from "react"
 
 import { SetupFamilies } from "../../../../../../lib-orchestrator/projectSetup/setupFamilies"
+import type { FinishEnding } from "../../../../../../lib-orchestrator/worktrees/worktreeExecution"
+import { WorktreeSettings } from "../../../../../shared/worktreeSettings"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import {
+  SettingsPage,
+  SettingsPageHeader,
+  SettingsRow,
+  SettingsSaveBar,
+  SettingsStatusPill,
+  SettingsSwitch,
+} from "../../settingsPrimitives"
 import "./worktreesSettings.css"
 import {
   WorktreesSettingsEffects,
@@ -14,12 +24,11 @@ import {
   type WorktreesProjectState,
 } from "./worktreesSettingsModel"
 
+const newlineConst = "\n"
+
 /**
- * What a session installs after its worktree is cut, and the one tier of it this machine owns.
- *
- * The family table is drawn from `SetupFamilies.catalogConst` rather than written out here, which is
- * the whole reason that class exists: a command typed into this JSX would disagree with the one that
- * actually runs the first time a default moves.
+ * What a session installs after its worktree is cut, Finish defaults, and optional project-level
+ * `.worktree.json` editing.
  */
 export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.Element
 {
@@ -31,13 +40,16 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
   const mounted = useRef(true)
   dirtyChange.current = props.onDirtyChange
   const pnpmId = useId()
-  // Through a ref so a re-render with a new store object cannot re-run the consume above.
+  const endingId = useId()
+  const promptId = useId()
   const intents = useRef(props.worktreeSetupIntents)
+
   useEffect(() =>
   {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
   const [ports] = useState<WorktreesSettingsPorts>(() =>
   {
     const self: WorktreesSettingsPorts = {
@@ -64,130 +76,197 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
   {
     for (const effect of start.effects)
       void WorktreesSettingsEffects.run(effect, ports)
-    // Consumed once, on the mount that followed the right-click: an intent is what ONE click meant.
     const intent = intents.current?.consume() ?? null
     if (intent !== null) ports.dispatch({ input: "project-opened", intent })
   }, [intents, ports, start.effects])
 
   const saving = state.saving !== null
+  const machineModified = WorktreesSettingsModel.machineModified(state)
   const globalVirtualStore = state.buffer?.node.pnpm.globalVirtualStore ?? false
+  const finishEnding: FinishEnding = state.buffer?.finishEnding ?? "remove"
+  const continuePrompt = state.buffer?.continuePrompt ?? WorktreeSettings.defaultContinuePromptConst
+
   return (
-    <div className="jamat-configuration-worktrees">
+    <SettingsPage
+      className="jamat-configuration-worktrees"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Git & SVN"
+          title="Worktrees"
+          description="Setup acceleration for new worktrees, Finish defaults and optional project-scoped .worktree.json."
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={machineModified}
+          saving={saving}
+          canSave={machineModified}
+          resetLabel="Reset to default"
+          resetDisabled={state.buffer === null || saving}
+          onReset={() => ports.dispatch({ input: "reset" })}
+          onDiscard={state.loaded !== null
+            ? () => ports.dispatch({ input: "loaded", value: state.loaded! })
+            : undefined}
+          onSave={() => ports.dispatch({ input: "save" })}
+        />
+      )}
+    >
       {state.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{state.problem}</p>
       )}
-
-      <ConfigurationSection title="What runs after a worktree is cut">
-        <ol className="jamat-configuration-worktrees__tiers">
-          <li>
-            <code>.worktree.json</code> in the project
-            <span>travels with the repository, and beats everything</span>
-          </li>
-          <li>
-            this machine
-            <span>the switches below</span>
-          </li>
-          <li>
-            the family&apos;s built-in default
-            <span>read-only</span>
-          </li>
-        </ol>
-        <p className="jamat-configuration-worktrees__note">
-          A project matching no family installs nothing, and its session row says so.
-        </p>
-      </ConfigurationSection>
-
-      <ConfigurationSection title="Families this build knows">
-        <div className="jamat-configuration-worktrees__families">
-          <table>
-            <thead>
-              <tr>
-                <th scope="col">Family</th>
-                <th scope="col">Installs with</th>
-                <th scope="col">Picked by</th>
-              </tr>
-            </thead>
-            <tbody>
-              {SetupFamilies.catalogConst.map((family) => (
-                <tr key={family.familyId} data-family={family.familyId}>
-                  <td>{family.title}</td>
-                  <td>
-                    {family.tools.map((tool) => <code key={tool.toolId}>{tool.command}</code>)
-                      .reduce<React.ReactNode[]>(
-                      (all, entry, index) => index === 0 ? [entry] : [...all, " | ", entry],
-                      [],
-                    )}
-                  </td>
-                  <td>{family.tools.map((tool) => tool.marker).join(", ")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </ConfigurationSection>
-
-      <ConfigurationSection title="This machine">
-        {state.buffer === null && (
-          <p className="jamat-configuration-worktrees__note">Reading config.json…</p>
-        )}
-        <div className="jamat-configuration-worktrees__row">
-          <input
-            id={pnpmId}
-            type="checkbox"
-            disabled={state.buffer === null || saving}
-            checked={globalVirtualStore}
-            onChange={(event) => ports.dispatch({
-              input: "pnpm-global-virtual-store",
-              value: event.currentTarget.checked,
-            })}
-          />
-          <label htmlFor={pnpmId}>
-            pnpm: global virtual store
-            <span><code>{`${SetupFamilies.pnpmGlobalVirtualStoreVariableConst}=true`}</code></span>
-          </label>
-        </div>
-        <p className="jamat-configuration-worktrees__note">
-          Set for the detected <code>pnpm install</code> and for every script, agent and terminal Jamat
-          then starts inside that worktree, so a later pnpm command keeps the store instead of
-          reinstalling. Each worktree keeps the value it was set up with; a change applies to new
-          worktrees. A Next.js project with Turbopack also needs <code>turbopack.root</code> above
-          the store.
-        </p>
-      </ConfigurationSection>
 
       {state.project !== null && (
         <ProjectSetupCard project={state.project} ports={ports} />
       )}
 
-      <div className="jamat-configuration__actions">
-        <button
-          className="jamat-configuration__button"
-          type="button"
-          disabled={state.buffer === null || saving}
-          onClick={() => ports.dispatch({ input: "reset" })}
-        >Reset to default</button>
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          type="button"
-          disabled={!WorktreesSettingsModel.machineModified(state) || saving}
-          onClick={() => ports.dispatch({ input: "save" })}
-        >{saving ? "Saving…" : "Save"}</button>
-      </div>
-    </div>
+      <ConfigurationSection
+        title="This machine"
+        description="Stored in config.json and applied to new worktrees unless a project declares .worktree.json."
+      >
+        {state.buffer === null && (
+          <p className="jamat-configuration-worktrees__note">Reading config.json…</p>
+        )}
+        <SettingsRow
+          label="pnpm: global virtual store"
+          htmlFor={pnpmId}
+          description={<code>{`${SetupFamilies.pnpmGlobalVirtualStoreVariableConst}=true`}</code>}
+        >
+          <SettingsSwitch
+            id={pnpmId}
+            checked={globalVirtualStore}
+            disabled={state.buffer === null || saving}
+            onChange={(checked) => ports.dispatch({
+              input: "pnpm-global-virtual-store",
+              value: checked,
+            })}
+          />
+        </SettingsRow>
+        <p className="jamat-configuration-worktrees__note">
+          Set for detected <code>pnpm install</code> and every script, agent and terminal inside that
+          worktree. Existing worktrees keep their original value. Next.js projects with Turbopack
+          also need <code>turbopack.root</code> above the store.
+        </p>
+      </ConfigurationSection>
+
+      <ConfigurationSection title="Finish">
+        <SettingsRow
+          label="Default Finish ending"
+          htmlFor={endingId}
+          description="Preselected in Finish unless a worker proposal or .worktree.json chooses another ending."
+        >
+          <select
+            id={endingId}
+            className="jamat-settings-select jamat-configuration-worktrees__select"
+            disabled={state.buffer === null || saving}
+            value={finishEnding}
+            onChange={(event) => ports.dispatch({
+              input: "finish-ending",
+              value: event.currentTarget.value as FinishEnding,
+            })}
+          >
+            <option value="remove">Publish and remove worktree</option>
+            <option value="continue">Publish, continue in main copy</option>
+            <option value="keep">Publish, keep worktree</option>
+          </select>
+        </SettingsRow>
+
+        <SettingsRow
+          label="Prompt after continuing in the main copy"
+          htmlFor={promptId}
+          stacked
+          headAction={(
+            <button
+              className="jamat-configuration__button jamat-configuration__button--ghost"
+              type="button"
+              disabled={state.buffer === null || saving || continuePrompt === WorktreeSettings.defaultContinuePromptConst}
+              onClick={() => ports.dispatch({
+                input: "continue-prompt",
+                value: WorktreeSettings.defaultContinuePromptConst,
+              })}
+            >
+              Reset prompt
+            </button>
+          )}
+        >
+          <textarea
+            id={promptId}
+            className="jamat-settings-textarea jamat-configuration-worktrees__prompt"
+            rows={4}
+            disabled={state.buffer === null || saving}
+            value={continuePrompt}
+            onChange={(event) => ports.dispatch({
+              input: "continue-prompt",
+              value: event.currentTarget.value,
+            })}
+            onBlur={() => ports.dispatch({ input: "continue-prompt-blur" })}
+          />
+        </SettingsRow>
+        <p className="jamat-configuration-worktrees__note">
+          Placeholders: <code>{"{revisions}"}</code> and <code>{"{path}"}</code>. Clearing the text restores the default.
+        </p>
+      </ConfigurationSection>
+
+      <details className="jamat-configuration-worktrees__details">
+        <summary className="jamat-configuration-worktrees__summary">
+          <span>Setup precedence &amp; built-in families</span>
+          <span className="jamat-configuration-worktrees__summary-meta">
+            {`${SetupFamilies.catalogConst.length} families`}
+          </span>
+        </summary>
+        <div className="jamat-configuration-worktrees__reference">
+          <ol className="jamat-configuration-worktrees__tiers">
+            <li>
+              <code>.worktree.json</code> in the project
+              <span>travels with the repository, and beats everything</span>
+            </li>
+            <li>
+              this machine
+              <span>the switches above</span>
+            </li>
+            <li>
+              the family&apos;s built-in default
+              <span>read-only</span>
+            </li>
+          </ol>
+          <p className="jamat-configuration-worktrees__note">
+            A project matching no family installs nothing, and its session row says so.
+          </p>
+          <div className="jamat-configuration-worktrees__families">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Family</th>
+                  <th scope="col">Installs with</th>
+                  <th scope="col">Picked by</th>
+                </tr>
+              </thead>
+              <tbody>
+                {SetupFamilies.catalogConst.map((family) => (
+                  <tr key={family.familyId} data-family={family.familyId}>
+                    <td>{family.title}</td>
+                    <td>
+                      {family.tools.map((tool) => <code key={tool.toolId}>{tool.command}</code>)
+                        .reduce<React.ReactNode[]>(
+                        (all, entry, index) => index === 0 ? [entry] : [...all, " | ", entry],
+                        [],
+                      )}
+                    </td>
+                    <td>{family.tools.map((tool) => tool.marker).join(", ")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </SettingsPage>
   )
 }
 
 /**
- * The project's own `setup`, one command per line. A textarea and not a list of rows: the value is a
- * string array, reordering is what an editor does to lines anyway, and the smaller control is the
- * one that does not invent a second way to say "empty".
- *
- * Its Save is its own, because it writes a different file than the machine card above. Saving here
- * changes the command list a project declares, which withdraws this machine's agreement to run it -
- * the line under the button says so rather than letting the next session surprise anybody.
+ * Project-scoped `.worktree.json` setup editor. Holds raw multiline draft text locally so Enter
+ * and trailing spaces work naturally, while dispatching parsed command lines to the model.
  */
-const newlineConst = "\n"
-
 function ProjectSetupCard(props: {
   project: WorktreesProjectState
   ports: WorktreesSettingsPorts
@@ -195,15 +274,29 @@ function ProjectSetupCard(props: {
 {
   const { project, ports } = props
   const saving = project.saving !== null
-  const lines = project.buffer === null ? "" : project.buffer.join(newlineConst)
+  const [draftText, setDraftText] = useState<string>(
+    () => project.buffer === null ? "" : project.buffer.join(newlineConst),
+  )
+  const syncedLoadedRef = useRef(project.loaded)
+  const syncedNullRef = useRef(project.buffer === null)
+
+  useEffect(() =>
+  {
+    if (project.buffer !== null && (syncedNullRef.current || syncedLoadedRef.current !== project.loaded))
+    {
+      syncedNullRef.current = false
+      syncedLoadedRef.current = project.loaded
+      setDraftText(project.buffer.join(newlineConst))
+    }
+  }, [project.buffer, project.loaded])
+
   return (
-    <ConfigurationSection title={`This project: ${project.intent.projectName}`}>
-      <p className="jamat-configuration-worktrees__note">
-        <code>{project.intent.projectPath}</code>
-        {" holds the "}
-        <code>.worktree.json</code>
-        {" this edits."}
-      </p>
+    <ConfigurationSection
+      title={`This project: ${project.intent.projectName}`}
+      description={`${project.intent.projectPath} (.worktree.json)`}
+      tone="accent"
+      headerAction={<SettingsStatusPill tone="accent">Repository file</SettingsStatusPill>}
+    >
       {project.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{project.problem}</p>
       )}
@@ -213,18 +306,22 @@ function ProjectSetupCard(props: {
       {project.buffer !== null && (
         <>
           <textarea
-            className="jamat-configuration-worktrees__setup"
+            className="jamat-settings-textarea jamat-configuration-worktrees__setup"
             aria-label="Setup commands, one per line"
             rows={4}
             spellCheck={false}
+            placeholder="One setup command per line (e.g. pnpm install)"
             disabled={saving}
-            value={lines}
-            onChange={(event) => ports.dispatch({
-              input: "project-edited",
-              // An empty box is an empty array, which is the project saying it needs nothing.
-              setup: event.currentTarget.value.split(newlineConst)
-                .map((line) => line.trim()).filter((line) => line !== ""),
-            })}
+            value={draftText}
+            onChange={(event) =>
+            {
+              const raw = event.currentTarget.value
+              setDraftText(raw)
+              ports.dispatch({
+                input: "project-edited",
+                setup: raw.split(newlineConst).map((line) => line.trim()).filter((line) => line !== ""),
+              })
+            }}
           />
           <p className="jamat-configuration-worktrees__note">
             {project.loaded === null
@@ -238,7 +335,9 @@ function ProjectSetupCard(props: {
               type="button"
               disabled={saving}
               onClick={() => ports.dispatch({ input: "project-save" })}
-            >{saving ? "Saving…" : "Save .worktree.json"}</button>
+            >
+              {saving ? "Saving…" : "Save .worktree.json"}
+            </button>
           </div>
         </>
       )}

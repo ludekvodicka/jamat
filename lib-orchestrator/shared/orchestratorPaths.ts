@@ -25,6 +25,9 @@ export class OrchestratorPaths {
   private static readonly rateMonitorCacheFileNameConst = 'rate-monitor-cache.json'
   private static readonly terminalOpenedPathsFileNameConst = 'terminal-opened-paths.json'
   private static readonly contextCompactionCooldownsFileNameConst = 'context-compaction-cooldowns.json'
+  private static readonly ticketsGroupInsertedFileNameConst = 'tickets-group-inserted.json'
+  private static readonly scheduledGroupInsertedFileNameConst = 'scheduled-group-inserted.json'
+  private static readonly ticketsGroupTitledFileNameConst = 'tickets-group-titled.json'
   private static readonly claudeStatusLineNameConst = 'claude-statusline'
   private static readonly claudeContextSnapshotsNameConst = 'claude-context'
   private static readonly claudeIdentitiesNameConst = 'claude-identity'
@@ -176,6 +179,25 @@ export class OrchestratorPaths {
     )
   }
 
+  /**
+   * That the Tickets section was put into this profile's stored session groups once. Its presence is
+   * the whole record: without it, a person who later removed Tickets would get it back on every start.
+   */
+  static ticketsGroupTitledFile(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), OrchestratorPaths.ticketsGroupTitledFileNameConst)
+  }
+
+  static ticketsGroupInsertedFile(configIdentity: string, channel: RuntimeChannel): string {
+    return join(
+      OrchestratorPaths.directory(configIdentity, channel),
+      OrchestratorPaths.ticketsGroupInsertedFileNameConst,
+    )
+  }
+
+  static scheduledGroupInsertedFile(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), OrchestratorPaths.scheduledGroupInsertedFileNameConst)
+  }
+
   /** When each session's `/compact` pause ends, kept so a client restart does not send a second one. */
   static contextCompactionCooldownsFile(configIdentity: string, channel: RuntimeChannel): string {
     return join(
@@ -261,8 +283,18 @@ export class OrchestratorPaths {
     return join(OrchestratorPaths.directory(configIdentity, channel), OrchestratorPaths.sessionNotifiesNameConst)
   }
 
+  /** `<taskId>/task.json` and `events.jsonl` of every agent task, plus the driver register. */
+  static agentTasksDirectory(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), 'agent-tasks')
+  }
+
   static snapinsDirectory(configIdentity: string, channel: RuntimeChannel): string {
     return join(OrchestratorPaths.directory(configIdentity, channel), 'snapins')
+  }
+
+  /** Runtime state (`state.json`) and bounded execution history (`history.jsonl`) of Timed sessions. */
+  static timedSessionsDirectory(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), 'timed-sessions')
   }
 
   /**

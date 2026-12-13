@@ -1,16 +1,324 @@
-.snapins-settings { display: flex; flex-direction: column; gap: var(--space-3); }
-.snapins-settings label { display: flex; align-items: center; gap: var(--space-2); margin-block: var(--space-2); }
-.snapins-settings input:not([type='checkbox']), .snapins-settings textarea, .snapins-settings select {
-  min-width: 0;
-  flex: 1;
-  padding: var(--space-1) var(--space-2);
-  font: inherit;
-  color: var(--color-text-1);
-  background: var(--color-surface-control);
-  border: thin solid var(--color-border-frame);
+.snapins-settings__note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--color-text-4);
+}
+
+.snapins-settings__note code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  color: var(--color-text-2);
+  background: var(--color-surface-sunken);
+  border-radius: 3px;
+}
+
+.snapins-settings__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 5px 10px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
   border-radius: var(--radius-control);
 }
-.snapins-settings textarea { min-height: calc(var(--space-4) * 5); resize: vertical; }
-.snapins-settings fieldset { border: thin solid var(--color-border-frame); border-radius: var(--radius-control); }
-.snapins-settings p { color: var(--color-text-3); font-size: var(--fs-secondary); }
-.snapins-settings input:focus-visible, .snapins-settings textarea:focus-visible, .snapins-settings select:focus-visible { outline: thin solid var(--color-accent); }
+
+.snapins-settings__preview-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+}
+
+.snapins-settings__preview output {
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  color: var(--color-accent);
+}
+
+/* General page: Worker rows */
+.snapins-settings__workers {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.snapins-settings__worker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-background);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+}
+
+.snapins-settings__worker--enabled {
+  border-color: var(--color-accent-border);
+}
+
+.snapins-settings__worker-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.snapins-settings__worker-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--color-text-1);
+  cursor: pointer;
+}
+
+.snapins-settings__worker-prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.snapins-settings__worker-prompt-label {
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--color-text-3);
+}
+
+/* Tickets & Plans: Default work spec table */
+.snapins-settings__table-scroll {
+  overflow-x: auto;
+}
+
+.snapins-settings__defaults {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.snapins-settings__defaults th,
+.snapins-settings__defaults td {
+  padding: 6px 8px 6px 0;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.snapins-settings__defaults thead th {
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+  white-space: nowrap;
+  border-bottom: 1px solid var(--color-border-frame);
+}
+
+.snapins-settings__defaults tbody tr + tr td,
+.snapins-settings__defaults tbody tr + tr th {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.snapins-settings__defaults tbody th {
+  padding-right: var(--space-3);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--color-text-1);
+  white-space: nowrap;
+}
+
+.snapins-settings__defaults select {
+  width: 100%;
+  min-width: 100px;
+}
+
+.snapins-settings__dash {
+  display: inline-block;
+  padding-left: 8px;
+  color: var(--color-text-5);
+}
+
+/* Tickets & Plans: Tabbed prompt editor + After-commit */
+.snapins-settings__prompt-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.snapins-settings__prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.snapins-settings__prompt-label {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+
+.snapins-settings__prompt-input {
+  min-height: 7em;
+  max-height: 22rem;
+  font-family: var(--font-mono);
+}
+
+.snapins-settings__command-input {
+  min-height: 5em;
+  font-family: var(--font-mono);
+}
+
+.snapins-settings__tokens {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-status);
+  color: var(--color-text-4);
+}
+
+/* Kind pages: Review todos & Perf stalls */
+.snapins-settings__kind-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.snapins-settings__kind-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: 8px 0;
+}
+
+.snapins-settings__kind-row + .snapins-settings__kind-row {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
+.snapins-settings__kind-path {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--fs-secondary);
+  color: var(--color-text-1);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.snapins-settings__kind-select {
+  flex: none;
+  width: 120px;
+}
+
+.snapins-settings__kind-text {
+  width: min(440px, 100%);
+}
+
+/* Trackers: unify SectionViews chrome inside Settings without touching global .snapins panel */
+.snapins-settings--trackers .snapins__table {
+  padding: var(--space-3);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+}
+
+.snapins-settings--trackers .snapins__table table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.snapins-settings--trackers .snapins__table th {
+  padding: 6px 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+  border-bottom: 1px solid var(--color-border-frame);
+}
+
+.snapins-settings--trackers .snapins__table td {
+  padding: 8px;
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.snapins-settings--trackers .snapins__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  margin: 0;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+}
+
+.snapins-settings--trackers .snapins__form h2 {
+  margin: 0;
+  padding-bottom: var(--space-2);
+  font-size: var(--fs-secondary);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--color-text-1);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+
+.snapins-settings--trackers .snapins__form label {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--fs-secondary);
+  color: var(--color-text-2);
+}
+
+.snapins-settings--trackers .snapins__form label:has(input[type="checkbox"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.snapins-settings--trackers .snapins__form input:not([type="checkbox"]),
+.snapins-settings--trackers .snapins__form select,
+.snapins-settings--trackers .snapins__form textarea {
+  padding: 5px 10px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--color-text-1);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+}
+
+.snapins-settings--trackers .snapins__form input[type="checkbox"] {
+  accent-color: var(--color-accent);
+}
+
+.snapins-settings--trackers .snapins__form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  background: var(--color-background);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+}
+
+.snapins-settings--trackers .snapins__form legend {
+  padding: 0 6px;
+  font-size: var(--fs-status);
+  font-weight: 600;
+  color: var(--color-text-3);
+}
+
+.snapins-settings--trackers .snapins__notice {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-control);
+}

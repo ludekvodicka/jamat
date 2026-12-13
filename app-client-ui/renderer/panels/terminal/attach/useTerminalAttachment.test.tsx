@@ -296,6 +296,9 @@ class TerminalBridgeStub
   install(): void
   {
     const bridge = {
+      attention: {
+        submitted: async () => { this.calls.push({ method: "submitted", args: [] }) },
+      },
       terminal: {
         attach: (attachId: string, spec: unknown) =>
         {
@@ -1212,6 +1215,20 @@ describe("app-client-ui/renderer/panels/terminal/useTerminalAttachment", () =>
     expect(bridge.calls.at(-1)).toEqual({ method: "input", args: [attachId, "\x1b[13;2u"] })
   })
 
+  it("tells the attention queue about a plain Enter to an agent, and still lets xterm send it", () =>
+  {
+    render(<Harness sessionId="session-1" />)
+    const gate = terminal().keyHandler
+    if (gate === null) throw new Error("no key handler was attached")
+
+    expect(gate(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(true)
+    expect(bridge.calls.filter((call) => call.method === "submitted")).toHaveLength(0)
+    attachedAgent = "claude"
+    expect(gate(new KeyboardEvent("keydown", { key: "Enter" }))).toBe(true)
+    expect(gate(new KeyboardEvent("keydown", { key: "Enter", shiftKey: true }))).toBe(false)
+    expect(bridge.calls.filter((call) => call.method === "submitted")).toHaveLength(1)
+  })
+
   it("leaves Shift+Enter to the terminal when no agent is behind the session", () =>
   {
     render(<Harness sessionId="session-1" />)
@@ -1356,10 +1373,10 @@ describe("app-client-ui/renderer/panels/terminal/useTerminalAttachment", () =>
 return Promise.resolve()
       })
 
-      expect(terminal().options.fontSize).to.equal(TerminalTheme.fontSizeOf(150))
-      expect(terminal().options.fontSize).to.not.equal(before)
+      expect(terminal().options.fontSize).toBe(TerminalTheme.fontSizeOf(150))
+      expect(terminal().options.fontSize).not.toBe(before)
       // The PTY has to be told the new geometry, or the glyphs change size under an unchanged grid.
-      expect(xtermMock.fits).to.equal(fits + 1)
+      expect(xtermMock.fits).toBe(fits + 1)
     })
 
     /*
@@ -1372,7 +1389,7 @@ return Promise.resolve()
       render(<Harness sessionId="session-1" />)
       const fits = xtermMock.fits
 
-      expect(terminal().options.scrollSensitivity).to.equal(1)
+      expect(terminal().options.scrollSensitivity).toBe(1)
 
       await act(() =>
       {
@@ -1383,8 +1400,8 @@ return Promise.resolve()
 return Promise.resolve()
       })
 
-      expect(terminal().options.scrollSensitivity).to.equal(2.5)
-      expect(xtermMock.fits).to.equal(fits)
+      expect(terminal().options.scrollSensitivity).toBe(2.5)
+      expect(xtermMock.fits).toBe(fits)
     })
 
     it("repaints on a theme change and asks for no refit, because a colour is not a size", async () =>
@@ -1402,8 +1419,8 @@ return Promise.resolve()
 return Promise.resolve()
       })
 
-      expect(terminal().options.theme).to.not.equal(before)
-      expect(xtermMock.fits).to.equal(fits)
+      expect(terminal().options.theme).not.toBe(before)
+      expect(xtermMock.fits).toBe(fits)
     })
   })
 
@@ -1578,15 +1595,15 @@ return Promise.resolve()
       mouse("contextmenu", { button: 2 })
 
       expect(menus).toHaveLength(1)
-      expect(menus[0].kind).to.equal("remote")
-      expect(menus[0].hasSelection).to.equal(false)
+      expect(menus[0].kind).toBe("remote")
+      expect(menus[0].selection).toBe("")
 
       terminal().selection = "picked with the mouse"
       mouse("contextmenu", { button: 2, clientX: 30, clientY: 8 })
 
       expect(menus).toHaveLength(2)
-      expect(menus[1].kind).to.equal("remote")
-      expect(menus[1].hasSelection).to.equal(true)
+      expect(menus[1].kind).toBe("remote")
+      expect(menus[1].selection).toBe("picked with the mouse")
       expect(menus[1].position).toEqual({ x: 30, y: 8 })
     })
 
@@ -1644,7 +1661,7 @@ return Promise.resolve()
 
       expect(menus).toHaveLength(1)
       expect(menus[0].position).toEqual({ x: 55, y: 5 })
-      expect(menus[0].hasSelection).toBe(true)
+      expect(menus[0].selection).toBe("picked with the mouse")
 
       // The one promise the menu has, and the attach id never left the effect to make it.
       const menu = menus[0]
@@ -1668,9 +1685,21 @@ return Promise.resolve()
 
       mouse("contextmenu", { button: 2 })
 
-      expect(menus[0].hasSelection).toBe(false)
+      expect(menus[0].selection).toBe("")
       menus[0].copySelection()
       expect(bridge.calls.filter((call) => call.method === "clipboardWrite")).toHaveLength(0)
+    })
+
+    it("reads the agent command under the click, and none over plain text", () =>
+    {
+      render(<Harness sessionId="session-1" />)
+      terminal().lines = ["run /commit-svn. now"]
+
+      mouse("contextmenu", { button: 2, clientX: 75, clientY: 5 })
+      mouse("contextmenu", { button: 2, clientX: 5, clientY: 5 })
+
+      expect(menus[0].command).toBe("/commit-svn")
+      expect(menus[1].command).toBeNull()
     })
 
     // The document half goes through the attach-bound clipboard channels and nothing else: there is

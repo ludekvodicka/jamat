@@ -9,6 +9,7 @@ import { WorktreeWords } from '../view/worktreeWords'
 import { SetupOutputs } from './setupOutputs'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
 import type { WorktreeRepositoryReview, WorktreeReviewSnapshot } from '../worktreeState'
+import type { FinishEnding } from '../worktreeExecution'
 import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
 
 export interface ReviewRow { path: string; origin: 'worker' | 'setup'; checked: boolean }
@@ -82,7 +83,7 @@ export class ReviewCandidates {
     })
   }
 
-  async approve(sessionId: string, press: Pick<WorktreeReviewSnapshot, 'selection' | 'message' | 'source' | 'acknowledged' | 'repositories'> & { reviewVersion: number }): Promise<ReviewApproval> {
+  async approve(sessionId: string, press: Pick<WorktreeReviewSnapshot, 'selection' | 'message' | 'source' | 'acknowledged' | 'repositories'> & { reviewVersion: number; ending?: FinishEnding }): Promise<ReviewApproval> {
     const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
     if (root === undefined) return ReviewCandidates.stale([])
     return this.deps.commands.lease.within(root, 'finish', async () => {
@@ -125,10 +126,14 @@ export class ReviewCandidates {
       if (!hashes.ok) throw new Error(hashes.detail)
       const changed = keys.filter((key) => hashes.value[key] !== state.review!.hashes[key])
       const version = state.version + 1
-      const { reviewVersion: _reviewVersion, ...approval } = press
+      const { reviewVersion: _reviewVersion, ending, ...approval } = press
       const review = { ...state.review, ...approval, repositories, version, hashes: { ...state.review.hashes, ...hashes.value } }
+      const savedEnding = press.selection.length > 0 && ending !== undefined && ending !== 'remove' ? ending : undefined
       if (!await this.deps.records.update(sessionId, (record) => record.worktreeLifecycle?.version !== state.version ? null : {
         ...record, worktreeLifecycle: { ...record.worktreeLifecycle, version, review,
+          // Saved with the approval it belongs to: a restart between the two must never lose the chosen ending.
+          ...record.worktreeLifecycle.execution === undefined ? {} : { execution: { ...record.worktreeLifecycle.execution,
+            ending: savedEnding } },
           // An empty selection publishes nothing, so it needs no prepared assembly and goes to its disposition.
           step: changed.length > 0 ? 'reviewing' : press.selection.length === 0 ? 'disposing' : 'awaiting-idle', approvedAt: changed.length > 0 ? undefined : Date.now() },
       })) return ReviewCandidates.stale([])

@@ -29,6 +29,8 @@ export class ServiceShellIpc extends ElectronServiceIpcBase<typeof ServiceShellI
     "state:assign-session-group": true,
     "state:load-shown-when-remote": true,
     "state:set-shown-when-remote": true,
+    "state:load-session-favorites": true,
+    "state:set-session-favorite": true,
     "state:load-collapsed-session-groups": true,
     "state:save-collapsed-session-groups": true,
     "state:load-split-pins": true,
@@ -126,6 +128,16 @@ export class ServiceShellIpc extends ElectronServiceIpcBase<typeof ServiceShellI
       if (this.requireWindowId(this.sender(event)) !== "main")
         throw new Error("Only the main window can save Shown when remote marks")
       return this.store.setShownWhenRemote(key, shown)
+    })
+    this.register("state:load-session-favorites", (event) =>
+    {
+      this.requireWindowId(this.sender(event))
+      return this.store.loadSessionFavorites()
+    })
+    this.register("state:set-session-favorite", (event, key, favorite) =>
+    {
+      this.requireWindowId(this.sender(event))
+      return this.store.setSessionFavorite(key, favorite)
     })
     this.register("state:load-collapsed-session-groups", (event) =>
     {

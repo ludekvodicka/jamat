@@ -88,8 +88,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPostMortem", () =>
   {
     const view = draw()
 
-    expect(view.container.querySelector(".jamat-postmortem__verdict")?.textContent).to.equal("Failed")
-    expect(reads).to.deep.equal(["session-1"])
+    expect(view.container.querySelector(".jamat-postmortem__verdict")?.textContent).toBe("Failed")
+    expect(reads).toStrictEqual(["session-1"])
   })
 
   it("says the last words the agent wrote", async () =>
@@ -111,12 +111,9 @@ describe("app-client-ui/renderer/panels/terminal/terminalPostMortem", () =>
     await settle()
 
     expect([...view.container.querySelectorAll(".jamat-postmortem__text")]
-      .map((node) => node.textContent))
-      .to.deep.equal(["run the tests", "two of them failed"])
-    expect(view.container.querySelector(".jamat-postmortem__bounds")?.textContent)
-      .to.contain("Bounded transcript tail")
-    expect(view.container.querySelector(".jamat-postmortem__truncated")?.textContent)
-      .to.equal("Message shortened")
+      .map((node) => node.textContent)).toStrictEqual(["run the tests", "two of them failed"])
+    expect(view.container.querySelector(".jamat-postmortem__bounds")?.textContent).toContain("Bounded transcript tail")
+    expect(view.container.querySelector(".jamat-postmortem__truncated")?.textContent).toBe("Message shortened")
   })
 
   /**
@@ -130,9 +127,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPostMortem", () =>
     answer({ ok: false, error: "the transcript file is gone" })
     await settle()
 
-    expect(view.container.querySelector(".jamat-postmortem__missing")?.textContent)
-      .to.equal("No transcript: the transcript file is gone")
-    expect(view.container.querySelector(".jamat-postmortem__verdict")?.textContent).to.equal("Failed")
+    expect(view.container.querySelector(".jamat-postmortem__missing")?.textContent).toBe("No transcript: the transcript file is gone")
+    expect(view.container.querySelector(".jamat-postmortem__verdict")?.textContent).toBe("Failed")
   })
 
   it("draws no list for a bounded reading that carried no messages", async () =>
@@ -150,8 +146,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalPostMortem", () =>
     })
     await settle()
 
-    expect(view.container.querySelector(".jamat-postmortem__messages")).to.equal(null)
-    expect(view.container.querySelector(".jamat-postmortem__missing")).to.equal(null)
+    expect(view.container.querySelector(".jamat-postmortem__messages")).toBe(null)
+    expect(view.container.querySelector(".jamat-postmortem__missing")).toBe(null)
   })
 
   /**
@@ -176,6 +172,6 @@ describe("app-client-ui/renderer/panels/terminal/terminalPostMortem", () =>
     })
     await settle()
 
-    expect(document.querySelector(".jamat-postmortem")).to.equal(null)
+    expect(document.querySelector(".jamat-postmortem")).toBe(null)
   })
 })

@@ -501,6 +501,29 @@ class DeliverHarness {
     return answer
   }
 
+  async resubmitDraft(
+    text: string,
+    options: {
+      input?: 'paste' | 'typed'
+      expectedDraft: string
+      submitTimeoutMs?: number
+      queue?: boolean
+      expectAttach?: boolean
+    },
+  ): ReturnType<RemoteControlTerminal['resubmitDraft']> {
+    const answer = this.terminal.resubmitDraft('session-1', text, {
+      input: options.input ?? 'paste',
+      expectedDraft: options.expectedDraft,
+      submitTimeoutMs: options.submitTimeoutMs ?? 5_000,
+      ...(options.queue === undefined ? {} : { queue: options.queue }),
+    }, { transcript: async () => this.transcript(this.written()) })
+    if (options.expectAttach !== false) {
+      await Promise.resolve()
+      this.sessions.emit(this.sessions.onlyAttachId(), TerminalFrames.attached(true))
+    }
+    return answer
+  }
+
   written(): string[] {
     return this.sessions.inputs.map((input) => input.data)
   }
@@ -1224,6 +1247,228 @@ describe('lib-orchestrator/remoteControl/remoteControlTerminal deliver', () => {
       value: { delivered: true, input: 'paste', composeProof: 'text', proof: 'echo', submitKey: 'enter' },
     })
     expect(harness.written()).toEqual([pasted(text), '\r'])
+  })
+
+  it('submits an Antigravity collapsed paste placeholder ([Pasted text #1 +122 lines]) and retries Enter until the box clears', async () => {
+    const harness = new DeliverHarness()
+    const rule = '─'.repeat(120)
+    const text = [
+      '56 conflicts wait for the worker in D:\\Work\\Shop\\.worktrees\\229.',
+      ...Array.from({ length: 122 }, (_, index) => `Path: "file-${index + 1}.tsx"`),
+    ].join('\n')
+    const screenFor = (rows: string[], hint: 'idle' | 'unknown' | 'working'): TerminalComposerResult => ({
+      ok: true,
+      reading: {
+        agentId: 'antigravity',
+        alive: true,
+        hint,
+        ...AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+          screen: '', cols: 120, screenLines: rows, screenLinesStyled: true,
+        })),
+      },
+    })
+    harness.sessions.composer = (inputs) => {
+      if (inputs.length === 0)
+        return screenFor([
+          rule,
+          '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+          rule,
+          '? for shortcuts                                                            auto · Gemini 4 Neon · high',
+        ], 'idle')
+      // Simulate the first Enter being absorbed before the second Enter clears the prompt box.
+      if (inputs.length <= 2)
+        return screenFor([
+          rule,
+          '> [Pasted text #1 +122 lines]',
+          rule,
+          '                                                                           auto · Gemini 4 Neon · high',
+        ], 'unknown')
+      return screenFor([
+        '⣾  Generating...',
+        rule,
+        '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+        rule,
+        'esc to cancel                                                              auto · Gemini 4 Neon · high',
+      ], 'working')
+    }
+
+    const result = await harness.deliver(text, { input: 'paste', queue: true })
+
+    expect(result).toMatchObject({
+      ok: true,
+      value: { delivered: true, input: 'paste', composeProof: 'placeholder', proof: 'working', submitKey: 'enter' },
+    })
+    expect(harness.written()).toEqual([pasted(text), '\r', '\r'])
+  })
+
+  it('submits an Antigravity scrolled inline conflict paste with "↑ N more lines" and a char-count paste placeholder', async () => {
+    const rule = '─'.repeat(120)
+    const screenFor = (rows: string[], hint: 'idle' | 'unknown' | 'working'): TerminalComposerResult => ({
+      ok: true,
+      reading: {
+        agentId: 'antigravity',
+        alive: true,
+        hint,
+        ...AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+          screen: '', cols: 120, screenLines: rows, screenLinesStyled: true,
+        })),
+      },
+    })
+
+    // Case 1: 15-line conflict brief expanded inline and scrolled with `> ↑ 42 more lines`.
+    const scrolledHarness = new DeliverHarness()
+    const conflictText = [
+      '3 conflicts wait for the worker in D:\\Work\\Worker\\.worktrees\\171.',
+      ...Array.from({ length: 13 }, (_, index) => `Path ${index + 1}: resolve conflict and run resolve-conflict --self --option merged`),
+      "Once every file holds both sides, settle them all in one call: '--all' '--option' 'merged'",
+    ].join('\n')
+    scrolledHarness.sessions.composer = (inputs) => {
+      if (inputs.length === 0)
+        return screenFor([
+          rule,
+          '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+          rule,
+          '? for shortcuts                                                            auto · Gemini 4 Neon · high',
+        ], 'idle')
+      if (inputs.length === 1)
+        return screenFor([
+          rule,
+          '> ↑ 42 more lines',
+          '  Path 13: resolve conflict and run resolve-conflict --self --option merged',
+          "  Once every file holds both sides, settle them all in one call: '--all' '--option' 'merged'",
+          rule,
+          '                                                                           auto · Gemini 4 Neon · high',
+        ], 'unknown')
+      return screenFor([
+        '⣾  Generating...',
+        rule,
+        '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+        rule,
+        'esc to cancel                                                              auto · Gemini 4 Neon · high',
+      ], 'working')
+    }
+    const scrolledResult = await scrolledHarness.deliver(conflictText, { input: 'paste', queue: true })
+    expect(scrolledResult).toMatchObject({
+      ok: true,
+      value: { delivered: true, input: 'paste', composeProof: 'text', proof: 'working', submitKey: 'enter' },
+    })
+    expect(scrolledHarness.written()).toEqual([pasted(conflictText), '\r'])
+
+    // Case 2: Long 1-line paste collapsed by agy into `[Pasted text #1 1379 chars]`.
+    const charsHarness = new DeliverHarness()
+    const longSingleLine = 'Resolve the pending conflict in src/app/main.ts keeping both sides. '.repeat(20).trim()
+    charsHarness.sessions.composer = (inputs) => {
+      if (inputs.length === 0)
+        return screenFor([
+          rule,
+          '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+          rule,
+          '? for shortcuts                                                            auto · Gemini 4 Neon · high',
+        ], 'idle')
+      if (inputs.length === 1)
+        return screenFor([
+          rule,
+          '> [Pasted text #1 1379 chars]',
+          rule,
+          '                                                                           auto · Gemini 4 Neon · high',
+        ], 'unknown')
+      return screenFor([
+        '⣾  Generating...',
+        rule,
+        '> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)',
+        rule,
+        'esc to cancel                                                              auto · Gemini 4 Neon · high',
+      ], 'working')
+    }
+    const charsResult = await charsHarness.deliver(longSingleLine, { input: 'paste', queue: true })
+    expect(charsResult).toMatchObject({
+      ok: true,
+      value: { delivered: true, input: 'paste', composeProof: 'placeholder', proof: 'working', submitKey: 'enter' },
+    })
+    expect(charsHarness.written()).toEqual([pasted(longSingleLine), '\r'])
+  })
+
+  it('recognizes a scrolled tall paste slice in the composer across agents, submits it, and verifies the box clears', async () => {
+    const text = [
+      'First line of a very long conflict handoff that scrolls off the top of the composer box.',
+      ...Array.from({ length: 30 }, (_, index) => `Middle detail line ${index + 1} with conflict path information.`),
+      'Final line visible at the bottom of the scrolled composer box right before cursor.',
+    ].join('\n')
+    const scrolledBottom = 'Middle detail line 30 with conflict path information.\nFinal line visible at the bottom of the scrolled composer box right before cursor.'
+    for (const agentId of ['claude', 'codex', 'antigravity'] as const) {
+      const harness = new DeliverHarness()
+      harness.sessions.composer = (inputs) => {
+        if (inputs.length === 0) return DeliverReadings.reading({ agentId })
+        if (inputs.length === 1) return DeliverReadings.text(scrolledBottom, { agentId })
+        return DeliverReadings.reading({ agentId, hint: 'working' })
+      }
+      const result = await harness.deliver(text, { input: 'paste' })
+      expect(result, agentId).toMatchObject({
+        ok: true,
+        value: { delivered: true, composeProof: 'text', proof: 'working', submitKey: 'enter' },
+      })
+      expect(harness.written(), agentId).toEqual([pasted(text), '\r'])
+    }
+  })
+
+  it('resubmitDraft re-sends only Enter/Tab for our stuck draft across all agents and refuses edited or cleared boxes', async () => {
+    const placeholder = '[Pasted text #1 +122 lines]'
+    const text = '56 conflicts wait for the worker.\n' + 'line\n'.repeat(122)
+
+    const agy = new DeliverHarness()
+    agy.sessions.composer = (inputs) => inputs.length === 0
+      ? DeliverReadings.text(placeholder, { agentId: 'antigravity', pastePlaceholders: 1, onlyPlaceholders: true })
+      : DeliverReadings.reading({ agentId: 'antigravity', hint: 'working' })
+    const agyOutcome = await agy.resubmitDraft(text, {
+      expectedDraft: RemoteControlTerminal.normalized(placeholder),
+      queue: true,
+    })
+    expect(agyOutcome).toBe('delivered')
+    expect(agy.written()).toEqual(['\r'])
+
+    // Busy Codex uses Tab for queued resubmit and never re-pastes.
+    const codex = new DeliverHarness()
+    codex.sessions.composer = (inputs) => inputs.length === 0
+      ? DeliverReadings.text('[Pasted Content 1200 chars]', { agentId: 'codex', hint: 'working', pastePlaceholders: 1, onlyPlaceholders: true })
+      : DeliverReadings.reading({ agentId: 'codex', hint: 'working', queuedRow: true })
+    const codexOutcome = await codex.resubmitDraft(text, {
+      expectedDraft: RemoteControlTerminal.normalized('[Pasted Content 1200 chars]'),
+      queue: true,
+    })
+    expect(codexOutcome).toBe('delivered')
+    expect(codex.written()).toEqual(['\t'])
+
+    // Human edited the draft around the placeholder -> refuse without attaching or writing anything.
+    const edited = new DeliverHarness()
+    edited.sessions.composer = () => DeliverReadings.text(`wait ${placeholder}`, { agentId: 'claude', pastePlaceholders: 1, onlyPlaceholders: false })
+    const editedOutcome = await edited.resubmitDraft(text, {
+      expectedDraft: RemoteControlTerminal.normalized(placeholder),
+      queue: true,
+      expectAttach: false,
+    })
+    expect(editedOutcome).toBe('unproven')
+    expect(edited.written()).toEqual([])
+
+    // Prompt box already emptied -> refuse without attaching or sending Enter.
+    const emptied = new DeliverHarness()
+    emptied.sessions.composer = () => DeliverReadings.reading({ agentId: 'claude' })
+    const emptiedOutcome = await emptied.resubmitDraft(text, {
+      expectedDraft: RemoteControlTerminal.normalized(placeholder),
+      queue: true,
+      expectAttach: false,
+    })
+    expect(emptiedOutcome).toBe('unproven')
+    expect(emptied.written()).toEqual([])
+
+    // Still stuck after Enter retries -> reports draft-remains so caller can try again later.
+    const stuck = new DeliverHarness()
+    stuck.sessions.composer = () => DeliverReadings.text(placeholder, { agentId: 'antigravity', pastePlaceholders: 1, onlyPlaceholders: true })
+    const stuckOutcome = await stuck.resubmitDraft(text, {
+      expectedDraft: RemoteControlTerminal.normalized(placeholder),
+      queue: true,
+    })
+    expect(stuckOutcome).toBe('draft-remains')
+    expect(stuck.written()).toEqual(['\r', '\r'])
   })
 })
 

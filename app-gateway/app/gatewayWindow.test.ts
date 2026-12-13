@@ -1,6 +1,5 @@
-import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
-import { test, type TestContext } from 'node:test'
+import { expect, onTestFinished, test, vi, type TestContext } from 'vitest'
 import { ProcessCalls } from '../../lib-orchestrator/shared/processCalls'
 import type { WindowMessage } from '../../lib-orchestrator/shared/windowWire.types'
 import type { RemoteOutboundPort } from '../../lib-orchestrator/remoteControl/remoteOutbound.types'
@@ -19,7 +18,7 @@ class Port extends EventEmitter {
   close(): void { if (!this.closed) { this.closed = true; this.emit('close') } }
 }
 
-function fixture(t: TestContext, snapshotStreaming = false) {
+function fixture(_t: TestContext, snapshotStreaming = false) {
   const records: { method: string; args: unknown[] }[] = [], reports: string[] = []
   const owners = new Map<string, TerminalAttachOwner>(), specs = new Map<string, TerminalAttachSpec>()
   const state = { answer: { ok: true } as TerminalAttachResult, wait: null as Promise<void> | null,
@@ -55,7 +54,7 @@ function fixture(t: TestContext, snapshotStreaming = false) {
     },
   }
   const windows: { server: GatewayWindow; calls: ProcessCalls }[] = []
-  t.after(() => { state.detachError = null; for (const window of windows) { window.server.close(); window.calls.close() } })
+  onTestFinished(() => { state.detachError = null; for (const window of windows) { window.server.close(); window.calls.close() } })
   const window = (windowId: string) => {
     const port = new Port(), frames: Extract<WindowMessage, { type: 'terminal-frame' }>[] = []
     const remoteFrames: Extract<WindowMessage, { type: 'remote-terminal-frame' }>[] = []
@@ -97,41 +96,43 @@ function fixture(t: TestContext, snapshotStreaming = false) {
 }
 
 test('keeps window claims through a long renderer silence and tells the window it is alive every second', async t => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout'] })
+  onTestFinished(() => { vi.useRealTimers() })
   let at = 0
-  t.mock.method(performance, 'now', () => at)
+  const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => at)
+  onTestFinished(() => nowSpy.mockRestore())
   const h = fixture(t), window = h.window('window')
   await window.attach(); const id = h.id()
   const before = window.port.messages.filter(message => message.type === 'alive').length
-  for (let second = 0; second < 90; second++) { at += 1_000; t.mock.timers.tick(1_000); await turn() }
-  assert.equal(window.port.closed, false)
-  assert.equal(window.port.messages.filter(message => message.type === 'alive').length - before, 90)
+  for (let second = 0; second < 90; second++) { at += 1_000; vi.advanceTimersByTime(1_000); await turn() }
+  expect(window.port.closed).toBe(false)
+  expect(window.port.messages.filter(message => message.type === 'alive').length - before).toBe(90)
   await window.invoke('terminal:input', 'a1', 'after-silence')
-  assert.ok(h.records.some(record => record.method === 'input' && record.args[0] === id))
-  assert.equal(h.records.some(record => record.method === 'detach'), false)
+  expect(h.records.some(record => record.method === 'input' && record.args[0] === id)).toBeTruthy()
+  expect(h.records.some(record => record.method === 'detach')).toBe(false)
 })
 
 test('rejects alive sent by a window', async t => {
   const h = fixture(t), window = h.window('window')
   window.port.emit('message', { data: { type: 'alive' } })
-  assert.equal(window.port.closed, true)
-  assert.ok(h.reports.some(report => report.includes('Unexpected window message: alive')))
+  expect(window.port.closed).toBe(true)
+  expect(h.reports.some(report => report.includes('Unexpected window message: alive'))).toBeTruthy()
 })
 
 test('routes authorized remote input through its window port to the peer without native callbacks', async t => {
   const h = fixture(t), owner = h.window('owner'), other = h.window('other')
   await owner.remoteAttach('external')
   const privateId = h.remoteId(), data = 'echo Příliš 🧪\r'
-  assert.notEqual(privateId, 'external')
-  assert.deepEqual(await owner.calls.call('remote', 'remote:terminal-input', ['endpoint', 'external', data]), { ok: true, value: {} })
-  await assert.rejects(other.calls.call('remote', 'remote:terminal-input', ['endpoint', 'external', 'foreign']), /not owned by this renderer/)
-  assert.deepEqual(h.records.filter(record => record.method === 'remote-input'), [{ method: 'remote-input', args: ['endpoint', privateId, data] }])
-  assert.deepEqual(h.records.filter(record => record.method === 'input'), [])
-  assert.deepEqual(owner.nativeCalls, [])
-  assert.deepEqual(other.nativeCalls, [])
-  assert.equal(owner.port.messages.some(message => message.type === 'call'), false)
-  assert.equal(other.port.messages.some(message => message.type === 'call'), false)
-  assert.deepEqual(h.reports, [])
+  expect(privateId).not.toBe('external')
+  expect(await owner.calls.call('remote', 'remote:terminal-input', ['endpoint', 'external', data])).toStrictEqual({ ok: true, value: {} })
+  await expect(other.calls.call('remote', 'remote:terminal-input', ['endpoint', 'external', 'foreign'])).rejects.toThrow(/not owned by this renderer/)
+  expect(h.records.filter(record => record.method === 'remote-input')).toStrictEqual([{ method: 'remote-input', args: ['endpoint', privateId, data] }])
+  expect(h.records.filter(record => record.method === 'input')).toStrictEqual([])
+  expect(owner.nativeCalls).toStrictEqual([])
+  expect(other.nativeCalls).toStrictEqual([])
+  expect(owner.port.messages.some(message => message.type === 'call')).toBe(false)
+  expect(other.port.messages.some(message => message.type === 'call')).toBe(false)
+  expect(h.reports).toStrictEqual([])
 })
 
 test('uses one aggregate native output budget for local and remote attachments in each window', async t => {
@@ -141,20 +142,21 @@ test('uses one aggregate native output budget for local and remote attachments i
   slow.acknowledge(false)
   const frame: TerminalFrame = { type: 'terminal.data', runtimeSessionId: 'r', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(1_100_000) }
   slow.frame(local, frame); h.remoteOwners.get(remote)!(frame)
-  assert.equal(slow.frames.length, 1)
-  assert.equal(slow.remoteFrames.length, 0)
+  expect(slow.frames.length).toBe(1)
+  expect(slow.remoteFrames.length).toBe(0)
   const truncated = slow.port.messages.find(message => message.type === 'stream-truncated')
-  assert.ok(truncated && truncated.type === 'stream-truncated')
-  assert.ok(h.records.some(record => record.method === 'detach' && record.args[0] === local))
-  assert.ok(h.records.some(record => record.method === 'remote-detach' && record.args[1] === remote))
+  expect(truncated && truncated.type === 'stream-truncated').toBeTruthy()
+  if (!truncated || truncated.type !== 'stream-truncated') throw new Error('Expected stream-truncated')
+  expect(h.records.some(record => record.method === 'detach' && record.args[0] === local)).toBeTruthy()
+  expect(h.records.some(record => record.method === 'remote-detach' && record.args[1] === remote)).toBeTruthy()
   await fast.remoteAttach(); h.remoteOwners.get(h.remoteId())!(frame)
-  assert.equal(fast.remoteFrames.length, 1)
+  expect(fast.remoteFrames.length).toBe(1)
   slow.received(slow.frames[0]!.generation, slow.frames[0]!.sequence)
   slow.reset(truncated.generation); await turn()
-  assert.equal(slow.port.closed, false)
-  assert.equal(h.records.filter(record => record.method === 'attach').length, 2)
-  assert.equal(h.records.filter(record => record.method === 'remote-attach').length, 3)
-  assert.deepEqual(h.reports, [])
+  expect(slow.port.closed).toBe(false)
+  expect(h.records.filter(record => record.method === 'attach').length).toBe(2)
+  expect(h.records.filter(record => record.method === 'remote-attach').length).toBe(3)
+  expect(h.reports).toStrictEqual([])
 })
 
 for (const family of ['local', 'remote'] as const) {
@@ -167,7 +169,8 @@ for (const family of ['local', 'remote'] as const) {
       const frame: TerminalFrame = { type: 'terminal.data', runtimeSessionId: 'r', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(1_100_000) }
       window.frame(local, frame); window.frame(local, frame)
       const truncated = window.port.messages.find(message => message.type === 'stream-truncated')
-      assert.ok(truncated && truncated.type === 'stream-truncated')
+      expect(truncated && truncated.type === 'stream-truncated').toBeTruthy()
+      if (!truncated || truncated.type !== 'stream-truncated') throw new Error('Expected stream-truncated')
       if (family === 'local') h.state.answer = { ok: false, code: localCode, detail: 'The local session disappeared' }
       else if (family === 'remote') h.state.remoteRefusal = true
       else throw new Error('Unknown family')
@@ -175,12 +178,12 @@ for (const family of ['local', 'remote'] as const) {
       window.acknowledge(true)
       window.reset(truncated.generation); await turn()
       const frames = family === 'local' ? window.frames : window.remoteFrames
-      assert.deepEqual(frames.at(-1)?.frame, { type: 'terminal.status', status: 'lost', detail: `The ${family} session disappeared`,
+      expect(frames.at(-1)?.frame).toStrictEqual({ type: 'terminal.status', status: 'lost', detail: `The ${family} session disappeared`,
         ...(family === 'local' && localCode !== 'host-unreachable' ? { code: localCode } : {}) })
-      assert.equal(window.port.closed, false)
+      expect(window.port.closed).toBe(false)
       const input = family === 'local' ? window.invoke('terminal:input', 'a1', 'old')
         : window.calls.call('remote', 'remote:terminal-input', ['endpoint', 'r1', 'old'])
-      await assert.rejects(input, /not owned/)
+      await expect(input).rejects.toThrow(/not owned/)
     })
 
   test(`closes the whole window on asynchronous ${family} native frame failure`, async t => {
@@ -193,11 +196,11 @@ for (const family of ['local', 'remote'] as const) {
     else if (family === 'remote') h.remoteOwners.get(remote)!(frame)
     else throw new Error('Unknown family')
     await turn()
-    assert.equal(window.port.closed, true)
-    await assert.rejects(window.server.authorize('a1'), /not owned/)
-    assert.ok(h.records.some(record => record.method === 'detach' && record.args[0] === local))
-    assert.ok(h.records.some(record => record.method === 'remote-detach' && record.args[1] === remote))
-    assert.ok(h.reports.some(value => value.includes('native send failed')))
+    expect(window.port.closed).toBe(true)
+    await expect(window.server.authorize('a1')).rejects.toThrow(/not owned/)
+    expect(h.records.some(record => record.method === 'detach' && record.args[0] === local)).toBeTruthy()
+    expect(h.records.some(record => record.method === 'remote-detach' && record.args[1] === remote)).toBeTruthy()
+    expect(h.reports.some(value => value.includes('native send failed'))).toBeTruthy()
   })
 
   test(`closes the whole window on asynchronous ${family} recovery failure`, async t => {
@@ -208,15 +211,16 @@ for (const family of ['local', 'remote'] as const) {
     const frame: TerminalFrame = { type: 'terminal.data', runtimeSessionId: 'r', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(1_100_000) }
     window.frame(local, frame); window.frame(local, frame)
     const truncated = window.port.messages.find(message => message.type === 'stream-truncated')
-    assert.ok(truncated && truncated.type === 'stream-truncated')
+    expect(truncated && truncated.type === 'stream-truncated').toBeTruthy()
+    if (!truncated || truncated.type !== 'stream-truncated') throw new Error('Expected stream-truncated')
     if (family === 'local') h.state.attachError = new Error('recovery failed')
     else if (family === 'remote') h.state.remoteAttachError = new Error('recovery failed')
     else throw new Error('Unknown family')
     window.received(window.frames[0]!.generation, window.frames[0]!.sequence)
     window.reset(truncated.generation); await turn()
-    assert.equal(window.port.closed, true)
-    await assert.rejects(window.server.authorize('a1'), /not owned/)
-    assert.ok(h.reports.some(value => value.includes('recovery failed')))
+    expect(window.port.closed).toBe(true)
+    await expect(window.server.authorize('a1')).rejects.toThrow(/not owned/)
+    expect(h.reports.some(value => value.includes('recovery failed'))).toBeTruthy()
   })
 }
 
@@ -228,20 +232,21 @@ for (const family of ['local', 'remote'] as const) {
     window.frame(local, { type: 'terminal.data', runtimeSessionId: 'r', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(1_100_000) })
     window.frame(local, { type: 'terminal.data', runtimeSessionId: 'r', generation: 1, outputEpoch: 1, outputSeq: 2, lastOutputAt: 1, delta: 'x'.repeat(1_100_000) })
     const truncated = window.port.messages.find(message => message.type === 'stream-truncated')
-    assert.ok(truncated && truncated.type === 'stream-truncated')
+    expect(truncated && truncated.type === 'stream-truncated').toBeTruthy()
+    if (!truncated || truncated.type !== 'stream-truncated') throw new Error('Expected stream-truncated')
     const method = family === 'local' ? 'attach' : 'remote-attach'
     const before = h.records.filter(record => record.method === method).length
     let settled = false
     const late = (family === 'local' ? window.attach('late', 'session-2') : window.remoteAttach('late')).finally(() => { settled = true })
     await turn()
-    assert.equal(settled, false)
-    assert.equal(h.records.filter(record => record.method === method).length, before)
+    expect(settled).toBe(false)
+    expect(h.records.filter(record => record.method === method).length).toBe(before)
     window.received(window.frames[0]!.generation, window.frames[0]!.sequence)
     window.acknowledge(true)
     window.reset(truncated.generation)
-    assert.partialDeepStrictEqual(await late, { ok: true })
-    assert.equal(h.records.filter(record => record.method === method).length, before + 1 + (family === 'local' ? 1 : 0))
-    assert.deepEqual(h.reports, [])
+    expect(await late).toMatchObject({ ok: true })
+    expect(h.records.filter(record => record.method === method).length).toBe(before + 1 + (family === 'local' ? 1 : 0))
+    expect(h.reports).toStrictEqual([])
   })
 
   test(`refuses a ${family} attach waiting for a resume when its window closes`, async t => {
@@ -253,19 +258,19 @@ for (const family of ['local', 'remote'] as const) {
     const late = family === 'local' ? window.attach('late', 'session-2') : window.remoteAttach('late')
     await turn()
     window.server.close()
-    await assert.rejects(late)
-    assert.equal(h.records.filter(record => record.method === (family === 'local' ? 'attach' : 'remote-attach')).length, family === 'local' ? 1 : 0)
+    await expect(late).rejects.toThrow()
+    expect(h.records.filter(record => record.method === (family === 'local' ? 'attach' : 'remote-attach')).length).toBe(family === 'local' ? 1 : 0)
   })
 }
 
 test('retains a normal offline remote attachment without failing the window', async t => {
   const h = fixture(t), window = h.window('window')
   h.state.remoteUnavailable = true
-  assert.partialDeepStrictEqual(await window.remoteAttach(), { ok: false, error: { code: 'unavailable' } })
+  expect(await window.remoteAttach()).toMatchObject({ ok: false, error: { code: 'unavailable' } })
   h.remoteOwners.get(h.remoteId())!({ type: 'terminal.status', status: 'connecting', detail: 'offline' })
-  assert.equal(window.remoteFrames.length, 1)
-  assert.equal(window.port.closed, false)
-  assert.deepEqual(h.reports, [])
+  expect(window.remoteFrames.length).toBe(1)
+  expect(window.port.closed).toBe(false)
+  expect(h.reports).toStrictEqual([])
 })
 
 test('shares encoded native snapshot credit across many attaches while another window keeps consuming', async t => {
@@ -280,25 +285,25 @@ test('shares encoded native snapshot credit across many attaches while another w
     })))
   }
   await turn()
-  assert.ok(slow.frames.length < 64)
+  expect(slow.frames.length < 64).toBeTruthy()
   await fast.attach('fast')
   const fastSlot = await h.owners.get(h.id())!.snapshotFlow!.reserve(65_536, new AbortController().signal)
   await fastSlot.send({ type: 'terminal.snapshot-chunk', streamId: 'independent', index: 1, data: 'fast output' })
-  assert.equal(fast.frames.length, 1)
+  expect(fast.frames.length).toBe(1)
   let maximum = 0
   for (let index = 0; index < 64; index++) {
     const nativeBytes = slow.frames.slice(index).reduce((sum, frame) => sum + Buffer.byteLength(JSON.stringify(frame)), 0)
     maximum = Math.max(maximum, nativeBytes)
-    assert.ok(nativeBytes <= ViewerBuffer.reservedBytesMaxConst)
+    expect(nativeBytes <= ViewerBuffer.reservedBytesMaxConst).toBeTruthy()
     const frame = slow.frames[index]!
-    assert.ok(frame)
+    expect(frame).toBeTruthy()
     slow.received(frame.generation, frame.sequence)
     await turn()
   }
   await Promise.all(tasks)
-  assert.ok(maximum > ViewerBuffer.reservedBytesMaxConst / 2)
-  assert.equal(slow.port.messages.some(message => message.type === 'stream-truncated'), false)
-  assert.deepEqual(h.reports, [])
+  expect(maximum > ViewerBuffer.reservedBytesMaxConst / 2).toBeTruthy()
+  expect(slow.port.messages.some(message => message.type === 'stream-truncated')).toBe(false)
+  expect(h.reports).toStrictEqual([])
 })
 
 test('treats bounded legacy snapshot congestion as normal truncation, not an unsupported Host', async t => {
@@ -310,8 +315,8 @@ test('treats bounded legacy snapshot congestion as normal truncation, not an uns
     outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(1_500_000) })
   window.frame(id, { type: 'terminal.snapshot', projection: { runtimeSessionId: 'r', generation: 1,
     outputEpoch: 1, outputSeq: 1, cols: 80, rows: 24, alive: true, lastOutputAt: 1, screen: 'y'.repeat(1_000_000) } })
-  assert.equal(window.port.messages.filter(message => message.type === 'stream-truncated').length, 1)
-  assert.equal(window.frames.some(message => message.frame.type === 'terminal.status' && message.frame.status === 'lost'), false)
+  expect(window.port.messages.filter(message => message.type === 'stream-truncated').length).toBe(1)
+  expect(window.frames.some(message => message.frame.type === 'terminal.status' && message.frame.status === 'lost')).toBe(false)
 })
 
 test('cancels an oversized legacy status waiting for credit when its external attach id is reused', async t => {
@@ -330,9 +335,9 @@ test('cancels an oversized legacy status waiting for credit when its external at
   const first = window.frames[0]!
   window.received(first.generation, first.sequence)
   await turn()
-  assert.equal(window.frames.some(message => message.attachId === 'reused' && message.frame.type === 'terminal.status'), false)
-  assert.equal(window.port.messages.some(message => message.type === 'stream-truncated'), false)
-  assert.deepEqual(h.reports, [])
+  expect(window.frames.some(message => message.attachId === 'reused' && message.frame.type === 'terminal.status')).toBe(false)
+  expect(window.port.messages.some(message => message.type === 'stream-truncated')).toBe(false)
+  expect(h.reports).toStrictEqual([])
 })
 
 for (const outcome of ['success', 'refusal', 'error'] as const)
@@ -341,7 +346,7 @@ for (const outcome of ['success', 'refusal', 'error'] as const)
     let acknowledge!: () => void
     h.state.wait = new Promise(resolve => { acknowledge = resolve })
     const pending = first.attach('reused', 'old-session'), oldId = h.id()
-    const cancelled = assert.rejects(pending, /closed/)
+    const cancelled = expect(pending).rejects.toThrow(/closed/)
     first.port.close()
     await cancelled
     h.state.wait = null
@@ -354,9 +359,9 @@ for (const outcome of ['success', 'refusal', 'error'] as const)
     else throw new Error(`Unknown outcome: ${outcome}`)
     acknowledge(); await turn()
     first.frame(oldId, { type: 'terminal.status', status: 'lost', detail: 'old frame' })
-    assert.deepEqual(second.frames, [])
-    assert.equal(await second.server.authorize('reused'), 'new-session')
-    assert.equal(h.records.some(record => record.method === 'detach' && record.args[0] === replacement), false)
+    expect(second.frames).toStrictEqual([])
+    expect(await second.server.authorize('reused')).toBe('new-session')
+    expect(h.records.some(record => record.method === 'detach' && record.args[0] === replacement)).toBe(false)
   })
 
 test('detaches an accepted attach whose acknowledgement rejects before releasing its claim', async t => {
@@ -365,21 +370,21 @@ test('detaches an accepted attach whose acknowledgement rejects before releasing
   h.state.wait = new Promise((_resolve, fail) => { reject = fail })
   const pending = window.attach('accepted'), id = h.id()
   reject(new Error('acknowledgement lost'))
-  await assert.rejects(pending, /acknowledgement lost/)
-  assert.ok(h.records.some(record => record.method === 'detach' && record.args[0] === id))
-  await assert.rejects(window.server.authorize('accepted'), /not owned/)
-  h.records.length = 0; window.port.close(); assert.deepEqual(h.records, [])
+  await expect(pending).rejects.toThrow(/acknowledgement lost/)
+  expect(h.records.some(record => record.method === 'detach' && record.args[0] === id)).toBeTruthy()
+  await expect(window.server.authorize('accepted')).rejects.toThrow(/not owned/)
+  h.records.length = 0; window.port.close(); expect(h.records).toStrictEqual([])
 })
 
 test('detaches a destroyed sender before the pending attach acknowledgement returns', async t => {
   const h = fixture(t), window = h.window('window')
   let acknowledge!: () => void
   h.state.wait = new Promise(resolve => { acknowledge = resolve })
-  const pending = window.attach('pending'), id = h.id(), rejected = assert.rejects(pending, /closed/)
+  const pending = window.attach('pending'), id = h.id(), rejected = expect(pending).rejects.toThrow(/closed/)
   window.port.close(); await rejected
-  assert.ok(h.records.some(record => record.method === 'detach' && record.args[0] === id))
+  expect(h.records.some(record => record.method === 'detach' && record.args[0] === id)).toBeTruthy()
   acknowledge(); await turn()
-  await assert.rejects(window.server.authorize('pending'), /not owned/)
+  await expect(window.server.authorize('pending')).rejects.toThrow(/not owned/)
 })
 
 test('forwards each channel to the manager with the arguments it was given', async t => {
@@ -389,18 +394,18 @@ test('forwards each channel to the manager with the arguments it was given', asy
   await window.invoke('terminal:input', 'a1', 'ls\r')
   await window.invoke('terminal:resize', 'a1', 120, 40)
   await window.invoke('terminal:detach', 'a1')
-  assert.equal(h.records[0]!.method, 'attach')
-  assert.deepEqual(h.records[0]!.args.slice(0, 2), [id, spec])
-  assert.equal((h.records[0]!.args[2] as TerminalAttachOwner).source, 'local')
-  assert.equal((h.records[0]!.args[2] as TerminalAttachOwner).windowId, 'window')
-  assert.deepEqual(h.records.slice(1), [{ method: 'input', args: [id, 'ls\r'] },
+  expect(h.records[0]!.method).toBe('attach')
+  expect(h.records[0]!.args.slice(0, 2)).toStrictEqual([id, spec])
+  expect((h.records[0]!.args[2] as TerminalAttachOwner).source).toBe('local')
+  expect((h.records[0]!.args[2] as TerminalAttachOwner).windowId).toBe('window')
+  expect(h.records.slice(1)).toStrictEqual([{ method: 'input', args: [id, 'ls\r'] },
     { method: 'resize', args: [id, 120, 40] }, { method: 'detach', args: [id] }])
 })
 
 test('carries a refusal through as data rather than as a failed channel', async t => {
   const h = fixture(t), window = h.window('window')
   h.state.answer = { ok: false, code: 'not-live', detail: 'session session-1 has no live runtime' }
-  assert.deepEqual(await window.attach(), h.state.answer)
+  expect(await window.attach()).toStrictEqual(h.state.answer)
 })
 
 test('routes a frame only to the renderer that owns the attach', async t => {
@@ -408,60 +413,60 @@ test('routes a frame only to the renderer that owns the attach', async t => {
   await owner.attach(); const id = h.id(); await other.attach('b1', 'session-2')
   const frame = { type: 'terminal.status', status: 'connecting', detail: null } as const
   owner.frame(id, frame)
-  assert.deepEqual(owner.frames.map(value => [value.attachId, value.frame]), [['a1', frame]])
-  assert.deepEqual(other.frames, [])
+  expect(owner.frames.map(value => [value.attachId, value.frame])).toStrictEqual([['a1', frame]])
+  expect(other.frames).toStrictEqual([])
   await owner.invoke('terminal:detach', 'a1'); owner.frame(id, frame)
-  assert.equal(owner.frames.length, 1)
+  expect(owner.frames.length).toBe(1)
 })
 
 test('rejects input, resize and detach from a renderer that does not own the attach', async t => {
   const h = fixture(t), owner = h.window('owner'), other = h.window('other')
   await owner.attach(); h.records.length = 0
-  await assert.rejects(other.invoke('terminal:input', 'a1', 'whoami\r'), /not owned/)
-  await assert.rejects(other.invoke('terminal:resize', 'a1', 120, 40), /not owned/)
-  await assert.rejects(other.invoke('terminal:detach', 'a1'), /not owned/)
-  await assert.rejects(other.server.authorize('a1'), /not owned/)
-  assert.deepEqual(h.records, [])
+  await expect(other.invoke('terminal:input', 'a1', 'whoami\r')).rejects.toThrow(/not owned/)
+  await expect(other.invoke('terminal:resize', 'a1', 120, 40)).rejects.toThrow(/not owned/)
+  await expect(other.invoke('terminal:detach', 'a1')).rejects.toThrow(/not owned/)
+  await expect(other.server.authorize('a1')).rejects.toThrow(/not owned/)
+  expect(h.records).toStrictEqual([])
 })
 
 test('refuses the geometry hand-over to a renderer that does not own the attach', async t => {
   const h = fixture(t), owner = h.window('owner'), other = h.window('other')
   await owner.attach(); const id = h.id()
-  await assert.rejects(other.invoke('terminal:active', 'a1', false), /not owned/)
-  assert.deepEqual(h.records.filter(record => record.method === 'active'), [])
-  assert.equal(await owner.invoke('terminal:active', 'a1', false), undefined)
-  assert.deepEqual(h.records.filter(record => record.method === 'active'), [{ method: 'active', args: [id, false] }])
+  await expect(other.invoke('terminal:active', 'a1', false)).rejects.toThrow(/not owned/)
+  expect(h.records.filter(record => record.method === 'active')).toStrictEqual([])
+  expect(await owner.invoke('terminal:active', 'a1', false)).toBe(undefined)
+  expect(h.records.filter(record => record.method === 'active')).toStrictEqual([{ method: 'active', args: [id, false] }])
 })
 
 test('refuses a second owner for the same attach id in one window and scopes other windows independently', async t => {
   const h = fixture(t), owner = h.window('owner'), other = h.window('other')
   await owner.attach(); const first = h.id()
-  await assert.rejects(owner.attach('a1', 'session-2'), /already claimed/)
-  assert.equal(h.records.filter(record => record.method === 'attach').length, 1)
+  await expect(owner.attach('a1', 'session-2')).rejects.toThrow(/already claimed/)
+  expect(h.records.filter(record => record.method === 'attach').length).toBe(1)
   await other.attach('a1', 'session-2')
-  assert.notEqual(h.id(), first)
-  assert.equal(await owner.server.authorize('a1'), 'session-1')
-  assert.equal(await other.server.authorize('a1'), 'session-2')
+  expect(h.id()).not.toBe(first)
+  expect(await owner.server.authorize('a1')).toBe('session-1')
+  expect(await other.server.authorize('a1')).toBe('session-2')
 })
 
 test('refuses a new attach from a closing renderer', async t => {
   const h = fixture(t), window = h.window('window')
   window.port.close()
-  await assert.rejects(window.attach(), /closed/)
-  assert.deepEqual(h.records, [])
+  await expect(window.attach()).rejects.toThrow(/closed/)
+  expect(h.records).toStrictEqual([])
 })
 
 test('a reversible close rejects new attaches, preserves existing traffic and accepts attaches after cancellation', async t => {
   const h = fixture(t), window = h.window('window')
   await window.attach(); const id = h.id()
   window.server.setAccepting(false)
-  await assert.rejects(window.attach('a2'), /workspace window is closing/)
+  await expect(window.attach('a2')).rejects.toThrow(/workspace window is closing/)
   await window.invoke('terminal:input', 'a1', 'still live')
   window.frame(id, { type: 'terminal.status', status: 'connecting', detail: null })
-  assert.equal(window.frames.length, 1)
-  assert.ok(h.records.some(record => record.method === 'input' && record.args[1] === 'still live'))
+  expect(window.frames.length).toBe(1)
+  expect(h.records.some(record => record.method === 'input' && record.args[1] === 'still live')).toBeTruthy()
   window.server.setAccepting(true)
-  assert.deepEqual(await window.attach('a2'), { ok: true })
+  expect(await window.attach('a2')).toStrictEqual({ ok: true })
 })
 
 test('releases a reservation after the manager refuses an attach', async t => {
@@ -469,23 +474,23 @@ test('releases a reservation after the manager refuses an attach', async t => {
   h.state.answer = { ok: false, code: 'host-unreachable', detail: 'no Host descriptor is published' }
   await window.attach()
   h.state.answer = { ok: true }
-  assert.deepEqual(await window.attach('a1', 'session-2'), { ok: true })
+  expect(await window.attach('a1', 'session-2')).toStrictEqual({ ok: true })
 })
 
 test('releases a reservation after the manager throws during attach', async t => {
   const h = fixture(t), window = h.window('window')
   h.state.attachError = new Error('attach failed')
-  await assert.rejects(window.attach(), /attach failed/)
+  await expect(window.attach()).rejects.toThrow(/attach failed/)
   h.state.attachError = null
-  assert.deepEqual(await window.attach('a1', 'session-2'), { ok: true })
+  expect(await window.attach('a1', 'session-2')).toStrictEqual({ ok: true })
 })
 
 test('releases ownership even when the manager throws during detach', async t => {
   const h = fixture(t), window = h.window('window')
   await window.attach(); h.state.detachError = new Error('detach failed')
-  await assert.rejects(window.invoke('terminal:detach', 'a1'), /detach failed/)
+  await expect(window.invoke('terminal:detach', 'a1')).rejects.toThrow(/detach failed/)
   h.state.detachError = null
-  assert.deepEqual(await window.attach('a1', 'session-2'), { ok: true })
+  expect(await window.attach('a1', 'session-2')).toStrictEqual({ ok: true })
 })
 
 test('detaches everything a window held when its renderer goes, and nobody else\'s', async t => {
@@ -493,54 +498,54 @@ test('detaches everything a window held when its renderer goes, and nobody else\
   await window.attach(); const a1 = h.id(); await window.attach('a2', 'session-2'); const a2 = h.id()
   await other.attach('b1', 'session-3'); const b1 = h.id(); h.records.length = 0
   window.port.close()
-  assert.deepEqual(h.records, [{ method: 'detach', args: [a1] }, { method: 'detach', args: [a2] }])
-  other.port.close(); assert.deepEqual(h.records.at(-1), { method: 'detach', args: [b1] })
+  expect(h.records).toStrictEqual([{ method: 'detach', args: [a1] }, { method: 'detach', args: [a2] }])
+  other.port.close(); expect(h.records.at(-1)).toStrictEqual({ method: 'detach', args: [b1] })
 })
 
 test('drops frames after navigation and lets a later renderer reuse every released id', async t => {
   const h = fixture(t), first = h.window('window')
   await first.attach(); const id = h.id(); first.port.close()
   first.frame(id, { type: 'terminal.status', status: 'lost', detail: 'gone' })
-  assert.deepEqual(first.frames, [])
-  assert.deepEqual(await h.window('window').attach('a1', 'session-2'), { ok: true })
+  expect(first.frames).toStrictEqual([])
+  expect(await h.window('window').attach('a1', 'session-2')).toStrictEqual({ ok: true })
 })
 
 test('answers who owns an attach and which session it is showing', async t => {
   const h = fixture(t), owner = h.window('owner'), other = h.window('other')
   await owner.attach()
-  assert.equal(await owner.server.authorize('a1'), 'session-1')
-  await assert.rejects(other.server.authorize('a1'), /not owned/)
-  await assert.rejects(owner.server.authorize('unknown'), /not owned/)
+  expect(await owner.server.authorize('a1')).toBe('session-1')
+  await expect(other.server.authorize('a1')).rejects.toThrow(/not owned/)
+  await expect(owner.server.authorize('unknown')).rejects.toThrow(/not owned/)
 })
 
 test('forgets which session an attach was showing once it is released', async t => {
   const h = fixture(t), window = h.window('window')
   await window.attach(); await window.attach('a2', 'session-2')
   await window.invoke('terminal:detach', 'a1')
-  await assert.rejects(window.server.authorize('a1'), /not owned/)
-  assert.equal(await window.server.authorize('a2'), 'session-2')
-  window.port.close(); await assert.rejects(window.server.authorize('a2'), /not owned/)
+  await expect(window.server.authorize('a1')).rejects.toThrow(/not owned/)
+  expect(await window.server.authorize('a2')).toBe('session-2')
+  window.port.close(); await expect(window.server.authorize('a2')).rejects.toThrow(/not owned/)
 })
 
 test('forgets an attach that was detached, so a later teardown asks for nothing', async t => {
   const h = fixture(t), window = h.window('window')
   await window.attach(); await window.invoke('terminal:detach', 'a1'); h.records.length = 0
-  window.port.close(); assert.deepEqual(h.records, [])
+  window.port.close(); expect(h.records).toStrictEqual([])
 })
 
 test('remembers only an attach that was accepted', async t => {
   const h = fixture(t), window = h.window('window')
   h.state.answer = { ok: false, code: 'host-unreachable', detail: 'no Host descriptor is published' }
   await window.attach(); h.records.length = 0
-  window.port.close(); assert.deepEqual(h.records, [])
+  window.port.close(); expect(h.records).toStrictEqual([])
 })
 
 test('refuses private operations and targets on the renderer endpoint', async t => {
   const h = fixture(t), window = h.window('window')
   for (const method of ['inhibit', 'transaction', 'write', 'publishRefs', 'close', 'authorize', 'pendingInput'])
-    await assert.rejects(window.invoke(method, 'a1'), /Unknown window terminal method/)
-  await assert.rejects(window.calls.call('diagnostics', 'host-error', ['secret']), /Unknown window call target/)
-  assert.deepEqual(h.records, [])
+    await expect(window.invoke(method, 'a1')).rejects.toThrow(/Unknown window terminal method/)
+  await expect(window.calls.call('diagnostics', 'host-error', ['secret'])).rejects.toThrow(/Unknown window call target/)
+  expect(h.records).toStrictEqual([])
 })
 
 test('a stopped reader truncates once, reattaches after consumption, and an old cancel cannot detach the replacement', async t => {
@@ -550,49 +555,51 @@ test('a stopped reader truncates once, reattaches after consumption, and an old 
   void pending.catch(() => {})
   await turn()
   const reply = slow.port.messages.find(message => message.type === 'reply')!
-  assert.equal(reply.type, 'reply')
+  expect(reply.type).toBe('reply')
   slow.holdReply(false)
   await fast.attach(); const flowing = h.id()
   slow.acknowledge(false)
   const frame = { type: 'terminal.data', delta: 'x'.repeat(512 * 1024) } as TerminalFrame
   for (let n = 0; n < 40; n++) { slow.frame(old, frame); fast.frame(flowing, frame) }
-  assert.equal(slow.frames.length, 3)
-  assert.equal(fast.frames.length, 40)
-  assert.equal(slow.port.messages.filter(message => message.type === 'stream-truncated').length, 1)
-  assert.ok(slow.frames.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)), 0) <= 2 * 1024 * 1024)
+  expect(slow.frames.length).toBe(3)
+  expect(fast.frames.length).toBe(40)
+  expect(slow.port.messages.filter(message => message.type === 'stream-truncated').length).toBe(1)
+  expect(slow.frames.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)), 0) <= 2 * 1024 * 1024).toBeTruthy()
   await slow.invoke('terminal:active', 'a1', false)
   await slow.invoke('terminal:resize', 'a1', 99, 33)
-  slow.reset(2); assert.equal(h.records.filter(record => record.method === 'attach').length, 2)
+  slow.reset(2); expect(h.records.filter(record => record.method === 'attach').length).toBe(2)
   for (const message of slow.frames) slow.received(message.generation, message.sequence)
   slow.reset(2); await turn(); const replacement = h.id()
-  assert.notEqual(old, replacement)
-  assert.deepEqual(h.records.filter(record => record.method === 'attach').at(-1)!.args[1], { sessionId: 'session-1', size: { cols: 99, rows: 33 } })
-  assert.ok(h.records.some(record => record.method === 'active' && record.args[0] === replacement && record.args[1] === false))
+  expect(old).not.toBe(replacement)
+  expect(h.records.filter(record => record.method === 'attach').at(-1)!.args[1]).toStrictEqual({ sessionId: 'session-1', size: { cols: 99, rows: 33 } })
+  expect(h.records.some(record => record.method === 'active' && record.args[0] === replacement && record.args[1] === false)).toBeTruthy()
   slow.port.emit('message', { data: { type: 'cancel', id: reply.id } })
-  assert.equal(await slow.server.authorize('a1'), 'session-1')
-  assert.equal(h.records.some(record => record.method === 'detach' && record.args[0] === replacement), false)
+  expect(await slow.server.authorize('a1')).toBe('session-1')
+  expect(h.records.some(record => record.method === 'detach' && record.args[0] === replacement)).toBe(false)
   slow.frame(replacement, { type: 'terminal.status', status: 'connecting', detail: null })
-  assert.equal(slow.frames.at(-1)!.generation, 2)
+  expect(slow.frames.at(-1)!.generation).toBe(2)
 })
 
 test('healthy pending input survives 90 seconds while detach and ordinary deadlines remain independent', async t => {
-  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] })
+  vi.useFakeTimers({ toFake: ['setInterval', 'setTimeout'] })
+  onTestFinished(() => { vi.useRealTimers() })
   let now = 0
-  t.mock.method(performance, 'now', () => now)
+  const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => now)
+  onTestFinished(() => nowSpy.mockRestore())
   const h = fixture(t), window = h.window('window')
   await window.attach()
   let release!: () => void
   h.state.inputWait = new Promise(resolve => { release = resolve })
   let settled = false
   const input = window.invoke('terminal:input', 'a1', 'retained').then(() => { settled = true })
-  for (let seconds = 0; seconds < 90; seconds++) { now += 1_000; t.mock.timers.tick(1_000); await turn() }
-  assert.equal(settled, false)
-  release(); await input; assert.equal(settled, true)
+  for (let seconds = 0; seconds < 90; seconds++) { now += 1_000; vi.advanceTimersByTime(1_000); await turn() }
+  expect(settled).toBe(false)
+  release(); await input; expect(settled).toBe(true)
   window.holdReply(true)
-  const ordinary = assert.rejects(window.invoke('terminal:resize', 'a1', 120, 40), /30 seconds/)
-  for (let seconds = 0; seconds < 30; seconds++) { now += 1_000; t.mock.timers.tick(1_000); await turn() }
+  const ordinary = expect(window.invoke('terminal:resize', 'a1', 120, 40)).rejects.toThrow(/30 seconds/)
+  for (let seconds = 0; seconds < 30; seconds++) { now += 1_000; vi.advanceTimersByTime(1_000); await turn() }
   await ordinary
   window.holdReply(false)
   await window.invoke('terminal:detach', 'a1')
-  await assert.rejects(window.server.authorize('a1'), /not owned/)
+  await expect(window.server.authorize('a1')).rejects.toThrow(/not owned/)
 })

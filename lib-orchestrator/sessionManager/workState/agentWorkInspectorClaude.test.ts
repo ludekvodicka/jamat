@@ -79,12 +79,14 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorClaude', (
     for (const file of [
       'claude-live-plan-approval.json',
       'claude-live-question-menu.json',
+      'claude-live-question-review.json',
       'claude-live-working.json',
       'claude-live-idle.json',
       'claude-live-stale-ring.json',
       'claude-live-permission-prompt.json',
       'claude-live-background-tasks.json',
       'claude-live-background-agent.json',
+      'claude-live-working-background-shell.json',
     ])
       expect(recorded(file).recorded, `${file} must carry recorded {build, capturedAt}`).toBeDefined()
   })
@@ -122,6 +124,9 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorClaude', (
       .toEqual(new Set(['blockedPrompt', 'planApproval', 'selectedYes']))
     expect(new Set(named('claude-live-background-tasks.json')))
       .toEqual(new Set(['backgroundTasks']))
+    // A footer beside a live spinner: the spinner decides, the footer stays in the evidence.
+    expect(named('claude-live-working-background-shell.json')).toEqual(
+      expect.arrayContaining(['escToInterrupt', 'elapsedDot', 'backgroundTasks']))
   })
 
   // The measurement that wrote the pattern, kept as a test so nobody writes the obvious one again.
@@ -177,6 +182,30 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorClaude', (
     })
     expect(inspection.hint).toBe('waiting')
     expect(inspection.evidence.some((item) => item.source === 'raw')).toBe(false)
+  })
+
+  // The review screen after the last question draws no footer, and its heading had scrolled out of
+  // both screen windows, so only the bare row `>1.submitanswers` was left and the session read idle:
+  // attention then switched the person away while they were about to submit.
+  it('reads the question review screen as waiting by its own option pair', () => {
+    const review = recorded('claude-live-question-review.json').frame
+    const inspection = AgentWorkInspectorClaude.inspect(review)
+    expect(inspection.hint).toBe('waiting')
+    expect(inspection.evidence.some((item) => item.signal === 'questionReview'
+      && item.source === 'screen')).toBe(true)
+
+    const onCancel = review.screenTail
+      .replace('\x1b[38;2;177;185;249m> ', '\x1b[38;2;177;185;249m  ')
+      .replace('\x1b[0m  \x1b[38;2;153;153;153m2. ', '\x1b[0m❯ \x1b[38;2;153;153;153m2. ')
+    expect(onCancel).not.toBe(review.screenTail)
+    expect(AgentWorkInspectorClaude.inspect({ ...review, screenTail: onCancel }).hint).toBe('waiting')
+
+    // The same rows in a reply that has scrolled above the shallow window are not the screen.
+    const idle = recorded('claude-live-idle.json').frame
+    expect(AgentWorkInspectorClaude.inspect({
+      ...idle,
+      wideScreenTail: `${review.wideScreenTail}\n${idle.wideScreenTail}`,
+    }).hint).toBe('idle')
   })
 
   // The corroboration rule, from both sides. A quoted menu in the wide window and the ring is a

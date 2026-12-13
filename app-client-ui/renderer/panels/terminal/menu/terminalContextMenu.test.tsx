@@ -13,7 +13,7 @@ import type {
   TerminalExternalOpenResult,
 } from "../../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
 import type { AppClientUiBridge, IpcResult } from "../../../../shared/appClientUiIpc"
-import { TerminalContextMenu, TerminalMenuItems } from "./terminalContextMenu"
+import { type TerminalAgentActions, TerminalContextMenu, TerminalMenuItems } from "./terminalContextMenu"
 import type { TerminalMenuContext } from "../attach/useTerminalAttachment"
 
 /** What the main process answers an accepted open with, and what the shell is then handed. */
@@ -200,7 +200,8 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
       kind: "local",
       clickId: "click-1",
       position: { x: 10, y: 20 },
-      hasSelection: false,
+      selection: "",
+      command: null,
       paste: () => { documentCalls.push("paste") },
       pasteAsText: () => { documentCalls.push("pasteAsText") },
       copySelection: () => { documentCalls.push("copy") },
@@ -212,7 +213,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
   /** What the panel would draw. It reached `console.error` alone before, where nobody reads it. */
   let refusals: string[] = []
 
-  function renderMenu(over: Partial<LocalTerminalMenuContext> = {}): RenderResult
+  function renderMenu(over: Partial<LocalTerminalMenuContext> = {}, agent?: TerminalAgentActions): RenderResult
   {
     return render(
       <TerminalContextMenu
@@ -228,6 +229,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
         openDirectoryAt={(sessionId, path, directoryKey) =>
           directories.push({ sessionId, path, directoryKey })}
         onRefused={(reason) => { refusals.push(reason) }}
+        {...(agent === undefined ? {} : { agent })}
         onClose={() => { closes += 1 }}
       />,
     )
@@ -314,7 +316,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
 
     it("shows no action before the final layout is known", async () =>
     {
-      renderMenu({ hasSelection: true })
+      renderMenu({ selection: "picked" })
 
       expect(MenuView.labels()).toEqual(["Loading…"])
       expect(disabled()).toEqual(["Loading…"])
@@ -369,7 +371,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     expect(MenuView.labels()).not.toContain("Copy")
 
     cleanup()
-    renderMenu({ hasSelection: true })
+    renderMenu({ selection: "picked" })
     await land([])
 
     expect(MenuView.labels()).toContain("Copy")
@@ -377,6 +379,50 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     fireEvent.click(MenuView.itemLabelled("Paste as text"))
     fireEvent.click(MenuView.itemLabelled("Paste"))
     expect(documentCalls).toEqual(["copy", "pasteAsText", "paste"])
+    await flush()
+  })
+
+  it("offers requests about the selected text only with a selection and an agent to ask", async () =>
+  {
+    const asked: string[] = []
+    const agent: TerminalAgentActions = {
+      ask: (request, selection) => { asked.push(`${request.key}:${selection}`) },
+      run: (command) => { asked.push(`run:${command}`) },
+    }
+    renderMenu({ selection: "  " }, agent)
+    await land([])
+    expect(MenuView.labels()).not.toContain("Explain")
+
+    cleanup()
+    renderMenu({ selection: "picked" })
+    await land([])
+    expect(MenuView.labels()).not.toContain("Explain")
+
+    cleanup()
+    renderMenu({ selection: "picked" }, agent)
+    await land([])
+    expect(MenuView.labels()).toEqual([
+      "Open project in VS Code", "Explain", "Summarize", "Suggest a fix", "Copy", "Paste as text", "Paste",
+    ])
+    fireEvent.click(MenuView.itemLabelled("Explain"))
+    expect(asked).toEqual(["explain:picked"])
+    await flush()
+  })
+
+  it("offers to run the command under the click only where an agent runs", async () =>
+  {
+    const ran: string[] = []
+    const agent: TerminalAgentActions = { ask: () => undefined, run: (command) => { ran.push(command) } }
+    renderMenu({ command: "/commit-svn" })
+    await land([])
+    expect(MenuView.labels()).not.toContain("Run /commit-svn")
+
+    cleanup()
+    renderMenu({ command: "/commit-svn" }, agent)
+    await land([])
+    expect(MenuView.labels()).toEqual(["Open project in VS Code", "Run /commit-svn", "Paste as text", "Paste"])
+    fireEvent.click(MenuView.itemLabelled("Run /commit-svn"))
+    expect(ran).toEqual(["/commit-svn"])
     await flush()
   })
 
@@ -595,6 +641,17 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     expect(closes).toBe(1)
   })
 
+  it("shows and forwards a line range when the file detection carries endLine", async () =>
+  {
+    renderMenu()
+    await land([fileDetection({ line: 68, endLine: 74 })])
+
+    fireEvent.click(MenuView.itemLabelled("Open report.md:68-74"))
+    await flush()
+
+    expect(opened).toEqual([{ document: documentConst, location: { line: 68, endLine: 74 } }])
+  })
+
   it("reports a split refusal once and still releases the handed-off document", async () =>
   {
     splitRefusal = "The split already has 8 open files."
@@ -756,7 +813,7 @@ it("opens remote files, directories and URLs through injected ports without usin
   const labels = ["Open report.md:12", "Open D:\\notes in tab", "Open https://example.com/source", "Copy https://example.com/source"]
   for (const label of labels)
   {
-    const view = render(<TerminalContextMenu sessionId="session-1" ports={source} context={{ kind: "local", clickId: label, position: { x: 0, y: 0 }, hasSelection: false,
+    const view = render(<TerminalContextMenu sessionId="session-1" ports={source} context={{ kind: "local", clickId: label, position: { x: 0, y: 0 }, selection: "", command: null,
       paste: () => {}, pasteAsText: () => {}, copySelection: () => {}, detect: () => Promise.resolve({ ok: true, value: { requestId: "remote-proof", detections: detected } }) }}
       openInSplit={open} openDirectoryAt={directory} onRefused={() => {}} onClose={() => {}} />)
     await act(async () => { await Promise.resolve() })

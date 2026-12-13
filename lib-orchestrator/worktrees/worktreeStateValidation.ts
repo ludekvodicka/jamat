@@ -65,7 +65,8 @@ const execution = z.strictObject({ root: z.string().min(1), requestedBy: z.enum(
   pendingLog: z.strictObject({ runId: z.string().min(1), title: z.string() }).optional(),
   baseRevision: count.optional(), resolverSpent: z.literal(true).optional(), retryAt: time.optional(), stageAt: time.optional(),
   removal: z.enum(['removed', 'kept', 'in-use', 'undeleted']).optional(), removalAt: time.optional(), removalLines: z.array(z.string()).optional(),
-  neverStartedReason: z.string().optional(), marked: z.array(z.string()).optional(), mergeBrief: z.string().optional(),
+  neverStartedReason: z.string().optional(), ending: z.enum(['remove', 'keep', 'continue']).optional(),
+  keepWorktree: z.literal(true).optional(), marked: z.array(z.string()).optional(), mergeBrief: z.string().optional(),
   conflicts: z.strictObject({ paths: z.array(z.string()), before: z.array(z.string()), at: time }).optional(),
   merger: z.strictObject({ runId: z.string().min(1), setAt: time, startedAt: time, startedBy: z.enum(['idle-limit', 'worker-lost', 'person']).optional(), endedAt: time.optional(), checkedAt: time.optional() }).optional(),
   notice: z.strictObject({ id: z.string(), at: time, attempts: count, state: z.enum(['pending', 'delivered', 'expired']), settledAt: time.optional() }).optional(),
@@ -79,7 +80,9 @@ const execution = z.strictObject({ root: z.string().min(1), requestedBy: z.enum(
   roots: z.array(z.strictObject({ path: z.string(), own: z.string(), changed: z.array(z.string()), selection: z.array(z.string()).optional(), pinned: z.boolean().optional(),
     bounds: z.strictObject({ repository: z.string(), base: z.string(), rootBase: count, since: count }).optional() })).optional(),
   mounts: z.array(z.strictObject({ own: z.string(), repository: z.string() })).optional(),
-}).refine((value) => value.checkCursor <= value.checks.length && (value.roots === undefined || value.rootCursor <= value.roots.length))
+}).refine((value) => value.checkCursor <= value.checks.length
+  && (value.roots === undefined || value.rootCursor <= value.roots.length)
+  && !(value.keepWorktree !== undefined && value.ending !== undefined))
 const subpath = z.string().min(1).refine((path) => !/[\\:\0\r\n]/.test(path)
   && !path.startsWith('/') && path.split('/').every((part) => part !== '' && part !== '.' && part !== '..'))
 const memory = z.strictObject({ actionId: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), readAt: time,
@@ -199,10 +202,14 @@ export class WorktreeStateValidation {
     return kind === 'published-with-differences' || kind === 'svn-failed' || kind === 'worker-lost' || kind === 'discard-requested'
   }
 
-  /** An older record flagged a refused Stop without naming its run; the flag belonged to the run it held. */
+  /**
+   * Older records flagged a refused Stop without naming its run (it belonged to the run it held), and
+   * stored `keepWorktree: true` instead of `ending: 'keep'`.
+   */
   private static execution(value: z.infer<typeof execution>) {
-    const { stopRefused, ...rest } = value
-    return stopRefused === true && rest.runId !== undefined ? { stopRefusedRunId: rest.runId, ...rest } : rest
+    const { stopRefused, keepWorktree, ...rest } = value
+    const withEnding = keepWorktree === true ? { ...rest, ending: 'keep' as const } : rest
+    return stopRefused === true && withEnding.runId !== undefined ? { stopRefusedRunId: withEnding.runId, ...withEnding } : withEnding
   }
 
   static view(value: unknown): WorktreeView | undefined {

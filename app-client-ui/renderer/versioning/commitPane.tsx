@@ -11,6 +11,7 @@ import { useWorkingTreeChanges } from "../fileViewer/useWorkingTreeChanges"
 import { IpcFailure } from "../ipc/ipcFailure"
 import type { SplitPrimaryAction } from "../shell/splitPrimaryActionRegistry"
 import type { PanelSplitCommitItem } from "../widgets/tabs/panelSplit"
+import { CommitActionsList } from "./commitActionsList"
 import { CommitEditorLayout } from "./commitEditorLayout"
 import { CommitMessageBox } from "./commitMessageBox"
 import { CommitProgress } from "./commitProgress"
@@ -136,6 +137,9 @@ export function CommitPane(props: {
     setSelection({ draftId, paths: new Set(snapshot.entries.filter((entry) => ids.has(entry.fileId)).map((entry) => entry.path)) })
   }
   const [note, setNote] = useState<string | null>(null)
+  /** Whether the commit actions shown after the commit still need the person; null until read. */
+  const [actionsUnsettled, setActionsUnsettled] = useState<boolean | null>(null)
+  const [openedAt] = useState(() => Date.now())
   const [running, setRunning] = useState(false)
   const [commitStartedAt, setCommitStartedAt] = useState<number | null>(null)
   const [opening, setOpening] = useState(false)
@@ -196,6 +200,8 @@ export function CommitPane(props: {
   {
     const completed = draft?.phase
     if (props.reviewOnly || completed?.kind !== "done" || VersioningCommitReceipts.unresolved(draft).length > 0) return
+    // A commit action that waits, failed or was skipped stays on screen with its Retry or Run.
+    if (ports.commitActions !== undefined && draft?.vcs === "svn" && actionsUnsettled !== false) return
     let disposed = false
     const report = (detail: string): void =>
     {
@@ -208,7 +214,7 @@ export function CommitPane(props: {
       if (answer.value.closeCommitOnSuccess !== false) close.current()
     }).catch((error: unknown) => report(String(error)))
     return () => { disposed = true }
-  }, [done, draftId, ports, props.reviewOnly])
+  }, [done, draftId, ports, props.reviewOnly, actionsUnsettled])
   const canCommit = model.error === null && model.conflict === null && !busy && !done && !working.loading && !working.requiredLoading
     && working.error === null && working.requiredError === null && snapshot !== null && checked.size > 0 && !!draft?.message.trim()
   const refreshDiffSettings = async (): Promise<void> =>
@@ -451,7 +457,11 @@ export function CommitPane(props: {
     {(draft === null || snapshot === null || done) && <strong className="commit-scope" title={scopeTooltip}>{scopeRoot}</strong>}
     {draft !== null && (separateMessages ? filesNode : <CommitEditorLayout settings={ports.versioning} reportError={ports.reportError} files={filesNode}
       messageCollapsed={!singleMessageOpen}
-      message={<CommitMessageBox value={draft.message} disabled={busy || done || snapshot === null || working.loading || working.requiredLoading} source={draft.messageSource ?? "unknown"} findings={props.reviewOnly ? draft.messageFindings : undefined} proposed={draft.proposedByAgent && !draft.editedByPerson} reviewOnly={props.reviewOnly} expanded={singleMessageOpen} onExpandedChange={setMessageOpen} onChange={(value) => { if (messageOpen === null) setMessageOpen(true); model.setMessage(value) }} />} />)}
+      message={<><CommitMessageBox value={draft.message} disabled={busy || done || snapshot === null || working.loading || working.requiredLoading} source={draft.messageSource ?? "unknown"} findings={props.reviewOnly ? draft.messageFindings : undefined} proposed={draft.proposedByAgent && !draft.editedByPerson} reviewOnly={props.reviewOnly} expanded={singleMessageOpen} onExpandedChange={setMessageOpen} onChange={(value) => { if (messageOpen === null) setMessageOpen(true); model.setMessage(value) }} />
+        {draft.vcs === "svn" && <CommitActionsList port={ports.commitActions} sessionId={draft.sessionId} scopeRoot={draft.scopeRoot} showProposal={!done}
+          disabled={busy || done} refreshKey={`${draft.revision}:${draft.phase.kind}`} onUnsettled={setActionsUnsettled}
+          runs={done || draft.externalReview === "closed" ? (run) => run.revisions.some((revision) => draft.published?.some((published) => published.revision === revision) === true)
+            || (run.revisions.length === 0 && run.at >= openedAt) : undefined} />}</>} />)}
     {phase?.kind === "running" ? <CommitProgress phase={phase} />
       : commitStartedAt !== null && !done
         ? <CommitProgress phase={{ kind: "running", startedAt: commitStartedAt }} /> : null}

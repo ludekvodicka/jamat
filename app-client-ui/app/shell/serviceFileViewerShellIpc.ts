@@ -21,6 +21,8 @@ export class ServiceFileViewerShellIpc extends ElectronServiceIpcBase<typeof Ser
     "fileViewer:open-external": true,
     "fileViewer:register-html-preview": true,
     "fileViewer:release-html-preview": true,
+    "fileViewer:unsaved-state": true,
+    "fileViewer:unsaved-answer": true,
   } as const
   private static readonly resourceDragMillisecondsConst = 30_000
   private readonly viewer: NativeViewer
@@ -28,9 +30,17 @@ export class ServiceFileViewerShellIpc extends ElectronServiceIpcBase<typeof Ser
   private readonly exporter: Pick<DocumentExport, "write">
   private readonly drag: Pick<FileViewerDragExport, "copy">
   private readonly htmlPreviews: Pick<FileHtmlPreviewStore, "register" | "release">
+  private readonly unsaved?: {
+    setDirty: (windowId: string, dirty: boolean) => void
+    answer: (windowId: string, requestId: string, decision: "proceed" | "stay") => void
+  }
 
   constructor(viewer: NativeViewer, ownerIdOf: (sender: WebContents) => string | null, exporter: Pick<DocumentExport, "write">,
-    drag: Pick<FileViewerDragExport, "copy">, htmlPreviews: Pick<FileHtmlPreviewStore, "register" | "release">)
+    drag: Pick<FileViewerDragExport, "copy">, htmlPreviews: Pick<FileHtmlPreviewStore, "register" | "release">,
+    unsaved?: {
+      setDirty: (windowId: string, dirty: boolean) => void
+      answer: (windowId: string, requestId: string, decision: "proceed" | "stay") => void
+    })
     {
     super()
     this.viewer = viewer
@@ -38,6 +48,7 @@ export class ServiceFileViewerShellIpc extends ElectronServiceIpcBase<typeof Ser
     this.exporter = exporter
     this.drag = drag
     this.htmlPreviews = htmlPreviews
+    this.unsaved = unsaved
   }
 
   initialize(): void
@@ -60,6 +71,17 @@ export class ServiceFileViewerShellIpc extends ElectronServiceIpcBase<typeof Ser
     {
       const ownerId = this.ownerId(caller)
       if (typeof previewId === "string" && previewId.length > 0) this.htmlPreviews.release(ownerId, previewId)
+    })
+    this.register("fileViewer:unsaved-state", (caller, dirty) =>
+    {
+      const ownerId = this.ownerId(caller)
+      this.unsaved?.setDirty(ownerId, dirty === true)
+    })
+    this.register("fileViewer:unsaved-answer", (caller, requestId, decision) =>
+    {
+      const ownerId = this.ownerId(caller)
+      if (typeof requestId === "string" && (decision === "proceed" || decision === "stay"))
+        this.unsaved?.answer(ownerId, requestId, decision)
     })
     this.assertComplete(ServiceFileViewerShellIpc.channelsConst)
   }

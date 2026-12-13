@@ -3,9 +3,11 @@ import type { SessionRecord, SessionRecordActionHistory } from '../records/sessi
 import { SessionActionHistory } from '../records/sessionActionHistory'
 import type { SessionLiveState, SessionScriptRunInfo, SessionWorkflowAction, SessionWorkflowInfo, SessionWorkflowStepState } from '../sessionManagerApi.types'
 import { GitFinishWorkflow } from '../../worktrees/worktreeViews'
+import { MainCopyContinuation } from '../continuation/mainCopyContinuation'
 import { MainFinishWorkflow } from './mainFinishWorkflow'
 import { SetupWorkflow } from './setupWorkflow'
-import { SvnActionWorkflow, WorktreeWords } from '../../worktrees/worktreeViews'
+import { SvnActionWorkflow, WorktreeWords, type WorktreeActionEndingOptions } from '../../worktrees/worktreeViews'
+import { WorktreeAgentTasks, type AgentTaskRunReader } from '../../worktrees/worktreeAgentTasks'
 
 export class SessionWorkflows {
   static openRunIdsOf(record: SessionRecord, runs: (runId: string) => SessionRecord | null): ReadonlySet<string> {
@@ -38,13 +40,15 @@ export class SessionWorkflows {
     const runs = (runId: string): SessionRecord | null => byId.get(runId) ?? null
     return new Set(records.filter((record) => (record.life === 'ended' || record.life === 'lost')
       && !SessionWorkflows.holdsWorktreeHistory(record) && !runningParents.has(record.sessionId)
+      && !MainCopyContinuation.isOpen(record)
       && SessionWorkflows.sectionOf(record, runs)?.open !== true
       && !(record.pendingSetup !== undefined && SetupWorkflow.of(record, record.pendingSetup, runs)?.open === true))
       .map((record) => record.sessionId))
   }
 
   static sectionsOf(record: SessionRecord, runs: (runId: string) => SessionRecord | null,
-    live: SessionLiveState = { kind: 'known', sessions: [] }, scripts?: readonly SessionScriptRunInfo[]): SessionWorkflowInfo[] {
+    live: SessionLiveState = { kind: 'known', sessions: [] }, scripts?: readonly SessionScriptRunInfo[],
+    tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowInfo[] {
     const sections: SessionWorkflowInfo[] = []
     const setup = record.pendingSetup === undefined ? SetupWorkflow.completedOf(record) : SetupWorkflow.of(record, record.pendingSetup, runs)
     if (setup !== null) sections.push({ ...setup, startedAt: record.createdAt })
@@ -53,9 +57,9 @@ export class SessionWorkflows {
         finishChecks: entry.source.finishChecks, worktree: entry.source.worktree, worktreeOutcome: entry.source.worktreeOutcome,
         pendingSetup: undefined, actionHistory: undefined, worktreeLifecycle: undefined,
         scriptRuns: record.scriptRuns?.filter((run) => run.startedAt <= entry.endedAt) }
-      const workflow = SessionWorkflows.sectionOf(source, runs, undefined, entry.startedAt)
+      const workflow = SessionWorkflows.sectionOf(source, runs, undefined, entry.startedAt, tasks)
       if (workflow !== null) {
-        const closed = SessionWorkflows.closedOf(workflow, entry)
+        const closed = SessionWorkflows.closedOf(workflow, entry, tasks)
         if (entry.outcome !== undefined && entry.outcome.at === record.worktreeOutcome?.at)
           closed.actions = SvnActionWorkflow.endedOf(record, entry.outcome).actions
         sections.push(closed)
@@ -63,11 +67,13 @@ export class SessionWorkflows {
     }
     const requested = scripts ?? (record.scriptRuns ?? []).map((run): SessionScriptRunInfo => ({ ...run,
       state: run.outcome, summary: run.reason ?? run.title, row: false, log: run.log.state }))
-    const current = SessionWorkflows.withValidationRuns(SessionWorkflows.sectionOf(record, runs, live), requested)
+    const current = SessionWorkflows.withValidationRuns(SessionWorkflows.sectionOf(record, runs, live, undefined, tasks, endingOptions), requested)
     if (current !== null && current.workflowId !== setup?.workflowId
       && !sections.some((section) => section.workflowId === current.workflowId)) sections.push(current)
     const main = MainFinishWorkflow.of(record)
     if (main !== null) sections.push(main)
+    const continuation = SessionWorkflows.continuationOf(record)
+    if (continuation !== null) sections.push(continuation)
     const choice = SessionWorkflows.choiceOf(record)
     return [...sections.filter((section) => section.open || !record.clearedWorkflowIds?.includes(section.workflowId))
       .sort((left, right) => (left.startedAt ?? 0) - (right.startedAt ?? 0) || left.workflowId.localeCompare(right.workflowId)), ...choice === null ? [] : [choice]]
@@ -102,11 +108,12 @@ export class SessionWorkflows {
       ] }
   }
 
-  static of(record: SessionRecord, runs: (runId: string) => SessionRecord | null, live: SessionLiveState = { kind: 'known', sessions: [] }): SessionWorkflowInfo | null {
+  static of(record: SessionRecord, runs: (runId: string) => SessionRecord | null, live: SessionLiveState = { kind: 'known', sessions: [] },
+    tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowInfo | null {
     record = FinishProjection.record(record)
     if (record.svnAction !== undefined)
-      return { ...SvnActionWorkflow.of(record, record.svnAction, runs, live), startedAt: record.svnAction.startedAt }
-    const git = record.finishChecks === undefined && record.worktreeMerge === undefined ? null : GitFinishWorkflow.of(record, runs)
+      return { ...SvnActionWorkflow.of(record, record.svnAction, runs, live, endingOptions), startedAt: record.svnAction.startedAt }
+    const git = record.finishChecks === undefined && record.worktreeMerge === undefined ? null : GitFinishWorkflow.of(record, runs, tasks)
     if (git !== null) return { ...git, startedAt: record.worktreeMerge?.startedAt ?? record.finishChecks?.startedAt, endedAt: record.worktreeMerge?.endedAt }
     const before = record.pendingSetup === undefined ? null : SetupWorkflow.of(record, record.pendingSetup, runs)
     if (before !== null) return before
@@ -116,12 +123,56 @@ export class SessionWorkflows {
       : { ...SvnActionWorkflow.endedOf(record, record.worktreeOutcome), startedAt: record.worktreeOutcome.at }
   }
 
+  private static continuationOf(record: SessionRecord): SessionWorkflowInfo | null {
+    const c = record.continuation
+    if (c === undefined || c.delivered === true) return null
+    const workflowId = `continuation:${record.sessionId}:${c.actionId}`
+    if (c.failed !== undefined) {
+      const actions: SessionWorkflowAction[] = [
+        { id: 'continue-main', label: 'Continue in main copy', primary: true, command: { operation: 'sessions.retryContinuation', body: {} } },
+        ...c.failed.fallback === 'linked-session'
+          ? [{ id: 'start-linked-session' as const, label: 'Start linked session', primary: false, command: { operation: 'sessions.startLinkedContinuation' as const, body: {} } }]
+          : [],
+      ]
+      return {
+        kind: 'finish',
+        workflowId,
+        title: 'Continue in main copy',
+        badge: 'waits for you',
+        summary: `Continue in main copy (${c.failed.step} failed): ${c.failed.reason}`,
+        open: true,
+        rounds: [],
+        actions,
+      }
+    }
+    let summary: string
+    switch (c.step) {
+      case 'awaiting-update': summary = 'Waiting for the main copy update to finish cleanly before continuing in the main copy.'; break
+      case 'converting': summary = 'Converting the session to run in the main copy.'; break
+      case 'moving': summary = 'Moving the conversation to the main copy.'; break
+      case 'resuming': summary = 'Resuming the conversation in the main copy.'; break
+      case 'delivering': summary = 'Delivering the testing prompt to the resumed session.'; break
+      default: throw new Error(`Unknown continuation step: ${JSON.stringify(c.step satisfies never)}`)
+    }
+    const waitingUpdate = c.step === 'awaiting-update' && record.svnAction?.needs !== undefined
+    return {
+      kind: 'finish',
+      workflowId,
+      title: 'Continue in main copy',
+      badge: waitingUpdate ? 'waits for you' : 'running',
+      summary,
+      open: true,
+      rounds: [],
+      actions: [],
+    }
+  }
+
   /**
    * `startedAt`: when a closed history entry began. Its source holds no lifecycle and no outcome, so
    * the offer of an UPDATE after a Finish would otherwise date from the Finish (UA1-J09-11).
    */
   private static sectionOf(record: SessionRecord, runs: (runId: string) => SessionRecord | null, live: SessionLiveState = { kind: 'known', sessions: [] },
-    startedAt?: number): SessionWorkflowInfo | null {
+    startedAt?: number, tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowInfo | null {
     record = FinishProjection.record(record)
     if (record.svnAction !== undefined) {
       const action = record.svnAction
@@ -132,16 +183,20 @@ export class SessionWorkflows {
       const source = update ? { ...action, kind: 'update-main' as const,
         passes: first < 0 ? action.kind === 'finish' ? [] : action.passes : action.passes!.slice(first), startedAt: start,
         ...action.kind === 'finish' && first < 0 ? { stageAt: start } : {} } : action
-      return { ...SvnActionWorkflow.of(record, source, runs, live), workflowId: current.key, startedAt: start }
+      return { ...SvnActionWorkflow.of(record, source, runs, live, endingOptions), workflowId: current.key, startedAt: start }
     }
-    const git = GitFinishWorkflow.sectionOf(record, runs)
-    const workflow = git === null ? SessionWorkflows.of(record, runs, live) : { ...git,
+    const git = GitFinishWorkflow.sectionOf(record, runs, tasks)
+    const workflow = git === null ? SessionWorkflows.of(record, runs, live, tasks, endingOptions) : { ...git,
       startedAt: record.worktreeMerge?.startedAt ?? record.finishChecks?.startedAt, endedAt: record.worktreeMerge?.endedAt }
     return workflow?.workflowId === `ended:${record.worktreeOutcome?.at}`
       && record.actionHistory?.some((entry) => entry.outcome?.at === record.worktreeOutcome?.at) ? null : workflow
   }
 
-  private static closedOf(workflow: SessionWorkflowInfo, entry: SessionRecordActionHistory): SessionWorkflowInfo {
+  /**
+   * A closed agent step gets the log of its run, except a run that is an agent task: it keeps no
+   * script log, and its step keeps opening the task's pane instead.
+   */
+  private static closedOf(workflow: SessionWorkflowInfo, entry: SessionRecordActionHistory, tasks: AgentTaskRunReader): SessionWorkflowInfo {
     const completed = entry.source.svnAction?.stage === 'recording' || entry.source.worktreeMerge?.endedAt !== undefined
       || entry.source.worktreeMerge === undefined && entry.source.finishChecks?.result?.kind === 'passed'
     const stopped = entry.source.svnAction === undefined ? null : SvnActionWorkflow.failureOf(entry.source.svnAction)
@@ -159,11 +214,12 @@ export class SessionWorkflows {
           case 'done': case 'failed': case 'skipped': closed = state; break
           default: throw new Error(`Unknown workflow state: ${JSON.stringify(state satisfies never)}`)
         }
+        const task = step.target.kind === 'agent' && tasks(step.target.runId) !== null
         return { ...step, state: closed, endedAt: step.endedAt ?? (step.startedAt === null ? null : entry.endedAt),
           body: step.body?.kind === 'commit' || step.body?.kind === 'sessions' ? undefined
             : step.body?.kind === 'conflicts' ? { ...step.body, readOnly: true as const }
-              : step.target.kind === 'agent' ? { kind: 'log' as const, runId: step.target.runId } : step.body,
-          target: step.target.kind === 'conflicts' || step.target.kind === 'agent' ? { kind: 'none' as const } : step.target }
+              : step.target.kind === 'agent' && !task ? { kind: 'log' as const, runId: step.target.runId } : step.body,
+          target: step.target.kind === 'conflicts' || step.target.kind === 'agent' && !task ? { kind: 'none' as const } : step.target }
       }) })) }
   }
 

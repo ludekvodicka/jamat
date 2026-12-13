@@ -41,6 +41,12 @@ describe('PassInbox', () => {
     ])
   })
 
+  it('accepts a started event of each agent and refuses an unknown one', () => {
+    for (const agent of ['claude', 'codex', 'antigravity'] as const)
+      expect(PassInbox.validateEvent({ kind: 'started', at: 1, agent })).toEqual({ kind: 'started', at: 1, agent })
+    expect(() => PassInbox.validateEvent({ kind: 'started', at: 1, agent: 'gemini' })).toThrow()
+  })
+
   it('refuses a junction to a directory outside the owned pass', async () => {
     const outside = join(root, 'outside')
     await mkdir(outside)

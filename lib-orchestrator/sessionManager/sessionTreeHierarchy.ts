@@ -2,7 +2,29 @@ import type { ProjectBinding } from '../projectManager/projectManagerApi.types'
 import type { SessionInfo, SessionParentKind, SessionsSnapshot } from './sessionManagerApi.types'
 
 export interface SessionTreeEntry {
-  info: Pick<SessionInfo, 'sessionId' | 'title' | 'project' | 'parent' | 'script'>
+  info: Pick<SessionInfo, 'sessionId' | 'title' | 'project' | 'parent' | 'script' | 'ticket' | 'source'>
+}
+
+/** Closed ticket groups over the known ticket groups of one plan, as the Tickets source counts them. */
+export interface SessionTreePlanProgress {
+  closed: number
+  total: number
+}
+
+/**
+ * The plan a session works on: a plan source file (`source.kind = plan`, absolute path, keyed by
+ * `sourceKeyOf`) or the plan its ticket work spec names (path relative to the project, keyed by
+ * `planKeyOf`). The session toolbar opens it and shows its progress under `key`.
+ */
+export interface SessionTreePlanRef {
+  key: string
+  path: string
+  label: string
+  /** The tracker and project of the first ticket for a ticket plan; empty for a plan source. */
+  tracker: string
+  project: string
+  /** The plan item the session works on (`T2`), or null. */
+  item: string | null
 }
 
 export interface SessionTreeNesting {
@@ -121,6 +143,44 @@ export class SessionTreeHierarchy {
     if (loose.length > 0)
       nodes.push({ id: SessionTreeHierarchy.noProjectRootConst, categoryId: null, label: 'NO PROJECT', projects: [], sessions: loose })
     return nodes
+  }
+
+  /**
+   * The plan of one session, or null: a plan source wins over a ticket plan because its path is
+   * absolute. A task source has no plan. The tree no longer groups by plan; the session toolbar
+   * reads this to open the plan and to look up its progress.
+   */
+  static planOf(info: Pick<SessionInfo, 'ticket' | 'source'>): SessionTreePlanRef | null {
+    const source = info.source
+    if (source?.kind === 'plan')
+      return { key: SessionTreeHierarchy.sourceKeyOf(source.path), path: source.path,
+        label: SessionTreeHierarchy.planLabelOf(source.path), tracker: '', project: '', item: source.label }
+    const facet = info.ticket
+    const first = facet?.tickets[0]
+    if (facet === undefined || first === undefined || facet.plan === null) return null
+    return { key: SessionTreeHierarchy.planKeyOf(first, facet.plan.path), path: facet.plan.path,
+      label: SessionTreeHierarchy.planLabelOf(facet.plan.path), tracker: first.tracker, project: first.project,
+      item: facet.plan.ticket === '' ? null : facet.plan.ticket }
+  }
+
+  /**
+   * What ties ticket sessions to one plan: the tracker and project of the first ticket and the plan
+   * path its work spec names. A plan path is relative to its project, so the path alone would join
+   * two projects' plans of the same name. The Tickets source keys its plan progress the same way.
+   */
+  static planKeyOf(ticket: { tracker: string; project: string }, path: string): string {
+    return `${ticket.tracker}/${ticket.project}:${path.replaceAll('\\', '/')}`
+  }
+
+  /** What ties plan source sessions to one plan: the plan file's absolute path, compared like a path. */
+  static sourceKeyOf(path: string): string {
+    return `source:${path.replaceAll('\\', '/').toLowerCase()}`
+  }
+
+  /** A plan file's name without its folder and `.md`, which is what a plan is called in a list of them. */
+  static planLabelOf(path: string): string {
+    const name = path.replaceAll('\\', '/').split('/').filter((part) => part.length > 0).pop() ?? path
+    return name.replace(/\.md$/i, '') || name
   }
 
   static sorted<T extends SessionTreeEntry>(entries: readonly T[]): readonly T[] {

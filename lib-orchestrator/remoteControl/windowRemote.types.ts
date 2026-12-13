@@ -1,4 +1,4 @@
-import type { RemoteControlResponse, RemoteControlStepResult } from './remoteControlApi.types'
+import type { RemoteControlRequestBody, RemoteControlResponse, RemoteControlResponseBody, RemoteControlStepResult } from './remoteControlApi.types'
 import type { RemoteConnectionsSnapshot } from './remoteConnectionsApi.types'
 import type { RemoteConnectionsHoldReason } from './remoteConnectionsHold'
 import type { RemoteSessionCommand } from './remoteSessionCommand'
@@ -39,6 +39,17 @@ export interface WindowRemoteInvokeMap {
     request: { categoryId?: string; sort?: 'alpha' | 'recent' },
   ) => RemoteControlResponse
   'remote:session-command': (endpointId: string, command: RemoteSessionCommand) => RemoteControlResponse
+  /*
+   * The agent tasks of a peer (D17): the six protocol operations it grants, one channel each. A
+   * window reaches no other agent task operation of a peer (`override`, `continue`, `openRun` and
+   * `tool` stay on the computer that runs the task).
+   */
+  'remote:agent-tasks-list': (endpointId: string) => RemoteAgentTaskAnswer<'agentTasks.list'>
+  'remote:agent-tasks-read': (endpointId: string, body: RemoteControlRequestBody<'agentTasks.read'>) => RemoteAgentTaskAnswer<'agentTasks.read'>
+  'remote:agent-tasks-answer': (endpointId: string, body: RemoteControlRequestBody<'agentTasks.answer'>) => RemoteAgentTaskAnswer<'agentTasks.answer'>
+  'remote:agent-tasks-permission': (endpointId: string, body: RemoteControlRequestBody<'agentTasks.permission'>) => RemoteAgentTaskAnswer<'agentTasks.permission'>
+  'remote:agent-tasks-cancel': (endpointId: string, body: RemoteControlRequestBody<'agentTasks.cancel'>) => RemoteAgentTaskAnswer<'agentTasks.cancel'>
+  'remote:agent-tasks-open-in-terminal': (endpointId: string, body: RemoteControlRequestBody<'agentTasks.openInTerminal'>) => RemoteAgentTaskAnswer<'agentTasks.openInTerminal'>
   'remote:sessions-create': (
     remoteEndpointId: string,
     spec: SessionCreateSpec,
@@ -87,5 +98,8 @@ export interface WindowRemoteInvokeMap {
     attachId: string,
   ) => RemoteControlStepResult<TerminalClipboardPaste>
 }
+
+type RemoteAgentTaskAnswer<K extends 'agentTasks.list' | 'agentTasks.read' | 'agentTasks.answer' | 'agentTasks.permission' | 'agentTasks.cancel'
+  | 'agentTasks.openInTerminal'> = RemoteControlStepResult<RemoteControlResponseBody<K>>
 
 export type WindowRemoteCall = { [K in keyof WindowRemoteInvokeMap]: { method: K; args: Parameters<WindowRemoteInvokeMap[K]> } }[keyof WindowRemoteInvokeMap]

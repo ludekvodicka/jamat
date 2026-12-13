@@ -127,7 +127,7 @@ export class SessionReference {
    * would resolve it may not be this one.
    */
   private static boundDirectoryOf(directory: SessionInfo['directory']): string | null {
-    if (directory.mode === 'project') return directory.projectPath
+    if (directory.mode === 'project') return directory.cwd ?? directory.projectPath
     else if (directory.mode === 'adHoc') return directory.path
     else if (directory.mode === 'default') return null
     else throw new Error(`Unknown session directory: ${JSON.stringify(directory)}`)

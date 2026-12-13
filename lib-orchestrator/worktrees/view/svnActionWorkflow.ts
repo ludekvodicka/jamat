@@ -1,5 +1,5 @@
 import { FinishProjection } from '../finish/finishProjection'
-import { WorktreeWords } from './worktreeWords'
+import { WorktreeWords, type WorktreeActionEndingOptions } from './worktreeWords'
 import { SvnCommitMessageCheck } from '../../svn/svnCommitMessageCheck'
 import { basename, resolve } from 'node:path'
 
@@ -63,7 +63,7 @@ export class SvnActionWorkflow {
   static readonly roundsMaxConst = 10
   static readonly stepsMaxConst = 20
 
-  static of(record: SessionRecord, action: SessionRecordSvnAction, runs: RunsOf, live: SessionLiveState = { kind: 'known', sessions: [] }): SessionWorkflowInfo {
+  static of(record: SessionRecord, action: SessionRecordSvnAction, runs: RunsOf, live: SessionLiveState = { kind: 'known', sessions: [] }, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowInfo {
     const driven = action.kind !== 'update-main' && record.worktreeLifecycle?.execution !== undefined
     const passes = FinishProjection.shownPasses(record, action) ?? []
     // From the action, not the lifecycle: a closed action in the history holds no lifecycle (UA1-J13-5).
@@ -75,12 +75,14 @@ export class SvnActionWorkflow {
     // A lifecycle Finish records no stage time: its current step began with its open svn run, or else
     // when the last done step ended, not when the Finish started (023's removal read 4 h).
     // A closed lifecycle Finish in the action history has no stage time either.
-    const open = driven ? FinishProjection.openRunOf(record) : undefined
+    // An UPDATE saves its `runId` only after the svn command ended, so its running step reads the open run too.
+    const updating = action.kind === 'update-main' && action.stage === 'updating' && action.needs === undefined && action.runId === undefined
+    const open = driven || updating ? FinishProjection.openRunOf(record) : undefined
     const stageAt = open?.startedAt ?? Math.max(action.startedAt, ...passes.map((pass) => pass.endedAt))
     // A retried removal runs no svn step; its current attempt began when the removal wrote it.
     const removalAt = driven && action.stage === 'removing' ? action.removalAt : undefined
-    const current = SvnActionWorkflow.currentOf(record, { ...action, ...driven ? { runId: action.runId ?? open?.runId } : {},
-      stageAt: action.stageAt ?? removalAt ?? SvnActionWorkflow.runStartOf(action, runs) ?? stageAt }, runs)
+    const current = SvnActionWorkflow.currentOf(record, { ...action, ...driven || updating ? { runId: action.runId ?? open?.runId } : {},
+      stageAt: (updating ? open?.startedAt : undefined) ?? action.stageAt ?? removalAt ?? SvnActionWorkflow.runStartOf(action, runs) ?? stageAt }, runs)
     const verifying = driven ? FinishProjection.verifyingOf(record) : null
     if (verifying !== null) for (const step of current) {
       Object.assign(step, SvnActionWorkflow.publicationNamed)
@@ -134,6 +136,8 @@ export class SvnActionWorkflow {
       const step = rounds.flatMap((round) => round.steps).at(-1)
       if (step !== undefined) step.body = SvnActionWorkflow.liveBodyOf(live)
     }
+    const ineligibleNote = driven && record.worktreeLifecycle?.step === 'reviewing' && endingOptions?.continueOffer?.ok === false
+      ? ` Continue in main copy unavailable: ${endingOptions.continueOffer.reason}.` : ''
     return {
       ...(driven && (record.worktreeLifecycle!.step === 'reviewing' || record.worktreeLifecycle!.environment?.pending === true) ? {
         validation: { cwd: action.root, checks: record.worktreeLifecycle!.preparation?.checks ?? 'pending',
@@ -148,12 +152,12 @@ export class SvnActionWorkflow {
       summary: preparing || unchecked ? 'Preparing the synced review'
         : action.needs !== undefined ? action.needs.kind === 'worker-busy' ? action.needs.reason : `Waits for you: ${action.needs.reason}`
         : SvnActionWorkflow.failureOf(action) ?? (driven && record.worktreeLifecycle?.step === 'reviewing'
-          ? SvnActionWorkflow.incomingOf(record) ?? 'Validate the prepared application, then review and publish the whole verified change set'
+          ? (SvnActionWorkflow.incomingOf(record) ?? 'Validate the prepared application, then review and publish the whole verified change set') + ineligibleNote
         : verifying !== null ? `Verifying the publication${verifying.revision === null ? '' : ` r${verifying.revision}`}` : idleWait ?? SvnActionWorkflow.runningSummaryOf(action)),
       open: true,
       rounds,
       actions: action.kind !== 'update-main' && record.worktreeLifecycle?.execution !== undefined && record.worktreeLifecycle.phase !== 'landed'
-        ? WorktreeWords.actions(record.worktreeLifecycle)
+        ? WorktreeWords.actions(record.worktreeLifecycle, endingOptions)
         : SvnActionWorkflow.actionsOf(action, SvnActionWorkflow.liveBodyOf(live).sessions, LandedRows.landingOf(record) !== null, mounts, SvnActionWorkflow.removableLandedOf(record)),
     }
   }
@@ -351,7 +355,7 @@ export class SvnActionWorkflow {
   private static currentOf(record: SessionRecord, action: SessionRecordSvnAction, runs: RunsOf): PlannedStep[] {
     const conflicts = SvnActionWorkflow.conflictWaitOf(action)
     const needs = action.needs
-    if (conflicts === null || needs === undefined) return [SvnActionWorkflow.runningOf(action, runs)]
+    if (conflicts === null || needs === undefined) return [SvnActionWorkflow.runningOf(record, action, runs)]
     if (action.stage === 'fixing')
       return [{
         ...SvnActionWorkflow.namedOf('fixing', undefined),
@@ -403,7 +407,7 @@ export class SvnActionWorkflow {
     return `${count} conflict${count === 1 ? '' : 's'}`
   }
 
-  private static runningOf(action: SessionRecordSvnAction, runs: RunsOf): PlannedStep {
+  private static runningOf(record: SessionRecord, action: SessionRecordSvnAction, runs: RunsOf): PlannedStep {
     const needs = action.needs
     const runId = SvnActionStages.isRun(action.stage) ? action.runId : undefined
     const failed = SvnActionWorkflow.failureOf(action) !== null
@@ -413,7 +417,8 @@ export class SvnActionWorkflow {
     else if (action.retryAt !== undefined) detail = 'the working copy is locked; svn update runs again shortly'
     else if (action.kind === 'update-main' && action.stage === 'recording' && (action.updateProtection?.before.length ?? 0) > 0)
       detail = SvnConflictWords.olderOf(action.updateProtection!.before)
-    else detail = runId === undefined ? '' : runs(runId)?.title ?? ''
+    // An svn command has no record of its own, only its entry on the parent.
+    else detail = runId === undefined ? '' : runs(runId)?.title ?? record.scriptRuns?.find((run) => run.runId === runId)?.title ?? ''
     // `worker-busy` resumes automatically when the worker stops (UA1-J14-4), so it is not a wait for the person.
     const waitsForPerson = needs !== undefined && needs.kind !== 'worker-busy'
     return {

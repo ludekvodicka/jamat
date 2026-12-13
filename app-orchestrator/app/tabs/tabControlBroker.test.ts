@@ -107,6 +107,7 @@ class TabControlHarness {
       },
       lastActivePanel: () => this.activePanel(this.windows.lastFocusedWorkspace().windowId),
       focus: async (panelId) => { await this.broker.focus(panelId) },
+      inBackground: (operation) => this.broker.inBackground(operation),
       autoSwitchEnabled: () => activateSessionOnCommit,
       idleMilliseconds: () => this.idleMilliseconds,
       returnEnabled: () => returnToPreviousSessionAfterCommit,
@@ -394,16 +395,15 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
       h.clock = 300_001
 
       await h.queueReview('third', 'three')
+
+      // In another application the next review comes into its tab without raising the window.
+      const two = await h.command(4)
+      expect(two).toMatchObject({ panelId: 'second', activate: true, ...(move === 'other-app' ? { raise: false } : {}) })
+      h.acceptReview(two)
       if (move === 'other-app') {
-        await h.settled()
-        expect(h.windows.published).toHaveLength(4)
         h.windows.focusedWindowId = windowId
         h.attention.personActive()
       }
-
-      const two = await h.command(4)
-      expect(two).toMatchObject({ panelId: 'second', activate: true })
-      h.acceptReview(two)
       h.finishReview('two')
       const three = await h.command(5)
       expect(three).toMatchObject({ panelId: 'third', activate: true })
@@ -498,10 +498,11 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.session('original')
     await h.queueReview('first', 'one')
     h.acceptReview(await h.command(1))
-    h.clock = 300_001
     await h.queueReview('second', 'two')
     h.finishReview('one')
     h.acceptReview(await h.command(3))
+    // The return window counts from the last review coming forward.
+    h.clock = 300_001 + h.clock
     h.finishReview('two')
     await h.settled()
     expect(h.windows.published).toHaveLength(4)
@@ -559,6 +560,8 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     await h.queueReview('second', 'two')
     await h.queueReview('third', 'three')
     h.idleMilliseconds = 30_000
+    // Past the quiet time, so finishing 'one' brings the next review forward at once.
+    h.clock = 60_000
     h.finishReview('one')
     const next = await h.command(4)
     h.acknowledge('main', next, { kind: 'failed', detail: 'The renderer cannot activate the review' })
@@ -771,7 +774,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.acknowledge('main', command, { kind: 'focused', panelId: 'original' })
   })
 
-  it('waits while another application is in front and comes forward when a workspace takes the focus', async () => {
+  it('brings a review into its tab without raising any window while another application is in front, and returns after the commit', async () => {
     const h = new TabControlHarness()
     h.session('commit')
     h.session('original', 'holder')
@@ -779,15 +782,14 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     h.windows.focusedWindowId = null
     h.status('editing')
     await h.openReview({}, false)
-    await h.settled()
-    expect(h.windows.published).toHaveLength(1)
-    expect(h.windows.focused).toEqual([])
-
-    h.windows.focusedWindowId = 'holder'
-    h.attention.personActive()
     const shown = await h.command(1)
-    expect(shown).toMatchObject({ kind: 'open-commit', panelId: 'commit', activate: true })
+    expect(shown).toMatchObject({ kind: 'open-commit', panelId: 'commit', activate: true, raise: false })
+    expect(h.windows.focused).toEqual([])
     h.acceptReview(shown)
+
+    h.windows.focusedWindowId = 'main'
+    h.windows.lastFocusedWindowId = 'main'
+    h.attention.personActive()
     h.status('committed')
     h.broker.commitsChanged()
     const command = await h.command(2)
@@ -968,6 +970,22 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
     expect(harness.windows.focused).toEqual(['main'])
   })
 
+  it('asks the owning renderer to put the caret in the tab for a focus with caret', async () => {
+    const harness = new TabControlHarness()
+    harness.index.claimOpen('holder', {
+      panelId: 'terminal:session-1',
+      key: 'terminal',
+      title: 'Project - 001',
+      params: { sessionId: 'session-1' },
+      sessionId: 'session-1',
+    })
+    const focusPromise = harness.broker.focus('terminal:session-1', { caret: true })
+    const focusCommand = await harness.command(0)
+    expect(focusCommand).toMatchObject({ kind: 'focus-panel', panelId: 'terminal:session-1', caret: true })
+    harness.acknowledge('holder', focusCommand, { kind: 'focused', panelId: 'terminal:session-1' })
+    await expect(focusPromise).resolves.toMatchObject({ ok: true })
+  })
+
   it('focuses and closes a tab through its owning renderer', async () => {
     const harness = new TabControlHarness()
     harness.index.claimOpen('holder', {
@@ -980,6 +998,7 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
 
     const focusPromise = harness.broker.focus('terminal:session-1')
     const focusCommand = await harness.command(0)
+    expect(focusCommand).not.toHaveProperty('caret')
     harness.acknowledge('holder', focusCommand, {
       kind: 'focused',
       panelId: 'terminal:session-1',
@@ -1436,6 +1455,15 @@ it.each([false, true])('opens a snap-in through its owner, existing: %s', async 
   harness.acknowledge(windowId, command, { kind: 'snapin-opened', panelId: 'snapin:review-todos' })
   expect(await opened).toEqual({ ok: true, value: { kind: 'snapin-opened', panelId: 'snapin:review-todos', windowId } })
   expect(harness.windows.focused).toEqual([windowId])
+})
+
+it('opens a scoped snap-in tab with its scope in the panel id and the command', async () => {
+  const harness = new TabControlHarness()
+  const opened = harness.broker.openSnapin('review-todos', 'Project todos', 'p1')
+  const command = await harness.command()
+  expect(command).toMatchObject({ kind: 'open-snapin', panelId: 'snapin:review-todos:p1', snapinKind: 'review-todos', scope: 'p1' })
+  harness.acknowledge('main', command, { kind: 'snapin-opened', panelId: 'snapin:review-todos:p1' })
+  expect(await opened).toEqual({ ok: true, value: { kind: 'snapin-opened', panelId: 'snapin:review-todos:p1', windowId: 'main' } })
 })
 
 it('records a semantic task once and does not let a failed observer block the local open', async () => {

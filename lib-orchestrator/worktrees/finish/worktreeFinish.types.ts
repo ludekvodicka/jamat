@@ -13,8 +13,8 @@ export interface WorktreeFinisher {
    * on an ended session once they passed.
    */
   readonly ownsChecks: boolean
-  /** A review gate before this manager stops the session or starts checks. */
-  prepare?(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ ready: boolean }>>
+  /** A review gate before this manager stops the session or starts checks; `deferAccept` withholds clearing `changes` until gates pass. */
+  prepare?(sessionId: string, press: SessionFinishPress, options?: { deferAccept?: boolean }): Promise<SessionsOpResult<{ ready: boolean; accept?: () => Promise<SessionsOpResult> }>>
   /** The press; `actionId` names an action that goes on after the answer, null for an ending already done. */
   finish(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null }>>
   /**

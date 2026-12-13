@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest'
 
 import type { SessionRecord, SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
 import { SessionWorkflows } from '../../sessionManager/worktreeSessionRuntime'
+import { AgentTaskResults } from '../../agentTasks/agentTaskResults'
+import { FakeDriver } from '../../agentTasks/fixtures/fakeDriver'
+import { WorktreeAgentTasks } from '../worktreeAgentTasks'
 import { SvnWaitHelper } from './svnWaitHelper'
 
 describe('lib-orchestrator/sessionManager/lifecycle/svnWaitHelper', () => {
@@ -33,7 +36,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWaitHelper', () => {
     const set = { readAt: 1, baseRevision: 1, revision: 2, entries: [entry], more: 0, waited: true as const }
     const conflict = action({ stage: 'fixing', needs: { kind: 'conflict', reason: '1 conflict needs you', at: 5 }, conflictSet: set })
     expect(SvnWaitHelper.offered(conflict)).toBe(false)
-    expect(SvnWaitHelper.offered({ ...conflict, conflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: ['take-incoming' as const] }] } }))
+    expect(SvnWaitHelper.offered({ ...conflict, conflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: [] }] } }))
       .toBe(true)
   })
 
@@ -67,17 +70,41 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWaitHelper', () => {
     expect(brief).toContain('`jamat-v3 sessions conflicts --session-id s1 --config-identity cfg-1 --channel production`')
   })
 
-  it('forks the Claude worker that ran in the worktree, else starts the worker\'s agent there, as a child of the session', () => {
+  it('drafts a solve-wait task in the worktree with the worker as parent and no gate, asking shell use and taking questions', () => {
     const briefFile = 'L:/logs/s1/a1-help.md'
-    const claude = record({ agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'n1' }, transcriptCwd: worktreeConst })
-    expect(SvnWaitHelper.specOf(claude, { root: worktreeConst, briefFile })).toMatchObject({
-      kind: 'agent', directory: { mode: 'adHoc', path: worktreeConst },
-      agent: { agentId: 'claude', mode: 'fork', forkParentId: 'n1' }, parent: { sessionId: 's1', kind: 'worker' }, title: 'Solve 014-fix-login',
+    const draft = SvnWaitHelper.draftOf(record({ agent: { agentId: 'codex', launchMode: 'new' } }), { root: worktreeConst, briefFile })
+    expect(draft).toEqual({
+      kind: 'solve-wait', title: 'Solve 014-fix-login', cwd: worktreeConst, readableDirs: ['L:/logs/s1'],
+      prompt: SvnWaitHelper.promptOf(briefFile), questions: true, tools: [],
+      policy: { shell: 'ask', writes: 'any', approvals: 'ask' }, result: { kind: 'solve-wait' }, input: 'trusted',
+      link: { parentSessionId: 's1', terminal: { parent: { sessionId: 's1', kind: 'worker' } } },
     })
-    const codex = record({ agent: { agentId: 'codex', launchMode: 'new' } })
-    const spec = SvnWaitHelper.specOf(codex, { root: worktreeConst, briefFile })
-    expect(spec).toMatchObject({ agent: { agentId: 'codex', mode: 'new' }, parent: { sessionId: 's1', kind: 'worker' } })
-    expect(spec.agent?.initialPrompt).toContain(briefFile)
-    expect(spec.agent?.initialPrompt).not.toContain('\n')
+    expect(draft.link.terminal.scriptOf).toBeUndefined()
+    expect(draft.prompt).toContain(briefFile)
+  })
+
+  it('runs in the directory of the worker below the worktree so its conversation forks, never in a nested worktree or outside', async () => {
+    const below = `${worktreeConst}/src`
+    expect(SvnWaitHelper.cwdOf(record({ directory: { mode: 'adHoc', path: below } }), worktreeConst)).toBe(below)
+    expect(SvnWaitHelper.cwdOf(record({ directory: { mode: 'adHoc', path: `${worktreeConst}/.worktrees/015-other` } }), worktreeConst)).toBe(worktreeConst)
+    expect(SvnWaitHelper.cwdOf(record({ directory: { mode: 'adHoc', path: 'Q:/Work/Other' } }), worktreeConst)).toBe(worktreeConst)
+    const claude = record({ directory: { mode: 'adHoc', path: below }, agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'n1', nativeSessionIdSource: 'claude-statusline' } })
+    const proposal = await WorktreeAgentTasks.propose(claude, SvnWaitHelper.draftOf(claude, { root: worktreeConst, briefFile: 'L:/b.md' }),
+      { capabilitiesOf: () => FakeDriver.allCapabilitiesConst, effortFor: () => undefined, yoloFor: () => false, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }, 'fallback')
+    expect(proposal).toEqual({ ok: true, value: { agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'fork', nativeSessionId: 'n1' } } })
+  })
+
+  it('asks the four answers in the order of the solve-wait result, which a validated result keeps for the pane', () => {
+    const current = action({ needs: { kind: 'check-failed', reason: 'The check lint did not pass', at: 5 } })
+    const brief = SvnWaitHelper.briefOf({ title: 'T', sessionId: 's1', action: current, need: current.needs!, workflow: null,
+      logOf: () => '', cli: 'jamat-v3', instance: { configIdentity: 'cfg-1', channel: 'production' } })
+    const asked = [...brief.matchAll(/^\d\. `(\w+)`: /gm)].map((match) => match[1])
+    expect(asked).toEqual(['cause', 'changed', 'nextPress', 'avoidance'])
+    const results = new AgentTaskResults()
+    WorktreeAgentTasks.registerResults(results)
+    const nonce = AgentTaskResults.nonce()
+    const checked = results.validate('solve-wait', { avoidance: 'nothing', turnNonce: nonce, nextPress: 'Finish again', changed: 'src/a.ts: typo', cause: 'lint failed' }, nonce)
+    expect(checked.ok && Object.keys(checked.value)).toEqual(asked)
+    expect(brief).toContain('The person then presses Finish again.')
   })
 })

@@ -257,11 +257,19 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
         antigravity: { yolo: false },
       })
       const claude = fieldOf(view, "Claude")
-      const codex = fieldOf(view, "Codex")
+      expect(claude.value).toBe("")
+      expect(claude.placeholder).toBe("opus (default)")
+      expect(view.container.textContent).toContain("Left empty, Jamat starts Claude with opus.")
 
-      expect([claude.value, codex.value]).toEqual(["", ""])
-      expect(claude.placeholder).toBe("agent's own default")
-      expect(view.container.textContent).toContain("starts on its own default")
+      const codex = fieldOf(view, "Codex")
+      expect(codex.value).toBe("")
+      expect(codex.placeholder).toBe("gpt-6.2-astra (default)")
+      expect(view.container.textContent).toContain("Left empty, Jamat starts Codex with gpt-6.2-astra.")
+
+      const antigravity = fieldOf(view, "Antigravity")
+      expect(antigravity.value).toBe("")
+      expect(antigravity.placeholder).toBe("gemini-4-neon-high (default)")
+      expect(view.container.textContent).toContain("Left empty, Jamat starts Antigravity with gemini-4-neon-high.")
     })
 
     it("shows a stored model and saves only the one that moved", async () =>
@@ -357,7 +365,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     {
       const { view } = await mount({
         claude: { yolo: false, model: "opus" },
-        codex: { yolo: false, model: "gpt-5.6-sol" },
+        codex: { yolo: false, model: "gpt-6.2-astra" },
         antigravity: { yolo: false },
       })
 
@@ -367,7 +375,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       selectProvider(view, "Codex")
       expect(detailsOf(view)).toEqual([
         "272k context · effort: low, medium, high, xhigh, max, ultra"
-          + " · Latest frontier agentic coding model.",
+          + " · Our most capable model for complex coding and professional work.",
       ])
 
       // A model nobody in the list names is still storable, so the line is silent rather than wrong.
@@ -439,7 +447,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     {
       const { view } = await mount({
         claude: { yolo: false, model: "claude-haiku-4-5-20251001" },
-        codex: { yolo: false, model: "gpt-5.6-sol" },
+        codex: { yolo: false, model: "gpt-6.2-astra" },
         antigravity: { yolo: false },
       })
       const claude = selectOf(view, "Claude")
@@ -449,7 +457,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
       expect(claude.disabled).toBe(true)
       expect(view.container.textContent).toContain("takes no effort level")
 
-      // Only the 5.6 models take `ultra`, and Codex answers 400 on a level its model refuses.
+      // Astra/Sol take `ultra` while Luna does not, and Codex answers 400 on an unsupported level.
       const codex = selectOf(view, "Codex")
       expect(levelsOf(codex)).toEqual(["low", "medium", "high", "xhigh", "max", "ultra"])
       expect(codex.disabled).toBe(false)
@@ -566,6 +574,59 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     await act(() => { fireEvent.click(view.getByText("Save")); return Promise.resolve() })
 
     expect(saved).toEqual([{ claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } }])
+  })
+
+  describe("agent language", () =>
+  {
+    it("renders loaded language, saves trimmed value, clears to absent key, and resets to empty", async () =>
+    {
+      const { saved, view } = await mount({
+        claude: { yolo: false },
+        codex: { yolo: false },
+        antigravity: { yolo: false },
+        agentLanguage: "Czech",
+      })
+      const input = view.getByLabelText("Agent language") as HTMLInputElement
+      expect(input.value).toBe("Czech")
+      expect(input.placeholder).toBe("English (default)")
+
+      fireEvent.change(input, { target: { value: "  German (formal)  " } })
+      await act(() => { fireEvent.click(view.getByText("Save")); return Promise.resolve() })
+      expect(saved).toEqual([{
+        claude: { yolo: false },
+        codex: { yolo: false },
+        antigravity: { yolo: false },
+        agentLanguage: "German (formal)",
+      }])
+      expect(input.value).toBe("German (formal)")
+
+      fireEvent.change(input, { target: { value: "" } })
+      await act(() => { fireEvent.click(view.getByText("Save")); return Promise.resolve() })
+      expect(saved[1]).toEqual({
+        claude: { yolo: false },
+        codex: { yolo: false },
+        antigravity: { yolo: false },
+      })
+      expect("agentLanguage" in (saved[1] as object)).toBe(false)
+
+      fireEvent.change(input, { target: { value: "Slovak" } })
+      fireEvent.click(view.getByText("Reset to default"))
+      expect(input.value).toBe("")
+    })
+
+    it("surfaces a refusal alert when saving an invalid character in agentLanguage", async () =>
+    {
+      const { view } = await mount(
+        { claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } },
+        "agentLanguage must be single-line text up to 60 characters without control characters, quotes or < > | & ^ %",
+      )
+      const input = view.getByLabelText("Agent language") as HTMLInputElement
+      fireEvent.change(input, { target: { value: "Czech<script>" } })
+      await act(() => { fireEvent.click(view.getByText("Save")); return Promise.resolve() })
+
+      expect(view.getByRole("alert").textContent).toContain("agentLanguage")
+      expect(input.value).toBe("Czech<script>")
+    })
   })
 
 })

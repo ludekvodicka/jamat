@@ -1,5 +1,5 @@
 import { ErrorText } from '../../shared/errorText'
-import type { SnapinDefinition, SnapinContext, SnapinItem, AttemptRecord, LaunchSpec } from '../shared/snapinContract'
+import type { SnapinDefinition, SnapinContext, SnapinItem, AttemptRecord, LaunchSpec, SnapinPressAnswer, SnapinPressRequest } from '../shared/snapinContract'
 import { WorktreeEnding } from '../shared/worktreeEnding'
 import type { SnapinKindValues, SnapinField, PassMode } from '../snapinsApi.types'
 import { TodoFiles } from './todoFiles'
@@ -95,7 +95,9 @@ export class ReviewTodosSnapin implements SnapinDefinition {
     return ordered
   }
 
-  async press(): ReturnType<SnapinDefinition['press']> { return { ok: false, code: 'unknown-action' } }
+  async press(_ctx: SnapinContext, _values: SnapinKindValues, request: SnapinPressRequest): Promise<SnapinPressAnswer> {
+    return { kind: 'refused', code: 'unknown-action', detail: `Unknown action ${request.actionId}` }
+  }
 
   private mode(values: SnapinKindValues, key: string): PassMode {
     const mode = typeof values.modes === 'object' ? values.modes[key] : undefined

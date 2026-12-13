@@ -14,3 +14,11 @@
 }
 .jamat-attention:hover { color: var(--color-text-1); }
 .jamat-attention--urgent { color: var(--color-danger); }
+/* Fixed width while the seconds tick, so the items to its right never move. */
+.jamat-attention-timing {
+  min-width: 20ch;
+  font-family: var(--font-mono);
+  color: var(--color-text-2);
+  text-align: right;
+  white-space: nowrap;
+}

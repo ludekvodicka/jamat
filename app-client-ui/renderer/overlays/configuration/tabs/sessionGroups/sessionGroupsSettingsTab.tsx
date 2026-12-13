@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import type { SessionGroup, SessionGroupDefinition } from "../../../../../shared/sessionsGroupsState"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { SettingsPage, SettingsPageHeader, SettingsSaveBar } from "../../settingsPrimitives"
 import "./sessionGroupsSettings.css"
 import {
   SessionGroupsSettingsEffects,
@@ -15,14 +16,6 @@ import {
 
 /**
  * The sections of the sessions tree: add one, name it, order it, take it away.
- *
- * Sessions and Pinned are in the list and can be MOVED, which is the point of having them here: the
- * order decides which sections a person reads above their own work and which below, and that answer
- * is different for different people. Neither can be removed - Sessions is the absence of a group and
- * Pinned is what the pin surfaces write - so both draw their name instead of a field.
- *
- * It saves itself, and only when Save is pressed. Leaving the card discards, and the window asks
- * that question; this tab answers only the part it owns, which is whether there is anything to lose.
  */
 export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JSX.Element
 {
@@ -32,13 +25,9 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
   const reportedDirty = useRef(false)
   const dirtyChange = useRef(props.onDirtyChange)
   dirtyChange.current = props.onDirtyChange
-  /*
-   * Which row is waiting for a yes. Here and not in the model: what it costs is already on screen -
-   * the section goes, and every session filed in it is drawn under Sessions again - so this is a
-   * second click rather than a state the card has to carry through a load or a save.
-   */
   const [removing, setRemoving] = useState<SessionGroup | null>(null)
   const [newTitle, setNewTitle] = useState("")
+  const [addProblem, setAddProblem] = useState<string | null>(null)
 
   const [ports] = useState<SessionGroupsSettingsPorts>(() =>
   {
@@ -69,94 +58,136 @@ export function SessionGroupsSettingsTab(props: ConfigurationTabProps): React.JS
 
   const groups = state.buffer
   const problem = SessionGroupsSettingsModel.problemOf(state)
+  const modified = SessionGroupsSettingsModel.isModified(state)
+
+  const addGroup = (): void =>
+  {
+    if (groups === null || newTitle.trim().length === 0)
+      return
+    const beforeCount = groups.length
+    ports.dispatch({ input: "add", title: newTitle })
+    if ((stateRef.current.buffer?.length ?? 0) === beforeCount)
+    {
+      setAddProblem("Enter a group name containing letters or digits so a CLI id can be created.")
+      return
+    }
+    setAddProblem(null)
+    setNewTitle("")
+  }
+
   return (
-    <div className="jamat-configuration-session-groups">
+    <SettingsPage
+      className="jamat-configuration-session-groups"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Workspace"
+          title="Session groups"
+          description="Order of sections in the sessions tree. Empty sections stay hidden; CLI ids are fixed at creation."
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={modified}
+          saving={state.saving !== null}
+          canSave={modified && problem === null}
+          resetLabel="Restore defaults"
+          resetDisabled={groups === null || state.saving !== null}
+          validationMessage={problem !== null ? "Fix validation error" : null}
+          onReset={() =>
+          {
+            setRemoving(null)
+            ports.dispatch({ input: "reset" })
+          }}
+          onDiscard={state.loaded !== null
+            ? () =>
+            {
+              setRemoving(null)
+              ports.dispatch({ input: "loaded", value: state.loaded! })
+            }
+            : undefined}
+          onSave={() => ports.dispatch({ input: "save" })}
+        />
+      )}
+    >
       {state.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{state.problem}</p>
       )}
-      <ConfigurationSection title="Sessions tree sections">
-        <p className="jamat-configuration-session-groups__note">
-          The sessions tree draws one section per group, top to bottom in this order. A section with
-          nothing in it is not drawn at all, so an empty group costs nothing but this row. Sessions
-          and Pinned are here to be moved: where they sit decides which sections you read above your
-          own work and which below, and neither can be renamed or removed. The id beside each name
-          is what <code>--group</code> takes on the command line; it is fixed when the group is made.
-        </p>
+      <ConfigurationSection
+        title="Sessions tree sections"
+        description="Built-in sections (Pinned, Sessions) can be reordered to control what sits above or below your own groups."
+      >
         {groups === null
           ? <p className="jamat-configuration-session-groups__note">Reading config.json…</p>
           : (
-              <ul className="jamat-configuration-session-groups__rows">
-                {groups.map((definition, index) => (
-                  <SessionGroupRow
-                    definition={definition}
-                    first={index === 0}
-                    key={definition.id}
-                    last={index === groups.length - 1}
-                    ports={ports}
-                    removing={removing === definition.id}
-                    onRemoving={setRemoving}
-                  />
-                ))}
-              </ul>
+              <>
+                <div className="jamat-configuration-session-groups__header" aria-hidden="true">
+                  <span>Section name</span>
+                  <span>CLI --group</span>
+                  <span className="jamat-configuration-session-groups__header-order">Order</span>
+                  <span>Action</span>
+                </div>
+                <ul className="jamat-configuration-session-groups__rows">
+                  {groups.map((definition, index) => (
+                    <SessionGroupRow
+                      definition={definition}
+                      first={index === 0}
+                      key={definition.id}
+                      last={index === groups.length - 1}
+                      ports={ports}
+                      removing={removing === definition.id}
+                      onRemoving={setRemoving}
+                    />
+                  ))}
+                </ul>
+              </>
             )}
         <div className="jamat-configuration-session-groups__add">
           <input
             className="jamat-configuration-session-groups__title jamat-configuration-session-groups__add-field"
             value={newTitle}
             aria-label="Name of the new group"
-            placeholder="New group"
+            placeholder="New group name…"
             disabled={groups === null}
-            onChange={(event) => setNewTitle(event.target.value)}
+            onChange={(event) =>
+            {
+              setNewTitle(event.target.value)
+              if (addProblem !== null)
+                setAddProblem(null)
+            }}
+            onKeyDown={(event) =>
+            {
+              if (event.key === "Enter")
+              {
+                event.preventDefault()
+                addGroup()
+              }
+            }}
           />
           <button
             className="jamat-configuration__button"
             disabled={groups === null || newTitle.trim().length === 0}
             type="button"
-            onClick={() =>
-            {
-              ports.dispatch({ input: "add", title: newTitle })
-              setNewTitle("")
-            }}
+            onClick={addGroup}
           >
             Add group
           </button>
         </div>
+        {addProblem !== null && (
+          <p className="jamat-configuration-session-groups__refusal" role="status">{addProblem}</p>
+        )}
+        <p className="jamat-configuration-session-groups__note">
+          The id beside each name is what <code>--group</code> takes on the command line.
+        </p>
       </ConfigurationSection>
       {problem !== null && (
         <p className="jamat-configuration-session-groups__refusal" role="status">{problem}</p>
       )}
-      <div className="jamat-configuration__actions">
-        <button
-          className="jamat-configuration__button"
-          disabled={groups === null || state.saving !== null}
-          type="button"
-          onClick={() => ports.dispatch({ input: "reset" })}
-        >
-          Restore defaults
-        </button>
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          disabled={!SessionGroupsSettingsModel.isModified(state)
-            || state.saving !== null
-            || problem !== null}
-          type="button"
-          onClick={() => ports.dispatch({ input: "save" })}
-        >
-          {state.saving !== null ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
+    </SettingsPage>
   )
 }
 
 /**
- * One section, and every row draws the same five cells whether or not it can be edited: the name,
- * the id, the two arrows and the last button. That is what keeps the fields one length and the
- * buttons in one line - a row that left a cell out pulled everything after it sideways.
- *
- * A fixed row carries a disabled field rather than text for the same reason. It says "this name is
- * here and is not yours to retype", which is what is true, and it occupies the column exactly as a
- * field does.
+ * One section row with five fixed grid children so columns align across built-in and custom rows.
  */
 function SessionGroupRow(props: {
   definition: SessionGroupDefinition
@@ -204,26 +235,43 @@ function SessionGroupRow(props: {
       >
         ↓
       </button>
-      {/* The cell stands empty on a fixed row rather than closing up, so the column survives it. */}
       {fixed
-        ? <span />
-        : <button
-            className={props.removing
-              ? "jamat-configuration__button jamat-configuration__button--danger"
-              : "jamat-configuration__button"}
-            type="button"
-            aria-label={props.removing
-              ? `Remove ${definition.title} and unfile its sessions`
-              : `Remove ${definition.title}`}
-            onClick={() =>
-            {
-              if (!props.removing) return props.onRemoving(definition.id)
-              ports.dispatch({ input: "remove", id: definition.id })
-              props.onRemoving(null)
-            }}
-          >
-            {props.removing ? "Confirm" : "Remove"}
-          </button>}
+        ? <span className="jamat-configuration-session-groups__locked">Built-in</span>
+        : props.removing
+          ? (
+            <div className="jamat-configuration-session-groups__confirm-cell">
+              <button
+                className="jamat-configuration__button jamat-configuration__button--danger"
+                type="button"
+                aria-label={`Remove ${definition.title} and unfile its sessions`}
+                onClick={() =>
+                {
+                  ports.dispatch({ input: "remove", id: definition.id })
+                  props.onRemoving(null)
+                }}
+              >
+                Confirm
+              </button>
+              <button
+                className="jamat-configuration__button jamat-configuration-session-groups__cancel"
+                type="button"
+                aria-label="Cancel removal"
+                onClick={() => props.onRemoving(null)}
+              >
+                ×
+              </button>
+            </div>
+          )
+          : (
+            <button
+              className="jamat-configuration__button"
+              type="button"
+              aria-label={`Remove ${definition.title}`}
+              onClick={() => props.onRemoving(definition.id)}
+            >
+              Remove
+            </button>
+          )}
     </li>
   )
 }

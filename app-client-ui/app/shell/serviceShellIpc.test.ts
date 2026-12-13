@@ -144,6 +144,18 @@ describe("app-client-ui/app/shell/serviceShellIpc", () =>
     expect(store.loadShownWhenRemote()).toEqual(["session:one"])
   })
 
+  it("loads and sets favorite session marks from any workspace window and refuses invalid keys or unknown senders", async () =>
+  {
+    service.initialize()
+    expect(await invoke("state:set-session-favorite", "session:one", true)).toEqual({ ok: true, value: true })
+    expect(await invokeFrom(holderSender, "state:set-session-favorite", "session:two", true)).toEqual({ ok: true, value: true })
+    expect(await invokeFrom(holderSender, "state:load-session-favorites")).toEqual({ ok: true, value: ["session:one", "session:two"] })
+    expect(await invokeFrom(unknownSender, "state:load-session-favorites")).toMatchObject({ ok: false })
+    expect(await invokeFrom(unknownSender, "state:set-session-favorite", "session:three", true)).toMatchObject({ ok: false })
+    expect(await invoke("state:set-session-favorite", "category:nodejs", true)).toMatchObject({ ok: false })
+    expect(store.loadSessionFavorites()).toEqual(["session:one", "session:two"])
+  })
+
   it("saves collapsed session groups for main alone and refuses invalid ids or unknown senders", async () =>
   {
     service.initialize()

@@ -107,9 +107,12 @@ describe("UsagePanel", () =>
     expect(await screen.findByText("85%")).toBeTruthy()
   })
 
-  it("switches the burn window across short, last-reset and multi-cycle ranges", async () =>
+  it("defaults every quota card to the 28d burn window and switches across short, last-reset and multi-cycle ranges", async () =>
   {
     render(<UsagePanel />)
+    expect(await screen.findByText("last 28d")).toBeTruthy()
+    expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "claude", burnWindow: "28d" }))
+    fireEvent.click(screen.getByRole("button", { name: "3h" }))
     expect(await screen.findByText("last 3h")).toBeTruthy()
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "claude", burnWindow: "3h" }))
     fireEvent.click(screen.getByRole("button", { name: "Last reset" }))
@@ -118,8 +121,30 @@ describe("UsagePanel", () =>
     fireEvent.click(screen.getByRole("button", { name: "7d" }))
     expect(await screen.findByText("last 7d")).toBeTruthy()
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "claude", burnWindow: "7d" }))
-    fireEvent.click(screen.getByRole("button", { name: "28d" }))
-    expect(await screen.findByText("last 28d")).toBeTruthy()
+  })
+
+  it("defaults the 28d burn window across all enabled agent cards", async () =>
+  {
+    const multiAgentSnapshot = {
+      ...snapshot,
+      pools: [
+        snapshot.pools[0],
+        { agentId: "codex", weeklyRemaining: 60, weeklyCapacity: 100, sessionRemaining: 0, sessionCapacity: 100, weeklyKnown: 1, sessionKnown: 0, accountCount: 1, weeklyLeftPercent: 60 },
+        { agentId: "antigravity", weeklyRemaining: 80, weeklyCapacity: 100, sessionRemaining: 0, sessionCapacity: 100, weeklyKnown: 1, sessionKnown: 0, accountCount: 1, weeklyLeftPercent: 80 },
+      ],
+      accounts: [
+        ...snapshot.accounts,
+        { key: { agentId: "codex", accountId: "main" }, label: "Main", enabled: true, accountState: "active", source: "poll", estimated: null, capacity: { weight: 1, tier: null },
+          state: { kind: "ok", fetchedAt: 1, windows: [{ durationMinutes: 10080, usedPercent: 40, resetsAt: null }] } },
+        { key: { agentId: "antigravity", accountId: "main" }, label: "Main", enabled: true, accountState: "active", source: "poll", estimated: null, capacity: { weight: 1, tier: null },
+          state: { kind: "ok", fetchedAt: 1, windows: [{ durationMinutes: 10080, usedPercent: 20, resetsAt: null }] } },
+      ],
+    }
+    read.mockImplementation((operation: string) => Promise.resolve({ ok: true, value: operation === "usage.get" ? multiAgentSnapshot : operation === "usage.callers" ? callers : series }))
+    render(<UsagePanel />)
+    expect(await screen.findAllByText("last 28d")).toHaveLength(3)
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "claude", burnWindow: "28d" }))
+    expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "codex", burnWindow: "28d" }))
+    expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "antigravity", burnWindow: "28d" }))
   })
 })

@@ -1,30 +1,25 @@
-import { basename } from 'node:path'
+import { basename, dirname, resolve } from 'node:path'
 
 import type { SvnConflictKind, SvnConflictOption, SvnLogEntry } from '../../svn/svn.types'
-import { SvnConflictShapes } from '../../svn/svnConflictShapes'
-import type { SessionRecord, SvnActionConflictEntry, SvnActionConflictSet } from '../../sessionManager/worktreeSessionRecords'
+import type { SvnActionConflictEntry, SvnActionConflictSet } from '../../sessionManager/worktreeSessionRecords'
 import { SessionScriptDefinitions } from '../../sessionManager/worktreeSessionScripts'
-import type { SessionCreateSpec } from '../../sessionManager/sessionManagerApi.types'
-import type { SessionInternalMarks } from '../worktreeLifecycle.types'
+import { WorktreeAgentTasks, type WorktreeAgentTaskDraft } from '../worktreeAgentTasks'
 import { SvnConflictWords } from './svnConflictWords'
-import { SvnResolverLauncher } from './svnResolverLauncher'
 
-/** What a brief is written from: the session, its working copy, the set, the other commits and the CLI line. */
+/** What a brief is written from: the session, its working copy, the set and the other commits. */
 export interface SvnMergerBriefInput {
   title: string
   root: string
   set: SvnActionConflictSet
   /** The commits the update brought, oldest first. */
   log: readonly SvnLogEntry[]
-  /** The command line of this client's Jamat CLI, `RunTools.agentCli`. */
-  cli: string
 }
 
 /**
- * The interactive Claude merger of an SVN Finish: what it is started as and what it is told. It runs
- * in the worktree, decides each path the rules left and settles it with one
- * `jamat-v3 sessions resolve-conflict --self` call; Jamat runs every svn write. It forks the worker's
- * Claude conversation by the resolver's rule, so it knows why each change was made.
+ * The merger of an SVN Finish: the agent task it runs as and what it is told (D16). It runs in the
+ * worktree, decides each path the rules left and settles it with one `conflict_decide` call with its
+ * reason; Jamat runs every svn write. The proposal forks the worker's conversation where its driver
+ * takes the task (D15), so it knows why each change was made.
  */
 export class SvnMergerLauncher {
   static readonly idleLimitMilliseconds = 20 * 60_000
@@ -46,7 +41,7 @@ export class SvnMergerLauncher {
    * clock moved, so a drive writes the record only on a change (a write each poll rewrote the records
    * file every 2 s).
    */
-  static fallback(state: import('../worktreeState').WorktreeLifecycle, idle: boolean, at: number, lastLookAt?: number): {
+  static fallback(state: import('../worktreeState').WorktreeLifecycle, idle: boolean, at: number, lastLookAt?: number, workerLost = false): {
     action: 'wait' | 'merger' | 'person'; progress: NonNullable<import('../worktreeState').WorktreeLifecycle['conflictProgress']>; changed: boolean
   } {
     const settled = state.syncConflictSet?.entries.filter((entry) => entry.state === 'settled').length ?? 0
@@ -60,13 +55,13 @@ export class SvnMergerLauncher {
     let progress: NonNullable<import('../worktreeState').WorktreeLifecycle['conflictProgress']>
     if (previous === undefined || previous.settled !== settled || previous.owner !== owner)
       progress = { generation, owner, settled, observedAt: at, idle, milliseconds: 0 }
-    else if (owner === 'merger' || previous.idle && idle && continuous) progress = previous
+    else if (owner === 'merger' || (!previous.idle && !idle) || (previous.idle && idle && continuous)) progress = previous
     else progress = { ...previous, observedAt: at, idle, milliseconds: previous.milliseconds + (previous.idle && continuous ? Math.max(0, at - previous.observedAt) : 0) }
     const changed = progress !== previous
     const elapsed = progress.milliseconds + (progress.owner === 'merger' || progress.idle ? Math.max(0, at - progress.observedAt) : 0)
     if (state.step !== 'worker-resolving' || !state.syncConflictSet?.entries.some((entry) => entry.state !== 'settled')) return { action: 'wait', progress, changed }
     if (progress.owner === 'worker') {
-      if (state.wait?.kind === 'worker-lost' || elapsed >= SvnMergerLauncher.idleLimitMilliseconds)
+      if (workerLost || state.wait?.kind === 'worker-lost' || elapsed >= SvnMergerLauncher.idleLimitMilliseconds)
         return { action: 'merger', progress: { ...progress, owner: 'merger', observedAt: at, milliseconds: 0 }, changed: true }
       return { action: 'wait', progress, changed }
     }
@@ -90,37 +85,39 @@ export class SvnMergerLauncher {
   /** Lines of one message the brief quotes. */
   private static readonly messageLinesConst = 12
 
-  /** The worker's Claude conversation when it ran in this worktree, else a fresh Claude; never print mode. */
-  static specOf(parent: SessionRecord, input: { root: string; briefFile: string }): SessionCreateSpec {
-    const prompt = SvnMergerLauncher.promptOf(input.briefFile)
-    const title = `Merge conflicts ${basename(input.root)}`
-    const fork = SvnResolverLauncher.forkOf(parent, input.root)
-    return fork === null
-      ? { kind: 'agent', directory: { mode: 'adHoc', path: input.root }, agent: { agentId: 'claude', mode: 'new', initialPrompt: prompt }, title }
-      : {
-        kind: 'agent',
-        directory: { mode: 'adHoc', path: fork.cwd },
-        agent: { agentId: 'claude', mode: 'fork', forkParentId: fork.nativeSessionId, initialPrompt: prompt },
-        title,
-      }
+  /**
+   * The merger task without whom it runs on (the proposal adds that, D15): shell deny, writes only the
+   * paths an agent may settle, `conflict_decide` and questions, the brief's folder and the action's
+   * saved copies readable, the brief file named in the prompt. A hand-off terminal keeps the merger's
+   * run link and, for Claude, its merger rights.
+   */
+  static draftOf(input: { parentId: string; root: string; set: SvnActionConflictSet; briefFile: string; savedDir: string }): WorktreeAgentTaskDraft {
+    const paths = input.set.entries.filter(SvnMergerLauncher.forAgent).map((entry) => resolve(input.root, entry.path))
+    return {
+      kind: 'svn-merger',
+      title: `Merge conflicts ${basename(input.root)}`,
+      cwd: input.root,
+      readableDirs: [dirname(input.briefFile), input.savedDir],
+      prompt: SvnMergerLauncher.promptOf(input.briefFile),
+      questions: true,
+      tools: ['conflict_decide'],
+      policy: { shell: 'deny', writes: { paths: [...new Set(paths)] }, approvals: 'ask' },
+      result: { kind: WorktreeAgentTasks.svnMergeSummaryKindConst },
+      input: 'trusted',
+      link: { parentSessionId: input.parentId,
+        terminal: { scriptOf: SessionScriptDefinitions.linkOf(input.parentId, 'after', 'svn-merge', 'merger'), permission: 'merger' } },
+    }
   }
 
-  /** Interactive (no `oneShot`), with the merger's rights, a run of the action gate. */
-  static marksOf(parentId: string, runId: string): SessionInternalMarks {
-    return { sessionId: runId, permission: 'merger', scriptOf: SessionScriptDefinitions.linkOf(parentId, 'after', 'svn-merge', 'merger') }
-  }
-
-  /** One line: it travels as a command-line argument, and cmd.exe cuts one at its first newline. */
   static promptOf(briefFile: string): string {
     return `svn update in this working copy stopped on conflicts that Jamat's rules could not settle. Read ${briefFile} `
-      + 'and settle every path it gives you, each with the one resolve-conflict call it names. Never run svn.'
+      + 'and settle every path it gives you, each with one conflict_decide call and your reason. You cannot run commands; '
+      + 'Jamat runs every svn write. When every path is settled, report a short summary.'
   }
 
-  /** Whether an agent may settle the entry: delegated by the person, or its shape admits a lossless agent option. */
+  /** Whether an agent may settle the entry: it is open and Jamat can run one of its options; every admitted option is the agent's. */
   static forAgent(entry: SvnActionConflictEntry): boolean {
-    return entry.state !== 'settled'
-      && (entry.agentAuthorized === true && entry.options.length > 0
-        || SvnConflictShapes.agentOf(entry.shape) && SvnMergerLauncher.agentOptionsOf(entry).length > 0)
+    return entry.state !== 'settled' && entry.options.length > 0
   }
 
   /**
@@ -145,7 +142,7 @@ export class SvnMergerLauncher {
       '',
       '## What is left for you',
       '',
-      ...agent.length === 0 ? ['Nothing.', ''] : agent.flatMap((entry) => SvnMergerLauncher.agentBlockOf(entry, input.cli,
+      ...agent.length === 0 ? ['Nothing.', ''] : agent.flatMap((entry) => SvnMergerLauncher.agentBlockOf(entry,
         input.set.entries.some((other) => other !== entry && other.path === entry.path))),
       ...person.length === 0 ? [] : [
         '## Left for the person',
@@ -155,19 +152,21 @@ export class SvnMergerLauncher {
         ...person.map(SvnMergerLauncher.personLineOf),
         '',
       ],
-      ...input.set.more > 0 ? [`${input.set.more} more conflicts are not listed here; \`${input.cli} sessions conflicts --self\` lists the set as it stands.`, ''] : [],
+      ...input.set.more > 0 ? [`${input.set.more} more conflicts are not listed here; the person settles them.`, ''] : [],
       '## What the other commits say',
       '',
       ...input.log.length === 0 ? ['svn log named no commit.'] : SvnMergerLauncher.logLinesOf(input.log),
       '',
       '## Rules',
       '',
-      '- Never run svn or svnadmin: no commit, update, revert, resolve or add. Jamat refuses them and runs every svn write itself.',
+      '- You cannot run commands: no svn, no build, no tests. Jamat runs every svn write itself.',
       '- Edit only the files listed under "What is left for you". Create, delete or rename no other file.',
-      '- Settle each path with exactly one `resolve-conflict` call once its file is as it should be. Each call answers how many are left;',
-      '  after the last one Jamat stops you and goes on with the Finish.',
-      '- Keep mine drops what the other commit brought in; only the person chooses it, in the window, unless the person delegated that path above (where keep-mine is listed).',
-      `- \`${input.cli} sessions conflicts --self\` lists the conflicts as they stand now.`,
+      '- Settle each path with exactly one `conflict_decide` call once its file is as it should be, with a short reason. Each call',
+      '  answers how many are left; after the last one Jamat ends your task and goes on with the Finish.',
+      '- Every listed option is yours, Keep mine and Take incoming too: Jamat saved both sides first, and the person sees each decision',
+      '  with its reason, may choose the other side of a file, and reviews the result before the commit. Keep what both sides meant',
+      '  wherever the files allow it.',
+      '- When a choice depends on what the person meant, ask them with `operator_ask`.',
       '',
     ]
     return lines.join('\n')
@@ -182,8 +181,8 @@ export class SvnMergerLauncher {
   }
 
   /** `named`: the path holds another conflict too, so the call names this one's kind. */
-  private static agentBlockOf(entry: SvnActionConflictEntry, cli: string, named: boolean): string[] {
-    const options = SvnMergerLauncher.agentOptionsOf(entry)
+  private static agentBlockOf(entry: SvnActionConflictEntry, named: boolean): string[] {
+    const options = entry.options
     const info = SvnConflictWords.infoOf(entry)
     const word = (option: SvnConflictOption): string => info.options.find((candidate) => candidate.id === option)?.note ?? ''
     const left = SvnMergerLauncher.leftOf(entry)
@@ -199,7 +198,7 @@ export class SvnMergerLauncher {
         `- ${SvnConflictWords.optionWordOf(option)}: ${word(option)}`,
         '',
         '  ```',
-        `  ${SvnMergerLauncher.callOf(cli, entry.path, option, named ? entry.kind : undefined)}`,
+        `  ${SvnMergerLauncher.decideOf(entry.path, option, named ? entry.kind : undefined)}`,
         '  ```',
         '',
       ]),
@@ -250,15 +249,8 @@ export class SvnMergerLauncher {
     ]
   }
 
-  /** The options an agent may choose: every admitted option when delegated by the person, else those that drop nothing incoming. */
-  private static agentOptionsOf(entry: SvnActionConflictEntry): SvnConflictOption[] {
-    return entry.agentAuthorized === true ? [...entry.options]
-      : entry.options.filter((option) => SvnConflictShapes.agentOption(entry.shape, entry.kind, option, entry.facts.properties))
-  }
-
-  /** The exact line the merger runs; a path outside plain characters is quoted for Claude's shell. */
-  static callOf(cli: string, path: string, option: SvnConflictOption, kind?: SvnConflictKind): string {
-    const argument = /^[A-Za-z0-9._/@+-]+$/.test(path) ? path : `'${path.replace(/'/g, `'\\''`)}'`
-    return `${cli} sessions resolve-conflict --self --path ${argument}${kind === undefined ? '' : ` --kind ${kind}`} --option ${option}`
+  /** The exact `conflict_decide` input that settles the path; the reason is the merger's own. */
+  static decideOf(path: string, option: SvnConflictOption, kind?: SvnConflictKind): string {
+    return `conflict_decide ${JSON.stringify({ path, ...kind === undefined ? {} : { kind }, option, reason: '<why>' })}`
   }
 }

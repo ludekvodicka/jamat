@@ -17,7 +17,7 @@ export class VersioningSettingsEffects
   static async run(
     effect: VersioningSettingsEffect,
     ports: VersioningSettingsPorts,
-    field: VersioningSettingsField = "mode",
+    field?: VersioningSettingsField,
   ): Promise<void>
   {
     if (effect.effect === "load")

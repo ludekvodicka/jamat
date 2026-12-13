@@ -50,6 +50,26 @@ describe('source Finish review binding', () => {
       selection: ['Q:/source/file'], message: 'Reviewed', messageSource: 'unknown', acknowledgedFindings: undefined, reviewed: { 'Q:/source/file': 'hash' } })
   })
 
+  it('admits an approval that keeps the worktree only while Finish offers that press, and passes it on', async () => {
+    const f = fixture()
+    const keep = { ...f.request, agreement: { keepWorktree: true as const } }
+    expect(await f.access.start(f.draft, keep, ['Q:/source/file'], { 'Q:/source/file': 'hash' })).toMatchObject({ ok: false, code: 'stale' })
+    expect(f.finishWorktreeSession).not.toHaveBeenCalled()
+    f.section.actions.push({ id: 'finish-again', requiresCommit: true, keepWorktree: true } as typeof f.section.actions[number])
+    expect(await f.access.start(f.draft, keep, ['Q:/source/file'], { 'Q:/source/file': 'hash' })).toMatchObject({ ok: true })
+    expect(f.finishWorktreeSession).toHaveBeenCalledWith('session', expect.objectContaining({ choice: 'commit', keepWorktree: true }))
+  })
+
+  it('admits ending continue only when Finish offered it, and refuses otherwise', async () => {
+    const f = fixture()
+    const cont = { ...f.request, agreement: { ending: 'continue' as const } }
+    expect(await f.access.start(f.draft, cont, ['Q:/source/file'], { 'Q:/source/file': 'hash' })).toMatchObject({ ok: false, code: 'stale' })
+    expect(f.finishWorktreeSession).not.toHaveBeenCalled()
+    f.section.actions.push({ id: 'finish-again', requiresCommit: true, ending: 'continue' } as typeof f.section.actions[number])
+    expect(await f.access.start(f.draft, cont, ['Q:/source/file'], { 'Q:/source/file': 'hash' })).toMatchObject({ ok: true })
+    expect(f.finishWorktreeSession).toHaveBeenCalledWith('session', expect.objectContaining({ choice: 'commit', ending: 'continue' }))
+  })
+
   it('marks a matching kept message, without relabelling a newer edit or another scope', () => {
     const f = fixture()
     const list = vi.fn(() => [{ sessionId: 'session', actionId: 'kept', message: 'Reviewed', messageSource: 'kept-attempt', removal: 'kept', at: 100, worktreePath: 'Q:/source' }])

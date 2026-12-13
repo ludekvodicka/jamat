@@ -1,11 +1,38 @@
 import { useEffect, useState } from "react"
-import type { PassMode, SnapinAction, SnapinSection } from "../../../lib-orchestrator/snapins/snapinsApi.types"
+import type { PassMode, SnapinAction, SnapinPressValue, SnapinSection } from "../../../lib-orchestrator/snapins/snapinsApi.types"
+import { CardsSection } from "./sections/cardsSection"
+import { ChoicesSection, SearchSection } from "./sections/choicesSection"
+import { FormSection } from "./sections/formSection"
+import { HeaderSection } from "./sections/headerSection"
+import { ProgressSection } from "./sections/progressSection"
+import { StatsSection } from "./sections/statsSection"
+import { TableSection } from "./sections/tableSection"
+import "./snapins.css"
 
-export function SectionViews({ sections, onPress }: { sections: SnapinSection[]; onPress: (actionId: string, itemKeys?: string[]) => void }): React.JSX.Element
+export type SnapinOpens = NonNullable<SnapinAction["opens"]>
+
+export function SectionViews({ sections, onPress, onOpen }: {
+  sections: SnapinSection[]
+  onPress: (actionId: string, itemKeys?: string[], value?: SnapinPressValue) => void
+  onOpen: (opens: SnapinOpens) => void
+}): React.JSX.Element
 {
   const [selected, setSelected] = useState<string[]>([])
-  const selectable = sections.flatMap((section) => section.kind === "items" ? section.groups.flatMap((group) => group.items.filter((item) => item.selectable).map((item) => item.key)) : [])
+  const selectable = sections.flatMap((section) =>
+  {
+    switch (section.kind)
+    {
+      case "items": return section.groups.flatMap((group) => group.items.filter((item) => item.selectable).map((item) => item.key))
+      case "table": return section.rows.filter((row) => row.selectable).map((row) => row.key)
+      default: return []
+    }
+  })
   useEffect(() => { setSelected((keys) => keys.filter((key) => selectable.includes(key))) }, [sections])
+  function act(action: SnapinAction, keys?: string[]): void
+  {
+    if (action.opens) onOpen(action.opens)
+    else onPress(action.id, keys)
+  }
   function actions(actions: SnapinAction[], itemKey?: string): React.JSX.Element
   {
     return <div className="snapins__actions">{actions.map((action) =>
@@ -19,14 +46,15 @@ export function SectionViews({ sections, onPress }: { sections: SnapinSection[];
         default: throw new Error(`Unknown action scope ${String(action.scope satisfies never)}`)
       }
       return <button type="button" key={action.id} className={`snapins__action snapins__action--${action.tone}`}
-        disabled={keys?.length === 0} onClick={() => onPress(action.id, keys)}>{action.label}</button>
+        disabled={keys?.length === 0 && !action.opens} onClick={() => act(action, keys)}>{action.label}</button>
     })}</div>
   }
   return <>{sections.map((section, index) =>
   {
     switch (section.kind)
     {
-      case "notice": return <p key={index} className={`snapins__notice snapins__notice--${section.tone}`} role={section.tone === "error" ? "alert" : "status"}>{section.text}</p>
+      case "notice": return <div key={index} className={`snapins__notice snapins__notice--${section.tone}`} role={section.tone === "error" ? "alert" : "status"}>
+        <span>{section.text}</span>{section.actions && actions(section.actions)}</div>
       case "items": return <section key={index} aria-label="Items">
         {actions(section.actions)}
         {section.groups.map((group, groupIndex) => <section key={groupIndex} className="snapins__group" aria-label={group.title}>
@@ -44,10 +72,20 @@ export function SectionViews({ sections, onPress }: { sections: SnapinSection[];
           </li>)}</ul>
         </section>)}
       </section>
-      case "progress": return <dl key={index} className="snapins__progress" aria-label="Progress">{section.rows.map((row, rowIndex) => <div key={rowIndex}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}</dl>
+      case "progress": return <ProgressSection key={index} section={section} actions={actions} />
       case "log": return <ol key={index} className="snapins__log" aria-label="Log">{section.lines.map((line, lineIndex) => <li key={lineIndex} className={`snapins__log--${line.level}`}>
         <time dateTime={new Date(line.at).toISOString()}>{new Date(line.at).toLocaleTimeString()}</time> {line.text}
       </li>)}</ol>
+      case "header": return <HeaderSection key={index} section={section} onAction={(action) => act(action)} actions={actions} />
+      case "choices": return <ChoicesSection key={index} section={section} onPick={(value) => onPress(section.actionId, undefined, value)} />
+      case "search": return <SearchSection key={index} section={section} onText={(text) => onPress(section.actionId, undefined, text)} />
+      case "stats": return <StatsSection key={index} section={section} />
+      case "table": return <TableSection key={index} section={section} selected={selected} onSelect={setSelected}
+        onAction={(action) => act(action)} onCell={(press) => onPress(press.actionId, press.itemKeys)} actions={actions} />
+      case "form": return <FormSection key={index} section={section}
+        onAction={(action, values) => { if (action.opens) onOpen(action.opens); else onPress(action.id, undefined, values) }} />
+      case "cards": return <CardsSection key={index} section={section}
+        onPick={(picker, cardKey, value) => onPress(picker.actionId, [cardKey], value)} actions={actions} />
       default: throw new Error(`Unknown snap-in section ${JSON.stringify(section satisfies never)}`)
     }
   })}</>

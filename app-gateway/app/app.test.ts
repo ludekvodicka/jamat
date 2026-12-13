@@ -1,11 +1,10 @@
-import assert from 'node:assert/strict'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, mock, test } from 'node:test'
+import { afterEach, beforeEach, expect, test, vi } from 'vitest'
 import { GatewayApp } from './app'
 import { GatewayAppHub } from './appHub'
 import { GatewayLock } from './gatewayLock'
@@ -39,14 +38,14 @@ test('gateway records a main hang and exits after 30 seconds without heartbeat',
     app.start()
     parent.emit('message', { data: { type: 'initialize', identity: { configIdentity: 'test', channel: 'development', stateDirectory: directory } } })
     for (let attempt = 0; attempt < 100 && parent.messages.at(-1)?.type !== 'ready'; attempt++) await setTimeout(10)
-    assert.equal(parent.messages.at(-1)?.type, 'ready')
+    expect(parent.messages.at(-1)?.type).toBe('ready')
     clock = 30000
     app.checkParent()
     await app.stop(1)
-    assert.deepEqual(exits, [1])
+    expect(exits).toStrictEqual([1])
     const records = readdirSync(join(directory, 'perf')).filter(name => name.endsWith('.jsonl'))
       .flatMap(name => readFileSync(join(directory, 'perf', name), 'utf8').trim().split('\n').map(line => JSON.parse(line)))
-    assert.ok(records.some(record => record.kind === 'hang' && record.target === 'main' && record.ms === 30000))
+    expect(records.some(record => record.kind === 'hang' && record.target === 'main' && record.ms === 30000)).toBeTruthy()
     const replacement = new GatewayLock(join(directory, 'gateway.lock'))
     await replacement.acquire()
     await replacement.release()
@@ -63,12 +62,12 @@ test('native suspend preserves the gateway beyond 30 seconds but cannot suppress
   at = 91_000
   parent.emit('message', { data: { type: 'heartbeat', seq: 1 } })
   app.checkParent()
-  assert.deepEqual(exits, [])
+  expect(exits).toStrictEqual([])
   at += 29_999; app.checkParent()
-  assert.deepEqual(exits, [])
+  expect(exits).toStrictEqual([])
   at += 1; app.checkParent()
   await app.stop(1)
-  assert.deepEqual(exits, [1])
+  expect(exits).toStrictEqual([1])
 })
 
 test('parent close exits the gateway and a held identity refuses a second gateway', async () => {
@@ -76,9 +75,9 @@ test('parent close exits the gateway and a held identity refuses a second gatewa
   const first = new GatewayLock(join(directory, 'gateway.lock')), second = new GatewayLock(join(directory, 'gateway.lock'))
   try {
     await first.acquire()
-    await assert.rejects(second.acquire(), /already owns/)
+    await expect(second.acquire()).rejects.toThrow(/already owns/)
     await second.release()
-    await assert.rejects(second.acquire(), /already owns/)
+    await expect(second.acquire()).rejects.toThrow(/already owns/)
     await first.release()
     await second.acquire()
     await second.release()
@@ -87,7 +86,7 @@ test('parent close exits the gateway and a held identity refuses a second gatewa
     app.start()
     parent.emit('close')
     await app.stop(0)
-    assert.deepEqual(exits, [0])
+    expect(exits).toStrictEqual([0])
   } finally { await first.release(); await second.release(); rmSync(directory, { recursive: true, force: true }) }
 })
 
@@ -97,8 +96,8 @@ test('concurrent dead-owner reclaimers grant the identity to exactly one gateway
   try {
     writeFileSync(file, JSON.stringify({ pid: 2147483647, token: randomUUID() }))
     const results = await Promise.allSettled(locks.map(lock => lock.acquire()))
-    assert.equal(results.filter(result => result.status === 'fulfilled').length, 1)
-    assert.equal(results.filter(result => result.status === 'rejected').length, 7)
+    expect(results.filter(result => result.status === 'fulfilled').length).toBe(1)
+    expect(results.filter(result => result.status === 'rejected').length).toBe(7)
     await Promise.all(locks.map(lock => lock.release()))
     const next = new GatewayLock(file)
     await next.acquire()
@@ -114,36 +113,37 @@ test('a throwing parent port cannot prevent cleanup or produce an unhandled reje
   parent.emit('message', { data: { type: 'unexpected' } })
   await setTimeout(0)
   await app.stop(1)
-  assert.deepEqual(exits, [1])
+  expect(exits).toStrictEqual([1])
 })
 
 for (const smoke of [false, true]) test(`gateway enables receipts only for private smoke initialization: ${smoke}`, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'gateway-smoke-'))
   const parent = new Parent(), app = new GatewayApp(parent, build, () => {})
   const privatePort = Object.assign(new Parent(), { start() {}, close() {} })
-  const sent = mock.method(SmokeForwardTrace, 'sent', (message: ProcessMessage, stateDirectory: string) => {
-    assert.equal(privatePort.messages.at(-1), message, 'Receipt follows successful direct orchestration send')
-    assert.equal(stateDirectory, directory)
+  const sent = vi.spyOn(SmokeForwardTrace, 'sent').mockImplementation((message: ProcessMessage, stateDirectory: string) => {
+    expect(privatePort.messages.at(-1), 'Receipt follows successful direct orchestration send').toBe(message)
+    expect(stateDirectory).toBe(directory)
   })
   try {
     app.start()
     parent.emit('message', { data: { type: 'initialize', smoke,
       identity: { configIdentity: 'test', channel: 'development', stateDirectory: directory } } })
     for (let attempt = 0; attempt < 100 && parent.messages.at(-1)?.type !== 'ready'; attempt++) await setTimeout(10)
-    assert.equal(parent.messages.at(-1)?.type, 'ready')
+    expect(parent.messages.at(-1)?.type).toBe('ready')
     parent.emit('message', { data: { type: 'orchestrator-port' }, ports: [privatePort] })
-    sent.mock.resetCalls()
+    sent.mockClear()
     const calls = (app as unknown as { hub: { calls: ProcessCalls } }).hub.calls
     const result = calls.call('peer-work', 'execute', [{ connectionId: 'c' }, { requestId: 'r', operation: 'projects.list' }])
     const request = privatePort.messages.at(-1)
-    assert(request?.type === 'call')
-    assert.equal(parent.messages.some(message => message.type === 'call' && message.target === 'peer-work'), false)
-    assert.equal(sent.mock.callCount(), smoke ? 1 : 0)
+    expect(request?.type === 'call').toBeTruthy()
+    if (!request || request.type !== 'call') throw new Error('Expected call message')
+    expect(parent.messages.some(message => message.type === 'call' && message.target === 'peer-work')).toBe(false)
+    expect(sent).toHaveBeenCalledTimes(smoke ? 1 : 0)
     privatePort.emit('message', { data: { type: 'reply', id: request.id, ok: true, value: null } })
     await result
   } finally {
     await app.stop(0)
-    sent.mock.restore()
+    sent.mockRestore()
     rmSync(directory, { recursive: true, force: true })
   }
 })
@@ -153,18 +153,18 @@ test('gateway stopped receipts preserve the lease owner result, including failed
     const directory = mkdtempSync(join(tmpdir(), 'gateway-stop-receipt-'))
     const parent = new Parent(), exits: number[] = []
     const app = new GatewayApp(parent, build, code => exits.push(code))
-    const result = mock.method(GatewayAppHub.prototype, 'leaseRelease', () => leaseRelease)
+    const result = vi.spyOn(GatewayAppHub.prototype, 'leaseRelease').mockImplementation(() => leaseRelease)
     try {
       app.start()
       parent.emit('message', { data: { type: 'initialize', identity: { configIdentity: 'test', channel: 'development', stateDirectory: directory } } })
       for (let attempt = 0; attempt < 100 && parent.messages.at(-1)?.type !== 'ready'; attempt++) await setTimeout(10)
-      assert.equal(parent.messages.at(-1)?.type, 'ready')
+      expect(parent.messages.at(-1)?.type).toBe('ready')
       await app.stop(0)
-      assert.deepEqual(parent.messages.at(-1), { type: 'stopped', process: 'gateway', leaseRelease })
-      assert.deepEqual(exits, [0])
+      expect(parent.messages.at(-1)).toStrictEqual({ type: 'stopped', process: 'gateway', leaseRelease })
+      expect(exits).toStrictEqual([0])
       const replacement = new GatewayLock(join(directory, 'gateway.lock'))
       await replacement.acquire()
       await replacement.release()
-    } finally { result.mock.restore(); await app.stop(0); rmSync(directory, { recursive: true, force: true }) }
+    } finally { result.mockRestore(); await app.stop(0); rmSync(directory, { recursive: true, force: true }) }
   }
 })

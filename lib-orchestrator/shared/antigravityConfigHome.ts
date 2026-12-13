@@ -34,6 +34,10 @@ export class AntigravityConfigHome {
     return join(AntigravityConfigHome.resolve(home), 'conversations', `${nativeSessionId}.db`)
   }
 
+  static presenceLockFile(home: string | undefined, nativeSessionId: string): string {
+    return join(AntigravityConfigHome.resolve(home), 'presence', `${nativeSessionId}.lock`)
+  }
+
   static annotationFile(home: string | undefined, nativeSessionId: string): string {
     return join(AntigravityConfigHome.resolve(home), 'annotations', `${nativeSessionId}.pbtxt`)
   }

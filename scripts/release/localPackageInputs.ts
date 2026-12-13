@@ -13,7 +13,7 @@ export class LocalPackageInputs {
     'app-client-ui/tsconfig.json', 'app-client-ui/tsconfig.node.json',
     'app-client-ui/tsconfig.web.json', 'app-client-ui/scripts/gatewayBuildPlugin.ts',
     'app-client-ui/scripts/restartPredecessor.ts', 'app-client-ui/scripts/devRestartQuiet.ts',
-    'app-host', 'app-launcher', 'app-codex', 'app-gateway', 'app-orchestrator', 'lib-orchestrator',
+    'app-host', 'app-launcher', 'app-codex', 'app-mcp', 'app-gateway', 'app-orchestrator', 'lib-orchestrator',
     'mdext-renderer/renderer', 'mdext-renderer/USAGE.md', 'mdext-renderer/reference.md',
     'mdext-renderer/svg-style.md', 'mdext-renderer/validate.mjs', 'mdext-renderer/examples',
     'skills', 'app-client-cli', 'configs/remarkable-sidecar', 'scripts/release',

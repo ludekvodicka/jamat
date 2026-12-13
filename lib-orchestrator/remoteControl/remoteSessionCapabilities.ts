@@ -25,6 +25,8 @@ export class RemoteSessionCapabilities {
       return 'Source files are unsupported'
     if (request.operation === 'items.open' && request.body.item.kind === 'task' && !peer.capabilities.includes('session-workspace.tasks'))
       return 'Source tasks are unsupported'
+    if (request.operation === 'files.request' && request.body.kind === 'save' && !peer.capabilities.includes('session-workspace.edit'))
+      return 'Editing source files is unsupported'
     return null
   }
 }

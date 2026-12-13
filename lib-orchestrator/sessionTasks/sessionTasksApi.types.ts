@@ -29,7 +29,8 @@ export interface SessionSubagentRow {
 
 export type SessionShellState = 'running' | 'done' | 'failed' | 'killed' | 'unfinished'
 
-export type SessionShellCommandKind = 'agent' | 'command'
+/** `agent` starts a coding agent, `server` a long-running dev instance, `command` anything else. */
+export type SessionShellCommandKind = 'agent' | 'server' | 'command'
 
 /** A background shell the session's own agent started; a sub-agent's own shells are not listed. */
 export interface SessionShellRow {
@@ -48,6 +49,20 @@ export interface SessionShellRow {
 }
 
 export type SessionTaskRow = SessionSubagentRow | SessionShellRow
+
+/**
+ * What runs inside one session now, counted from its listing: `agents` are running sub-agents,
+ * `agentShells` background shells that start a coding agent, `servers` those that start a dev
+ * instance. Every other running shell is `awaitedCommands` when the agent started it after the
+ * person's latest prompt, and `commands` when it is older.
+ */
+export interface SessionRunningWork {
+  agents: number
+  agentShells: number
+  servers: number
+  awaitedCommands: number
+  commands: number
+}
 
 /** What the session's own snapshot says about it at the time of the listing. */
 export interface SessionTaskParentState {

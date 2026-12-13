@@ -35,6 +35,7 @@ export interface RemoteWorkflowReview {
   workflowId: string
   revision: number
   actionId: 'finish-again'
-  agreement: { acknowledgeSetup?: string; confirmWorking?: true; overrideChecks?: true }
+  /** `ending` (or legacy `keepWorktree`): the approval belongs to the offered press with that Finish ending. */
+  agreement: { acknowledgeSetup?: string; confirmWorking?: true; overrideChecks?: true; ending?: import('../worktrees/worktreeExecution').FinishEnding; keepWorktree?: true }
 }
 

@@ -1,8 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { AgentTaskState } from '../../../lib-orchestrator/agentTasks/agentTasksApi.types'
+import { AgentTaskAttentionSource } from './agentTaskAttentionSource'
 import { CommitAttentionSource } from './commitAttentionSource'
 import { MergeAttentionSource } from './mergeAttentionSource'
+import { RemoteInboundSessions } from './remoteInboundSessions'
 import { SessionWaitAttentionSource } from './sessionWaitAttentionSource'
 import { SessionAttention } from './sessionAttention'
 import type { TabPanelOwner } from '../../../lib-orchestrator/shared/tabRequestPort.types'
@@ -64,9 +67,9 @@ describe('app-orchestrator/app/attention sources', () => {
 
     reconciled = true
     const items = source.read()
-    expect(items.map(({ key, kind, sessionId, panelId, title }) => ({ key, kind, sessionId, panelId, title }))).toEqual([
-      { key: 'commit:d1', kind: 'commit-review', sessionId: 's1', panelId: 'panel-s1', title: 'App · 001' },
-      { key: 'commit:remote:r1', kind: 'commit-review', sessionId: 'rs1', panelId: 'panel-remote', title: 'Peer · 001' },
+    expect(items.map(({ key, kind, sessionId, panelId, title, remote }) => ({ key, kind, sessionId, panelId, title, remote }))).toEqual([
+      { key: 'commit:d1', kind: 'commit-review', sessionId: 's1', panelId: 'panel-s1', title: 'App · 001', remote: undefined },
+      { key: 'commit:remote:r1', kind: 'commit-review', sessionId: 'rs1', panelId: 'panel-remote', title: 'Peer · 001', remote: true },
     ])
     expect(await items[0]!.show()).toBe('panel-s1')
     expect(showLocal).toHaveBeenCalledWith(expect.objectContaining({ draftId: 'd1' }), 'App · 001')
@@ -188,6 +191,43 @@ describe('app-orchestrator/app/attention sources', () => {
     expect(await items[0]!.show()).toBe('wf:s-setup')
     expect(await items[1]!.show()).toBe('sess:s-waiting')
   })
+
+  it('AgentTaskAttentionSource raises one item per agent task waiting on the person, gone once it runs again', async () => {
+    const tasks = [
+      { taskId: 't-wait', title: 'Resolve merge feature', parentSessionId: 's1' as string | null, state: 'waiting-person' as AgentTaskState },
+      { taskId: 't-bg', title: 'Ticket triage', parentSessionId: null as string | null, state: 'waiting-person' as AgentTaskState },
+      { taskId: 't-run', title: 'Triage', parentSessionId: 's1' as string | null, state: 'running' as AgentTaskState },
+    ]
+    const open = vi.fn(async (taskId: string) => `pane:${taskId}`)
+    const source = new AgentTaskAttentionSource({
+      tasks: () => tasks,
+      snapshot: () => ({ sessions: [sessionOf({ sessionId: 's1' })] }),
+      tabs: { panelsOfSession: (sessionId) => sessionId === 's1' ? [{ windowId: 'main', panel: { panelId: 'panel-s1', key: 'terminal', title: 's1', sessionId: 's1', params: {} } } as TabPanelOwner] : [] },
+      open,
+    })
+    const items = source.read()
+    expect(items.map(({ key, kind, sessionId, panelId, title }) => ({ key, kind, sessionId, panelId, title }))).toEqual([
+      { key: 'agent-task:t-wait', kind: 'agent-waiting', sessionId: 's1', panelId: 'panel-s1', title: 'App · s1 · Resolve merge feature' },
+    ])
+    expect(await items[0]!.show()).toBe('pane:t-wait')
+    expect(open).toHaveBeenCalledWith('t-wait')
+    tasks[0]!.state = 'running'
+    expect(source.read()).toEqual([])
+  })
+
+  it('MergeAttentionSource leaves a Git merge to its live resolver task, and raises it again once the task ended', () => {
+    const resolver = { kind: 'git-merge-resolver' as const, parentSessionId: 's-git', endedAt: null as number | null }
+    const source = new MergeAttentionSource({
+      snapshot: () => ({ reconciled: true, sessions: [sessionOf({ sessionId: 's-git', merge: { phase: 'resolving', startedAt: 1 } })] }),
+      tabs: { panelsOfSession: () => [] },
+      openWorkflow: async () => null,
+      showSession: async () => null,
+      agentTasks: () => [resolver, { kind: 'svn-merger', parentSessionId: 's-git', endedAt: null }],
+    })
+    expect(source.read()).toEqual([])
+    resolver.endedAt = 5
+    expect(source.read().map((item) => item.key)).toEqual(['merge:s-git:git:resolving:'])
+  })
 })
 
 describe('app-orchestrator/app/attention/sessionAttention', () => {
@@ -211,5 +251,25 @@ describe('app-orchestrator/app/attention/sessionAttention', () => {
 
     attention.seen()
     expect(turnStarted).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('app-orchestrator/app/attention/remoteInboundSessions', () => {
+  it('collects activeSessionIds across inbound peers and includes their script runs (mergers and merge resolvers)', () => {
+    const sessions: SessionInfo[] = [
+      sessionOf({ sessionId: 's1' }),
+      sessionOf({ sessionId: 's2' }),
+      sessionOf({ sessionId: 's3' }),
+      sessionOf({ sessionId: 's1-merger', script: { parentId: 's1', scriptId: 'svn-merge', phase: 'after' } }),
+      sessionOf({ sessionId: 's2-resolver', script: { parentId: 's2', scriptId: 'merge-resolve', phase: 'after' } }),
+      sessionOf({ sessionId: 's3-script', script: { parentId: 's3', scriptId: 'svn-merge', phase: 'after' } }),
+    ]
+
+    expect([...RemoteInboundSessions.of([], sessions)]).toEqual([])
+    const attached = RemoteInboundSessions.of(
+      [{ activeSessionIds: ['s1'] }, { activeSessionIds: ['s2'] }],
+      sessions,
+    )
+    expect([...attached].sort()).toEqual(['s1', 's1-merger', 's2', 's2-resolver'])
   })
 })

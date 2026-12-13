@@ -5,9 +5,9 @@ import { join } from 'node:path'
 import { vi, type Mock } from 'vitest'
 import type { SessionInfo, SessionsSnapshot } from '../../sessionManager/sessionManagerApi.types'
 import { SnapinsManager } from '../snapinsManager'
-import type { SnapinPresentationPort, SnapinsSettings, SnapinSessionsPort } from '../snapinsApi.types'
+import type { SnapinKindValues, SnapinPresentationPort, SnapinsSettings, SnapinSessionsPort } from '../snapinsApi.types'
 import { PassInbox } from './passInbox'
-import type { AttemptRecord, SnapinContext, SnapinDefinition, SnapinItem } from './snapinContract'
+import type { AttemptRecord, SnapinContext, SnapinDefinition, SnapinItem, SnapinPressAnswer, SnapinPressRequest } from './snapinContract'
 import type { SnapinStore } from './snapinStore'
 
 export class SnapinTestRig {
@@ -18,6 +18,7 @@ export class SnapinTestRig {
   definitions: SnapinDefinition[]
   items: Map<string, SnapinItem[]>
   settings: SnapinsSettings
+  agentLanguage: string | undefined
   sessions: SnapinSessionsPort
   presentation: SnapinPresentationPort
   manager: SnapinsManager
@@ -30,6 +31,7 @@ export class SnapinTestRig {
     this.now = 1_000_000
     this.items = new Map(kinds.map((kind) => [kind, []]))
     this.settings = { limit: 4, agents: ['claude'], workerPrompts: { claude: 'Work {pass}' }, kinds: {} }
+    this.agentLanguage = undefined
     this.snapshot = { revision: 0, reconciled: true, sessions: [], categories: [], orphans: [],
       host: { presence: 'running', hostVersion: null, hostInstanceId: null, liveCount: 0, lastStartError: null } }
     this.sessions = { snapshot: () => this.snapshot, versioningMode: () => 'checkpoints',
@@ -39,7 +41,8 @@ export class SnapinTestRig {
         this.snapshot.sessions.push(SnapinTestRig.session(sessionId, origin.callerOperationId))
         return { ok: true as const, value: { sessionId, tabTitle: 'Worker' } }
       }), worktreeResults: vi.fn(async () => ({ ok: true as const, value: { results: [] } })),
-      acknowledgeWorktreeResult: vi.fn(async (actionId) => ({ ok: true as const, value: { actionId } })) }
+      acknowledgeWorktreeResult: vi.fn(async (actionId) => ({ ok: true as const, value: { actionId } })),
+      seedCommitActions: vi.fn(async (_sessionId, actions) => ({ ok: true as const, value: { seeded: actions.length } })) }
     this.presentation = { setState: vi.fn(async () => 'ok' as const), setNote: vi.fn(async () => 'ok' as const) }
     this.definitions = kinds.map((kind) => ({ kind, title: kind, colour: 'cyan', menuOrder: 1,
       settings: { fields: async () => [], validate: () => null },
@@ -47,7 +50,8 @@ export class SnapinTestRig {
       launchSpec: vi.fn(async (_ctx, _values, item, attemptId) => ({ directory: { mode: 'adHoc' as const, path: item.projectDirectory },
         title: item.title, number: item.key, worktreeSlug: attemptId.slice(0, 8), work: { kind: 'fixture' } })),
       evidence: vi.fn(async () => ({ published: false as const })), solveAllOrder: (items) => items,
-      press: async () => ({ ok: false as const, code: 'unknown-action' as const }),
+      press: vi.fn(async (_ctx: SnapinContext, _values: SnapinKindValues, request: SnapinPressRequest): Promise<SnapinPressAnswer> =>
+        ({ kind: 'refused', code: 'unknown-action', detail: `Unknown action ${request.actionId}` })),
     }))
     this.changed = vi.fn()
     this.report = vi.fn()
@@ -62,9 +66,10 @@ export class SnapinTestRig {
 
   newManager(): SnapinsManager {
     return new SnapinsManager({ definitions: this.definitions, directory: this.directory, now: () => this.now,
-      settings: () => this.settings, presentation: this.presentation, onChanged: this.changed, report: this.report,
+      settings: () => this.settings, agentLanguage: () => this.agentLanguage, presentation: this.presentation, onChanged: this.changed, report: this.report,
       ports: { sessions: this.sessions, svn: { urlOf: async () => ({ ok: true, value: '' }),
-        listAtHead: async () => ({ ok: true, value: [] }), changedNames: async () => ({ ok: true, value: [] }) },
+        listAtHead: async () => ({ ok: true, value: [] }), changedNames: async () => ({ ok: true, value: [] }),
+        externals: async () => ({ ok: true, value: [] }) },
         projects: { projects: async () => [] } } })
   }
 
@@ -102,4 +107,29 @@ export class SnapinTestRig {
       directory: { mode: 'adHoc', path: 'Q:/unused' } } as SessionInfo
   }
   async close(): Promise<void> { await this.manager.stop(); vi.unstubAllEnvs(); await rm(this.root, { recursive: true, force: true }) }
+}
+
+/**
+ * A mock parks a tick on `hold()`. The test awaits `reached` instead of polling for the park within
+ * `vi.waitFor`'s 1 s: the tick reads and writes state files before it gets there.
+ */
+export class SnapinGate {
+  readonly reached: Promise<void>
+  readonly release: () => void
+  private readonly arrive: () => void
+  private readonly opened: Promise<void>
+
+  constructor() {
+    let arrive!: () => void
+    let release!: () => void
+    this.reached = new Promise((resolve) => { arrive = resolve })
+    this.opened = new Promise((resolve) => { release = resolve })
+    this.arrive = arrive
+    this.release = release
+  }
+
+  async hold(): Promise<void> {
+    this.arrive()
+    await this.opened
+  }
 }

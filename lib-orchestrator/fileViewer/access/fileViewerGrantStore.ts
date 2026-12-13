@@ -81,10 +81,12 @@ export class FileViewerGrantStore {
     return directoryId
   }
 
-  refreshVersion(documentId: string, ownerId: string, contentVersion: string): void {
+  refreshVersion(documentId: string, ownerId: string, contentVersion: string, size?: number): void {
     const found = this.document(documentId, ownerId)
     if (found.ok)
-      found.value.document = { ...found.value.document, contentVersion }
+      found.value.document = size === undefined
+        ? { ...found.value.document, contentVersion }
+        : { ...found.value.document, contentVersion, size }
   }
 
   setDirectoryEntries(directoryId: string, entries: ReadonlyMap<string, StoredFileViewerEntry>): void {

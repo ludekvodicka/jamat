@@ -5,8 +5,6 @@ export class WorktreeSettingsSection {
   static readonly spec: ConfigSectionSpec<WorktreeSettingsValue> = {
     key: 'worktrees',
     coerce: (value, report) => WorktreeSettings.coerce(value, report),
-    validate: (value) => WorktreeSettings.isValid(value)
-      ? null
-      : 'worktrees.node.pnpm.globalVirtualStore must be a boolean',
+    validate: (value) => WorktreeSettings.problem(value),
   }
 }

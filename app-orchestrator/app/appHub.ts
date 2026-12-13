@@ -1,4 +1,5 @@
 import { ServiceControlIpc } from './remoteControl/serviceControlIpc'
+import { AppRestartOperations } from './debug/appRestartOperations'
 import { HostPingLoop } from './debug/hostPingLoop'
 import { OriginalTreeRemoval } from './originalTreeRemoval'
 import { FileViewerMediaView } from '../../lib-orchestrator/fileViewer/fileViewerMediaView'
@@ -46,15 +47,21 @@ import { AgentCliUpdateSources } from '../../lib-orchestrator/agentCliUpdates/ag
 import { ServiceAgentCliUpdatesIpc } from './agentCliUpdates/serviceAgentCliUpdatesIpc'
 import { RateMonitorSources } from '../../lib-orchestrator/rateMonitor/rateMonitorSources'
 import { RemoteControl } from '../../lib-orchestrator/remoteControl/remoteControl'
+import { RemoteControlFiles } from '../../lib-orchestrator/remoteControl/remoteControlFiles'
 import { RemoteControlInstanceRegistry } from '../../lib-orchestrator/remoteControl/remoteControlInstanceRegistry'
 import { RemoteControlTerminal } from '../../lib-orchestrator/remoteControl/remoteControlTerminal'
 import { SessionManager, SessionNotifier } from '../../lib-orchestrator/sessionManager/sessionManager'
 import { SessionEraseView } from '../../lib-orchestrator/sessionManager/sessionEraseView'
 import { SessionModelReader } from '../../lib-orchestrator/sessionModelReader/sessionModelReader'
+import { SessionDocumentsReader } from '../../lib-orchestrator/sessionDocuments/sessionDocumentsReader'
 import { SessionTasks } from '../../lib-orchestrator/sessionTasks/sessionTasks'
 import { SessionTranscriptReader } from '../../lib-orchestrator/sessionTranscriptReader/sessionTranscriptReader'
 import { AntigravityConfigHome } from '../../lib-orchestrator/shared/antigravityConfigHome'
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
+import { RunTools } from '../../lib-orchestrator/sessionManager/runToolsView'
+import { AgentTasksComposition } from './agentTasks/agentTasksComposition'
+import { AgentTasksOperations } from './agentTasks/agentTasksOperations'
+import { AgentTaskAttentionSource } from './attention/agentTaskAttentionSource'
 import { FedHostConnection, type HostConnectionSnapshot } from '../../lib-orchestrator/hostClient/hostConnection'
 import { TerminalPortClient } from '../../lib-orchestrator/sessionManager/terminalPortClient'
 import type { TerminalProcessEvent } from '../../lib-orchestrator/sessionManager/terminalProcess.types'
@@ -71,8 +78,16 @@ import { BuiltInSnapins } from '../../lib-orchestrator/snapins/builtInSnapinsVie
 import { SvnInvoker } from '../../lib-orchestrator/svn/svnInvoker'
 import { SvnWorktreeManager } from '../../lib-orchestrator/svn/svnWorktreeManager'
 import { SnapinsOperations } from './snapins/snapinsOperations'
+import { TicketPlanOpener } from './snapins/ticketPlanOpener'
+import { SessionTicketCloser } from './snapins/sessionTicketCloser'
+import { TicketsOperations } from './snapins/ticketsOperations'
+import { PlansOperations } from './snapins/plansOperations'
+import { PlansSettingsSection } from './snapins/plansSettingsSection'
+import { PlansSettingsOperations } from './snapins/plansSettingsOperations'
+import { TicketsSettingsOperations } from './snapins/ticketsSettingsOperations'
 import { SnapinsPorts } from './snapins/snapinsPorts'
 import { SnapinsSettingsSection } from './snapins/snapinsSettingsSection'
+import { TicketsSettingsSection } from './snapins/ticketsSettingsSection'
 import { TortoiseCommitDialog } from '../../lib-orchestrator/shared/tortoiseCommitDialog'
 import { OpenedPathsStore } from '../../lib-orchestrator/terminalDetector/register/openedPathsStore'
 import { TerminalDetector } from '../../lib-orchestrator/terminalDetector/terminalDetector'
@@ -85,6 +100,7 @@ import { AgentSettingsSection } from './agents/agentSettingsSection'
 import { AgentSettingsOperations } from './agents/agentSettingsOperations'
 import { AgentAccounts } from '../../lib-orchestrator/agentAccounts/agentAccounts'
 import { AntigravityLogins } from '../../lib-orchestrator/agentAccounts/antigravityLogins'
+import { AgentTaskStates } from '../../lib-orchestrator/agentTasks/agentTaskStates'
 import { AccountBroker } from '../../lib-orchestrator/agentAccounts/accountBroker'
 import { AccountCallerLog, AccountUsageLog } from '../../lib-orchestrator/agentAccounts/accountCallerLogView'
 import { builtInAccountProfiles } from '../../lib-orchestrator/agentAccounts/builtInAccountsView'
@@ -100,12 +116,16 @@ import { ClientStatePaths } from '../../lib-orchestrator/shared/clientStatePaths
 import { ReviewInteractionAccess } from './versioning/reviewInteractionAccess'
 import { VersioningReviewStore } from './versioning/versioningReviewStore'
 import { VersioningCommitMessageStore } from './versioning/versioningCommitMessageStore'
+import { CommitActionsRunner } from './versioning/commitActionsRunner'
+import { CommitActionsOperations } from './versioning/commitActionsOperations'
 import { UnreadableCommitFilesNotice } from './versioning/unreadableCommitFilesNotice'
 import { CompletedAttention } from './sessions/completedAttention'
 import { FinishAttention } from './sessions/finishAttention'
+import { AttentionOperations } from './attention/attentionOperations'
 import { AttentionQueue } from './attention/attentionQueue'
 import { CommitAttentionSource } from './attention/commitAttentionSource'
 import { MergeAttentionSource } from './attention/mergeAttentionSource'
+import { RemoteInboundSessions } from './attention/remoteInboundSessions'
 import { ServiceAttentionIpc } from './attention/serviceAttentionIpc'
 import { SessionWaitAttentionSource } from './attention/sessionWaitAttentionSource'
 import { MainCopyUpdateNotice } from './sessions/mainCopyUpdateNotice'
@@ -113,6 +133,9 @@ import { ServiceContextCompactionIpc } from './contextCompaction/serviceContextC
 import { ContextCompactionCooldowns } from './contextCompaction/contextCompactionCooldowns'
 import { DirectoryNotesOperations } from './directoryNotes/directoryNotesOperations'
 import { ProjectTodosOperations } from './projectTodos/projectTodosOperations'
+import { TimedSessionsStore } from '../../lib-orchestrator/timedSessions/timedSessionsStore'
+import { TimedSessionsManager } from './timedSessions/timedSessionsManager'
+import { TimedSessionsOperations } from './timedSessions/timedSessionsOperations'
 import { FileDiffWorker } from './fileChanges/diff/fileDiffWorker'
 import { FileChangesSettingsOperations } from './fileChanges/fileChangesSettingsOperations'
 import { VersioningSettingsOperations } from './versioning/versioningSettingsOperations'
@@ -124,6 +147,7 @@ import { SessionReviewPortAdapter } from './versioning/sessionReviewPortAdapter'
 import { MainFinishPortAdapter } from './sessions/mainFinishPortAdapter'
 import { WorktreeSettingsOperations } from './worktrees/worktreeSettingsOperations'
 import { VersioningSettings } from '../../lib-orchestrator/versioning/versioningSettings'
+import { WorktreeAgentTasks } from '../../lib-orchestrator/worktrees/worktreeAgentTasks'
 import { VersioningSettingsSection } from './versioning/versioningSettingsSection'
 import { WorktreeSettingsSection } from './worktrees/worktreeSettingsSection'
 import { FileChangesAccess } from './fileChanges/fileChangesAccess'
@@ -142,6 +166,8 @@ import { SessionNotifyDelivery } from './sessions/sessionNotifyDelivery'
 import { AntigravityLimitReader } from '../../lib-orchestrator/limitRecovery/antigravityLimitReader'
 import { LimitRecovery } from '../../lib-orchestrator/limitRecovery/limitRecovery'
 import { ClaudeLimitReader } from '../../lib-orchestrator/limitRecovery/claudeLimitReader'
+import { ConversationMoversView } from '../../lib-orchestrator/projectManager/conversationMoversView'
+import { ContinuationDelivery } from './continuation/continuationDelivery'
 import { LimitRecoveryDelivery } from './limitRecovery/limitRecoveryDelivery'
 import { LimitRecoveryOperations } from './limitRecovery/limitRecoveryOperations'
 import { SessionLimitReads } from './limitRecovery/sessionLimitReads'
@@ -170,6 +196,7 @@ import { RemotePeerCredentialStore } from './remoteControl/remotePeerCredentialS
 import { RemoteProfileLifecycle } from './remoteControl/remoteProfileLifecycle'
 import { ServiceRemoteSettingsIpc } from './remoteControl/serviceRemoteSettingsIpc'
 import { SessionModelOperations } from './sessionModel/sessionModelOperations'
+import { SessionDocumentsOperations } from './sessionDocuments/sessionDocumentsOperations'
 import { SessionTasksOperations } from './sessionTasks/sessionTasksOperations'
 import { SessionTranscriptAccess } from './sessionTranscript/sessionTranscriptAccess'
 import { HistoricSessionsOperations } from './sessions/historicSessionsOperations'
@@ -181,7 +208,10 @@ import type { ScriptRunCollapsed } from '../../lib-orchestrator/clientApi/script
 import { TabControlBroker } from './tabs/tabControlBroker'
 import { TabFileOpenResolver } from './tabs/tabFileOpenResolver'
 import { AutomationGroupsCleanup } from './sessionGroups/automationGroupsCleanup'
+import { DefaultSectionInsertion } from './sessionGroups/defaultSectionInsertion'
+import { TicketsGroupTitle } from './sessionGroups/ticketsGroupTitle'
 import { RemoteSessionGroups } from './sessionGroups/remoteSessionGroups'
+import { SessionGroups } from '../../lib-orchestrator/sessionManager/sessionGroups'
 import { SessionGroupsOperations } from './sessionGroups/sessionGroupsOperations'
 import { SessionGroupsSection } from './sessionGroups/sessionGroupsSection'
 import { UiSettingsOperations } from './uiSettings/uiSettingsOperations'
@@ -231,6 +261,9 @@ export class OrchestratorHub {
   private hostConnectionDebug: HostConnectionSnapshot['debug'] | null
   private readonly sessionGroups: RemoteSessionGroups
   private readonly automationGroupsCleanup: AutomationGroupsCleanup
+  private readonly ticketsGroupInsertion: DefaultSectionInsertion
+  private readonly scheduledGroupInsertion: DefaultSectionInsertion
+  private readonly ticketsGroupTitle: TicketsGroupTitle
   private readonly tabRequestsIpc: ServiceTabRequestsIpc
   private readonly tabControlBroker: TabControlBroker
   private readonly projects: ProjectManager
@@ -276,10 +309,17 @@ export class OrchestratorHub {
   private readonly tokenUsage: TokenUsageWorker
   private readonly sessionNotifier: SessionNotifier
   private readonly limitRecovery: LimitRecovery
+  /** Read by the session manager's work-state monitor before it is assigned, hence the optional calls. */
+  private readonly sessionTasks: SessionTasksOperations
   private readonly snapins: SnapinsManager
+  private readonly timedSessions: TimedSessionsManager
+  /** Set once the commit actions runner exists; until then nothing holds a session out of the archive. */
+  private archiveHeld: (sessionId: string) => boolean = () => false
   private readonly finishAttention: FinishAttention
   private readonly attention: AttentionQueue
   private readonly attentionIpc: ServiceAttentionIpc
+  private readonly agentTasks: AgentTasksComposition
+  private readonly agentTasksOps: AgentTasksOperations
 
   private remoteRevision: number
   private readonly accounts: AgentAccounts
@@ -468,6 +508,7 @@ export class OrchestratorHub {
       applicationVersion: context.appVersion,
     }
     this.sessions = new SessionManager({
+      archiveHeld: (sessionId) => this.archiveHeld(sessionId),
       connection: this.hostConnection,
       connectionDebug: () => {
         if (!this.hostConnectionDebug) throw new Error('Gateway connection diagnostics are not ready')
@@ -480,6 +521,7 @@ export class OrchestratorHub {
       accounts,
       rates: () => this.rateMonitor.snapshot().accounts ?? [],
       limitRecovery: (sessionId) => this.limitRecovery?.infoOf(sessionId) ?? null,
+      childWork: async (sessionId) => await this.sessionTasks?.runningWorkOf(sessionId) ?? null,
       instanceId: remoteIdentity.instanceId,
       skillRoots: () => this.skillLinks.roots(),
       // Electron's app path is this package; `app-host` stands beside it. It is named here rather
@@ -515,7 +557,7 @@ export class OrchestratorHub {
       yoloFor: (agentId) =>
         AgentSettings.yoloFor(configStore.readSection(AgentSettingsSection.spec), agentId),
       modelFor: (agentId) =>
-        AgentSettings.modelFor(configStore.readSection(AgentSettingsSection.spec), agentId),
+        AgentSettings.modelFor(configStore.readSection(AgentSettingsSection.spec), agentId) ?? AgentModels.launchDefaultOf(agentId),
       effortFor: (agentId) =>
         AgentSettings.effortFor(configStore.readSection(AgentSettingsSection.spec), agentId),
       // The same view the two transcript readers below take, for the same reason: resolving a Codex
@@ -544,6 +586,7 @@ export class OrchestratorHub {
         openWorkflow: (sessionId, tabTitle, intentId) => this.tabControlBroker.openWorkflow(sessionId, tabTitle, intentId),
         openProcesses: (sessionId, tabTitle) => this.tabControlBroker.openProcesses(sessionId, tabTitle),
       })
+    this.sessionTasks = sessionTasks
     const transcriptReader = new SessionTranscriptReader({ transcripts: this.projects.transcripts })
     const transcriptAccess = new SessionTranscriptAccess(this.sessions, transcriptReader)
     const workspaceCallerOwnerIdOf = (caller: ServiceCaller): string | null =>
@@ -598,6 +641,11 @@ export class OrchestratorHub {
     })
     const commitReviews = new VersioningReviewStore(join(ClientStatePaths.directory(configIdentity, channel), 'commit-reviews.json'), (message) => this.report(message))
     const commitMessages = new VersioningCommitMessageStore(ClientStatePaths.commitMessagesFile(configIdentity, channel), (message) => this.report(message))
+    const commitActions: CommitActionsRunner = new CommitActionsRunner(join(ClientStatePaths.directory(configIdentity, channel), 'commit-actions.json'),
+      { report: (message) => this.report(message), changed: () => {
+        this.broadcast('versioning:commit-changed')
+        this.snapins?.wake()
+      } })
     this.unreadableCommitFiles = UnreadableCommitFilesNotice.of([commitReviews.movedAside, commitMessages.movedAside])
     this.commits = new VersioningCommitManager({
       workflow: new VersioningWorkflowAccess(this.sessions, this.sessions.worktreeResultsStore()),
@@ -616,6 +664,7 @@ export class OrchestratorHub {
       },
       reviews: commitReviews,
       messages: commitMessages,
+      actions: commitActions,
       sessions: this.sessions,
       vcsStatus: new VcsStatusView(),
       fileAccess: (owner, snapshot, file) => this.fileChangesAccess.ownedFileAccess(owner, snapshot, file),
@@ -669,13 +718,16 @@ export class OrchestratorHub {
       front: () => this.presentation.front,
       lastActivePanel: () => this.presentation.lastActivePanel,
       focus: async (panelId) => {
-        const focused = await this.tabControlBroker.focus(panelId)
+        // The return puts the person back to typing where they were.
+        const focused = await this.tabControlBroker.focus(panelId, { caret: true })
         if (!focused.ok) this.report(`The tab before the attention queue could not be brought back: ${focused.error.detail}`)
       },
+      inBackground: (operation) => this.tabControlBroker.inBackground(operation),
       autoSwitchEnabled: () => configStore.readSection(VersioningSettingsSection.spec).activateSessionOnCommit !== false,
       idleMilliseconds: () => VersioningSettings.idleMilliseconds(configStore.readSection(VersioningSettingsSection.spec)),
       returnEnabled: () => configStore.readSection(VersioningSettingsSection.spec).returnToPreviousSessionAfterCommit !== false,
       returnWindowMilliseconds: () => VersioningSettings.returnWindowMilliseconds(configStore.readSection(VersioningSettingsSection.spec)),
+      ignoredLocalSessions: () => RemoteInboundSessions.of(this.remoteInbound?.snapshot() ?? [], this.sessions.snapshot().sessions),
       onChanged: () => this.broadcast('attention:changed'),
       report: (message) => this.report(message),
     })
@@ -710,6 +762,7 @@ export class OrchestratorHub {
       tabs: this.shell.tabs,
       openWorkflow,
       showSession: (sessionId, tabTitle) => this.tabControlBroker.showSession(sessionId, tabTitle),
+      agentTasks: () => this.agentTasks?.tasks.list() ?? [],
     }))
     this.attention.register(new SessionWaitAttentionSource({
       snapshot: () => this.sessions.snapshot(),
@@ -740,7 +793,8 @@ export class OrchestratorHub {
       restoreWorkingTree: (ownerId, source) => this.fileChangesAccess.restoreWorkingTree(ownerId, source),
     })
     const sharedItems = new SessionSharedItems(this.sessions, this.fileViewer, sessionTasks, sessionViewItems)
-    this.remoteContentAccess = new RemoteContentAccess(this.fileViewerAccess, this.fileViewer, tabFileResolver, this.sessions)
+    const peerAudit = new RemoteControlAudit(ClientStatePaths.controlAuditFile(configIdentity, channel), message => this.report(message))
+    this.remoteContentAccess = new RemoteContentAccess(this.fileViewerAccess, this.fileViewer, tabFileResolver, this.sessions, peerAudit)
     this.remoteChangesAccess = new RemoteChangesAccess(this.fileChangesAccess,
       (view, source) => this.remoteContentAccess.allowsSource(view, source),
       (view, source) => this.remoteContentAccess.admitSource(view, source))
@@ -786,24 +840,90 @@ export class OrchestratorHub {
       log: (message) => console.log(message),
       report: (message) => this.report(message),
     })
-    this.snapins = new SnapinsManager({ definitions: BuiltInSnapins.all({ clientBuild: build,
+    this.ticketsGroupInsertion = new DefaultSectionInsertion({
+      sections: sessionGroupsOperations,
+      section: SessionGroups.ticketsConst,
+      markerFile: OrchestratorPaths.ticketsGroupInsertedFile(configIdentity, channel),
+      log: (message) => console.log(message),
+      report: (message) => this.report(message),
+    })
+    this.scheduledGroupInsertion = new DefaultSectionInsertion({
+      sections: sessionGroupsOperations,
+      section: SessionGroups.scheduledConst,
+      markerFile: OrchestratorPaths.scheduledGroupInsertedFile(configIdentity, channel),
+      log: (message) => console.log(message),
+      report: (message) => this.report(message),
+    })
+    this.ticketsGroupTitle = new TicketsGroupTitle({
+      sections: sessionGroupsOperations,
+      markerFile: OrchestratorPaths.ticketsGroupTitledFile(configIdentity, channel),
+      log: (message) => console.log(message),
+      report: (message) => this.report(message),
+    })
+    const ticketsDirectory = join(OrchestratorPaths.snapinsDirectory(configIdentity, channel), 'tickets')
+    const snapinDefinitions = BuiltInSnapins.all({ perf: { clientBuild: build,
       directories: [OrchestratorPaths.clientPerfDirectory(configIdentity, channel), HostDescriptorPaths.perfDirectory(configIdentity, channel)],
       hostProcess: () => {
         const { hostPid, hostStartedAt } = this.sessions.processTree()
         return hostPid !== null && hostStartedAt !== null ? { pid: hostPid, startedAt: hostStartedAt } : null
       },
-    }), perf: this.perf,
-      ports: SnapinsPorts.of({ sessions: this.sessions, svn: new SvnWorktreeManager(new SvnInvoker({ perf: this.perf })),
-        projects: this.projects, tabs: this.tabControlBroker,
-        versioningMode: () => configStore.readSection(VersioningSettingsSection.spec).mode }),
+    }, plans: {
+      directory: OrchestratorPaths.snapinsDirectory(configIdentity, channel),
+      settings: { read: () => configStore.readSection(PlansSettingsSection.spec) },
+      report: (message) => this.report(message),
+    }, tickets: {
+      directory: ticketsDirectory,
+      settings: { read: () => configStore.readSection(TicketsSettingsSection.spec),
+        save: (next) => configStore.saveSection(TicketsSettingsSection.spec, next) },
+      // Closures: agent tasks are composed after the snap-ins (S18).
+      triage: BuiltInSnapins.triageRunner({
+        start: async (spec, caller) => {
+          const started = await this.sessions.startBackgroundRun(spec, caller, randomUUID())
+          return started.ok ? { ok: true, taskId: started.value.sessionId } : { ok: false, detail: started.detail }
+        },
+        whenEnded: (taskId) => this.agentTasks.tasks.whenEnded(taskId),
+        cancel: async (taskId) => { await this.agentTasks.tasks.command(taskId, { kind: 'cancel' }, 'jamat') },
+      }, join(ticketsDirectory, 'triage')),
+      report: (message) => this.report(message),
+    } })
+    const snapinsPorts = SnapinsPorts.of({ sessions: this.sessions, svn: new SvnWorktreeManager(new SvnInvoker({ perf: this.perf })),
+      projects: this.projects, tabs: this.tabControlBroker,
+      versioningMode: () => configStore.readSection(VersioningSettingsSection.spec).mode })
+    this.snapins = new SnapinsManager({ definitions: snapinDefinitions, perf: this.perf,
+      ports: snapinsPorts,
       settings: () => configStore.readSection(SnapinsSettingsSection.spec),
+      agentLanguage: () => AgentSettings.agentLanguageOf(configStore.readSection(AgentSettingsSection.spec)),
       presentation: SnapinsPorts.presentation({ sessions: this.sessions }),
       directory: OrchestratorPaths.snapinsDirectory(configIdentity, channel),
       onChanged: (kind) => this.broadcast('snapins:changed', { kind }), report: (message) => this.report(message),
     })
+    this.archiveHeld = (sessionId) => commitActions.unsettled(sessionId)
+    commitActions.register(BuiltInSnapins.ticketCloseAction(
+      { read: () => configStore.readSection(TicketsSettingsSection.spec) },
+      { appliedOf: (attemptId) => this.snapins.attemptItems(attemptId)?.applied ?? null },
+    ))
+    commitActions.register(BuiltInSnapins.ticketStageAction({ read: () => configStore.readSection(TicketsSettingsSection.spec) }))
+    commitActions.register(BuiltInSnapins.afterCommitAction({
+      items: (attemptId) => this.snapins.attemptItems(attemptId),
+      markApplied: (attemptId, ids) => this.snapins.markApplied(attemptId, ids),
+      commandOf: (source) => source === 'ticket' ? configStore.readSection(TicketsSettingsSection.spec).afterCommit
+        : configStore.readSection(PlansSettingsSection.spec).afterCommit[source],
+    }))
+    const planWatches = BuiltInSnapins.planWatches(join(OrchestratorPaths.snapinsDirectory(configIdentity, channel), 'plans'),
+      { now: () => Date.now(), report: (message) => this.report(message) })
+    const planWatchNotices = BuiltInSnapins.planWatchNotices({
+      watches: planWatches,
+      attempts: (path) => this.snapins.attemptsOf(path).map((row) => ({
+        attemptId: row.record.attemptId,
+        sessionId: row.session?.sessionId ?? row.record.sessionId ?? null,
+        holds: row.holds,
+      })),
+      runs: (sessionId) => commitActions.runs(sessionId),
+      now: () => Date.now(),
+    })
     this.sessionNotifier = new SessionNotifier({
       sources: [this.sessions.worktreeResultsStore().notifySource(), this.sessions.sessionNotifyStore(), this.sessions.svnWaitNotices(), this.sessions.workerHandoffs(),
-        this.commits.notifySource()],
+        this.commits.notifySource(), planWatchNotices],
       watch: this.sessions.sessionNotifyStore(),
       sessions: () => this.sessions.snapshot().sessions,
       groups: (sessions) => sessionGroups.read(sessions),
@@ -812,6 +932,36 @@ export class OrchestratorHub {
       report: (message) => this.report(message),
     })
     const limitDelivery = new LimitRecoveryDelivery(remoteTerminal, transcriptAccess)
+    const continuationDelivery = new ContinuationDelivery({
+      terminal: remoteTerminal,
+      transcripts: transcriptAccess,
+      worktreeSettings: () => configStore.readSection(WorktreeSettingsSection.spec),
+      agentLanguage: () => AgentSettings.agentLanguageOf(configStore.readSection(AgentSettingsSection.spec)),
+      sessionOf: (sessionId) => this.sessions.snapshot().sessions.find((session) => session.sessionId === sessionId) ?? null,
+    })
+    const agyBackupsDir = join(OrchestratorPaths.directory(configIdentity, channel), 'agy-backups')
+    this.sessions.setContinuationPort({
+      onConverted: (sessionId, info) => {
+        if (info.worktreePath !== undefined) commitActions.reroot(sessionId, info.worktreePath, info.mainDir)
+      },
+      move: async (sessionId, continuation) => {
+        const session = this.sessions.snapshot().sessions.find((entry) => entry.sessionId === sessionId)
+        const agentId = session?.agent?.agentId
+        const nativeSessionId = session?.agent?.nativeSessionId
+        if (agentId === undefined || nativeSessionId === undefined || continuation.worktreePath === undefined)
+          return { kind: 'unchanged' }
+        return ConversationMoversView.of(agentId, { backupsDirectory: agyBackupsDir })
+          .move(nativeSessionId, continuation.worktreePath, continuation.mainDir)
+      },
+      deliver: (sessionId, continuation) => continuationDelivery.deliver(sessionId, continuation),
+      linkedPrompt: (sessionId, continuation) => {
+        const session = this.sessions.snapshot().sessions.find((entry) => entry.sessionId === sessionId)
+        const extra = session?.agent?.agentId === 'antigravity' && session.agent.nativeSessionId !== undefined
+          ? `Previous conversation transcript: ${AntigravityConfigHome.transcriptFile(undefined, session.agent.nativeSessionId)}`
+          : undefined
+        return continuationDelivery.formatPrompt(continuation, extra)
+      },
+    })
     this.limitRecovery = new LimitRecovery({
       sessions: {
         list: () => this.sessions.snapshot().sessions,
@@ -832,6 +982,43 @@ export class OrchestratorHub {
       deliver: (sessionId, text) => limitDelivery.deliver(sessionId, text),
       report: (message) => this.report(message),
     })
+    this.agentTasks = AgentTasksComposition.create({
+      directory: OrchestratorPaths.agentTasksDirectory(configIdentity, channel),
+      instance: { configIdentity, channel },
+      environment: process.env,
+      runTools: new RunTools({ resourcesRoot: runtime.isPackaged ? runtime.resourcesPath : null, applicationRoot, environment: process.env }),
+      conflicts: this.sessions,
+      // Read per call: a hand-off terminal that exits or is removed takes its task's token with it (V27).
+      terminals: () => this.sessions.snapshot().sessions.map((session) =>
+        ({ sessionId: session.sessionId, life: session.life, nativeSessionId: session.agent?.nativeSessionId ?? null })),
+      sessions: {
+        resume: (request) => this.sessions.resumeAgentTask(request),
+        environmentOf: (spec, taskId) => this.sessions.agentTaskEnvironment(spec, taskId),
+      },
+      agentLanguage: () => AgentSettings.agentLanguageOf(configStore.readSection(AgentSettingsSection.spec)),
+      changed: () => {
+        this.broadcast('agentTasks:changed')
+        this.remoteInbound?.publishEvent('sessions.changed')
+        this.attention.refresh()
+        this.sessions.agentTasksChanged()
+      },
+      report: (message) => this.report(message),
+      log: (line) => console.log(line),
+    })
+    // The worktree consumers and ticket triage register their result kinds before their first start, then run through the sessions (D8, D16).
+    WorktreeAgentTasks.registerResults(this.agentTasks.results)
+    BuiltInSnapins.registerTriageResult(this.agentTasks.results)
+    this.sessions.setAgentTasks(this.agentTasks.tasks)
+    this.agentTasksOps = new AgentTasksOperations(this.agentTasks.tasks, this.agentTasks.tools, { sessions: this.sessions, tabs: this.tabControlBroker }, this.agentTasks.decisions)
+    this.attention.register(new AgentTaskAttentionSource({
+      tasks: () => this.agentTasks.tasks.list(),
+      snapshot: () => this.sessions.snapshot(),
+      tabs: this.shell.tabs,
+      open: async (taskId) => {
+        const opened = await this.agentTasksOps.openRun(taskId, randomUUID())
+        return opened.ok ? opened.value.panelId : null
+      },
+    }))
     const remoteControl = new RemoteControl({
       perf: this.perf, onRegistered: name => perfNames.registerOperations([name]),
       accounts,
@@ -845,6 +1032,9 @@ export class OrchestratorHub {
       tabs: this.tabControlBroker,
       terminal: remoteTerminal,
       transcript: transcriptAccess,
+      agentTasks: this.agentTasksOps,
+      files: new RemoteControlFiles(this.sessions),
+      uncommittedCounts: () => this.uncommittedOps.counts(),
       // The answer is composed HERE, from this computer's settings and this computer's catalog: a
       // controller asking what to start an agent on is asking about the machine that will run it,
       // and its own list would name the CLI versions of the wrong one. Read per call for the same
@@ -855,7 +1045,7 @@ export class OrchestratorHub {
           return {
             agents: OrchestratorHub.describedAgentsConst.map((agentId) => ({
               agentId,
-              configuredModel: AgentSettings.modelFor(settings, agentId) ?? null,
+              configuredModel: AgentSettings.modelFor(settings, agentId) ?? AgentModels.launchDefaultOf(agentId),
               models: AgentModels.optionsFor(agentId).map((option) => ({
                 id: option.id,
                 label: option.label,
@@ -879,7 +1069,43 @@ export class OrchestratorHub {
       antigravityConfigHome: AntigravityConfigHome.globalConfigDirectory(),
     }), this.sessions)
     for (const operations of this.settingsOperations) operations.register(remoteControl.registry)
-    new SnapinsOperations(this.snapins, configStore).register(remoteControl.registry)
+    const openSnapin = (kind: string, scope: string | undefined, title: string) =>
+      this.tabControlBroker.openSnapin(kind, title, scope)
+    new SnapinsOperations(this.snapins, configStore, openSnapin).register(remoteControl.registry)
+    const ticketOpener = BuiltInSnapins.ticketOpener(snapinDefinitions, () => this.snapins.contextOf('tickets'))
+    new TicketsOperations(
+      ticketOpener,
+      BuiltInSnapins.ticketLog(snapinDefinitions, () => this.snapins.contextOf('tickets')),
+      new TicketPlanOpener({
+        sessions: this.sessions,
+        viewer: this.fileViewer,
+        detector: this.terminalDetector,
+        tickets: ticketOpener,
+        openSnapin,
+      }),
+      new SessionTicketCloser(this.sessions, commitActions),
+    ).register(remoteControl.registry)
+    new SessionDocumentsOperations({
+      reader: new SessionDocumentsReader(this.projects.transcripts),
+      sessions: this.sessions,
+      viewer: this.fileViewer,
+      detector: this.terminalDetector,
+    }).register(remoteControl.registry)
+    new TicketsSettingsOperations(configStore, () => this.snapins.wake()).register(remoteControl.registry)
+    new PlansSettingsOperations(configStore, () => this.snapins.wake()).register(remoteControl.registry)
+    new PlansOperations({
+      opener: BuiltInSnapins.sourceOpener(snapinDefinitions, () => this.snapins.contextOf('plans')),
+      progress: () => this.snapins.itemProgress(),
+      attempts: (path) => this.snapins.attemptsOf(path),
+      sources: BuiltInSnapins.planSourceLookup(snapinDefinitions),
+      worktreeResults: (filter) => this.sessions.worktreeResults(filter),
+      commitRuns: (sessionId) => commitActions.runs(sessionId),
+      projects: () => snapinsPorts.projects.projects(),
+      watches: planWatches,
+      sessions: () => this.sessions.snapshot().sessions,
+      watchSeen: (path) => planWatchNotices.keysOf(path),
+    }).register(remoteControl.registry)
+    new CommitActionsOperations(commitMessages, commitActions, () => this.broadcast('versioning:commit-changed')).register(remoteControl.registry)
     this.tokenUsage = new TokenUsageWorker(context.tokenUsageWorkerPath, async rescan => ({
       kind: 'scan', rescan, cacheFile: join(OrchestratorPaths.directory(configIdentity, channel), 'token-usage.json'),
       configDir: context.config.configDir, claudeHome: accounts.homeOf('claude', 'main'), codexHome: accounts.homeOf('codex', 'main'),
@@ -890,17 +1116,20 @@ export class OrchestratorHub {
     const usageLog = new AccountUsageLog(OrchestratorPaths.accountUsageDirectory(configIdentity, channel))
     new TokenUsageOperations(this.tokenUsage, accounts, usageLog).register(remoteControl.registry)
     new RateMonitorOperations(this.rateMonitor, this.accounts).register(remoteControl.registry)
+    new AttentionOperations(this.attention).register(remoteControl.registry)
     this.callerLog = new AccountCallerLog(OrchestratorPaths.accountCallersDirectory(configIdentity, channel))
     const broker = new AccountBroker({ accounts, mainConfigDir: process.env.CLAUDE_CONFIG_DIR || null, log: this.callerLog, usage: usageLog,
-      reportCommand: (request, accountId) => AccountBrokerCommand.report(this.skillLinks.roots()[0]!, configIdentity, channel, request, accountId),
+      reportCommand: (request, accountId, provider) => AccountBrokerCommand.report(this.skillLinks.roots()[0]!, configIdentity, channel, request, accountId, provider),
       now: Date.now, onLogged: () => this.broadcast('usage:callers-changed'), onReported: () => this.broadcast('usage:changed'),
       onError: message => this.report(message) })
+    this.sessions.setAccountBroker(broker)
     this.antigravityLogins = new AntigravityLogins({
       keyring: AntigravityLogins.windowsKeyring(join(OrchestratorPaths.directory(configIdentity, channel), 'antigravity-keyring')),
       accountFile: antigravityAccountFile,
       quotaFile: join(OrchestratorPaths.directory(configIdentity, channel), 'antigravity-login-quotas.json'),
       runningSessionCount: () => this.sessions.snapshot().sessions.filter(session =>
-        session.agent?.agentId === 'antigravity' && (session.life === 'live' || session.life === 'starting')).length,
+        session.agent?.agentId === 'antigravity' && (session.life === 'live' || session.life === 'starting')).length
+        + this.agentTasks.tasks.list().filter(task => task.agentId === 'antigravity' && AgentTaskStates.live(task.state)).length,
       reopenableSessionCount: () => this.sessions.snapshot().sessions.filter(session =>
         session.agent?.agentId === 'antigravity' && session.life === 'live' && session.admits.includes('restart')).length,
       stopRunningSessions: async () => {
@@ -918,6 +1147,8 @@ export class OrchestratorHub {
         }
         return { stopped, failed }
       },
+      // A live agy task would write its old token back over the switched credential; it ends, it is not reopened.
+      cancelRunningTasks: () => this.agentTasks.tasks.cancelAll('account-switch', 'antigravity'),
       reopenSessions: async sessions => {
         let reopened = 0
         const failed: string[] = []
@@ -950,9 +1181,54 @@ export class OrchestratorHub {
       .register(remoteControl.registry)
     sessionModel.register(remoteControl.registry)
     new LimitRecoveryOperations(this.limitRecovery).register(remoteControl.registry)
+    new AppRestartOperations(this.shell).register(remoteControl.registry)
     sessionTasks.register(remoteControl.registry)
+    this.agentTasksOps.register(remoteControl.registry)
     this.directoryNotes.register(remoteControl.registry)
     this.projectTodos.register(remoteControl.registry)
+    const describeAgents = () => {
+      const settings = configStore.readSection(AgentSettingsSection.spec)
+      return {
+        agents: OrchestratorHub.describedAgentsConst.map((agentId) => ({
+          agentId,
+          configuredModel: AgentSettings.modelFor(settings, agentId) ?? AgentModels.launchDefaultOf(agentId) ?? null,
+          models: AgentModels.optionsFor(agentId).map((option) => ({
+            id: option.id,
+            label: option.label,
+            kind: option.kind,
+            context: option.context,
+            efforts: option.efforts,
+            ...(option.note === undefined ? {} : { note: option.note }),
+          })),
+        })),
+      }
+    }
+    this.timedSessions = new TimedSessionsManager({
+      configStore,
+      store: new TimedSessionsStore({
+        directory: OrchestratorPaths.timedSessionsDirectory(configIdentity, channel),
+        report: (message) => this.report(message),
+      }),
+      sessions: this.sessions,
+      assignGroup: async (sessionId, groupId) => {
+        const assigned = await sessionGroups.assign(sessionId, groupId)
+        return assigned.ok ? { ok: true } : { ok: false, detail: assigned.error.detail }
+      },
+      openTab: async (sessionId, tabTitle) => {
+        await this.tabControlBroker.openTab(sessionId, tabTitle, { activate: false })
+      },
+      pickAccount: async () => {
+        const answer = await broker.pick({ caller: 'jamat-timed-sessions', purpose: 'background' })
+        return answer.account.id
+      },
+      describeAgents,
+      onChanged: () => {
+        this.broadcast('timedSessions:changed')
+        this.remoteControl.activity.publish('timedSessions.changed')
+      },
+      report: (message) => this.report(message),
+    })
+    new TimedSessionsOperations(this.timedSessions).register(remoteControl.registry)
     const credentials = RemotePeerCredentialStore.loadOrCreate(
       ClientStatePaths.remotePeerCredentialsFile(),
       ClientStatePaths.remoteMachineIdentityFile(),
@@ -979,7 +1255,7 @@ export class OrchestratorHub {
         this.closeTerminalPanels(TerminalTargetCodec.key({ kind: 'remote', remoteEndpointId, sessionId })),
     )
     const taskAccess = new SessionTaskAccess(sessionTasks)
-    const sessionActions = new RemoteSessionActions(() => this.sessions.snapshot(), remoteControl.registry)
+    const sessionActions = new RemoteSessionActions(() => this.sessions.snapshot(), remoteControl.registry, (runId) => this.agentTasks.tasks.info(runId) !== null)
     let sourceViews: RemoteSessionViews
     const sidebarAccess = new RemoteSidebarAccess(remoteControl.registry, transcriptAccess, (view) => sourceViews.isActive(view), this.contextCompactionIpc)
     const reviewAccess = new RemoteReviewAccess(this.commits, reviewInteractions, this.fileChangesAccess, (view) => sourceViews.isActive(view), (view, source) => this.remoteContentAccess.admitSource(view, source),
@@ -998,14 +1274,14 @@ export class OrchestratorHub {
       views: sourceViews,
       snapshots: new RemoteSessionSnapshots(() => this.sessions.snapshot(), () => this.commits.discovery(), () => this.uncommittedOps.snapshot()),
       control: remoteControl, files: pastedFiles,
-      audit: new RemoteControlAudit(ClientStatePaths.controlAuditFile(configIdentity, channel), message => this.report(message)),
+      audit: peerAudit,
       unknownPeer: (claimant, remoteAddress) => this.remoteInboundApproval.request(claimant, remoteAddress),
       bound: (host, port) => {
         this.publishPairingEndpoint(host, port)
         try { return JSON.stringify(this.remotePairing.bundle()) } catch { return null }
       },
     })
-    this.remoteInbound = new GatewayPeerClient(this.gatewayCalls, () => this.remoteChanged(false), () => this.peerWork.flush())
+    this.remoteInbound = new GatewayPeerClient(this.gatewayCalls, () => { this.remoteChanged(false); this.attention.refresh() }, () => this.peerWork.flush())
     this.remoteListener = this.remoteInbound
     this.peerProcessIdentity = () => ({ identity: peerIdentity, ...credentials.privateProcessCredentials(),
       bundleText: (() => { try { return JSON.stringify(this.remotePairing.bundle()) } catch { return null } })() })
@@ -1132,6 +1408,7 @@ export class OrchestratorHub {
       initializeCliUpdatesIpc: () => this.cliUpdatesIpc.initialize(),
       initializeAttentionIpc: () => this.attentionIpc.initialize(),
       initializeSessionUncommittedIpc: () => this.sessionUncommittedIpc.initialize(),
+      initializeAgentTasks: () => this.agentTasks.start(),
       beginStopRemarkable: () => this.remarkable.beginStop(),
       beginStopFileDiffWorker: () => this.fileDiffWorker.beginStop(),
       beginStopTokenUsage: () => this.tokenUsage.beginStop(),
@@ -1153,6 +1430,7 @@ export class OrchestratorHub {
       stopSessionNotifier: () => this.sessionNotifier.stop(),
       stopLimitRecovery: () => this.limitRecovery.stop(),
       stopProjectTodos: () => this.projectTodos.stop(),
+      stopAgentTasks: () => this.agentTasks.stop(),
       stopSnapins: () => this.snapins.stop(),
       stopSessions: () => this.sessions.stop(),
       stopSvnAssemblyWorker: () => this.svnAssemblyWorker.stop(),
@@ -1171,7 +1449,7 @@ export class OrchestratorHub {
       runaway: row => { const notice = RunawayTracker.notice(row, async sessionId => { const opened = await this.tabControlBroker.open(sessionId, this.tabTitleOf(sessionId) ?? `Session ${row.session}`, 'person'); if (!opened.ok) throw new Error(`The session could not be opened: ${opened.error.detail}`) }); this.notices.show(notice, notice.click) },
       hostConnection: value => { this.hostConnectionDebug = value.debug; this.hostConnection.update(value.descriptor, value.leaseId) },
       hostClosed: () => this.hostConnection.update(null, null),
-      snapinDefinitions: () => BuiltInSnapins.all().map(({ kind, title }) => ({ kind, title }))
+      snapinDefinitions: () => BuiltInSnapins.menu().map(({ kind, title }) => ({ kind, title }))
     }
     this.transport = { invoke: (method, args, context) => this.peerWork.invoke(method, args, context), event: (target, name, payload) => this.gatewayEvent(target, name, payload) }
   }
@@ -1187,6 +1465,9 @@ export class OrchestratorHub {
       this.api.initializeVersioningCommitIpc, this.api.initializeFileChangesIpc, this.api.initializeFileViewerIpc,
       this.api.initializeRemarkableIpc, this.api.initializeContextCompactionIpc, this.api.initializeCliUpdatesIpc,
       this.api.initializeAttentionIpc, this.api.initializeSessionUncommittedIpc]) initialize()
+    // Before any background start: a driver a crash left behind goes before its task loads (D6).
+    try { await this.api.initializeAgentTasks() }
+    catch (error) { this.report(`Agent tasks could not load: ${ErrorText.of(error)}`) }
     this.publishProjection()
   }
 
@@ -1246,7 +1527,9 @@ export class OrchestratorHub {
       { subject: 'the session notifier', run: () => this.api.stopSessionNotifier() },
       { subject: 'the limit recovery', run: () => this.api.stopLimitRecovery() },
       { subject: 'the project todo watchers', run: () => this.api.stopProjectTodos() },
+      { subject: 'the timed sessions scheduler', run: () => this.timedSessions.stop() },
       { subject: 'the snap-ins manager', run: () => this.api.stopSnapins() },
+      { subject: 'the agent tasks', run: () => this.api.stopAgentTasks() },
       { subject: 'the control server', run: () => this.api.stopRemoteControlServer() },
       { subject: 'the peer listener', run: () => this.api.stopRemoteListener() },
       { subject: 'the inbound registry', run: () => this.api.stopInbound() },
@@ -1333,8 +1616,11 @@ export class OrchestratorHub {
     this.sessionNotifier.start()
     this.limitRecovery.start()
     this.snapins.wake()
-    // Reports its own failure; the next start tries again.
-    void this.automationGroupsCleanup.start()
+    // Each reports its own failure; the next start tries again. One after the other: all rewrite the
+    // stored session groups. The scheduler comes last, because its first launch is put in one of them.
+    void this.automationGroupsCleanup.start().then(() => this.ticketsGroupInsertion.start())
+      .then(() => this.ticketsGroupTitle.start()).then(() => this.scheduledGroupInsertion.start())
+      .finally(() => this.timedSessions.start())
     void this.callerLog.prune(Date.now()).catch(error => this.report(`Caller log prune failed: ${ErrorText.of(error)}`))
   }
 

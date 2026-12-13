@@ -42,7 +42,40 @@ describe('lib-orchestrator/sessionTasks/shellCommandKind', () => {
     'bash -c "echo claude"',
     'pwsh -Command "pnpm test"',
     'pnpm test',
+    'npm test',
+    'npm devtools',
+    'pnpm run build',
+    'pnpm run developer',
+    'next build',
+    'vite build',
+    'vite build > build.log',
+    'echo "pnpm dev"',
   ])('classifies ordinary command as command: %s', (command) => {
     expect(ShellCommandKind.of(command)).toBe('command')
+  })
+
+  it.each([
+    'mkdir -p .aidocs/temp/2026-12-08-run && pnpm run dev > .aidocs/temp/2026-12-08-run/dev.log 2>&1',
+    'pnpm dev',
+    'pnpm --filter web dev',
+    'pnpm -C app-client-ui run dev:web',
+    'npm run start',
+    'npm start',
+    'yarn serve',
+    'bun run watch',
+    'pnpm preview',
+    'cd web && npx next dev -p 3000',
+    'pnpm exec vite',
+    'vite --port 5173',
+    'vite > vite.log 2>&1',
+    'electron-vite dev',
+    'bash -c "cd app && pnpm dev"',
+    'cmd /c "pnpm run dev"',
+  ])('classifies a dev instance as server: %s', (command) => {
+    expect(ShellCommandKind.of(command)).toBe('server')
+  })
+
+  it('classifies a command that starts both an agent and a dev instance as agent', () => {
+    expect(ShellCommandKind.of('pnpm dev && codex exec "watch it"')).toBe('agent')
   })
 })

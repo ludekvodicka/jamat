@@ -36,7 +36,7 @@ export class WorktreeOperations {
       now: deps.now, markersIn: (root, paths) => SvnResolverLauncher.markersIn(root, paths) })
     const conflicts = new SvnConflictFlow({ svn: deps.svn, briefs: deps.resolver.briefs, handover: deps.results,
       savedDirectoryOf: (id) => deps.results.savedDirectoryOf(id), resolutions: this.resolutions,
-      withMarkers: deps.resolver.withMarkers, unavailable: deps.resolver.unavailable, cli: deps.resolver.cli, now: deps.now })
+      withMarkers: deps.resolver.withMarkers, now: deps.now })
     this.sync = new SyncStep({ ...deps, runner: this.runner, ready: this.ready, conflicts })
     this.checkout = new SvnCheckoutStep({ records: deps.records, runner: this.runner, svn: deps.svn, seed: deps.seed, now: deps.now })
   }

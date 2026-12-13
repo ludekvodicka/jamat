@@ -3,6 +3,7 @@ import { WorktreeWords } from './view/worktreeWords'
 import { WorktreeViews } from './view/worktreeView'
 import { WorktreeRecordView } from './view/worktreeRecordView'
 import { WorktreeDue } from './worktreeDue'
+import { WorktreeAgentTasks, type AgentTaskRunReader } from './worktreeAgentTasks'
 import { WorktreeTransitions } from './worktreeTransitions'
 import { PathCompare } from '../shared/pathCompare'
 import type { SessionRecord, SessionRecordWorktree, SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
@@ -10,6 +11,7 @@ import type { SessionConflictDelegated, SessionConflictList, SessionConflictReso
 import { SessionScriptDefinitions } from '../sessionManager/worktreeSessionScripts'
 import { SvnActionStages } from './finish/svnActionStages'
 import { SvnConflictWords } from './conflicts/svnConflictWords'
+import { SvnConflictFlow, type SvnOverrideOption } from './conflicts/svnConflictFlow'
 import type { WorktreeChoicesInput, WorktreeFinisher } from './finish/worktreeFinish.types'
 import type { WorktreeActions, WorktreeDueChange, WorktreeLifecycleDeps, WorktreePlaceRequest, WorktreeRequest } from './worktreeLifecycle.types'
 
@@ -22,7 +24,6 @@ export class WorktreeLifecycle {
   private readonly actionsPort: WorktreeLifecycleDeps['actions']
   private readonly provisionPort: WorktreeLifecycleDeps['provision']
   private readonly changedPort: WorktreeLifecycleDeps['changed']
-  private readonly createPort: WorktreeLifecycleDeps['create']
   private readonly stopPort: WorktreeLifecycleDeps['stop']
   private readonly awaitExitPort: WorktreeLifecycleDeps['awaitExit']
   private readonly refreshPort: WorktreeLifecycleDeps['refresh']
@@ -46,7 +47,6 @@ export class WorktreeLifecycle {
     this.actionsPort = deps.actions
     this.provisionPort = deps.provision
     this.changedPort = deps.changed
-    this.createPort = deps.create
     this.stopPort = deps.stop
     this.awaitExitPort = deps.awaitExit
     this.refreshPort = deps.refresh
@@ -102,8 +102,9 @@ export class WorktreeLifecycle {
     return actions.noteVerdict(sessionId, verdict)
   }
 
-  static due(records: readonly SessionRecord[], now: number, clientStartedAt: number, held: ReadonlySet<string>): WorktreeDueChange[] {
-    return WorktreeDue.of(records, now, clientStartedAt, held)
+  static due(records: readonly SessionRecord[], now: number, clientStartedAt: number, held: ReadonlySet<string>,
+    tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks): WorktreeDueChange[] {
+    return WorktreeDue.of(records, now, clientStartedAt, held, tasks)
   }
 
   async infoOf(sessionId: string): Promise<SessionsOpResult<SessionWorktreeState>> {
@@ -182,6 +183,47 @@ export class WorktreeLifecycle {
     return resolved
   }
 
+  /**
+   * One `conflict_decide` of an agent task (D16): settled `by: 'merger'` only when the task is the live
+   * merger of the parent's Finish, its hand-off terminal included (same run id, D8). Any other task is
+   * refused, so a resolver or a stale merger cannot settle a path.
+   */
+  async resolveConflictAsRun(runId: string, parentId: string, request: Pick<SvnConflictResolveRequest, 'path' | 'kind' | 'option'>)
+    : Promise<SessionsOpResult<SessionConflictResolved & { sides: readonly SvnOverrideOption[] }>> {
+    const actions = await this.actionsPort()
+    const record = this.recordsPort()?.get(parentId)
+    if (!record) return { ok: false, code: 'not-found', detail: `No session ${parentId}` }
+    const refusal = this.unreadable(parentId)
+    if (refusal !== undefined) return refusal
+    const merger = record.worktreeLifecycle?.execution?.merger
+    if (merger === undefined || merger.endedAt !== undefined || merger.runId !== runId)
+      return { ok: false, code: 'invalid-spec', detail: `Task ${runId} is not the live merger of session ${parentId}` }
+    const resolved = await actions.resolveConflict(parentId, { path: request.path, ...request.kind === undefined ? {} : { kind: request.kind },
+      option: request.option, confirm: false, requestedBy: 'cli', by: 'merger', mergerRunId: runId })
+    this.changedPort()
+    if (!resolved.ok) return resolved
+    // The sides the person may choose instead are the settled entry's data (D16): a file side for text and diverged only.
+    const entry = this.recordsPort()?.get(parentId)?.worktreeLifecycle?.syncConflictSet?.entries.find((candidate) => candidate.path === request.path
+      && (request.kind === undefined || candidate.kind === request.kind) && candidate.state === 'settled' && candidate.by === 'merger')
+    return { ok: true, value: { ...resolved.value, sides: entry === undefined ? [] : SvnConflictFlow.overrideSidesOf(entry) } }
+  }
+
+  /**
+   * The person's override of one merger decision (D16): the saved side of a `text` or `diverged`
+   * path back in the worktree, before the commit. Refused while the Finish checks, commits or after.
+   */
+  async overrideConflict(parentId: string, request: { runId: string; path: string; side: string }): Promise<SessionsOpResult<{ path: string }>> {
+    const refusal = this.unreadable(parentId)
+    if (refusal !== undefined) return refusal
+    const actions = await this.actionsPort()
+    if (actions.overrideConflict === undefined) return { ok: false, code: 'invalid-spec', detail: 'Overriding a merger decision is unavailable' }
+    const side = request.side
+    if (side !== 'mine' && side !== 'incoming') return { ok: false, code: 'invalid-spec', detail: `${side} is no side of a conflicted file` }
+    const overridden = await actions.overrideConflict(parentId, { runId: request.runId, path: request.path, side })
+    this.changedPort()
+    return overridden
+  }
+
   async delegateConflict(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>> {
     const refusal = this.unreadable(sessionId)
     if (refusal !== undefined) return refusal
@@ -236,13 +278,15 @@ export class WorktreeLifecycle {
     return { ok: true, value: { sessionId: list.value.sessionId, settled, left } }
   }
 
+  /**
+   * Solve with agent as an agent task (D19): the task id answers in `sessionId` and its title in
+   * `tabTitle`, so `sessions.solveWithAgent` keeps its response shape and opens the task's pane.
+   */
   async solveWithAgent(sessionId: string): Promise<SessionsOpResult<SessionCreated>> {
     const refusal = this.unreadable(sessionId)
     if (refusal !== undefined) return refusal
-    const actions = await this.actionsPort()
-    const spec = await actions.helperOf(sessionId)
-    if (!spec.ok) return spec
-    return this.createPort(spec.value)
+    const started = await (await this.actionsPort()).solveWithAgent(sessionId)
+    return started.ok ? { ok: true, value: { sessionId: started.value.taskId, tabTitle: started.value.title } } : started
   }
 
   async backToWork(sessionId: string, requestedBy: SessionFinishPress['requestedBy'], confirmStoppedRunId?: string): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>> {
@@ -296,10 +340,12 @@ export class WorktreeLifecycle {
     }
     if (record.finishChecks !== undefined && record.finishChecks.result === undefined)
       return { ok: true, value: undefined }
+    let accept: (() => Promise<SessionsOpResult>) | undefined
     if (!continuation && finisher.prepare !== undefined) {
-      const prepared = await finisher.prepare(sessionId, press)
+      const prepared = await finisher.prepare(sessionId, press, { deferAccept: true })
       if (!prepared.ok) return prepared
       if (!prepared.value.ready) return { ok: true, value: undefined }
+      accept = prepared.value.accept
     }
     if (record.life === 'live' || record.life === 'starting') {
       if (this.activityOfPort(record) === 'working' && press.confirmWorking !== true)
@@ -309,17 +355,31 @@ export class WorktreeLifecycle {
       if (!await this.awaitExitPort(sessionId))
         return { ok: false, code: 'live-refused', detail: `Session ${sessionId} is still stopping; Finish waits for its exit` }
       await this.refreshPort()
+      const refreshed = this.recordsPort()?.get(sessionId)
+      if (refreshed !== null && refreshed !== undefined && (refreshed.life === 'live' || refreshed.life === 'starting'))
+        return { ok: false, code: 'live-refused', detail: 'This session is still running; stop it first' }
     }
     const gated = await this.checksPort(sessionId, acknowledgeSetup, null)
     if (!gated.ok) return gated
     const checks = gated.value
     if (checks.kind === 'refused') return checks.result
-    else if (checks.kind === 'started' || checks.kind === 'running') return { ok: true, value: undefined }
-    else if (checks.kind === 'none' || checks.kind === 'passed')
+    else if (checks.kind === 'started' || checks.kind === 'running') {
+      if (accept !== undefined) {
+        const accepted = await accept()
+        if (!accepted.ok) return accepted
+      }
+      return { ok: true, value: undefined }
+    }
+    else if (checks.kind === 'none' || checks.kind === 'passed') {
+      if (accept !== undefined) {
+        const accepted = await accept()
+        if (!accepted.ok) return accepted
+      }
       return this.whileFinishingPort(sessionId, async () => {
         const finished = await finisher.finish(sessionId, press)
         return finished.ok ? { ok: true, value: undefined } : finished
       })
+    }
     else throw new Error(`Unknown Finish checks gate: ${JSON.stringify(checks satisfies never)}`)
   }
 

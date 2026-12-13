@@ -1,6 +1,6 @@
 {
   "name": "jamat-v3-client-ui",
-  "version": "3.26.0",
+  "version": "3.29.0",
   "private": true,
   "license": "MIT",
   "author": "ludekvodicka",
@@ -14,13 +14,20 @@
     "lint": "node scripts/run-oxlint.mjs",
     "typecheck": "bun check --no-script -p tsconfig.node.json && bun check --no-script -p tsconfig.web.json",
     "test": "bun run test:node && bun run test:web",
-    "test:node": "vitest run --config vitest.workspace.ts --project node",
+    "test:node": "vitest run --config vitest.workspace.ts --project unit --project integration --project serial",
     "test:web": "vitest run --config vitest.workspace.ts --project web",
     "release:check": "node scripts/check-release-version.mjs",
     "third-party:check": "bun ../scripts/release/generate-third-party.ts --check",
     "check": "pnpm run release:check && pnpm run third-party:check && pnpm run lint && pnpm run typecheck && pnpm test && pnpm run build"
   },
   "dependencies": {
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/language-data": "6.5.2",
+    "@codemirror/search": "6.7.3",
+    "@codemirror/state": "6.7.6",
+    "@codemirror/view": "6.44.2",
+    "@lezer/highlight": "1.2.5",
     "@resvg/resvg-js": "2.6.2",
     "@viz-js/viz": "3.29.0",
     "@xterm/addon-fit": "0.12.0-beta.287",
@@ -95,6 +102,13 @@
       {
         "from": "../out/codex",
         "to": "codex",
+        "filter": [
+          "**/*"
+        ]
+      },
+      {
+        "from": "../out/mcp",
+        "to": "mcp",
         "filter": [
           "**/*"
         ]

@@ -1,6 +1,11 @@
 import type { SessionUncommittedCandidate } from '../../../lib-orchestrator/sessionManager/sessionUncommittedView'
 import type { SessionActivity, SessionCommitReceipt } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SessionUncommittedEntry, SessionUncommittedSnapshot } from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
+import type {
+  SessionUncommittedCounts,
+  SessionUncommittedEntry,
+  SessionUncommittedScanResult,
+  SessionUncommittedSnapshot,
+} from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
 import { ErrorText } from '../../../lib-orchestrator/shared/errorText'
 import { PathCompare } from '../../../lib-orchestrator/shared/pathCompare'
 import { SvnWcStamp } from '../../../lib-orchestrator/svn/svnWcStamp'
@@ -47,6 +52,7 @@ export class SessionUncommittedOperations {
   private readonly lastStamps = new Map<string, string>()
   private readonly logged = new Set<string>()
   private value: SessionUncommittedSnapshot = { revision: 0, sessions: {} }
+  private countsValue: Readonly<Record<string, SessionUncommittedCounts>> = {}
   private visible = false
   private stopped = false
   private stampTimer: ReturnType<typeof setInterval> | null = null
@@ -63,6 +69,10 @@ export class SessionUncommittedOperations {
 
   snapshot(): SessionUncommittedSnapshot {
     return this.value
+  }
+
+  counts(): Readonly<Record<string, SessionUncommittedCounts>> {
+    return this.countsValue
   }
 
   setVisible(visible: boolean): void {
@@ -173,9 +183,11 @@ export class SessionUncommittedOperations {
     this.running = true
     try {
       const candidates = this.deps.candidates()
-      const sessions = candidates.length === 0 ? {} : await this.deps.worker.scan(candidates, request.reason, request.roots)
+      const scanned = candidates.length === 0
+        ? { sessions: {}, counts: {} }
+        : await this.deps.worker.scan(candidates, request.reason, request.roots)
       this.logged.clear()
-      this.apply(sessions)
+      this.apply(scanned)
     }
     catch (error) { this.logOnce(request.roots === undefined ? 'every working copy' : request.roots.join(', '), ErrorText.of(error)) }
     finally {
@@ -186,9 +198,10 @@ export class SessionUncommittedOperations {
     }
   }
 
-  private apply(sessions: Record<string, SessionUncommittedEntry>): void {
-    if (SessionUncommittedOperations.same(this.value.sessions, sessions)) return
-    this.value = { revision: this.value.revision + 1, sessions }
+  private apply(scanned: SessionUncommittedScanResult): void {
+    this.countsValue = scanned.counts
+    if (SessionUncommittedOperations.same(this.value.sessions, scanned.sessions)) return
+    this.value = { revision: this.value.revision + 1, sessions: scanned.sessions }
     this.deps.changed()
   }
 

@@ -1,12 +1,13 @@
 import { homedir } from 'node:os'
 
 export type PathCandidate =
-  | { kind: 'direct'; path: string; line: number | null; column: number | null }
-  | { kind: 'search'; partial: string; line: number | null }
+  | { kind: 'direct'; path: string; line: number | null; endLine: number | null; column: number | null }
+  | { kind: 'search'; partial: string; line: number | null; endLine: number | null }
 
 export interface PathReference {
   path: string
   line: number | null
+  endLine: number | null
   column: number | null
 }
 
@@ -23,33 +24,39 @@ export class TerminalPathExtractor {
   private static readonly wildcardsMaxConst = 4
 
   /**
-   * Order is load-bearing: quotes, then trailing punctuation, then the `:line[:col]` split, then
-   * punctuation again. Splitting before the first strip leaves `:2188` glued to `foo.md:2188.`
-   * and the disk probe fails.
+   * Order is load-bearing: quotes, then trailing punctuation, then the `:line[-endLine]` /
+   * `:line:col[-endLine:endCol]` split, then punctuation again. Splitting before the first strip
+   * leaves `:2188` glued to `foo.md:2188.` and the disk probe fails.
    */
   parse(raw: string): PathReference {
     // Only at the two ends: a quote inside the token belongs to the name (`bob's docs`), and
     // stripping globally turned those into paths that exist nowhere.
     const unquoted = raw.trim().replace(/^["`']+/, '').replace(/["`']+$/, '')
     const value = TerminalPathExtractor.stripTail(this.clean(unquoted))
-    const match = /^(.*?):(\d+)(?::(\d+))?$/.exec(value)
+    // Separate `:line:col[-endLine:endCol | -endCol]` from `:line-endLine` so a single-line column
+    // range (`foo.ts:12:5-20`) never mistakes the end column for an end line.
+    const match = /^(.*?):(\d+)(?::(\d+)(?:-(?:(\d+):\d+|\d+))?|-(\d+))?$/.exec(value)
     // A bare drive letter (`C:12`) is not a line reference - keep the token whole.
-    if (match === null || match[1].length <= 1) return { path: value.trim(), line: null, column: null }
+    if (match === null || match[1].length <= 1) return { path: value.trim(), line: null, endLine: null, column: null }
+    const line = Number.parseInt(match[2], 10)
+    const rawEndLine = match[4] ?? match[5]
+    const parsedEndLine = rawEndLine === undefined ? null : Number.parseInt(rawEndLine, 10)
     return {
       path: TerminalPathExtractor.stripTail(match[1]).trim(),
-      line: Number.parseInt(match[2], 10),
+      line,
+      endLine: parsedEndLine !== null && parsedEndLine > line ? parsedEndLine : null,
       column: match[3] === undefined ? null : Number.parseInt(match[3], 10),
     }
   }
 
   resolve(token: string, context: PathResolveContext): PathCandidate[] {
-    const { path, line, column } = this.parse(token)
+    const { path, line, endLine, column } = this.parse(token)
     if (path === '') return []
     const candidates: PathCandidate[] = []
     const direct = this.directPath(path, context.projectDir)
-    if (direct !== null) candidates.push({ kind: 'direct', path: direct, line, column })
+    if (direct !== null) candidates.push({ kind: 'direct', path: direct, line, endLine, column })
     if (TerminalPathExtractor.looksSearchable(path))
-      candidates.push({ kind: 'search', partial: path.replace(/\//g, '\\'), line })
+      candidates.push({ kind: 'search', partial: path.replace(/\//g, '\\'), line, endLine })
     return candidates
   }
 

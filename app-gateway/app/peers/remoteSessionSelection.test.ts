@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, expect, it } from 'vitest'
 
 import { RemoteSessionSelection } from './remoteSessionSelection'
 
@@ -13,16 +12,16 @@ describe('RemoteSessionSelection', () => {
   ]
 
   it('reaches recursive parent and script links without reaching siblings or ancestors', () => {
-    assert.deepEqual([...RemoteSessionSelection.reachable(new Set(['root']), rows)], ['root', 'child', 'grandchild', 'run'])
-    assert.deepEqual([...RemoteSessionSelection.reachable(new Set(['child']), rows)], ['child', 'grandchild', 'run'])
-    assert.deepEqual([...RemoteSessionSelection.ancestors('run', rows)], ['run', 'grandchild', 'child', 'root'])
+    expect([...RemoteSessionSelection.reachable(new Set(['root']), rows)]).toStrictEqual(['root', 'child', 'grandchild', 'run'])
+    expect([...RemoteSessionSelection.reachable(new Set(['child']), rows)]).toStrictEqual(['child', 'grandchild', 'run'])
+    expect([...RemoteSessionSelection.ancestors('run', rows)]).toStrictEqual(['run', 'grandchild', 'child', 'root'])
   })
 
   it('terminates cycles and retains an independently selected child', () => {
     const cycle = [...rows, { sessionId: 'root', parent: { sessionId: 'run', kind: 'worker' as const, sameProject: true } }]
-    assert.equal(RemoteSessionSelection.reachable(new Set(['root', 'child']), cycle).size, 4)
-    assert.equal(RemoteSessionSelection.ancestors('root', cycle).size, 4)
-    assert.deepEqual([...RemoteSessionSelection.reachable(new Set(['child']), rows)], ['child', 'grandchild', 'run'])
-    assert.equal(RemoteSessionSelection.reachable(new Set(), cycle).size, 0)
+    expect(RemoteSessionSelection.reachable(new Set(['root', 'child']), cycle).size).toBe(4)
+    expect(RemoteSessionSelection.ancestors('root', cycle).size).toBe(4)
+    expect([...RemoteSessionSelection.reachable(new Set(['child']), rows)]).toStrictEqual(['child', 'grandchild', 'run'])
+    expect(RemoteSessionSelection.reachable(new Set(), cycle).size).toBe(0)
   })
 })

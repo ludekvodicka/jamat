@@ -39,6 +39,11 @@ export interface AgentSettingsValue {
    * default, below normal; `normal` is there to rule the priority out when something misbehaves.
    */
   processPriority?: SessionProcessPriorityLevel
+  /**
+   * Optional language appended once to every prompt Jamat composes itself. Absent means English
+   * (no sentence appended).
+   */
+  agentLanguage?: string
 }
 
 export type AgentSettingsSaveResult =
@@ -72,6 +77,11 @@ export class AgentSettings {
    * shape rules out is a value that could be read as a flag or acted on by cmd.exe.
    */
   private static readonly effortShapeConst = /^[A-Za-z][A-Za-z0-9]*$/
+  static readonly agentLanguageMaxLengthConst = 60
+  // Snap-in prompts pass through Windows cmd.exe argv next to quoted `{pass}`, so reject ASCII
+  // control chars, newlines, quotes and cmd metacharacters.
+  // eslint-disable-next-line no-control-regex
+  private static readonly agentLanguageForbiddenConst = /[\x00-\x1f\x7f"'<>|&^%]/
 
   static defaultValue(): AgentSettingsValue {
     return { claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false } }
@@ -89,7 +99,10 @@ export class AgentSettings {
       codex: AgentSettings.coerceAgent(value['codex'], 'codex', report),
       antigravity: AgentSettings.coerceAgent(value['antigravity'], 'antigravity', report),
     }
-    return AgentSettings.withProcessPriority(coerced, AgentSettings.coerceProcessPriority(value['processPriority'], report))
+    const withPriority = AgentSettings.withProcessPriority(
+      coerced, AgentSettings.coerceProcessPriority(value['processPriority'], report))
+    return AgentSettings.withAgentLanguage(
+      withPriority, AgentSettings.coerceAgentLanguage(value['agentLanguage'], report))
   }
 
   static isValid(value: unknown): value is AgentSettingsValue {
@@ -98,6 +111,7 @@ export class AgentSettings {
       && AgentSettings.isAgentValue(value['codex'], 'codex')
       && AgentSettings.isAgentValue(value['antigravity'], 'antigravity')
       && (value['processPriority'] === undefined || AgentSettings.isProcessPriority(value['processPriority']))
+      && (value['agentLanguage'] === undefined || AgentSettings.isAgentLanguage(value['agentLanguage']))
   }
 
   /**
@@ -113,6 +127,50 @@ export class AgentSettings {
       || AgentSettings.isAgentDamaged(value['codex'], 'codex')
       || AgentSettings.isAgentDamaged(value['antigravity'], 'antigravity')
       || (value['processPriority'] !== undefined && !AgentSettings.isProcessPriority(value['processPriority']))
+      || (value['agentLanguage'] !== undefined && !AgentSettings.isAgentLanguage(value['agentLanguage']))
+  }
+
+  static isAgentLanguage(value: unknown): value is string {
+    return typeof value === 'string'
+      && value.length > 0
+      && value.length <= AgentSettings.agentLanguageMaxLengthConst
+      && value.trim() === value
+      && !AgentSettings.agentLanguageForbiddenConst.test(value)
+  }
+
+  static agentLanguageOf(value: AgentSettingsValue): string | undefined {
+    return value.agentLanguage
+  }
+
+  static withAgentLanguage(
+    value: AgentSettingsValue,
+    language: string | undefined,
+  ): AgentSettingsValue {
+    const next: AgentSettingsValue = { ...value }
+    if (language === undefined) delete next.agentLanguage
+    else next.agentLanguage = language
+    return next
+  }
+
+  static languageSentenceOf(language: string | undefined): string | null {
+    if (language === undefined) return null
+    const trimmed = language.trim()
+    if (trimmed.length === 0) return null
+    return `Write to the person in ${trimmed}; code, commits, tickets and documents follow the project's language rules.`
+  }
+
+  static appendLanguage(
+    prompt: string,
+    language: string | undefined,
+    separator: ' ' | '\n\n' = ' ',
+  ): string {
+    if (prompt.trim() === '') return prompt
+    const sentence = AgentSettings.languageSentenceOf(language)
+    if (sentence === null || prompt.includes(sentence)) return prompt
+    if (separator === ' ') return `${prompt.trimEnd()} ${sentence}`
+    else if (separator === '\n\n') return `${prompt.trimEnd()}\n\n${sentence}`
+    else
+      throw new Error(`Unknown language separator: ${JSON.stringify(separator satisfies never)}`)
   }
 
   static processPriorityOf(value: AgentSettingsValue): SessionProcessPriorityLevel {
@@ -247,12 +305,15 @@ export class AgentSettings {
    */
   static resetAgents(value: AgentSettingsValue): AgentSettingsValue {
     const defaults = AgentSettings.defaultValue()
-    return AgentSettings.withProcessPriority({
-      ...value,
-      claude: AgentSettings.resetAgent(value.claude, defaults.claude),
-      codex: AgentSettings.resetAgent(value.codex, defaults.codex),
-      antigravity: AgentSettings.resetAgent(value.antigravity, defaults.antigravity),
-    }, 'below-normal')
+    return AgentSettings.withAgentLanguage(
+      AgentSettings.withProcessPriority({
+        ...value,
+        claude: AgentSettings.resetAgent(value.claude, defaults.claude),
+        codex: AgentSettings.resetAgent(value.codex, defaults.codex),
+        antigravity: AgentSettings.resetAgent(value.antigravity, defaults.antigravity),
+      }, 'below-normal'),
+      undefined,
+    )
   }
 
   /**
@@ -388,6 +449,17 @@ export class AgentSettings {
     report(`The agents section of config.json has an unusable processPriority `
       + `(${JSON.stringify(value)}); reading it as below-normal`)
     return 'below-normal'
+  }
+
+  private static coerceAgentLanguage(
+    value: unknown,
+    report: (message: string) => void,
+  ): string | undefined {
+    if (value === undefined) return undefined
+    if (AgentSettings.isAgentLanguage(value)) return value
+    report(`The agents section of config.json has an unusable agentLanguage `
+      + `(${JSON.stringify(value)}); reading it as empty`)
+    return undefined
   }
 
   private static isProcessPriority(value: unknown): value is SessionProcessPriorityLevel {

@@ -40,6 +40,13 @@
   text-transform: uppercase;
   white-space: nowrap;
 }
+/* Header action buttons before the close button. */
+.jamat-sidebar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
 /* The one verb a view puts on this line. Quieter than the buttons in the body: it is a header. */
 .jamat-sidebar__action {
   flex: none;
@@ -55,6 +62,14 @@
 .jamat-sidebar__action:hover {
   color: var(--color-text-1);
   background: var(--color-surface-control-hover);
+}
+.jamat-sidebar__action[aria-pressed="true"] {
+  color: var(--color-text-1);
+  background: var(--color-surface-control-hover);
+  border-color: var(--color-accent-strong);
+}
+.jamat-sidebar--narrow .jamat-sidebar__action-label {
+  display: none;
 }
 .jamat-sidebar__close {
   flex: none;

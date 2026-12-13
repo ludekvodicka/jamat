@@ -1,3 +1,4 @@
+import type { FinishEnding } from "../../../../../../lib-orchestrator/worktrees/worktreeExecution"
 import {
   WorktreeSettings,
   type WorktreeSettingsValue,
@@ -37,6 +38,9 @@ export interface WorktreesSettingsModelState extends SettingsCardState<WorktreeS
 export type WorktreesSettingsInput =
   | SettingsCardInput<WorktreeSettingsValue>
   | { input: "pnpm-global-virtual-store"; value: boolean }
+  | { input: "finish-ending"; value: FinishEnding }
+  | { input: "continue-prompt"; value: string }
+  | { input: "continue-prompt-blur" }
   | { input: "project-opened"; intent: WorktreeSetupIntent }
   | { input: "project-loaded"; setup: string[] | null }
   | { input: "project-unreadable"; problem: string }
@@ -82,7 +86,10 @@ export class WorktreesSettingsModel
     return SettingsCard.isModified(
       state,
       (loaded, buffer) =>
-        loaded.node.pnpm.globalVirtualStore === buffer.node.pnpm.globalVirtualStore,
+        loaded.node.pnpm.globalVirtualStore === buffer.node.pnpm.globalVirtualStore
+        && loaded.finishEnding === buffer.finishEnding
+        && WorktreesSettingsModel.effectivePrompt(loaded.continuePrompt)
+          === WorktreesSettingsModel.effectivePrompt(buffer.continuePrompt),
     )
   }
 
@@ -98,8 +105,11 @@ export class WorktreesSettingsModel
     input: WorktreesSettingsInput,
   ): WorktreesSettingsStep
   {
+    const prepared = input.input === "save" && state.buffer !== null && state.buffer.continuePrompt.trim() === ""
+      ? { ...state, buffer: { ...state.buffer, continuePrompt: WorktreeSettings.defaultContinuePromptConst } }
+      : state
     const shared = SettingsCard.transition<WorktreeSettingsValue, WorktreesCardEffect>(
-      state,
+      prepared,
       input,
       (buffer) => ({ ...buffer, ...WorktreeSettings.defaultValue() }),
     )
@@ -108,6 +118,18 @@ export class WorktreesSettingsModel
       return { state: { ...shared.state, project: state.project }, effects: shared.effects }
     if (input.input === "pnpm-global-virtual-store")
       return WorktreesSettingsModel.pnpm(state, input.value)
+    else if (input.input === "finish-ending")
+      return state.buffer === null
+        ? { state, effects: [] }
+        : { state: { ...state, buffer: { ...state.buffer, finishEnding: input.value } }, effects: [] }
+    else if (input.input === "continue-prompt")
+      return state.buffer === null
+        ? { state, effects: [] }
+        : { state: { ...state, buffer: { ...state.buffer, continuePrompt: input.value } }, effects: [] }
+    else if (input.input === "continue-prompt-blur")
+      return state.buffer === null || state.buffer.continuePrompt.trim() !== ""
+        ? { state, effects: [] }
+        : { state: { ...state, buffer: { ...state.buffer, continuePrompt: WorktreeSettings.defaultContinuePromptConst } }, effects: [] }
     else if (input.input === "project-opened")
       return {
         state: {
@@ -198,6 +220,11 @@ export class WorktreesSettingsModel
     // An answer that arrives after the tab moved on to another project belongs to nobody.
     if (state.project === null) return { state, effects: [] }
     return { state: { ...state, project: next(state.project) }, effects: [] }
+  }
+
+  private static effectivePrompt(value: string): string
+  {
+    return value.trim() === "" ? WorktreeSettings.defaultContinuePromptConst : value
   }
 
   private static sameLines(left: readonly string[], right: readonly string[]): boolean

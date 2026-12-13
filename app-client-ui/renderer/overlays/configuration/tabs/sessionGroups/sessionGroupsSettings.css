@@ -1,81 +1,138 @@
-/* The session groups card's own styles, beside its component like every card added since. */
 .jamat-configuration-session-groups {
-  /* One number for both arrow columns and the arrow buttons in them, so a square stays square.
-     Local rather than a token: nothing outside this card draws a row of this shape. */
-  --group-move-size: 2rem;
-  position: relative;
-  min-height: 100%;
+  --group-move-size: 28px;
 }
-.jamat-configuration-session-groups__note {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-status);
-  color: var(--color-text-5);
+
+.jamat-configuration-session-groups__header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 7.5rem var(--group-move-size) var(--group-move-size) 7.5rem;
+  gap: var(--space-2);
+  padding: 0 2px var(--space-2);
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+  border-bottom: 1px solid var(--color-border-hairline);
 }
-/* Why Save is refused, which is an ordinary state while a name is being retyped rather than a
-   failure: it reads as a note, not as the alert a refused write gets. */
-.jamat-configuration-session-groups__refusal {
-  margin: 0 0 var(--space-3);
-  font-size: var(--fs-status);
-  color: var(--color-attention);
+
+.jamat-configuration-session-groups__header-order {
+  grid-column: span 2;
+  text-align: center;
 }
+
 .jamat-configuration-session-groups__rows {
   padding: 0;
-  margin: 0 0 var(--space-3);
+  margin: 0;
   list-style: none;
 }
-/*
- * One column template for every row, the add row included, so the arrows and the last button stand
- * in one line down the card. The two variable things are what forced it: an id is as long as
- * somebody's word for it, and the last button changes its label when it is armed. Both get a column
- * of their own with a width of its own, and the name field takes what is left - which is also what
- * makes every field the same length rather than each one ending where its own id starts.
- */
+
 .jamat-configuration-session-groups__entry,
 .jamat-configuration-session-groups__add {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 7rem var(--group-move-size) var(--group-move-size) 6.5rem;
+  grid-template-columns: minmax(0, 1fr) 7.5rem var(--group-move-size) var(--group-move-size) 7.5rem;
   gap: var(--space-2);
   align-items: center;
-  padding: 3px 0;
+  padding: 6px 2px;
 }
+
+.jamat-configuration-session-groups__entry + .jamat-configuration-session-groups__entry {
+  border-top: 1px solid var(--color-border-hairline);
+}
+
 .jamat-configuration-session-groups__add {
-  margin-top: var(--space-2);
+  padding-top: var(--space-3);
+  margin-top: var(--space-1);
+  border-top: 1px solid var(--color-border-frame);
 }
-/* The new-group field takes the name and the id columns: nothing is typed into an id. */
-.jamat-configuration-session-groups__add-field {
-  grid-column: 1 / span 4;
-}
-/* The same field as the projects card's, so two lists of named rows do not look like two apps. */
+
 .jamat-configuration-session-groups__title {
   min-width: 0;
-  padding: 2px var(--space-2);
+  padding: 5px 10px;
   font: inherit;
+  font-size: var(--fs-secondary);
   color: var(--color-text-1);
   background: var(--color-surface-sunken);
   border: 1px solid var(--color-border-frame);
   border-radius: var(--radius-control);
 }
-/* Sessions and Pinned: the name is there and cannot be retyped, which is what disabled says. A
-   field that looked ordinary and swallowed every keystroke would read as broken instead. */
+
+.jamat-configuration-session-groups__title:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-border);
+}
+
 .jamat-configuration-session-groups__title:disabled {
-  color: var(--color-text-4);
+  font-weight: 600;
+  color: var(--color-text-1);
   background: transparent;
   border-color: transparent;
+  cursor: default;
 }
-/* The name a command line uses. Dimmed because it is read when writing a script and ignored the
-   rest of the time, and it is never typed here: a group's id is fixed when the group is made. */
+
+.jamat-configuration-session-groups__add-field {
+  grid-column: 1 / span 4;
+}
+
 .jamat-configuration-session-groups__id {
+  min-width: 0;
   overflow: hidden;
   font-family: var(--font-mono);
   font-size: var(--fs-secondary);
-  color: var(--color-text-4);
+  color: var(--color-text-3);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* Square, so the two arrow columns are the same width whatever glyph a platform draws. Written as a
-   descendant so it beats the frame's own button padding whichever stylesheet the bundle puts last. */
-.jamat-configuration-session-groups .jamat-configuration-session-groups__move {
+
+.jamat-configuration-session-groups__move {
   width: var(--group-move-size);
   padding-inline: 0;
   text-align: center;
+}
+
+.jamat-configuration-session-groups__locked {
+  justify-self: start;
+  padding: 2px 8px;
+  font-size: var(--fs-chip);
+  font-weight: 600;
+  color: var(--color-text-3);
+  background: var(--color-neutral-tint);
+  border-radius: 999px;
+}
+
+.jamat-configuration-session-groups__confirm-cell {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.jamat-configuration-session-groups__cancel {
+  padding: 5px 7px;
+}
+
+.jamat-configuration-session-groups__note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-session-groups__note code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  color: var(--color-text-2);
+  background: var(--color-surface-sunken);
+  border-radius: 3px;
+}
+
+.jamat-configuration-session-groups__refusal {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--fs-secondary);
+  color: var(--color-attention);
+  background: var(--color-attention-tint);
+  border: 1px solid var(--color-attention-border);
+  border-radius: var(--radius-control);
 }

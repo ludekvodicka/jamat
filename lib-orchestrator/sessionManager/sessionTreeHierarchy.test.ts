@@ -45,3 +45,28 @@ describe('shared session hierarchy', () => {
     expect(Hierarchy.projectKeyOf('c', '/apps/One')).not.toBe(Hierarchy.projectKeyOf('c', '/apps/one'));
   });
 });
+
+describe('SessionTreeHierarchy plans of a session', () => {
+  const plan = 'Q:/Apps/Mirabia/.aidocs/plans/2026-12-08-003e-feat-x-plan.md'
+  const facet = { tickets: [{ tracker: 'svntea-1', project: 'applications/Mirabia', ticket: '5' }], stage: 'implement' as const,
+    group: 'g', plan: { path: '.aidocs\\plans\\2026-12-08-003e-feat-x-plan.md', ticket: 'T1' } }
+
+  it('reads a plan source with its absolute path and item, keyed like the plans progress', () => {
+    expect(Hierarchy.planOf({ source: { kind: 'plan', path: plan, label: 'T2', caller: null } })).toEqual({
+      key: Hierarchy.sourceKeyOf(plan), path: plan, label: '2026-12-08-003e-feat-x-plan', tracker: '', project: '', item: 'T2' })
+    expect(Hierarchy.sourceKeyOf(plan)).toBe(Hierarchy.sourceKeyOf(plan.toUpperCase().replaceAll('/', '\\')))
+  })
+
+  it('reads the plan a ticket work spec names, keyed by tracker, project and path', () => {
+    expect(Hierarchy.planOf({ ticket: facet })).toEqual({
+      key: Hierarchy.planKeyOf(facet.tickets[0]!, '.aidocs/plans/2026-12-08-003e-feat-x-plan.md'), path: facet.plan.path,
+      label: '2026-12-08-003e-feat-x-plan', tracker: 'svntea-1', project: 'applications/Mirabia', item: 'T1' })
+    expect(Hierarchy.planKeyOf({ tracker: 's', project: 'a' }, 'p.md')).not.toBe(Hierarchy.planKeyOf({ tracker: 's', project: 'b' }, 'p.md'))
+  })
+
+  it('gives no plan for a task source, a plan-less ticket or a plain session', () => {
+    expect(Hierarchy.planOf({ source: { kind: 'task', path: 'Q:/Apps/t.md', label: null, caller: null } })).toBeNull()
+    expect(Hierarchy.planOf({ ticket: { ...facet, plan: null } })).toBeNull()
+    expect(Hierarchy.planOf({})).toBeNull()
+  })
+})

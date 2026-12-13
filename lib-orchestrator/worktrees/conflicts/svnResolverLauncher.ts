@@ -1,37 +1,28 @@
 import { SvnResolverTiming } from './svnResolverTiming'
 import { readFile } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 
-import { PathCompare } from '../../shared/pathCompare'
-import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
-import { AgentPresets } from '../../sessionManager/worktreeSessionRuntime'
-import { WindowsCommand } from '../../sessionManager/worktreeSessionRuntime'
-import type { SessionRecord, SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
-import type { ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
-import type { SessionCreateSpec, SvnActionKind } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
+import { SessionScriptDefinitions, type ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
+import type { SvnActionKind } from '../../sessionManager/sessionManagerApi.types'
 import type { RuntimeChannel } from '../../shared/configIdentity.types'
+import { WorktreeAgentTasks, type WorktreeAgentTaskDraft } from '../worktreeAgentTasks'
 
-/** What the resolver of an SVN action needs beside the records: a Claude to run, a place for its brief, a read of its work. */
+/** What the resolver and the merger of an SVN action need beside the records: a place for their briefs, a read of their work, the CLI line a helper names. */
 export interface SvnResolverPort {
-  /** Why no headless Claude can resolve conflicts on this machine, or null. */
-  unavailable(): string | null
   briefs: Pick<ScriptLogStore, 'briefPathOf' | 'writeBrief' | 'mergeBriefPathOf' | 'writeMergeBrief' | 'helpBriefPathOf' | 'writeHelpBrief' | 'pathOf'>
   /** The conflicted files that still hold a conflict marker line, hold binary content or cannot be read. */
   withMarkers(root: string, paths: readonly string[]): Promise<string[]>
-  /** The line an agent runs this client's Jamat CLI with (`RunTools.agentCli`), named in the merger's and helper's briefs. */
+  /** The line an agent runs this client's Jamat CLI with (`RunTools.agentCli`), named in the helper's brief. */
   cli(): { ok: true; command: string } | { ok: false; detail: string }
   /** This client's instance, which a helper's brief selects: the helper is not the session it names. */
   instance: { configIdentity: string; channel: RuntimeChannel }
 }
 
 /**
- * Who resolves the text conflicts an SVN action's update left, and what it is told. The worker's own
- * conversation is forked when the worker is Claude with a native id, because it knows why each change
- * was made; otherwise a fresh Claude one-shot reads the brief file. Either runs in Claude's
- * accept-edits permission mode in print mode, so it edits files and runs only the commands the
- * person's Claude settings allow already; whatever it changes is verified, never trusted.
- *
- * The exit code decides nothing: `SvnActionFlow` verifies the files afterwards, whatever it is.
+ * The resolver of the text conflicts an UPDATE of a main copy left, and what it is told: an agent
+ * task (D8) that may write only the conflicted files and run no command. Jamat checks the markers,
+ * marks the files resolved itself and shows the merge as a diff; the task's result is a claim.
  */
 export class SvnResolverLauncher {
   static readonly limitMillisecondsConst = SvnResolverTiming.limitMillisecondsConst
@@ -39,45 +30,25 @@ export class SvnResolverLauncher {
   private static readonly markerConst = /^(?:<{7}|\|{7}|={7}|>{7})(?:[ \t\r]|$)/m
 
   /**
-   * The worker's conversation when it is Claude with a native id it ran in this working copy, else a
-   * fresh Claude one-shot. A conversation that ran in a worktree below a main copy is never forked
-   * into an update of that main copy: its directory is gone.
+   * The resolver task without whom it runs on (the proposal adds that, D15): shell deny, writes only
+   * the conflicted files, approvals asked, questions on, the brief's folder readable and the brief as
+   * the prompt. A hand-off terminal keeps the resolver's run link and, for Claude, its accept-edits rights.
    */
-  static specOf(parent: SessionRecord, input: { root: string; briefFile: string }): SessionCreateSpec {
-    const prompt = SvnResolverLauncher.promptOf(input.briefFile)
-    const title = `Resolve conflicts ${basename(input.root)}`
-    const fork = SvnResolverLauncher.forkOf(parent, input.root)
-    if (fork !== null)
-      return {
-        kind: 'agent',
-        directory: { mode: 'adHoc', path: fork.cwd },
-        agent: { agentId: 'claude', mode: 'fork', forkParentId: fork.nativeSessionId, initialPrompt: prompt },
-        title,
-      }
+  static draftOf(input: { parentId: string; root: string; paths: readonly string[]; brief: string; briefFile: string }): WorktreeAgentTaskDraft {
     return {
-      kind: 'agent',
-      directory: { mode: 'adHoc', path: input.root },
-      agent: { agentId: 'claude', mode: 'new', initialPrompt: prompt },
-      title,
+      kind: 'svn-resolver',
+      title: `Resolve conflicts ${basename(input.root)}`,
+      cwd: input.root,
+      readableDirs: [dirname(input.briefFile)],
+      prompt: `${input.brief}\nWhen every listed file is free of conflicts, report the paths you resolved and a short note for the person.\n`,
+      questions: true,
+      tools: [],
+      policy: { shell: 'deny', writes: { paths: input.paths.map((path) => resolve(input.root, path)) }, approvals: 'ask' },
+      result: { kind: WorktreeAgentTasks.svnResolutionKindConst },
+      input: 'trusted',
+      link: { parentSessionId: input.parentId,
+        terminal: { scriptOf: SessionScriptDefinitions.linkOf(input.parentId, 'after', 'svn-resolve', 'resolver'), permission: 'accept-edits' } },
     }
-  }
-
-  /**
-   * The worker's Claude conversation to fork and the directory it ran in, when it ran in `root`;
-   * null otherwise. Claude finds a conversation by the directory it ran in, so a fork runs there.
-   */
-  static forkOf(parent: SessionRecord, root: string): { cwd: string; nativeSessionId: string } | null {
-    const agent = parent.agent
-    const cwd = parent.transcriptCwd ?? root
-    const below = PathCompare.normalized(cwd).slice(PathCompare.normalized(root).length).split('/')
-    const inside = PathCompare.isInside(root, cwd) && !below.includes(SvnWorktreeManager.worktreesDirConst)
-    return agent?.agentId === 'claude' && agent.nativeSessionId !== undefined && inside ? { cwd, nativeSessionId: agent.nativeSessionId } : null
-  }
-
-  /** One line: it travels as a command-line argument, and cmd.exe cuts one at its first newline. */
-  static promptOf(briefFile: string): string {
-    return `An svn update in this working copy stopped on conflicts. Read ${briefFile} and resolve every conflict it lists, `
-      + 'editing only the files it names. Run no command and commit nothing.'
   }
 
   /** The conflict list, the session and the rules, written beside the action's run logs. */
@@ -123,19 +94,6 @@ export class SvnResolverLauncher {
   /** The resolver of a waiting action ran past its limit: it is stopped, and the person decides. */
   static overdue(action: SessionRecordSvnAction, now: number): boolean {
     return SvnResolverTiming.overdue(action, now)
-  }
-
-  /**
-   * Why Claude cannot run a resolver on this machine, or null. Its prompt is one line, so the launch
-   * planner starts it through the cmd.exe wrap like any session, and on Windows any program cmd.exe
-   * finds for `claude` on `PATH` through `PATHEXT` serves: npm's `claude.cmd` as well as an image.
-   */
-  static claudeProblem(platform: NodeJS.Platform, environment: NodeJS.ProcessEnv): string | null {
-    if (AgentPresets.headlessUnsupported('claude')) return 'Claude has no print mode this build can judge'
-    if (platform !== 'win32') return null
-    return WindowsCommand.programOf('claude', environment) !== null
-      ? null
-      : `claude was not found on PATH (searched for claude with the PATHEXT extensions ${WindowsCommand.extensionsOf(environment).join(', ')})`
   }
 
   /** A file that cannot be read or holds a NUL byte counts as unresolved: no marker can prove it clean. */

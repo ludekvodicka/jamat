@@ -154,6 +154,8 @@ export function SessionRowTooltip(props: {
   landing?: string | null
   /** The added account an agent session runs on; absent on Main, like the row's account pill. */
   account?: string
+  /** Schedule name when launched by Timed sessions. */
+  timedSchedule?: string | null
 }): React.JSX.Element
 {
   const element = useRef<HTMLDivElement>(null)
@@ -166,7 +168,7 @@ export function SessionRowTooltip(props: {
     if (anchor && box)
       setPlacement(SessionRowTooltipPlacement.beside(
         anchor, box.width, box.height, window.innerWidth, window.innerHeight))
-  }, [props.anchor, props.title, props.note, props.worktree, props.landing, props.account])
+  }, [props.anchor, props.title, props.note, props.worktree, props.landing, props.account, props.timedSchedule])
 
   return createPortal(
     <div
@@ -179,6 +181,9 @@ export function SessionRowTooltip(props: {
       <div className="jamat-sessions__tooltip-title">{props.title}</div>
       {props.account !== undefined && (
         <div className="jamat-sessions__tooltip-worktree" data-tooltip-account="true">Account: {props.account}</div>
+      )}
+      {props.timedSchedule !== undefined && props.timedSchedule !== null && (
+        <div className="jamat-sessions__tooltip-worktree" data-tooltip-timed="true">Timed schedule: {props.timedSchedule}</div>
       )}
       {props.worktree !== null && (
         <div className="jamat-sessions__tooltip-worktree">{props.worktree}</div>

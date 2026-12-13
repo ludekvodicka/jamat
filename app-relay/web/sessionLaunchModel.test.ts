@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import type { SessionLaunchInput, SessionLaunchOptions } from '../app/sessionLaunch';
 import type { ComputerSession } from './computerTree';
 import { PendingSessionLaunch, SessionLaunchModel } from './sessionLaunchModel';
@@ -12,11 +11,11 @@ const options: SessionLaunchOptions = { createAvailable: true, projects: { categ
 ] } };
 
 test('models come from the selected agent on the target, including an unlisted configured default', () => {
-  assert.deepEqual(SessionLaunchModel.models(options, 'codex'), [
+  expect(SessionLaunchModel.models(options, 'codex')).toStrictEqual([
     { id: '', label: 'Výchozí na PC (custom-model)' }, { id: 'codex-model', label: 'Target Codex' }, { id: 'custom-model', label: 'custom-model' },
   ]);
-  assert.deepEqual(SessionLaunchModel.models(options, 'claude').map(model => model.id), ['', 'opus']);
-  assert.deepEqual(SessionLaunchModel.models({ ...options, agents: null }, 'codex'), [{ id: '', label: 'Výchozí na PC' }]);
+  expect(SessionLaunchModel.models(options, 'claude').map(model => model.id)).toStrictEqual(['', 'opus']);
+  expect(SessionLaunchModel.models({ ...options, agents: null }, 'codex')).toStrictEqual([{ id: '', label: 'Výchozí na PC' }]);
 });
 
 test('project choices retain category identity and report unavailable or truncated catalogs', () => {
@@ -27,8 +26,8 @@ test('project choices retain category identity and report unavailable or truncat
     { category: { ...category, id: 'offline', label: 'Offline' }, listing: { ok: false, code: 'category-unavailable', detail: 'Cannot read' } },
     { category: { ...category, id: 'missing', available: false }, listing: { ok: true, value: { projects: [], entries: [], virtualFolders: [], truncated: false, available: false } } },
   ] } });
-  assert.deepEqual(result.groups, [{ id: 'apps', label: 'Applications', projects: [project] }]);
-  assert.equal(result.warnings.length, 3);
+  expect(result.groups).toStrictEqual([{ id: 'apps', label: 'Applications', projects: [project] }]);
+  expect(result.warnings.length).toBe(3);
 });
 
 test('an uncertain launch survives reload, is scoped to user and PC, and resolves only by operation ID', () => {
@@ -37,27 +36,27 @@ test('an uncertain launch survives reload, is scoped to user and PC, and resolve
     setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); } };
   const pending = new PendingSessionLaunch(storage, 'user', 'pc');
   pending.begin(input);
-  assert.throws(() => pending.begin({ ...input, title: 'Duplicate' }));
+  expect(() => pending.begin({ ...input, title: 'Duplicate' })).toThrow();
   const reloaded = new PendingSessionLaunch(storage, 'user', 'pc');
-  assert.deepEqual(reloaded.read(), input);
-  assert.equal(new PendingSessionLaunch(storage, 'other', 'pc').read(), null);
-  assert.equal(new PendingSessionLaunch(storage, 'user', 'other-pc').read(), null);
+  expect(reloaded.read()).toStrictEqual(input);
+  expect(new PendingSessionLaunch(storage, 'other', 'pc').read()).toBe(null);
+  expect(new PendingSessionLaunch(storage, 'user', 'other-pc').read()).toBe(null);
   const session = { sessionId: 'session', title: input.title, callerOperationId: input.operationId } as ComputerSession;
-  assert.equal(reloaded.find([{ ...session, callerOperationId: null }]), undefined);
-  assert.equal(reloaded.find([session]), session);
+  expect(reloaded.find([{ ...session, callerOperationId: null }])).toBe(undefined);
+  expect(reloaded.find([session])).toBe(session);
   reloaded.clear();
-  assert.equal(new PendingSessionLaunch(storage, 'user', 'pc').read(), null);
+  expect(new PendingSessionLaunch(storage, 'user', 'pc').read()).toBe(null);
 });
 
 test('blocked or corrupted storage cannot erase the current request or resurrect a confirmed one', () => {
   const storage = { getItem: () => '{bad json', setItem: () => { throw new Error('blocked'); }, removeItem: () => { throw new Error('blocked'); } };
   const pending = new PendingSessionLaunch(storage, 'user', 'pc');
-  assert.equal(pending.read(), null);
+  expect(pending.read()).toBe(null);
   pending.begin(input);
-  assert.deepEqual(pending.read(), input);
+  expect(pending.read()).toStrictEqual(input);
   pending.clear();
-  assert.equal(pending.read(), null);
+  expect(pending.read()).toBe(null);
   const stale = new PendingSessionLaunch({ ...storage, getItem: () => JSON.stringify(input) }, 'user', 'pc');
   stale.clear();
-  assert.equal(stale.read(), null);
+  expect(stale.read()).toBe(null);
 });

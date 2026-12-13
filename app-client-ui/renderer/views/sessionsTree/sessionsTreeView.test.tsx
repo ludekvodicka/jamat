@@ -22,6 +22,7 @@ import type {
   RemoteConnectionsSnapshot,
 } from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
 import type { RemoteControlResponse } from "../../../../lib-orchestrator/remoteControl/remoteControlApi.types"
+import type { AgentTaskInfo } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type { SessionTaskListing } from "../../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
 import type { IpcResult, LoadSessionsViewResult } from "../../../shared/appClientUiIpc"
 import type { SessionsTabsView } from "../../../shared/sessionsViewState"
@@ -122,15 +123,15 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeView", () =>
     const { container, ports } = await mount(snapshot, view, { revision: 1, outbound: [], inbound: [] }, [], [], groups, customSectionsConst)
     const sections = (): string[] => [...container.querySelectorAll(".jamat-sessions__stack > section")]
       .map((node) => node.getAttribute("aria-label")!)
-    const titles = ["Pinned", "Priority", "Sessions", "Review", "Parked", "Shipped", "Later"]
+    const titles = ["Tickets & Plans", "Scheduled sessions", "Pinned", "Priority", "Sessions", "Review", "Parked", "Shipped", "Later"]
     expect(sections()).toEqual(titles)
     for (const title of titles)
-      expect(container.querySelector(`.jamat-sessions__stack > section[aria-label="${title}"]`)!.querySelector(`[data-session="${title === "Sessions" ? "none" : title.toLowerCase()}"]`)).not.toBeNull()
+      expect(container.querySelector(`.jamat-sessions__stack > section[aria-label="${title}"]`)!.querySelector(`[data-session="${title === "Sessions" ? "none" : title === "Tickets & Plans" ? "tickets" : title === "Scheduled sessions" ? "scheduled-sessions" : title.toLowerCase()}"]`)).not.toBeNull()
     fireEvent.contextMenu(rowOf(container, "none"))
     expect(menuTitles().slice(0, 3)).toEqual(["Session Appearance", "Groups", "Session properties…"])
     fireEvent.click(screen.getByRole("menuitem", { name: "Groups" }))
     expect(screen.getAllByRole("menuitemcheckbox").map((item) => item.textContent?.replace("✓", "")))
-      .toEqual(["None", "Pinned", "Priority", "Review", "Parked", "Shipped", "Later", "Hidden when remote"])
+      .toEqual(["None", "Tickets & Plans", "Scheduled sessions", "Pinned", "Priority", "Review", "Parked", "Shipped", "Later", "Hidden when remote"])
     expect(screen.getByRole("menuitemcheckbox", { name: "None" })).toHaveAttribute("aria-checked", "true")
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "Later" }))
     await waitFor(() => expect(screen.getByRole("region", { name: "Later" }).querySelector("[data-session=\"none\"]")).not.toBeNull())
@@ -138,7 +139,33 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeView", () =>
     fireEvent.contextMenu(rowOf(container, "priority"))
     chooseGroup("None")
     await waitFor(() => expect(sections())
-      .toEqual(["Pinned", "Sessions", "Review", "Parked", "Shipped", "Later"]))
+      .toEqual(["Tickets & Plans", "Scheduled sessions", "Pinned", "Sessions", "Review", "Parked", "Shipped", "Later"]))
+  })
+
+  /*
+   * D15 and D16 (applications/Jamat issue 129) in the window: ticket sessions fill the Tickets section
+   * directly under category -> project, with or without a plan (the plan moved to the session toolbar),
+   * and the stage chip and WC mark on the rows.
+   */
+  it("draws ticket sessions in Tickets directly under category -> project with no plan row", async () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, "s-working")
+    const plan = { path: ".aidocs/plans/2026-12-07-002e-feat-ticket-sessions-plan.md", ticket: "" }
+    const ticket = (sessionId: string, number: string, withPlan: boolean): SessionInfo => ({ ...base, sessionId, title: sessionId, worktree: undefined,
+      ticket: { tickets: [{ tracker: "svntea", project: "applications/Jamat", ticket: number }], stage: "plan-coop", group: `tickets:${number}`, plan: withPlan ? plan : null } })
+    const snapshot = { ...source, sessions: [ticket("T117", "117", true), ticket("T118", "118", true), ticket("T125", "125", false), { ...base, sessionId: "plain", title: "plain" }] }
+    const { container } = await mount(snapshot)
+    const tickets = (): Element => container.querySelector(".jamat-sessions__stack > section[aria-label=\"Tickets & Plans\"]")!
+
+    await waitFor(() => expect(tickets()).not.toBeNull())
+    expect(tickets().querySelector("[data-session=\"T117\"]")).not.toBeNull()
+    expect(tickets().querySelector("[data-session=\"T125\"]")).not.toBeNull()
+    expect(tickets().querySelector("[data-session=\"plain\"]")).toBeNull()
+    const groupLabels = [...tickets().querySelectorAll(".jamat-sessions__group-row .jamat-sessions__label")].map((node) => node.textContent)
+    expect(groupLabels).toEqual(["NodeJs", "AppJamatV3"])
+    expect(tickets().querySelector("[data-ticket-stage=\"plan-coop\"]")!.textContent).toBe("plan coop")
+    expect(tickets().querySelector("[data-ticket-copy]")!.textContent).toBe("WC")
   })
 
   /*
@@ -700,6 +727,7 @@ constructor(snapshot: SessionsSnapshot)
   afterEach(() =>
   {
     cleanup()
+    localStorage.clear()
     vi.restoreAllMocks()
     for (const stop of stops.splice(0))
       stop()
@@ -718,6 +746,7 @@ constructor(snapshot: SessionsSnapshot)
     taskNavigation?: React.ComponentProps<typeof SessionsTreeView>["onOpenTask"],
     uncommittedSessions: Readonly<Record<string, SessionUncommittedEntry>> = {},
     storedCollapsedGroups: readonly SessionGroup[] = [],
+    initialAgentTasks?: ReadonlyMap<string, readonly AgentTaskInfo[]>,
   )
   {
     const ports = new Ports(snapshot)
@@ -859,6 +888,9 @@ constructor(snapshot: SessionsSnapshot)
       },
     }
     const splitPrimaryActions = new SplitPrimaryActionRegistry()
+    const agentTasksStore = initialAgentTasks === undefined
+      ? undefined
+      : { current: () => initialAgentTasks, subscribe: () => () => undefined }
     const tree = (
       <SessionsTreeView
         side="left"
@@ -874,6 +906,7 @@ constructor(snapshot: SessionsSnapshot)
           commitOpen={commitOpen}
         uncommitted={uncommitted}
         tasks={tasks}
+        agentTasks={agentTasksStore}
         onOpenTask={taskNavigation ?? ((target, task, title) =>
         {
           if (target.kind !== "local") throw new Error("Test requires explicit remote task navigation")
@@ -1094,8 +1127,8 @@ constructor(snapshot: SessionsSnapshot)
    */
   function groupRowLabelled(container: HTMLElement, label: string): HTMLElement
   {
-    const found = [...container.querySelectorAll(".jamat-sessions__group-row")]
-      .find((row) => row.querySelector(".jamat-sessions__label")?.textContent === label)
+    const found = [...container.querySelectorAll(".jamat-sessions__group-row .jamat-sessions__label")]
+      .find((node) => node.textContent === label)
     if (!(found instanceof HTMLElement))
       throw new Error(`The tree drew no group row labelled ${JSON.stringify(label)}`)
     return found
@@ -1349,7 +1382,7 @@ constructor(snapshot: SessionsSnapshot)
   function groupNamed(root: ParentNode, label: string): HTMLElement
   {
     const found = [...root.querySelectorAll(".jamat-sessions__group")]
-      .find((node) => node.querySelector(".jamat-sessions__label")?.textContent === label)
+      .find((node) => [...node.querySelectorAll(".jamat-sessions__label")].some((el) => el.textContent === label))
     if (!(found instanceof HTMLElement))
       throw new Error(`No group row reads ${JSON.stringify(label)} in ${root.textContent}`)
     return found
@@ -3050,7 +3083,15 @@ return Promise.resolve()
 
   it("names only the category when the launch comes from a category row", async () =>
   {
-    const { onLaunch, container } = await mount(SessionsFixtures.mixed())
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, "s-working")
+    const secondProject: SessionInfo = {
+      ...base,
+      sessionId: "s-second-node",
+      title: "Second project session",
+      project: { kind: "project", categoryId: "nodejs", projectName: "OtherNode", projectPath: "C:/Projects/NodeJs/OtherNode" },
+    }
+    const { onLaunch, container } = await mount({ ...source, sessions: [...source.sessions, secondProject] })
     showAll(container)
 
     fireEvent.click(labelled(container, "+ Session in NodeJs"))
@@ -3210,9 +3251,7 @@ return Promise.resolve()
     // projects whose tabs are in it.
     expect(namesIn(partOf(container, 0)).map(([name]) => name))
       .toEqual([
-        "+ Session in NodeJs",
         "+ Session in AppJamatV3",
-        "+ Session in Web",
         "+ Session in WebJamatAdmin",
       ])
   })
@@ -4457,5 +4496,80 @@ return Promise.resolve()
     // Clearing removes the row button again.
     act(() => splitPrimaryActions.set("s-working", null))
     expect(labelsOf(container, "s-working")).toEqual([])
+  })
+
+  it("keeps interrupted and failed agent task rows past 5 s until Close is pressed, without opening their pane", async () =>
+  {
+    const now = Date.now()
+    const oldEnd = now - 60_000
+    const taskOf = (taskId: string, title: string, state: AgentTaskInfo["state"], endedAt: number): AgentTaskInfo => ({
+      taskId, kind: "git-merge-resolver", title, parentSessionId: "s-working", agentId: "claude", accountId: "main", model: null, effort: null,
+      cwd: "C:\\work", state, nativeSessionId: "native-1", cliVersion: null, createdAt: endedAt - 1_000, updatedAt: endedAt,
+      endedAt, pending: [], decisions: [], outcome: null, actions: [] })
+    const onOpenTask = vi.fn()
+    const agentTasks = new Map<string, readonly AgentTaskInfo[]>([["s-working", [
+      taskOf("t-int", "Interrupted merge", "interrupted", oldEnd),
+      taskOf("t-fail", "Failed merge", "failed", oldEnd + 1),
+      taskOf("t-done", "Completed merge", "completed", oldEnd + 2),
+    ]]])
+    const { container } = await mount(SessionsFixtures.mixed(), null, undefined, [], [], [], undefined, {}, onOpenTask, {}, [], agentTasks)
+
+    expect(container.querySelector("[data-task=\"task:s-working:agent-task:t-int\"]")).toBeTruthy()
+    expect(container.querySelector("[data-task=\"task:s-working:agent-task:t-fail\"]")).toBeTruthy()
+    expect(container.querySelector("[data-task=\"task:s-working:agent-task:t-done\"]")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Interrupted merge" }))
+    expect(container.querySelector("[data-task=\"task:s-working:agent-task:t-int\"]")).toBeNull()
+    expect(container.querySelector("[data-task=\"task:s-working:agent-task:t-fail\"]")).toBeTruthy()
+    expect(onOpenTask).not.toHaveBeenCalled()
+  })
+
+  it("shows section session counts and signals unread or waiting rows when a section is folded (T1)", async () =>
+  {
+    const base = withActivity(SessionsFixtures.mixed(), ["s-working"], "waiting")
+    await mount(
+      base,
+      "together",
+      { revision: 1, outbound: [], inbound: [] },
+      [],
+      [],
+      [{ key: "session:s-working", group: "pinned" }],
+      undefined,
+      {},
+      undefined,
+      {},
+      ["pinned"],
+    )
+    const pinnedToggle = screen.getByRole("button", { name: "Expand Pinned" })
+    expect(pinnedToggle.querySelector(".jamat-sessions__section-count")?.textContent).toBe("1")
+    expect(pinnedToggle.className).toContain("jamat-sessions__section-toggle--attention")
+    expect(pinnedToggle.querySelector(".jamat-sessions__section-attention")?.textContent).toBe("1")
+
+    fireEvent.click(pinnedToggle)
+    const expandedToggle = screen.getByRole("button", { name: "Collapse Pinned" })
+    expect(expandedToggle.querySelector(".jamat-sessions__section-attention")).toBeNull()
+    expect(expandedToggle.querySelector(".jamat-sessions__section-count")?.textContent).toBe("1")
+  })
+
+  it("compacts a single-project category onto one row while keeping two levels for multi-project categories (T2)", async () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, "s-working")
+    const secondNode: SessionInfo = {
+      ...base,
+      sessionId: "s-second-node",
+      title: "Second project",
+      project: { kind: "project", categoryId: "nodejs", projectName: "SecondNode", projectPath: "C:/Projects/NodeJs/SecondNode" },
+    }
+    const { container } = await mount({ ...source, sessions: [...source.sessions, secondNode] })
+
+    // Web has one project -> compact row `Web › WebJamatAdmin`.
+    const compactRows = [...container.querySelectorAll(".jamat-sessions__group-row--compact")]
+    expect(compactRows.some((row) =>
+      row.querySelector(".jamat-sessions__compact-category")?.textContent === "Web"
+      && row.querySelector(".jamat-sessions__compact-project")?.textContent === "WebJamatAdmin")).toBe(true)
+    // NodeJs has two projects -> separate category row, not compact.
+    expect(compactRows.some((row) =>
+      row.querySelector(".jamat-sessions__compact-category")?.textContent === "NodeJs")).toBe(false)
   })
 })

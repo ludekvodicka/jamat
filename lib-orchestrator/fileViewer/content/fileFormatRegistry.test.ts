@@ -12,18 +12,12 @@ describe('fileViewer/content/fileFormatRegistry', () => {
   const latin1 = Uint8Array.from([0x50, 0xf8, 0xed, 0x6c, 0x69, 0x9a])
 
   it('classifies the supported document families', () => {
-    expect(FileFormatRegistry.classify({ path: 'README.md', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'markdown', flavor: 'markdown' })
-    expect(FileFormatRegistry.classify({ path: 'design.mdext', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'markdown', flavor: 'mdext' })
-    expect(FileFormatRegistry.classify({ path: 'main.cpp', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'code', language: 'cpp' })
-    expect(FileFormatRegistry.classify({ path: 'photo.jpg', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'image', mimeType: 'image/jpeg', animated: false })
-    expect(FileFormatRegistry.classify({ path: 'clip.webm', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'video', mimeType: 'video/webm' })
-    expect(FileFormatRegistry.classify({ path: 'archive.pdf', exists: true, sample: pdf }))
-      .to.deep.equal({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'README.md', exists: true, sample: text })).toStrictEqual({ kind: 'markdown', flavor: 'markdown' })
+    expect(FileFormatRegistry.classify({ path: 'design.mdext', exists: true, sample: text })).toStrictEqual({ kind: 'markdown', flavor: 'mdext' })
+    expect(FileFormatRegistry.classify({ path: 'main.cpp', exists: true, sample: text })).toStrictEqual({ kind: 'code', language: 'cpp' })
+    expect(FileFormatRegistry.classify({ path: 'photo.jpg', exists: true, sample: text })).toStrictEqual({ kind: 'image', mimeType: 'image/jpeg', animated: false })
+    expect(FileFormatRegistry.classify({ path: 'clip.webm', exists: true, sample: text })).toStrictEqual({ kind: 'video', mimeType: 'video/webm' })
+    expect(FileFormatRegistry.classify({ path: 'archive.pdf', exists: true, sample: pdf })).toStrictEqual({ kind: 'hex' })
   })
 
   /**
@@ -33,33 +27,28 @@ describe('fileViewer/content/fileFormatRegistry', () => {
    */
   it('reads an unlisted extension as text when its bytes are text', () => {
     for (const path of ['Atlantic18.pri', 'build.gradle', 'app.qrc', 'paper.tex', 'notes.whatever'])
-      expect(FileFormatRegistry.classify({ path, exists: true, sample: text }), path)
-        .to.deep.equal({ kind: 'text' })
-    expect(FileFormatRegistry.classify({ path: '.env-production-eu', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'text' })
-    expect(FileFormatRegistry.classify({ path: 'server.log', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'text' })
+      expect(FileFormatRegistry.classify({ path, exists: true, sample: text }), path).toStrictEqual({ kind: 'text' })
+    expect(FileFormatRegistry.classify({ path: '.env-production-eu', exists: true, sample: text })).toStrictEqual({ kind: 'text' })
+    expect(FileFormatRegistry.classify({ path: 'server.log', exists: true, sample: text })).toStrictEqual({ kind: 'text' })
   })
 
   it('still reads an unlisted extension as hex when its bytes are not text', () => {
-    expect(FileFormatRegistry.classify({ path: 'level.pak', exists: true, sample: nulByte }))
-      .to.deep.equal({ kind: 'hex' })
-    expect(FileFormatRegistry.classify({ path: 'notes.txt', exists: true, sample: latin1 }))
-      .to.deep.equal({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'level.pak', exists: true, sample: nulByte })).toStrictEqual({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'notes.txt', exists: true, sample: latin1 })).toStrictEqual({ kind: 'hex' })
     // No NUL and valid UTF-8, which is all a named extension is asked for. A nameless file is asked
     // for more, because here the bytes are the only evidence there is.
     expect(FileFormatRegistry.classify({
       path: 'payload.bin',
       exists: true,
       sample: new Uint8Array(64).fill(7),
-    })).to.deep.equal({ kind: 'hex' })
+    })).toStrictEqual({ kind: 'hex' })
     // What text does use, so a captured log with ANSI colour still opens as one: escape, tab,
     // carriage return and newline.
     expect(FileFormatRegistry.classify({
       path: 'capture.out',
       exists: true,
       sample: Uint8Array.from([0x1b, 0x5b, 0x33, 0x32, 0x6d, 0x6f, 0x6b, 0x09, 0x0d, 0x0a]),
-    })).to.deep.equal({ kind: 'text' })
+    })).toStrictEqual({ kind: 'text' })
   })
 
   /**
@@ -67,33 +56,25 @@ describe('fileViewer/content/fileFormatRegistry', () => {
    * own highlighted source. It is a page: `rendered` draws it, and the source is what `raw` is for.
    */
   it('classifies a page as a page rather than as its own source', () => {
-    expect(FileFormatRegistry.classify({ path: 'report.html', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'html' })
-    expect(FileFormatRegistry.classify({ path: 'INDEX.HTM', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'html' })
-    expect(FileFormatRegistry.classify({ path: 'report.HTMLX', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'html' })
-    expect(FileFormatRegistry.classify({ path: 'report.htmlx', exists: true, sample: nulByte }))
-      .to.deep.equal({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'report.html', exists: true, sample: text })).toStrictEqual({ kind: 'html' })
+    expect(FileFormatRegistry.classify({ path: 'INDEX.HTM', exists: true, sample: text })).toStrictEqual({ kind: 'html' })
+    expect(FileFormatRegistry.classify({ path: 'report.HTMLX', exists: true, sample: text })).toStrictEqual({ kind: 'html' })
+    expect(FileFormatRegistry.classify({ path: 'report.htmlx', exists: true, sample: nulByte })).toStrictEqual({ kind: 'hex' })
     expect(FileFormatRegistry.classify({
       path: 'report.html',
       exists: true,
       sample: Uint8Array.from([60, 0, 62]),
-    })).to.deep.equal({ kind: 'hex' })
+    })).toStrictEqual({ kind: 'hex' })
   })
 
   it('uses content gates for formats that claim to be text', () => {
-    expect(FileFormatRegistry.classify({ path: 'main.ts', exists: true, sample: nulByte }))
-      .to.deep.equal({ kind: 'hex' })
-    expect(FileFormatRegistry.classify({ path: 'README.md', exists: true, sample: nulByte }))
-      .to.deep.equal({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'main.ts', exists: true, sample: nulByte })).toStrictEqual({ kind: 'hex' })
+    expect(FileFormatRegistry.classify({ path: 'README.md', exists: true, sample: nulByte })).toStrictEqual({ kind: 'hex' })
   })
 
   it('recognizes special source filenames and missing documents', () => {
-    expect(FileFormatRegistry.classify({ path: 'Dockerfile', exists: true, sample: text }))
-      .to.deep.equal({ kind: 'code', language: 'dockerfile' })
-    expect(FileFormatRegistry.classify({ path: 'gone.ts', exists: false, sample: new Uint8Array() }))
-      .to.deep.equal({ kind: 'missing' })
+    expect(FileFormatRegistry.classify({ path: 'Dockerfile', exists: true, sample: text })).toStrictEqual({ kind: 'code', language: 'dockerfile' })
+    expect(FileFormatRegistry.classify({ path: 'gone.ts', exists: false, sample: new Uint8Array() })).toStrictEqual({ kind: 'missing' })
   })
 
   it('maps common source, image and video extensions', () => {
@@ -112,8 +93,7 @@ describe('fileViewer/content/fileFormatRegistry', () => {
       'build.ps1': 'powershell',
     }
     for (const [path, language] of Object.entries(languages))
-      expect(FileFormatRegistry.classify({ path, exists: true, sample: text }), path)
-        .to.deep.equal({ kind: 'code', language })
+      expect(FileFormatRegistry.classify({ path, exists: true, sample: text }), path).toStrictEqual({ kind: 'code', language })
     const images: Readonly<Record<string, string>> = {
       png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
       bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif',
@@ -124,7 +104,7 @@ describe('fileViewer/content/fileFormatRegistry', () => {
         exists: true,
         sample: text,
       })
-      expect(kind, extension).to.deep.equal({
+      expect(kind, extension).toStrictEqual({
         kind: 'image',
         mimeType,
         animated: extension === 'gif',
@@ -138,35 +118,29 @@ describe('fileViewer/content/fileFormatRegistry', () => {
         path: `video.${extension}`,
         exists: true,
         sample: text,
-      }), extension).to.deep.equal({ kind: 'video', mimeType })
+      }), extension).toStrictEqual({ kind: 'video', mimeType })
   })
 
   it('returns only modes valid for a document kind', () => {
     // `hex` is last on every text kind: the kind is decided from a 64 KiB sample and the read
     // refuses the whole file for a NUL anywhere in it, so without this a log with one NUL past the
     // sample had no mode left that could show it.
-    expect(FileFormatRegistry.modes({ kind: 'markdown', flavor: 'mdext' }, true))
-      .to.deep.equal(['rendered', 'raw', 'diff', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'html' }, true))
-      .to.deep.equal(['rendered', 'raw', 'diff', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'html' }, false, 2 * 1024 * 1024 + 1))
-      .to.deep.equal(['rendered', 'raw', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'html' }, true, 32 * 1024 * 1024))
-      .to.deep.equal(['rendered', 'raw', 'diff', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'html' }, false, 32 * 1024 * 1024 + 1))
-      .to.deep.equal(['hex'])
-    expect(FileFormatRegistry.modes({ kind: 'text' }, false)).to.deep.equal(['raw', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'image', mimeType: 'image/png', animated: false }, true))
-      .to.deep.equal(['preview', 'hex'])
-    expect(FileFormatRegistry.modes({ kind: 'missing' }, false)).to.deep.equal([])
+    expect(FileFormatRegistry.modes({ kind: 'markdown', flavor: 'mdext' }, true)).toStrictEqual(['rendered', 'raw', 'diff', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'html' }, true)).toStrictEqual(['rendered', 'raw', 'diff', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'html' }, false, 2 * 1024 * 1024 + 1)).toStrictEqual(['rendered', 'raw', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'html' }, true, 32 * 1024 * 1024)).toStrictEqual(['rendered', 'raw', 'diff', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'html' }, false, 32 * 1024 * 1024 + 1)).toStrictEqual(['hex'])
+    expect(FileFormatRegistry.modes({ kind: 'text' }, false)).toStrictEqual(['raw', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'image', mimeType: 'image/png', animated: false }, true)).toStrictEqual(['preview', 'hex'])
+    expect(FileFormatRegistry.modes({ kind: 'missing' }, false)).toStrictEqual([])
     // A binary file opened from a change list compares its two sides by size and SHA-256 in the diff.
-    expect(FileFormatRegistry.modes({ kind: 'hex' }, true)).to.deep.equal(['hex', 'diff'])
-    expect(FileFormatRegistry.modes({ kind: 'hex' }, false)).to.deep.equal(['hex'])
+    expect(FileFormatRegistry.modes({ kind: 'hex' }, true)).toStrictEqual(['hex', 'diff'])
+    expect(FileFormatRegistry.modes({ kind: 'hex' }, false)).toStrictEqual(['hex'])
     expect(FileFormatRegistry.modes(
       { kind: 'code', language: 'typescript' },
       true,
       2 * 1024 * 1024 + 1,
-    )).to.deep.equal(['hex', 'diff'])
+    )).toStrictEqual(['hex', 'diff'])
   })
 
   /**
@@ -183,9 +157,9 @@ describe('fileViewer/content/fileFormatRegistry', () => {
         sample: Buffer.from('plain text\n'),
       })
 
-      expect(JSON.stringify(kind), name).to.be.a('string')
+      expect(JSON.stringify(kind), name).toBeTypeOf('string')
       for (const value of Object.values(kind))
-        expect(typeof value, `${name} -> ${String(value)}`).to.not.equal('function')
+        expect(typeof value, `${name} -> ${String(value)}`).not.toBe('function')
     }
   })
 })

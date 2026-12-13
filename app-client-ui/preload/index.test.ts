@@ -103,7 +103,7 @@ vi.mock("./windowOrchestrator", () => ({ WindowOrchestrator: class
 
 describe("app-client-ui/preload/index", () =>
 {
-  it("assigns all 36 remote transport channels to gateway and only the three native actions to main", () =>
+  it("assigns all 42 remote transport channels to gateway and only the three native actions to main", () =>
   {
     const remote = [
       "remote:changes-request", "remote:changes-page", "remote:reviews-request", "remote:reviews-page",
@@ -112,11 +112,13 @@ describe("app-client-ui/preload/index", () =>
       "remote:view-detail", "remote:view-open", "remote:view-close", "remote:view-press", "remote:snapshot",
       "remote:connect", "remote:select-session", "remote:disconnect", "remote:release",
       "remote:agents-describe", "remote:accounts-list", "remote:projects-list", "remote:session-command",
+      "remote:agent-tasks-list", "remote:agent-tasks-read", "remote:agent-tasks-answer", "remote:agent-tasks-permission",
+      "remote:agent-tasks-cancel", "remote:agent-tasks-open-in-terminal",
       "remote:sessions-create", "remote:sessions-reopen", "remote:sessions-finalize", "remote:sessions-reference",
       "remote:terminal-attach", "remote:terminal-input", "remote:terminal-resize", "remote:terminal-active",
       "remote:terminal-detach", "remote:terminal-clipboard-paste",
     ]
-    expect(remote).toHaveLength(36)
+    expect(remote).toHaveLength(42)
     expect(Object.entries(AppClientUiChannelOwnersConst).filter(([channel]) => channel.startsWith("remote:")).sort())
       .toEqual([...remote, "remote:changed", "remote:terminal-frame"].map(channel => [channel, "gateway"]).concat(
         ["remote:start-image-drag", "remote:export-file", "remote:media-resource"].map(channel => [channel, "main"])).sort())

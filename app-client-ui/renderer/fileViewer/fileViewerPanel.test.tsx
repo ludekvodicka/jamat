@@ -297,7 +297,7 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPanel", () =>
 
     expect(await screen.findByText("export const answer = 42")).toBeInTheDocument()
     const viewer = screen.getByLabelText("File viewer")
-    expect(viewer.style.getPropertyValue("--file-viewer-zoom")).to.equal("1")
+    expect(viewer.style.getPropertyValue("--file-viewer-zoom")).toBe("1")
 
     fireEvent.click(screen.getByLabelText("Zoom in"))
 
@@ -305,8 +305,7 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPanel", () =>
       zoomPercent: 110,
     }))
     await waitFor(() =>
-      expect(screen.getByLabelText("File viewer").style.getPropertyValue("--file-viewer-zoom"))
-        .to.equal("1.1"))
+      expect(screen.getByLabelText("File viewer").style.getPropertyValue("--file-viewer-zoom")).toBe("1.1"))
     expect(screen.getByTitle("Reset the zoom to 100 %")).toHaveTextContent("110 %")
   })
 
@@ -319,8 +318,7 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPanel", () =>
     })} />)
 
     expect(await screen.findByText("export const answer = 42")).toBeInTheDocument()
-    expect(screen.getByLabelText("File viewer").style.getPropertyValue("--file-viewer-zoom"))
-      .to.equal("1.25")
+    expect(screen.getByLabelText("File viewer").style.getPropertyValue("--file-viewer-zoom")).toBe("1.25")
   })
 
   it("keeps line wrapping of this panel in the layout and marks the viewer with it", async () =>

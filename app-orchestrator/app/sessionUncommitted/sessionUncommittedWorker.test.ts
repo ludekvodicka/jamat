@@ -77,14 +77,15 @@ describe('app/sessionUncommitted/sessionUncommittedWorker', () => {
     threads[0].answer({ kind: 'ready' })
     expect(threads[0].sent).toEqual([{ kind: 'scan', requestId: 1, sessions: [candidate], reason: 'visible' }])
     const entry = { files: 2, sample: ['app/a.ts', 'docs/b.md'] }
-    threads[0].answer({ kind: 'result', requestId: 1, sessions: { 'session-1': entry } })
-    await expect(scan).resolves.toEqual({ 'session-1': entry })
+    const count = { files: 2, outsideAidocs: 2 }
+    threads[0].answer({ kind: 'result', requestId: 1, sessions: { 'session-1': entry }, counts: { 'session-1': count } })
+    await expect(scan).resolves.toEqual({ sessions: { 'session-1': entry }, counts: { 'session-1': count } })
 
     const limited = worker.scan([candidate], 'stamp', ['Q:/wc'])
     expect(threads).toHaveLength(1)
     expect(threads[0].sent.at(-1)).toEqual({ kind: 'scan', requestId: 2, sessions: [candidate], reason: 'stamp', roots: ['Q:/wc'] })
-    threads[0].answer({ kind: 'result', requestId: 2, sessions: {} })
-    await expect(limited).resolves.toEqual({})
+    threads[0].answer({ kind: 'result', requestId: 2, sessions: {}, counts: { 'session-1': { files: 0, outsideAidocs: 0 } } })
+    await expect(limited).resolves.toEqual({ sessions: {}, counts: { 'session-1': { files: 0, outsideAidocs: 0 } } })
   })
 
   it('relays status observations and the claims of a session', async () => {
@@ -113,8 +114,8 @@ describe('app/sessionUncommitted/sessionUncommittedWorker', () => {
     const next = worker.scan([candidate], 'tick')
     expect(threads).toHaveLength(2)
     threads[1].answer({ kind: 'ready' })
-    threads[1].answer({ kind: 'result', requestId: 2, sessions: {} })
-    await expect(next).resolves.toEqual({})
+    threads[1].answer({ kind: 'result', requestId: 2, sessions: {}, counts: {} })
+    await expect(next).resolves.toEqual({ sessions: {}, counts: {} })
   })
 
   it('rejects a failed request and keeps the thread', async () => {
@@ -149,7 +150,7 @@ describe('app/sessionUncommitted/sessionUncommittedWorker', () => {
     const { worker, threads, events } = workerUnderTest()
     const scan = worker.scan([candidate], 'visible')
     threads[0].answer({ kind: 'ready' })
-    threads[0].answer({ kind: 'result', requestId: 1, sessions: {} })
+    threads[0].answer({ kind: 'result', requestId: 1, sessions: {}, counts: {} })
     await scan
 
     const stopped = worker.stop()

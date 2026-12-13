@@ -62,6 +62,20 @@ describe('lib-orchestrator/sessionManager/workState/screenTail', () => {
     }
   })
 
+  it('trims trailing empty physical rows left below a TUI when the cursor is parked at viewport bottom', () => {
+    const content = Array.from({ length: 20 }, (_, index) => `row ${index}`)
+    const padded = [...content, ...Array<string>(19).fill(''), '   ', '\x1b[2m\x1b[22m']
+    const frame = ScreenTail.frameOf({
+      raw: 'ring', screen: '', cols: 126, screenLines: padded, screenLinesStyled: true,
+    })
+    expect(frame.screenTail).toBe(content.slice(-8).join('\n'))
+    expect(frame.wideScreenTail).toBe(content.slice(-16).join('\n'))
+    const composer = ScreenTail.composerFrameOf({
+      screen: '', cols: 126, screenLines: padded, screenLinesStyled: true,
+    })
+    expect(composer.wideScreenTail).toBe(content.join('\n'))
+  })
+
   it('keeps dim style across both physical row windows without counting escapes as cells', () => {
     const screenLines = Array.from({ length: 20 }, (_, index) => `\x1b[2mrow ${index}\x1b[22m`)
     const frame = ScreenTail.frameOf({ screen: '', cols: 8, screenLines, screenLinesStyled: true })

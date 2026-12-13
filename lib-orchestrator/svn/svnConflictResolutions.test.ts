@@ -357,6 +357,41 @@ describe('lib-orchestrator/svn/svnConflictResolutions', () => {
     expect(it_.journals.map(([journal]) => journal)).toEqual([{ option: 'take-incoming', done: 1 }, { option: 'take-incoming', done: 2 }])
   })
 
+  it('names both saved sides of a text conflict a merger settles as merged, so the person can choose either later (U20, V20)', async () => {
+    const it_ = harness()
+    it_.write(it_.root, 'src/a.ts', 'merged by the merger\n')
+    const info = `<?xml version="1.0"?><info><entry path="a.ts" kind="file"><url>file:///r/src/a.ts</url><repository><root>file:///r</root></repository>
+<conflict operation="update" type="text"><prev-base-file>${join(it_.root, 'src', 'a.ts.r2').replace(/\\/g, '/')}</prev-base-file>
+<prev-wc-file>${join(it_.root, 'src', 'a.ts.mine').replace(/\\/g, '/')}</prev-wc-file><cur-base-file>${join(it_.root, 'src', 'a.ts.r3').replace(/\\/g, '/')}</cur-base-file></conflict></entry></info>`
+    it_.write(it_.root, 'src/a.ts.mine', 'mine\n')
+    it_.write(it_.root, 'src/a.ts.r3', 'theirs\n')
+    const conflicted = `<?xml version="1.0"?><status><target path="."><entry path="${join(it_.root, 'src', 'a.ts').replace(/\\/g, '/')}"><wc-status item="conflicted" props="none" revision="3"/></entry></target></status>`
+    it_.svn.answers = [{ stdout: info }, { stdout: conflicted }, {}]
+
+    expect(await it_.executor.apply(it_.input('src/a.ts', 'text', 'merged'))).toEqual({ ok: true, value: undefined })
+
+    const sides = await SvnTextResolution.savedSidesOf(it_.savedDir, 'src/a.ts')
+    expect(sides).toEqual({ mine: join(it_.savedDir, 'src', 'a.ts.mine'), theirs: join(it_.savedDir, 'src', 'a.ts.r3') })
+    expect(readFileSync(sides!.mine, 'utf8')).toBe('mine\n')
+    expect(readFileSync(sides!.theirs, 'utf8')).toBe('theirs\n')
+    // A later save never renames the sides: the first one holds the session's first version.
+    await SvnTextResolution.keepSides(it_.savedDir, 'src/a.ts', { mine: 'other', theirs: 'other' })
+    expect(await SvnTextResolution.savedSidesOf(it_.savedDir, 'src/a.ts')).toEqual(sides)
+  })
+
+  it('keeps the incoming side of a diverged file before any option writes over it (U20, V20)', async () => {
+    const it_ = harness()
+    it_.write(it_.savedDir, 'engines/t1/brief.md', 'the session\n')
+    it_.write(it_.root, 'engines/t1/brief.md', 'the other commit\n')
+    const versioned = '<?xml version="1.0"?><status><target path="."></target></status>'
+    it_.svn.answers = [{ stdout: versioned }]
+    const journal = { option: 'keep-both' as const, done: 3 }
+    const applied = await it_.executor.apply({ ...it_.input('engines', 'tree', 'keep-both', journal) })
+    expect(applied).toEqual({ ok: true, value: undefined })
+    expect(it_.journals.find(([, diverged]) => diverged.length > 0)?.[1]).toEqual(['engines/t1/brief.md'])
+    expect(readFileSync(SvnConflictResolutions.divergedIncomingOf(it_.savedDir, 'engines/t1/brief.md'), 'utf8')).toBe('the other commit\n')
+  })
+
   it('stages a chosen text side in the working copy administrative folder, never beside the working file', async () => {
     const it_ = harness()
     it_.write(it_.root, 'src/a.ts', 'the working file\n')
@@ -466,5 +501,18 @@ describe('lib-orchestrator/svn/svnConflictResolutions', () => {
       'propget svn:ignore --no-newline -r 7 -- .@',
       expect.stringMatching(/^propset svn:ignore -F .*union-[0-9a-f]+\.txt -- \.@$/),
     ])
+  })
+
+  it('finds the SVN working copy root above a nested project directory and prefers an inner external mount', async () => {
+    const h = harness()
+    const nested = join(h.root, 'ProductivityTools', 'Jamat')
+    const external = join(nested, 'shared', 'lib')
+    h.write(nested, 'app/file.ts', 'x')
+    h.write(external, '.svn/wc.db', 'external db')
+    h.write(external, 'mod.ts', 'y')
+
+    expect(await SvnTextResolution.rootOf(nested, 'app/file.ts')).toBe(h.root)
+    expect(await SvnTextResolution.rootOf(nested, 'shared/lib/mod.ts')).toBe(external)
+    await expect(SvnTextResolution.rootOf(nested, '../outside.ts')).rejects.toThrow(/leaves its root/)
   })
 })

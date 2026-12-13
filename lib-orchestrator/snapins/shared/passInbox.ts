@@ -13,7 +13,7 @@ import type { PassBrief } from './snapinContract'
 const at = z.number().finite().nonnegative()
 const text = z.string().refine((value) => Buffer.byteLength(value, 'utf8') <= 65_536)
 const eventSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('started'), at, agent: z.enum(['claude', 'codex']).optional(), ppVersion: z.string().optional(), trail: z.string().optional() }),
+  z.strictObject({ kind: z.literal('started'), at, agent: z.enum(['claude', 'codex', 'antigravity']).optional(), ppVersion: z.string().optional(), trail: z.string().optional() }),
   z.strictObject({ kind: z.literal('working'), at }),
   z.strictObject({ kind: z.literal('note'), at, note: z.string().max(4_000) }),
   z.strictObject({ kind: z.literal('done'), at, outcome: z.enum(['closed', 'published', 'analysis', 'blocked', 'ready']),

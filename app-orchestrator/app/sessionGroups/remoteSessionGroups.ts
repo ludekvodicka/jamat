@@ -39,12 +39,14 @@ export class RemoteSessionGroups implements RemoteControlSessionGroupsPort {
   }
 
   read(sessions: readonly SessionInfo[]): ReadonlyMap<string, SessionGroup | null> {
-    const assignments = new Map(SessionsGroupsState.pruned(this.assignments, this.sections())
+    const sections = this.sections()
+    const assignments = new Map(SessionsGroupsState.pruned(this.assignments, sections)
       .map(({ key, group }) => [key, group]))
+    const ticketsShown = SessionsGroupsState.isGroup(SessionGroups.ticketsConst, sections)
     return new Map(sessions.map((session) => {
       const group = SessionsGroupsState.groupOf(SessionsGroupsState.keysOf(
         { kind: 'local', sessionId: session.sessionId }, session.project,
-      ), assignments)
+      ), assignments, SessionGroups.derivedOf(session, ticketsShown))
       return [session.sessionId, group === SessionGroups.noneConst ? null : group]
     }))
   }

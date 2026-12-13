@@ -31,6 +31,7 @@
 .session-actions__review-tools > .workflow__actions { padding: 0; gap: var(--space-1); }
 .session-actions__review-tools > .worktree-validation { padding: 0; border-bottom: 0; max-height: 28vh; }
 .session-actions__review > .commit-pane { flex: 1; height: auto; }
+.session-actions__review .commit-actions { justify-content: flex-start; }
 .session-actions__review .commit-actions .workflow__action--primary:not(:disabled) { color: var(--color-text-1); background: var(--color-accent-strong); border-color: var(--color-accent); }
 .session-actions__missing { flex-basis: 100%; max-height: 6em; overflow: auto; overflow-wrap: anywhere; }
 .session-actions__missing p, .session-actions__missing ul { margin: 0; }

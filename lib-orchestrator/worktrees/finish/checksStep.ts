@@ -30,10 +30,10 @@ export class ChecksStep {
    * are one write: a restart between two writes ran the checks again without waiting.
    */
   async complete(sessionId: string, result: { passed: boolean; logPath: string; at: number },
-    failure?: { check: string; reason: string; stopped: boolean }): Promise<boolean> {
+    failure?: { check: string; reason: string; stopped: boolean; lastLine?: string | null }): Promise<boolean> {
     const owner = this.records.get(sessionId)?.worktreeLifecycle?.owner
     const waits = !result.passed && (failure?.stopped === true || owner === 'person' || owner === 'remote-person')
-    const reason = failure === undefined ? '' : ChecksStep.failedReasonOf(failure.check, failure.reason, result.logPath)
+    const reason = failure === undefined ? '' : ChecksStep.failedReasonOf(failure.check, failure.reason, result.logPath, failure.lastLine)
     if (!await this.records.update(sessionId, (record) => {
       const state = record.worktreeLifecycle
       if (state?.step !== 'checking') return null
@@ -54,9 +54,11 @@ export class ChecksStep {
     return waits
   }
 
-  /** The words of a failed-check wait: which check, why, where its log is and what answers it. */
-  static failedReasonOf(check: string, reason: string, logPath: string): string {
-    return `The check ${check} did not pass: ${reason}. Log: ${logPath}. Retry checks, accept the failure, `
+  /** The words of a failed-check wait: which check, why, its last error line when present, its log and what answers it. */
+  static failedReasonOf(check: string, reason: string, logPath: string, lastLine?: string | null): string {
+    const line = lastLine?.trim() ?? ''
+    const output = line === '' ? '' : ` Last output: ${line.endsWith('.') ? line : `${line}.`}`
+    return `The check ${check} did not pass: ${reason}.${output} Log: ${logPath}. Retry checks, accept the failure, `
       + 'solve it with an agent, or go back to work to send the log to the worker.'
   }
 

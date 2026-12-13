@@ -5,6 +5,7 @@ import { PanelKeysConst } from "../../shared/tabTransfer"
 import { PanelSplitParams } from "../widgets/tabs/panelSplit"
 import { PanelSidebarParams } from "../widgets/tabs/panelSidebar"
 import type { TabsController } from "../widgets/tabs/tabsController"
+import { UnsavedEditsRegistry } from "../fileViewer/unsavedEditsRegistry"
 import { WorkspacePanels } from "./workspacePanels"
 
 class WorkspacePanelsTestController
@@ -17,7 +18,7 @@ class WorkspacePanelsTestController
   readonly activated: string[] = []
   readonly focused: string[] = []
   activatePanel(id: string): boolean { this.activated.push(id); return true }
-  focusPanelContent(id: string): void { this.focused.push(id) }
+  focusPanelContent(id: string, target: "primary" | "content" = "content"): void { this.focused.push(target === "content" ? id : `${target}:${id}`) }
 
   activePanelId(): string | null
   {
@@ -77,6 +78,15 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
       .toEqual({ kind: "snapin-opened", panelId: "snapin:review-todos" })
     if (existing) { expect(activatePanel).toHaveBeenCalledWith("snapin:review-todos"); expect(openPanel).not.toHaveBeenCalled() }
     else expect(openPanel).toHaveBeenCalledWith(PanelKeysConst.snapin, "Review todos", { kind: "review-todos" }, "snapin:review-todos")
+  })
+
+  it("opens a scoped snap-in tab with its scope in the panel params", async () =>
+  {
+    const openPanel = vi.fn(() => Promise.resolve({ kind: "opened", panelId: "snapin:review-todos:p1" }))
+    const controller = { keyOf: () => null, openPanel, activatePanel: vi.fn() } as unknown as TabsController
+    expect(await WorkspacePanels.tabControlResult(controller, { kind: "open-snapin", requestId: "r", panelId: "snapin:review-todos:p1",
+      snapinKind: "review-todos", title: "Project todos", scope: "p1" })).toEqual({ kind: "snapin-opened", panelId: "snapin:review-todos:p1" })
+    expect(openPanel).toHaveBeenCalledWith(PanelKeysConst.snapin, "Project todos", { kind: "review-todos", scope: "p1" }, "snapin:review-todos:p1")
   })
 
   it("throws for an unknown tab control command", async () =>
@@ -149,6 +159,17 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
       controller.key = key
       expect(WorkspacePanels.hasActiveViewer(controller.asController())).toBe(false)
     }
+  })
+
+  it("puts the caret where the person types after rendering only for a focus with caret", async () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    expect(await WorkspacePanels.tabControlResult(c.asController(), { kind: "focus-panel", requestId: "plain", panelId: c.panelId }))
+      .toEqual({ kind: "focused", panelId: c.panelId })
+    expect(await WorkspacePanels.tabControlResult(c.asController(), { kind: "focus-panel", requestId: "caret", panelId: c.panelId, caret: true }))
+      .toEqual({ kind: "focused", panelId: c.panelId })
+    expect(c.activated).toEqual([c.panelId, c.panelId])
+    await vi.waitFor(() => expect(c.focused).toEqual([`primary:${c.panelId}`]))
   })
 
   it("focuses the selected commit after rendering only for an activating open", async () =>
@@ -399,6 +420,83 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
     await WorkspacePanels.closeActive(controller.asController())
     expect(controller.hidden).toEqual([controller.panelId])
     expect(controller.params).toEqual(before)
+  })
+
+  it("refuses programmatic close-panel immediately when the panel has unsaved edits", async () =>
+  {
+    const controller = new WorkspacePanelsTestController()
+    const registry = new UnsavedEditsRegistry()
+    registry.register("edit-1", {
+      panelId: controller.panelId,
+      documentKey: "document-one",
+      title: "one.md",
+      save: () => Promise.resolve(true),
+    })
+
+    const result = await WorkspacePanels.tabControlResult(
+      controller.asController(),
+      { kind: "close-panel", requestId: "req-close", panelId: controller.panelId },
+      registry,
+    )
+
+    expect(result).toEqual({ kind: "failed", detail: "The tab has unsaved changes" })
+    expect(controller.hidden).toEqual([])
+  })
+
+  it("inserts programmatic open-file and open-task behind a dirty active split item", async () =>
+  {
+    const controller = new WorkspacePanelsTestController()
+    const editing = WorkspacePanelsTest.item("editing")
+    controller.params = PanelSplitParams.merged(controller.params, {
+      ...PanelSplitParams.default(),
+      active: editing.key,
+      preview: null,
+      items: [editing],
+    })
+    const registry = new UnsavedEditsRegistry()
+    registry.register("edit-1", {
+      panelId: controller.panelId,
+      documentKey: editing.key,
+      title: "editing.md",
+      save: () => Promise.resolve(true),
+    })
+
+    const fileResult = await WorkspacePanels.tabControlResult(
+      controller.asController(),
+      WorkspacePanelsTest.command(),
+      registry,
+    )
+    expect(fileResult).toEqual({ kind: "file-opened", panelId: controller.panelId })
+    expect(PanelSplitParams.of(controller.params)).toMatchObject({
+      active: editing.key,
+      items: [editing, { key: "document-report" }],
+    })
+
+    const taskResult = await WorkspacePanels.tabControlResult(
+      controller.asController(),
+      {
+        kind: "open-task",
+        requestId: "req-task",
+        panelId: controller.panelId,
+        item: {
+          key: "task:session-one:subagent:a0",
+          title: "Explore: a0",
+          sessionId: "session-one",
+          task: { kind: "subagent", subagentId: "a0" },
+        },
+      },
+      registry,
+    )
+    expect(taskResult).toEqual({ kind: "task-opened", panelId: controller.panelId })
+    expect(PanelSplitParams.of(controller.params)).toMatchObject({
+      active: editing.key,
+    })
+    expect(PanelSplitParams.of(controller.params).items.map((item) => item.key)).toEqual([
+      editing.key,
+      "document-report",
+      "task:session-one:subagent:a0",
+    ])
+    expect(controller.activated).toEqual([])
   })
 })
 

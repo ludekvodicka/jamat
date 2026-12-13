@@ -64,6 +64,8 @@ export interface OrchestratorApi {
   initializeCliUpdatesIpc(): void
   initializeAttentionIpc(): void
   initializeSessionUncommittedIpc(): void
+  /** Sweeps the driver register, then loads the task records; before any background start (D6). */
+  initializeAgentTasks(): Promise<void>
   beginStopRemarkable(): void
   beginStopFileDiffWorker(): void
   beginStopTokenUsage(): void
@@ -85,6 +87,8 @@ export interface OrchestratorApi {
   stopSessionNotifier(): void | Promise<void>
   stopLimitRecovery(): void | Promise<void>
   stopProjectTodos(): void
+  /** Interrupts every live agent task for quit and writes what is queued. */
+  stopAgentTasks(): Promise<void>
   stopSnapins(): void | Promise<void>
   stopSessions(): void | Promise<void>
   stopSvnAssemblyWorker(): void | Promise<void>

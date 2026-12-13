@@ -19,6 +19,15 @@ import {
   type ContextMenuItem,
 } from "../../../widgets/contextMenu"
 import type { TerminalMenuContext } from "../attach/useTerminalAttachment"
+import { type TerminalSelectionPrompt, TerminalSelectionPrompts } from "./terminalSelectionPrompts"
+
+/** What the menu sends to the session's agent; absent where no agent runs. */
+export interface TerminalAgentActions {
+  /** Sends a request about the selected text. */
+  ask: (request: TerminalSelectionPrompt, selection: string) => void
+  /** Sends an agent command found under the click, such as `/commit-svn`. */
+  run: (command: string) => void
+}
 
 /**
  * What a detection item does when it is chosen. Every one of them names a detection rather than a
@@ -69,6 +78,7 @@ export function TerminalContextMenu(props: {
    * and a menu open for two minutes is past it. Clicking again works, and nobody was being told so.
    */
   onRefused: (reason: string) => void
+  agent?: TerminalAgentActions
   onClose: () => void
 }): React.JSX.Element
 {
@@ -162,7 +172,7 @@ export function TerminalContextMenu(props: {
     <ContextMenu
       position={props.context.position}
       ariaLabel="Terminal actions"
-      items={TerminalMenuItems.entriesOf(found, props.context, handlers, props.ports.native !== undefined)}
+      items={TerminalMenuItems.entriesOf(found, props.context, handlers, props.ports.native !== undefined, props.agent)}
       onClose={props.onClose}
     />
   )
@@ -186,6 +196,7 @@ export class TerminalMenuItems
     context: TerminalMenuContext,
     handlers: TerminalMenuHandlers,
     native = true,
+    agent?: TerminalAgentActions,
   ): ContextMenuEntry[]
   {
     if (found === null)
@@ -193,6 +204,7 @@ export class TerminalMenuItems
 
     const result = found === "refused" ? null : found
     const detections = TerminalMenuItems.ofDetections(result, handlers, native)
+    const asks = TerminalMenuItems.agentHalf(context, agent)
     return [
       ...detections.openings,
       ...(native ? [{
@@ -203,6 +215,7 @@ export class TerminalMenuItems
       ...(detections.copies.length === 0
         ? []
         : [{ kind: "separator", key: "copies" } as ContextMenuEntry, ...detections.copies]),
+      ...(asks.length === 0 ? [] : [{ kind: "separator", key: "asks" } as ContextMenuEntry, ...asks]),
       { kind: "separator", key: "clipboard" },
       ...TerminalMenuItems.documentHalf(context),
     ]
@@ -228,6 +241,23 @@ export class TerminalMenuItems
     return items
   }
 
+  /** The command under the click, then the requests about the selected text, each only where it applies. */
+  static agentHalf(context: TerminalMenuContext, agent: TerminalAgentActions | undefined): ContextMenuAction[]
+  {
+    if (agent === undefined) return []
+    const items: ContextMenuAction[] = []
+    const command = context.command
+    if (command !== null)
+      items.push({ key: "run-command", label: `Run ${command}`, onSelect: () => agent.run(command) })
+    if (context.selection.trim() !== "")
+      items.push(...TerminalSelectionPrompts.catalogConst.map((request) => ({
+        key: `ask:${request.key}`,
+        label: request.label,
+        onSelect: () => agent.ask(request, context.selection),
+      })))
+    return items
+  }
+
   /** Copy where available, paste as text, and finally the ordinary paste action. */
   static documentHalf(context: TerminalMenuContext): ContextMenuItem[]
   {
@@ -236,7 +266,7 @@ export class TerminalMenuItems
       { key: "paste", label: "Paste", onSelect: () => context.paste() },
     ]
     // Absent rather than greyed out, the way the tab's menu leaves out what a session does not admit.
-    if (context.hasSelection)
+    if (context.selection.length > 0)
       entries.unshift({ key: "copy", label: "Copy", onSelect: () => context.copySelection() })
     return entries
   }
@@ -249,11 +279,22 @@ export class TerminalMenuItems
   {
     if (detection.kind === "file")
     {
-      const at = detection.line === null ? "" : `:${detection.line}`
-      const location = detection.line !== null
+      const validLine = detection.line !== null
         && Number.isSafeInteger(detection.line)
         && detection.line > 0
-        ? { line: detection.line }
+      const validEndLine = validLine
+        && detection.endLine !== undefined
+        && Number.isSafeInteger(detection.endLine)
+        && detection.endLine > detection.line!
+      const at = detection.line === null
+        ? ""
+        : validEndLine
+          ? `:${detection.line}-${detection.endLine}`
+          : `:${detection.line}`
+      const location = validLine
+        ? validEndLine
+          ? { line: detection.line!, endLine: detection.endLine }
+          : { line: detection.line! }
         : undefined
       return {
         // One opening row either way, and which one it is comes from the detection rather than from

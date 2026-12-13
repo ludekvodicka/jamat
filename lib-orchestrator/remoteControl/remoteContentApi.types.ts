@@ -16,7 +16,8 @@ export type RemoteFileRequest =
   | { kind: 'directory-at'; path: string }
   | { kind: 'directory-entry' | 'open-entry'; directoryId: string; entryId: string }
   | { kind: 'parent-directory'; directoryId: string }
-  | { kind: 'relative'; documentId: string; reference: string }
+  | { kind: 'relative' | 'relative-text'; documentId: string; reference: string }
+  | { kind: 'save'; documentId: string; baseVersion: string; text: string }
 
 export interface RemoteContentPage {
   transferId: string

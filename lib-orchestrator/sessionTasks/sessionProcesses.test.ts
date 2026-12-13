@@ -137,7 +137,7 @@ describe('lib-orchestrator/sessionTasks/sessionProcesses', () => {
     ])).toThrow('Unknown session task row')
   })
 
-  it('classifies sub-agents, services and agent-running shells as primary tree processes, and plain shells and requested runs as helpers', () => {
+  it('classifies sub-agents, services, agent-running and dev-instance shells as primary tree processes, and plain shells and requested runs as helpers', () => {
     const list = SessionProcesses.listOf(
       [
         run({ runId: 'svc-1', scriptId: 'service', startedAt: 100 }),
@@ -148,10 +148,12 @@ describe('lib-orchestrator/sessionTasks/sessionProcesses', () => {
         shell({ shellId: 'sh-cmd', startedAt: 400, runs: 'command' }),
         shell({ shellId: 'sh-legacy', startedAt: 500 }),
         subagent({ subagentId: 'ag-1', startedAt: 600 }),
+        shell({ shellId: 'sh-server', startedAt: 700, runs: 'server' }),
       ],
     )
 
     expect(list.filter((item) => SessionProcesses.isPrimaryInTree(item)).map((item) => item.task)).toEqual([
+      { kind: 'shell', shellId: 'sh-server' },
       { kind: 'subagent', subagentId: 'ag-1' },
       { kind: 'shell', shellId: 'sh-agent' },
       { kind: 'script', runId: 'svc-1' },
@@ -169,5 +171,21 @@ describe('lib-orchestrator/sessionTasks/sessionProcesses', () => {
       startedAt: 1,
       endedAt: null,
     })).toThrow('Unknown process kind')
+  })
+
+  it('lists the agent tasks of a session as primary processes, running until they end, within the three-row limit', () => {
+    const list = SessionProcesses.listOf([run({ runId: 'req-1', startedAt: 5 })], [subagent({ subagentId: 'ag-1', startedAt: 3 })], [
+      { taskId: 'task-done', createdAt: 9, endedAt: 10 },
+      { taskId: 'task-live', createdAt: 1, endedAt: null },
+    ])
+    expect(list.map((item) => [item.task, item.kind, item.running])).toEqual([
+      [{ kind: 'script', runId: 'req-1' }, 'requested', true],
+      [{ kind: 'subagent', subagentId: 'ag-1' }, 'subagent', true],
+      [{ kind: 'agent-task', taskId: 'task-live' }, 'agent-task', true],
+      [{ kind: 'agent-task', taskId: 'task-done' }, 'agent-task', false],
+    ])
+    expect(list.filter((item) => item.kind === 'agent-task').every((item) => SessionProcesses.isPrimaryInTree(item) && !item.row)).toBe(true)
+    expect(SessionProcesses.shownOf(list)).toMatchObject({ more: 2 })
+    expect(SessionProcesses.shownOf(list).shown).toHaveLength(2)
   })
 })

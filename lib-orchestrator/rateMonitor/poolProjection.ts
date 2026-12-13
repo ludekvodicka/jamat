@@ -15,7 +15,7 @@ export interface WeightedAccountKey extends RateAccountKey { weight: number }
  * accounts that still have quota, by their weight, because the work continues on them.
  */
 export function projectPool(samples: readonly RateSample[], accounts: readonly WeightedAccountKey[],
-  now: number, until: number, burnWindow: PoolBurnWindow = '3h', displayRange?: { from: number; to: number }): PoolSeries {
+  now: number, until: number, burnWindow: PoolBurnWindow = '28d', displayRange?: { from: number; to: number }): PoolSeries {
   const ordered = samples.filter(sample => sample.at <= now && accounts.some(key =>
     key.agentId === sample.agentId && key.accountId === sample.accountId) && weeklyRemaining(sample) !== null)
     .sort((a, b) => a.at - b.at)

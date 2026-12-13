@@ -9,8 +9,10 @@ import type {
 } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type { FileViewerDocument } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type { AppClientUiBridge } from "../../shared/appClientUiIpc"
-import { PanelSplitParams, type PanelSplitFileItem } from "../widgets/tabs/panelSplit"
+import { PanelSplitParams, type PanelSplitFileItem, type PanelSplitState } from "../widgets/tabs/panelSplit"
 import { FileViewerPane } from "./fileViewerPane"
+import { UnsavedChangesDialog } from "./unsavedChangesDialog"
+import { UnsavedEditsContext, UnsavedEditsRegistry } from "./unsavedEditsRegistry"
 import type {
   FileChangesViewModel,
   FileChangesWorkingTreeViewModel,
@@ -588,6 +590,58 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPane", () =>
     expect(onRememberReading).toHaveBeenCalledWith({ key: current.documentKey, scrollTop: 720 })
   })
 
+  it.each([
+    ["a local file", {}],
+    ["a file with a local target", { target: { kind: "local" as const, sessionId: "session-1" } }],
+    ["a remote file", { target: { kind: "remote" as const, sessionId: "session-1", remoteEndpointId: "peer-1" } }],
+    ["a file opened at a line", { location: { line: 1 } }],
+  ])("keeps the drawn tree of %s when its scroll offset is saved", async (_name, extra) =>
+  {
+    const current = FileViewerPaneHarness.document()
+    FileViewerPaneHarness.install([current], "# Title\n\n```ts\nconst a = 1\n```\n")
+    const ports = { viewer: window.appClient.fileViewer, changes: window.appClient.fileChanges }
+    const changes = FileViewerPaneHarness.changes()
+    const workingTree = FileViewerPaneHarness.workingTree()
+    const ignore = (): void => undefined
+    const open = (): null => null
+    const item = { ...FileViewerPaneHarness.item(current), ...extra }
+    const targetParams = "target" in extra && extra.target?.kind === "remote" ? { target: extra.target } : { sessionId: "session-1" }
+    // The split's own round trip: every save parses the items again, so each one is a new object.
+    const reparsed = (state: PanelSplitState): PanelSplitState =>
+      PanelSplitParams.of(JSON.parse(JSON.stringify(PanelSplitParams.merged(targetParams, state))))
+    const saved = vi.fn()
+    function Split(): React.JSX.Element
+    {
+      const [state, setState] = useState(() => reparsed({
+        ...PanelSplitParams.default(), items: [item], active: item.key, recent: [item.key],
+      }))
+      return (
+        <FileViewerPane ports={ports} reloadRequest={0} backPath={null} onBack={ignore} onClose={ignore}
+          item={state.items[0] as PanelSplitFileItem} changes={changes} workingTree={workingTree}
+          onOpenItem={open} onRefused={ignore}
+          onRememberReading={(reading) =>
+          {
+            saved(reading.scrollTop)
+            setState((held) => reparsed(PanelSplitParams.readingUpdated(held, reading)))
+          }} />
+      )
+    }
+    const view = render(<Split />)
+    const heading = await screen.findByRole("heading", { name: "Title" })
+    const body = view.container.querySelector<HTMLElement>(".file-viewer-body")!
+    for (const offset of [40, 80])
+    {
+      await waitFor(() =>
+      {
+        body.scrollTop = offset
+        fireEvent.scroll(body)
+        fireEvent(body, new Event("scrollend"))
+        expect(saved).toHaveBeenLastCalledWith(offset)
+      })
+      expect(screen.getByRole("heading", { name: "Title" })).toBe(heading)
+    }
+  })
+
   it("scrolls the split viewer body with PageDown, PageUp, Home and End while keeping Find input keys intact", async () =>
   {
     const current = FileViewerPaneHarness.document()
@@ -620,6 +674,104 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPane", () =>
     const search = screen.getByRole("textbox", { name: "Find in file" })
     expect(fireEvent.keyDown(search, { key: "End" })).toBe(true)
     expect(body.scrollTop).toBe(0)
+  })
+
+  it("updates Get document copy text immediately after Save and sets data-own-escape while editing", async () =>
+  {
+    const current = FileViewerPaneHarness.document()
+    const { fileViewer } = FileViewerPaneHarness.install([current], "before")
+    const writeText = vi.fn(() => Promise.resolve({ ok: true as const, value: true }))
+    ;(window as unknown as { appClient: { clipboard: { writeText: typeof writeText } } }).appClient.clipboard = { writeText }
+    const save = vi.fn(() => Promise.resolve({
+      ok: true as const,
+      value: { ok: true as const, value: { contentVersion: "10:2", size: 5 } },
+    }))
+    render(
+      <FileViewerPane
+        ports={{ viewer: { ...fileViewer, save } as unknown as AppClientUiBridge["fileViewer"], changes: window.appClient.fileChanges }}
+        reloadRequest={0} backPath={null} onBack={vi.fn()} onClose={vi.fn()}
+        item={FileViewerPaneHarness.item(current)} changes={FileViewerPaneHarness.changes()}
+        workingTree={FileViewerPaneHarness.workingTree()} onOpenItem={vi.fn(() => null)} onRefused={vi.fn()} />,
+    )
+    await screen.findByText("before")
+    const viewer = screen.getByLabelText("Split file")
+    expect(viewer.getAttribute("data-own-escape")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    const editorHost = await screen.findByLabelText("Editing a.md")
+    expect(viewer.getAttribute("data-own-escape")).toBe("true")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    cmContent.textContent = "after"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(screen.getByText("Unsaved changes")).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByText("after")
+    expect(viewer.getAttribute("data-own-escape")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: /Get document/ }))
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy as text" }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("after"))
+  })
+
+  it("guards Back and Close on a dirty editor with Save, Discard, and Stay", async () =>
+  {
+    const current = FileViewerPaneHarness.document()
+    const { fileViewer } = FileViewerPaneHarness.install([current], "initial")
+    const save = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { ok: false, code: "conflict", currentVersion: "10:2", detail: "Changed" } })
+      .mockResolvedValueOnce({ ok: true, value: { ok: true, value: { contentVersion: "10:3", size: 6 } } })
+    const onBack = vi.fn()
+    const registry = new UnsavedEditsRegistry()
+    render(
+      <UnsavedEditsContext.Provider value={registry}>
+        <FileViewerPane
+          panelId="panel-1"
+          ports={{ viewer: { ...fileViewer, save } as unknown as AppClientUiBridge["fileViewer"], changes: window.appClient.fileChanges }}
+          reloadRequest={0} backPath="C:/work/prev.md" onBack={onBack} onClose={vi.fn()}
+          item={FileViewerPaneHarness.item(current)} changes={FileViewerPaneHarness.changes()}
+          workingTree={FileViewerPaneHarness.workingTree()} onOpenItem={vi.fn(() => null)} onRefused={vi.fn()} />
+        <UnsavedChangesDialog registry={registry} />
+      </UnsavedEditsContext.Provider>,
+    )
+    await screen.findByText("initial")
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    const editorHost = await screen.findByLabelText("Editing a.md")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    cmContent.textContent = "edited"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(screen.getByText("Unsaved changes")).toBeInTheDocument())
+
+    // Back -> Stay keeps editor open with text
+    fireEvent.click(screen.getByRole("button", { name: "Back to previous document" }))
+    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    fireEvent.click(screen.getByRole("button", { name: "Stay" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Unsaved changes" })).toBeNull())
+    expect(onBack).not.toHaveBeenCalled()
+    expect(cmContent.textContent).toContain("edited")
+
+    // Back -> Save answering conflict cancels leave and shows conflict bar
+    fireEvent.click(screen.getByRole("button", { name: "Back to previous document" }))
+    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    fireEvent.click(screen.getAllByRole("button", { name: "Save" }).at(-1)!)
+    await screen.findByRole("button", { name: "Overwrite" })
+    expect(onBack).not.toHaveBeenCalled()
+
+    // Back -> Discard leaves editor and invokes onBack
+    fireEvent.click(screen.getByRole("button", { name: "Back to previous document" }))
+    await screen.findByRole("dialog", { name: "Unsaved changes" })
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }))
+    await waitFor(() => expect(onBack).toHaveBeenCalledTimes(1))
   })
 
 })

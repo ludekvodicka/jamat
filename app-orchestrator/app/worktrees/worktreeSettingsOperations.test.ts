@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { ConfigStore } from '../../../lib-orchestrator/configStore/configStore'
 import type { ConfigOpResult } from '../../../lib-orchestrator/configStore/configStore.types'
-import type { WorktreeSettingsValue } from '../../../lib-orchestrator/clientApi/worktreeSettings'
+import { WorktreeSettings, type WorktreeSettingsValue } from '../../../lib-orchestrator/clientApi/worktreeSettings'
 import { RegistryBench } from '../remoteControl/fixtures/registryBench'
 import { WorktreeSettingsOperations } from './worktreeSettingsOperations'
 
 describe('app-client-ui/app/worktrees/worktreeSettingsOperations', () => {
-  const storedConst: WorktreeSettingsValue = { node: { pnpm: { globalVirtualStore: false } } }
+  const storedConst: WorktreeSettingsValue = WorktreeSettings.defaultValue()
   const created: string[] = []
   const authorized = new Set<string>()
   let answer: ConfigOpResult
@@ -58,7 +58,7 @@ describe('app-client-ui/app/worktrees/worktreeSettingsOperations', () => {
 
   it('reads and writes only its config section', async () => {
     expect(await bench.call('worktreeSettings.get')).toEqual({ ok: true, value: storedConst })
-    const on = { node: { pnpm: { globalVirtualStore: true } } }
+    const on = { ...storedConst, node: { pnpm: { globalVirtualStore: true } } }
     expect(await bench.call('worktreeSettings.save', { value: on })).toEqual({ ok: true, value: {} })
     expect(written).toEqual([on])
   })

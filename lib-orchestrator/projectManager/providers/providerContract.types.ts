@@ -2,6 +2,17 @@ import type { ProviderOutcome, ProviderSessionSummary } from '../projectManagerA
 
 export type ProviderAgentId = 'claude' | 'codex' | 'antigravity'
 
+export type ConversationMoveResult =
+  | { kind: 'moved' }
+  | { kind: 'unchanged' }
+  | { kind: 'refused'; reason: string; fallback: 'linked-session' }
+
+/** Moves a single agent conversation so resuming it runs in `toDir` instead of `fromDir` (D5). */
+export interface ProviderConversationMover {
+  readonly agentId: ProviderAgentId
+  move(conversationId: string, fromDir: string, toDir: string): Promise<ConversationMoveResult>
+}
+
 /**
  * Deliberately narrow. Claude finds a project's history by transforming the path into a directory
  * name; Codex has no such mapping and must build an index over its own store. Anything wider than

@@ -5,7 +5,7 @@ import type { PerfBuild } from '../../perfMonitor/perfRecord.types'
 import { ErrorText } from '../../shared/errorText'
 import { PathCompare } from '../../shared/pathCompare'
 import type { SnapinKindValues } from '../snapinsApi.types'
-import type { AttemptRecord, LaunchSpec, SnapinContext, SnapinDefinition, SnapinItem } from '../shared/snapinContract'
+import type { AttemptRecord, LaunchSpec, SnapinContext, SnapinDefinition, SnapinItem, SnapinPressAnswer, SnapinPressRequest } from '../shared/snapinContract'
 import { WorktreeEnding } from '../shared/worktreeEnding'
 import { PerfStallsBrief } from './perfStallsBrief'
 
@@ -103,7 +103,9 @@ export class PerfStallsSnapin implements SnapinDefinition {
     return [...items].sort((a, b) => Number(b.payload.selfMs) - Number(a.payload.selfMs) || a.key.localeCompare(b.key))
   }
 
-  async press(): ReturnType<SnapinDefinition['press']> { return { ok: false, code: 'unknown-action' } }
+  async press(_ctx: SnapinContext, _values: SnapinKindValues, request: SnapinPressRequest): Promise<SnapinPressAnswer> {
+    return { kind: 'refused', code: 'unknown-action', detail: `Unknown action ${request.actionId}` }
+  }
 
   private target(values: SnapinKindValues): string { return typeof values.targetProjectDirectory === 'string' ? values.targetProjectDirectory.trim() : '' }
   private threshold(values: SnapinKindValues, name: string, fallback: number): number { return typeof values[name] === 'number' ? values[name] : fallback }

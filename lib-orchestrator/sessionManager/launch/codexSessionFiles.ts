@@ -7,7 +7,7 @@ import type { RuntimeLaunchSpec } from '../../../app-host/app/wire/hostWire.js'
 import type { CodexSessionIdentity, CodexSessionLaunch } from '../codexSessionIdentity'
 import type { SessionRecord } from '../records/sessionRecord.types'
 import { IdentityReceiptFile } from './identityReceiptFile'
-import type { LaunchPlanOptions } from './launchPlanner'
+import { LaunchPlanner, type LaunchPlanOptions } from './launchPlanner'
 import { WindowsCommand } from './windowsCommand'
 import { CodexLaunchConfiguration } from '../../agentAccounts/codexProfileView'
 
@@ -38,6 +38,8 @@ export class CodexSessionFiles {
     mkdirSync(root, {recursive: true})
     const launchFile = join(root, `${agent.identityLaunchId}.launch.json`)
     const overrides = CodexLaunchConfiguration.of(native.cwd, options).overrides.flatMap(value => ['-c', value])
+    // The app-server hosts the MCP servers, so a hand-off terminal's Jamat tools go on its line, never through the profile's configuration (V11).
+    const taskTools = options.taskTools === undefined ? [] : LaunchPlanner.codexTaskToolOverridesOf(options.taskTools.launch).flatMap(value => ['-c', value])
     const launch: CodexSessionLaunch = {
       schemaVersion: 1,
       jamatSessionId: record.sessionId, launchId: agent.identityLaunchId,
@@ -46,7 +48,7 @@ export class CodexSessionFiles {
       cwd: native.cwd, receiptFile: this.receiptFile(record),
       yolo: options.yolo === true,
       client: {command: native.command, prefixArgs, args: agentArgs},
-      server: {command: native.command, prefixArgs, args: [...overrides, 'app-server', '--listen', 'stdio://']},
+      server: {command: native.command, prefixArgs, args: [...overrides, ...taskTools, 'app-server', '--listen', 'stdio://']},
     }
     writeFileSync(launchFile, JSON.stringify(launch), {encoding: 'utf8', mode: 0o600})
     const bundle = this.resourcesRoot === null ? null : join(this.resourcesRoot, 'codex', 'start.cjs')

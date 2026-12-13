@@ -473,6 +473,18 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
       record(svnAction, { scriptRuns, worktreeLifecycle: { version: 9, actionId: 'f1', phase: 'landed', outOfDate: 0,
         facts: { worker: { liveness: 'alive', resumeFailures: 0 } }, journal } })
 
+    it('names the svn update that runs now, which the UPDATE itself saves only after its end', () => {
+      const updating = action({ kind: 'update-main', actionId: 'm1', root: 'Q:/Work/App', stage: 'updating', runId: undefined, startedAt: 100, stageAt: 300 })
+      const row = landedRow(updating, [
+        { stepId: 'm1-update-1-0', kind: 'update', attempt: 1, startedAt: 310, endedAt: 312, outcome: 'ok', runId: 'u1' },
+        { stepId: 'm1-update-1-1', kind: 'update', attempt: 1, startedAt: 320, runId: 'u2' },
+      ], [scriptRun('u1', 'Update . to r4', 310, 312), scriptRun('u2', 'Update web/shared to r4', 320, 320)])
+      const workflow = SvnActionWorkflow.of(row, updating, runs({}))
+      expect(steps(workflow)[0].slice(0, 3)).toEqual(['UPDATE', 'svn update: done', 'svn update: running'])
+      expect(workflow.rounds[0].steps[1]).toMatchObject({ detail: 'Update web/shared to r4', startedAt: 320, endedAt: null,
+        target: { kind: 'run', runId: 'u2' }, body: { kind: 'log', runId: 'u2' } })
+    })
+
     it('shows the update that left the conflicts once, with the duration of its own svn run', () => {
       const waiting = action({ kind: 'update-main', actionId: 'm1', root: 'Q:/Work/App', stage: 'updating', runId: 'u1', startedAt: 100, stageAt: 300,
         conflictSet: { readAt: 340, baseRevision: 3, revision: 4, entries: [conflict], more: 0, waited: true },
@@ -635,7 +647,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
       'finish-again Check again true', 'resolve-with-agent Resolve with agent false', 'open-in-vscode Open in VS Code false',
       'keep Keep worktree false', 'discard Discard false',
     ])
-    const personOnly = { ...waiting, conflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: ['take-incoming' as const] }] } }
+    const personOnly = { ...waiting, conflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: [] }] } }
     expect(SvnActionWorkflow.of(record(personOnly), personOnly, runs({})).actions.map((item) => item.id))
       .toEqual(['finish-again', 'solve-with-agent', 'open-in-vscode', 'keep', 'discard'])
   })

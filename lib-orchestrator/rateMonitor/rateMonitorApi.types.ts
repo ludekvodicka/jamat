@@ -62,12 +62,25 @@ export interface RatePool {
   sessionCapacity: number
 }
 
+/**
+ * A quota route as data a reader can apply: a session of `source.agentId` on `source.accountId`
+ * whose model starts with `modelPrefix` spends the source's `source.model` windows, which the
+ * snapshot also carries as the plain windows of `key`.
+ */
+export interface RateRoute {
+  key: RateAccountKey
+  source: RateAccountKey & { model: string }
+  modelPrefix: string
+}
+
 export interface RateMonitorSnapshot {
   revision: number
   providers: Readonly<Record<'claude' | 'codex', RateProviderState> & Partial<Record<'antigravity', RateProviderState>>>
   /** Optional for snapshots from older clients. New monitors always provide both collections. */
   accounts?: readonly RateAccountState[]
   pools?: readonly RatePool[]
+  /** Added by the orchestrator's reads (`QuotaRoutes.withRoutes`); absent from older clients. */
+  routes?: readonly RateRoute[]
 }
 
 /** The unreduced truth, for the one surface built to look at it. */

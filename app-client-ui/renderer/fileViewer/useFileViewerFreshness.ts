@@ -1,9 +1,13 @@
 import type { SessionFilePorts } from "../../shared/sessionWorkspace"
 import { useEffect, useLayoutEffect, useRef, useState } from "react"
 
+export type FileViewerFreshnessDiskNote = "changed" | "deleted" | null
+
 export interface FileViewerFreshnessModel {
   /** The file behind the open document is gone; what is drawn is the last copy that was read. */
   missing: boolean
+  /** Disk change observed while the viewer is in Edit mode (never auto-reloads). */
+  diskNote: FileViewerFreshnessDiskNote
 }
 
 /**
@@ -25,22 +29,33 @@ export function useFileViewerFreshness(
   ports: Pick<SessionFilePorts["viewer"], "version">,
   /** False while the tab holding the file is hidden: it asks nothing then, and asks once when shown. */
   visible = true,
+  /** True while the viewer is editing: keeps polling and reports `diskNote` instead of reloading. */
+  editing = false,
 ): FileViewerFreshnessModel
 {
   const [missing, setMissing] = useState(false)
+  const [diskNote, setDiskNote] = useState<FileViewerFreshnessDiskNote>(null)
   const reloadRef = useRef(reload)
+  const editingRef = useRef(editing)
   const hidden = useRef(false)
 
   useLayoutEffect(() =>
   {
     reloadRef.current = reload
+    editingRef.current = editing
   })
+
+  useEffect(() =>
+  {
+    if (!editing) setDiskNote(null)
+  }, [editing])
 
   useEffect(() =>
   {
     if (documentId === null)
     {
       setMissing(false)
+      setDiskNote(null)
       return
     }
     if (!visible) { hidden.current = true; return }
@@ -65,11 +80,24 @@ export function useFileViewerFreshness(
         const answer = await ports.version(documentId).catch(() => null)
         if (!alive || answer === null || !answer.ok || !answer.value.ok) return
         const value = answer.value
-        if (value.kind === "unchanged") setMissing(false)
-        else if (value.kind === "missing") setMissing(true)
+        if (value.kind === "unchanged")
+        {
+          setMissing(false)
+          if (editingRef.current) setDiskNote(null)
+        }
+        else if (value.kind === "missing")
+        {
+          setMissing(true)
+          if (editingRef.current) setDiskNote("deleted")
+        }
         else if (value.kind === "changed")
         {
           setMissing(false)
+          if (editingRef.current)
+          {
+            setDiskNote("changed")
+            return
+          }
           if (reloadedVersion === value.contentVersion) return
           reloadedVersion = value.contentVersion
           reloadRef.current()
@@ -79,6 +107,7 @@ export function useFileViewerFreshness(
       finally { asking = false }
     }
     setMissing(false)
+    setDiskNote(null)
     if (shownAgain) void ask()
     const timer = window.setInterval(
       () => { void ask() },
@@ -94,7 +123,7 @@ export function useFileViewerFreshness(
     }
   }, [documentId, ports, visible])
 
-  return { missing }
+  return { missing, diskNote }
 }
 
 export class FileViewerFreshness

@@ -48,6 +48,16 @@ HTMLElement.prototype.releasePointerCapture = (): void => undefined
 // calls this, and without the stub the call is a TypeError rather than a no-op.
 Element.prototype.scrollIntoView = (): void => undefined
 
+// CodeMirror measures text ranges through Range layout methods that jsdom does not implement.
+if (!Range.prototype.getClientRects)
+  Range.prototype.getClientRects = (() => ({
+    length: 0,
+    item: () => null,
+    [Symbol.iterator]: function* () {},
+  })) as unknown as Range["getClientRects"]
+if (!Range.prototype.getBoundingClientRect)
+  Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0)
+
 // dockview measures its container through a ResizeObserver, which jsdom does not implement. The
 // stub never reports a size, which is exactly right here: no test asserts on a measured layout.
 const windowWithObserver = window as unknown as { ResizeObserver?: unknown }

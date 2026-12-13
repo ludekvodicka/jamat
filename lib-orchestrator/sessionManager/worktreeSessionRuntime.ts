@@ -1,4 +1,5 @@
 export * from './launch/agentPresets'
+export { LaunchPlanner } from './launch/launchPlanner'
 export * from './launch/windowsCommand'
 export * from './lifecycle/finishScriptsFlow'
 export * from './lifecycle/operationOutcomes'

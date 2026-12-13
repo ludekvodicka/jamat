@@ -19,9 +19,10 @@ import type { WorkflowPorts, WorkflowPressAnswer, WorkflowCommit } from "./workf
 /**
  * What the workflow pane of one local session does. A step click opens its process in a further
  * tab, reusing the existing views: a run as the script task of its parent (live output or saved log,
- * Open terminal while it runs), an agent run and the review run in their own tab. A footer press is
- * the Finish press of the dialog with that choice, the row's Retry setup, or the stop of the agent run
- * the press names, and answers the same agreement and still-working refusals.
+ * Open terminal while it runs), an agent run as its task pane or session tab (`agentTasks.openRun`),
+ * the review run in its own tab. A footer press is the Finish press of the dialog with that choice,
+ * the row's Retry setup, or the stop of the agent run the press names (an agent task is cancelled),
+ * and answers the same agreement and still-working refusals.
  */
 export class WorkflowPortsOf
 {
@@ -61,58 +62,6 @@ export class WorkflowPortsOf
   static conflictsOf(sessionId: string, openInSplit: (document: FileViewerDocument) => string | null): ConflictListPorts
   {
     return {
-      resolve: async (path, option, confirm, kind) =>
-      {
-        try
-        {
-          return IpcFailure.sentenceOf(await AppControl.sessions("sessions.resolveConflict", {
-            session: AppControl.sessionOf(sessionId), path, ...kind === undefined ? {} : { kind }, option, ...confirm ? { confirm: true as const } : {},
-          }), "Settle")
-        }
-        catch (thrown: unknown)
-        {
-          return `Settle failed: ${ErrorText.of(thrown)}`
-        }
-      },
-      resolveAll: async (targets, option, confirm) =>
-      {
-        let settled = 0
-        for (const kind of [...new Set(targets.map((target) => target.kind))])
-        {
-          const paths = targets.filter((target) => target.kind === kind).map((target) => target.path)
-          let refusal: string | null
-          try
-          {
-            refusal = IpcFailure.sentenceOf(await AppControl.sessions("sessions.resolveConflicts", {
-              session: AppControl.sessionOf(sessionId),
-              paths,
-              kind,
-              option,
-              ...confirm ? { confirm: true as const } : {},
-            }), "Settle")
-          }
-          catch (thrown: unknown)
-          {
-            refusal = `Settle failed: ${ErrorText.of(thrown)}`
-          }
-          if (refusal !== null) return settled === 0 ? refusal : `${settled} settled before this. ${refusal}`
-          settled += paths.length
-        }
-        return null
-      },
-      delegateToAgent: async (path, kind) =>
-      {
-        try
-        {
-          return IpcFailure.sentenceOf(await AppControl.sessions("sessions.delegateConflict", {
-            session: AppControl.sessionOf(sessionId), path, ...kind === undefined ? {} : { kind },
-          }), "Let agent decide")
-        }
-        catch (thrown: unknown)
-        {
-          return `Let agent decide failed: ${ErrorText.of(thrown)}`
-        }
-      },
       openFile: async (path) =>
       {
         try
@@ -139,19 +88,6 @@ export class WorkflowPortsOf
           return `Open brief failed: ${ErrorText.of(thrown)}`
         }
       },
-      openConflictEditor: async (path) =>
-      {
-        try
-        {
-          const answer = await window.appClient.terminalMenu.openConflictEditor(sessionId, path)
-          if (!answer.ok) return `Edit in TortoiseSVN failed: ${answer.error}`
-          return answer.value.ok ? null : answer.value.detail
-        }
-        catch (thrown: unknown)
-        {
-          return `Edit in TortoiseSVN failed: ${ErrorText.of(thrown)}`
-        }
-      },
     }
   }
 
@@ -176,7 +112,11 @@ export class WorkflowPortsOf
         WorkflowPortsOf.reported(AppControl.call("sessionTasks.open", { sessionId, task: { kind: "script", runId: target.runId },
           title: title.slice(0, 200) }), report)
         return
-      case "agent": case "commit":
+      // An agent run is an agent task or a session; `openRun` opens the session tab when a session holds the id.
+      case "agent":
+        WorkflowPortsOf.reported(AppControl.call("agentTasks.openRun", { taskId: target.runId }), report)
+        return
+      case "commit":
         WorkflowPortsOf.reported(AppControl.call("tabs.open", { session: { kind: "sessionId", sessionId: target.runId } }), report)
         return
       case "conflicts": case "none": return
@@ -199,6 +139,11 @@ export class WorkflowPortsOf
     if (action.id === "open-in-vscode") return WorkflowPortsOf.openInVsCode(sessionId)
     if (action.id === "open-merger") return WorkflowPortsOf.openMerger(action)
     if (action.id === "resume-worker") return WorkflowPortsOf.resumeWorker(sessionId, action.label)
+    if (action.id === "stop-agent" && action.runId !== undefined)
+    {
+      const cancelled = await WorkflowPortsOf.cancelTask(action.runId, action.label)
+      if (cancelled !== null) return cancelled
+    }
     let answer: Awaited<ReturnType<ReturnType<typeof FinalizePorts.of>["finishWorktree"]>>
     try
     {
@@ -246,13 +191,33 @@ export class WorkflowPortsOf
     })
   }
 
-  /** The merger's tab, where the person talks to it, as a click on its step opens it. */
+  /**
+   * Stop agent of a run that is a live agent task cancels the task (D8). Null when no task has the id,
+   * or it no longer runs (a hand-off terminal holds the id): the press then stops the session.
+   */
+  private static async cancelTask(runId: string, label: string): Promise<WorkflowPressAnswer | null>
+  {
+    try
+    {
+      const answer = await AppControl.library("agentTasks.cancel", { taskId: runId })
+      const code = IpcFailure.codeOf(answer)
+      if (code === "not-found" || code === "not-live") return null
+      const failure = IpcFailure.sentenceOf(answer, label)
+      return failure === null ? { kind: "done" } : { kind: "refused", sentence: failure }
+    }
+    catch (thrown: unknown)
+    {
+      return { kind: "refused", sentence: `${label} failed: ${ErrorText.of(thrown)}` }
+    }
+  }
+
+  /** The merger's pane or tab, where the person talks to it, as a click on its step opens it. */
   private static async openMerger(action: SessionWorkflowAction): Promise<WorkflowPressAnswer>
   {
     if (action.runId === undefined) throw new Error("An Open merger press names no agent run")
     try
     {
-      const answer = await AppControl.call("tabs.open", { session: { kind: "sessionId", sessionId: action.runId } })
+      const answer = await AppControl.call("agentTasks.openRun", { taskId: action.runId })
       if (!answer.ok) return { kind: "refused", sentence: `Open merger failed: ${answer.error}` }
       return answer.value.ok ? { kind: "done" } : { kind: "refused", sentence: `Open merger failed: ${answer.value.error.detail}` }
     }

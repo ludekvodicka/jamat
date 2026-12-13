@@ -64,7 +64,9 @@ const { electronMock, hubMock } = vi.hoisted(() => ({
     },
   },
   hubMock: { calls: [] as string[], initialize: () => Promise.resolve(), dispose: () => Promise.resolve(),
-    restart: () => Promise.resolve(true), onChildExit: (_kind: "gateway" | "orchestrator") => {} },
+    restart: () => Promise.resolve(true), hasUnsavedEdits: false,
+    confirmUnsavedQuit: () => Promise.resolve(true),
+    onChildExit: (_kind: "gateway" | "orchestrator") => {} },
 }))
 
 vi.mock("./appHub", () => ({
@@ -74,6 +76,8 @@ vi.mock("./appHub", () => ({
     initialize(): Promise<void> { hubMock.calls.push("initialize"); return hubMock.initialize() }
     focusWindow(): void { hubMock.calls.push("focusWindow") }
     runSmoke(): void { hubMock.calls.push("runSmoke") }
+    hasUnsavedEdits(): boolean { return hubMock.hasUnsavedEdits }
+    confirmUnsavedQuit(): Promise<boolean> { hubMock.calls.push("confirmUnsavedQuit"); return hubMock.confirmUnsavedQuit() }
     beginQuit(): void { hubMock.calls.push("beginQuit") }
     dispose(): Promise<void> { hubMock.calls.push("dispose"); return hubMock.dispose() }
     async restart(): Promise<boolean>
@@ -134,6 +138,8 @@ describe("app-client-ui/app/app", () =>
     hubMock.initialize = () => Promise.resolve()
     hubMock.dispose = () => Promise.resolve()
     hubMock.restart = () => Promise.resolve(true)
+    hubMock.hasUnsavedEdits = false
+    hubMock.confirmUnsavedQuit = () => Promise.resolve(true)
   })
 
   afterEach(() =>
@@ -395,5 +401,32 @@ describe("app-client-ui/app/app", () =>
     expect(hubMock.calls.slice(0, 3)).toEqual(["initialize", "beginQuit", "dispose"])
     expect(electronMock.errors[0].title).toBe("Jamat could not restart")
     expect(electronMock.calls.at(-1)).toBe("quit")
+  })
+
+  it("cancels before-quit on Stay without draining and drains on a later Proceed", async () =>
+  {
+    electronMock.ready = Promise.resolve()
+    await AppClientUi.run(import.meta.url)
+    hubMock.hasUnsavedEdits = true
+    let resolveConfirm!: (proceed: boolean) => void
+    hubMock.confirmUnsavedQuit = () => new Promise<boolean>(resolve => { resolveConfirm = resolve })
+
+    const prevent1 = vi.fn()
+    electronMock.handlers.get("before-quit")?.({ preventDefault: prevent1 })
+    // A second quit while prompting does not stack prompts or hit app.exit().
+    electronMock.handlers.get("before-quit")?.({ preventDefault() {} })
+    expect(prevent1).toHaveBeenCalledOnce()
+    expect(hubMock.calls).toEqual(["initialize", "confirmUnsavedQuit"])
+    expect(electronMock.calls).not.toContain("exit")
+
+    resolveConfirm(false)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    expect(hubMock.calls).toEqual(["initialize", "confirmUnsavedQuit"])
+    expect(electronMock.calls).not.toContain("quit")
+
+    hubMock.confirmUnsavedQuit = () => Promise.resolve(true)
+    electronMock.handlers.get("before-quit")?.({ preventDefault() {} })
+    await vi.waitFor(() => expect(electronMock.calls.at(-1)).toBe("quit"))
+    expect(hubMock.calls).toEqual(["initialize", "confirmUnsavedQuit", "confirmUnsavedQuit", "beginQuit", "dispose"])
   })
 })

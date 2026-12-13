@@ -27,9 +27,18 @@ import type {
 } from '../sessionManager/sessionManagerApi.types'
 import {
   RemoteControl,
+  type RemoteControlAgentTasksPort,
   type RemoteControlCallContext,
   type RemoteControlDeps,
 } from './remoteControl'
+import { AgentTaskResults } from '../agentTasks/agentTaskResults'
+import { AgentTasks, AgentTaskStore } from '../agentTasks/agentTasks'
+import type { AgentTaskInfo } from '../agentTasks/agentTasksApi.types'
+import { AgentTaskTools } from '../agentTasks/agentTaskTools'
+import { FakeDriver } from '../agentTasks/fixtures/fakeDriver'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type {
   RemoteControlAgentsDto,
   RemoteControlOperation,
@@ -65,6 +74,7 @@ interface World {
   terminalCalls: { method: string; args: unknown[] }[]
   transcriptReads: string[]
   scriptCalls: { method: string; parentId: string; runId?: string; request?: SessionScriptRequest }[]
+  taskCalls: { method: string; args: unknown[] }[]
   errors: string[]
 }
 
@@ -156,6 +166,7 @@ function successFile(path: string): RemoteControlStepResult<RemoteControlTabOpen
 function world(options?: {
   accounts?: readonly AccountView[]
   sessions?: SessionInfo[]
+  uncommittedCounts?: Readonly<Record<string, { files: number; outsideAidocs: number }>>
   tabOpen?: RemoteControlStepResult<RemoteControlTabCommandDto>
   groupAssign?: RemoteControlStepResult<{ group: SessionGroup }> | Promise<RemoteControlStepResult<{ group: SessionGroup }>>
   setColor?: SessionsOpResult
@@ -180,6 +191,9 @@ function world(options?: {
   results?: WorktreeResultDto[]
   notifies?: SessionNotifyDto[]
   create?: (spec: SessionCreateSpec, origin?: SessionCreateOrigin) => Promise<SessionsOpResult<SessionCreated>>
+  /** Null composes no task port; absent, a port that records each call and answers it. */
+  agentTasks?: RemoteControlAgentTasksPort | null
+  files?: RemoteControlDeps['files']
 }): World {
   const sessions = options?.sessions ?? [session('session-1', '001')]
   let creates = 0
@@ -198,6 +212,7 @@ function world(options?: {
   const terminalCalls: { method: string; args: unknown[] }[] = []
   const transcriptReads: string[] = []
   const scriptCalls: World['scriptCalls'] = []
+  const taskCalls: World['taskCalls'] = []
   const errors: string[] = []
   const one = { name: 'One', path: 'Q:\\Apps\\One', lastActivity: null }
   const grouped = { name: 'Bots/Two', path: 'Q:\\Apps\\Bots\\Two', lastActivity: null }
@@ -282,6 +297,14 @@ function world(options?: {
       finishMainSession: async (sessionId, choice) => {
         worktreeCalls.push({ method: `finishMain ${choice ?? 'press'}`, sessionId })
         return { ok: true, value: { sessionId, outcome: choice === 'cancel' ? 'cancelled' : 'choose' } }
+      },
+      retryContinuation: async (sessionId) => {
+        worktreeCalls.push({ method: 'retryContinuation', sessionId })
+        return { ok: true, value: undefined }
+      },
+      startLinkedContinuation: async (sessionId) => {
+        worktreeCalls.push({ method: 'startLinkedContinuation', sessionId })
+        return { ok: true, value: { sessionId: 'linked-1', tabTitle: 'Linked' } }
       },
       worktreeOf: async (sessionId) => options?.worktree ?? {
         ok: true,
@@ -539,6 +562,9 @@ function world(options?: {
         }
       },
     },
+    ...(options?.agentTasks === null ? {} : { agentTasks: options?.agentTasks ?? recordingTasks(taskCalls) }),
+    ...(options?.files === undefined ? {} : { files: options.files }),
+    ...(options?.uncommittedCounts === undefined ? {} : { uncommittedCounts: () => options.uncommittedCounts! }),
     accounts: {
       list: async () => options?.accounts ?? [],
       exists: (agentId, accountId) => accountId === 'main' || (options?.accounts ?? []).some(account => account.agentId === agentId && account.accountId === accountId),
@@ -595,7 +621,61 @@ function world(options?: {
     terminalCalls,
     transcriptReads,
     scriptCalls,
+    taskCalls,
     errors,
+  }
+}
+
+/** A task port that records each call and answers it as a live task would. */
+function recordingTasks(calls: { method: string; args: unknown[] }[]): RemoteControlAgentTasksPort {
+  const info = { taskId: 'task-1', state: 'running' } as AgentTaskInfo
+  return {
+    list: () => {
+      calls.push({ method: 'list', args: [] })
+      return { tasks: [info] }
+    },
+    read: async (taskId, afterSeq) => {
+      calls.push({ method: 'read', args: [taskId, afterSeq] })
+      return taskId === info.taskId ? { info, events: [] } : null
+    },
+    command: async (taskId, command, by) => {
+      calls.push({ method: 'command', args: [taskId, command, by] })
+      return { ok: true, value: { state: 'running' } }
+    },
+    openInTerminal: async (taskId, by) => {
+      calls.push({ method: 'openInTerminal', args: [taskId, by] })
+      return { ok: true, value: { sessionId: taskId } }
+    },
+    tool: async (request) => {
+      calls.push({ method: 'tool', args: [request] })
+      return { ok: true, text: 'asked' }
+    },
+  }
+}
+
+/** The real facade on a fake driver, behind the port the orchestrator gives the control registry; `resumed` lists the hand-off terminals it started. */
+async function liveTasks(): Promise<{ port: RemoteControlAgentTasksPort; driver: FakeDriver; tasks: AgentTasks; resumed: string[] }> {
+  const driver = new FakeDriver()
+  const resumed: string[] = []
+  const tasks = new AgentTasks({ drivers: FakeDriver.registry(driver), results: new AgentTaskResults(),
+    store: new AgentTaskStore(mkdtempSync(join(tmpdir(), 'remote-agent-tasks-')), () => undefined),
+    jamatMcp: FakeDriver.jamatMcp, onChanged: () => undefined, report: () => undefined,
+    sessions: {
+      terminalOf: () => null,
+      resume: async (request) => {
+        resumed.push(`${request.sessionId}:${request.nativeSessionId}`)
+        return { ok: true }
+      },
+      environmentOf: async () => ({ ok: true, env: {} }),
+    } })
+  const tools = new AgentTaskTools({ tasks, decisions: { conflictDecide: async () => ({ ok: false, detail: 'none' }) }, terminalLive: () => false })
+  await tasks.start(FakeDriver.spec(), { taskId: 'task-1', env: {} })
+  await new Promise((resolve) => setTimeout(resolve, 10))
+  return {
+    port: { list: () => ({ tasks: tasks.list() }), read: (taskId, afterSeq) => tasks.read(taskId, afterSeq),
+      command: (taskId, command, by) => tasks.command(taskId, command, by), openInTerminal: (taskId) => tasks.openInTerminal(taskId),
+      tool: (request) => tools.call(request) },
+    driver, tasks, resumed,
   }
 }
 
@@ -701,6 +781,13 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       request('sessions.solveWithAgent', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-solve'),
       request('sessions.backToWork', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-back'),
       request('sessions.finishMain', { session: { kind: 'sessionId', sessionId: 'session-1' }, mainChoice: 'cancel' }, 'op-finish-main'),
+      request('agentTasks.tool', { taskId: 'task-1', token: 'token', tool: 'operator_ask', input: { question: 'Keep mine?' } }, 'op-agent-task-tool'),
+      request('agentTasks.list', {}),
+      request('agentTasks.read', { taskId: 'task-1', afterSeq: 0 }),
+      request('agentTasks.answer', { taskId: 'task-1', requestId: 'question-1', text: 'Keep mine' }, 'op-agent-task-answer'),
+      request('agentTasks.permission', { taskId: 'task-1', requestId: 'permission-1', allow: true }, 'op-agent-task-permission'),
+      request('agentTasks.cancel', { taskId: 'task-1' }, 'op-agent-task-cancel'),
+      request('agentTasks.openInTerminal', { taskId: 'task-1' }, 'op-agent-task-open-in-terminal'),
       request('sessions.discardWorktree', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-discard'),
       request('sessions.fork', { session: { kind: 'sessionId', sessionId: 'session-1' }, name: 'Branch' }, 'op-fork'),
       request('sessions.switchAccount', { session: { kind: 'sessionId', sessionId: 'session-1' }, accountId: 'work' }, 'op-switch'),
@@ -761,6 +848,8 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       request('agents.describe', {}),
       request('accounts.list', {}),
       request('sessions.finishWorktree', { session: { kind: 'sessionId', sessionId: 'session-1' }, choice: 'keep' }, 'op-finish-worktree'),
+      request('sessions.retryContinuation', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-retry-continuation'),
+      request('sessions.startLinkedContinuation', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-start-linked-continuation'),
       request('sessions.updateMain', { session: { kind: 'sessionId', sessionId: 'session-1' }, confirmLive: ['session-2'] }, 'op-update-main'),
       request('sessions.worktreeReview', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-worktree-review'),
       request('sessions.worktreeResults', { tag: 'run-7' }),
@@ -774,6 +863,8 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
         session: { kind: 'sessionId', sessionId: 'session-1' },
         path: 'reports/report.md',
       }, 'op-5'),
+      request('files.list', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'shots' }),
+      request('files.read', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'shots/a.png', version: 'v', offset: 0, length: 1 }),
       request('tabs.openCommit', { session: { kind: 'sessionId', sessionId: 'session-1' }, vcs: 'svn', message: 'Proposed' }, 'op-commit'),
       request('tabs.commitStatus', { commitSessionId: '11111111-1111-4111-8111-111111111111' }),
       request('tabs.cancelCommit', { commitSessionId: '11111111-1111-4111-8111-111111111111' }, 'op-cancel-commit'),
@@ -797,7 +888,7 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
     ].sort())
     for (const item of requests)
       expect(await found.control.execute(item, context())).toMatchObject({
-        ...item.operation === 'sessions.worktreeReview' ? { ok: false, error: { code: 'unavailable' } }
+        ...item.operation === 'sessions.worktreeReview' || item.operation === 'files.list' || item.operation === 'files.read' ? { ok: false, error: { code: 'unavailable' } }
           : item.operation === 'sessions.delegateConflict' ? { ok: false, error: { code: 'forbidden' } } : { ok: true },
         operation: item.operation,
       })
@@ -837,6 +928,144 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       JSON.stringify(['test-caller', 'op-5']),
     ])
     expect(found.terminalCalls.map((call) => call.method)).toEqual(['peek', 'send', 'deliver'])
+    expect(found.taskCalls).toEqual([
+      { method: 'tool', args: [{ taskId: 'task-1', token: 'token', tool: 'operator_ask', input: { question: 'Keep mine?' } }] },
+      { method: 'list', args: [] },
+      { method: 'read', args: ['task-1', 0] },
+      { method: 'command', args: ['task-1', { kind: 'answer', requestId: 'question-1', text: 'Keep mine' }, 'cli'] },
+      { method: 'command', args: ['task-1', { kind: 'permission', requestId: 'permission-1', allow: true }, 'cli'] },
+      { method: 'command', args: ['task-1', { kind: 'cancel' }, 'cli'] },
+      { method: 'openInTerminal', args: ['task-1', 'cli'] },
+    ])
+  })
+
+  it('serves agent tasks to a paired peer: the first permission answer wins and a second is told who was first', async () => {
+    const { port, driver, tasks } = await liveTasks()
+    const found = world({ agentTasks: port })
+    const peer = { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' as const }
+    const window = { ...context(), callerKind: 'window' as const }
+    expect(await found.control.execute(request('agentTasks.list', {}), peer))
+      .toMatchObject({ ok: true, value: { tasks: [{ taskId: 'task-1', state: 'running' }] } })
+    const asked = driver.last().sink.permission({ tool: 'Bash', summary: 'svn status' })
+    const requestId = tasks.info('task-1')!.pending[0]!.requestId
+    const read = await found.control.execute(request('agentTasks.read', { taskId: 'task-1' }), peer)
+    expect(read).toMatchObject({ ok: true, value: { info: { state: 'waiting-person', actions: ['permission', 'cancel'] } } })
+    expect(await found.control.execute(request('agentTasks.permission', { taskId: 'task-1', requestId, allow: true }, 'op-peer-allow'), peer))
+      .toMatchObject({ ok: true, value: { state: 'running' } })
+    expect(await asked).toEqual({ allow: true })
+    expect(await found.control.execute(request('agentTasks.permission', { taskId: 'task-1', requestId, allow: false }, 'op-window-deny'), window))
+      .toMatchObject({ ok: false, error: { code: 'conflict', detail: 'Already answered by peer', data: { sourceCode: 'already-answered' } } })
+    expect(await found.control.execute(request('agentTasks.read', { taskId: 'missing' }), peer)).toMatchObject({ ok: false, error: { code: 'not-found' } })
+    expect(await found.control.execute(request('agentTasks.cancel', { taskId: 'task-1' }, 'op-peer-cancel'), peer))
+      .toMatchObject({ ok: true, value: { state: 'cancelled' } })
+    expect(tasks.info('task-1')?.outcome).toEqual({ kind: 'cancelled', by: 'person' })
+  })
+
+  /** V14: Solve with agent answers a task id; no terminal runs under it, so no session tab opens for it. */
+  it('opens the pane of a Solve with agent task for a window caller, nothing for an agent caller, and a session tab for a session id', async () => {
+    const calls: { method: string; args: unknown[] }[] = []
+    const panes: unknown[][] = []
+    const port: RemoteControlAgentTasksPort = { ...recordingTasks(calls), holds: (taskId) => taskId === 'helper-1',
+      openPane: async (...args) => { panes.push(args); return { ok: true, value: { kind: 'opened', panelId: 'pane-1', windowId: 'main' } } } }
+    const found = world({ agentTasks: port })
+    const solve = (operationId: string) => request('sessions.solveWithAgent', { session: { kind: 'sessionId', sessionId: 'session-1' } }, operationId)
+    expect(await found.control.execute(solve('op-solve-window'), { ...context(), callerKind: 'window' }))
+      .toMatchObject({ ok: true, value: { sessionId: 'helper-1', tabTitle: 'Solve wt', tabOpen: { ok: true, value: { kind: 'opened', panelId: 'pane-1' } } } })
+    expect(panes).toEqual([['helper-1', JSON.stringify(['test-caller', 'op-solve-window'])]])
+    expect(await found.control.execute(solve('op-solve-cli'), context()))
+      .toMatchObject({ ok: true, value: { sessionId: 'helper-1', tabOpen: null } })
+    expect(panes).toHaveLength(1)
+    expect(found.tabCalls).toEqual([])
+    const session = world({ agentTasks: { ...port, holds: () => false } })
+    expect(await session.control.execute(solve('op-solve-session'), context())).toMatchObject({ ok: true, value: { sessionId: 'helper-1' } })
+    expect(session.tabCalls.map((call) => call.args)).toEqual([['helper-1', 'Solve wt', 'agent']])
+    expect(panes).toHaveLength(1)
+  })
+
+  /** D17: the peer's hand-off starts the terminal on the computer that owns the task, under the task id. */
+  it('opens the task of a peer in a terminal on the owning computer and refuses a task with no conversation yet', async () => {
+    const { port, driver, tasks, resumed } = await liveTasks()
+    const found = world({ agentTasks: port })
+    const peer = { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' as const }
+    expect(RemoteControlConst.mutatingOperations).toContain('agentTasks.openInTerminal')
+    expect(await found.control.execute(request('agentTasks.openInTerminal', { taskId: 'task-1' }, 'op-peer-early'), peer))
+      .toMatchObject({ ok: false, error: { code: 'conflict', detail: 'The task has no conversation yet; cancel it or wait' } })
+    driver.last().sink.nativeId('native-1', '2.1.337')
+    expect(await found.control.execute(request('agentTasks.openInTerminal', { taskId: 'task-1' }, 'op-peer-open'), peer))
+      .toMatchObject({ ok: true, value: { sessionId: 'task-1' } })
+    expect(resumed).toEqual(['task-1:native-1'])
+    expect(tasks.info('task-1')).toMatchObject({ state: 'handed-off', outcome: { kind: 'handed-off', sessionId: 'task-1' } })
+    expect(driver.last().stopped).toBe(1)
+  })
+
+  it('refuses an unknown body key on every task operation, and answers unavailable without a task port', async () => {
+    const found = world()
+    const bodies: [RemoteControlOperation, Record<string, unknown>, string | undefined][] = [
+      ['agentTasks.list', { extra: 1 }, undefined],
+      ['agentTasks.read', { taskId: 'task-1', extra: 1 }, undefined],
+      ['agentTasks.answer', { taskId: 'task-1', requestId: 'r', text: 't', extra: 1 }, 'op-a'],
+      ['agentTasks.permission', { taskId: 'task-1', requestId: 'r', allow: true, extra: 1 }, 'op-p'],
+      ['agentTasks.cancel', { taskId: 'task-1', extra: 1 }, 'op-c'],
+      ['agentTasks.openInTerminal', { taskId: 'task-1', extra: 1 }, 'op-o'],
+      ['agentTasks.tool', { taskId: 'task-1', token: 't', tool: 'operator_ask', input: {}, extra: 1 }, 'op-t'],
+    ]
+    for (const [operation, body, operationId] of bodies)
+      expect(await found.control.execute(request(operation, body as never, operationId), context()))
+        .toMatchObject({ ok: false, error: { code: 'invalid-request' } })
+    expect(found.taskCalls).toEqual([])
+    const none = world({ agentTasks: null })
+    expect(await none.control.execute(request('agentTasks.list', {}), context())).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    expect(await none.control.execute(request('agentTasks.cancel', { taskId: 'task-1' }, 'op-none'), context()))
+      .toMatchObject({ ok: false, error: { code: 'unavailable' } })
+  })
+
+  it('routes file listing and reads to the files port by canonical session, for peers too, and answers unavailable without it', async () => {
+    expect(RemoteControlPeerConst.capabilities).toEqual(expect.arrayContaining(['control:files.list', 'control:files.read']))
+    const calls: unknown[][] = []
+    const found = world({ files: {
+      list: async (sessionId, path) => {
+        calls.push(['list', sessionId, path])
+        return { ok: true, value: { sessionId, directory: 'shots', pattern: '*', files: [], skipped: [], totalBytes: 0 } }
+      },
+      read: async (sessionId, chunk) => {
+        calls.push(['read', sessionId, chunk])
+        return { ok: true, value: { sessionId, path: chunk.path, version: chunk.version, offset: chunk.offset, length: 0, totalSize: 0, eof: true, base64: '' } }
+      },
+    } })
+    const peer = { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' as const }
+    expect(await found.control.execute(request('files.list', { session: { kind: 'number', number: '001' }, path: 'shots/*.png' }), peer))
+      .toMatchObject({ ok: true, value: { sessionId: 'session-1' } })
+    expect(await found.control.execute(request('files.read', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'shots/a.png', version: 'v', offset: 0, length: 10 }), peer))
+      .toMatchObject({ ok: true })
+    expect(await found.control.execute(request('files.read', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'a', version: 'v', offset: 0, length: 600 * 1024 }), peer))
+      .toMatchObject({ ok: false, error: { code: 'invalid-request' } })
+    expect(calls).toEqual([
+      ['list', 'session-1', 'shots/*.png'],
+      ['read', 'session-1', { path: 'shots/a.png', version: 'v', offset: 0, length: 10 }],
+    ])
+    const hello = await found.control.execute(request('system.hello', {}), peer)
+    expect(hello.ok && (hello.value as unknown as { optionalOperations: readonly string[] }).optionalOperations).toEqual(expect.arrayContaining(['files.list', 'files.read']))
+    expect(await world().control.execute(request('files.list', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'x' }), peer))
+      .toMatchObject({ ok: false, error: { code: 'unavailable' } })
+  })
+
+  it('grants the task operations to peers but never the jamat-mcp endpoint, which only a loopback CLI caller reaches', async () => {
+    expect(RemoteControlPeerConst.capabilities).toEqual(expect.arrayContaining(['control:agentTasks.list', 'control:agentTasks.read',
+      'control:agentTasks.answer', 'control:agentTasks.permission', 'control:agentTasks.cancel', 'control:agentTasks.openInTerminal']))
+    expect(RemoteControlPeerConst.capabilities).not.toContain('control:agentTasks.tool')
+    expect(RemoteControlPeerConst.controlOperations).not.toContain('agentTasks.tool')
+    const found = world()
+    const hello = await found.control.execute(request('system.hello', {}), { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' })
+    if (!hello.ok) throw new Error(hello.error.detail)
+    const offered: readonly string[] = (hello.value as unknown as { optionalOperations: readonly string[] }).optionalOperations
+    expect(offered).toContain('agentTasks.list')
+    expect(offered).not.toContain('agentTasks.tool')
+    const tool = { taskId: 'task-1', token: 'token', tool: 'operator_ask', input: { question: 'Which?' } }
+    expect(await found.control.execute(request('agentTasks.tool', tool, 'op-window-tool'), { ...context(), callerKind: 'window' }))
+      .toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(await found.control.execute(request('agentTasks.tool', tool, 'op-peer-tool'), { ...context(), callerKind: 'remote-peer' }))
+      .toMatchObject({ ok: false, error: { code: 'forbidden' } })
+    expect(found.taskCalls).toEqual([])
   })
 
   /**
@@ -1862,6 +2091,40 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
     const listed = await found.control.execute(request('sessions.list', {}), peer)
     if (!listed.ok) throw new Error(listed.error.detail)
     expect((listed.value as SessionsSnapshot).sessions.map(({ sessionId }) => sessionId)).toEqual(['session-1'])
+  })
+
+  it('includes decided uncommitted counts on sessions.list rows and omits undecided ones', async () => {
+    const found = world({
+      sessions: [
+        session('s-plan', '001'),
+        session('s-mixed', '002'),
+        session('s-clean', '003'),
+        session('s-unknown', '004'),
+      ],
+      uncommittedCounts: {
+        's-plan': { files: 1, outsideAidocs: 0 },
+        's-mixed': { files: 2, outsideAidocs: 1 },
+        's-clean': { files: 0, outsideAidocs: 0 },
+      },
+    })
+
+    for (const caller of [context(), { ...context(), callerKind: 'remote-peer' as const }]) {
+      const listed = await found.control.execute(request('sessions.list', {}), caller)
+      if (!listed.ok) throw new Error(listed.error.detail)
+      const { sessions } = listed.value as RemoteControlOperationMap['sessions.list']['response']
+      expect(sessions.map((row) => ({
+        sessionId: row.sessionId,
+        has: Object.hasOwn(row, 'uncommitted'),
+        uncommitted: row.uncommitted,
+      }))).toEqual([
+        { sessionId: 's-plan', has: true, uncommitted: { files: 1, outsideAidocs: 0 } },
+        { sessionId: 's-mixed', has: true, uncommitted: { files: 2, outsideAidocs: 1 } },
+        { sessionId: 's-clean', has: true, uncommitted: { files: 0, outsideAidocs: 0 } },
+        { sessionId: 's-unknown', has: false, uncommitted: undefined },
+      ])
+      expect(SessionsSnapshotValidation.parse(listed.value)).not.toBeNull()
+      expect(SessionsSnapshotValidation310.parse(listed.value)).not.toBeNull()
+    }
   })
 
   it('files a created session under the group the create named, before any tab is drawn', async () => {

@@ -21,4 +21,13 @@ export class AgentGlyph
     else
       throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
+
+  static nameOf(agentId: SessionAgentId): string
+  {
+    if (agentId === "claude") return "Claude"
+    else if (agentId === "codex") return "Codex"
+    else if (agentId === "antigravity") return "Antigravity"
+    else
+      throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
+  }
 }

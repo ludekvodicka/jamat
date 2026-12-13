@@ -1,6 +1,5 @@
 import type { RemoteControlListenerSettings } from '../../../lib-orchestrator/remoteControl/remotePeerListener.types'
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, expect, it } from 'vitest'
 
 
 import type { RemoteControlPeerListenAddress } from './remoteControlPeerServer'
@@ -18,12 +17,12 @@ describe('app-gateway/app/peers/remotePeerListenerManager', () => {
     const harness = new RemotePeerListenerManagerTest()
     harness.port = 47_151
 
-    assert.deepEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings()), { ok: true })
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings())).toStrictEqual({ ok: true })
 
-    assert.deepEqual(harness.servers[0]?.requested, { host: '0.0.0.0', port: 47_150 })
-    assert.deepEqual(harness.manager.runtime(), { status: 'listening', actualHost: '0.0.0.0', actualPort: 47_151 })
-    assert.deepEqual(harness.bound, [{ host: '203.0.113.10', port: 47_151 }])
-    assert.deepEqual(harness.changes, ['starting', 'listening'])
+    expect(harness.servers[0]?.requested).toStrictEqual({ host: '0.0.0.0', port: 47_150 })
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'listening', actualHost: '0.0.0.0', actualPort: 47_151 })
+    expect(harness.bound).toStrictEqual([{ host: '203.0.113.10', port: 47_151 }])
+    expect(harness.changes).toStrictEqual(['starting', 'listening'])
   })
 
   /**
@@ -35,12 +34,12 @@ describe('app-gateway/app/peers/remotePeerListenerManager', () => {
     await harness.manager.apply(RemotePeerListenerManagerTest.settings())
     harness.port = 47_200
 
-    assert.deepEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 })), { ok: true })
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 }))).toStrictEqual({ ok: true })
 
-    assert.equal(harness.servers.length, 2)
-    assert.deepEqual(harness.events, ['start-1', 'stop-1', 'start-2'])
-    assert.deepEqual(harness.manager.runtime(), { status: 'listening', actualHost: '0.0.0.0', actualPort: 47_200 })
-    assert.deepEqual(harness.bound[1], { host: '203.0.113.10', port: 47_200 })
+    expect(harness.servers.length).toBe(2)
+    expect(harness.events).toStrictEqual(['start-1', 'stop-1', 'start-2'])
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'listening', actualHost: '0.0.0.0', actualPort: 47_200 })
+    expect(harness.bound[1]).toStrictEqual({ host: '203.0.113.10', port: 47_200 })
   })
 
   /** Two applies at once are two servers racing for one port, so the second is refused, not queued. */
@@ -50,48 +49,48 @@ describe('app-gateway/app/peers/remotePeerListenerManager', () => {
     const first = harness.manager.apply(RemotePeerListenerManagerTest.settings())
     await harness.waitUntil(() => harness.servers.length === 1)
 
-    assert.partialDeepStrictEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 })), { ok: false, code: 'busy' })
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 }))).toMatchObject({ ok: false, code: 'busy' })
 
-    assert.equal(harness.servers.length, 1)
-    assert.deepEqual(harness.manager.runtime(), { status: 'starting' })
+    expect(harness.servers.length).toBe(1)
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'starting' })
     harness.servers[0]?.release()
-    assert.deepEqual(await first, { ok: true })
-    assert.deepEqual(harness.manager.runtime(), { status: 'listening', actualHost: '0.0.0.0', actualPort: 47_150 })
+    expect(await first).toStrictEqual({ ok: true })
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'listening', actualHost: '0.0.0.0', actualPort: 47_150 })
   })
 
   it('holds a refused bind as failed, publishes nothing, and binds again on the next apply', async () => {
     const harness = new RemotePeerListenerManagerTest()
     harness.failure = 'listen EADDRINUSE: address already in use 0.0.0.0:47150'
 
-    assert.deepEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings()), {
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings())).toStrictEqual({
       ok: false,
       code: 'bind-failed',
       detail: 'listen EADDRINUSE: address already in use 0.0.0.0:47150',
     })
 
-    assert.deepEqual(harness.manager.runtime(), {
+    expect(harness.manager.runtime()).toStrictEqual({
       status: 'failed',
       error: 'listen EADDRINUSE: address already in use 0.0.0.0:47150',
     })
-    assert.deepEqual(harness.bound, [])
+    expect(harness.bound).toStrictEqual([])
 
     harness.failure = null
-    assert.deepEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings()), { ok: true })
-    assert.deepEqual(harness.manager.runtime(), { status: 'listening', actualHost: '0.0.0.0', actualPort: 47_150 })
-    assert.equal(harness.bound.length, 1)
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings())).toStrictEqual({ ok: true })
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'listening', actualHost: '0.0.0.0', actualPort: 47_150 })
+    expect(harness.bound.length).toBe(1)
   })
 
   it('turns the listener off at run time and says nothing is listening', async () => {
     const harness = new RemotePeerListenerManagerTest()
     await harness.manager.apply(RemotePeerListenerManagerTest.settings())
 
-    assert.deepEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ enabled: false })), { ok: true })
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ enabled: false }))).toStrictEqual({ ok: true })
 
-    assert.equal(harness.servers.length, 1)
-    assert.equal(harness.servers[0]?.stops, 1)
-    assert.deepEqual(harness.manager.runtime(), { status: 'disabled' })
+    expect(harness.servers.length).toBe(1)
+    expect(harness.servers[0]?.stops).toBe(1)
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'disabled' })
     // The endpoint that was published while it ran is not republished by turning it off.
-    assert.equal(harness.bound.length, 1)
+    expect(harness.bound.length).toBe(1)
   })
 
   /** `beginQuit` starts the stop and `dispose` awaits it, so both reach the same one. */
@@ -101,10 +100,10 @@ describe('app-gateway/app/peers/remotePeerListenerManager', () => {
 
     await Promise.all([harness.manager.stop(), harness.manager.stop()])
 
-    assert.equal(harness.servers[0]?.stops, 1)
-    assert.deepEqual(harness.manager.runtime(), { status: 'disabled' })
-    assert.partialDeepStrictEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings()), { ok: false, code: 'stopping' })
-    assert.equal(harness.servers.length, 1)
+    expect(harness.servers[0]?.stops).toBe(1)
+    expect(harness.manager.runtime()).toStrictEqual({ status: 'disabled' })
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings())).toMatchObject({ ok: false, code: 'stopping' })
+    expect(harness.servers.length).toBe(1)
   })
 
   /** A settings save landing between `beginQuit` and `dispose` must not leave a port behind. */
@@ -114,11 +113,11 @@ describe('app-gateway/app/peers/remotePeerListenerManager', () => {
 
     harness.manager.beginStop()
 
-    assert.equal(harness.servers[0]?.beginStops, 1)
-    assert.partialDeepStrictEqual(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 })), { ok: false, code: 'stopping' })
-    assert.equal(harness.servers.length, 1)
+    expect(harness.servers[0]?.beginStops).toBe(1)
+    expect(await harness.manager.apply(RemotePeerListenerManagerTest.settings({ port: 47_200 }))).toMatchObject({ ok: false, code: 'stopping' })
+    expect(harness.servers.length).toBe(1)
     await harness.manager.stop()
-    assert.equal(harness.servers[0]?.stops, 1)
+    expect(harness.servers[0]?.stops).toBe(1)
   })
 })
 

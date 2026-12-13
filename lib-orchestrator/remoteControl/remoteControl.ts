@@ -1,4 +1,6 @@
 import type { AgentAccounts } from '../agentAccounts/agentAccounts'
+import type { AgentTaskAnswerBy, AgentTaskCommand, AgentTaskEvent, AgentTaskInfo, AgentTaskOpResult, AgentTaskRefusalCode, AgentTaskState,
+  AgentTaskToolAnswer, AgentTaskToolRequest } from '../agentTasks/agentTasksApi.types'
 import type {
   CatalogCategoryDto,
   CategoryInfo,
@@ -50,7 +52,9 @@ import type {
   WorktreeResultsFilter,
 } from '../sessionManager/sessionManagerApi.types'
 import { SessionTitle } from '../sessionManager/records/sessionTitle'
+import type { SessionUncommittedCounts } from '../sessionUncommitted/sessionUncommitted.types'
 import { RemoteControlActivityLog } from './remoteControlActivityLog'
+import type { RemoteControlFiles } from './remoteControlFiles'
 import type { RemoteControlOperationStore } from './remoteControlOperationStore'
 import { type RemoteControlCallContext, RemoteControlRegistry, type RemoteControlRunContext } from './remoteControlRegistry'
 import { RemoteControlRequestValidation } from './remoteControlRequestValidation'
@@ -128,7 +132,8 @@ export interface RemoteControlSessionsPort {
   worktreeResults(filter: WorktreeResultsFilter): Promise<SessionsOpResult<{ results: WorktreeResultDto[] }>>
   acknowledgeWorktreeResult(actionId: string): Promise<SessionsOpResult<{ actionId: string }>>
   /** A worker's commit message, kept for its review; nothing opens. */
-  proposeCommit(sessionId: string, message: string, directory?: string): Promise<SessionsOpResult<{ scopeRoot: string; findings?: string[] }>>
+  proposeCommit(sessionId: string, message: string, directory?: string, actions?: readonly unknown[], ending?: import('../worktrees/worktreeExecution').FinishEnding)
+    : Promise<SessionsOpResult<{ scopeRoot: string; findings?: string[] }>>
   retrySetup(sessionId: string, acknowledgeSetup?: string): Promise<SessionsOpResult>
   requestWorktreeCleanup(sessionId: string): Promise<SessionsOpResult>
   forkSession(sessionId: string, options?: { name?: string }): Promise<SessionsOpResult<{ sessionId: string; tabTitle: string }>>
@@ -155,6 +160,8 @@ export interface RemoteControlSessionsPort {
   /** The window's Finish of a main-copy agent session, or a press in its Session actions section. */
   finishMainSession?(sessionId: string, choice?: import('../sessionManager/sessionManagerApi.types').SessionMainFinishChoice)
     : Promise<SessionsOpResult<{ sessionId: string; outcome: import('../sessionManager/sessionManagerApi.types').SessionMainFinishOutcome }>>
+  retryContinuation?(sessionId: string): Promise<SessionsOpResult>
+  startLinkedContinuation?(sessionId: string): Promise<SessionsOpResult<SessionCreated>>
   /** Ends a Finish that has published nothing yet; the worktree and its worker go on. */
   backToWork(sessionId: string, requestedBy: SessionFinishPress['requestedBy'], confirmStoppedRunId?: string): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>>
   /** A requested run or service: a shell command for a running session, as its child. */
@@ -277,6 +284,20 @@ export interface RemoteControlAgentsPort {
   describe(): RemoteControlAgentsDto
 }
 
+/** The agent tasks of this computer (D17); without it every task operation answers `unavailable`. */
+export interface RemoteControlAgentTasksPort {
+  list(): { tasks: AgentTaskInfo[] }
+  read(taskId: string, afterSeq: number): Promise<{ info: AgentTaskInfo; events: AgentTaskEvent[] } | null>
+  command(taskId: string, command: AgentTaskCommand, by: AgentTaskAnswerBy): Promise<AgentTaskOpResult<{ state: AgentTaskState }>>
+  /** The hand-off terminal's session (D13); a window caller is also shown its tab. */
+  openInTerminal(taskId: string, by: AgentTaskAnswerBy): Promise<AgentTaskOpResult<{ sessionId: string }>>
+  tool(request: AgentTaskToolRequest): Promise<AgentTaskToolAnswer>
+  /** Whether a task holds the id: Solve with agent answers a task id where a session id stood (V14). Absent: none does. */
+  holds?(taskId: string): boolean
+  /** The task's pane in its parent session's split, as a tab open; absent where no window shows panes. */
+  openPane?(taskId: string, intentId: string): Promise<RemoteControlStepResult<RemoteControlTabCommandDto>>
+}
+
 export type { RemoteControlCallContext, RemoteControlRunContext } from './remoteControlRegistry'
 
 export interface RemoteControlDeps {
@@ -292,6 +313,11 @@ export interface RemoteControlDeps {
   terminal: RemoteControlTerminalPort
   transcript: RemoteControlTranscriptPort
   agents: RemoteControlAgentsPort
+  agentTasks?: RemoteControlAgentTasksPort
+  /** The source half of `files pull`; without it both file operations answer `unavailable`. */
+  files?: Pick<RemoteControlFiles, 'list' | 'read'>
+  /** Per-session uncommitted claim counts for `sessions.list`; omitted for sessions not yet decided. */
+  uncommittedCounts?: () => Readonly<Record<string, SessionUncommittedCounts>>
   onError: (message: string) => void
   operationStore?: RemoteControlOperationStore
 }
@@ -409,6 +435,7 @@ export class RemoteControl {
     define('sessions.list', 'The sessions snapshot, each session with its group.', async (_body, context) => {
       const snapshot = this.deps.sessions.snapshot()
       const groups = this.deps.groups.read(snapshot.sessions)
+      const uncommitted = this.deps.uncommittedCounts?.()
       // Ended sessions are never pruned; with them the answer outgrew the 1 MiB peer frame, and a frame
       // too large to seal closes the whole connection.
       const sessions = context.callerKind === 'remote-peer'
@@ -417,11 +444,15 @@ export class RemoteControl {
       return RemoteControl.success({
         ...snapshot,
         ...(this.deps.groups.definitions === undefined ? {} : { sessionGroups: this.deps.groups.definitions() }),
-        sessions: sessions.map((session) => ({
-          ...session,
-          group: groups.get(session.sessionId) ?? null,
-          callerOperationId: session.callerOperationId ?? null,
-        })),
+        sessions: sessions.map((session) => {
+          const counts = uncommitted?.[session.sessionId]
+          return {
+            ...session,
+            group: groups.get(session.sessionId) ?? null,
+            callerOperationId: session.callerOperationId ?? null,
+            ...(counts === undefined ? {} : { uncommitted: { files: counts.files, outsideAidocs: counts.outsideAidocs } }),
+          }
+        }),
       })
     })
     define('sessions.create', 'Create a session; optionally open its tab and file it under a group.', async (body, context) => {
@@ -516,12 +547,12 @@ export class RemoteControl {
       if (!result.ok) return RemoteControl.worktreeRefusal(result)
       return RemoteControl.success(result.value)
     })
-    bySession('sessions.solveWithAgent', 'Start an agent in the worktree of a waiting SVN Finish or Discard, briefed on why it waits, and open its tab.', async (session, _body, context) => {
+    bySession('sessions.solveWithAgent', 'Start an agent task in the worktree of a waiting SVN Finish or Discard, briefed on why it waits, and open its pane for a window caller.', async (session, _body, context) => {
       if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', 'Solve with agent is local only')
       const created = await this.deps.sessions.solveWithAgent(session.sessionId)
       if (!created.ok) return RemoteControl.sessionError(created)
-      const tabOpen = await this.deps.tabs.open(created.value.sessionId, created.value.tabTitle, RemoteControl.tabRequesterOf(context))
-      return RemoteControl.success({ sessionId: created.value.sessionId, tabTitle: created.value.tabTitle, tabOpen })
+      const { sessionId, tabTitle } = created.value
+      return RemoteControl.success({ sessionId, tabTitle, tabOpen: await this.solveOpen(sessionId, tabTitle, context) })
     })
     define('sessions.remove', 'Close an ended session row from the Sessions tree (archiving agent conversations into History), with its SVN worktree when nothing is left in it; changes keep both. erase: true permanently purges the agent conversation and Jamat files of the session on this computer.', async (body, context) => {
       const resolved = this.session(body.session)
@@ -556,8 +587,9 @@ export class RemoteControl {
     bySession('sessions.cleanupWorktree', 'Remove an SVN worktree once its session ended, judged at the next pass; changes keep it.', async (session) =>
       this.worktreeMutation(session.sessionId, () => this.deps.sessions.requestWorktreeCleanup(session.sessionId)))
     bySession('sessions.finishWorktree', 'Finish an SVN or Git worktree through Changes, or Keep or Discard it. Dirty nonwindow requests wait for review.', async (session, body, context) => {
-      if (context.callerKind === 'remote-peer' && (body.acknowledgeSetup !== undefined || body.selection !== undefined || body.message !== undefined || body.confirmWorking === true || body.overrideChecks === true || body.reviewCorrection === true || body.confirmEnvironment === true))
+      if (context.callerKind === 'remote-peer' && (body.acknowledgeSetup !== undefined || body.selection !== undefined || body.message !== undefined || body.confirmWorking === true || body.keepWorktree === true || body.ending !== undefined || body.overrideChecks === true || body.reviewCorrection === true || body.confirmEnvironment === true))
         return RemoteControl.error('forbidden', 'Approve Finish through the source review in Session actions')
+      const ending = body.ending ?? (body.keepWorktree === true ? 'keep' as const : undefined)
       const result = await this.deps.sessions.finishWorktreeSession(session.sessionId, {
         choice: body.choice,
         ...(body.acknowledgeSetup === undefined ? {} : { acknowledgeSetup: body.acknowledgeSetup }),
@@ -567,6 +599,7 @@ export class RemoteControl {
         ...(body.acknowledgedFindings === undefined ? {} : { acknowledgedFindings: body.acknowledgedFindings }),
         ...(body.repositories === undefined ? {} : { repositories: body.repositories }),
         ...(body.confirmWorking === undefined ? {} : { confirmWorking: body.confirmWorking }),
+        ...(ending === undefined ? {} : { ending }),
         ...(body.reviewCorrection === undefined ? {} : { reviewCorrection: body.reviewCorrection }),
         ...(body.overrideChecks === undefined ? {} : { overrideChecks: body.overrideChecks }),
         ...(body.refreshPreparation === undefined ? {} : { refreshPreparation: body.refreshPreparation }),
@@ -597,6 +630,20 @@ export class RemoteControl {
       if (!result.ok) return RemoteControl.sessionError(result)
       return RemoteControl.success(result.value)
     })
+    bySession('sessions.retryContinuation', 'Retry a failed Continue-in-main-copy switch from its failed step.', async (session, _body, context) => {
+      if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', 'Continue in main copy is local only')
+      if (this.deps.sessions.retryContinuation === undefined) return RemoteControl.error('unavailable', 'Continue in main copy is unavailable')
+      const result = await this.deps.sessions.retryContinuation(session.sessionId)
+      if (!result.ok) return RemoteControl.sessionError(result)
+      return RemoteControl.success({ sessionId: session.sessionId })
+    })
+    bySession('sessions.startLinkedContinuation', 'Start a new linked main-copy session after a refused conversation move.', async (session, _body, context) => {
+      if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', 'Continue in main copy is local only')
+      if (this.deps.sessions.startLinkedContinuation === undefined) return RemoteControl.error('unavailable', 'Continue in main copy is unavailable')
+      const result = await this.deps.sessions.startLinkedContinuation(session.sessionId)
+      if (!result.ok) return RemoteControl.sessionError(result)
+      return RemoteControl.success({ sessionId: session.sessionId, createdSessionId: result.value.sessionId })
+    })
     bySession('sessions.updateMain', 'UPDATE of the main copy a landed row was cut from, or a session works in, as visible runs of that session.', async (session, body, context) => {
       if (context.callerKind === 'remote-peer' && body.confirmLive !== undefined)
         return RemoteControl.error('forbidden', 'Confirm live sessions through the source Session actions view')
@@ -620,7 +667,7 @@ export class RemoteControl {
     define('sessions.acknowledgeWorktreeResult', 'Mark a worktree result as read: it goes a day later instead of after 30.', async (body) =>
       RemoteControl.outcome(await this.deps.sessions.acknowledgeWorktreeResult(body.actionId)))
     bySession('sessions.proposeCommit', "Store a worker's commit message for its worktree; nothing opens and nothing is committed.", async (session, body) => {
-      const result = await this.deps.sessions.proposeCommit(session.sessionId, body.message, body.directory)
+      const result = await this.deps.sessions.proposeCommit(session.sessionId, body.message, body.directory, body.actions, body.ending)
       if (!result.ok) return RemoteControl.worktreeRefusal(result)
       return RemoteControl.success(result.value)
     })
@@ -759,6 +806,12 @@ export class RemoteControl {
       this.deps.tabs.open(session.sessionId, session.tabTitle, RemoteControl.tabRequesterOf(context)))
     bySession('tabs.openFile', "Open a file in the session's terminal split.", async (session, body, context) =>
       this.deps.tabs.openFile(session.sessionId, session.tabTitle, body.path, JSON.stringify([context.callerId, context.operationId])))
+    bySession('files.list', "The regular files a path or a last-segment pattern names inside the session's filesystem root, with size and SHA-256.", async (session, body) =>
+      this.deps.files === undefined ? RemoteControl.error('unavailable', 'File transfer is unavailable')
+        : this.deps.files.list(session.sessionId, body.path))
+    bySession('files.read', 'One chunk of a file files.list named, refused when the file changed since.', async (session, body) =>
+      this.deps.files === undefined ? RemoteControl.error('unavailable', 'File transfer is unavailable')
+        : this.deps.files.read(session.sessionId, { path: body.path, version: body.version, offset: body.offset, length: body.length }))
     bySession('tabs.openCommit', "Open a Jamat commit review for a live session; the commit stays the person's act.", async (session, body, context) => {
       if (session.life !== 'live') return RemoteControl.error('not-found', 'The session is not live')
       return this.deps.tabs.openCommit(session.sessionId, session.tabTitle, body.vcs,
@@ -803,7 +856,34 @@ export class RemoteControl {
         queue: body.queue === true,
       }, { transcript: () => this.deps.transcript.read(sessionId) })
     })
-    const missing = [...RemoteControlConst.operations, ...RemoteControlConst.optionalOperations]
+    const agentTasks = <K extends RemoteControlOperation>(name: K, description: string,
+      run: (port: RemoteControlAgentTasksPort, body: RemoteControlRequestBody<K>, context: RemoteControlRunContext) =>
+        Promise<RemoteControlStepResult<RemoteControlResponseBody<K>>>): void =>
+      define(name, description, async (body, context) => {
+        const port = this.deps.agentTasks
+        return port === undefined ? RemoteControl.error('unavailable', 'Agent tasks are not served by this build') : run(port, body, context)
+      })
+    agentTasks('agentTasks.list', 'Every agent task of this computer, newest first.', async (port) => RemoteControl.success(port.list()))
+    agentTasks('agentTasks.read', 'One agent task and at most 256 of its events after afterSeq.', async (port, body) => {
+      const page = await port.read(body.taskId, body.afterSeq ?? 0)
+      return page === null ? RemoteControl.error('not-found', `No agent task ${body.taskId}`) : RemoteControl.success(page)
+    })
+    agentTasks('agentTasks.answer', 'Answer one pending question of an agent task.', async (port, body, context) =>
+      RemoteControl.taskOutcome(await port.command(body.taskId, { kind: 'answer', requestId: body.requestId, text: body.text },
+        RemoteControl.requestedByOf(context))))
+    agentTasks('agentTasks.permission', 'Allow or deny one pending tool permission of an agent task.', async (port, body, context) =>
+      RemoteControl.taskOutcome(await port.command(body.taskId, { kind: 'permission', requestId: body.requestId, allow: body.allow },
+        RemoteControl.requestedByOf(context))))
+    agentTasks('agentTasks.cancel', 'Cancel a live agent task.', async (port, body, context) =>
+      RemoteControl.taskOutcome(await port.command(body.taskId, { kind: 'cancel' }, RemoteControl.requestedByOf(context))))
+    agentTasks('agentTasks.openInTerminal', 'Move an agent task, running or ended, into a terminal session on this computer that resumes its conversation.',
+      async (port, body, context) => RemoteControl.taskOutcome(await port.openInTerminal(body.taskId, RemoteControl.requestedByOf(context))))
+    // The endpoint of `jamat-mcp`, which reaches Jamat as a loopback CLI caller (D9); a window or a peer has no task token.
+    agentTasks('agentTasks.tool', 'One Jamat tool call of jamat-mcp, bound to its task by the token in the body.', async (port, body, context) =>
+      context.callerKind === 'local-cli'
+        ? RemoteControl.success(await port.tool(body))
+        : RemoteControl.error('forbidden', `agentTasks.tool is not allowed for ${context.callerKind}`))
+    const missing =[...RemoteControlConst.operations, ...RemoteControlConst.optionalOperations]
       .filter((name) => !this.registry.has(name))
     if (missing.length > 0) throw new Error(`Protocol operations without a registration: ${missing.join(', ')}`)
   }
@@ -882,6 +962,20 @@ export class RemoteControl {
     return context.callerKind === 'window' ? 'person' : 'agent'
   }
 
+  /**
+   * What Solve with agent opens (V14). An agent task has no terminal, so a window caller gets its pane
+   * in the parent's split; any other caller gets nothing opened, because a pane takes the focus and an
+   * agent's open must not (`attention-queue.md`): the task row shows under the session instead. An id
+   * no task holds is a session, whose tab opens as before.
+   */
+  private async solveOpen(sessionId: string, tabTitle: string, context: RemoteControlRunContext)
+    : Promise<RemoteControlStepResult<RemoteControlTabCommandDto> | null> {
+    const tasks = this.deps.agentTasks
+    if (tasks?.holds?.(sessionId) !== true) return this.deps.tabs.open(sessionId, tabTitle, RemoteControl.tabRequesterOf(context))
+    if (context.callerKind !== 'window' || tasks.openPane === undefined) return null
+    return tasks.openPane(sessionId, JSON.stringify([context.callerId, context.operationId]))
+  }
+
   private async sessionMutation(
     sessionId: string,
     mutate: () => Promise<SessionsOpResult>,
@@ -915,6 +1009,23 @@ export class RemoteControl {
     else if (context.callerKind === 'local-cli') return 'cli'
     else if (context.callerKind === 'remote-peer') return 'peer'
     else throw new Error(`Unknown caller kind: ${JSON.stringify(context.callerKind satisfies never)}`)
+  }
+
+  /** A task refusal under the protocol's codes; `sourceCode` keeps the layer's own (`already-answered` names the first caller). */
+  static taskOutcome<T>(result: AgentTaskOpResult<T>): RemoteControlStepResult<T> {
+    if (result.ok) return RemoteControl.success(result.value)
+    return RemoteControl.error(RemoteControl.taskCodeOf(result.code), result.detail, { sourceCode: result.code })
+  }
+
+  private static taskCodeOf(code: AgentTaskRefusalCode): RemoteControlError['code'] {
+    if (code === 'not-found') return 'not-found'
+    else if (code === 'already-answered' || code === 'not-live') return 'conflict'
+    else if (code === 'invalid-spec') return 'invalid-request'
+    else if (code === 'unsupported') return 'unavailable'
+    else if (code === 'cli-missing' || code === 'login-missing' || code === 'subscription-violation' || code === 'usage-limit'
+      || code === 'model-unavailable' || code === 'mcp-unavailable' || code === 'driver-incompatible' || code === 'driver-crashed'
+      || code === 'policy-unenforceable' || code === 'terminal-failed') return 'operation-failed'
+    else throw new Error(`Unknown agent task refusal: ${JSON.stringify(code satisfies never)}`)
   }
 
   private static worktreeRefusal(result: Extract<SessionsOpResult<unknown>, { ok: false }>): RemoteControlStepResult<never> {

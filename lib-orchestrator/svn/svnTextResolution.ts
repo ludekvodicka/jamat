@@ -7,6 +7,7 @@ import { ErrnoCode } from '../shared/errnoCode'
 import { PathCompare } from '../shared/pathCompare'
 import { SvnConflictFacts } from './svnConflictFacts'
 import { SvnTextMerge } from './svnTextMerge'
+import { SvnWcStamp } from './svnWcStamp'
 import { SvnWorktreeEvidence } from './svnWorktreeEvidence'
 import type { SvnConflictApply, SvnResult, SvnWcItem } from './svn.types'
 
@@ -29,7 +30,7 @@ export class SvnTextResolution {
   }
 
   async choose(input: SvnConflictApply, side: 'mine' | 'theirs'): Promise<void> {
-    const manifest = join(input.savedDir, `text-sides-${createHash('sha256').update(input.path).digest('hex')}.json`)
+    const manifest = SvnTextResolution.manifestOf(input.savedDir, input.path)
     const saved = await SvnTextResolution.read(manifest)
     let sides: Record<string, string>
     if (saved === null) {
@@ -56,6 +57,27 @@ export class SvnTextResolution {
     }
     const source = SvnTextResolution.inside(input.savedDir, sides[side])
     await this.install(input, (temporary) => copyFile(source, temporary))
+  }
+
+  /** The file that names the saved sides of a text conflict below its saved folder. */
+  static manifestOf(savedDir: string, path: string): string {
+    return join(savedDir, `text-sides-${createHash('sha256').update(path).digest('hex')}.json`)
+  }
+
+  /** Names the saved sides of a path once; a later save never replaces the first, which holds the session's first version. */
+  static async keepSides(savedDir: string, path: string, sides: { mine: string; theirs: string }): Promise<void> {
+    const manifest = SvnTextResolution.manifestOf(savedDir, path)
+    if (await SvnTextResolution.read(manifest) === null) await SvnTextResolution.write(manifest, { path, ...sides })
+  }
+
+  /** The saved files of both sides of a text conflict, as absolute paths; null when no side was kept for it. */
+  static async savedSidesOf(savedDir: string, path: string): Promise<{ mine: string; theirs: string } | null> {
+    const saved = await SvnTextResolution.read(SvnTextResolution.manifestOf(savedDir, path))
+    if (saved === null) return null
+    let data: { path?: unknown; mine?: unknown; theirs?: unknown } | null
+    try { data = JSON.parse(saved) } catch { return null }
+    if (data === null || data.path !== path || typeof data.mine !== 'string' || typeof data.theirs !== 'string') return null
+    return { mine: SvnTextResolution.inside(savedDir, data.mine), theirs: SvnTextResolution.inside(savedDir, data.theirs) }
   }
 
   /**
@@ -102,7 +124,7 @@ export class SvnTextResolution {
     const option = input.journal?.option
     if (input.kind !== 'text' || input.journal === null || input.journal === undefined || input.journal.done < 1
       || option !== 'keep-mine' && option !== 'take-incoming') return null
-    const manifest = join(input.savedDir, `text-sides-${createHash('sha256').update(input.path).digest('hex')}.json`)
+    const manifest = SvnTextResolution.manifestOf(input.savedDir, input.path)
     const saved = await SvnTextResolution.read(manifest)
     if (saved === null) return null
     let data: { path?: unknown; mine?: unknown; theirs?: unknown }
@@ -217,13 +239,8 @@ export class SvnTextResolution {
   }
 
   static async rootOf(root: string, path: string): Promise<string> {
-    let candidate = SvnTextResolution.inside(root, path)
-    while (PathCompare.isInside(root, candidate)) {
-      if (await lstat(join(candidate, '.svn', 'wc.db')).catch(() => null)) return candidate
-      const parent = dirname(candidate)
-      if (parent === candidate) break
-      candidate = parent
-    }
+    const found = await SvnWcStamp.rootOf(SvnTextResolution.inside(root, path))
+    if (found !== null) return found
     throw new Error(`No SVN working copy for ${path} in ${root}`)
   }
 

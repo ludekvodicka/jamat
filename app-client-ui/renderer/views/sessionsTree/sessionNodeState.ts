@@ -381,7 +381,7 @@ export class SessionNodeState
 
   /**
    * What the Session actions item draws, so the tree draws it nowhere else: every run a step opens
-   * or logs, and the session's step while an open section runs a step that speaks through it.
+   * or logs, and the session's step while an open section runs a step of this client or a run.
    * A paired computer opens no item, so its rows keep everything.
    */
   static heldByActionsOf(actions: SessionInfo["actions"], scope: "local" | "remote"): { runs: ReadonlySet<string>; step: boolean }
@@ -397,9 +397,15 @@ export class SessionNodeState
           if (item.body?.kind === "log") runs.add(item.body.runId)
           const target = item.target
           const kind = target.kind
-          if (kind === "run" || kind === "agent" || kind === "commit") runs.add(target.runId)
-          else if (kind === "none") step ||= section.open && item.state === "running"
-          else if (kind !== "conflicts") throw new Error(`Unknown workflow target: ${JSON.stringify(kind satisfies never)}`)
+          const running = section.open && item.state === "running"
+          // An `agent` step points at an agent task or its Open-in-terminal hand-off session, which keeps its own tree row.
+          if (kind === "run" || kind === "commit")
+          {
+            runs.add(target.runId)
+            step ||= running
+          }
+          else if (kind === "none") step ||= running
+          else if (kind !== "conflicts" && kind !== "agent") throw new Error(`Unknown workflow target: ${JSON.stringify(kind satisfies never)}`)
         }
     return { runs, step }
   }

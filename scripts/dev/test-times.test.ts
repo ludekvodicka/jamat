@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, expect, it } from 'vitest'
 
 import { TestAll } from '../checks/test-all'
 import { TestTimes } from './test-times'
@@ -17,7 +16,7 @@ describe('scripts/dev/test-times', () => {
     }, 'lib', root)
     const report = TestTimes.report('2026-12-01', [{ name: 'lib', milliseconds: 10_000, exitCode: 1, tests: files }], undefined)
     const rows = report.split('\n').filter((line) => line.startsWith('| lib/'))
-    assert.deepEqual(rows, [
+    expect(rows).toStrictEqual([
       '| lib/b.test.ts | lib | pass | 8.0 |',
       '| lib/c.test.ts | lib | failed | 2.0 |',
       '| lib/a.test.ts | lib | pass | 0.5 |',
@@ -29,18 +28,18 @@ describe('scripts/dev/test-times', () => {
       { name: 'app-host', milliseconds: 21_000, exitCode: 0, tests: [] },
       { name: 'app-gateway', milliseconds: 4_250, exitCode: 1, tests: [] },
     ], undefined)
-    assert.match(report, /\| app-gateway \| failed \(1\) \| 4\.3 \| 0 \|/)
-    assert.match(report, /\| app-host \| pass \| 21\.0 \| 0 \|/)
-    assert.match(report, /Sequential total: 25\.3 s over 2 runners\./)
+    expect(report).toMatch(/\| app-gateway \| failed \(1\) \| 4\.3 \| 0 \|/)
+    expect(report).toMatch(/\| app-host \| pass \| 21\.0 \| 0 \|/)
+    expect(report).toMatch(/Sequential total: 25\.3 s over 2 runners\./)
   })
 
   it('writes a report without rows for empty input', () => {
-    assert.deepEqual(TestTimes.vitestFiles({}, 'lib', root), [])
-    assert.deepEqual(TestTimes.nodeSuites('', 'scripts'), [])
+    expect(TestTimes.vitestFiles({}, 'lib', root)).toStrictEqual([])
+    expect(TestTimes.nodeSuites('', 'scripts')).toStrictEqual([])
     const report = TestTimes.report('2026-12-01', [], [])
-    assert.match(report, /Sequential total: 0\.0 s over 0 runners\./)
-    assert.deepEqual(report.split('\n').filter((line) => line.startsWith('| ') && !/^\| (Runner|File|Smoke) \|/.test(line)), [])
-    assert.match(report, /## Smokes/)
+    expect(report).toMatch(/Sequential total: 0\.0 s over 0 runners\./)
+    expect(report.split('\n').filter((line) => line.startsWith('| ') && !/^\| (Runner|File|Smoke) \|/.test(line))).toStrictEqual([])
+    expect(report).toMatch(/## Smokes/)
   })
 
   it('reads top-level node:test durations from TAP and ignores nested ones', () => {
@@ -49,7 +48,7 @@ describe('scripts/dev/test-times', () => {
       'ok 1 - outer', '  ---', '  duration_ms: 120.4', '  ...',
       'not ok 2 - broken', '  ---', '  duration_ms: 30', '  ...',
     ].join('\r\n')
-    assert.deepEqual(TestTimes.nodeSuites(tap, 'scripts'), [
+    expect(TestTimes.nodeSuites(tap, 'scripts')).toStrictEqual([
       { name: 'outer', passed: true, runner: 'scripts', milliseconds: 120 },
       { name: 'broken', passed: false, runner: 'scripts', milliseconds: 30 },
     ])
@@ -57,11 +56,10 @@ describe('scripts/dev/test-times', () => {
 
   it('times the runners of the root test runner with a machine-readable reporter each', () => {
     const args = TestAll.runnersConst.map((runner) => [runner.name, TestTimes.reporterArgs(runner, 'out.json')] as const)
-    assert.equal(args.length, TestAll.runnersConst.length)
-    assert.deepEqual(args.find(([name]) => name === 'app-host')?.[1], ['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', '--outputFile=out.json'])
-    assert.deepEqual(args.find(([name]) => name === 'automation groups')?.[1],
-      ['--import', './scripts/checks/test-tmpdir.mjs', '--test', '--test-reporter=tap', 'scripts/checks/session-automation-groups.test.mjs'])
+    expect(args.length).toBe(TestAll.runnersConst.length)
+    expect(args.find(([name]) => name === 'app-host')?.[1]).toStrictEqual(['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', '--outputFile=out.json'])
+    expect(args.find(([name]) => name === 'scripts')?.[1]).toStrictEqual(['node_modules/vitest/vitest.mjs', 'run', '--reporter=json', '--outputFile=out.json'])
     for (const [name, runnerArgs] of args)
-      assert.ok(runnerArgs.includes('--reporter=json') || runnerArgs.includes('--test-reporter=tap'), name)
+      expect(runnerArgs.includes('--reporter=json') || runnerArgs.includes('--test-reporter=tap'), name).toBeTruthy()
   })
 })

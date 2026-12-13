@@ -10,8 +10,9 @@ import { gatewayBuildPlugin } from "./scripts/gatewayBuildPlugin"
 // electron-vite discovers on its own.
 // preserveSymlinks in the Vite module graph: this tree is reached through a `subst` virtual disk,
 // and without it the main entry is bundled twice, which splits every module-level singleton in half.
-// Main and preload rebuild, and Electron restarts, only after their inputs stay unchanged this long.
-const restartQuiet = { buildDelay: DevRestartQuiet.millisecondsOf(process.env) }
+// Main and preload rebuild, and Electron restarts, only after their inputs stay unchanged this long;
+// with JAMAT_V3_DEV_RESTART_QUIET_SECONDS=off they never rebuild and only an explicit restart picks a change up.
+const restartQuiet = DevRestartQuiet.watchOf(process.env)
 
 export default defineConfig({
   main: {
@@ -39,6 +40,13 @@ export default defineConfig({
     resolve: {
       preserveSymlinks: true,
       dedupe: [
+        "@codemirror/commands",
+        "@codemirror/language",
+        "@codemirror/language-data",
+        "@codemirror/search",
+        "@codemirror/state",
+        "@codemirror/view",
+        "@lezer/highlight",
         "@viz-js/viz",
         "dockview",
         "dompurify",

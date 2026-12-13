@@ -79,6 +79,10 @@ export class FileViewerSourceShape
       || !Number.isSafeInteger(value.line)
       || (value.line as number) < 1)
       return undefined
-    return value as unknown as FileViewerLocation
+    const line = value.line as number
+    if (value.endLine === undefined) return { line }
+    if (!Number.isSafeInteger(value.endLine) || (value.endLine as number) < line)
+      return undefined
+    return (value.endLine as number) === line ? { line } : { line, endLine: value.endLine as number }
   }
 }

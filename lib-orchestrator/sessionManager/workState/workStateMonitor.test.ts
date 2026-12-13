@@ -14,7 +14,7 @@ import type { SessionRecordAgent } from '../records/sessionRecord.types'
 import type { AgentWorkFrame } from './agentWorkInspector.types'
 import { WorkFixtures } from './fixtures/workFixtures'
 import { ScreenTail } from './screenTail'
-import type { HostRuntimeReader } from './workStateMonitor'
+import type { HostRuntimeReader, WorkStateChildren } from './workStateMonitor'
 import { WorkStateMonitor } from './workStateMonitor'
 
 describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
@@ -41,6 +41,7 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
   const backgroundRawConst = frameOf('claude-live-background-agent.json').rawTail
   const shellsScreenConst = frameOf('claude-live-background-tasks.json').screenTail
   const shellsRawConst = frameOf('claude-live-background-tasks.json').rawTail
+  const workingShellsScreenConst = frameOf('claude-live-working-background-shell.json').screenTail
   const codexWorkingScreenConst = frameOf('codex-working-seconds.json').screenTail
   const codexLiveWideWorkingScreenConst = frameOf('codex-live-working-wide-screen.json').wideScreenTail
   const codexQuietScreenConst = frameOf('codex-unknown-prompt.json').screenTail
@@ -72,10 +73,15 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     answerInspect: (ok: boolean) => void
     /** Holds every inspect open until it is called, so a second listing meets a pass in flight. */
     blockInspect: () => () => void
+    /** What the children port answers for a session; only a harness made with `children` has the port. */
+    setChildren: (runtimeSessionId: string, children: WorkStateChildren | null) => void
+    childrenCalls: string[]
   }
 
-  function harness(): Harness {
+  function harness(options: { children?: boolean } = {}): Harness {
     const runtimes: FakeRuntime[] = []
+    const children = new Map<string, WorkStateChildren | null>()
+    const childrenCalls: string[] = []
     const calls = { inspect: [] as string[], views: [] as (TerminalProjectionView | undefined)[] }
     let inspectOk = true
     let held: Promise<void> | null = null
@@ -127,6 +133,9 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     const monitor = new WorkStateMonitor({
       client,
       agentOf: (runtimeSessionId) => find(runtimeSessionId)?.agent ?? null,
+      ...(options.children === true
+        ? { childrenOf: async (runtimeSessionId: string) => { childrenCalls.push(runtimeSessionId); return children.get(runtimeSessionId) ?? null } }
+        : {}),
       onChanged: () => { changes += 1 },
     })
     const listing = (): RuntimeListResult => ({
@@ -137,6 +146,8 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     return {
       monitor,
       calls,
+      setChildren: (runtimeSessionId, value) => { children.set(runtimeSessionId, value) },
+      childrenCalls,
       changes: () => changes,
       listing,
       observe: () => monitor.observe(listing()),
@@ -644,6 +655,137 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     expect(context.changes()).toBe(3)
   })
 
+  describe('children decide what a background footer means', () => {
+    const none = { agents: 0, agentShells: 0, servers: 0, awaitedCommands: 0, commands: 0 }
+
+    it('reads a footer of a left dev instance as idle, on the first look and without the background clock', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, servers: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst, lastOutputAt: Date.now() - 60_000 })
+      await context.observe()
+
+      expect(context.monitor.activity('a')).toBe('idle')
+      expect(context.monitor.activityDetail('a')).toBeNull()
+      expect(context.monitor.inspection('a')?.hint).toBe('background')
+      expect(context.monitor.children('a')).toEqual({ ...none, servers: 1 })
+      expect(context.monitor.debugOf('a')).toBe('screen background [backgroundTasks] · children agents=0 agentShells=0 servers=1 awaitedCommands=0 commands=0 · idle')
+
+      // Idle is not re-inspected on silence: nothing reads the screen or the children again.
+      await vi.advanceTimersByTimeAsync(15_000)
+      await context.observe()
+      expect(context.calls.inspect).toEqual(['a'])
+      expect(context.childrenCalls).toEqual(['a'])
+    })
+
+    it('drops a background session to idle at once when its sub-agent ends and only shells stay', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, agents: 1, commands: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+
+      context.setChildren('a', { ...none, commands: 1 })
+      context.emit('a')
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('idle')
+      expect(context.monitor.activityDetail('a')).toBeNull()
+    })
+
+    it('marks a working screen background while an agent shell runs, and plain working without one', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, agentShells: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: claudeWorkingScreenConst })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+
+      context.setChildren('a', none)
+      await vi.advanceTimersByTimeAsync(3_000)
+      context.emit('a')
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBeNull()
+    })
+
+    // Agy 059 deployed in the background and ended its turn; it read idle for 7 minutes (2026-12-09).
+    it('keeps a footer as background work while a command started since the latest prompt runs', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, awaitedCommands: 1, commands: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst, lastOutputAt: Date.now() - 60_000 })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+      expect(context.monitor.debugOf('a')).toContain('awaitedCommands=1 commands=1')
+
+      context.setChildren('a', { ...none, commands: 1 })
+      context.emit('a')
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('idle')
+      expect(context.monitor.activityDetail('a')).toBeNull()
+    })
+
+    it('marks a working screen background while an awaited command runs', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, awaitedCommands: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: workingShellsScreenConst })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+    })
+
+    it('reuses a working screen\'s children reading for three seconds', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', none)
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: claudeWorkingScreenConst })
+      await context.observe()
+      context.emit('a')
+      await context.observe()
+      expect(context.childrenCalls).toEqual(['a'])
+      await vi.advanceTimersByTimeAsync(3_000)
+      context.emit('a')
+      await context.observe()
+      expect(context.childrenCalls).toEqual(['a', 'a'])
+    })
+
+    it('reads a turn in progress beside a left shell as working, not idle', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, commands: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: workingShellsScreenConst })
+      await context.observe()
+      expect(context.monitor.inspection('a')?.hint).toBe('working')
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBeNull()
+    })
+
+    it('keeps a working screen green through silence while its sub-agent runs', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', { ...none, agents: 1, commands: 1 })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: workingShellsScreenConst, lastOutputAt: Date.now() - 60_000 })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+    })
+
+    it('keeps a footer as background work when the listing cannot say', async () => {
+      const context = harness({ children: true })
+      context.setChildren('a', null)
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('working')
+      expect(context.monitor.activityDetail('a')).toBe('background')
+      expect(context.monitor.debugOf('a')).toContain('children ?')
+    })
+
+    it('asks for no children on an idle screen', async () => {
+      const context = harness({ children: true })
+      context.add({ runtimeSessionId: 'a', agent: 'claude', screen: claudeIdleScreenConst, lastOutputAt: Date.now() - 60_000 })
+      await context.observe()
+      expect(context.monitor.activity('a')).toBe('idle')
+      expect(context.childrenCalls).toEqual([])
+    })
+  })
+
   it('never classifies a shell', async () => {
     const context = harness()
     context.add({ runtimeSessionId: 'shell-1', agent: null, screen: claudeWorkingScreenConst })
@@ -1119,5 +1261,81 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     expect(monitor.activity('agy-sub')).toBe('idle')
     expect(monitor.activityDetail('agy-sub')).toBeNull()
     expect(changes).toBe(2)
+  })
+
+  it('holds an Antigravity ask_question dialog as waiting when screenLines carry empty rows below a parked cursor', async () => {
+    const working = frameOf('antigravity-live-working.json')
+    const question = frameOf('antigravity-live-question.json')
+    const idle = frameOf('antigravity-live-idle.json')
+    let statusHint: { hint: 'working' | 'idle'; evidence: { source: 'screen'; signal: string; match: string }[] } | null = {
+      hint: 'working',
+      evidence: [{ source: 'screen', signal: 'statusLineWorking', match: 'tool_use' }],
+    }
+    const runtime = {
+      runtimeSessionId: 'agy-q',
+      generation: 1,
+      alive: true,
+      cols: 126,
+      rows: 72,
+      outputSeq: 1,
+      outputEpoch: 1,
+      lastOutputAt: Date.now(),
+      startedAt: 0,
+    }
+    let screenLines = working.wideScreenTail.split('\n')
+    let raw = working.rawTail
+    const monitor = new WorkStateMonitor({
+      client: {
+        runtimeInspect: async () => ({
+          ok: true,
+          value: {
+            session: { ...runtime },
+            projection: {
+              ...runtime,
+              raw,
+              screen: '',
+              screenLines,
+              screenLinesStyled: true,
+            },
+          },
+        }),
+      },
+      agentOf: () => 'antigravity',
+      statusHintOf: async () => statusHint,
+      onChanged: () => undefined,
+    })
+    const observe = () => monitor.observe({
+      sessions: [{ ...runtime }],
+      throughRevision: 1,
+      hostInstanceId: 'host-1',
+    })
+
+    await observe()
+    expect(monitor.activity('agy-q')).toBe('working')
+
+    // Dialog replaces composer above 19 empty viewport rows while statusLine goes stale (null).
+    runtime.outputSeq += 1
+    runtime.lastOutputAt = Date.now()
+    screenLines = [...question.wideScreenTail.split('\n'), ...Array<string>(19).fill('')]
+    raw = question.rawTail
+    statusHint = null
+    await observe()
+    expect(monitor.activity('agy-q')).toBe('waiting')
+    expect(monitor.inspection('agy-q')?.hint).toBe('waiting')
+
+    // Must remain waiting well past the 15 s silence window.
+    await vi.advanceTimersByTimeAsync(60_000)
+    await observe()
+    expect(monitor.activity('agy-q')).toBe('waiting')
+
+    // Once answered and the idle composer returns, the session settles to idle.
+    runtime.outputSeq += 1
+    runtime.lastOutputAt = Date.now()
+    screenLines = idle.wideScreenTail.split('\n')
+    raw = idle.rawTail
+    await observe()
+    await vi.advanceTimersByTimeAsync(15_000)
+    await observe()
+    expect(monitor.activity('agy-q')).toBe('idle')
   })
 })

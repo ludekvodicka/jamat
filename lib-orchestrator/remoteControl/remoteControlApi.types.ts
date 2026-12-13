@@ -1,5 +1,6 @@
 import type { RemoteControlConst, RemoteControlLocalConst } from './remoteControlProtocol'
 import type { AccountView } from '../agentAccounts/agentAccountsApi.types'
+import type { AgentTaskEvent, AgentTaskInfo, AgentTaskState, AgentTaskToolAnswer, AgentTaskToolRequest } from '../agentTasks/agentTasksApi.types'
 
 import type {
   CatalogCategoryDto,
@@ -222,6 +223,44 @@ export type RemoteControlTabCommandDto =
   | { kind: 'focused-existing'; panelId: string; windowId: string }
   | { kind: 'closed'; panelId: string; windowId: string }
 
+/** One file a `files.list` matched and a controller may read. `version` is what each `files.read` must name. */
+export interface RemoteControlFileEntryDto {
+  name: string
+  path: string
+  size: number
+  version: string
+  sha256: string
+}
+
+/** A file the pattern matched but the source will not send. */
+export interface RemoteControlFileSkippedDto {
+  name: string
+  path: string
+  size: number
+  reason: 'too-large'
+}
+
+export interface RemoteControlFilesListDto {
+  sessionId: string
+  /** The proven real directory the pattern was matched in. */
+  directory: string
+  pattern: string
+  files: RemoteControlFileEntryDto[]
+  skipped: RemoteControlFileSkippedDto[]
+  totalBytes: number
+}
+
+export interface RemoteControlFileChunkDto {
+  sessionId: string
+  path: string
+  version: string
+  offset: number
+  length: number
+  totalSize: number
+  eof: boolean
+  base64: string
+}
+
 export interface RemoteControlTabOpenFileDto {
   kind: 'file-opened'
   panelId: string
@@ -386,7 +425,7 @@ export type RemoteControlEventKind = 'sessions.changed' | 'tabs.changed'
  * list that changed (`data.project`), also when the file changed on disk.
  */
 export type RemoteControlActivityKind =
-  | 'operation.completed' | 'sessions.changed' | 'tabs.changed' | 'commits.changed' | 'projectTodos.changed'
+  | 'operation.completed' | 'sessions.changed' | 'tabs.changed' | 'commits.changed' | 'projectTodos.changed' | 'timedSessions.changed'
 
 export interface RemoteControlActivityEntry {
   revision: number
@@ -650,9 +689,14 @@ export interface RemoteControlOperationMap {
     response: Omit<SessionsSnapshot, 'sessions'> & {
       /** Source-owned titles and ordering. Older controllers omit this field. */
       sessionGroups?: readonly import('../sessionManager/sessionGroups').SessionGroupDefinition[]
-      // Older controllers omit group and callerOperationId; current controllers always send both, null for none.
+      // Older controllers omit group, callerOperationId and uncommitted; current controllers always send group
+      // and callerOperationId (null for none), and send uncommitted once the tracker has decided the session.
       sessions: readonly (Omit<SessionInfo, 'callerOperationId'>
-        & { group?: SessionGroup | null; callerOperationId?: string | null })[]
+        & {
+          group?: SessionGroup | null
+          callerOperationId?: string | null
+          uncommitted?: import('../sessionUncommitted/sessionUncommitted.types').SessionUncommittedCounts
+        })[]
     }
   }
   'sessions.create': {
@@ -688,6 +732,57 @@ export interface RemoteControlOperationMap {
   'sessions.finishMain': {
     request: { session: RemoteControlSessionSelector; mainChoice?: import('../sessionManager/sessionManagerApi.types').SessionMainFinishChoice }
     response: { sessionId: string; outcome: import('../sessionManager/sessionManagerApi.types').SessionMainFinishOutcome }
+  }
+  /** Retries a failed Continue-in-main-copy switch from its failed step. Local only. */
+  'sessions.retryContinuation': {
+    request: { session: RemoteControlSessionSelector }
+    response: { sessionId: string }
+  }
+  /** Starts a new linked main-copy session after a refused conversation move. Local only. */
+  'sessions.startLinkedContinuation': {
+    request: { session: RemoteControlSessionSelector }
+    response: { sessionId: string; createdSessionId: string }
+  }
+  /**
+   * One Jamat tool call of `jamat-mcp`, bound to its task by the token in the body. Local only,
+   * mutating; a refusal is an answer with `ok: false` that the model reads.
+   */
+  'agentTasks.tool': {
+    request: AgentTaskToolRequest
+    response: AgentTaskToolAnswer
+  }
+  /** Every agent task of this computer, newest first; granted to paired peers (D17). */
+  'agentTasks.list': {
+    request: Record<string, never>
+    response: { tasks: AgentTaskInfo[] }
+  }
+  /** One task and at most 256 of its events after `afterSeq` (0 reads from the start). */
+  'agentTasks.read': {
+    request: { taskId: string; afterSeq?: number }
+    response: { info: AgentTaskInfo; events: AgentTaskEvent[] }
+  }
+  /** Answers one pending question; the first answer wins and a later one is `conflict` naming the first caller. */
+  'agentTasks.answer': {
+    request: { taskId: string; requestId: string; text: string }
+    response: { state: AgentTaskState }
+  }
+  /** Allows or denies one pending tool permission; the first answer wins. */
+  'agentTasks.permission': {
+    request: { taskId: string; requestId: string; allow: boolean }
+    response: { state: AgentTaskState }
+  }
+  'agentTasks.cancel': {
+    request: { taskId: string }
+    response: { state: AgentTaskState }
+  }
+  /**
+   * Moves a task, running or ended, into a PTY session on this computer that resumes its
+   * conversation under the task id (D13, D14). A conversation a live terminal owns answers that
+   * terminal's session and starts nothing. A window caller is shown the session's tab.
+   */
+  'agentTasks.openInTerminal': {
+    request: { taskId: string }
+    response: { sessionId: string }
   }
   /**
    * One session's worktree, read from its record: where it stands, where it went once removed, the
@@ -743,6 +838,10 @@ export interface RemoteControlOperationMap {
       selection?: string[]
       message?: string
       confirmWorking?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true
+      /** With an approved selection: how Finish ends (`remove` | `keep` | `continue`). */
+      ending?: import('../worktrees/worktreeExecution').FinishEnding
+      /** Older peers only: maps to `ending: 'keep'`. */
+      keepWorktree?: true
       agent?: true
       /** Discard only: why the worker asks the person to discard the worktree. */
       reason?: string
@@ -889,9 +988,12 @@ export interface RemoteControlOperationMap {
    * `message-edited`). A worktree root's message under another prefix than it publishes under is
    * refused with `message-unchecked`, before and after its Finish built the review. `findings` are
    * the review's hints on the stored text. `jamat-v3 commit propose --self` is its caller. Local only.
+   * `actions` are the proposal's commit actions (`{ id, kind, title, payload }`, at most 20, at most
+   * 16 KiB); an unknown kind or a payload its handler refuses is refused with `invalid-spec` and
+   * nothing is stored. Without `actions` the proposal keeps the actions it has.
    */
   'sessions.proposeCommit': {
-    request: { session: RemoteControlSessionSelector; message: string; directory?: string }
+    request: { session: RemoteControlSessionSelector; message: string; directory?: string; actions?: unknown[]; ending?: import('../worktrees/worktreeExecution').FinishEnding }
     response: { scopeRoot: string; findings?: string[] }
   }
   /**
@@ -1089,6 +1191,21 @@ export interface RemoteControlOperationMap {
   'tabs.openFile': {
     request: { session: RemoteControlSessionSelector; path: string }
     response: RemoteControlTabOpenFileDto
+  }
+  /**
+   * The regular files a path names on this computer: one file, every file directly in a directory,
+   * or the files of a directory whose names match a `*`/`?` pattern in the last segment. A relative
+   * path is resolved against the session's working directory; nothing outside the filesystem root
+   * of that directory is listed.
+   */
+  'files.list': {
+    request: { session: RemoteControlSessionSelector; path: string }
+    response: RemoteControlFilesListDto
+  }
+  /** One chunk of a file `files.list` named, proved again and refused when its version changed. */
+  'files.read': {
+    request: { session: RemoteControlSessionSelector; path: string; version: string; offset: number; length: number }
+    response: RemoteControlFileChunkDto
   }
   'tabs.openCommit': {
     request: { session: RemoteControlSessionSelector; vcs: 'svn' | 'git'; scope?: string; paths?: readonly RemoteControlCommitPath[]; message?: string }

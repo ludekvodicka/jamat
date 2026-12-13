@@ -171,13 +171,21 @@ export class SvnWorktreeEvidence {
       .map(({ path }) => SvnWorktreeEvidence.relativeTo(root, path))
   }
 
-  static updateProblems(xml: string, root: string, revision: number): string[] {
+  /**
+   * Paths whose working-copy state shows an update did not reach `revision`. With `exact` (the
+   * default, for pinned targets and seeds) any node whose BASE differs from `revision` is reported;
+   * with `exact = false` (unpinned updates) a node that already moved past `revision` (for example
+   * by a later commit or update while conflicts waited) counts as having reached it.
+   */
+  static updateProblems(xml: string, root: string, revision: number, exact = true): string[] {
     return SvnWorktreeEvidence.statusEntries(xml).flatMap(({ path, status }) => {
       if (status['@_file-external'] === 'true' || status['@_item'] === 'external') return []
       const item = status['@_item']
+      const nodeRevision = Number(status['@_revision'])
+      const behind = exact ? nodeRevision !== revision : !(nodeRevision >= revision)
       const incomplete = item === 'incomplete' || item === 'obstructed' || item === 'missing'
         || status['@_switched'] === 'true'
-        || status['@_copied'] !== 'true' && (item === 'normal' || item === 'modified' || item === 'merged') && Number(status['@_revision']) !== revision
+        || status['@_copied'] !== 'true' && (item === 'normal' || item === 'modified' || item === 'merged') && behind
       return incomplete ? [SvnWorktreeEvidence.relativeTo(root, path)] : []
     })
   }

@@ -301,4 +301,36 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/agents/agentSetting
     expect(AgentSettingsModel.isModified(moved)).toBe(true)
   })
 
+  describe("agent language", () =>
+  {
+    it("edits agentLanguage preserving in-progress spaces, trims on save, clears to absent, and resets", () =>
+    {
+      const typing = AgentSettingsModel.transition(loaded(), {
+        input: "agentLanguage",
+        value: "  German (formal) ",
+      }).state
+      expect(typing.buffer?.agentLanguage).toBe("  German (formal) ")
+      expect(AgentSettingsModel.isModified(typing)).toBe(true)
+
+      const saving = AgentSettingsModel.transition(typing, { input: "save" })
+      expect(saving.effects).toEqual([{
+        effect: "save",
+        value: { ...storedConst, agentLanguage: "German (formal)" },
+      }])
+      expect(saving.state.buffer?.agentLanguage).toBe("German (formal)")
+
+      const saved = AgentSettingsModel.transition(saving.state, { input: "saved", ok: true }).state
+      expect(saved.loaded?.agentLanguage).toBe("German (formal)")
+      expect(AgentSettingsModel.isModified(saved)).toBe(false)
+
+      const cleared = AgentSettingsModel.transition(saved, { input: "agentLanguage", value: "   " }).state
+      expect("agentLanguage" in (cleared.buffer ?? {})).toBe(false)
+      expect(AgentSettingsModel.isModified(cleared)).toBe(true)
+
+      const reset = AgentSettingsModel.transition(saved, { input: "reset" }).state
+      expect("agentLanguage" in (reset.buffer ?? {})).toBe(false)
+      expect(AgentSettingsModel.isModified(reset)).toBe(true)
+    })
+  })
+
 })

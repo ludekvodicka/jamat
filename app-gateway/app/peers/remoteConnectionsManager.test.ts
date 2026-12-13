@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { isDeepStrictEqual } from 'node:util'
 
 import {
@@ -21,10 +20,10 @@ import { RemoteConnectionsManager } from './remoteConnectionsManager'
 import { RemoteSessionSnapshots } from '../../../app-orchestrator/app/remoteControl/remoteSessionSnapshots'
 
 describe('app-gateway/app/peers/remoteConnectionsManager', () => {
-  it('redials edited addresses while preserving selection, geometry and active attachment intent for the same pinned identity', async t => {
+  it('redials edited addresses while preserving selection, geometry and active attachment intent for the same pinned identity', async () => {
     const profiles = [RemoteConnectionsManagerTest.profile('profile', 'target-computer', 'target-endpoint')]
     const h = new RemoteConnectionsManagerTest(profiles)
-    t.after(() => h.manager.stop())
+    onTestFinished(() => h.manager.stop())
     h.manager.start()
     await h.manager.connectComputer('window', 'target-endpoint')
     await h.manager.selectSession('target-endpoint', 'session-a')
@@ -36,26 +35,26 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     profiles[0] = { ...profiles[0]!, displayName: 'Edited', endpoint: { host: 'new-address', port: 47151 } }
     h.manager.reloadProfiles()
     await h.waitUntil(() => h.transports[1]?.activeRequests === 1)
-    assert.equal(old.isOpen(), false)
-    assert.equal(h.dialProfiles[1]?.endpoint.host, 'new-address')
-    assert.deepEqual(h.manager.snapshot().outbound[0]?.selectedSessionIds, ['session-a'])
-    assert.equal(h.transports[1]?.attachRequests, 1)
+    expect(old.isOpen()).toBe(false)
+    expect(h.dialProfiles[1]?.endpoint.host).toBe('new-address')
+    expect(h.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual(['session-a'])
+    expect(h.transports[1]?.attachRequests).toBe(1)
     const request = h.transports[1]!.sent.find(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach')
-    assert.partialDeepStrictEqual(request, { request: { attachId: 'claim', size: { cols: 120, rows: 40 } } })
+    expect(request).toMatchObject({ request: { attachId: 'claim', size: { cols: 120, rows: 40 } } })
     const count = frames.length
     late({ type: 'socket-response', response: { protocol: 'appjamat-v3-control.v1', type: 'terminal.frame', attachId: 'claim',
       frame: { type: 'terminal.status', status: 'lost', detail: 'obsolete' }, terminalOutputUntrusted: true } })
-    assert.equal(frames.length, count)
-    assert.partialDeepStrictEqual(await h.manager.terminalInput('target-endpoint', 'claim', 'new'), { ok: true })
+    expect(frames.length).toBe(count)
+    expect(await h.manager.terminalInput('target-endpoint', 'claim', 'new')).toMatchObject({ ok: true })
   })
 
-  it('keeps an inactive window claim out of geometry during buffer recovery beside an active viewer', async t => {
+  it('keeps an inactive window claim out of geometry during buffer recovery beside an active viewer', async () => {
     const h = new RemoteConnectionsManagerTest()
     const output = new ViewerBuffer({ bytesOf: () => 1, send() {}, truncate() {}, resume() {} })
     const window = new WindowPeers('window', true, { outbound: () => h.manager, snapshot: () => h.manager.snapshot(),
       clipboard: async () => ({ ok: true, value: { kind: 'empty' } }), releaseMedia() {} }, output,
       { span: (_name, run) => run() }, message => { throw new Error(message) }, () => { throw new Error('Window failed') })
-    t.after(() => { window.close(); output.close(); h.manager.stop() })
+    onTestFinished(() => { window.close(); output.close(); h.manager.stop() })
     h.manager.start()
     await h.manager.connectComputer('window', 'target-endpoint')
     await h.manager.selectSession('target-endpoint', 'session-a')
@@ -67,42 +66,42 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     window.truncate(); window.resume()
     await h.waitUntil(() => h.transports[0]!.attachRequests === 3 && h.transports[0]!.activeRequests >= 2)
     const recovery = h.transports[0]!.sent.slice(count)
-    assert.partialDeepStrictEqual(recovery.find(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach'), { request: { size: null } })
-    assert.ok(recovery.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.active' && !message.request.active))
-    assert.equal(recovery.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.resize'), false)
-    assert.equal(recovery.some(message => message.type === 'socket-request' && 'attachId' in message.request && message.request.attachId === 'active-owner'), false)
+    expect(recovery.find(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach')).toMatchObject({ request: { size: null } })
+    expect(recovery.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.active' && !message.request.active)).toBeTruthy()
+    expect(recovery.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.resize')).toBe(false)
+    expect(recovery.some(message => message.type === 'socket-request' && 'attachId' in message.request && message.request.attachId === 'active-owner')).toBe(false)
   })
 
-  it('restores an inactive delayed attachment without competing with another geometry owner', async t => {
+  it('restores an inactive delayed attachment without competing with another geometry owner', async () => {
     const profiles = [RemoteConnectionsManagerTest.profile('profile', 'target-computer', 'target-endpoint')]
     const h = new RemoteConnectionsManagerTest(profiles, { heldTimers: true })
-    t.after(() => h.manager.stop())
+    onTestFinished(() => h.manager.stop())
     h.manager.start()
     await h.manager.connectComputer('window', 'target-endpoint')
     await h.manager.selectSession('target-endpoint', 'session-a')
     await h.manager.attachTerminal('target-endpoint', 'active-viewer', { sessionId: 'session-a', size: { cols: 150, rows: 50 } }, () => {})
     await h.manager.attachTerminal('target-endpoint', 'hidden-viewer', { sessionId: 'session-a', size: { cols: 80, rows: 24 } }, () => {}, false)
     const first = h.transports[0]!
-    assert.partialDeepStrictEqual(first.sent.find(message => message.type === 'socket-request'
-      && message.request.operation === 'terminal.attach' && message.request.attachId === 'hidden-viewer'), { request: { size: null } })
-    assert.partialDeepStrictEqual(first.sent.at(-1), { request: { operation: 'terminal.active', active: false } })
+    expect(first.sent.find(message => message.type === 'socket-request'
+      && message.request.operation === 'terminal.attach' && message.request.attachId === 'hidden-viewer')).toMatchObject({ request: { size: null } })
+    expect(first.sent.at(-1)).toMatchObject({ request: { operation: 'terminal.active', active: false } })
     first.close()
     await h.settle()
     h.fireRetry()
     await h.waitUntil(() => h.transports[1]?.activeRequests === 1)
     const requests = h.transports[1]!.sent
-    assert.partialDeepStrictEqual(requests.find(message => message.type === 'socket-request'
-      && message.request.operation === 'terminal.attach' && message.request.attachId === 'hidden-viewer'), { request: { size: null } })
-    assert.partialDeepStrictEqual(requests.find(message => message.type === 'socket-request'
-      && message.request.operation === 'terminal.attach' && message.request.attachId === 'active-viewer'), { request: { size: { cols: 150, rows: 50 } } })
-    assert.ok(requests.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.active'
-      && message.request.attachId === 'hidden-viewer' && message.request.active === false))
+    expect(requests.find(message => message.type === 'socket-request'
+      && message.request.operation === 'terminal.attach' && message.request.attachId === 'hidden-viewer')).toMatchObject({ request: { size: null } })
+    expect(requests.find(message => message.type === 'socket-request'
+      && message.request.operation === 'terminal.attach' && message.request.attachId === 'active-viewer')).toMatchObject({ request: { size: { cols: 150, rows: 50 } } })
+    expect(requests.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.active'
+      && message.request.attachId === 'hidden-viewer' && message.request.active === false)).toBeTruthy()
     await h.manager.terminalActive('target-endpoint', 'hidden-viewer', true)
-    assert.partialDeepStrictEqual(h.transports[1]!.sent.at(-2), { request: { operation: 'terminal.resize', cols: 80, rows: 24 } })
+    expect(h.transports[1]!.sent.at(-2)).toMatchObject({ request: { operation: 'terminal.resize', cols: 80, rows: 24 } })
   })
 
   for (const change of ['activate', 'resize-then-activate', 'activate-then-resize'] as const)
-    it(`restores actual target geometry after ${change} while inactive reattach is pending`, async t => {
+    it(`restores actual target geometry after ${change} while inactive reattach is pending`, async () => {
       const geometry: { cols: number; rows: number }[] = [], errors: unknown[] = []
       const target = new TerminalGateway({
         descriptorOf: () => ({ schemaVersion: 1, pid: 1, processStartedAt: 1, port: 1, token: 'test',
@@ -122,13 +121,13 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
         } }),
       })
       const h = new RemoteConnectionsManagerTest(undefined, { heldTimers: true })
-      t.after(() => { h.manager.stop(); target.closeAll() })
+      onTestFinished(() => { h.manager.stop(); target.closeAll() })
       await target.publishRefs([{ sessionId: 'session-a', resolution: { ok: true, alive: true,
         ref: { hostInstanceId: 'host', runtimeSessionId: 'runtime', generation: 1 } } }])
       await target.attach('other-viewer', { sessionId: 'session-a', size: { cols: 150, rows: 50 } }, { source: 'remote', onFrame() {} })
       const bindTarget = (transport: RemoteConnectionsManagerTestTransport): void => {
         const send = transport.send.bind(transport)
-        t.mock.method(transport, 'send', (message: RemoteControlPeerApplicationMessage) => {
+        const sendSpy = vi.spyOn(transport, 'send').mockImplementation((message: RemoteControlPeerApplicationMessage) => {
           if (message.type !== 'socket-request') return send(message)
           const request = message.request
           let applied: Promise<unknown>
@@ -144,13 +143,14 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
           void applied.then(() => send(message)).catch(error => { errors.push(error); transport.close() })
           return true
         })
+        onTestFinished(() => sendSpy.mockRestore())
       }
       h.manager.start()
       await h.manager.connectComputer('window', 'target-endpoint')
       await h.manager.selectSession('target-endpoint', 'session-a')
       bindTarget(h.transports[0]!)
       await h.manager.attachTerminal('target-endpoint', 'hidden', { sessionId: 'session-a', size: { cols: 80, rows: 24 } }, () => {}, false)
-      assert.deepEqual(geometry, [{ cols: 150, rows: 50 }])
+      expect(geometry).toStrictEqual([{ cols: 150, rows: 50 }])
       h.reconciled = false
       h.transports[0]!.close(); target.detach('hidden')
       await h.manager.connectComputer('window', 'target-endpoint')
@@ -161,29 +161,29 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       replacement.reconciled = true
       replacement.emitEvent(3)
       await h.waitUntil(() => replacement.sent.some(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach'))
-      assert.partialDeepStrictEqual(replacement.sent.find(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach'), { request: { size: null } })
+      expect(replacement.sent.find(message => message.type === 'socket-request' && message.request.operation === 'terminal.attach')).toMatchObject({ request: { size: null } })
       if (change === 'resize-then-activate')
-        assert.partialDeepStrictEqual(await h.manager.terminalResize('target-endpoint', 'hidden', 120, 40), { ok: false, error: { code: 'unavailable' } })
+        expect(await h.manager.terminalResize('target-endpoint', 'hidden', 120, 40)).toMatchObject({ ok: false, error: { code: 'unavailable' } })
       else if (change !== 'activate' && change !== 'activate-then-resize') throw new Error('Unknown pending change')
-      assert.partialDeepStrictEqual(await h.manager.terminalActive('target-endpoint', 'hidden', true), { ok: false, error: { code: 'unavailable' } })
+      expect(await h.manager.terminalActive('target-endpoint', 'hidden', true)).toMatchObject({ ok: false, error: { code: 'unavailable' } })
       if (change === 'activate-then-resize')
-        assert.partialDeepStrictEqual(await h.manager.terminalResize('target-endpoint', 'hidden', 120, 40), { ok: false, error: { code: 'unavailable' } })
+        expect(await h.manager.terminalResize('target-endpoint', 'hidden', 120, 40)).toMatchObject({ ok: false, error: { code: 'unavailable' } })
       else if (change !== 'activate' && change !== 'resize-then-activate') throw new Error('Unknown pending change')
-      assert.deepEqual(geometry, [{ cols: 150, rows: 50 }])
+      expect(geometry).toStrictEqual([{ cols: 150, rows: 50 }])
       finish()
       await h.waitUntil(() => replacement.activeRequests === 1)
       const restored = change === 'activate' ? { cols: 80, rows: 24 } : { cols: 120, rows: 40 }
-      assert.deepEqual(geometry, [{ cols: 150, rows: 50 }, restored])
-      assert.partialDeepStrictEqual(await h.manager.terminalActive('target-endpoint', 'hidden', true), { ok: true })
-      assert.deepEqual(geometry, [{ cols: 150, rows: 50 }, restored])
-      assert.deepEqual(errors, [])
+      expect(geometry).toStrictEqual([{ cols: 150, rows: 50 }, restored])
+      expect(await h.manager.terminalActive('target-endpoint', 'hidden', true)).toMatchObject({ ok: true })
+      expect(geometry).toStrictEqual([{ cols: 150, rows: 50 }, restored])
+      expect(errors).toStrictEqual([])
     })
 
   for (const change of ['key', 'fingerprint', 'computer', 'config', 'channel', 'removal'] as const)
-    it(`invalidates old selections and attachment authority on profile ${change}`, async t => {
+    it(`invalidates old selections and attachment authority on profile ${change}`, async () => {
       const profiles = [RemoteConnectionsManagerTest.profile('profile', 'target-computer', 'target-endpoint')]
       const h = new RemoteConnectionsManagerTest(profiles)
-      t.after(() => h.manager.stop())
+      onTestFinished(() => h.manager.stop())
       h.manager.start()
       await h.manager.connectComputer('window', 'target-endpoint')
       await h.manager.selectSession('target-endpoint', 'session-a')
@@ -201,17 +201,17 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       }
       profiles.splice(0, profiles.length, ...(change === 'removal' ? [] : [profile]))
       h.manager.reloadProfiles(); await h.settle()
-      assert.equal(old.isOpen(), false)
-      assert.equal(h.dials.length, 1)
-      assert.deepEqual(h.manager.snapshot().outbound[0]?.selectedSessionIds ?? [], [])
-      assert.ok(frames.some(frame => frame.type === 'terminal.status' && frame.status === 'lost'))
-      assert.partialDeepStrictEqual(await h.manager.terminalInput('target-endpoint', 'claim', 'forbidden'), { ok: false })
+      expect(old.isOpen()).toBe(false)
+      expect(h.dials.length).toBe(1)
+      expect(h.manager.snapshot().outbound[0]?.selectedSessionIds ?? []).toStrictEqual([])
+      expect(frames.some(frame => frame.type === 'terminal.status' && frame.status === 'lost')).toBeTruthy()
+      expect(await h.manager.terminalInput('target-endpoint', 'claim', 'forbidden')).toMatchObject({ ok: false })
     })
 
-  it('rejects selection awaiting an old refresh and permits a fresh refresh after profile replacement', async t => {
+  it('rejects selection awaiting an old refresh and permits a fresh refresh after profile replacement', async () => {
     const profiles = [RemoteConnectionsManagerTest.profile('profile', 'target-computer', 'target-endpoint')]
     const h = new RemoteConnectionsManagerTest(profiles)
-    t.after(() => h.manager.stop())
+    onTestFinished(() => h.manager.stop())
     h.manager.start(); await h.manager.connectComputer('window', 'target-endpoint')
     const old = h.transports[0]!
     let finish!: () => void
@@ -221,12 +221,12 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     h.manager.reloadProfiles()
     await h.waitUntil(() => h.transports.length === 2 && h.manager.snapshot().outbound[0]?.status === 'connected')
     finish()
-    assert.partialDeepStrictEqual(await pending, { ok: false, error: { code: 'unavailable' } })
-    assert.deepEqual(h.manager.snapshot().outbound[0]?.selectedSessionIds, [])
+    expect(await pending).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    expect(h.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual([])
     const current = h.transports[1]!, parent = h.manager.snapshot().outbound[0]!.sessions!.sessions[0]!
     current.additionalSessions = [{ ...parent, sessionId: 'late' }]
-    assert.partialDeepStrictEqual(await h.manager.selectSession('target-endpoint', 'late'), { ok: true })
-    assert.deepEqual(h.manager.snapshot().outbound[0]?.selectedSessionIds, ['late'])
+    expect(await h.manager.selectSession('target-endpoint', 'late')).toMatchObject({ ok: true })
+    expect(h.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual(['late'])
   })
 
   it('redials a selected computer every few seconds until it answers, then reattaches its terminal', async () => {
@@ -234,45 +234,45 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     harness.manager.start()
     await harness.manager.connectComputer('test', 'target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
-    assert.equal(harness.manager.snapshot().outbound[0]?.sessions?.revision, 1)
+    expect(harness.manager.snapshot().outbound[0]?.sessions?.revision).toBe(1)
     await harness.manager.selectSession('target-endpoint', 'session-a')
     const frames: unknown[] = []
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal(
+    expect(await harness.manager.attachTerminal(
       'target-endpoint',
       'attach-a',
       { sessionId: 'session-a', size: { cols: 80, rows: 24 } },
       (frame) => frames.push(frame),
-    ), { ok: true })
-    assert.equal(harness.transports[0]?.attachRequests, 1)
-    assert.partialDeepStrictEqual(await harness.manager.terminalActive('target-endpoint', 'attach-a', true), { ok: true })
-    assert.equal(harness.transports[0]?.activeRequests, 1)
+    )).toMatchObject({ ok: true })
+    expect(harness.transports[0]?.attachRequests).toBe(1)
+    expect(await harness.manager.terminalActive('target-endpoint', 'attach-a', true)).toMatchObject({ ok: true })
+    expect(harness.transports[0]?.activeRequests).toBe(1)
 
     harness.refuseConnect = true
     harness.transports[0]?.close()
     await harness.settle()
-    assert.deepEqual(harness.dials, ['target-endpoint'])
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.dials).toStrictEqual(['target-endpoint'])
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       status: 'offline', nextRetryAt: harness.clock + 7_500,
     })
-    assert.ok((frames).some(value => isDeepStrictEqual(value, {
+    expect((frames).some(value => isDeepStrictEqual(value, {
       type: 'terminal.status',
       status: 'connecting',
       detail: 'Remote AppClientUI disconnected. Reconnecting automatically.',
-    })))
+    }))).toBeTruthy()
 
     harness.fireRetry()
     await harness.waitUntil(() => harness.dials.length === 2
       && harness.manager.snapshot().outbound[0]?.status === 'offline')
-    assert.equal(harness.manager.snapshot().outbound[0]?.nextRetryAt, harness.clock + 7_500)
+    expect(harness.manager.snapshot().outbound[0]?.nextRetryAt).toBe(harness.clock + 7_500)
 
     harness.refuseConnect = false
     harness.fireRetry()
     await harness.waitUntil(() => harness.transports.length === 2
       && harness.manager.snapshot().outbound[0]?.status === 'connected')
     await harness.waitUntil(() => harness.transports[1]?.activeRequests === 1)
-    assert.equal(harness.transports[1]?.attachRequests, 1)
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], { nextRetryAt: null, sessions: { revision: 2 } })
-    assert.deepEqual(harness.timers.filter((timer) => timer.milliseconds === 7_500 && !timer.fired && !timer.cleared), [])
+    expect(harness.transports[1]?.attachRequests).toBe(1)
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({ nextRetryAt: null, sessions: { revision: 2 } })
+    expect(harness.timers.filter((timer) => timer.milliseconds === 7_500 && !timer.fired && !timer.cleared)).toStrictEqual([])
     harness.manager.stop()
   })
 
@@ -285,10 +285,10 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     harness.transports[0]?.close()
     await harness.settle()
     const retry = harness.timers.find((timer) => timer.milliseconds === 5_000)
-    assert.equal(retry?.cleared, false)
+    expect(retry?.cleared).toBe(false)
     await harness.manager.disconnectSessions('target-endpoint')
-    assert.equal(retry?.cleared, true)
-    assert.equal(harness.manager.snapshot().outbound[0]?.nextRetryAt, null)
+    expect(retry?.cleared).toBe(true)
+    expect(harness.manager.snapshot().outbound[0]?.nextRetryAt).toBe(null)
 
     await harness.manager.connectComputer('dialog', 'target-endpoint')
     await harness.manager.selectSession('target-endpoint', 'session-a')
@@ -299,8 +299,8 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     harness.fireRetry()
     await harness.waitUntil(() => harness.dials.length === 3
       && harness.manager.snapshot().outbound[0]?.status === 'offline')
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], { nextRetryAt: null, error: { code: 'forbidden' } })
-    assert.deepEqual(harness.timers.filter((timer) => timer.milliseconds === 5_000 && !timer.fired && !timer.cleared), [])
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({ nextRetryAt: null, error: { code: 'forbidden' } })
+    expect(harness.timers.filter((timer) => timer.milliseconds === 5_000 && !timer.fired && !timer.cleared)).toStrictEqual([])
     harness.manager.stop()
   })
 
@@ -315,7 +315,7 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.manager.connectComputer('test', 'target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
 
-    assert.deepEqual(harness.manager.sessionReference('target-endpoint', 'session-a'), {
+    expect(harness.manager.sessionReference('target-endpoint', 'session-a')).toStrictEqual({
       ok: true,
       value: {
         text: [
@@ -336,8 +336,8 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
         ].join('\n'),
       },
     })
-    assert.partialDeepStrictEqual(harness.manager.sessionReference('target-endpoint', 'session-gone'), { ok: false, code: 'not-found' })
-    assert.partialDeepStrictEqual(harness.manager.sessionReference('endpoint-gone', 'session-a'), { ok: false, code: 'not-found' })
+    expect(harness.manager.sessionReference('target-endpoint', 'session-gone')).toMatchObject({ ok: false, code: 'not-found' })
+    expect(harness.manager.sessionReference('endpoint-gone', 'session-a')).toMatchObject({ ok: false, code: 'not-found' })
     harness.manager.stop()
   })
 
@@ -360,7 +360,7 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.waitUntil(() =>
       harness.manager.snapshot().outbound[0]?.error?.detail === 'Remote sessions snapshot is invalid')
 
-    assert.equal(harness.manager.snapshot().outbound[0]?.sessions?.revision, 1)
+    expect(harness.manager.snapshot().outbound[0]?.sessions?.revision).toBe(1)
     harness.manager.stop()
   })
 
@@ -385,15 +385,15 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       { sessionId: 'session-a', size: null },
       () => {},
     )
-    assert.partialDeepStrictEqual(refused, { ok: false, error: { code: 'not-found' } })
+    expect(refused).toMatchObject({ ok: false, error: { code: 'not-found' } })
 
     transport.refuseAttach = false
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal(
+    expect(await harness.manager.attachTerminal(
       'target-endpoint',
       'attach-a',
       { sessionId: 'session-a', size: null },
       () => {},
-    ), { ok: true })
+    )).toMatchObject({ ok: true })
     harness.manager.stop()
   })
 
@@ -407,15 +407,15 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     harness.manager.start()
     await new Promise<void>((resolve) => setTimeout(resolve, 20))
 
-    assert.deepEqual(harness.dials, [])
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.dials).toStrictEqual([])
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       remoteEndpointId: 'target-endpoint',
       status: 'idle',
     })
 
     await harness.manager.connectComputer('a-screen', 'target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
-    assert.deepEqual(harness.dials, ['target-endpoint'])
+    expect(harness.dials).toStrictEqual(['target-endpoint'])
     harness.manager.stop()
   })
 
@@ -429,18 +429,18 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
 
     harness.manager.releaseConnections('one')
     await harness.settle()
-    assert.equal(harness.manager.snapshot().outbound[0]?.status, 'connected')
+    expect(harness.manager.snapshot().outbound[0]?.status).toBe('connected')
 
     harness.manager.releaseConnections('two')
     await harness.settle()
 
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       status: 'idle',
       error: null,
       // Kept: it is history, and the settings row is where a person reads it.
       lastConnectedAt: harness.clock,
     })
-    assert.equal(harness.transports[0]?.isOpen(), false)
+    expect(harness.transports[0]?.isOpen()).toBe(false)
     harness.manager.stop()
   })
 
@@ -459,10 +459,10 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       body: {},
     })
 
-    assert.equal(answer.ok, true)
-    assert.deepEqual(harness.dials, ['target-endpoint'])
+    expect(answer.ok).toBe(true)
+    expect(harness.dials).toStrictEqual(['target-endpoint'])
     await harness.settle()
-    assert.equal(harness.manager.snapshot().outbound[0]?.status, 'idle')
+    expect(harness.manager.snapshot().outbound[0]?.status).toBe('idle')
     harness.manager.stop()
   })
 
@@ -476,7 +476,7 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     transport.snapshotRevision = 7
     transport.emitEvent(3)
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.sessions?.revision === 7)
-    assert.equal(transport.sessionLists, 2)
+    expect(transport.sessionLists).toBe(2)
     harness.manager.stop()
   })
 
@@ -486,19 +486,19 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.manager.connectComputer('test', 'target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
     await harness.manager.selectSession('target-endpoint', 'session-a')
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal(
+    expect(await harness.manager.attachTerminal(
       'target-endpoint',
       'attach-a',
       { sessionId: 'session-a', size: null },
       () => undefined,
-    ), { ok: true })
+    )).toMatchObject({ ok: true })
     harness.transports[0]?.emitTerminalFrame('attach-a', {
       type: 'terminal.exit',
       runtimeSessionId: 'runtime-a',
       generation: 1,
       exitCode: 0,
     })
-    assert.partialDeepStrictEqual(await harness.manager.terminalInput('target-endpoint', 'attach-a', 'ignored'), { ok: false, error: { code: 'unavailable' } })
+    expect(await harness.manager.terminalInput('target-endpoint', 'attach-a', 'ignored')).toMatchObject({ ok: false, error: { code: 'unavailable' } })
     harness.manager.stop()
   })
 
@@ -515,7 +515,7 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.waitUntil(() =>
       harness.manager.snapshot().outbound[0]?.applicationVersion !== null)
 
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       status: 'connected',
       lastConnectedAt: harness.clock,
       nextRetryAt: null,
@@ -524,8 +524,8 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       // an operation nobody here can name must not arrive as one that is offered.
       optionalOperations: ['sessions.transcript'],
     })
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.optionalOperations, ['sessions.transcript'])
-    assert.equal(harness.transports[0]?.hellos, 1)
+    expect(harness.manager.snapshot().outbound[0]?.optionalOperations).toStrictEqual(['sessions.transcript'])
+    expect(harness.transports[0]?.hellos).toBe(1)
     harness.manager.stop()
   })
 
@@ -537,12 +537,12 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
     await new Promise<void>((resolve) => setTimeout(resolve, 50))
 
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       status: 'connected',
       applicationVersion: null,
       optionalOperations: null,
     })
-    assert.equal(harness.transports[0]?.hellos, 0)
+    expect(harness.transports[0]?.hellos).toBe(0)
     harness.manager.stop()
   })
 
@@ -559,23 +559,23 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.manager.connectComputer('test', 'target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'offline')
 
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       status: 'offline',
       lastConnectedAt: null,
       nextRetryAt: null,
     })
-    assert.deepEqual(harness.timers, [])
+    expect(harness.timers).toStrictEqual([])
 
     harness.manager.retryNow('endpoint-nobody-has')
-    assert.deepEqual(harness.dials, ['target-endpoint'])
+    expect(harness.dials).toStrictEqual(['target-endpoint'])
 
     harness.refuseConnect = false
     harness.clock += 5_000
     harness.manager.retryNow('target-endpoint')
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.status === 'connected')
 
-    assert.deepEqual(harness.dials, ['target-endpoint', 'target-endpoint'])
-    assert.partialDeepStrictEqual(harness.manager.snapshot().outbound[0], {
+    expect(harness.dials).toStrictEqual(['target-endpoint', 'target-endpoint'])
+    expect(harness.manager.snapshot().outbound[0]).toMatchObject({
       lastConnectedAt: harness.clock,
       nextRetryAt: null,
     })
@@ -586,20 +586,20 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     const harness = new RemoteConnectionsManagerTest()
     harness.manager.start()
     await harness.manager.connectComputer('dialog', 'target-endpoint')
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.selectedSessionIds, [])
-    assert.partialDeepStrictEqual(await harness.manager.selectSession('target-endpoint', 'missing'), { ok: false, error: { code: 'not-found' } })
-    assert.partialDeepStrictEqual(await harness.manager.selectSession('target-endpoint', 'session-a'), { ok: true })
+    expect(harness.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual([])
+    expect(await harness.manager.selectSession('target-endpoint', 'missing')).toMatchObject({ ok: false, error: { code: 'not-found' } })
+    expect(await harness.manager.selectSession('target-endpoint', 'session-a')).toMatchObject({ ok: true })
     await harness.manager.attachTerminal('target-endpoint', 'selected', { sessionId: 'session-a', size: null }, () => {})
     harness.manager.releaseConnections('dialog')
     await harness.settle()
-    assert.equal(harness.manager.snapshot().outbound[0]?.status, 'connected')
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.selectedSessionIds, ['session-a'])
+    expect(harness.manager.snapshot().outbound[0]?.status).toBe('connected')
+    expect(harness.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual(['session-a'])
     await harness.manager.disconnectSessions('target-endpoint', ['session-a'])
     await harness.settle()
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.selectedSessionIds, [])
-    assert.equal(harness.transports[0]?.isOpen(), false)
-    assert.equal(harness.transports[0]?.detachRequests, 1)
-    assert.deepEqual(harness.dials, ['target-endpoint'])
+    expect(harness.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual([])
+    expect(harness.transports[0]?.isOpen()).toBe(false)
+    expect(harness.transports[0]?.detachRequests).toBe(1)
+    expect(harness.dials).toStrictEqual(['target-endpoint'])
     harness.manager.stop()
   })
 
@@ -607,18 +607,18 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     const harness = new RemoteConnectionsManagerTest()
     harness.manager.start()
     await harness.manager.connectComputer('dialog', 'target-endpoint')
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'run-a'), false)
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'session-a'), false)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'run-a')).toBe(false)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'session-a')).toBe(false)
     await harness.manager.selectSession('target-endpoint', 'session-a')
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'session-a'), true)
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'run-a'), true)
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'run-unknown'), false)
-    assert.equal(harness.manager.admitsTerminal('endpoint-gone', 'run-a'), false)
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal('target-endpoint', 'run', { sessionId: 'run-a', size: null }, () => {}), { ok: true })
+    expect(harness.manager.admitsTerminal('target-endpoint', 'session-a')).toBe(true)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'run-a')).toBe(true)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'run-unknown')).toBe(false)
+    expect(harness.manager.admitsTerminal('endpoint-gone', 'run-a')).toBe(false)
+    expect(await harness.manager.attachTerminal('target-endpoint', 'run', { sessionId: 'run-a', size: null }, () => {})).toMatchObject({ ok: true })
     await harness.manager.disconnectSessions('target-endpoint', ['session-a'])
     await harness.settle()
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'run-a'), false)
-    assert.equal(harness.transports[0]?.detachRequests, 1)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'run-a')).toBe(false)
+    expect(harness.transports[0]?.detachRequests).toBe(1)
     harness.manager.stop()
   })
 
@@ -635,21 +635,21 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     transport.additionalSessions = [child, grandchild, run, { ...parent, sessionId: 'sibling' }]
     transport.emitEvent(2)
     await harness.waitUntil(() => harness.manager.admitsTerminal('target-endpoint', 'nested-run'))
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.reachableSessionIds, ['session-a', 'run-a', 'child', 'grandchild', 'nested-run'])
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'sibling'), false)
+    expect(harness.manager.snapshot().outbound[0]?.reachableSessionIds).toStrictEqual(['session-a', 'run-a', 'child', 'grandchild', 'nested-run'])
+    expect(harness.manager.admitsTerminal('target-endpoint', 'sibling')).toBe(false)
     await harness.manager.attachTerminal('target-endpoint', 'nested', { sessionId: 'nested-run', size: null }, () => {})
-    assert.equal(transport.attachRequests, 1)
+    expect(transport.attachRequests).toBe(1)
     await harness.manager.selectSession('target-endpoint', 'child')
     await harness.manager.disconnectSessions('target-endpoint', ['session-a'])
-    assert.equal(transport.detachRequests, 0)
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.reachableSessionIds, ['child', 'grandchild', 'nested-run'])
+    expect(transport.detachRequests).toBe(0)
+    expect(harness.manager.snapshot().outbound[0]?.reachableSessionIds).toStrictEqual(['child', 'grandchild', 'nested-run'])
 
     transport.close()
     await harness.settle()
-    assert.equal((harness.dials).length, 1)
+    expect((harness.dials).length).toBe(1)
     await harness.manager.connectComputer('dialog', 'target-endpoint')
     const reconnected = harness.transports[1]!
-    assert.equal(reconnected.attachRequests, 0)
+    expect(reconnected.attachRequests).toBe(0)
     reconnected.additionalSessions = transport.additionalSessions
     reconnected.emitEvent(3)
     await harness.waitUntil(() => reconnected.attachRequests === 1)
@@ -657,7 +657,7 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     reconnected.emitEvent(4)
     await harness.waitUntil(() => !harness.manager.admitsTerminal('target-endpoint', 'nested-run'))
     await harness.manager.disconnectSessions('target-endpoint', ['child'])
-    assert.equal(reconnected.detachRequests, 1)
+    expect(reconnected.detachRequests).toBe(1)
     harness.manager.stop()
   })
 
@@ -675,13 +675,13 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     transport.emitEvent(5)
     await harness.waitUntil(() => transport.sessionLists > listed)
     await harness.settle()
-    assert.equal(harness.manager.admitsTerminal('target-endpoint', 'run-a'), false)
+    expect(harness.manager.admitsTerminal('target-endpoint', 'run-a')).toBe(false)
 
     await harness.manager.disconnectSessions('target-endpoint', ['session-a'])
     await harness.settle()
 
-    assert.partialDeepStrictEqual(frames.at(-1), { type: 'terminal.status', status: 'lost' })
-    assert.equal(transport.detachRequests, 1)
+    expect(frames.at(-1)).toMatchObject({ type: 'terminal.status', status: 'lost' })
+    expect(transport.detachRequests).toBe(1)
     harness.manager.stop()
   })
 
@@ -694,21 +694,21 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     const harness = new RemoteConnectionsManagerTest()
     harness.manager.start()
     const frames: unknown[] = []
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal(
+    expect(await harness.manager.attachTerminal(
       'target-endpoint', 'restored', { sessionId: 'session-a', size: null }, (frame) => frames.push(frame),
-    ), { ok: false, error: { code: 'unavailable' } })
-    assert.deepEqual(frames, [{
+    )).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    expect(frames).toStrictEqual([{
       type: 'terminal.status', status: 'connecting', detail: 'Select this session in Remote computers to connect it.',
     }])
-    assert.deepEqual(harness.dials, [])
+    expect(harness.dials).toStrictEqual([])
 
     await harness.manager.connectComputer('dialog', 'target-endpoint')
     const transport = harness.transports[0]
     if (!transport) throw new Error('Transport was not created')
-    assert.equal(transport.attachRequests, 0)
+    expect(transport.attachRequests).toBe(0)
     await harness.manager.selectSession('target-endpoint', 'session-a')
     await harness.waitUntil(() => transport.attachRequests === 1)
-    assert.partialDeepStrictEqual(await harness.manager.terminalInput('target-endpoint', 'restored', 'typed'), { ok: true })
+    expect(await harness.manager.terminalInput('target-endpoint', 'restored', 'typed')).toMatchObject({ ok: true })
     harness.manager.stop()
   })
 
@@ -717,8 +717,8 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     harness.manager.start()
     await harness.manager.connectComputer('dialog', 'target-endpoint')
     const transport = harness.transports[0]!
-    assert.equal(transport.sessionLists, 0)
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.workspaceCapabilities, ['session-workspace.read'])
+    expect(transport.sessionLists).toBe(0)
+    expect(harness.manager.snapshot().outbound[0]?.workspaceCapabilities).toStrictEqual(['session-workspace.read'])
     const parent = harness.manager.snapshot().outbound[0]!.sessions!.sessions[0]!
     transport.additionalSessions = [{ ...parent, sessionId: 'waiting', life: 'ended', workflow: {
       workflowId: 'update', kind: 'update-main', title: 'Update', badge: 'waits', summary: 'pending', open: true, rounds: [], actions: [],
@@ -726,8 +726,8 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     transport.changePageRevision = true
     transport.emitEvent(3)
     await harness.waitUntil(() => harness.manager.snapshot().outbound[0]?.sessions?.sessions.some((row) => row.sessionId === 'waiting') === true)
-    assert.equal(harness.manager.snapshot().outbound[0]?.sessions?.revision, 2)
-    assert.equal(harness.manager.snapshot().outbound[0]?.sessions?.sessions.some((row) => row.sessionId === 'history'), false)
+    expect(harness.manager.snapshot().outbound[0]?.sessions?.revision).toBe(2)
+    expect(harness.manager.snapshot().outbound[0]?.sessions?.sessions.some((row) => row.sessionId === 'history')).toBe(false)
     harness.manager.stop()
   })
 
@@ -741,9 +741,9 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.manager.selectSession('target-endpoint', 'large')
     const view = { viewId: 'view', viewerId: 'viewer', epoch: transport.connectionId, sessionId: 'large' }
     const answer = await harness.manager.sessionDetail('target-endpoint', view)
-    assert.partialDeepStrictEqual(answer, { ok: true, value: { session: { sessionId: 'large', note: 'x'.repeat(150_000) } } })
-    assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', { ...view, epoch: 'foreign' }), { ok: false })
-    assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'session-a' }), { ok: false, error: { code: 'forbidden' } })
+    expect(answer).toMatchObject({ ok: true, value: { session: { sessionId: 'large', note: 'x'.repeat(150_000) } } })
+    expect(await harness.manager.sessionDetail('target-endpoint', { ...view, epoch: 'foreign' })).toMatchObject({ ok: false })
+    expect(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'session-a' })).toMatchObject({ ok: false, error: { code: 'forbidden' } })
     harness.manager.stop()
   })
 
@@ -761,20 +761,20 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
       transport.snapshotRevision++
       transport.emitEvent(transport.snapshotRevision)
       await harness.waitUntil(() => !harness.manager.snapshot().outbound[0]?.sessions?.sessions.some((row) => row.sessionId === 'finished'))
-      assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', view), { ok: true, value: { session: { life: 'ended' } } })
-      assert.deepEqual(harness.removedSessions, [])
+      expect(await harness.manager.sessionDetail('target-endpoint', view)).toMatchObject({ ok: true, value: { session: { life: 'ended' } } })
+      expect(harness.removedSessions).toStrictEqual([])
 
       transport.additionalSessions = []
       transport.snapshotRevision++
-      assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', { ...view, epoch: 'old-connection' }), { ok: false, error: { code: 'unavailable' } })
-      assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'unselected' }), { ok: false, error: { code: 'forbidden' } })
-      assert.deepEqual(harness.removedSessions, [])
-      assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', view), { ok: false, error: { code: 'not-found' } })
-      assert.deepEqual(harness.removedSessions, [{ remoteEndpointId: 'target-endpoint', sessionId: 'finished' }])
+      expect(await harness.manager.sessionDetail('target-endpoint', { ...view, epoch: 'old-connection' })).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+      expect(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'unselected' })).toMatchObject({ ok: false, error: { code: 'forbidden' } })
+      expect(harness.removedSessions).toStrictEqual([])
+      expect(await harness.manager.sessionDetail('target-endpoint', view)).toMatchObject({ ok: false, error: { code: 'not-found' } })
+      expect(harness.removedSessions).toStrictEqual([{ remoteEndpointId: 'target-endpoint', sessionId: 'finished' }])
 
       transport.close()
-      assert.partialDeepStrictEqual(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'session-a' }), { ok: false, error: { code: 'unavailable' } })
-      assert.equal((harness.removedSessions).length, 1)
+      expect(await harness.manager.sessionDetail('target-endpoint', { ...view, sessionId: 'session-a' })).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+      expect((harness.removedSessions).length).toBe(1)
     } finally { harness.manager.stop() }
   })
 
@@ -789,9 +789,9 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     await harness.manager.connectComputer('dialog', 'target-endpoint')
     const transport = harness.transports[1]
     if (!transport) throw new Error('Transport was not created')
-    assert.equal(transport.attachRequests, 0)
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal('target-endpoint', 'new-tab', { sessionId: 'session-a', size: null }, () => {}), { ok: false, error: { code: 'unavailable' } })
-    assert.equal(transport.attachRequests, 0)
+    expect(transport.attachRequests).toBe(0)
+    expect(await harness.manager.attachTerminal('target-endpoint', 'new-tab', { sessionId: 'session-a', size: null }, () => {})).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    expect(transport.attachRequests).toBe(0)
     transport.reconciled = true
     transport.emitEvent(3)
     await harness.waitUntil(() => transport.attachRequests === 2)
@@ -812,10 +812,10 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     )
     await harness.manager.disconnectSessions('target-endpoint', ['session-a'])
     finish()
-    assert.partialDeepStrictEqual(await attaching, { ok: false, error: { code: 'unavailable' } })
-    assert.equal(transport.detachRequests, 1)
-    assert.equal(transport.isOpen(), true)
-    assert.deepEqual(harness.manager.snapshot().outbound[0]?.selectedSessionIds, [])
+    expect(await attaching).toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    expect(transport.detachRequests).toBe(1)
+    expect(transport.isOpen()).toBe(true)
+    expect(harness.manager.snapshot().outbound[0]?.selectedSessionIds).toStrictEqual([])
     harness.manager.stop()
   })
 
@@ -827,21 +827,21 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     const connecting = harness.manager.connectComputer('dialog', 'target-endpoint')
     harness.manager.releaseConnections('dialog')
     await harness.settle()
-    assert.equal(harness.signals[0]?.aborted, true)
+    expect(harness.signals[0]?.aborted).toBe(true)
     finish()
-    assert.partialDeepStrictEqual(await connecting, { ok: false })
-    assert.equal(harness.manager.snapshot().outbound[0]?.status, 'idle')
-    assert.deepEqual(harness.transports, [])
+    expect(await connecting).toMatchObject({ ok: false })
+    expect(harness.manager.snapshot().outbound[0]?.status).toBe('idle')
+    expect(harness.transports).toStrictEqual([])
     harness.manager.stop()
   })
 
   it('restoring a terminal never dials a saved computer', async () => {
     const harness = new RemoteConnectionsManagerTest()
     harness.manager.start()
-    assert.partialDeepStrictEqual(await harness.manager.attachTerminal('target-endpoint', 'restored', { sessionId: 'session-a', size: null }, () => {}), { ok: false, error: { code: 'unavailable' } })
+    expect(await harness.manager.attachTerminal('target-endpoint', 'restored', { sessionId: 'session-a', size: null }, () => {})).toMatchObject({ ok: false, error: { code: 'unavailable' } })
     await harness.settle()
-    assert.deepEqual(harness.dials, [])
-    assert.deepEqual(harness.timers, [])
+    expect(harness.dials).toStrictEqual([])
+    expect(harness.timers).toStrictEqual([])
     harness.manager.stop()
   })
 
@@ -852,18 +852,18 @@ describe('app-gateway/app/peers/remoteConnectionsManager', () => {
     ])
     harness.manager.start()
     await harness.manager.connectComputer('a', 'endpoint-a')
-    assert.deepEqual(harness.dials, ['endpoint-a'])
-    assert.equal(harness.manager.snapshot().outbound[1]?.status, 'idle')
+    expect(harness.dials).toStrictEqual(['endpoint-a'])
+    expect(harness.manager.snapshot().outbound[1]?.status).toBe('idle')
     await harness.manager.connectComputer('b', 'endpoint-b')
     await harness.waitUntil(() => harness.manager.snapshot().outbound.every((entry) =>
       entry.status === 'connected'))
     const snapshot = harness.manager.snapshot()
-    assert.deepEqual(snapshot.outbound.map((entry) => entry.displayName), ['Same name', 'Same name'])
+    expect(snapshot.outbound.map((entry) => entry.displayName)).toStrictEqual(['Same name', 'Same name'])
     const serialized = JSON.stringify(snapshot)
-    assert.equal((serialized).includes('pinnedIdentity'), false)
-    assert.equal((serialized).includes('publicKey'), false)
-    assert.equal((serialized).includes('privateKey'), false)
-    assert.equal((serialized).includes('token'), false)
+    expect((serialized).includes('pinnedIdentity')).toBe(false)
+    expect((serialized).includes('publicKey')).toBe(false)
+    expect((serialized).includes('privateKey')).toBe(false)
+    expect((serialized).includes('token')).toBe(false)
     harness.manager.stop()
   })
 })

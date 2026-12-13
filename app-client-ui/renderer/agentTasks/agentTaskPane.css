@@ -1,0 +1,12 @@
+.agent-task-pane__requests { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--color-border-hairline); background: var(--color-surface-raised); }
+.agent-task-pane__request { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-2); border-left: 2px solid var(--color-attention); }
+.agent-task-pane__answer { min-height: 4em; resize: vertical; padding: var(--space-1); border: 1px solid var(--color-border-hairline); border-radius: var(--radius-control); background: var(--color-surface-sunken); color: var(--color-text-1); font-family: var(--font-ui); font-size: var(--fs-base); }
+.agent-task-pane__choices { display: flex; gap: var(--space-2); }
+.agent-task-pane__actions { flex: none; display: flex; gap: var(--space-2); }
+.agent-task-pane__button { align-self: flex-start; padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-hairline); border-radius: var(--radius-control); background: var(--color-surface-control); color: inherit; font: inherit; cursor: pointer; }
+.agent-task-pane__button:hover:not(:disabled) { background: var(--color-surface-control-hover); }
+.agent-task-pane__button:disabled { color: var(--color-text-4); cursor: default; }
+.agent-task-pane__thinking > summary { cursor: pointer; }
+.agent-task-pane__result { display: flex; flex-direction: column; gap: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--color-border-hairline); }
+.agent-task-pane__decisions { flex: none; display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); border-bottom: 1px solid var(--color-border-hairline); }
+.agent-task-pane__decision { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-2); border-left: 2px solid var(--color-border-hairline); }

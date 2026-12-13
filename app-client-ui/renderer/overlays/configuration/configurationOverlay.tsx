@@ -4,6 +4,7 @@ import "./configuration.css"
 import type {
   ConfigurationOpenRequest,
   ConfigurationTabDescriptor,
+  ConfigurationTabId,
 } from "./configurationTab.types"
 import {
   type ConfigurationInput,
@@ -15,7 +16,8 @@ import { ConfigurationTabs } from "./configurationTabs"
 import type { WorktreeSetupIntentStore } from "./worktreeSetupIntentStore"
 
 /**
- * The settings surface: the groups on the left, the chosen group's own screen on the right.
+ * The settings surface: the grouped navigation with quick search on the left, the chosen screen
+ * on the right.
  *
  * The second overlay of this shell, and the same shape as the first: no registry key, nothing
  * serialized into a saved layout, gone after a restart. Settings are work you come to do and then
@@ -31,6 +33,8 @@ export function ConfigurationOverlay(props: {
 }): React.JSX.Element
 {
   const card = useRef<HTMLDivElement | null>(null)
+  const searchInput = useRef<HTMLInputElement | null>(null)
+  const [search, setSearch] = useState("")
   // Where the card opens: what the opener named, and otherwise wherever this window was last left.
   const [start] = useState(() => ConfigurationModel.initial(
     props.request.tab ?? ConfigurationLastTab.read(),
@@ -82,9 +86,13 @@ export function ConfigurationOverlay(props: {
     }
   }, [])
 
-  const tabs = ConfigurationTabs.ordered()
-  const active = ConfigurationCard.tabOf(tabs, state)
+  const allTabs = ConfigurationTabs.ordered()
+  const visibleTabs = ConfigurationCard.filterTabs(allTabs, search)
+  const active = ConfigurationCard.tabOf(allTabs, state)
   const ActiveTab = active.Component
+  const onNavigate = (tab: ConfigurationTabId): void => dispatch({ input: "select", tab })
+
+  let previousCategory: string | undefined
   return (
     <div
       className="jamat-configuration"
@@ -104,7 +112,14 @@ export function ConfigurationOverlay(props: {
         aria-label="Settings"
         tabIndex={-1}
         ref={card}
-        onKeyDown={(event) => ConfigurationKeys.handle(event, card.current, dispatch)}
+        onKeyDown={(event) => ConfigurationKeys.handle(
+          event,
+          card.current,
+          searchInput.current,
+          search,
+          () => setSearch(""),
+          dispatch,
+        )}
       >
         <header className="jamat-configuration__head">
           <span className="jamat-configuration__title">Settings</span>
@@ -118,44 +133,85 @@ export function ConfigurationOverlay(props: {
           </button>
         </header>
         <div className="jamat-configuration__body">
-          <nav className="jamat-configuration__groups" role="tree" aria-label="Settings groups">
-            {tabs.map((tab) => (
-              <ConfigurationTreeNode
-                key={tab.id}
-                node={tab}
-                state={state}
-                dispatch={dispatch}
-                level={1}
+          <aside className="jamat-configuration__sidebar">
+            <div className="jamat-configuration__search">
+              <input
+                ref={searchInput}
+                className="jamat-configuration__search-input"
+                type="text"
+                aria-label="Search settings"
+                placeholder="Search settings…"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
               />
-            ))}
-          </nav>
+              {search.length > 0
+                ? (
+                  <button
+                    className="jamat-configuration__search-clear"
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => setSearch("")}
+                  >
+                    ×
+                  </button>
+                )
+                : <span className="jamat-configuration__search-hint" aria-hidden="true">^F</span>}
+            </div>
+            <nav className="jamat-configuration__groups" role="tree" aria-label="Settings groups">
+              {visibleTabs.length === 0
+                ? <p className="jamat-configuration__empty-search">No matching settings.</p>
+                : visibleTabs.map((tab) =>
+                {
+                  const showCategory = tab.category !== undefined && tab.category !== previousCategory
+                  previousCategory = tab.category
+                  return (
+                    <div key={tab.id}>
+                      {showCategory && (
+                        <div className="jamat-configuration__category" role="presentation">
+                          {tab.category}
+                        </div>
+                      )}
+                      <ConfigurationTreeNode
+                        node={tab}
+                        state={state}
+                        dispatch={dispatch}
+                        level={1}
+                      />
+                    </div>
+                  )
+                })}
+            </nav>
+          </aside>
           <section className="jamat-configuration__pane" aria-label={active.title}>
             <ActiveTab
               onDirtyChange={(dirty) => dispatch({ input: "dirty", tab: active.id, dirty })}
               worktreeSetupIntents={props.worktreeSetupIntents}
+              onNavigate={onNavigate}
             />
           </section>
         </div>
         {state.leaving !== null && (
           <div className="jamat-configuration__ask" role="alertdialog" aria-label="Unsaved changes">
-            <p className="jamat-configuration__ask-text">
-              {ConfigurationCard.askOf(tabs, state)}
-            </p>
-            <div className="jamat-configuration__ask-buttons">
-              <button
-                className="jamat-configuration__button"
-                type="button"
-                onClick={() => dispatch({ input: "leave-answered", leave: false })}
-              >
-                Stay
-              </button>
-              <button
-                className="jamat-configuration__button jamat-configuration__button--danger"
-                type="button"
-                onClick={() => dispatch({ input: "leave-answered", leave: true })}
-              >
-                Leave and discard
-              </button>
+            <div className="jamat-configuration__ask-card">
+              <p className="jamat-configuration__ask-text">
+                {ConfigurationCard.askOf(allTabs, state)}
+              </p>
+              <div className="jamat-configuration__ask-buttons">
+                <button
+                  className="jamat-configuration__button"
+                  type="button"
+                  onClick={() => dispatch({ input: "leave-answered", leave: false })}
+                >
+                  Stay
+                </button>
+                <button
+                  className="jamat-configuration__button jamat-configuration__button--danger"
+                  type="button"
+                  onClick={() => dispatch({ input: "leave-answered", leave: true })}
+                >
+                  Leave and discard
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -165,12 +221,9 @@ export function ConfigurationOverlay(props: {
 }
 
 /**
- * One row and whatever hangs under it. The tree has no collapsing: two levels of a handful of
- * nodes each are all there is, and an expanded flag would be one more thing the window has to
- * remember across a restart to be worth having.
- *
- * A group carries the dirty mark of anything under it, because that is what leaving it would
- * discard, and it is the one row the user can see while a child is out of sight.
+ * One row and whatever hangs under it. A group carries the dirty mark of anything under it, because
+ * that is what leaving it would discard, and it is the one row the user can see while a child is
+ * out of sight.
  */
 function ConfigurationTreeNode(props: {
   node: ConfigurationTabDescriptor
@@ -181,19 +234,22 @@ function ConfigurationTreeNode(props: {
 {
   const { node, state, dispatch, level } = props
   const selected = node.id === state.activeTab
+  const isParent = node.children !== undefined
   const dirty = ConfigurationCard.dirtyUnder(node, state)
+  const classes = [
+    "jamat-configuration__group",
+    isParent ? "jamat-configuration__group--parent" : "",
+    selected ? "jamat-configuration__group--active" : "",
+  ].filter(Boolean).join(" ")
   return (
     <>
       <button
-        className={selected
-          ? "jamat-configuration__group jamat-configuration__group--active"
-          : "jamat-configuration__group"}
-        style={{ paddingLeft: `calc(var(--space-3) * ${level})` }}
+        className={classes}
         type="button"
         role="treeitem"
         aria-level={level}
         aria-selected={selected}
-        {...(node.children === undefined ? {} : { "aria-expanded": true })}
+        {...(isParent ? { "aria-expanded": true } : {})}
         onClick={() => dispatch({ input: "select", tab: node.id })}
       >
         {node.title}
@@ -245,6 +301,41 @@ class ConfigurationCard
     const from = ConfigurationTabs.flatten(tabs).find((tab) => tab.id === leaving.from)
     return `${from?.title ?? leaving.from} has unsaved changes. Leaving discards them.`
   }
+
+  static filterTabs(
+    tabs: readonly ConfigurationTabDescriptor[],
+    rawQuery: string,
+  ): readonly ConfigurationTabDescriptor[]
+  {
+    const query = rawQuery.trim().toLowerCase()
+    if (query.length === 0)
+      return tabs
+    const filtered: ConfigurationTabDescriptor[] = []
+    for (const node of tabs)
+    {
+      if (ConfigurationCard.matches(node, query))
+      {
+        filtered.push(node)
+        continue
+      }
+      if (node.children !== undefined)
+      {
+        const matchingChildren = node.children.filter((child) => ConfigurationCard.matches(child, query))
+        if (matchingChildren.length > 0)
+          filtered.push({ ...node, children: matchingChildren })
+      }
+    }
+    return filtered
+  }
+
+  private static matches(node: ConfigurationTabDescriptor, query: string): boolean
+  {
+    if (node.title.toLowerCase().includes(query))
+      return true
+    if (node.category?.toLowerCase().includes(query))
+      return true
+    return node.keywords?.some((keyword) => keyword.toLowerCase().includes(query)) ?? false
+  }
 }
 
 class ConfigurationKeys
@@ -262,9 +353,19 @@ class ConfigurationKeys
   static handle(
     event: React.KeyboardEvent,
     card: HTMLElement | null,
+    searchInput: HTMLInputElement | null,
+    search: string,
+    clearSearch: () => void,
     dispatch: (input: ConfigurationInput) => void,
   ): void
   {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "f")
+    {
+      event.preventDefault()
+      searchInput?.focus()
+      searchInput?.select()
+      return
+    }
     if (event.key === "Tab")
     {
       if (card)
@@ -273,11 +374,15 @@ class ConfigurationKeys
     }
     if (event.ctrlKey || event.altKey || event.metaKey)
       return
-    // Escape belongs to the surface wherever focus sits, including inside a text field: it leaves
-    // the layer rather than typing into it.
+    // Escape clears an active search filter first, then leaves the layer.
     if (event.key === "Escape")
     {
       event.preventDefault()
+      if (search.length > 0 && document.activeElement === searchInput)
+      {
+        clearSearch()
+        return
+      }
       dispatch({ input: "escape" })
     }
   }

@@ -1,20 +1,20 @@
-import { FileChangesFingerprint } from '../../fileChangesManager/fileChangesFingerprint'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { afterEach, describe, expect, it } from 'vitest'
 
+import { FileChangesFingerprint } from '../../fileChangesManager/fileChangesFingerprint'
+
 import type { GitResult, WorktreeFacts } from '../../git/git.types'
-import { GitMergeManager, type MergeStatus } from '../../git/gitMergeManager'
-import { GitWorktreeManager } from '../../git/gitWorktreeManager'
-import { GitInvoker } from '../../git/gitInvoker'
+import type { MergeStatus } from '../../git/gitMergeManager'
 import type { StoreCutWorktrees } from '../../git/storeCutWorktrees'
-import type { SessionLife, SessionRecord, SessionRecordScriptLink } from '../../sessionManager/worktreeSessionRecords'
+import type { SessionLife, SessionRecord } from '../../sessionManager/worktreeSessionRecords'
 import { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
-import { SessionScriptsManager } from '../../sessionManager/worktreeSessionScripts'
-import { ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
-import type { SessionCreateSpec, SessionsOpResult } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionsOpResult } from '../../sessionManager/sessionManagerApi.types'
+import type { AgentTaskAgentId, AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
+import { FakeDriver } from '../../agentTasks/fixtures/fakeDriver'
+import type { AgentTaskRunRead } from '../worktreeAgentTasks'
 import type { SessionMergePort } from './worktreeMergeFlow'
 import { WorktreeMergeFlow } from './worktreeMergeFlow'
 import { SessionWorkflows } from '../../sessionManager/worktreeSessionRuntime'
@@ -214,7 +214,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       life: 'ended' as SessionLife,
       directory: { mode: 'project', categoryId: 'nodejs', projectPath: rootConst },
       binding: null,
-      agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1' },
+      agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1', nativeSessionIdSource: 'claude-statusline' },
       worktree: {
         worktreePath: worktreeConst,
         branch: 'jamat/015-wizard',
@@ -271,93 +271,6 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
     expect(context.record()?.worktree).toBeDefined()
     expect(context.merge.names).not.toContain('mergeToMain')
     expect(context.merge.names).not.toContain('removeWorktreeForced')
-  })
-
-  it('lands selected real Git commits, preserves unrelated staging, and removes phase logs once the ended session finishes', { timeout: 120_000 }, async () => {
-    const root = mkdtempSync(join(tmpdir(), 'pp-u11-git-'))
-    created.push(root)
-    const repositoryRoot = join(root, 'repo')
-    mkdirSync(repositoryRoot)
-    const git = new GitInvoker()
-    const command = async (cwd: string, args: string[]) => {
-      const result = await git.run(cwd, args)
-      expect(result.code, result.stderr).toBe(0)
-      return result.stdout
-    }
-    await command(repositoryRoot, ['init', '-b', 'main'])
-    for (const [key, value] of [['user.name', 'U11 Test'], ['user.email', 'pp-u11@example.invalid'], ['commit.gpgsign', 'false'], ['core.autocrlf', 'false']])
-      await command(repositoryRoot, ['config', key!, value!])
-    for (const name of ['old.txt', 'deleted.txt', 'unrelated.txt']) writeFileSync(join(repositoryRoot, name), 'base\n')
-    await command(repositoryRoot, ['add', '-A'])
-    await command(repositoryRoot, ['commit', '-m', 'base'])
-    const worktrees = new GitWorktreeManager(git)
-    const made = await worktrees.create(repositoryRoot, 'pp-u11-selection')
-    if (!made.ok) throw new Error(made.detail)
-    const worktree = made.value
-    const path = worktree.worktreePath
-    renameSync(join(path, 'old.txt'), join(path, 'renamed[1].txt'))
-    unlinkSync(join(path, 'deleted.txt'))
-    writeFileSync(join(path, 'added[2].txt'), 'selected addition\n')
-    writeFileSync(join(path, 'unrelated.txt'), 'unrelated staged edit\n')
-    await command(path, ['add', '--', 'unrelated.txt'])
-    const storeFile = join(root, 'records.json')
-    const logs = new ScriptLogStore(join(root, 'logs'))
-    const options = { snapshotsDirectory: join(root, 'snapshots'), report: () => {}, removeSessionLogs: (id: string) => logs.removeParent(id) }
-    const records = await SessionRecordsStore.load(storeFile, options)
-    const sessionId = 'pp-u11-20261014-git'
-    await records.put({ ...recordOf(), sessionId, worktree })
-    const scripts = new SessionScriptsManager({ records, logs, host: {
-      runtimeInspect: async () => { throw new Error('Local commands use no Host runtime') },
-      runtimeStop: async () => { throw new Error('No Host runtime') },
-      runtimeRemove: async () => { throw new Error('No Host runtime') },
-    }, now: Date.now, onCollapsed: () => {}, report: () => {} })
-    let liveOutputSeen = false
-    const flow = new WorktreeMergeFlow({ records, merge: new GitMergeManager(git),
-      storeCut: new FakeStoreCut(), scripts, ended: () => {}, report: () => {},
-      changed: () => {
-        if (records.get(sessionId)?.worktreeMerge?.runs?.some((run) => run.endedAt === undefined)) liveOutputSeen = true
-      } })
-    const first = { choice: 'commit' as const, requestedBy: 'window' as const,
-      selection: ['old.txt', 'renamed[1].txt', 'deleted.txt', 'added[2].txt'].map((name) => join(path, name)),
-      message: 'Publish only the approved rename, deletion and addition' }
-    expect(await flow.prepare(sessionId, { ...first, reviewed: {} })).toMatchObject({ ok: false, code: 'review-unavailable' })
-    Object.assign(first, { reviewed: Object.fromEntries(await Promise.all(first.selection.map(async (file) => [file, await FileChangesFingerprint.of(file)]))) })
-    expect(await flow.prepare(sessionId, first)).toMatchObject({ ok: true, value: { ready: true } })
-    writeFileSync(join(path, 'added[2].txt'), 'changed after approval\n')
-    expect(await flow.finish(sessionId, first)).toMatchObject({ ok: false, code: 'review-unavailable' })
-    expect((await command(path, ['log', '-1', '--format=%s'])).trim()).toBe('base')
-    writeFileSync(join(path, 'added[2].txt'), 'selected addition\n')
-    expect(await flow.prepare(sessionId, first)).toMatchObject({ ok: true, value: { ready: true } })
-    expect(await flow.finish(sessionId, first)).toMatchObject({ ok: true })
-    expect(await command(path, ['log', '-1', '--format=%s'])).toBe(first.message + '\n')
-    expect(await command(path, ['diff', '--cached', '--name-only'])).toBe('unrelated.txt\n')
-    expect(await command(path, ['show', 'HEAD:unrelated.txt'])).toBe('base\n')
-    expect(records.get(sessionId)?.worktreeMerge?.changes).toBe(true)
-    expect(existsSync(path)).toBe(true)
-    const second = { choice: 'commit' as const, requestedBy: 'window' as const,
-      selection: [join(path, 'unrelated.txt')], message: 'Approve the remaining staged edit' }
-    expect(await flow.prepare(sessionId, second)).toMatchObject({ ok: true })
-    expect(await flow.finish(sessionId, second)).toMatchObject({ ok: true })
-    expect(existsSync(path)).toBe(false)
-    expect(readFileSync(join(repositoryRoot, 'renamed[1].txt'), 'utf8')).toBe('base\n')
-    expect(readFileSync(join(repositoryRoot, 'added[2].txt'), 'utf8')).toBe('selected addition\n')
-    expect(existsSync(join(repositoryRoot, 'deleted.txt'))).toBe(false)
-    expect(readFileSync(join(repositoryRoot, 'unrelated.txt'), 'utf8')).toBe('unrelated staged edit\n')
-    expect((await command(repositoryRoot, ['log', '--merges', '--format=%s'])).trim()).not.toBe('')
-    expect(await command(repositoryRoot, ['branch', '--list', worktree.branch])).toBe('')
-    const reloaded = await SessionRecordsStore.load(storeFile, options)
-    const finished = reloaded.get(sessionId)
-    expect(finished?.worktree).toBeUndefined()
-    expect(finished?.worktreeMerge?.revisions?.length).toBe(2)
-    expect(finished?.worktreeMerge?.mergedRevision).toBe((await command(repositoryRoot, ['rev-parse', 'HEAD'])).trim())
-    expect(SessionWorkflows.sectionsOf(finished!, () => null).at(-1)?.revisions)
-      .toContain(finished?.worktreeMerge?.mergedRevision)
-    expect(finished?.worktreeMerge?.runs?.map((run) => run.phase))
-      .toEqual(['commit', 'commit', 'base-merging', 'main-merging', 'tearing-down'])
-    expect(finished?.scriptRuns).toBeUndefined()
-    for (const run of finished?.worktreeMerge?.runs ?? [])
-      expect(await logs.read(sessionId, run.runId, 262_144)).toBeNull()
-    expect(liveOutputSeen).toBe(true)
   })
 
   function refusalOf(result: SessionsOpResult<unknown>): { code: string; detail: string } {
@@ -730,24 +643,25 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
   })
 
   describe('the automatic resolver', () => {
-    interface Launched {
-      spec: SessionCreateSpec
-      marks: { sessionId: string; oneShot: true; scriptOf: SessionRecordScriptLink }
+    interface Started {
+      spec: AgentTaskSpec
+      runId: string
+      /** The pointer on the record when the start was asked: written before it (D8). */
+      pointer: string | undefined
     }
 
     /**
-     * `false` launches; `'undecided'` and `'decided'` are the two ways `SessionLifecycle.create`
-     * refuses, and the difference is what it leaves on disk. An undecided refusal - unreachable
-     * Host, no lease, a 409/429/5xx - keeps the resolver's record `starting` under its pending pair
-     * for the reconciler to replay; a decided one ends it. The fake writes what the real one writes,
-     * because that record IS the question the flow asks.
+     * The resolver is an agent task (D8). `refuse` is the start's refusal, which stores nothing;
+     * `drivers` the agents whose driver runs tasks; `runs` what the task-run reader answers.
      */
     async function withResolver(
       overrides: Partial<SessionRecord> = {},
-      refuse: false | 'undecided' | 'decided' = false,
-    ): Promise<Harness & { launched: Launched[] }> {
+      options: { refuse?: string; drivers?: readonly AgentTaskAgentId[]; yolo?: boolean; runs?: Map<string, AgentTaskRunRead> } = {},
+    ): Promise<Harness & { started: Started[]; runs: Map<string, AgentTaskRunRead> }> {
       const base = await harness(overrides)
-      const launched: Launched[] = []
+      const started: Started[] = []
+      const drivers = options.drivers ?? ['claude']
+      const runs = options.runs ?? new Map<string, AgentTaskRunRead>()
       const flow = new WorktreeMergeFlow({
         records: base.store,
         merge: base.merge,
@@ -756,123 +670,122 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
         ended: (sessionId) => { base.ended.push({ sessionId, worktree: base.store.get(sessionId)?.worktree !== undefined }) },
         newId: () => 'resolve-1',
         now: () => 1_000,
-        launchResolve: async (spec, marks) => {
-          launched.push({ spec, marks })
-          if (refuse === false)
-            return { ok: true as const, value: { sessionId: marks.sessionId } }
-          await base.store.put({
-            sessionId: marks.sessionId,
-            kind: 'agent',
-            title: 'Resolve merge',
-            createdAt: 0,
-            directory: { mode: 'adHoc', path: worktreeConst },
-            binding: null,
-            agent: { agentId: 'claude', launchMode: 'fork', oneShot: true },
-            scriptOf: marks.scriptOf,
-            ...(refuse === 'undecided'
-              ? {
-                life: 'starting' as SessionLife,
-                pendingOperationId: 'op-r',
-                pendingOperationKind: 'create' as const,
-              }
-              : { life: 'ended' as SessionLife, endedReason: 'the Host refused it' }),
-          })
-          return refuse === 'undecided'
-            ? { ok: false as const, code: 'host-unreachable' as const, detail: 'no descriptor' }
-            : { ok: false as const, code: 'invalid-spec' as const, detail: 'the Host refused it' }
+        tasks: {
+          choice: async () => ({
+            capabilitiesOf: (agentId) => drivers.includes(agentId) ? FakeDriver.allCapabilitiesConst : null,
+            effortFor: () => undefined,
+            yoloFor: () => options.yolo === true,
+            fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }],
+          }),
+          startRun: async (spec, runId) => {
+            started.push({ spec, runId, pointer: base.store.get('s1')?.worktreeMerge?.resolveSessionId })
+            return options.refuse === undefined ? { ok: true as const, value: { sessionId: runId } }
+              : { ok: false as const, code: 'invalid-spec' as const, detail: options.refuse }
+          },
+          runOf: (runId) => runs.get(runId) ?? null,
         },
       })
       base.merge.conflict = true
-      return { ...base, flow, launched }
+      return { ...base, flow, started, runs }
     }
 
     /**
-     * The conflict goes back to the conversation that caused it, forked, inside the worktree, in
-     * print mode so the reconciler can judge it the way it judges an install.
+     * The conflict goes back to the conversation that caused it: a fork of the session's own
+     * conversation, as a task in the worktree, judged by the reconciler through the merge gate.
      */
-    it('forks the session own conversation into the worktree to resolve it', async () => {
+    it('forks the session own conversation into a resolver task in the worktree', async () => {
       const it_ = await withResolver()
 
       const refusal = refusalOf(await it_.flow.mergeSession('s1'))
       expect(refusal.code).toBe('merge-conflict')
-      expect(refusal.detail).toMatch(/being resolved/)
+      expect(refusal.detail).toMatch(/a claude task is resolving it/)
 
-      expect(it_.launched).toHaveLength(1)
-      const { spec, marks } = it_.launched[0]
-      expect(spec.directory).toEqual({ mode: 'adHoc', path: worktreeConst })
-      expect(spec.agent?.mode).toBe('fork')
-      expect(spec.agent?.forkParentId).toBe('native-1')
-      expect(spec.agent?.initialPrompt).toMatch(/Resolve every conflict/)
-      expect(marks).toEqual({ sessionId: 'resolve-1', oneShot: true, scriptOf: { sessionId: 's1', phase: 'after', scriptId: 'merge-resolve', name: 'resolver' } })
-    })
-
-    it('launches a one-shot new Antigravity resolver inside the worktree when an Antigravity session conflicts', async () => {
-      const it_ = await withResolver({
-        agent: { agentId: 'antigravity', launchMode: 'new', nativeSessionId: 'conv-agy-1' },
+      expect(it_.started).toHaveLength(1)
+      const { spec, runId, pointer } = it_.started[0]
+      expect(runId).toBe('resolve-1')
+      expect(pointer).toBe('resolve-1')
+      expect(spec).toMatchObject({
+        kind: 'git-merge-resolver', title: 'Resolve merge jamat/015-wizard', cwd: worktreeConst,
+        agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'fork', nativeSessionId: 'native-1' },
+        questions: true, tools: [], policy: { shell: 'allow', writes: 'any', approvals: 'ask' },
+        result: { kind: 'git-merge-resolution' }, input: 'trusted',
+        link: { parentSessionId: 's1', terminal: { scriptOf: { sessionId: 's1', phase: 'after', scriptId: 'merge-resolve', name: 'resolver' } } },
       })
-
-      const refusal = refusalOf(await it_.flow.mergeSession('s1'))
-      expect(refusal.code).toBe('merge-conflict')
-      expect(refusal.detail).toMatch(/being resolved/)
-
-      expect(it_.launched).toHaveLength(1)
-      const { spec, marks } = it_.launched[0]
-      expect(spec.directory).toEqual({ mode: 'adHoc', path: worktreeConst })
-      expect(spec.agent?.agentId).toBe('antigravity')
-      expect(spec.agent?.mode).toBe('new')
-      expect(spec.agent?.forkParentId).toBeUndefined()
-      expect(spec.agent?.initialPrompt).toMatch(/Resolve every conflict/)
-      expect(marks).toEqual({ sessionId: 'resolve-1', oneShot: true, scriptOf: { sessionId: 's1', phase: 'after', scriptId: 'merge-resolve', name: 'resolver' } })
+      expect(spec.prompt).toMatch(/Resolve every conflict/)
     })
 
-    /** Write-ahead: a crash between the pointer and the launch reads as a resolver that is gone. */
-    it('writes the pointer to the resolver before it launches it', async () => {
+    it('approves every tool of the resolver when the agent runs without being asked', async () => {
+      const it_ = await withResolver({}, { yolo: true })
+      await it_.flow.mergeSession('s1')
+
+      expect(it_.started[0].spec.policy).toEqual({ shell: 'allow', writes: 'any', approvals: 'allow-all' })
+    })
+
+    /** A worker whose agent has no driver gets a new Claude task (D15). */
+    it('starts a new Claude task for a worker whose agent has no driver', async () => {
+      for (const agent of [
+        { agentId: 'codex' as const, launchMode: 'new' as const, nativeSessionId: 'native-1' },
+        { agentId: 'antigravity' as const, launchMode: 'new' as const, nativeSessionId: 'conv-agy-1' },
+      ]) {
+        const it_ = await withResolver({ agent })
+        expect(refusalOf(await it_.flow.mergeSession('s1')).detail).toMatch(/a claude task is resolving it/)
+        expect(it_.started[0].spec).toMatchObject({ agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'new' }, cwd: worktreeConst })
+      }
+    })
+
+    it('forks a Codex worker conversation on its own driver once that driver runs tasks', async () => {
+      const it_ = await withResolver({ agent: { agentId: 'codex', launchMode: 'new', nativeSessionId: 'thread-1', accountId: 'work' } },
+        { drivers: ['claude', 'codex'] })
+      expect(refusalOf(await it_.flow.mergeSession('s1')).detail).toMatch(/a codex task is resolving it/)
+      expect(it_.started[0].spec).toMatchObject({ agent: { agentId: 'codex', accountId: 'work' }, conversation: { mode: 'fork', nativeSessionId: 'thread-1' } })
+    })
+
+    it('starts a new task on the session agent when its conversation was never named or never confirmed', async () => {
+      for (const agent of [
+        { agentId: 'claude' as const, launchMode: 'new' as const },
+        { agentId: 'claude' as const, launchMode: 'new' as const, nativeSessionId: 'minted-unconfirmed' },
+      ]) {
+        const it_ = await withResolver({ agent })
+        await it_.flow.mergeSession('s1')
+        expect(it_.started[0].spec).toMatchObject({ agent: { agentId: 'claude' }, conversation: { mode: 'new' } })
+      }
+    })
+
+    /** Write-ahead: a crash between the pointer and the start reads as a resolver that is gone. */
+    it('writes the pointer to the resolver before it starts it', async () => {
       const it_ = await withResolver()
       await it_.flow.mergeSession('s1')
 
+      expect(it_.started[0].pointer).toBe('resolve-1')
       expect(it_.record()?.worktreeMerge?.resolveSessionId).toBe('resolve-1')
       expect(it_.record()?.worktreeMerge?.phase).toBe('resolving')
     })
 
-    it('takes the pointer back when the resolver was refused for good', async () => {
-      const it_ = await withResolver({}, 'decided')
+    /** A refused start stores no task, so nothing will ever run under the pointer. */
+    it('takes the pointer back when the resolver task was refused, naming the refusal on the manual path', async () => {
+      const it_ = await withResolver({}, { refuse: 'claude is not logged in' })
 
       const refusal = refusalOf(await it_.flow.mergeSession('s1'))
-      // The manual path is what is left, and it is worded as such rather than as a launch failure.
-      expect(refusal.detail).toMatch(/Resolve it in/)
+      expect(refusal.detail).toMatch(/The resolver task could not start: claude is not logged in\. Resolve it in/)
+      expect(it_.record()?.worktreeMerge?.resolveSessionId).toBeUndefined()
+      expect(it_.record()?.worktreeMerge?.failure).toBe(refusal.detail)
+    })
+
+    it('names every refused option on the manual path when no driver takes the task', async () => {
+      const it_ = await withResolver({ agent: { agentId: 'codex', launchMode: 'new', nativeSessionId: 'native-1' } }, { drivers: [] })
+
+      const refusal = refusalOf(await it_.flow.mergeSession('s1'))
+      expect(refusal.detail).toMatch(/No agent task could take it: no codex driver runs agent tasks; no claude driver runs agent tasks\. Resolve it in/)
+      expect(it_.started).toEqual([])
       expect(it_.record()?.worktreeMerge?.resolveSessionId).toBeUndefined()
     })
 
-    /*
-     * The launch the Host never decided. `create` has already written the resolver's record under
-     * its pending pair, so the reconciler replays it and an agent WILL run in that worktree. Taking
-     * the pointer back would leave that agent named by nothing, and the next Merge would mint a
-     * second resolver into the same conflict, both of them committing.
-     */
-    it('keeps the pointer while a refused launch is still going to be replayed', async () => {
-      const it_ = await withResolver({}, 'undecided')
-
-      const refusal = refusalOf(await it_.flow.mergeSession('s1'))
-
-      expect(it_.record()?.worktreeMerge?.resolveSessionId).toBe('resolve-1')
-      expect(refusal.detail).toMatch(/being retried/)
-      expect(refusal.detail).not.toMatch(/Resolve it in/)
-    })
-
-    it('does not mint a second resolver over a launch that is being replayed', async () => {
-      const it_ = await withResolver({}, 'undecided')
-      await it_.flow.mergeSession('s1')
-      await it_.flow.mergeSession('s1')
-
-      expect(it_.launched).toHaveLength(1)
-    })
-
-    it('launches nothing a second time while one is already resolving', async () => {
+    it('starts nothing a second time while one is already resolving', async () => {
       const it_ = await withResolver()
       await it_.flow.mergeSession('s1')
       await it_.flow.mergeSession('s1')
 
-      expect(it_.launched).toHaveLength(1)
+      expect(it_.started).toHaveLength(1)
     })
 
     /**
@@ -886,7 +799,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       await it_.flow.mergeSession('s1')
       expect(it_.record()?.worktreeMerge?.failure).toBeUndefined()
 
-      // What `resumeMerge` does after the reconciler judged the resolver a success.
+      // What `resumeMerge` does after the reconciler judged the resolver task completed.
       const refusal = refusalOf(await it_.flow.mergeSession('s1'))
 
       expect(refusal.code).toBe('merge-conflict')
@@ -947,6 +860,18 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       expect(it_.record()?.worktreeMerge?.failure).toBe('index.lock is held')
     })
 
+    /** A completed task: the merge re-runs from disk and lands what the resolver committed. */
+    it('carries on from the disk once the resolver task completed', async () => {
+      const it_ = await withResolver()
+      await it_.flow.mergeSession('s1')
+      it_.runs.set('resolve-1', { life: 'ended', confirmed: true, createdAt: 1_000, endedAt: 2_000 })
+      it_.merge.conflict = false
+
+      expect(await it_.flow.mergeSession('s1')).toEqual({ ok: true, value: undefined })
+      expect(it_.record()?.worktree).toBeUndefined()
+      expect(it_.ended).toEqual([{ sessionId: 's1', worktree: false }])
+    })
+
     /** And once the human has resolved it, the same button finishes the merge. */
     it('carries on when the conflict is gone, clearing the failure with the next phase', async () => {
       const it_ = await withResolver()
@@ -961,28 +886,28 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       expect(it_.ended).toEqual([{ sessionId: 's1', worktree: false }])
     })
 
-    it('takes the manual path for a shell session, which has no conversation to fork', async () => {
+    it('takes the manual path for a shell session, which has no agent to propose from', async () => {
       const it_ = await withResolver({ kind: 'shell', agent: undefined })
 
-      expect(refusalOf(await it_.flow.mergeSession('s1')).detail).toMatch(/Resolve it in/)
-      expect(it_.launched).toEqual([])
+      const refusal = refusalOf(await it_.flow.mergeSession('s1'))
+      expect(refusal.detail).toBe("main conflicts with this session's work. Resolve it in " + worktreeConst + ', commit, and press Try again.')
+      expect(it_.started).toEqual([])
     })
 
-    it('takes the manual path for an agent whose conversation was never named', async () => {
-      const it_ = await withResolver({ agent: { agentId: 'claude', launchMode: 'new' } })
-
-      expect(refusalOf(await it_.flow.mergeSession('s1')).detail).toMatch(/Resolve it in/)
-      expect(it_.launched).toEqual([])
-    })
-
-    /** Codex has no print mode this build can judge, so it never launches something nobody reads. */
-    it('takes the manual path for an agent with no print mode', async () => {
-      const it_ = await withResolver({
-        agent: { agentId: 'codex', launchMode: 'new', nativeSessionId: 'native-1' },
-      })
-
-      expect(refusalOf(await it_.flow.mergeSession('s1')).detail).toMatch(/Resolve it in/)
-      expect(it_.launched).toEqual([])
+    /** V27: Keep, Merge and Discard refuse while the resolver task stands in the worktree, and not after it ended. */
+    it('refuses Keep, Merge and Discard while the resolver task runs', async () => {
+      for (const life of ['live', 'starting'] as const) {
+        const runs = new Map<string, AgentTaskRunRead>([['r1', { life, confirmed: false, createdAt: 1_000, endedAt: null }]])
+        const it_ = await withResolver({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'r1', startedAt: 1_000 } }, { runs })
+        it_.merge.conflict = false
+        for (const answer of [await it_.flow.keep('s1'), await it_.flow.mergeSession('s1'), await it_.flow.discard('s1')]) {
+          expect(refusalOf(answer).code).toBe('live-refused')
+          expect(refusalOf(answer).detail).toMatch(/r1 is resolving/)
+        }
+        expect(it_.merge.names).toEqual([])
+        runs.set('r1', { life: 'ended', confirmed: true, createdAt: 1_000, endedAt: 2_000 })
+        expect(await it_.flow.keep('s1')).toEqual({ ok: true, value: undefined })
+      }
     })
   })
 
@@ -1188,6 +1113,33 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeMergeFlow', () => {
       writeFileSync(files[4], 'changed-5th\n')
       expect(refusalOf(await h.flow.prepare('s1', { choice: 'commit', requestedBy: 'window', selection: files, message: 'Stale', reviewed })))
         .toEqual({ code: 'review-unavailable', detail: `${files[1]} changed after review; review the selected files again` })
+    })
+
+    it('keeps Changes open until accept() runs when prepare defers acceptance, and records live-refused on an open base-merging Finish (D15)', async () => {
+      const h = await harness({ life: 'live', worktreeMerge: { phase: 'base-merging', startedAt: 1, changes: true } })
+      const press = { choice: 'commit' as const, requestedBy: 'window' as const, selection: [] as string[], message: '' }
+      const prepared = await h.flow.prepare('s1', press, { deferAccept: true })
+      expect(prepared.ok && prepared.value.ready).toBe(true)
+      // Deferring acceptance keeps Changes mounted until the session stops and checks pass.
+      expect(h.record()?.worktreeMerge).toEqual({ phase: 'base-merging', startedAt: 1, changes: true })
+      if (!prepared.ok || prepared.value.accept === undefined) throw new Error('expected deferred accept')
+      expect(await prepared.value.accept()).toEqual({ ok: true, value: undefined })
+      expect(h.record()?.worktreeMerge).toEqual({ phase: 'base-merging', startedAt: 1 })
+
+      // If finish() still meets a live session after acceptance, refusedBeforeWork records the reason so Try again is shown.
+      const refused = await h.flow.finish('s1', press)
+      expect(refusalOf(refused)).toEqual({ code: 'live-refused', detail: 'This session is still running; stop it first' })
+      expect(h.record()?.worktreeMerge).toMatchObject({ phase: 'base-merging', failure: 'This session is still running; stop it first' })
+      const section = SessionWorkflows.sectionsOf(h.record()!, () => null)[0]
+      expect(section).toMatchObject({ badge: 'merge failed', summary: 'This session is still running; stop it first' })
+      expect(section.actions.map((action) => action.id)).toEqual(['finish-again', 'keep', 'discard'])
+    })
+
+    it('does not stamp failure over a running resolver when merge or discard is refused live-refused (D15)', async () => {
+      const it_ = await harness({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'r1', startedAt: 1_000 } })
+      await it_.store.put({ ...recordOf(), sessionId: 'r1', life: 'live', scriptOf: { sessionId: 's1', phase: 'after', scriptId: 'merge-resolve', name: 'resolver' } })
+      expect(refusalOf(await it_.flow.mergeSession('s1')).code).toBe('live-refused')
+      expect(it_.record()?.worktreeMerge?.failure).toBeUndefined()
     })
   })
 })

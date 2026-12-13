@@ -202,4 +202,18 @@ describe('lib-orchestrator/projectSetup/worktreeConfig', () => {
     expect(written.ok).toBe(false)
     expect(readFileSync(configFile, 'utf8')).toBe(rawBefore)
   })
+
+  it('reads finishEnding from .worktree.json and refuses unknown values', async () => {
+    const absent = project({ setup: ['pnpm install'] })
+    expect(await WorktreeConfig.readFinishEnding(absent.projectRoot)).toEqual({ ok: true, value: null })
+    expect(WorktreeConfig.finishEndingSync(absent.projectRoot)).toBeNull()
+
+    const cont = project({ finishEnding: 'continue' })
+    expect(await WorktreeConfig.readFinishEnding(cont.projectRoot)).toEqual({ ok: true, value: 'continue' })
+    expect(WorktreeConfig.finishEndingSync(cont.projectRoot)).toBe('continue')
+
+    const bad = project({ finishEnding: 'later' })
+    expect((await WorktreeConfig.readFinishEnding(bad.projectRoot)).ok).toBe(false)
+    expect(WorktreeConfig.finishEndingSync(bad.projectRoot)).toBeNull()
+  })
 })

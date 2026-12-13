@@ -16,9 +16,8 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsGit', () => {
   it('names its own default and history baselines', () => {
     const adapter = new FileChangesVcsGit()
 
-    expect(adapter.defaultBaselineRef).to.deep.equal({ kind: 'git-head', revision: 'HEAD' })
-    expect(adapter.historyBaselineRef('abc123'))
-      .to.deep.equal({ kind: 'git-commit', revision: 'abc123' })
+    expect(adapter.defaultBaselineRef).toStrictEqual({ kind: 'git-head', revision: 'HEAD' })
+    expect(adapter.historyBaselineRef('abc123')).toStrictEqual({ kind: 'git-commit', revision: 'abc123' })
   })
 
   const created: string[] = []
@@ -217,10 +216,9 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsGit', () => {
     const result = await vcs.history(detected!, 10)
 
     if (!result.ok) throw new Error('history refused')
-    expect(result.value.map((group) => group.revision))
-      .to.deep.equal(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
-    expect(result.value.map((group) => group.author)).to.deep.equal(['Ada', 'Bob'])
-    expect(result.value.map((group) => group.message)).to.deep.equal(['first', 'second'])
+    expect(result.value.map((group) => group.revision)).toStrictEqual(['aaaaaaaaaaaa', 'bbbbbbbbbbbb'])
+    expect(result.value.map((group) => group.author)).toStrictEqual(['Ada', 'Bob'])
+    expect(result.value.map((group) => group.message)).toStrictEqual(['first', 'second'])
   })
 
   it('keeps the commits it could read when one of them fails', async () => {
@@ -241,9 +239,9 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsGit', () => {
 
     const result = await vcs.history(detected!, 10)
 
-    expect(result.ok).to.equal(true)
+    expect(result.ok).toBe(true)
     if (!result.ok) throw new Error('history refused')
-    expect(result.value.map((group) => group.revision)).to.deep.equal(['aaaaaaaaaaaa'])
+    expect(result.value.map((group) => group.revision)).toStrictEqual(['aaaaaaaaaaaa'])
   })
 
   it('returns commit metadata and changed paths, including old rename path', async () => {

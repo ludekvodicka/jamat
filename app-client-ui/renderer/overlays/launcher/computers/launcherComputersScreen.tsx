@@ -121,7 +121,7 @@ function directoryOf(node: TreeNode, session: SessionInfo | undefined): string
       if (session.worktree) return session.worktree.worktreePath
       switch (session.directory.mode)
       {
-        case "project": return session.directory.projectPath
+        case "project": return session.directory.cwd ?? session.directory.projectPath
         case "adHoc": return session.directory.path
         case "default": return ""
         default: throw new Error(`Unknown remote session directory: ${JSON.stringify(session.directory)}`)

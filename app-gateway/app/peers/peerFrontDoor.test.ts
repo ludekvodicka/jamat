@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { expect, test } from 'vitest'
 import { PeerFrontDoor, type PeerRequestFamily } from './peerFrontDoor'
 
 test('established input bypasses a slow operation while attach waits for earlier forwarded work', async () => {
@@ -11,10 +10,10 @@ test('established input bypasses a slow operation while attach waits for earlier
   const attach = door.run('attach', async () => { seen.push('attach') })
   const list = door.run('operation', async () => { seen.push('list') })
   await door.run('attached', async () => { seen.push('input') })
-  assert.deepEqual(seen, ['input', 'create'])
+  expect(seen).toStrictEqual(['input', 'create'])
   finish()
   await Promise.all([create, attach, list])
-  assert.deepEqual(seen, ['input', 'create', 'created', 'attach', 'list'])
+  expect(seen).toStrictEqual(['input', 'create', 'created', 'attach', 'list'])
 })
 
 test('views keep their bound while close and attached traffic run immediately', async () => {
@@ -27,15 +26,15 @@ test('views keep their bound while close and attached traffic run immediately', 
   const pending = Array.from({ length: 16 }, () => door.run('view', async () => { views++; await wait }))
   await door.run('view', async () => { views++ }, { overflow: () => { overflow++ } })
   await door.run('view', async () => { closed = true }, { closeView: true })
-  assert.equal(views, 16)
-  assert.equal(overflow, 1)
-  assert.equal(closed, true)
+  expect(views).toBe(16)
+  expect(overflow).toBe(1)
+  expect(closed).toBe(true)
   finish()
   await Promise.all(pending)
   await door.run('view', async () => { views++ })
-  assert.equal(views, 17)
+  expect(views).toBe(17)
 })
 
 test('an unknown family throws', () => {
-  assert.throws(() => new PeerFrontDoor().run('unknown' as PeerRequestFamily, async () => {}), /Unknown peer request family/)
+  expect(() => new PeerFrontDoor().run('unknown' as PeerRequestFamily, async () => {})).toThrow(/Unknown peer request family/)
 })

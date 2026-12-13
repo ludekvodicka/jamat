@@ -1,14 +1,15 @@
 import { constants } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile } from 'node:fs/promises'
-import { join, resolve } from 'node:path'
+import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm } from 'node:fs/promises'
+import { dirname, join, resolve } from 'node:path'
 
 import { ErrnoCode } from '../../shared/errnoCode'
 import { PathCompare } from '../../shared/pathCompare'
 import { SvnCommitGate } from '../../svn/svnCommitGate'
 
 import type { SvnConflictApply, SvnConflictFact, SvnConflictJournal, SvnConflictKind, SvnConflictOption, SvnConflictRead, SvnErrorCode, SvnItemRow, SvnResult } from '../../svn/svn.types'
-import type { SvnConflictResolutions } from '../../svn/svnConflictResolutions'
+import { SvnConflictResolutions } from '../../svn/svnConflictResolutions'
+import { SvnTextResolution } from '../../svn/svnTextResolution'
 import { SvnConflictShapes } from '../../svn/svnConflictShapes'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { SessionRecord, SessionRecordConflictMemory, SvnActionConflictEntry, SvnActionConflictSet, SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
@@ -25,7 +26,6 @@ import { SvnConflictGuard, type SvnGuardFinding } from './svnConflictGuard'
 import { SvnConflictIdentity } from './svnConflictIdentity'
 import { SvnConflictWords } from './svnConflictWords'
 import { SvnMergerLauncher } from './svnMergerLauncher'
-import type { SvnResolverPort } from './svnResolverLauncher'
 
 export interface SvnConflictFlowDeps {
   svn: Pick<SvnWorktreeManager, 'conflictSet' | 'logOf' | 'changes' | 'hashes' | 'baseAbove'>
@@ -39,9 +39,6 @@ export interface SvnConflictFlowDeps {
   savedDirectoryOf: (actionId: string) => string
   /** The paths among these whose file still holds a conflict marker line. */
   withMarkers: (root: string, paths: readonly string[]) => Promise<string[]>
-  /** Why no Claude merger can run on this machine, or null. */
-  unavailable: () => string | null
-  cli: SvnResolverPort['cli']
   now: () => number
 }
 
@@ -63,6 +60,10 @@ export type SvnConflictJournalNote = (path: string, journal: SvnConflictJournal,
 /** Called before each option the step runs, so the session's step can name it. */
 export type SvnConflictFixing = (fix: { path: string; option: SvnConflictOption; index: number; count: number }) => void
 
+/** A saved side of a settled file the person may put back over a merger's decision (D16). */
+export type SvnOverrideSide = 'mine' | 'incoming'
+export interface SvnOverrideOption { option: SvnOverrideSide; label: string }
+
 type SvnConflictReadFailure = { ok: false; code: SvnErrorCode; detail: string; set?: SvnActionConflictSet }
 
 /**
@@ -83,8 +84,6 @@ export class SvnConflictFlow {
   private readonly resolutions: SvnConflictFlowDeps['resolutions']
   private readonly savedDirectoryOf: (actionId: string) => string
   private readonly withMarkers: SvnConflictFlowDeps['withMarkers']
-  private readonly unavailable: () => string | null
-  private readonly cli: SvnConflictFlowDeps['cli']
   private readonly now: () => number
 
   constructor(deps: SvnConflictFlowDeps) {
@@ -94,8 +93,6 @@ export class SvnConflictFlow {
     this.resolutions = deps.resolutions
     this.savedDirectoryOf = deps.savedDirectoryOf
     this.withMarkers = deps.withMarkers
-    this.unavailable = deps.unavailable
-    this.cli = deps.cli
     this.now = deps.now
   }
 
@@ -207,16 +204,8 @@ export class SvnConflictFlow {
   async brief(parent: SessionRecord, action: SessionRecordSvnAction): Promise<SvnResult<SessionRecordSvnAction>> {
     const set = action.conflictSet
     if (action.kind !== 'finish' || set === undefined || !set.entries.some(SvnMergerLauncher.forAgent)) return { ok: true, value: action }
-    const cli = this.cli()
-    if (!cli.ok) return { ok: false, code: 'svn-failed', detail: `the merger's brief could not name the Jamat CLI (${cli.detail})` }
     const log = await this.svn.logOf(action.root, set.baseRevision + 1, set.revision)
-    const text = SvnMergerLauncher.briefOf({
-      title: parent.title,
-      root: action.root,
-      set,
-      log: log.ok ? log.value : [],
-      cli: cli.command,
-    })
+    const text = SvnMergerLauncher.briefOf({ title: parent.title, root: action.root, set, log: log.ok ? log.value : [] })
     const written = await this.briefs.writeMergeBrief(parent.sessionId, action.actionId, text)
     if (!written.ok) return { ok: false, code: 'svn-failed', detail: `the merger's brief could not be written (${written.detail})` }
     return { ok: true, value: { ...action, mergeBrief: this.briefs.mergeBriefPathOf(parent.sessionId, action.actionId) } }
@@ -290,8 +279,9 @@ export class SvnConflictFlow {
   /**
    * No rule left in a fresh set: the guards over what svn shows now, and a conflict the set does not
    * hold yet joins it for the person. Nothing open: settled. A path an agent may settle, a diverged file
-   * too, goes to the merger when no merger ran on this set and Claude runs here; the others wait for
-   * the person meanwhile. A guard finding, or no merger: the whole rest waits for the person.
+   * too, goes to the merger when no merger ran on this set; whether an agent task can take it is the
+   * merger's start to find out (D15). The others wait for the person meanwhile. A guard finding: the
+   * whole rest waits for the person.
    */
   private async afterRules(action: SessionRecordSvnAction, set: SvnActionConflictSet): Promise<SvnConflictStep> {
     const read = await this.svn.conflictSet(action.root, set.baseRevision)
@@ -308,15 +298,12 @@ export class SvnConflictFlow {
     const checked = findings.length === 0 ? next : SvnConflictFlow.reopened(next, findings)
     if (!SvnConflictFlow.unsettled(checked) && findings.length === 0) return { kind: 'settled', action: { ...action, conflictSet: checked } }
     const forAgent = checked.entries.some(SvnMergerLauncher.forAgent)
-    const unavailable = forAgent ? this.unavailable() : null
     // A set with paths the record does not list never goes to a merger: its last call could not end it.
-    if (findings.length === 0 && forAgent && checked.more === 0 && action.merger?.setAt !== checked.readAt && unavailable === null)
+    if (findings.length === 0 && forAgent && checked.more === 0 && action.merger?.setAt !== checked.readAt)
       return { kind: 'merge', action: { ...action, conflictSet: SvnConflictFlow.toAgent(checked) } }
     const waiting = SvnConflictFlow.toPerson(checked)
     const reason = SvnConflictWords.reasonOf(waiting, SvnConflictFlow.checkAgainConst)
-    const why = findings.length > 0 ? `${SvnConflictWords.guardOf(findings)}; ${reason}`
-      : unavailable !== null ? `${reason} (no merger runs here: ${unavailable})`
-      : reason
+    const why = findings.length > 0 ? `${SvnConflictWords.guardOf(findings)}; ${reason}` : reason
     return { kind: 'needs', action: { ...action, conflictSet: waiting }, need: 'conflict', reason: why }
   }
 
@@ -345,7 +332,7 @@ export class SvnConflictFlow {
     if (!open && guards.length === 0 && findings.length === 0) return { kind: 'settled', action: { ...after, conflictSet: checked } }
     // Resolve with agent: the person's press starts a merger on what is left, whatever ran on the set.
     if (agentPress && open && guards.length === 0 && findings.length === 0 && checked.more === 0
-      && checked.entries.some(SvnMergerLauncher.forAgent) && this.unavailable() === null)
+      && checked.entries.some(SvnMergerLauncher.forAgent))
       return { kind: 'merge', action: { ...after, conflictSet: SvnConflictFlow.toAgent({ ...checked, waited: undefined }) } }
     const waiting = SvnConflictFlow.toPerson(checked)
     const left = waiting.entries.filter((entry) => entry.state !== 'settled').length + waiting.more
@@ -495,7 +482,9 @@ export class SvnConflictFlow {
    * the person (window or CLI) or, in a Finish, by the merger. It settles the entry with the option
    * through the executor, which saves first and journals its steps (`noteJournal` writes each on the
    * record before the next starts); the same-name files a keep-both left differing become `diverged`
-   * entries. A loss of incoming work is the person's alone, in the window, confirmed. The action never
+   * entries. An agent may choose any admitted option, a loss of incoming work too: Jamat saved both sides
+   * first, and the person approves the result in the review (2026-12-04). A person outside the window
+   * keeps to the lossless options, and in the window confirms a loss of incoming work. The action never
    * goes on by itself: Check again does, or for an UPDATE its Update press. The answer is the action
    * to write, or the refusal.
    */
@@ -525,14 +514,13 @@ export class SvnConflictFlow {
       return { ok: false, code: 'invalid-spec', detail: `${request.path} is settled already` }
     if (!entry.options.includes(request.option))
       return { ok: false, code: 'invalid-spec', detail: `${request.path} admits ${entry.options.join(', ') || 'no option'}, not ${request.option}` }
-    const delegated = entry.agentAuthorized === true && (request.by === 'agent' || request.by === 'merger')
-    if ((request.by === 'agent' || request.by === 'merger' || request.requestedBy !== 'window')
-      && !delegated
+    const agent = request.by === 'agent' || request.by === 'merger'
+    if (!agent && request.requestedBy !== 'window'
       && !SvnConflictShapes.agentOption(entry.shape, entry.kind, request.option, entry.facts.properties))
       return { ok: false, code: 'person-only', detail: `${request.option} on ${request.path} requires the person to inspect and resolve this ${SvnConflictWords.conflictWordOf(entry)}` }
     const loses = SvnConflictShapes.lossOf(request.option) === 'incoming'
       || request.option === 'merged' && (entry.kind === 'property' || entry.kind === 'tree')
-    if (loses && !(request.requestedBy === 'window' && request.confirm) && !delegated)
+    if (loses && !(request.requestedBy === 'window' && request.confirm) && !agent)
       return { ok: false, code: 'person-only', detail: `${request.option} on ${request.path} drops what the other commit brought in; only you can choose it, in the window, with a confirmation` }
     const settled = await this.settle(action, set, entry, request.option, request.by, loses, (journal) => noteJournal(entry.path, journal, entry.kind))
     // A locked working copy is no step to resume: its detail says what the person does first.
@@ -556,6 +544,79 @@ export class SvnConflictFlow {
     return {
       ok: true,
       value: { action: { ...action, conflictSet: checked, ...action.needs === undefined ? {} : { needs: { ...action.needs, reason } } }, state, left },
+    }
+  }
+
+  /**
+   * The sides of a settled entry the person may choose instead of the merger's decision: a file side
+   * for `text` and `diverged`; none for `property` and `tree`, which the person changes in a terminal.
+   */
+  static overrideSidesOf(entry: Pick<SvnActionConflictEntry, 'kind'>): readonly SvnOverrideOption[] {
+    const kind = entry.kind
+    switch (kind) {
+      case 'text': case 'diverged': return (['mine', 'incoming'] as const).map((side) => ({ option: side, label: SvnConflictWords.sideLabelOf(side) }))
+      case 'property': case 'tree': return []
+      default: throw new Error(`Unknown conflict kind: ${JSON.stringify(kind satisfies never)}`)
+    }
+  }
+
+  /**
+   * The person's override of one path the merger settled: its saved side copied over the worktree
+   * file. Only a `text` or `diverged` entry the merger settled has a file side; the caller holds the
+   * worktree lease and accepts the change as Jamat's.
+   */
+  async override(action: SessionRecordSvnAction, entry: SvnActionConflictEntry, side: SvnOverrideSide): Promise<SessionsOpResult<{ path: string }>> {
+    if (entry.state !== 'settled' || entry.by !== 'merger') return { ok: false, code: 'invalid-spec', detail: `${entry.path} was not settled by the merger` }
+    const copy = await this.savedSideOf(action.actionId, entry, side)
+    if (copy === null) return { ok: false, code: 'invalid-spec', detail: `${entry.kind} conflicts keep no file side; change ${entry.path} in the terminal` }
+    const target = SvnConflictFlow.inside(action.root, entry.path)
+    try {
+      const present = await lstat(target).catch((error: unknown) => { if (ErrnoCode.of(error) === 'ENOENT') return null; throw error })
+      if (present?.isSymbolicLink()) return { ok: false, code: 'invalid-spec', detail: `Resolve the linked file ${entry.path} in an SVN client` }
+      const realRoot = await realpath(action.root)
+      const realTarget = await realpath(present === null ? dirname(target) : target).catch((error: unknown) => {
+        if (present === null && ErrnoCode.of(error) === 'ENOENT') return null
+        throw error
+      })
+      if (realTarget === null) return { ok: false, code: 'invalid-spec', detail: `The directory of ${entry.path} is missing in ${action.root}` }
+      if (!PathCompare.isInside(realRoot, realTarget)) return { ok: false, code: 'invalid-spec', detail: `Resolve the linked file ${entry.path} in an SVN client` }
+      const wc = await SvnTextResolution.rootOf(action.root, entry.path).catch(() => null)
+      const temporary = wc === null ? `${target}.jamat-${randomUUID()}.tmp` : join(wc, '.svn', 'tmp', `jamat-${randomUUID()}.tmp`)
+      try {
+        if (wc !== null) await mkdir(dirname(temporary), { recursive: true })
+        await copyFile(copy, temporary)
+        await rename(temporary, target)
+      } finally { await rm(temporary, { force: true }) }
+    } catch (error) {
+      const code = ErrnoCode.of(error)
+      if (code === 'ENOENT') return { ok: false, code: 'invalid-spec', detail: `The saved ${side} side of ${entry.path} is missing at ${copy}` }
+      if (code === 'EBUSY' || code === 'EPERM' || code === 'EACCES')
+        return { ok: false, code: 'locked', detail: `${entry.path} is open in another program or read-only; close it, then choose again` }
+      throw error
+    }
+    return { ok: true, value: { path: entry.path } }
+  }
+
+  /** The saved file of one side, or null for a kind without file sides or a text conflict whose sides were never named. */
+  private async savedSideOf(actionId: string, entry: SvnActionConflictEntry, side: SvnOverrideSide): Promise<string | null> {
+    const savedDir = this.resolutionDirectory(actionId, entry)
+    const kind = entry.kind
+    switch (kind) {
+      case 'text': {
+        const sides = await SvnTextResolution.savedSidesOf(savedDir, entry.path)
+        return sides === null ? null : SvnConflictFlow.sideOf(side, sides.mine, sides.theirs)
+      }
+      case 'diverged': return SvnConflictFlow.sideOf(side, join(savedDir, ...entry.path.split('/')), SvnConflictResolutions.divergedIncomingOf(savedDir, entry.path))
+      case 'property': case 'tree': return null
+      default: throw new Error(`Unknown conflict kind: ${JSON.stringify(kind satisfies never)}`)
+    }
+  }
+
+  private static sideOf<T>(side: SvnOverrideSide, mine: T, incoming: T): T {
+    switch (side) {
+      case 'mine': return mine
+      case 'incoming': return incoming
+      default: throw new Error(`Unknown conflict side: ${JSON.stringify(side satisfies never)}`)
     }
   }
 

@@ -7,6 +7,7 @@ import { TerminalTargetCodec } from '../../../lib-orchestrator/clientApi/termina
 import { ServiceIpcBase } from '../../../lib-orchestrator/clientApi/serviceIpcBase'
 import type { ServiceCaller } from '../../../lib-orchestrator/clientApi/serviceTransport.types'
 import type { TabControlBroker } from './tabControlBroker'
+import type { TabControlTaskRef } from '../../../lib-orchestrator/clientApi/tabControl'
 
 type SessionItems = Pick<SessionViewItemsStore, 'page'> & { open(owner: string, sessionId: string, body: SessionViewOpenRequest): Promise<SessionOpen> }
 
@@ -48,9 +49,7 @@ export class ServiceTabRequestsIpc extends ServiceIpcBase<typeof ServiceTabReque
       else if (target.kind === 'remote') decoded = TerminalTargetCodec.read({ target })
       else throw new Error('Invalid task target')
       if (!decoded || typeof title !== 'string' || title.length > 400) throw new Error('Invalid task target')
-      const parsed = RemoteSessionSchemas.sharedOpen.parse({ openId: 'validate-task', item: { kind: 'task', task } })
-      if (parsed.item.kind !== 'task') throw new Error('Invalid task reference')
-      const result = await this.controlBroker.openSessionTask(decoded.target, parsed.item.task, title)
+      const result = await this.controlBroker.openSessionTask(decoded.target, ServiceTabRequestsIpc.taskOf(task), title)
       if (!result.ok) throw new Error(result.error.detail)
     })
     this.register('tabs:project-review', (event, target, input, itemKey, openId) => {
@@ -79,5 +78,18 @@ export class ServiceTabRequestsIpc extends ServiceIpcBase<typeof ServiceTabReque
     const windowId = this.ownerIdOf(caller)
     if (windowId === null) throw new Error('Unknown or closing workspace renderer')
     return windowId
+  }
+
+  /** A shared task reference, or this window's agent task, which the shared schema leaves out on purpose (D18). */
+  private static taskOf(task: unknown): TabControlTaskRef {
+    if (typeof task === 'object' && task !== null && (task as { kind?: unknown }).kind === 'agent-task') {
+      const keys = Object.keys(task)
+      const taskId = (task as { taskId?: unknown }).taskId
+      if (keys.length !== 2 || typeof taskId !== 'string' || taskId.length === 0 || taskId.length > 256) throw new Error('Invalid agent task reference')
+      return { kind: 'agent-task', taskId }
+    }
+    const parsed = RemoteSessionSchemas.sharedOpen.parse({ openId: 'validate-task', item: { kind: 'task', task } })
+    if (parsed.item.kind !== 'task') throw new Error('Invalid task reference')
+    return parsed.item.task
   }
 }

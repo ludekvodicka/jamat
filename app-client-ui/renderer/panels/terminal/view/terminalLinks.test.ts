@@ -44,9 +44,9 @@ describe("app-client-ui/renderer/panels/terminal/view/terminalLinks", () =>
   it("sends the link the desktop way instead of leaving it to xterm", async () =>
   {
     activate("https://opentofu.org/docs/cli/commands/plan/")
-    await vi.waitFor(() => expect(opened).to.have.length(1))
+    await vi.waitFor(() => expect(opened).toHaveLength(1))
 
-    expect(opened).to.deep.equal(["https://opentofu.org/docs/cli/commands/plan/"])
+    expect(opened).toStrictEqual(["https://opentofu.org/docs/cli/commands/plan/"])
   })
 
   it("says so when the open was refused rather than failing in silence", async () =>
@@ -74,6 +74,6 @@ describe("app-client-ui/renderer/panels/terminal/view/terminalLinks", () =>
   /** xterm never hands a non-http link to this handler, and main refuses one if it ever did. */
   it("receives only http links, because the option that would widen it stays off", () =>
   {
-    expect(TerminalLinks.handlerConst.allowNonHttpProtocols ?? false).to.equal(false)
+    expect(TerminalLinks.handlerConst.allowNonHttpProtocols ?? false).toBe(false)
   })
 })

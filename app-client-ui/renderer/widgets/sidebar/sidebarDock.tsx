@@ -30,7 +30,8 @@ export function SidebarDock(props: {
 
   return (
     <aside
-      className={`jamat-sidebar jamat-sidebar--${side}${props.hidden ? " jamat-sidebar--hidden" : ""}`}
+      className={`jamat-sidebar jamat-sidebar--${side}${props.hidden ? " jamat-sidebar--hidden" : ""}${
+        props.width < 270 ? " jamat-sidebar--narrow" : ""}`}
       style={{ width: props.width }}
       aria-label={props.title}
       aria-hidden={props.hidden}

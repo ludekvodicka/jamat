@@ -41,6 +41,24 @@ describe("app-client-ui/renderer/overlays/launcher/create/createScreenModel", ()
     expect(CreateScreenModel.accountReasonOf(exhausted)).toBe("No account has free quota")
   })
 
+  it("preselects a recommended quota route and starts its own agent on its model, without an account", () =>
+  {
+    const route: AccountView = { ...secondAccount, accountId: "antigravity", label: "Antigravity",
+      route: { agentId: "antigravity", model: "claude-opus-5-5-high" }, defaultChoice: { noFreeAccount: false, resetsAt: null },
+      quota: { sessionUsedPercent: 19, weeklyUsedPercent: 10, weeklyResetsAt: null } }
+    const opened = CreateScreenModel.opened({ mode: "adHoc", path: "Q:/fixture" }).state
+    const ready = CreateScreenModel.transition(opened, { input: "accountsLoaded", remoteEndpointId: null,
+      accounts: [{ ...mainAccount, defaultChoice: { noFreeAccount: false, resetsAt: null } }, route] }).state
+    expect(ready.accountId).toBe("antigravity")
+    expect(CreateScreenModel.accountNoteOf(route)).toBe("recommended · 5h 19% · W 10% · runs claude-opus-5-5-high")
+    expect(CreateScreenModel.specOf(ready, null).agent).toEqual({ agentId: "antigravity", mode: "new", model: "claude-opus-5-5-high" })
+    const main = CreateScreenModel.transition(ready, { input: "chooseAccount", accountId: "main" }).state
+    expect(CreateScreenModel.specOf(main, null).agent).toEqual({ agentId: "claude", mode: "new", accountId: "main" })
+    const plain = CreateScreenModel.transition(opened, { input: "accountsLoaded", remoteEndpointId: null,
+      accounts: [{ ...mainAccount, defaultChoice: { noFreeAccount: false, resetsAt: null } }, { ...route, defaultChoice: undefined }] }).state
+    expect(plain.accountId).toBe("main")
+  })
+
   it("notes each account card with the recommendation and its used share, and gives the chosen account its own reset", () =>
   {
     const second = { ...secondAccount, defaultChoice: { noFreeAccount: false, resetsAt: "2026-11-19T20:00:00Z" },
@@ -1437,5 +1455,18 @@ private constructor(step: CreateScreenStep)
       expect(CreateScreenModel.shortcutInputOf({ ...remoteWithAccounts, field: "model" }, "2"))
         .toEqual({ input: "chooseModel", modelId: "opus" })
     })
+  })
+
+  it("appends agentLanguage once to the referencePromptOf instruction paragraph before referenceText", () =>
+  {
+    const referenceText = "AppJamatV3 session\njamat session id: \"s-1\""
+    const plain = CreateScreenModel.referencePromptOf(referenceText)
+    expect(CreateScreenModel.referencePromptOf(referenceText, undefined)).toBe(plain)
+    expect(CreateScreenModel.referencePromptOf(referenceText, "")).toBe(plain)
+
+    const withCzech = CreateScreenModel.referencePromptOf(referenceText, "Czech")
+    const sentence = "Write to the person in Czech; code, commits, tickets and documents follow the project's language rules."
+    expect(withCzech).toContain(` ${sentence}\n\n${referenceText}`)
+    expect(withCzech.split(sentence)).toHaveLength(2)
   })
 })

@@ -6,10 +6,10 @@ export class SnapinViewStore extends SnapshotStore<SnapinView>
 {
   readonly catalog: ReturnType<typeof SnapinViewStore.readCatalog>
 
-  constructor(kind: string)
+  constructor(kind: string, scope?: string)
   {
     super("The snap-in", {
-      read: () => AppControl.value("snapins.view", { kind }),
+      read: () => AppControl.value("snapins.view", scope === undefined ? { kind } : { kind, scope }),
       subscribe: (onChanged) => window.appClient.onSnapinsChanged((event) => { if (event.kind === kind) onChanged() }),
       reportError: (message) => console.error(message),
     })

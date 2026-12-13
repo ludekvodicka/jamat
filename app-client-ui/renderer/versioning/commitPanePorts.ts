@@ -6,6 +6,7 @@ import type {
   VersioningSettingsValue,
 } from "../../shared/versioningSettings"
 import { AppControl } from "../ipc/appControl"
+import type { CommitActionsPort } from "./commitActionsList"
 
 /**
  * Review decisions require an admitted human workspace. Settings and confirmation remain local to
@@ -25,6 +26,8 @@ export interface CommitPanePorts {
   releaseFile: AppClientUiBridge["fileViewer"]["release"]
   subscribe: AppClientUiBridge["onCommitChanged"]
   reportError: (message: string) => void
+  /** This computer's commit actions; absent for a review of another computer, which shows none. */
+  commitActions?: CommitActionsPort
 }
 
 /**
@@ -93,6 +96,13 @@ export class CommitPaneBridge
       releaseFile: window.appClient.fileViewer.release,
       subscribe: window.appClient.onCommitChanged,
       reportError: (message) => AppClientUiReport.error(message),
+      commitActions: {
+        read: (sessionId, scopeRoot) => AppControl.value("commitActions.read", scopeRoot === null ? { sessionId } : { sessionId, scopeRoot }),
+        check: (sessionId, scopeRoot, actionId, checked) => AppControl.value("commitActions.check", { sessionId, scopeRoot, actionId, checked }),
+        checkChoice: (sessionId, scopeRoot, actionId, choiceId, checked) =>
+          AppControl.value("commitActions.checkChoice", { sessionId, scopeRoot, actionId, choiceId, checked }),
+        retry: (runId, actionId) => AppControl.value("commitActions.retry", { runId, actionId }),
+      },
     }
   }
 }

@@ -69,6 +69,29 @@ describe("app-client-ui/renderer/panels/terminal/limitRecovery/limitRecoveryPane
     expect(view.getByText("The switch is already running")).toBeTruthy()
   })
 
+  it("offers a waiting session the hand-off to Claude only when the tab can make it", () =>
+  {
+    const waiting: SessionLimitRecoveryInfo = { state: "waiting", limit: limitConst, wakeAt: null, nextAccount: null }
+    expect(LimitRecoveryText.of(waiting, nowConst, true)).toMatchObject({
+      lines: ["Every account is exhausted.", "No reset time is known yet; Jamat continues when an account has quota again.", "It resets in 1h 30m.",
+        "Continue in Claude opens a new Claude session that reads this conversation; this session then stops waiting."],
+      buttons: [{ action: "continueInClaude", label: "Continue in Claude…" }, { action: "cancel", label: "Cancel" }] })
+    expect(LimitRecoveryText.of(waiting, nowConst).buttons).toEqual([{ action: "cancel", label: "Cancel" }])
+    expect(LimitRecoveryText.of({ state: "countdown", limit: limitConst, reason: "resume", target: limitConst.account,
+      deadlineAt: nowConst + 60_000 }, nowConst, true).buttons.map((button) => button.action)).toEqual(["now", "cancel"])
+  })
+
+  it("runs the hand-off itself, not through the recovery, and shows its refusal", async () =>
+  {
+    const acts: LimitRecoveryAction[] = []
+    const view = render(<LimitRecoveryPanel info={{ state: "waiting", limit: limitConst, wakeAt: null, nextAccount: null }}
+      act={(action) => { acts.push(action); return Promise.resolve(null) }}
+      continueInClaude={() => Promise.resolve("The switch is already running")} />)
+    await act(() => { fireEvent.click(view.getByRole("button", { name: "Continue in Claude…" })); return Promise.resolve() })
+    expect(acts).toEqual([])
+    expect(view.getByText("The switch is already running")).toBeTruthy()
+  })
+
   it("draws no buttons on a remote tab", () =>
   {
     const view = render(<LimitRecoveryPanel info={{ state: "waiting", limit: limitConst, wakeAt: null, nextAccount: null }} />)

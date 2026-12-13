@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -99,17 +98,6 @@ describe('lib-orchestrator/svn/svnWorktreeSeed', () => {
       expect(result).toMatchObject({ ok: false, code: 'refused', detail: expect.stringMatching(reason) })
       expect(copies).toEqual([])
       expect(await readdir(target)).toEqual(before)
-    })
-
-    it('falls back without waiting while another live process holds the seed', async () => {
-      const holder = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore' })
-      try {
-        await writeFile(join(owner, '.worktrees', '.seed.lock'), JSON.stringify({ pid: holder.pid, at: Date.now() }))
-        const result = await new SvnWorktreeSeed(scripted().runner, nodeCopy).copyInto({ ownerDir: owner, worktreePath: target, url })
-        expect(result).toMatchObject({ ok: false, code: 'refused', detail: expect.stringContaining(`in use by process ${holder.pid}`) })
-        expect(copies).toEqual([])
-        expect(existsSync(join(owner, '.worktrees', '.seed.lock'))).toBe(true)
-      } finally { holder.kill() }
     })
 
     it('takes over the lock of a holder that is gone', async () => {

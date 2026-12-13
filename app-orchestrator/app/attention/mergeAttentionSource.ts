@@ -1,3 +1,4 @@
+import type { AgentTaskInfo } from '../../../lib-orchestrator/agentTasks/agentTasksApi.types'
 import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import type { TabRequestPort } from '../../../lib-orchestrator/shared/tabRequestPort.types'
 import { FinishAttention } from '../sessions/finishAttention'
@@ -8,6 +9,8 @@ export interface MergeAttentionSourcePorts {
   tabs: Pick<TabRequestPort, 'panelsOfSession'>
   openWorkflow(sessionId: string, tabTitle: string): Promise<string | null>
   showSession(sessionId: string, tabTitle: string): Promise<string | null>
+  /** The agent tasks of this computer; a live Git merge resolver task stands for its session's merge wait. */
+  agentTasks?(): readonly Pick<AgentTaskInfo, 'kind' | 'parentSessionId' | 'endedAt'>[]
 }
 
 /**
@@ -34,7 +37,8 @@ export class MergeAttentionSource implements AttentionSource {
         continue
       }
       if (session.merge !== undefined && (session.merge.phase === 'resolving' || session.merge.failure !== undefined)) {
-        items.push(this.fromGitMerge(session, snapshot.sessions))
+        // While its resolver task runs the person has nothing to do here; when it waits on them, its own item says so (V26).
+        if (!this.resolverTaskLive(session.sessionId)) items.push(this.fromGitMerge(session, snapshot.sessions))
         continue
       }
       if (MergeAttentionSource.hasWaitingMergeAction(session)) {
@@ -44,6 +48,7 @@ export class MergeAttentionSource implements AttentionSource {
           sessionId: session.sessionId,
           panelId: this.panelIdOf(session.sessionId),
           title: session.tabTitle,
+          endsByPersonOnly: true,
           show: () => this.ports.openWorkflow(session.sessionId, session.tabTitle),
         })
       }
@@ -71,6 +76,7 @@ export class MergeAttentionSource implements AttentionSource {
       sessionId: session.sessionId,
       panelId: this.panelIdOf(session.sessionId),
       title: session.tabTitle,
+      endsByPersonOnly: true,
       show: () => this.ports.openWorkflow(session.sessionId, session.tabTitle),
     }
   }
@@ -99,6 +105,11 @@ export class MergeAttentionSource implements AttentionSource {
         ? this.ports.openWorkflow(session.sessionId, session.tabTitle)
         : this.ports.showSession(session.sessionId, session.tabTitle),
     }
+  }
+
+  private resolverTaskLive(sessionId: string): boolean {
+    return (this.ports.agentTasks?.() ?? []).some((task) =>
+      task.kind === 'git-merge-resolver' && task.parentSessionId === sessionId && task.endedAt === null)
   }
 
   private panelIdOf(sessionId: string): string | null {

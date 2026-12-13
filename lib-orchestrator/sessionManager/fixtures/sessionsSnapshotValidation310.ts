@@ -115,6 +115,7 @@ export class SessionsSnapshotValidation310 {
     if (directory === null) return false
     else if (directory.mode === 'project')
       return typeof directory.categoryId === 'string' && typeof directory.projectPath === 'string'
+        && (directory.cwd === undefined || typeof directory.cwd === 'string')
     else if (directory.mode === 'adHoc') return typeof directory.path === 'string'
     else if (directory.mode === 'default') return true
     else return false

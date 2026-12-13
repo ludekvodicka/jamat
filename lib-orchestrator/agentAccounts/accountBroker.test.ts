@@ -2,21 +2,33 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
-import type { AccountCallerEntry, AccountUsageEntry } from './accountBrokerApi.types'
+import type { AccountBrokerProvider, AccountCallerEntry, AccountUsageEntry } from './accountBrokerApi.types'
 import { AccountCallerLog } from './broker/accountCallerLog'
 import { AccountBroker } from './accountBroker'
 import { AccountProblem } from './accountProblem'
 import type { AccountView } from './agentAccountsApi.types'
 import type { DefaultAccountChoice } from './defaultAccount'
 
-const view = (accountId: string, key: string, tier: string): AccountView => ({ agentId: 'claude', accountId, label: accountId === 'main' ? 'Main' : 'Work',
-  isMain: accountId === 'main', state: 'active', identity: { key, label: key }, profileProblem: null, capacity: { weight: 5, tier } })
-const views = [view('main', 'org/main@example.test', 'default_claude_max_20x'), view('work', 'org/work@example.test', 'default_claude_max_5x')]
+const view = (accountId: string, key: string, tier: string, agentId: AccountBrokerProvider = 'claude'): AccountView => ({
+  agentId, accountId, label: accountId === 'main' ? 'Main' : 'Work',
+  isMain: accountId === 'main', state: 'active', identity: { key, label: key }, profileProblem: null, capacity: { weight: 5, tier },
+})
+const views = [
+  view('main', 'org/main@example.test', 'default_claude_max_20x'),
+  view('work', 'org/work@example.test', 'default_claude_max_5x'),
+  view('main', 'person@example.test', 'Pro', 'antigravity'),
+]
 
-function brokerOf(choice: DefaultAccountChoice, options: { mainConfigDir?: string | null; launchEnv?: () => Promise<Record<string, string>>
-  log?: AccountCallerLog; reportCommand?: string | null; usageFails?: boolean } = {}) {
-  const accounts = { list: vi.fn(async () => views), defaultAccount: vi.fn(async () => choice),
-    launchEnv: vi.fn(options.launchEnv ?? (async () => ({ CLAUDE_CONFIG_DIR: 'C:/accounts/claude/work' }))) }
+function brokerOf(
+  choice: DefaultAccountChoice | ((provider: AccountBrokerProvider) => DefaultAccountChoice),
+  options: { mainConfigDir?: string | null; launchEnv?: (provider: AccountBrokerProvider, accountId: string) => Promise<Record<string, string>>
+  log?: AccountCallerLog; reportCommand?: string | null; usageFails?: boolean; views?: readonly AccountView[] } = {},
+) {
+  const accounts = {
+    list: vi.fn(async () => options.views ?? views),
+    defaultAccount: vi.fn(async (provider: AccountBrokerProvider) => typeof choice === 'function' ? choice(provider) : choice),
+    launchEnv: vi.fn(options.launchEnv ?? (async () => ({ CLAUDE_CONFIG_DIR: 'C:/accounts/claude/work' }))),
+  }
   const entries: AccountCallerEntry[] = []
   const logged = vi.fn()
   const reported = vi.fn()
@@ -26,7 +38,9 @@ function brokerOf(choice: DefaultAccountChoice, options: { mainConfigDir?: strin
   const broker = new AccountBroker({ accounts, mainConfigDir: options.mainConfigDir ?? null,
     log: options.log ?? { append: async entry => { entries.push(entry) }, view: async now => ({ capturedAt: now, windowDays: 30, callers: [], recent: [] }) },
     usage: { append: async entry => { if (options.usageFails) throw new Error('disk full'); usage.push(entry) } },
-    reportCommand: (request, accountId) => options.reportCommand === undefined ? `report ${request.caller} ${request.purpose} ${accountId}` : options.reportCommand,
+    reportCommand: (request, accountId, provider) => options.reportCommand === undefined
+      ? `report ${request.caller} ${request.purpose} ${accountId}${provider === 'claude' ? '' : ` --provider ${provider}`}`
+      : options.reportCommand,
     now: () => (clock += 25), onLogged: logged, onReported: reported, onError: message => errors.push(message) })
   return { accounts, broker, entries, logged, reported, usage, errors }
 }
@@ -83,8 +97,12 @@ describe('AccountBroker', () => {
     const { broker, usage, reported } = brokerOf({ accountId: 'work', noFreeAccount: false, resetsAt: null })
     const models = { 'claude-opus-5-5': { input: 3, output: 40, cacheRead: 600, cacheWrite: 9_000 } }
     await broker.report({ caller: 'indexer', purpose: 'background', accountId: 'work', models })
-    expect(usage).toEqual([{ at: 1_025, caller: 'indexer', purpose: 'background', accountId: 'work', models }])
-    expect(reported).toHaveBeenCalledTimes(1)
+    await broker.report({ caller: 'ExampleApp', purpose: 'background', accountId: 'main', provider: 'antigravity', models })
+    expect(usage).toEqual([
+      { at: 1_025, caller: 'indexer', purpose: 'background', accountId: 'work', models },
+      { at: 1_050, caller: 'ExampleApp', purpose: 'background', accountId: 'main', provider: 'antigravity', models },
+    ])
+    expect(reported).toHaveBeenCalledTimes(2)
   })
 
   it('fails a report whose append fails and says nothing was reported', async () => {
@@ -123,5 +141,57 @@ describe('AccountBroker', () => {
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
+  })
+
+  it('keeps v1 answers free of a providers echo across chosen, no-eligible-account, account-unusable and error', async () => {
+    const chosen = await brokerOf({ accountId: 'work', noFreeAccount: false, resetsAt: null }).broker.pick({ caller: 'ExampleApp', purpose: 'background' })
+    const noEligible = await brokerOf({ accountId: 'main', noFreeAccount: true, resetsAt: null }).broker.pick({ caller: 'ExampleApp', purpose: 'background' })
+    const unusable = await brokerOf({ accountId: 'work', noFreeAccount: false, resetsAt: null },
+      { launchEnv: async () => { throw new AccountProblem('unusable') } }).broker.pick({ caller: 'ExampleApp', purpose: 'background' })
+    const failed = await brokerOf({ accountId: 'work', noFreeAccount: false, resetsAt: null },
+      { launchEnv: async () => { throw new Error('disk') } }).broker.pick({ caller: 'ExampleApp', purpose: 'background' })
+    for (const answer of [chosen, noEligible, unusable, failed]) expect(answer).not.toHaveProperty('providers')
+    expect([chosen.reason, noEligible.reason, unusable.reason, failed.reason]).toEqual(['chosen', 'no-eligible-account', 'account-unusable', 'error'])
+  })
+
+  it('picks across ordered providers by noFreeAccount and echoes providers', async () => {
+    const freeClaude = brokerOf(provider => provider === 'claude'
+      ? { accountId: 'work', noFreeAccount: false, resetsAt: null }
+      : { accountId: 'main', noFreeAccount: false, resetsAt: null })
+    expect(await freeClaude.broker.pick({ caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] })).toEqual({
+      brokerVersion: 1, provider: 'claude', providers: ['claude', 'antigravity'],
+      account: { id: 'work', label: 'Work', identityKey: 'org/work@example.test', tier: 'default_claude_max_5x' },
+      env: { set: { CLAUDE_CONFIG_DIR: 'C:/accounts/claude/work' }, unset: ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] },
+      fallback: false, reason: 'chosen', reuseSeconds: 300, reportCommand: 'report ExampleApp background work',
+    })
+    expect(freeClaude.accounts.defaultAccount).toHaveBeenCalledTimes(1)
+
+    const agyWins = brokerOf(provider => provider === 'claude'
+      ? { accountId: 'work', noFreeAccount: true, resetsAt: null }
+      : { accountId: 'main', noFreeAccount: false, resetsAt: null })
+    expect(await agyWins.broker.pick({ caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] })).toEqual({
+      brokerVersion: 1, provider: 'antigravity', providers: ['claude', 'antigravity'],
+      account: { id: 'main', label: 'Main', identityKey: 'person@example.test', tier: 'Pro' },
+      env: { set: {}, unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'] },
+      fallback: false, reason: 'chosen', reuseSeconds: 300, reportCommand: 'report ExampleApp background main --provider antigravity',
+    })
+    expect(agyWins.accounts.defaultAccount).toHaveBeenNthCalledWith(1, 'claude', 'soonest-reset')
+    expect(agyWins.accounts.defaultAccount).toHaveBeenNthCalledWith(2, 'antigravity', 'soonest-reset')
+    expect(agyWins.accounts.launchEnv).not.toHaveBeenCalled()
+
+    const bothSpent = brokerOf(() => ({ accountId: 'main', noFreeAccount: true, resetsAt: null }))
+    expect(await bothSpent.broker.pick({ caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] })).toEqual({
+      brokerVersion: 1, provider: 'claude', providers: ['claude', 'antigravity'],
+      account: { id: 'main', label: 'Main', identityKey: 'org/main@example.test', tier: 'default_claude_max_20x' },
+      env: { set: {}, unset: ['CLAUDE_CONFIG_DIR', 'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN'] },
+      fallback: true, reason: 'no-eligible-account', reuseSeconds: 60, reportCommand: 'report ExampleApp background main',
+    })
+
+    const firstNonMainSpent = brokerOf(provider => provider === 'claude'
+      ? { accountId: 'work', noFreeAccount: true, resetsAt: null }
+      : { accountId: 'main', noFreeAccount: true, resetsAt: null })
+    expect(await firstNonMainSpent.broker.pick({ caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] })).toMatchObject({
+      provider: 'claude', providers: ['claude', 'antigravity'], account: { id: 'work' }, fallback: false, reason: 'chosen',
+    })
   })
 })

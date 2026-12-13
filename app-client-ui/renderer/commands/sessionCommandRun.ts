@@ -20,6 +20,7 @@ export class SessionCommandRun
    */
   private static readonly targetedConst: ReadonlySet<CommandId> = new Set<CommandId>([
     "session.details",
+    "session.toggleFavorite",
     "session.clearAutomationState",
     "session.newBeside",
     "session.newInClaude",
@@ -55,6 +56,7 @@ export class SessionCommandRun
     switch (id)
     {
       case "session.details":
+      case "session.toggleFavorite":
       case "session.clearAutomationState":
       case "session.newBeside":
       case "session.newInClaude":

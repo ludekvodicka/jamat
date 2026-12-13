@@ -43,8 +43,10 @@ export class VersioningSettingsModel
     return SettingsCard.initial()
   }
 
-  static isModified(state: VersioningSettingsModelState, field: VersioningSettingsField = "mode"): boolean
+  static isModified(state: VersioningSettingsModelState, field?: VersioningSettingsField): boolean
   {
+    if (field === undefined)
+      return SettingsCard.isModified(state, (loaded, buffer) => JSON.stringify(loaded) === JSON.stringify(buffer))
     return SettingsCard.isModified(state, (loaded, buffer) => VersioningSettings.fieldsOf(field)
       .every((key) => JSON.stringify(loaded[key]) === JSON.stringify(buffer[key])))
   }
@@ -52,14 +54,19 @@ export class VersioningSettingsModel
   static transition(
     state: VersioningSettingsModelState,
     input: VersioningSettingsInput,
-    field: VersioningSettingsField = "mode",
+    field?: VersioningSettingsField,
   ): VersioningSettingsStep
   {
     const shared = SettingsCard.transition<VersioningSettingsValue, VersioningSettingsEffect>(
       state,
       input,
-      (buffer) => ({ ...buffer, ...Object.fromEntries(VersioningSettings.fieldsOf(field)
-        .map((key) => [key, VersioningSettings.defaultValue()[key]])) }),
+      (buffer) => field === undefined
+        ? VersioningSettings.defaultValue()
+        : ({
+          ...buffer,
+          ...Object.fromEntries(VersioningSettings.fieldsOf(field)
+            .map((key) => [key, VersioningSettings.defaultValue()[key]])),
+        }),
     )
     if (shared !== null) return shared
     if (input.input === "mode" || input.input === "diffTool" || input.input === "activateSessionOnCommit"

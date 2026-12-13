@@ -23,6 +23,14 @@ describe('AccountBrokerCommand', () => {
       `node "${wrapper}" --config-identity b5c1d2e3-0000-4000-8000-000000000001 --channel development accounts pick --caller {caller} --purpose {purpose}`)
     expect(AccountBrokerCommand.report(skills, 'b5c1d2e3-0000-4000-8000-000000000001', 'development', { caller: 'indexer', purpose: 'background' }, 'work-1a2b'))
       .toBe(`node "${wrapper}" --config-identity b5c1d2e3-0000-4000-8000-000000000001 --channel development accounts report --caller indexer --purpose background --account work-1a2b`)
+    expect(AccountBrokerCommand.report(skills, 'b5c1d2e3-0000-4000-8000-000000000001', 'development', { caller: 'ExampleApp', purpose: 'background' }, 'main', 'claude'))
+      .toBe(`node "${wrapper}" --config-identity b5c1d2e3-0000-4000-8000-000000000001 --channel development accounts report --caller ExampleApp --purpose background --account main`)
+    expect(AccountBrokerCommand.report(skills, 'b5c1d2e3-0000-4000-8000-000000000001', 'development', { caller: 'ExampleApp', purpose: 'background' }, 'main', 'antigravity'))
+      .toBe(`node "${wrapper}" --config-identity b5c1d2e3-0000-4000-8000-000000000001 --channel development accounts report --caller ExampleApp --purpose background --account main --provider antigravity`)
+    expect(AccountBrokerCommand.report(skills, 'b5c1d2e3-0000-4000-8000-000000000001', 'development', { caller: 'ExampleApp', purpose: 'background' }, 'main', 'codex'))
+      .toBe(`node "${wrapper}" --config-identity b5c1d2e3-0000-4000-8000-000000000001 --channel development accounts report --caller ExampleApp --purpose background --account main --provider codex`)
+    expect(() => AccountBrokerCommand.report(skills, 'b5c1d2e3-0000-4000-8000-000000000001', 'development', { caller: 'ExampleApp', purpose: 'background' }, 'main', 'bogus' as 'claude'))
+      .toThrow('Unknown broker provider')
   })
 
   it('answers null when the wrapper file does not exist', () => {

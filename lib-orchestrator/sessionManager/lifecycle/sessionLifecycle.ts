@@ -5,7 +5,12 @@ import type { HostGate } from '../hostGate'
 import { WorktreeLifecycle } from '../../worktrees/worktreeLifecycle'
 import { WorkerLiveness } from '../../worktrees/worktreeFinish'
 import type { SessionInternalMarks, SessionWorktreePort, WorktreePlacement, WorktreePlacing, WorktreeProvision } from '../../worktrees/worktreeLifecycle.types'
+import { WorktreeAgentTasks, type AgentTaskRunRead, type WorktreeAgentTaskChoice, type WorktreeAgentTaskFallback, type WorktreeAgentTasksPort } from '../../worktrees/worktreeAgentTasks'
+import type { AccountBroker } from '../../agentAccounts/accountBroker'
+import type { AgentTaskTerminalResume } from '../../agentTasks/agentTasks'
+import type { AgentTaskAgentId, AgentTaskBackgroundSpec, AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 
@@ -47,11 +52,15 @@ import type {
   SessionRecord,
   SessionRecordAgent,
   SessionRecordCommitReceipt,
+  SessionRecordScriptLink,
   SessionRecordWorktree,
   SessionRecordWorktreeCaller,
 } from '../records/sessionRecord.types'
 import { SessionColors } from '../sessionColors'
 import { AutomationStates } from '../automationStates'
+import { SessionSourceFacets } from '../sessionSourceFacets'
+import { SessionTicketFacets } from '../sessionTicketFacets'
+import { SessionTimedFacets } from '../sessionTimedFacets'
 import { WorkerHandoffs } from '../notifies/workerHandoffs'
 import { SessionLimits } from '../sessionLimits'
 import { SessionOutcomes } from '../records/sessionOutcomes'
@@ -192,6 +201,13 @@ export interface SessionLifecycleDeps {
   finishing?: (sessionId: string) => boolean
   /** Whether a Purge/erase is removing this session permanently, bypassing archival on close. */
   erasing?: (sessionId: string) => boolean
+  /**
+   * The agent tasks, read at every use because the composer wires them after this class exists.
+   * Absent or null: no consumer run is a task, and every pointer is judged by its record alone.
+   */
+  agentTasks?: () => WorktreeAgentTasksPort | null
+  /** Picks the account for a parentless background task (`AccountBroker.pick`); absent refuses background runs. */
+  pickAccount?: () => Pick<AccountBroker, 'pick'>['pick'] | null
   /** Injected by tests; the default answers Claude's trust dialog in the file it reads it from. */
   seedClaudeTrust?: (cwd: string, claudeJsonPath?: string) => ClaudeTrustSeedResult
   /** Called after session records are removed, for best-effort cleanup of ephemeral per-session files. */
@@ -200,6 +216,9 @@ export interface SessionLifecycleDeps {
   newId?: () => string
   now?: () => number
 }
+
+/** The internal marks, where the hand-off terminal of an agent task may lack a run link: its consumer named none. */
+type SessionLaunchMarks = Omit<SessionInternalMarks, 'scriptOf'> & Partial<Pick<SessionInternalMarks, 'scriptOf'>>
 
 /** A worktree a session can no longer be started in, and where its work went. */
 interface GoneWorktree {
@@ -255,6 +274,9 @@ type ScriptGateHandlers = Record<SessionScriptGate, {
  * Which answers are which is the whole of `decided`.
  */
 export class SessionLifecycle {
+  /** The broker caller of a worktree consumer's fallback task (Tools > Usage > Callers). */
+  static readonly taskCallerConst = 'jamat-agent-task'
+
   private readonly hostGate: HostGate | undefined
   /** V1's bound, kept: a note is a paragraph about a session, not a document inside one. */
 
@@ -281,6 +303,8 @@ export class SessionLifecycle {
   private readonly effortFor: (agentId: SessionRecordAgent['agentId']) => string | undefined
   private readonly finishing: (sessionId: string) => boolean
   private readonly erasing: (sessionId: string) => boolean
+  private readonly agentTasks: () => WorktreeAgentTasksPort | null
+  private readonly pickAccount: () => Pick<AccountBroker, 'pick'>['pick'] | null
   private readonly seedClaudeTrust: (cwd: string, claudeJsonPath?: string) => ClaudeTrustSeedResult
   private readonly onRemoved: ((records: readonly SessionRecord[]) => Promise<void>) | undefined
   private readonly accounts: SessionAccountsPort | undefined
@@ -329,6 +353,8 @@ export class SessionLifecycle {
     this.effortFor = deps.effortFor ?? (() => undefined)
     this.finishing = deps.finishing ?? (() => false)
     this.erasing = deps.erasing ?? (() => false)
+    this.agentTasks = deps.agentTasks ?? (() => null)
+    this.pickAccount = deps.pickAccount ?? (() => null)
     this.seedClaudeTrust = deps.seedClaudeTrust
       ?? ((cwd, file) => ClaudeTrustSeed.seed(cwd, file ?? ClaudeTrustSeed.defaultPath()))
     this.onRemoved = deps.onRemoved
@@ -386,8 +412,11 @@ export class SessionLifecycle {
       ...deps.svnActions,
       records: this.records,
       runs: this.runs,
-      createResolver: (spec, marks) => this.createInternal(spec, marks),
-      stopRun: (runId, manuallyStopped) => this.scripts.confirmStopped(runId, manuallyStopped),
+      startRun: (spec, runId) => this.startRun(spec, runId),
+      taskChoice: () => this.taskChoice(),
+      taskRunOf: (runId) => this.taskRunOf(runId),
+      helperTasksOf: (parentId) => WorktreeAgentTasks.helpersOf(this.agentTasks(), parentId),
+      stopRun: async (runId, manuallyStopped) => await this.cancelTaskRun(runId) ?? this.scripts.confirmStopped(runId, manuallyStopped),
       stopRefusal: (runId) => this.scripts.stopRefusalOf(runId),
       checks: this.finishScripts,
       stop: (sessionId) => this.stop(sessionId),
@@ -417,6 +446,171 @@ export class SessionLifecycle {
           { kind: 'failed', reason, ...stopped ? { stopped: true as const } : {} }),
       },
     }
+  }
+
+  /**
+   * A consumer's run as an agent task (D8): the run id the consumer wrote to its pointer becomes the
+   * task id, and the task runs with the environment a session launched in its directory gets
+   * (`LaunchPlanner.taskEnvironmentOf`). A refused start stores nothing; the consumer's manual path
+   * takes over.
+   */
+  async startRun(spec: AgentTaskSpec, runId: string): Promise<SessionsOpResult<{ sessionId: string }>> {
+    const tasks = this.agentTasks()
+    if (tasks === null) return { ok: false, code: 'invalid-spec', detail: 'Agent tasks are not available in this client' }
+    const model = this.taskRunModelOf(spec)
+    const runSpec = model === spec.agent.model ? spec : { ...spec, agent: { ...spec.agent, model } }
+    let env: Record<string, string>
+    try { env = await this.taskEnvironmentOf(runSpec, runId) }
+    catch (error) { return { ok: false, code: 'invalid-spec', detail: `The agent task environment could not be prepared: ${ErrorText.of(error)}` } }
+    const started = await tasks.start(runSpec, { taskId: runId, env })
+    return started.ok ? { ok: true, value: { sessionId: started.value.taskId } }
+      : { ok: false, code: 'invalid-spec', detail: started.detail }
+  }
+
+  /**
+   * A new task without an explicit model inherits this client's configured or pinned launch default,
+   * the same way a new terminal session does; a resume or fork keeps the conversation's own model.
+   */
+  private taskRunModelOf(spec: AgentTaskSpec): string | undefined {
+    if (spec.agent.model !== undefined) return spec.agent.model
+    const mode = spec.conversation.mode
+    if (mode === 'new') return this.modelFor(spec.agent.agentId)
+    else if (mode === 'resume' || mode === 'fork') return undefined
+    else throw new Error(`Unknown agent task conversation mode: ${JSON.stringify(mode satisfies never)}`)
+  }
+
+  /**
+   * Starts a parentless background task: picks the account through the broker under purpose
+   * `background` for the task's one provider, then starts the task as `startRun` does (D16).
+   */
+  async startBackgroundRun(spec: AgentTaskBackgroundSpec, caller: string, runId: string): Promise<SessionsOpResult<{ sessionId: string }>> {
+    if (this.agentTasks() === null) return { ok: false, code: 'invalid-spec', detail: 'Agent tasks are not available in this client' }
+    const pick = this.pickAccount()
+    if (pick === null) return { ok: false, code: 'invalid-spec', detail: 'Account broker is not available in this client' }
+    const answer = await pick({ caller, purpose: 'background', providers: [spec.agent.agentId] })
+    return this.startRun({ ...spec, agent: { ...spec.agent, accountId: answer.account.id }, link: { parentSessionId: null, terminal: {} } }, runId)
+  }
+
+  /** What a consumer's proposal reads (D15): the drivers, the agent settings and the fallback tasks. */
+  async taskChoice(): Promise<WorktreeAgentTaskChoice> {
+    const tasks = this.agentTasks()
+    return {
+      capabilitiesOf: (agentId) => tasks?.capabilitiesOf(agentId) ?? null,
+      effortFor: (agentId) => this.effortFor(agentId),
+      yoloFor: (agentId) => this.yoloFor(agentId),
+      fallbacks: () => this.taskFallbacks(),
+    }
+  }
+
+  /**
+   * The fallback tasks of a proposal (D15): the account broker picks across Claude and Codex, so a
+   * provider whose accounts are all spent goes after the other; the other runs on its default account.
+   * Without a broker both run on their default accounts; a choice that fails runs on main.
+   */
+  private async taskFallbacks(): Promise<WorktreeAgentTaskFallback[]> {
+    const agents = WorktreeAgentTasks.fallbackAgentsConst
+    const pick = this.pickAccount()
+    let first: WorktreeAgentTaskFallback | null = null
+    if (pick !== null)
+      try {
+        const answer = await pick({ caller: SessionLifecycle.taskCallerConst, purpose: 'interactive', providers: agents })
+        first = { agentId: answer.provider, accountId: answer.account.id }
+      } catch (error) { this.report(`The account broker could not choose an account for an agent task: ${ErrorText.of(error)}`) }
+    const rest: WorktreeAgentTaskFallback[] = []
+    for (const agentId of agents)
+      if (agentId !== first?.agentId) rest.push({ agentId, accountId: await this.defaultAccountOf(agentId) })
+    return first === null ? rest : [first, ...rest]
+  }
+
+  private async defaultAccountOf(agentId: AgentTaskAgentId): Promise<string> {
+    try { return (await this.accounts?.defaultAccount(agentId))?.accountId ?? 'main' }
+    catch (error) {
+      this.report(`The default ${agentId} account could not be chosen, so an agent task runs on main: ${ErrorText.of(error)}`)
+      return 'main'
+    }
+  }
+
+  /** The task-run state reader (V9): null for an id no agent task has. */
+  taskRunOf(runId: string): AgentTaskRunRead | null {
+    return WorktreeAgentTasks.runOf(this.agentTasks()?.info(runId) ?? null)
+  }
+
+  /** A run id no record holds and a task does: the task is cancelled by its consumer, true once it ended; null otherwise. */
+  cancelTaskRun(runId: string): Promise<boolean | null> {
+    return WorktreeAgentTasks.cancelRun(this.agentTasks(), runId, this.records.get(runId) !== null)
+  }
+
+  /**
+   * The hand-off terminal of an agent task (D13): a session under the task id that resumes the
+   * task's conversation on its profile, model and effort, in its directory, with the marks its
+   * consumer gave it, so pointer, gate and row stay (D8). The permission mark is Claude's alone; the
+   * Jamat tools are added at every launch of the session by its id (`taskToolsOf`).
+   */
+  async resumeAgentTask(request: AgentTaskTerminalResume): Promise<SessionsOpResult<{ sessionId: string }>> {
+    const { spec } = request
+    if (this.records.get(request.sessionId) !== null)
+      return { ok: false, code: 'invalid-spec', detail: `Session ${request.sessionId} exists already` }
+    const agentId = spec.agent.agentId
+    const marks = spec.link.terminal
+    const permission = agentId === 'claude' ? marks.permission : undefined
+    const scriptOf = this.activeScriptLink(request)
+    const parent = scriptOf === undefined
+      ? marks.parent ?? (spec.link.parentSessionId === null ? undefined : { sessionId: spec.link.parentSessionId, kind: 'worker' as const })
+      : undefined
+    return this.createWith({
+      kind: 'agent',
+      directory: { mode: 'adHoc', path: spec.cwd },
+      agent: { agentId, accountId: spec.agent.accountId, mode: 'resume', nativeSessionId: request.nativeSessionId,
+        ...spec.agent.model === undefined ? {} : { model: spec.agent.model }, ...spec.agent.effort === undefined ? {} : { effort: spec.agent.effort } },
+      title: spec.title,
+      ...parent === undefined ? {} : { parent: { sessionId: parent.sessionId, kind: parent.kind } },
+    }, { marks: { sessionId: request.sessionId, ...scriptOf === undefined ? {} : { scriptOf },
+      ...permission === undefined ? {} : { permission } } })
+  }
+
+  /**
+   * Keeps the consumer's script link only while the task still ran on an active gate. Once the task
+   * ended, or its action gate moved on, a script link would make the reconciler stop the hand-off
+   * terminal with "its merger was stopped" and collapse its record (D16).
+   */
+  private activeScriptLink(request: AgentTaskTerminalResume): SessionRecordScriptLink | undefined {
+    const link = request.spec.link.terminal.scriptOf
+    if (link === undefined || request.afterEnd === true) return undefined
+    const definition = SessionScriptDefinitions.of(link)
+    if (definition.gate !== 'action') return link
+    const parent = this.records.get(link.sessionId)
+    if (parent === null || (parent.worktreeLifecycle === undefined && parent.svnAction === undefined)) return link
+    return definition.pointerOf(parent) === request.sessionId ? link : undefined
+  }
+
+  /** The environment of a continued agent task, by the rule of its start; refused when its profile is gone. */
+  async agentTaskEnvironment(spec: AgentTaskSpec, taskId: string): Promise<{ ok: true; env: Record<string, string> } | { ok: false; detail: string }> {
+    const agentId = spec.agent.agentId
+    if ((agentId === 'claude' || agentId === 'codex') && this.accounts !== undefined && !this.accounts.exists(agentId, spec.agent.accountId))
+      return { ok: false, detail: `The ${agentId} profile ${spec.agent.accountId} of the task is gone` }
+    try {
+      return { ok: true, env: await this.taskEnvironmentOf(spec, taskId) }
+    } catch (error) {
+      return { ok: false, detail: `The agent task environment could not be prepared: ${ErrorText.of(error)}` }
+    }
+  }
+
+  /**
+   * The environment of a task, by the rule of a session launched in its directory: the account's
+   * profile, the variables of the worktree holding the directory, and the SVN shim inside an SVN
+   * worktree. A Claude task gets no status line and no trust seed: it has no terminal.
+   */
+  private async taskEnvironmentOf(spec: AgentTaskSpec, taskId: string): Promise<Record<string, string>> {
+    const agentId = spec.agent.agentId
+    const accountEnv = this.accounts !== undefined && (agentId === 'claude' || agentId === 'codex')
+      ? await this.accounts.launchEnv(agentId, spec.agent.accountId, spec.cwd,
+        { yolo: spec.policy.approvals === 'allow-all', model: spec.agent.model, effort: spec.agent.effort })
+      : {}
+    const svnOwner = this.records.list().find((candidate) => candidate.worktree?.kind === 'svn'
+      && PathCompare.isInside(candidate.worktree.worktreePath, spec.cwd))
+    return LaunchPlanner.taskEnvironmentOf(taskId, { accountEnv, controller: this.controller, tools: this.tools, localStateDir: this.localStateDir,
+      worktreeVariables: this.worktreeVariablesAt(spec.cwd),
+      ...(svnOwner?.worktree === undefined ? {} : { svnShimWorktree: svnOwner.worktree.worktreePath }) })
   }
 
   /**
@@ -493,13 +687,35 @@ export class SessionLifecycle {
           ) ?? undefined
           : undefined
       const claudeAddDirs = this.claudeAddDirsOf(record, parent)
-      const effective = { ...options, yolo, model, effort, claudeAddDirs, claudeSettingsFile, jamatCli: this.agentCli(), workerCli: this.workerCli(record) }
+      const taskTools = this.taskToolsOf(record)
+      const effective = { ...options, yolo, model, effort, claudeAddDirs, claudeSettingsFile, jamatCli: this.agentCli(), workerCli: this.workerCli(record),
+        ...taskTools === undefined ? {} : { taskTools } }
       return LaunchPlanner.plan(record, { ...effective,
         codexBridge: (native, args) => this.codexSessions.launch(record, native, args, effective),
       })
     }
     else
       throw new Error(`Unknown session kind: ${JSON.stringify(record.kind)}`)
+  }
+
+  /**
+   * The Jamat tools of a hand-off terminal (D13), read at every launch by the session id, which is
+   * the task id, so a reopen keeps them too. Claude reads them from an owner-only `--mcp-config` file
+   * in the task's folder; Codex gets them as app-server overrides (`CodexSessionFiles`); any other
+   * session gets none.
+   */
+  private taskToolsOf(record: SessionRecord): LaunchPlanOptions['taskTools'] {
+    const tools = this.agentTasks()?.terminalToolsOf(record.sessionId) ?? null
+    const agentId = record.agent?.agentId
+    if (tools === null || agentId === undefined) return undefined
+    if (agentId === 'claude') {
+      const configFile = join(tools.directory, LaunchPlanner.claudeMcpConfigFileNameConst)
+      mkdirSync(tools.directory, { recursive: true })
+      writeFileSync(configFile, LaunchPlanner.claudeMcpConfigOf(tools.launch), { encoding: 'utf8', mode: 0o600 })
+      return { launch: tools.launch, configFile }
+    }
+    else if (agentId === 'codex' || agentId === 'antigravity') return { launch: tools.launch, configFile: null }
+    else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 
   /**
@@ -532,10 +748,14 @@ export class SessionLifecycle {
    * because a removed worktree's record keeps its path and a later worktree may take the same name.
    */
   private worktreeVariablesOf(record: SessionRecord): Record<string, string> {
-    const cwd = LaunchPlanner.cwdOf(record)
+    return this.worktreeVariablesAt(LaunchPlanner.cwdOf(record), record)
+  }
+
+  /** The same rule for a directory, as an agent task launched there reads it; `record` is preferred when it holds the directory. */
+  private worktreeVariablesAt(cwd: string, record?: SessionRecord): Record<string, string> {
     const holds = (candidate: SessionRecord) =>
       candidate.worktree !== undefined && PathCompare.isInside(candidate.worktree.worktreePath, cwd)
-    const owner = holds(record) ? record : this.records.list().filter(holds)
+    const owner = record !== undefined && holds(record) ? record : this.records.list().filter(holds)
       .reduce<SessionRecord | null>((newest, candidate) => newest === null || candidate.createdAt > newest.createdAt ? candidate : newest, null)
     if (owner?.worktree === undefined) return {}
     return owner.worktree.setupVariables ?? this.setup.machineVariables()
@@ -719,7 +939,8 @@ export class SessionLifecycle {
 
   /**
    * A session this library starts for itself: same create, with the id already chosen and the two
-   * marks that say what it is. Only the merge flow uses it, and the marks are exactly what the wire
+   * marks that say what it is. No consumer calls it since the resolvers and the merger became agent
+   * tasks (D23); the tests build marked records through it. The marks are exactly what the wire
    * spec refuses to carry - a person cannot ask for a one-shot run, nor claim a session is a script
    * run of somebody else's.
    */
@@ -849,7 +1070,7 @@ export class SessionLifecycle {
   private async createWith(
     spec: SessionCreateSpec,
     options?: {
-      marks?: SessionInternalMarks
+      marks?: SessionLaunchMarks
       command?: string
       prepareAccount?: () => Promise<Record<string, string>>
       /** Set by `createComposed` alone: the title has already been through the counter. */
@@ -1118,7 +1339,7 @@ export class SessionLifecycle {
    * `liveness`: a worktree worker resumes past its Finish. `restore`: a session that lived until an
    * explicit Host restart comes back. Both continue the session's lifetime; a `person` Reopen starts a new one.
    */
-  async reopen(sessionId: string, by: 'person' | 'liveness' | 'restore' = 'person'): Promise<SessionsOpResult> {
+  async reopen(sessionId: string, by: 'person' | 'liveness' | 'restore' | 'continuation' = 'person'): Promise<SessionsOpResult> {
     let record = this.records.get(sessionId)
     if (!record) return OperationOutcomes.notFound(sessionId)
     // A run is judged by its exit code for its parent; a run nobody's flow asked for judges nothing.
@@ -1526,6 +1747,21 @@ export class SessionLifecycle {
     parentTitle: SessionTitleParts,
     unnumberedTitle: string,
   ): Promise<SessionsOpResult<{ sessionId: string }>> {
+    let agent: SessionAgentSpec
+    if (!AgentPresets.forksInCli(agentId)) {
+      const forked = await this.agentTasks()?.forkStored(agentId, {
+        nativeSessionId: parentId,
+        cwd: LaunchPlanner.directoryOf(directory),
+      })
+      if (forked === undefined || !forked.ok)
+        return {
+          ok: false,
+          code: 'invalid-spec',
+          detail: `The ${agentId} conversation could not be forked: ${forked?.detail ?? 'agent tasks are not available'}`,
+        }
+      agent = { agentId, mode: 'resume', nativeSessionId: forked.nativeSessionId, forkParentId: parentId }
+    }
+    else agent = { agentId, mode: 'fork', forkParentId: parentId }
     let title: string
     if (directory.mode === 'project') {
       const token = await this.numbers.allocate(
@@ -1541,7 +1777,7 @@ export class SessionLifecycle {
     return this.createComposed({
       kind: 'agent',
       directory,
-      agent: { agentId, mode: 'fork', forkParentId: parentId },
+      agent,
       title,
     })
   }
@@ -1869,7 +2105,8 @@ export class SessionLifecycle {
       if (proved !== record) await this.records.update(record.sessionId, (latest) => this.withAgentStartProof(latest))
     }
     const applied: ReconcileChange[] = []
-    const planned = Reconciler.plan(this.records.list(), listing, this.now(), this.startedAt, this.svnActions.held(), heldParents)
+    const planned = Reconciler.plan(this.records.list(), listing, this.now(), this.startedAt, this.svnActions.held(), heldParents,
+      this.agentTasks()?.list() ?? [])
     for (const change of planned) {
       if (change.kind === 'orphan')
         applied.push(change)
@@ -1941,7 +2178,7 @@ export class SessionLifecycle {
         applied.push(change)
       }
       else if (change.kind === 'stop-script-run') {
-        if (await this.scripts.stopRun(change.runId)) applied.push(change)
+        if (await this.cancelTaskRun(change.runId) ?? await this.scripts.stopRun(change.runId)) applied.push(change)
       }
       else if (change.kind === 'settle-script-run') {
         if (await this.scripts.settle(change.runId)) applied.push(change)
@@ -2208,7 +2445,7 @@ export class SessionLifecycle {
     const directory = spec.directory
     const owner = spec.worktree.owner
     if (directory.mode === 'project')
-      return this.worktrees.place({ directory: directory.projectPath, projectRoot: directory.projectPath, owner })
+      return this.worktrees.place({ directory: directory.cwd ?? directory.projectPath, projectRoot: directory.projectPath, owner })
     else if (directory.mode === 'adHoc') return this.worktrees.place({ directory: directory.path, projectRoot: null, owner })
     else if (directory.mode === 'default') throw new Error('A worktree spec passed validation without a directory')
     else throw new Error(`Unknown session directory: ${JSON.stringify(directory satisfies never)}`)
@@ -2281,7 +2518,7 @@ export class SessionLifecycle {
     worktree: SessionRecordWorktree | null,
     operationId: string,
     token: string | null,
-    marks?: SessionInternalMarks,
+    marks?: SessionLaunchMarks,
     origin?: SessionCreateOrigin,
   ): SessionRecord {
     const agent = spec.agent ? this.recordAgentOf(spec.agent, sessionId, marks) : undefined
@@ -2309,12 +2546,15 @@ export class SessionLifecycle {
     if (spec.account) record.account = { ...spec.account }
     const account = SessionAccounts.ref(record)
     if (account) record.accountSegments = [{ accountId: account.accountId, from: record.createdAt, to: null }]
-    if (marks) record.scriptOf = marks.scriptOf
+    if (marks?.scriptOf !== undefined) record.scriptOf = marks.scriptOf
     if (spec.parent !== undefined) record.parent = { sessionId: spec.parent.sessionId, kind: spec.parent.kind }
     if (spec.flowId) record.flowId = spec.flowId
     if (origin) record.callerOperationId = origin.callerOperationId
     if (spec.color) record.color = spec.color
     if (spec.automationState) record.automationState = spec.automationState
+    if (spec.ticket !== undefined) record.ticket = structuredClone(spec.ticket)
+    if (spec.source !== undefined) record.source = structuredClone(spec.source)
+    if (spec.timedSession !== undefined) record.timedSession = structuredClone(spec.timedSession)
     if (worktree) record.worktree = SessionLifecycle.withCaller(worktree, spec.worktree)
     // Only an SVN worktree has a removal after the end; a Git one keeps its Finish.
     if (worktree?.kind === 'svn' && spec.worktree?.removeWhenEnded === true)
@@ -2330,7 +2570,7 @@ export class SessionLifecycle {
     return caller.tag === undefined && caller.notify === undefined ? worktree : { ...worktree, caller }
   }
 
-  private recordAgentOf(agent: SessionAgentSpec, sessionId: string, marks?: SessionInternalMarks): SessionRecordAgent {
+  private recordAgentOf(agent: SessionAgentSpec, sessionId: string, marks?: SessionLaunchMarks): SessionRecordAgent {
     const nativeSessionId = agent.nativeSessionId
       ?? (AgentPresets.mintsNativeSessionId(agent) ? sessionId : undefined)
     const stored: SessionRecordAgent = { agentId: agent.agentId, launchMode: agent.mode,
@@ -2461,6 +2701,18 @@ export class SessionLifecycle {
       return `${JSON.stringify(spec.color)} is not a session colour`
     if (spec.automationState !== undefined && !AutomationStates.isState(spec.automationState))
       return `${JSON.stringify(spec.automationState)} is not an automation state`
+    if (spec.ticket !== undefined) {
+      const ticket = SessionTicketFacets.problemOf(spec.ticket)
+      if (ticket) return ticket
+    }
+    if (spec.source !== undefined) {
+      const source = SessionSourceFacets.problemOf(spec.source)
+      if (source) return source
+    }
+    if (spec.timedSession !== undefined) {
+      const timed = SessionTimedFacets.problemOf(spec.timedSession)
+      if (timed) return timed
+    }
     if (spec.kind === 'shell') {
       if (spec.agent) return 'a shell session carries no agent'
       // A flow composes a first instruction, and a shell has nobody to give one to. The prompt
@@ -2497,7 +2749,8 @@ export class SessionLifecycle {
     if (!SessionTitle.isCustomNumber(spec.number))
       return `${JSON.stringify(spec.number)} is not a custom session number: one to three letters `
         + 'then up to six digits, optionally followed by a hyphenated sub-unit (1-2 digits and up '
-        + 'to 2 letters), such as "i34" or "F1-9". A number of digits alone is the project\'s to '
+        + 'to 2 letters), such as "i34" or "F1-9", or a dated source id such as "p261208-003e", '
+        + '"p261208-003e.T2" or "t261208-002e". A number of digits alone is the project\'s to '
         + 'hand out, and a title may claim one the project has already issued'
     // Both say what the prefix is, and the title wins wherever it is parsed back. Refused rather
     // than ordered, because a caller holding two answers has not decided which one it meant.
@@ -2560,11 +2813,16 @@ export class SessionLifecycle {
 
   private static directoryProblem(directory: SessionCreateSpec['directory']): string | null {
     if (!directory || typeof directory !== 'object') return 'a directory is required'
-    if (directory.mode === 'project')
-      return SessionLifecycle.filled(directory.categoryId)
-        && SessionLifecycle.filled(directory.projectPath)
-        ? null
-        : 'a project directory needs a categoryId and a projectPath'
+    if (directory.mode === 'project') {
+      if (!SessionLifecycle.filled(directory.categoryId) || !SessionLifecycle.filled(directory.projectPath))
+        return 'a project directory needs a categoryId and a projectPath'
+      if (directory.cwd !== undefined) {
+        if (!SessionLifecycle.filled(directory.cwd)) return 'a project directory cwd must be a non-empty string'
+        if (!PathCompare.isInside(directory.projectPath, directory.cwd))
+          return 'a project directory cwd must lie inside its projectPath'
+      }
+      return null
+    }
     else if (directory.mode === 'adHoc')
       return SessionLifecycle.filled(directory.path) ? null : 'an adHoc directory needs a path'
     else if (directory.mode === 'default')

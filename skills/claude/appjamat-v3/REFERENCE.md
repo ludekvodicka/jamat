@@ -178,15 +178,18 @@ session `NNN-REF` as well; when several sessions share a reference id (`218-i34`
 `--number i34` answers `conflict` with the candidates listed. `--help` or `-h` answers, without discovery, the options and flags of every
 command that starts with the words before it (`sessions --help`).
 
-**Session numbers and reference IDs on `sessions create`:** Every session in a catalog project gets
-a sequential project number (`218`). Whenever a session belongs to an external item (ticket `i8`,
-plan unit `U9`, PR `pr1200`, wave/sub-unit `F1-9`, `F2-0B`, `W3-14`), **pass `--number <ref>`**
-(1-3 letters + 1-6 digits, with an optional `-<1-2 digits>[0-2 letters]` sub-unit). Jamat places
-both IDs in the fork slot as `218-i8 - <title>` or `148-F1-9 - <title>` (worktree `218-i8-<slug>`,
-`148-f1-9-<slug>`), separates them in `titleParts` (`{ number: "148-F1-9", sessionNumber: "148",
-reference: "F1-9", name }`), and preserves `-F1-9` on forks (`148-149-F1-9`). Outside a catalog
-project (no counter), `--number F1-9` stands alone as `F1-9 - <title>`. Digits alone (`--number 218`)
-are refused; omit `--number` when no external reference applies.
+**Session numbers and reference IDs on `sessions create`:** A session for one ticket of a connected
+tracker starts with `tickets open --url`, and one for a plan or task file with `plans open`, never
+`sessions create`; both number the session themselves. Every session in a catalog project gets a
+sequential project number (`218`). Whenever `sessions create` starts a session for another external
+item (PR `pr1200`, wave/sub-unit `F1-9`, `F2-0B`, `W3-14`, or `i8` for a ticket handed to a remote
+`--computer`), **pass `--number <ref>`** (1-3 letters + 1-6 digits, with an optional
+`-<1-2 digits>[0-2 letters]` sub-unit). Jamat places both IDs in the fork slot as
+`148-F1-9 - <title>` or `218-pr1200 - <title>` (worktree `148-f1-9-<slug>`, `218-pr1200-<slug>`),
+separates them in `titleParts` (`{ number: "148-F1-9", sessionNumber: "148", reference: "F1-9", name }`),
+and preserves `-F1-9` on forks (`148-149-F1-9`). Outside a catalog project (no counter),
+`--number F1-9` stands alone as `F1-9 - <title>`. Digits alone (`--number 218`) are refused; omit
+`--number` when no external reference applies.
 
 | Intent | Arguments after the wrapper |
 |---|---|
@@ -202,11 +205,11 @@ are refused; omit `--number` when no external reference applies.
 | Reopen/finalize | `sessions reopen\|finalize <session selector> [--working-directory PATH]`; `finalize` also takes `--expect stop` and `--acknowledge-setup HASH` |
 | Read a session's worktree | `sessions worktree <session selector>\|--self [--working-directory PATH]` |
 | Conflicts of an SVN Finish | `sessions conflicts <session selector>\|--self`; `sessions resolve-conflict ... --path\|--paths-file\|--all --option`; see Worktree sessions below |
-| Finish a worktree | `sessions finish-worktree <session selector>\|--self --choice commit\|discard\|keep [--acknowledge-setup HASH] [--confirm-working] [--agent] [--refresh-preparation] [--reason TEXT]` |
+| Finish a worktree | `sessions finish-worktree <session selector>\|--self --choice commit\|discard\|keep [--ending remove\|keep\|continue] [--acknowledge-setup HASH] [--confirm-working] [--agent] [--refresh-preparation] [--reason TEXT]` |
 | End a Finish, go on working | `sessions back-to-work <session selector>\|--self`; see Worktree sessions below |
 | Update a main copy | `sessions update-main <session selector>\|--self [--confirm-live ID,ID]` |
 | Worktree results | `sessions worktree-results [--tag TAG] [--session-id ID] [--unacknowledged]`, `sessions acknowledge-worktree-result --action-id ID` |
-| Propose the commit message | `commit propose --self --message TEXT\|--message-file FILE [--directory DIR]` |
+| Propose the commit message | `commit propose --self --message TEXT\|--message-file FILE [--directory DIR] [--ending remove\|keep\|continue]` |
 | Close or purge an ended session | `sessions close <session selector> [--working-directory PATH]` (keeps conversation in History), `sessions purge <session selector> [--working-directory PATH]` (permanently deletes from disk, local only); backward-compatible alias `sessions remove <session selector> [--working-directory PATH] [--erase]` |
 | End or repair a worktree session | `sessions discard-worktree\|cleanup-worktree <session selector>`, `sessions retry-setup <session selector> [--acknowledge-setup HASH]`; see Worktree sessions below |
 | Script runs and their logs | `sessions scripts <session selector>\|--self [--run-id ID]`; see Script runs below |
@@ -217,6 +220,13 @@ are refused; omit `--number` when no external reference applies.
 | Bot state chip | `sessions automation <session selector>\|--self --state working\|waiting\|blocked\|completed`, or `--clear` |
 | Tabs | `tabs list`, `tabs open <session selector>`, `tabs open-file <session selector>\|--self --path PATH`, `tabs focus\|close --panel-id ID` |
 | Project todo list | `todos list <session selector>\|--self\|--project DIR [--query TEXT] [--category NAME] [--color NAME] [--author USER] [--open\|--done]`; `todos add ... --title TEXT [--category NAME] [--comment TEXT] [--color NAME]`; `todos edit ... --id ID [--title] [--category] [--comment] [--color]`; colours `red orange amber green teal blue violet magenta`, `""` for none; `todos done\|reopen\|remove\|restore ... --id ID` (`restore` puts back a task removed through Jamat since it started); `todos open <session selector>\|--self [--sidebar]` (split item, or the File Tools tab with `--sidebar`). Operations `projectTodos.list\|apply\|open`; file `<project>/.aidocs/todolist.jsonl` |
+| Open a ticket session | `tickets open --url TICKET-URL [--stage plan\|plan-coop\|implement] [--mode wt\|wc] [--agent claude\|codex\|antigravity] [--model ID] [--effort LEVEL]`: starts the ticket's session at once, or answers its live one. Operation `tickets.open`; see [Ticket sessions](#ticket-sessions) |
+| Close a continued session's ticket | `tickets close <session selector>\|--self`: runs the session's pending `ticket.close` action after the person confirms the test in the main copy. Operation `tickets.close`; see [Ticket sessions](#ticket-sessions) |
+| Open a plan or task session | `plans open --path FILE --title TITLE [--kind plan\|task] [--owner DIR] [--items U1,U2] [--label T2] [--number p261208-003e.T2] [--mode wt\|wc] [--exclude-self] [--ticket owner/repo#N=U1,U2 ...] [--agent claude\|codex\|antigravity] [--model ID] [--effort LEVEL]`: starts a session for a plan or task file at once. Operation `plans.open`; see [Plan and task sessions](#plan-and-task-sessions) |
+| Plan or task attempt history | `plans attempts --path FILE`: lists every attempt of any snap-in kind whose items name the file, oldest first, with phase, result, items, revisions, after-commit state, tickets and watch. Operation `plans.attempts`; see [Plan and task sessions](#plan-and-task-sessions) |
+| Plan or task file watch | `plans watch --path FILE (--notify-session ID --notify-text TEXT \| --clear)`: registers, replaces or clears the one wake line of a plan or task file (local only). Operation `plans.watch`; see [Plan and task sessions](#plan-and-task-sessions) |
+| A session's items | `sessions items --self\|--session-id ID [--set --items U1,U2 [--path FILE]]`: reads, or replaces, the item ids of the snap-in attempt the session works for. Operation `sessions.items` |
+| Report delivered items | `sessions deliver --self\|--session-id ID --items U1,U2`: replaces the ids the session reports delivered; an empty `--items` withdraws them. Operation `sessions.deliver` |
 | Review a commit | `commit-svn-jamat` or `commit-git-jamat`, with `--self` or `<session selector>`, optionally `--path PATH` or `--paths-file FILE`, and `--message TEXT` or `--message-file FILE` |
 | Commit result | `commit status --commit-session-id UUID [--wait] [--timeout-ms N]` |
 | Cancel a commit review | `commit cancel --commit-session-id UUID` |
@@ -227,6 +237,8 @@ are refused; omit `--number` when no external reference applies.
 | Every operation, with its schema | `operations list`, `operations get --operation NAME` |
 | Any operation by name | `call --operation NAME [--body JSON \| --body-file FILE] [--operation-id ID]` |
 | What was called, what changed | `calls list`, `events poll [--after N] [--wait-ms N]` |
+| Restart this client | `app restart`: as Debug → Restart App. A development client builds the current code in a new pipeline, which is how main, preload and utility edits arrive when `JAMAT_V3_DEV_RESTART_QUIET_SECONDS=off`. Every terminal survives. Run it once your edits are complete, never while a worktree Finish or SVN action is running |
+| Copy files from a paired computer | `files pull --computer PEER <session selector> --path PATH --to DIR [--overwrite]` |
 | Remote computers | `remote computers list` |
 | Export public pairing bundle | `remote pairing export` |
 | Import pairing bundle | `remote pairing import --file FILE` |
@@ -273,7 +285,7 @@ session runs then.
 ```powershell
 node "<skill directory>/scripts/jamat-v3.mjs" sessions create --agent antigravity --category-id apps `
   --project-path C:/Work/Projects/Example --model gemini-4-neon-high --effort high `
-  --number i34 --prompt "Read C:/Work/Projects/Example/brief.md completely and follow it." --title "coop peer" --open-tab
+  --number F1-9 --prompt "Read C:/Work/Projects/Example/brief.md completely and follow it." --title "coop peer" --open-tab
 ```
 
 An Antigravity session works with `sessions transcript` (the user and assistant messages of its
@@ -331,9 +343,109 @@ counts) or in the same ad-hoc directory. `sessions children --session-id ID` rea
 the sessions whose link names ID, each with `sessionId`, `number`, `title`, `agentId`, `life`, `kind`
 and `sameProject`. This read takes no operation id. Parent linkage and `sessions children` support `--computer` with an explicit source parent ID.
 
+### Plan and task sessions
+
+`plans open --path FILE --title TITLE` opens a plan or task file in its own session at once, the way
+`tickets open` opens a ticket. Jamat reads no plan format: the caller names everything.
+
+- **Owner:** `--owner DIR` (default: the file's directory) binds to the deepest catalog project that
+  holds it; the file itself must lie in a catalog project. The session starts in that owner directory
+  (including a member directory inside a collapsed collection or product) while staying under the
+  catalog project in the tree and sharing its session counter; worktree scope still follows `.appgroup`
+  for that member.
+- **Items:** `--items` are the ids the session works (`U3,U4`, a task's default `done`), each
+  `^[A-Za-z0-9._-]{1,32}$`, at most 200. An id another open attempt of the same file holds refuses with
+  `overlap` and the holder's `sessionId`. Without `--items` the session declares them itself with
+  `sessions items --self --set --items ...`; a ticket session names its plan file there with `--path`.
+- **Name:** `--number` is the reference after the session number: `p<YYMMDD>-<NNN>e`, `.T<n>` for a part,
+  `t<YYMMDD>-<NNN>e` for a task. Without it the session gets `s<digits>`.
+- **WC beside the caller:** `--mode wc --exclude-self` skips the calling session in the working-copy
+  check, and no other session; the caller then only talks.
+- **Delivered:** the session reports `sessions deliver --self --items U3` as it finishes items; Release
+  and Discard clear them.
+- **After the commit:** Finish lists **Apply items** with the stored items, the delivered ones checked.
+  After a proven commit Jamat runs the after-commit command the person set in Settings › Snap-ins ›
+  Plans and tasks (`{path}`, `{items}`, `{revision}` replaced, no shell) and records the ids applied;
+  Discard runs nothing. A failed run shows **Retry** in Session actions. An `implement` ticket session
+  that set items gets the same action before `Close #N`, with the Tickets section's command.
+- **Tickets:** repeatable `--ticket <owner/repo#N>=<ids>` binds tickets to subsets of `--items`,
+  resolved against configured writable trackers before anything starts (`invalid-ticket` otherwise).
+  Finish seeds one conditional `ticket.close` per ticket after **Apply items** and closes a ticket
+  only when all of its ids were applied (unapplied ids leave it open as `skipped`, retryable after
+  Apply items).
+- **Answer:** `{ sessionId, title, worktree, kind, path, items }`. **Refusals** (`operation-failed`, the
+  source code in `data.sourceCode`): `not-a-file`, `outside-catalog`, `no-catalog-project`, `no-vcs`,
+  `invalid-items`, `overlap`, `duplicate`, `invalid-ticket`, `invalid-request`, `not-started`, `starting`.
+
+`sessions list` shows the session's `source: { kind, path, label, caller }`. `plans attempts --path FILE` lists every attempt of any snap-in kind whose items name that catalog file (`outside-catalog` outside the catalog), oldest first, with `phase` (`starting`, `working`, `review`, `kept`, `finish-failed`, `settled`), `result`, `items`, `revisions`, `mainUpdating`, `afterCommit`, `tickets` and `watch`. `plans watch --path FILE (--notify-session ID --notify-text TEXT | --clear)` registers, replaces (preserving pending wakes) or clears the one wake line of a file on a local agent session.
+
+### Ticket sessions
+
+`tickets open --url TICKET-URL` opens a ticket of a connected tracker in its own session: Jamat
+reads the ticket, binds it to its catalog project (and, for a member repository below the catalog
+project's SVN URL, starts the session in that member directory in both WT and WC while keeping the
+session under the catalog project in the tree and on its session counter), and starts the session at
+once, outside the Tickets snap-in queue (it counts toward the snap-in limit but never waits for it). The session is
+named `NNN-i<N> - Title`, runs in its own worktree (`wc` only when the work spec or `--mode wc`
+says so), starts with the prompt of the ticket's stage from Settings and runs the agent the work
+spec resolves. The answer is `{ sessionId, title, reused, stage, worktree, ticket, url }`.
+
+```bash
+node <wrapper> tickets open --url https://svntea.example/applications/Jamat/issues/114
+# -> {"ok":true,"value":{"sessionId":"…","title":"281-i114 - Ticket session from the CLI","reused":false,
+#      "stage":"implement","worktree":"Q:/Apps/Jamat/.worktrees/…","ticket":"applications/Jamat#114","url":"…"}}
+```
+
+- **Stage:** `--stage`, else the stage of the ticket's group (a plan session's Finish moves it to
+  `implement`), else the ticket's `stage/*` label (an older `effort/*` label reads as its stage),
+  else `implement`.
+- **Work spec:** one block in the ticket body; each field resolves ticket, then Settings. Agent and
+  model resolve as a pair, so a ticket naming only `agent: claude` runs Claude's default model.
+  `--mode`, `--agent`, `--model` and `--effort` apply to this one session and are never written to
+  the ticket.
+
+  ```text
+  <!-- jamat:work-spec -->
+  depth: standard
+  isolation: wt
+  agent: antigravity  model: gemini-4-neon-high  effort: high
+  plan: .aidocs/plans/2026-12-07-002e-feat-ticket-sessions-plan.md#T1
+  <!-- /jamat:work-spec -->
+  ```
+
+- **Again:** opening a ticket whose session is live answers that session with `reused: true` when
+  `--stage` is absent or names its stage; another `--stage` refuses with source code `stage-open`
+  and its `sessionId` in the error data. An attempt that is still open without a live session (being
+  created, or waiting for review) refuses with `attempt-open`, and one whose agent exited while its
+  worktree is still there refuses with `worktree-open` (both name the `sessionId`): Finish or Discard
+  that worktree first. An interrupted open continues where it stopped and assigns nothing twice.
+- **Finish:** the session's Finish review starts with its stage's commit action checked: `Close #N`
+  (`ticket.close`) for `implement`, `Move #N to implement` (`ticket.stage`) for `plan` and
+  `plan-coop`. A worker proposal with the same kind replaces it. When an `implement` Finish uses
+  `--ending continue` (**Publish, continue in main copy**), Jamat keeps the ticket open, moves the
+  pending `ticket.close` action (with the Finish revisions) onto the continued main-copy session, and
+  shows it with **Run** in Session actions. Run `tickets close --self` only after the person confirms
+  the test in chat; a second call refuses `already-closed`, and a session without a ticket refuses
+  `no-ticket`. The tickets stay assigned until a Discard of the worktree or `Release tickets`; a
+  release removes only the assignment Jamat made. A Finish or `tickets close` that closed them keeps
+  the assignee, which records who closed them.
+- **Refusals** (`operation-failed`, the reason in `detail`, the source code in `data.sourceCode`):
+  `unknown-url`, `closed`, `unbound` and `ambiguous` (bind the project in Tickets › Trackers),
+  `no-vcs`, `invalid-request` (a model or effort the agent does not offer), `not-started` (for
+  example `working copy busy` or `session <title> works here` for a WC open),
+  `starting` (open again to get the session). A ticket that does not exist answers `not-found`, as
+  does a client without the operation.
+
+`sessions list` shows the session's `ticket: { tickets, stage, group, plan }`. `call --operation
+tickets.log --body '{"sessionId":"…"}'` answers its action log `{ rows: [{ at, title, state, detail }] }`
+(Ticket resolved, Assigned, Worktree, Prompt sent, Closed, Moved to implement, Released), which
+Session actions shows too.
+
 ### Worktree sessions
 
-`--worktree SLUG` runs the session in its own worktree in `<owner>/.worktrees/<NNN>-<slug>`. The
+`--worktree SLUG` runs the session in its own worktree in `<owner>/.worktrees/<NNN>-<slug>`. A
+session for one ticket of a connected tracker starts with `tickets open --url`, and one for a plan
+or task file with `plans open`, never `sessions create`; both number the session themselves. The
 session's number is given before the worktree is made, so the folder carries it; a create with
 `--number i34` in a catalog project gets `<NNN>-i34-<slug>` (outside a catalog project: `i34-<slug>`). What kind of worktree it is depends on the target's versioning mode
 and on the directory, never on an option:
@@ -412,10 +524,15 @@ Session actions, preserving the editor; Changes offers Review changes, confirmed
 Approval returns to the history immediately to show Finish progress. Opening review does not stop
 the session. Keep preserves it and its worktree. Ordinary sessions keep their confirmed stop.
 
-**SVN Finish.** `sessions finish-worktree (<session selector> | --self) --choice commit|discard|keep`
+**SVN Finish.** `sessions finish-worktree (<session selector> | --self) --choice commit|discard|keep [--ending remove|keep|continue]`
 answers one JSON object with `sessionId`, `actionId` and the optional lifecycle view as soon as the
 Finish is saved; update, checks, publication and removal run after the answer, so follow them with
-`sessions worktree`. Refusals still answer the call itself. A dirty
+`sessions worktree`. `--ending continue` (**Publish, continue in main copy**) publishes, updates the
+main copy and removes the worktree, then resumes the same conversation in the main copy and sends the
+configured continue prompt once; it is offered only for local SVN worktree agent sessions with a
+confirmed conversation id (not `plan`/`plan-coop` ticket stages and not remote peers). The default
+ending resolves proposal (`commit propose --ending`), `.worktree.json` `finishEnding`, Settings >
+Worktrees, then `remove`. Refusals still answer the call itself. A dirty
 CLI/peer Finish waits `waiting-for-review` with its start time; the person approves the current
 review in Session actions, including an explicit completion of an empty diff. There are no Finish CLI selection/message flags.
 
@@ -503,7 +620,8 @@ on one lets it go a day later.
 
 **Propose the commit message; never commit.** In a worker session, `commit propose --self
 --message-file FILE` (or `--message TEXT`) stores your message for your worktree root; nothing opens
-and nothing is committed. Embedded Changes reads that proposal. A message the person already
+and nothing is committed. Pass `--ending remove|keep|continue` to preselect the Finish ending in the
+review window. Embedded Changes reads that proposal. A message the person already
 wrote there, also in that repository's field of an open Finish review, answers `conflict` with
 `message-edited`; leave it. A proposal into an open review whose files did not change only replaces
 that field's text; it does not prepare the review again.
@@ -521,8 +639,10 @@ characters); they do not stop it, but fix them and propose again when you can.
 do and leaves only the final press to the person: the commit review below, or a Discard request. Never
 end with "press X in Session actions" when you can bring it there yourself.
 
-**Take your worktree to the commit button.** When your work in a worktree is done, bring it to the
-one press left to the person:
+**Take your worktree to the commit button.** Outside a snap-in pass (Tickets & Plans, Review todos,
+Perf stalls), whose brief leaves Finish to the person (run `commit propose --self` when the brief
+asks for it, never `sessions finish-worktree`), bring your worktree to the one press left to the
+person:
 
 1. `commit propose --self --message-file FILE`.
 2. `sessions finish-worktree --self --choice commit`. It answers once the Finish is saved; a
@@ -671,9 +791,9 @@ agent); without a path an agent may settle or without Claude it answers `operati
 agent in the window. `--choice
 commit` while the merger works is Check again: what the person settled by hand counts, and the merger
 goes on with the rest. `sessions solve-with-agent <session selector>` on a Finish or Discard that
-waits for the person (not on conflicts the merger covers) starts an interactive agent session in the
-worktree, briefed on why it waits, and opens its tab; it answers `{ sessionId, tabTitle, tabOpen }`.
-Its brief names the session and this instance in every command (`--session-id`, `--config-identity`,
+waits for the person (not on conflicts the merger covers) starts an agent task in the worktree,
+briefed on why it waits; it answers `{ sessionId, tabTitle, tabOpen }` with the task id as `sessionId`
+and `tabOpen: null` (only the person's window opens the task's pane). Its brief names the session and this instance in every command (`--session-id`, `--config-identity`,
 `--channel`), because `--self` there would name the agent itself.
 The action keeps waiting until the person presses on. `sessions back-to-work <session selector>|--self` ends
 an SVN Finish that has committed nothing yet: the worktree, its changes and its worker stay, and the
@@ -858,7 +978,9 @@ project counting on from 2026.
 
 `--number LABEL` on a create attaches an external reference id to the session (1-3 letters + 1-6
 digits, with an optional `-<1-2 digits>[0-2 letters]` sub-unit, such as `--number i34`, `--number U9`,
-`--number F1-9`, or `--number F2-0B`). Inside a catalog project (or its worktree), Jamat still
+`--number F1-9`, or `--number F2-0B`). A session for one ticket of a connected tracker starts with
+`tickets open --url`, and one for a plan or task file with `plans open`, never `sessions create`;
+both number the session themselves. Inside a catalog project (or its worktree), Jamat still
 allocates the project's next session number and pairs both IDs in the fork slot as `NNN-i34 - <title>`
 or `NNN-F1-9 - <title>` (and `NNN-f1-9-<slug>` for a worktree). `titleParts` exposes them separately
 as `{ number: "NNN-F1-9", sessionNumber: "NNN", reference: "F1-9", name }`, and a fork becomes
@@ -1124,6 +1246,15 @@ open, internal runs, sessions made before 3.13.0). Older controllers omit the fi
 omission as unknown, not as `null`. Match it by exact equality only, never by title, number or
 directory.
 
+`sessions list` includes `uncommitted` (`{ files, outsideAidocs }`) on each main-copy SVN agent
+session that the uncommitted tracker has evaluated: `files` is the number of claimed paths
+currently dirty (the grey `*` count), and `outsideAidocs` is how many of them are not under a
+`.aidocs/` directory of the session's working copy. An evaluated clean session carries
+`{ "files": 0, "outsideAidocs": 0 }` (including after its files are committed). Omission means
+unknown or not tracked (tracker has not decided the session yet, working copy outside SVN,
+worktree/shell/ineligible session, or an older controller); treat omission as unknown, never as
+clean. With `--computer`, the counts come from the target computer.
+
 Every non-watch invocation writes exactly one JSON envelope. Check `ok` before using `value`.
 `events watch` writes one versioned response or event per line. A subscribe response with
 `truncated: true` requires fresh session and tab lists.
@@ -1137,6 +1268,34 @@ Exit codes are `0` success, `2` invalid request, `3` not found, `4` conflict, `5
 `6` unavailable, `7` operation failed/incompatible/forbidden, and `141` closed stdout pipe. Any
 other code, especially `1`, means the CLI process itself did not complete and no valid envelope was
 produced.
+
+### Copy files from a paired computer
+
+`files pull` copies files that exist only on a paired computer into a local directory, for example
+screenshots a source session made:
+
+```text
+node "<skill directory>/scripts/jamat-v3.mjs" files pull --computer <endpoint> --session-id <source session>
+  --path "Q:/Apps/Tutorials/.aidocs/screenshots/navod-*.png" --to .aidocs/temp/shots
+# -> {"ok":true,"value":{"to":"…/shots","written":13,"writtenBytes":…,"files":[
+#      {"name":"navod-1.png","state":"written","path":"…/shots/navod-1.png","size":48211,"sha256":"…"}, …]}}
+```
+
+- **`--computer` and a source session are required.** The source session decides what may be read:
+  any regular file inside the filesystem root (drive or UNC share) of that session's working
+  directory on the source. A relative `--path` is resolved against that working directory.
+- **`--path`** is one file, a directory (its files, not its subdirectories), or a directory plus a
+  `*`/`?` pattern in the last segment. A pattern in an earlier segment is refused.
+- **Limits:** at most 200 files and 256 MB per pull, 64 MB per file. A larger file is reported as
+  `too-large` and not sent.
+- **Writing:** files land directly in `--to` (created when missing), under the source file name. An
+  existing file is kept and reported as `exists` unless `--overwrite` is given. A file that changes
+  during the copy fails its SHA-256 check and is removed.
+- **Result:** one entry per file with `state` `written`, `exists`, `too-large` or `failed` (with
+  `detail`). Exit 0 only when every file was written; only `exists` left exits 4 (`conflict`), any
+  other miss exits 7 with the per-file list in `error.data`.
+- A source without file transfer answers `unavailable` (exit 6) before anything is sent; update the
+  source AppJamatV3. There is no push: send a file to a source agent by pasting it into its terminal.
 
 ### Shared remote workspace
 
@@ -1154,8 +1313,8 @@ another commit dialog.
 
 ## Offline snap-in passes
 
-`jamat-cli snapins pass brief --pass "<dir>"` reads the worker brief.
-`jamat-cli snapins pass event --pass "<dir>" --kind <kind>` appends an event even with Jamat closed.
+`node <wrapper> snapins pass brief --pass "<dir>"` reads the worker brief.
+`node <wrapper> snapins pass event --pass "<dir>" --kind <kind>` appends an event even with Jamat closed.
 The pass path selects its controller; configuration and controller flags are refused.
 
 | Kind | Flags |
@@ -1172,7 +1331,7 @@ A worker never marks the task completed: Jamat requires source evidence.
 
 ## Offline performance report
 
-`jamat-cli perf report --since 2h` reads local records without contacting Jamat, even when the client
+`node <wrapper> perf report --since 2h` reads local records without contacting Jamat, even when the client
 is blocked or stopped. `--since` accepts positive durations in minutes (`m`), hours (`h`) or days
 (`d`), default `2h`. Select `--config-dir <dir>`, or `--config-identity <uuid> --channel development|production`;
 inside a Jamat terminal its controller identity is the default. No remote selector is accepted.
@@ -1180,3 +1339,47 @@ The JSON value contains `activeHours`, `top` ranked by exclusive blocking millis
 hour, `operations` with asynchronous wall totals, `stalls`, `external`, `runaway`, `excludedWindows`, `profiles` and `corruptLines`. Active hours
 count only minutes with a sample; an unsampled process has a null rate. Resume windows exclude the
 following 60 seconds. Profiles are IDs in the instance's fixed `perf/profiles/` directory.
+
+## Timed sessions
+
+Local-only recurring and one-shot agent session schedules (`timedSessions.*`, never forwarded via `--computer`).
+Rules are stored in `config.json` (`timedSessions`), run state and bounded history in local orchestrator state,
+and managed in the UI under **Tools → Timed sessions**.
+
+```bash
+# Create a recurring weekday schedule inheriting the current Jamat session's project
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions create \
+  --from-self \
+  --name "Morning MHC security scan" \
+  --weekly mo,tu,we,th,fr --at 07:30 \
+  --agent claude --model opus --effort high --account MHC-Claude \
+  --title "Morning MHC scan {date}" --color teal --group pinned \
+  --on-overlap skip --missed-policy catch-up --missed-window-hours 12 \
+  --prompt "Run the morning MHC security report."
+
+# Create a weekly cron schedule running in an isolated worktree with a prompt file
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions create \
+  --category-id ai --project-path "D:/Work/Ai/SecurityAudits" \
+  --name "Weekly CVE audit" \
+  --cron "0 8 * * 1" --worktree weekly-cve-audit \
+  --agent claude --model opus --effort xhigh --account auto \
+  --prompt-file "D:/Work/Ai/SecurityAudits/.aidocs/prompts/weekly-audit.md"
+
+# Inspect, test, pause/resume, update, or remove
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions list
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions get --id mhc-morning-scan
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions preview --cron "30 7 * * 1-5" --count 3
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions run --id mhc-morning-scan
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions update --id mhc-morning-scan --at 08:00
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions disable --id mhc-morning-scan
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions enable --id mhc-morning-scan
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions pause-all
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions resume-all
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions history --id mhc-morning-scan --limit 10
+node "<skill>/scripts/jamat-v3.mjs" timed-sessions delete --id mhc-morning-scan
+```
+
+- **Target:** `--from-self` inherits the calling Jamat session's project; otherwise specify `--category-id` + `--project-path` (optional `--cwd`) or `--directory` (ad-hoc).
+- **Schedule modes (pick one):** `--daily --at HH:MM`, `--weekly mo,tu,we,th,fr --at HH:MM`, `--monthly <1..31|last> --at HH:MM`, `--interval <minutes>` (optional `--anchor-at`), `--once <ISO-8601>`, or `--cron "<5-field>"`. Optional `--timezone <IANA|local>` (default `local`).
+- **Launch:** `--agent claude|codex|antigravity` (v1 supports agent sessions only), optional `--model` and `--effort` (validated against `agents.describe`), `--account default|auto|<id|label>` (`auto` uses Account broker for Claude), `--prompt` or `--prompt-file`, optional `--worktree <slugPrefix>` (uses `deferSetupAgreement: true`), `--title` (supports `{date}`, `{time}`, `{weekday}`, `{project}`), `--color`, `--group` (default `scheduled-sessions`, the Scheduled sessions section; `none` for no group), `--automation-state working|none`, `--open-tab`.
+- **Policies & state:** `--on-overlap skip|allow|replace-completed` (default `skip`), `--missed-policy skip|catch-up` (default `catch-up`), `--missed-window-hours <1..168>` (default `12`). `replace-completed` closes live/starting sessions of the schedule only when every one carries the bot state `completed`, and skips otherwise or if closing fails. CLI-created schedules are enabled immediately with `origin.kind: "cli"`; pass `--disabled` to create paused. One-shot (`--once`) schedules auto-disable after firing. A due run the Host cannot take yet is retried every 15 s until the missed policy ends it; `list` and `get` show it as `waiting`.

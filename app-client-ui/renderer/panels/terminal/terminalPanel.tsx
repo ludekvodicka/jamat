@@ -1,4 +1,4 @@
-import { SessionWorkspaceKeys } from "../../../shared/sessionWorkspace"
+import { SessionWorkspaceKeys, type SessionFilePorts } from "../../../shared/sessionWorkspace"
 import { SessionPromptInsert } from "../../../../lib-orchestrator/sessionManager/sessionPromptInsert"
 import { SharedSessionViews } from "./sharedSessionViews"
 import type { SessionOpen } from "../../../shared/sessionViewItems"
@@ -34,6 +34,7 @@ import {
 import { FileToolsSidebar } from "../../fileViewer/fileToolsSidebar"
 import { CommitPane } from "../../versioning/commitPane"
 import { TaskPane } from "../../taskView/taskPane"
+import { AgentTaskPane } from "../../agentTasks/agentTaskPane"
 import { SessionActionsPane } from "../../sessionActions/sessionActionsPane"
 import { SessionWorkspaceProviders } from "./sessionWorkspaceProviders"
 import { SessionDrag } from "../../sessions/sessionDrag"
@@ -42,6 +43,7 @@ import { type CommitOpenStore, useSessionCommitOpen } from "../../versioning/com
 import { UncommittedStore, useSessionUncommitted } from "../../versioning/uncommittedStore"
 import type { SessionUncommittedEntry } from "../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types"
 import { FileViewerPane } from "../../fileViewer/fileViewerPane"
+import { useHasDirtyEdits, useUnsavedEditsRegistry } from "../../fileViewer/unsavedEditsRegistry"
 import type { AgentSettingsStore } from "../../contextCompaction/agentSettingsStore"
 import { ContextCompactionPanel } from "../../contextCompaction/contextCompactionPanel"
 import { AppControl } from "../../ipc/appControl"
@@ -65,6 +67,7 @@ import type { SessionRefreshRegistry } from "../../shell/sessionRefreshRegistry"
 import type { TerminalDraftRegistry } from "../../shell/terminalDraftRegistry"
 import { TerminalInputRegistry, type PromptInsertMode, type PromptInsertResult } from "../../shell/terminalInputRegistry"
 import type { SessionsMarksStore } from "../../sessions/sessionsMarksStore"
+import type { SessionFavoritesStore } from "../../sessions/sessionFavoritesStore"
 import { useSessionMarked } from "../../sessions/useSessionMarked"
 import { type SessionGlyph, SessionNodeState } from "../../views/sessionsTree/sessionNodeState"
 import type { TabBadge, TabDecorations, TabSignal } from "../../widgets/tabs/tabDecorations"
@@ -81,7 +84,15 @@ import {
   usePanelSplit,
 } from "../../widgets/tabs/panelSplit"
 import "./terminalPanel.css"
-import { TerminalContextMenu, TerminalMenuItems } from "./menu/terminalContextMenu"
+import { SessionToolbar } from "./toolbar/sessionToolbar"
+import { useSessionToolbar } from "./toolbar/useSessionToolbar"
+import type { CommandRegistry } from "../../commands/commandRegistry"
+import type { TabSessionFacts } from "../../widgets/tabs/tabContextMenu"
+import { type TerminalAgentActions, TerminalContextMenu, TerminalMenuItems } from "./menu/terminalContextMenu"
+import { TerminalSelectionPrompts } from "./menu/terminalSelectionPrompts"
+import { TerminalSlashCommand } from "./menu/terminalSlashCommand"
+import { FileViewerPrompts } from "../../fileViewer/fileViewerPrompts"
+import { AgentSettings } from "../../../shared/agentSettings"
 import { TerminalClipboard } from "./input/terminalClipboard"
 import { TerminalNotesPanel } from "./notes/terminalNotesPanel"
 import { useTerminalNotes } from "./notes/useTerminalNotes"
@@ -141,6 +152,12 @@ export type TerminalPanelProps = IDockviewPanelProps & {
   ) => Promise<PanelOpenOutcome>
   /** A directory tab at a path the main process proved, opened from the terminal's menu. */
   openDirectoryAt: (sessionId: string, path: string, directoryKey: string, target?: TerminalTarget) => void
+  /** What the session toolbar's menus run, the same registry the tab menu runs. */
+  commands: CommandRegistry
+  /** Favorite session marks for the toolbar star toggle. */
+  favorites?: SessionFavoritesStore
+  /** What the session admits, read the way the tab menu reads it. */
+  sessionFacts: (sessionId: string, remoteEndpointId?: string) => TabSessionFacts | null
 }
 
 /**
@@ -184,6 +201,13 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   {
     if (!workspace.tasks) return null
     return { ...workspace.tasks, ...(hasOpenTerminal ? { openTerminal: (runId: string) => openTerminalRef.current!({ ...target, sessionId: runId }, "Script output") } : {}) }
+  }, [workspace, contentRevision, hasOpenTerminal, targetKey])
+  // A peer's Open in terminal starts the terminal on the peer; this window then attaches to it as to any of its sessions.
+  const agentTaskPorts = useMemo(() =>
+  {
+    const ports = workspace.agentTasks
+    if (ports === null || target.kind === "local" || !hasOpenTerminal) return ports
+    return { ...ports, showTerminal: (sessionId: string, title: string) => { void openTerminalRef.current!({ ...target, sessionId }, title) } }
   }, [workspace, contentRevision, hasOpenTerminal, targetKey])
   const [attachEpoch, setAttachEpoch] = useState(0)
   const [restartNote, setRestartNote] = useState<string | null>(null)
@@ -249,6 +273,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   const closable = useCallback((item: PanelSplitItem): string | null =>
     PanelSplitParams.closeRefusalOf(item, (id) => id === sessionId && workflowOpen), [sessionId, workflowOpen])
   const split = usePanelSplit(props, closable)
+  const unsavedEdits = useUnsavedEditsRegistry()
+  const panelId = props.api.id
   const pendingReviews = sessionCommit.reviews
   const hiddenReviews = pendingReviews.filter((review) =>
     !split.state.items.some((item) => TerminalSplitMarks.shows(review, item, sessionId)))
@@ -266,8 +292,9 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     const review = pendingReviews.find((candidate) => candidate.sessionId === sessionId)
     if (review === undefined) return
     const shown = split.state.items.find((item) => TerminalSplitMarks.shows(review, item, sessionId))
-    if (shown === undefined) setMenuNote(split.open(reviewItemOf(review), true))
-    else if (split.state.active !== shown.key) split.activate(shown.key)
+    const dirtyActive = split.state.active !== null && unsavedEdits?.hasDirty({ panelId, documentKey: split.state.active }) === true
+    if (shown === undefined) setMenuNote(split.open(reviewItemOf(review), !dirtyActive))
+    else if (split.state.active !== shown.key && !dirtyActive) split.activate(shown.key)
   }
   const [sharedOverflow, setSharedOverflow] = useState<readonly SessionOpen[]>([])
   const shared = useRef<SharedSessionViews | null>(null)
@@ -278,11 +305,19 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     const ports = workspace.items
     if (!ports) return
     const reader = new SharedSessionViews(target, ports, localStorage,
-      (item) => sharedSplit.current.open(item, item.kind === "commit" ? false : UiSettingsStore.current().activateSessionOnDocument === true), setSharedOverflow,
+      (item) =>
+      {
+        const activeKey = sharedSplit.current.state.active
+        const dirtyActive = activeKey !== null && unsavedEdits?.hasDirty({ panelId, documentKey: activeKey }) === true
+        const activate = dirtyActive
+          ? false
+          : item.kind === "commit" ? false : UiSettingsStore.current().activateSessionOnDocument === true
+        return sharedSplit.current.open(item, activate)
+      }, setSharedOverflow,
       (detail) => setMenuNote(detail))
     shared.current = reader
     return reader.start()
-  }, [workspace, targetKey, contentRevision])
+  }, [workspace, targetKey, contentRevision, panelId, unsavedEdits])
 
   useTerminalSplitPins(sessionId, localTools, split, props.splitPins)
   const actionsShown = split.state.items.some((item) => item.kind === "workflow")
@@ -345,19 +380,31 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   }, [])
   const stepSplit = useCallback((direction: PanelHistoryDirection): void =>
   {
-    const current = splitRef.current
-    const reading = splitReading()
-    if (direction === "back") setMenuNote(current.back(reading))
-    else if (direction === "forward") setMenuNote(current.forward(reading))
-    else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
-  }, [splitReading])
+    const run = (): void =>
+    {
+      const current = splitRef.current
+      const reading = splitReading()
+      if (direction === "back") setMenuNote(current.back(reading))
+      else if (direction === "forward") setMenuNote(current.forward(reading))
+      else throw new Error(`Unknown history direction: ${String(direction satisfies never)}`)
+    }
+    const activeKey = splitRef.current.state.active
+    if (activeKey === null || unsavedEdits === null || !unsavedEdits.hasDirty({ panelId, documentKey: activeKey }))
+    {
+      run()
+      return
+    }
+    void unsavedEdits.settle({ panelId, documentKey: activeKey }).then((ok) => { if (ok) run() })
+  }, [panelId, splitReading, unsavedEdits])
   useEffect(() => props.history.register(props.api.id, stepSplit), [props.api.id, props.history, stepSplit])
   // Runs after the new pane's ref is attached and the commit slots' `hidden` is written.
   useLayoutEffect(() =>
   {
     if (!splitPaneHadFocus.current) return
     splitPaneHadFocus.current = false
-    focusSplitPane()
+    // A commit closing in a session no longer in front (the attention queue has just returned the
+    // person to their own tab) must not take the caret away from the tab in front.
+    if (props.api.isActive) focusSplitPane()
   }, [focusSplitPane, split.state.active])
   const toolsTab = PanelFileToolsRegistry.terminalTab(sidebar.state.activeView)
   // An ended session can still read as `live` until its attach goes, and nothing typed reaches it.
@@ -394,6 +441,24 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     }
     return { ok: true }
   }, [focus, info, pasteText, props.api])
+  const { settings } = props
+  const agentActions = useMemo<TerminalAgentActions>(() =>
+  {
+    const submit = (prompt: string): void =>
+    {
+      const inserted = insertPrompt(prompt, "submit")
+      if (!inserted.ok) setMenuNote(FileViewerPrompts.refusal(sessionId, inserted.reason))
+    }
+    return {
+      ask: (request, selection) =>
+      {
+        const value = settings.current().value
+        const language = value === null ? undefined : AgentSettings.agentLanguageOf(value)
+        submit(TerminalSelectionPrompts.promptOf(request, selection, language))
+      },
+      run: (command) => submit(TerminalSlashCommand.promptOf(command)),
+    }
+  }, [insertPrompt, sessionId, settings])
   // A session row dropped from the sessions tree pastes what its "Copy unique session id" copies.
   const onSessionDragOver = useCallback((event: React.DragEvent): void =>
   {
@@ -425,6 +490,17 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   })
   const activeItem = split.state.items.find((item) => item.key === split.state.active) ?? null
   const activeItemKey = activeItem?.key ?? null
+  const activeFileKey = activeItem?.kind === "file" ? activeItem.key : undefined
+  const activeFileDirty = useHasDirtyEdits({ panelId, documentKey: activeFileKey }) && activeFileKey !== undefined
+  const heldFilePane = useRef<{ itemKey: string | null; revision: number; files: SessionFilePorts | null }>({
+    itemKey: null,
+    revision: contentRevision,
+    files: workspace.files,
+  })
+  if (!activeFileDirty || heldFilePane.current.itemKey !== (activeFileKey ?? null))
+    heldFilePane.current = { itemKey: activeFileKey ?? null, revision: contentRevision, files: workspace.files }
+  const filePaneRevision = activeFileDirty ? heldFilePane.current.revision : contentRevision
+  const filePanePorts = activeFileDirty ? heldFilePane.current.files : workspace.files
   const splitPrimaryByItem = useRef(new Map<string, SplitPrimaryAction>())
   const activeItemKeyRef = useRef(activeItemKey)
   activeItemKeyRef.current = activeItemKey
@@ -471,7 +547,22 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   )
 
   const openSplitItem = useCallback((item: PanelSplitItem, reading?: PanelSplitReading): string | null =>
-    splitRef.current.open(item, true, reading), [])
+  {
+    const activeKey = splitRef.current.state.active
+    // Same-key metadata updates (zoom, wrap, diff baseline) never leave the active document.
+    if (activeKey !== null && item.key !== activeKey
+      && unsavedEdits !== null && unsavedEdits.hasDirty({ panelId, documentKey: activeKey }))
+    {
+      void unsavedEdits.settle({ panelId, documentKey: activeKey }).then((ok) =>
+      {
+        if (!ok) return
+        const refusal = splitRef.current.open(item, true, reading)
+        if (refusal !== null) setMenuNote(refusal)
+      })
+      return null
+    }
+    return splitRef.current.open(item, true, reading)
+  }, [panelId, unsavedEdits])
   const rememberSplitReading = useCallback((reading: PanelSplitReading): void =>
     splitRef.current.rememberReading(reading), [])
   const openInSplit = useCallback((
@@ -835,28 +926,75 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     return () => clearTimeout(timer)
   }, [state, hostInstance])
 
+  // Checkout and setup run before the agent and the terminal stays empty meanwhile, so every open of
+  // the tab shows them in Session actions, whoever opened it (tree, snap-in, CLI). Once per setup:
+  // a re-render must not take the split's front away from the item the person chose since.
+  const setupWorkflowId = TerminalPanelState.setupWorkflowOf(info)
+  const setupShown = useRef<string | null>(null)
+  useEffect(() =>
+  {
+    if (setupWorkflowId === null || setupShown.current === setupWorkflowId) return
+    setupShown.current = setupWorkflowId
+    if (actionsShown) return
+    const activeKey = split.state.active
+    const dirtyActive = activeKey !== null && unsavedEdits?.hasDirty({ panelId, documentKey: activeKey }) === true
+    const refusal = split.open(PanelSplitParams.workflowItemOf(sessionId, target.kind === "remote" ? target : undefined), !dirtyActive)
+    if (refusal !== null) setMenuNote(refusal)
+  }, [setupWorkflowId, actionsShown, split, unsavedEdits, panelId, sessionId, target])
+
   const actOnLimit = useCallback(async (action: LimitRecoveryAction): Promise<string | null> =>
   {
     const answer = await AppControl.value("sessions.limitRecovery", { sessionId, action })
     return answer.ok ? null : answer.error
   }, [sessionId])
+  const commands = props.commands
+  // The waiting session is cancelled first: at its reset it would continue by itself, beside the new
+  // Claude session and in the same files.
+  const continueInClaude = useCallback(async (): Promise<string | null> =>
+  {
+    const refused = await actOnLimit("cancel")
+    if (refused !== null) return refused
+    commands.execute("session.newReferenceInClaude", { sessionId })
+    return null
+  }, [actOnLimit, commands, sessionId])
+  const handsToClaude = target.kind === "local" && agentId !== null && agentId !== "claude"
+    && info?.admits.includes("newBeside") === true
+  const toolbar = useSessionToolbar({
+    target,
+    params: props.params as Record<string, unknown>,
+    info,
+    commands: props.commands,
+    favorites: props.favorites,
+    sessionFacts: props.sessionFacts,
+    split: {
+      items: split.state.items,
+      open: (item) => openSplitItem(item, splitReading()),
+      close: (key) => split.close(key),
+    },
+    openFile: (source, documentKey) => void props.openFile(source, documentKey),
+    actions: { shown: actionsShown, open: openSharedWorkflow },
+    reviews: hiddenReviews.map((review) =>
+    {
+      const checkedCount = review.paths?.filter((path) => VersioningCommitPaths.checked(path)).length
+      return {
+        key: review.draftId,
+        label: `Open ${review.vcs.toUpperCase()} review: ${review.scopeRoot}${checkedCount === undefined ? "" : ` (${checkedCount} selected ${checkedCount === 1 ? "path" : "paths"})`}`,
+        title: JSON.stringify(review.paths ?? [review.scopeRoot]),
+        open: () => setMenuNote(split.open(reviewItemOf(review), true)),
+      }
+    }),
+    sidebar: localTools || workspace.files !== null || taskPorts !== null
+      ? { visible: sidebar.state.visible, toggle: sidebar.toggle }
+      : null,
+    onRefused: setMenuNote,
+  })
   const note = TerminalPanelState.noteOf(state, outcome, life, info?.awaitsSetupApproval === true, info?.endedReason)
   const recovery = TerminalPanelState.recoveryOf(state, info, connectStalled)
   const terminal = (
     <section className="jamat-terminal" aria-label={transport.label} onDragOver={onSessionDragOver} onDrop={onSessionDrop}>
-      {hiddenReviews.length > 0 && <div className="jamat-terminal__pending-reviews" role="region" aria-label="Pending commit reviews">
-        <span>Pending commit reviews ({hiddenReviews.length})</span>
-        {hiddenReviews.map((review) =>
-        {
-          const checkedCount = review.paths?.filter((path) => VersioningCommitPaths.checked(path)).length
-          return <button className="jamat-terminal__workspace-action" type="button" key={review.draftId}
-            title={JSON.stringify(review.paths ?? [review.scopeRoot])} onClick={() => setMenuNote(split.open(reviewItemOf(review), true))}>Open {review.vcs.toUpperCase()} review: {review.scopeRoot}{checkedCount === undefined ? "" : ` (${checkedCount} selected ${checkedCount === 1 ? "path" : "paths"})`}</button>
-        })}
-      </div>}
       {sharedOverflow.length > 0 && <details><summary>Shared opens ({sharedOverflow.length})</summary>
         {sharedOverflow.map((item) => <button type="button" key={item.openId} onClick={() => shared.current?.openPending(item.openId)}>{item.title}</button>)}
       </details>}
-      {!localTools && <button className="jamat-terminal__workspace-action" type="button" onClick={openSharedWorkflow}>Session actions</button>}
       <div className="jamat-terminal__screen" ref={holder} />
       {(localTools || workspace.notes) && (
         <ContextCompactionPanel
@@ -869,7 +1007,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
         />
       )}
       {info?.limitRecovery !== undefined && LimitRecoveryText.drawable(info.limitRecovery) && (
-        <LimitRecoveryPanel info={info.limitRecovery} {...(target.kind === "remote" ? {} : { act: actOnLimit })} />
+        <LimitRecoveryPanel info={info.limitRecovery} {...(target.kind === "remote" ? {} : { act: actOnLimit })}
+          {...(handsToClaude ? { continueInClaude } : {})} />
       )}
       {recovery !== null && (
         <div className="jamat-terminal__interrupted">
@@ -918,6 +1057,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
           openInSplit={(document, location) => openInSplit(document, undefined, location)}
           openDirectoryAt={(id, path, key) => props.openDirectoryAt(id, path, key, target)}
           onRefused={setMenuNote}
+          {...(localTools && agentId !== null ? { agent: agentActions } : {})}
           onClose={() => setMenu(null)}
         />
       )}
@@ -960,18 +1100,21 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
             if (refusal !== null) setMenuNote(refusal)
           }}
           onDetach={(key) => { void detach(key) }}
+          beforeLeave={unsavedEdits === null ? undefined : (leavingKey) => unsavedEdits.settle({ panelId, documentKey: leavingKey })}
         />
       )}
       pane={activeItem === null
         ? null
         : (<>
-          {(activeItem.kind === "file" && workspace.files === null || activeItem.kind === "task" && workspace.tasks === null
+          {(activeItem.kind === "file" && filePanePorts === null
+            || activeItem.kind === "task" && (activeItem.task.kind === "agent-task" ? agentTaskPorts === null : workspace.tasks === null)
             || activeItem.kind === "commit" && workspace.reviews === null || activeItem.kind === "todos" && workspace.todos === null
             || activeItem.kind === "processes" && processesPorts === null)
             && <p role="status">This pane is unavailable for this session workspace.</p>}
-          {activeItem.kind === "file" && workspace.files !== null && <FileViewerPane ports={workspace.files} visible={panelVisible}
+          {activeItem.kind === "file" && filePanePorts !== null && <FileViewerPane ports={filePanePorts} visible={panelVisible}
+            panelId={panelId}
             insertPrompt={localTools ? insertPrompt : undefined}
-            key={`${activeItem.key}:${contentRevision}`}
+            key={`${activeItem.key}:${filePaneRevision}`}
             ref={attachFilePane}
             item={activeItem}
             changes={changes}
@@ -979,13 +1122,24 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
             backPath={PanelSplitParams.backTargetOf(split.state)?.source.path ?? null}
             reloadRequest={splitReload}
             onBack={() => stepSplit("back")}
-            onClose={() => split.close(activeItem.key)}
+            onClose={() =>
+            {
+              const closeItem = (): void => { split.close(activeItem.key) }
+              if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId, documentKey: activeItem.key }))
+              {
+                closeItem()
+                return
+              }
+              void unsavedEdits.settle({ panelId, documentKey: activeItem.key }).then((ok) => { if (ok) closeItem() })
+            }}
             onOpenItem={openSplitItem}
             onRememberReading={rememberSplitReading}
             onRefused={setMenuNote}
             onDiffModeChange={handleSplitDiffModeChange}
           />}
-          {activeItem.kind === "task" && taskPorts !== null && <TaskPane key={activeItem.key} ports={taskPorts} ref={attachFilePane} item={activeItem} visible={panelVisible} />}
+          {activeItem.kind === "task" && activeItem.task.kind !== "agent-task" && taskPorts !== null && <TaskPane key={activeItem.key} ports={taskPorts} ref={attachFilePane} item={activeItem} visible={panelVisible} />}
+          {activeItem.kind === "task" && activeItem.task.kind === "agent-task" && agentTaskPorts !== null
+            && <AgentTaskPane key={activeItem.key} ports={agentTaskPorts} ref={attachFilePane} taskId={activeItem.task.taskId} title={activeItem.title} visible={panelVisible} />}
           {/* A sibling diff must not release the review draft or reset its checked paths. */}
           {split.state.items.filter((item) => item.kind === "workflow").map((item) =>
             <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
@@ -1031,52 +1185,60 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
   )
   const hasTools = localTools || workspace.files !== null || taskPorts !== null
   return (
-    <PanelSidebarLayout
-      side="right"
-      sidebar={hasTools && (
-        <SidebarDock
+    // The toolbar spans the whole panel, the Tools sidebar included, so its right end does not move
+    // when the sidebar opens; the column keeps one shape in every state.
+    <div className="jamat-session-panel">
+      <SessionToolbar {...toolbar.props} />
+      <div className="jamat-session-panel__body">
+        <PanelSidebarLayout
           side="right"
-          title="Tools"
-          width={sidebar.state.width}
-          hidden={!sidebar.state.visible}
-          onResize={sidebar.resize}
-          onClose={sidebar.toggle}
-        >
-          <FileToolsSidebar key={contentRevision} changesPorts={workspace.changes ?? undefined} release={workspace.files?.viewer.release} directoryPorts={workspace.files?.directories}
-            sessionId={sessionId}
-            documentId={null}
-            selected={toolsTab}
-            visible={panelVisible && sidebar.state.visible}
-            changes={changes}
-            workingTree={workingTree}
-            onSelect={sidebar.open}
-            onOpenCommit={workspace.reviews && info?.life === "live" ? openCommitItem : undefined}
-            onOpenChanged={(value) =>
-            {
-              setMenuNote(openInSplit(value.document, value.baselineHint ?? undefined))
-              void workspace.files?.viewer.release(value.document.documentId)
-            }}
-            onOpenDocument={(document) =>
-            {
-              setMenuNote(openInSplit(document))
-              void workspace.files?.viewer.release(document.documentId)
-            }}
-            notes={workspace.notes ? (
-              <TerminalNotesPanel
-                model={notes}
-                canPaste={writable}
-                canImport={writable && agentId !== null}
+          sidebar={hasTools && (
+            <SidebarDock
+              side="right"
+              title="Tools"
+              width={sidebar.state.width}
+              hidden={!sidebar.state.visible}
+              onResize={sidebar.resize}
+              onClose={sidebar.toggle}
+            >
+              <FileToolsSidebar key={contentRevision} changesPorts={workspace.changes ?? undefined} release={workspace.files?.viewer.release} directoryPorts={workspace.files?.directories}
+                sessionId={sessionId}
+                documentId={null}
+                selected={toolsTab}
+                visible={panelVisible && sidebar.state.visible}
+                changes={changes}
+                workingTree={workingTree}
+                onSelect={sidebar.open}
+                onOpenCommit={workspace.reviews && info?.life === "live" ? openCommitItem : undefined}
+                onOpenChanged={(value) =>
+                {
+                  setMenuNote(openInSplit(value.document, value.baselineHint ?? undefined))
+                  void workspace.files?.viewer.release(value.document.documentId)
+                }}
+                onOpenDocument={(document) =>
+                {
+                  setMenuNote(openInSplit(document))
+                  void workspace.files?.viewer.release(document.documentId)
+                }}
+                notes={workspace.notes ? (
+                  <TerminalNotesPanel
+                    model={notes}
+                    canPaste={writable}
+                    canImport={writable && agentId !== null}
+                  />
+                ) : undefined}
+                todos={workspace.todos ? (
+                  <ProjectTodosPanel key={sessionId} sessionId={sessionId} ports={workspace.todos} variant="sidebar" onOpenInSplit={openTodosInSplit} />
+                ) : undefined}
               />
-            ) : undefined}
-            todos={workspace.todos ? (
-              <ProjectTodosPanel key={sessionId} sessionId={sessionId} ports={workspace.todos} variant="sidebar" onOpenInSplit={openTodosInSplit} />
-            ) : undefined}
-          />
-        </SidebarDock>
-      )}
-    >
-      {content}
-    </PanelSidebarLayout>
+            </SidebarDock>
+          )}
+        >
+          {content}
+        </PanelSidebarLayout>
+      </div>
+      {toolbar.dialog}
+    </div>
   )
 }
 
@@ -1260,6 +1422,13 @@ class TerminalPanelState
   static awaitsRuntime(state: TerminalSurfaceState, life: SessionInfo["life"] | null): boolean
   {
     return life === "starting" && (state.ended || state.status === "lost" && state.refusalCode === "not-live")
+  }
+
+  /** The id of the session's setup while it runs or waits for approval, else null. */
+  static setupWorkflowOf(info: SessionInfo | null): string | null
+  {
+    const sections = info?.actions?.sections ?? (info?.workflow === undefined ? [] : [info.workflow])
+    return sections.find((section) => section.kind === "before" && section.open)?.workflowId ?? null
   }
 
   /**

@@ -1,15 +1,14 @@
-import assert from 'node:assert/strict'
 import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import { setTimeout } from 'node:timers/promises'
 
 import { LocalClientPackage } from './localClientPackage.js'
 import { startPackagedClient } from './start-packaged-client.js'
 
-test('source startup launches the selected executable with its profile, then refuses a failed build', async (context) => {
+test('source startup launches the selected executable with its profile, then refuses a failed build', async () => {
   const root = mkdtempSync(join(tmpdir(), 'jamat packaged start '))
   const saved = { ...process.env }
   try {
@@ -28,31 +27,33 @@ test('source startup launches the selected executable with its profile, then ref
     process.env.ELECTRON_RUN_AS_NODE = '1'
     process.env.ELECTRON_RENDERER_URL = 'http://localhost:5173'
     let failBuild = false
-    context.mock.method(LocalClientPackage.prototype, 'ensure', async () => {
+    const ensureSpy = vi.spyOn(LocalClientPackage.prototype, 'ensure').mockImplementation(async () => {
       if (failBuild) throw new Error('compiler failed')
       return { schemaVersion: 1, inputHash: 'f'.repeat(64), executablePath, builtAt: new Date().toISOString() }
     })
+    onTestFinished(() => ensureSpy.mockRestore())
     await startPackagedClient(root)
     const deadline = Date.now() + 10_000
     while (!existsSync(output) && Date.now() < deadline) await setTimeout(25)
-    assert.equal(existsSync(output), true, 'the detached executable must run')
-    assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
+    expect(existsSync(output), 'the detached executable must run').toBe(true)
+    expect(JSON.parse(readFileSync(output, 'utf8'))).toStrictEqual({
       cwd: root, config: join(root, 'profile with spaces'), channel: 'development', source: root,
     })
     rmSync(output)
     failBuild = true
-    await assert.rejects(startPackagedClient(root), /compiler failed/)
-    assert.equal(existsSync(output), false)
+    await expect(startPackagedClient(root)).rejects.toThrow(/compiler failed/)
+    expect(existsSync(output)).toBe(false)
   } finally {
     process.env = saved
     await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 })
 
-test('source startup reports failure to spawn the selected executable', async (context) => {
-  context.mock.method(LocalClientPackage.prototype, 'ensure', async () => ({
+test('source startup reports failure to spawn the selected executable', async () => {
+  const ensureSpy = vi.spyOn(LocalClientPackage.prototype, 'ensure').mockImplementation(async () => ({
     schemaVersion: 1, inputHash: 'f'.repeat(64), builtAt: new Date().toISOString(),
     executablePath: join(tmpdir(), 'jamat absent executable', 'Jamat.exe'),
   }))
-  await assert.rejects(startPackagedClient(tmpdir()), { code: 'ENOENT' })
+  onTestFinished(() => ensureSpy.mockRestore())
+  await expect(startPackagedClient(tmpdir())).rejects.toMatchObject({ code: 'ENOENT' })
 })

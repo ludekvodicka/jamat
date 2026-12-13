@@ -13,6 +13,17 @@ export class CodexIdentity {
     this.launch = launch
   }
 
+  /** Sets `params.cwd` on the initial relayed `thread/resume` so a continued thread runs in the launch cwd. */
+  relay(value: unknown): unknown {
+    if (this.acceptedSequence !== 0 || this.launch.mode !== 'resume') return value
+    const message = CodexIdentity.object(value)
+    if (!message || !CodexIdentity.requestId(message.id) || message.method !== 'thread/resume') return value
+    const params = CodexIdentity.object(message.params)
+    if (!params || params.threadId !== this.launch.nativeSessionId) return value
+    if (params.threadSource != null && params.threadSource !== 'user') return value
+    return { ...message, params: { ...params, cwd: this.launch.cwd } }
+  }
+
   sent(value: unknown): void {
     const message = CodexIdentity.object(value)
     if (!message || !CodexIdentity.requestId(message.id)) return

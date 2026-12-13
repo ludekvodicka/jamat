@@ -18,11 +18,11 @@ function fact(kind: SvnConflictFact['kind'], more: Partial<SvnConflictFact> = {}
 
 const files = { local: 2, incoming: 3, same: 0, differing: 0 }
 
-it.each([true, false])('routes unknown property values to the person through the production set and launcher (%s)', (rules) => {
+it.each([true, false])('gives unknown property values of a Finish to an agent, which may choose any admitted option, never to a lossless rule (%s)', (rules) => {
   const set = SvnConflictFlow.setOf({ revision: 5, facts: [fact('property')], rows: [] }, 4, 1, rules)
   const entry = set.entries[0]
-  expect(entry.state).toBe('person')
-  expect(SvnMergerLauncher.forAgent(entry)).toBe(false)
+  expect(entry.state).toBe(rules ? 'agent' : 'person')
+  expect(SvnMergerLauncher.forAgent(entry)).toBe(true)
   expect(SvnConflictShapes.agentOption(entry.shape, entry.kind, 'take-incoming', entry.facts.properties)).toBe(false)
 })
 

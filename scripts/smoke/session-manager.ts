@@ -24,7 +24,7 @@ import { SmokeTerminalOwner } from './smokeTerminalOwner'
  * checkout are never read and never written.
  */
 import { SmokeHarness, SmokeRun } from './smokeHarness.js'
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import {
   chmodSync,
   existsSync,
@@ -70,6 +70,55 @@ import { ConfigIdentityStore } from '../../lib-orchestrator/shared/configIdentit
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths.js'
 import { CommandInvoker } from '../../lib-orchestrator/shared/commandInvoker.js'
 import { SvnInvoker } from '../../lib-orchestrator/svn/svnInvoker.js'
+import { AgentTasks, AgentTaskStore } from '../../lib-orchestrator/agentTasks/agentTasks.js'
+import { AgentTaskResults } from '../../lib-orchestrator/agentTasks/agentTaskResults.js'
+import type { AgentTaskDriver, AgentTaskDriverCapabilities, AgentTaskDriverHandle, AgentTaskDriverRun,
+  AgentTaskSink } from '../../lib-orchestrator/agentTasks/agentTaskDriver.types.js'
+import { ErrorText } from '../../lib-orchestrator/shared/errorText.js'
+import { WorktreeAgentTasks } from '../../lib-orchestrator/worktrees/worktreeAgentTasks.js'
+
+/**
+ * The Git merge resolver of this run, a task driver with no CLI: it keeps one line for every
+ * conflicted file, stages it and commits, then answers the result its kind asks for.
+ */
+class SmokeResolverDriver implements AgentTaskDriver {
+  readonly agentId = 'claude' as const
+  readonly capabilities: AgentTaskDriverCapabilities = { efforts: [], result: 'native', fork: true, forkStored: false, terminalTools: false,
+    enforces: { shellDeny: true, shellAsk: true, writesNone: true, writePaths: true } }
+
+  availability(): Promise<null> {
+    return Promise.resolve(null)
+  }
+
+  async start(run: AgentTaskDriverRun, sink: AgentTaskSink): Promise<AgentTaskDriverHandle> {
+    sink.nativeId(`smoke-${run.taskId}`, null)
+    // The pause only keeps the task running for a moment, the way a real agent's is.
+    const timer = setTimeout(() => {
+      try { sink.turnEnded({ structured: { ...SmokeResolverDriver.resolve(run.spec.cwd), turnNonce: run.turn.nonce }, text: 'resolved' }) }
+      catch (error) { sink.failed('driver-crashed', ErrorText.of(error)) }
+    }, 1_000)
+    return {
+      nextTurn: async () => {},
+      interrupt: async () => {},
+      stop: async () => {
+        clearTimeout(timer)
+        return true
+      },
+    }
+  }
+
+  private static resolve(cwd: string): { summary: string; resolvedPaths: string[] } {
+    const git = (args: string[]): string => execFileSync('git', args, { cwd, encoding: 'utf8' })
+    const unmerged = git(['diff', '--name-only', '--diff-filter=U']).split('\n').filter(Boolean)
+    for (const file of unmerged) {
+      writeFileSync(join(cwd, file), 'both lines, resolved by the resolver\n', 'utf8')
+      git(['add', '--', file])
+    }
+    git(['-c', 'user.name=Jamat Smoke', '-c', 'user.email=smoke@jamat.invalid', '-c', 'commit.gpgsign=false',
+      'commit', '--no-verify', '--quiet', '--no-edit'])
+    return { summary: `resolved ${unmerged.length} conflicted file(s)`, resolvedPaths: unmerged }
+  }
+}
 
 class SmokeSessionManager extends SmokeHarness {
   protected override get waitMilliseconds(): number {
@@ -120,16 +169,14 @@ class SmokeSessionManager extends SmokeHarness {
   private static readonly setupExitCodeConst = 7
   /** Deliberately not `setupExitCodeConst`: the session has to end with the code of THAT step. */
   private static readonly firstStepExitCodeConst = 9
-  /**
-   * How long the install takes. It has to outlast the reconcile `createSession` runs before it
-   * answers, or "the id came back while the install was still running" would be a race rather than a
-   * check.
-   */
-  private static readonly setupDelayMillisecondsConst = 1_500
+  /** How long a requested run takes before it exits, when it is not told to wait. */
+  private static readonly requestedDelayMillisecondsConst = 1_500
 
   private readonly configDir: string
   private readonly stateRoot: string
   private readonly workDir: string
+  /** While this file exists, every `setup.cjs` run waits (`holdScripts`). */
+  private readonly scriptsHeld: string
   private readonly projectRoot: string
   /** A project with NO version control at all, which checkpoints mode refuses a worktree. */
   private readonly bareProjectRoot: string
@@ -143,6 +190,8 @@ class SmokeSessionManager extends SmokeHarness {
   private readonly removedItself: string[] = []
   private readonly terminalOwner: SmokeTerminalOwner
   private readonly manager: SessionManager
+  /** The agent tasks the manager starts its Git merge resolver as, on `SmokeResolverDriver`. */
+  private readonly agentTasks: AgentTasks
   private readonly git = new GitInvoker()
   private readonly crashedRecord: SessionRecord
   /** Where this run's stand-in `claude` lives, ahead of every other one on PATH. */
@@ -164,6 +213,7 @@ class SmokeSessionManager extends SmokeHarness {
     this.configDir = join(root, 'config')
     this.stateRoot = join(root, 'state')
     this.workDir = join(root, 'work')
+    this.scriptsHeld = join(this.workDir, 'scripts-held')
     // The repository sits under the REAL path of the root, and only it does: on Windows `os.tmpdir()`
     // can answer with an 8.3 short name while git answers `rev-parse --show-toplevel` with the long
     // one. Two spellings of one directory is exactly the shape a resolved step is refused for, as a
@@ -212,6 +262,19 @@ class SmokeSessionManager extends SmokeHarness {
       // The stand-in agent's sessions must not write titles into the machine's own Claude home.
       claudeHome: join(root, 'claude'),
     })
+    const results = new AgentTaskResults()
+    WorktreeAgentTasks.registerResults(results)
+    const resolver = new SmokeResolverDriver()
+    this.agentTasks = new AgentTasks({
+      drivers: { of: (agentId) => agentId === 'claude' ? resolver : null },
+      results,
+      store: new AgentTaskStore(join(root, 'agent-tasks'), (message) => { this.errors.push(message) }),
+      // The driver reads no Jamat tool, so the server is named and never started.
+      jamatMcp: () => ({ ok: true, launch: { command: 'jamat-mcp', args: [], env: {} } }),
+      onChanged: () => this.manager.agentTasksChanged(),
+      report: (message) => { this.errors.push(message) },
+    })
+    this.manager.setAgentTasks(this.agentTasks)
     this.crashedRecord = {
       sessionId: SmokeSessionManager.crashedSessionIdConst,
       kind: 'shell',
@@ -548,7 +611,7 @@ class SmokeSessionManager extends SmokeHarness {
       'const arg = process.argv[2]',
       "if (arg === 'wait') setTimeout(() => {}, 30000)",
       'else setTimeout(() => { console.log(`requested run exits ${arg}`); process.exit(Number(arg)) }, '
-        + `${SmokeSessionManager.setupDelayMillisecondsConst})`,
+        + `${SmokeSessionManager.requestedDelayMillisecondsConst})`,
       '',
     ].join('\n'), 'utf8')
     const command = (arg: string): string => `node ${SmokeSessionManager.requestedScriptConst} ${arg}`
@@ -645,6 +708,7 @@ class SmokeSessionManager extends SmokeHarness {
       dev: 'read by nothing here',
       setup: ['echo installing', `node ${SmokeSessionManager.setupScriptConst} 0`],
     })
+    this.holdScripts()
     const created = await this.createThroughSetupGate({
       kind: 'shell',
       directory: { mode: 'project', categoryId: 'smoke', projectPath: this.projectRoot },
@@ -666,6 +730,7 @@ class SmokeSessionManager extends SmokeHarness {
     this.check('the waiting session says an install is running and names the session running it',
       waiting?.setup !== undefined && waiting.setup.state === 'running'
       && waiting.setup.setupSessionId === install?.sessionId)
+    this.releaseScripts()
 
     await this.waitUntil(
       () => this.sessionOf(created.sessionId)?.life === 'live',
@@ -773,6 +838,7 @@ class SmokeSessionManager extends SmokeHarness {
       !refused.ok && refused.code === 'setup-not-acknowledged'
       && JSON.stringify(refused.setup?.commands) === JSON.stringify(fixed))
 
+    this.holdScripts()
     SmokeSessionManager.valueOf(
       await this.manager.retrySetup(
         failed.sessionId,
@@ -784,6 +850,7 @@ class SmokeSessionManager extends SmokeHarness {
     const retried = waitingOn?.state === 'running' ? waitingOn.setupSessionId : undefined
     this.check(`the retry starts a new install under an id of its own (${retried})`,
       retried !== undefined && retried !== install)
+    this.releaseScripts()
 
     await this.waitUntil(
       () => this.sessionOf(failed.sessionId)?.life === 'live',
@@ -927,6 +994,7 @@ class SmokeSessionManager extends SmokeHarness {
     const refused = await this.manager.retrySetup(created.sessionId)
     this.check(`the retry asks about the changed step first (${refused.ok ? 'accepted' : refused.code})`,
       !refused.ok && refused.code === 'setup-not-acknowledged')
+    this.holdScripts()
     SmokeSessionManager.valueOf(
       await this.manager.retrySetup(created.sessionId, refused.ok ? undefined : refused.setup?.hash),
       'retrySetup',
@@ -935,6 +1003,7 @@ class SmokeSessionManager extends SmokeHarness {
     const retried = this.manager.snapshot().sessions.find((session) => session.sessionId === waitingOn)
     this.check(`the retry starts at the declared step (${retried?.title})`,
       retried?.script?.scriptId === 'declared' && retried.script.parentId === created.sessionId)
+    this.releaseScripts()
 
     await this.waitUntil(() => this.sessionOf(created.sessionId)?.life === 'live',
       'the session never started after its before chain was retried')
@@ -1052,9 +1121,9 @@ class SmokeSessionManager extends SmokeHarness {
 
   /**
    * The automatic resolver against real git and a real Host: a conflict in an agent's worktree
-   * launches a one-shot fork of that agent, its exit 0 carries the merge home, and the landed Finish
-   * removes the session with its resolver in the same write, so no resolver row is left behind.
-   * The agent is the stand-in `claude`, which resolves by keeping one line and commits.
+   * starts a resolver task that forks that agent's conversation, its completion carries the merge
+   * home, and the landed Finish removes the session, so no resolver row is left behind. The task
+   * runs on `SmokeResolverDriver`, which resolves by keeping one line and commits.
    */
   private async checkMergeConflictResolver(): Promise<void> {
     const contested = 'resolver-contested.txt'
@@ -1072,13 +1141,16 @@ class SmokeSessionManager extends SmokeHarness {
     const refused = await this.manager.mergeSession(session.sessionId)
     this.check(`a conflict in an agent's worktree hands itself to a resolver (${
       refused.ok ? 'ok' : `${refused.code}: ${refused.detail}`})`,
-    !refused.ok && refused.code === 'merge-conflict' && refused.detail.includes('being resolved'))
-    const resolverId = this.manager.snapshot().sessions
-      .find((candidate) => candidate.script?.parentId === session.sessionId)?.sessionId
-    this.check(`the resolver is a script run of the session (${resolverId ?? 'none'})`, resolverId !== undefined)
+    !refused.ok && refused.code === 'merge-conflict' && refused.detail.includes('task is resolving it'))
+    const resolverId = this.sessionOf(session.sessionId)?.merge?.resolveSessionId
+    const task = resolverId === undefined ? null : this.agentTasks.info(resolverId)
+    this.check(`the resolver is an agent task forking the session's conversation under the pointer (${resolverId ?? 'none'})`,
+      task?.kind === 'git-merge-resolver' && task.parentSessionId === session.sessionId)
 
-    this.check('the resolver exit 0 carries the merge home, and the session goes once it landed',
+    this.check('the completed resolver task carries the merge home, and the session goes once it landed',
       await this.removedOnItsOwn(session.sessionId, SmokeSessionManager.settleMillisecondsConst))
+    this.check('the resolver task completed with its result',
+      resolverId !== undefined && this.agentTasks.info(resolverId)?.outcome?.kind === 'completed')
     this.check('the resolution the resolver committed is what the main copy has now',
       readFileSync(join(this.projectRoot, contested), 'utf8').includes('resolved by the resolver'))
     this.check('and the worktree is gone', !existsSync(session.worktreePath))
@@ -1124,10 +1196,12 @@ class SmokeSessionManager extends SmokeHarness {
       SmokeSessionManager.valueOf(await request(refused.ok ? undefined : refused.setup?.hash), 'finish after checks')
     }
     this.writeWorktreeConfig({ scripts: { after: [{ name: 'tests', command: check(3) }] } })
+    this.holdScripts()
     await press()
     this.check(`the press started the check and merged nothing (${this.sessionOf(session.sessionId)?.scripts?.badge?.text})`,
       this.sessionOf(session.sessionId)?.scripts?.badge?.state === 'running'
       && !existsSync(join(this.projectRoot, 'checked.txt')))
+    this.releaseScripts()
 
     await this.waitUntil(() => this.sessionOf(session.sessionId)?.scripts?.badge?.state === 'failed',
       'the failed after check never blocked the Finish')
@@ -1362,6 +1436,9 @@ class SmokeSessionManager extends SmokeHarness {
     this.check('F28 the worker stays live while its Finish awaits review', this.sessionOf(worker.sessionId)?.life === 'live')
     this.check('F28 the incoming commit is synced before review',
       readFileSync(join(worktreePath, 'other.txt'), 'utf8') === 'another commit\n')
+    // The wait and the caller's notice are two record writes; the poll above can land between them.
+    await this.waitUntil(() => this.manager.workerHandoffs().pending().some((item) => item.sessionId === coordinator.sessionId),
+      'the waiting Finish never noted its caller')
 
     const terminal = { composer: 'a draft of the coordinator', typed: [] as string[], asked: 0, worker: [] as string[] }
     const clock = { now: Date.now() }
@@ -1700,7 +1777,7 @@ class SmokeSessionManager extends SmokeHarness {
     )
     writeFileSync(
       join(this.projectRoot, SmokeSessionManager.setupScriptConst),
-      SmokeSessionManager.setupScriptSource(),
+      SmokeSessionManager.setupScriptSource(this.scriptsHeld),
       'utf8',
     )
     await this.runGit(['init', '--quiet'])
@@ -1719,22 +1796,34 @@ class SmokeSessionManager extends SmokeHarness {
   }
 
   /**
-   * The install itself. It writes proof that it ran in the directory it was handed, waits long enough
-   * for this run to SEE it running, and exits with the code its `.worktree.json` step asked for. Plain
+   * The install itself. It writes proof that it ran in the directory it was handed, waits while this
+   * run holds it (`holdScripts`), and exits with the code its `.worktree.json` step asked for. Plain
    * CommonJS and `node` off the PATH, so it needs nothing installed and runs on either platform.
    *
    * The proof file is named by the step when a setup has more than one, so the steps of one install
    * can be told apart on disk; a single-step setup leaves it out and gets the default name.
    */
-  private static setupScriptSource(): string {
+  private static setupScriptSource(held: string): string {
     return [
-      "const { writeFileSync } = require('node:fs')",
+      "const { existsSync, writeFileSync } = require('node:fs')",
       `writeFileSync(process.argv[3] ?? '${
         SmokeSessionManager.setupProofConst}', process.cwd())`,
-      `setTimeout(() => process.exit(Number(process.argv[2])), ${
-        SmokeSessionManager.setupDelayMillisecondsConst})`,
+      `const exit = () => existsSync(${JSON.stringify(held)}) ? setTimeout(exit, 50) : process.exit(Number(process.argv[2]))`,
+      'exit()',
       '',
     ].join('\n')
+  }
+
+  /**
+   * Keeps every `setup.cjs` run going until `releaseScripts`, so a check that the run is still going
+   * cannot race its exit. A fixed delay could: under load the answer came after the run had ended.
+   */
+  private holdScripts(): void {
+    writeFileSync(this.scriptsHeld, 'held\n', 'utf8')
+  }
+
+  private releaseScripts(): void {
+    rmSync(this.scriptsHeld, { force: true })
   }
 
   private writeWorktreeConfig(document: Record<string, unknown>): void {
@@ -1991,29 +2080,11 @@ class SmokeSessionManager extends SmokeHarness {
     return false
   }
 
-  /**
-   * A `claude` that answers in print mode the way the merge resolver is asked to: it takes one line
-   * for every conflicted file, stages it and commits. Without `-p` it waits until it is stopped.
-   */
+  /** A `claude` that waits like an agent at its prompt until somebody stops it. */
   private static writeStandInClaude(directory: string): void {
     mkdirSync(directory, { recursive: true })
     writeFileSync(join(directory, 'stand-in-claude.cjs'), [
-      "const { execFileSync } = require('node:child_process')",
-      "const { writeFileSync } = require('node:fs')",
-      // Interactive, it waits like an agent at its prompt until somebody stops it.
-      "if (!process.argv.includes('-p')) setInterval(() => {}, 60_000)",
-      // The pause only keeps the resolver's row running for a moment, the way a real agent's is.
-      "else setTimeout(() => {",
-      "const git = (args) => execFileSync('git', args, { encoding: 'utf8' })",
-      "const unmerged = git(['diff', '--name-only', '--diff-filter=U']).split('\\n').filter(Boolean)",
-      'for (const file of unmerged) {',
-      "  writeFileSync(file, 'both lines, resolved by the resolver\\n', 'utf8')",
-      "  git(['add', '--', file])",
-      '}',
-      "git(['-c', 'user.name=Jamat Smoke', '-c', 'user.email=smoke@jamat.invalid', '-c', 'commit.gpgsign=false',",
-      "  'commit', '--no-verify', '--quiet', '--no-edit'])",
-      'console.log(`resolved ${unmerged.length} conflicted file(s)`)',
-      '}, 1_000)',
+      'setInterval(() => {}, 60_000)',
       '',
     ].join('\n'), 'utf8')
     if (process.platform === 'win32')

@@ -87,6 +87,31 @@ describe('lib-orchestrator/sessionManager/lifecycle/gitFinishWorkflow', () => {
     expect(manual?.actions.map((action) => action.id)).toEqual(['finish-again', 'keep', 'discard'])
   })
 
+  // V9: a resolver that is an agent task offers Stop agent while the task runs, read off the task-run reader.
+  it('offers Stop agent while a resolver task runs, and not once it ended', () => {
+    const merging = record({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'task-1', startedAt: 13 } })
+    const task = (life: 'starting' | 'live' | 'ended') => (runId: string) => runId === 'task-1' ? { life, confirmed: life !== 'starting', createdAt: 13, endedAt: null } : null
+    for (const life of ['starting', 'live'] as const)
+      expect(SessionWorkflows.of(merging, runs({}), undefined, task(life))?.actions)
+        .toEqual([{ id: 'stop-agent', label: 'Stop agent', primary: false, place: 'step', runId: 'task-1' }])
+    expect(SessionWorkflows.of(merging, runs({}), undefined, task('ended'))?.actions).toEqual([])
+    // A record holding the id is read first: a hand-off terminal that ended stops nothing.
+    expect(SessionWorkflows.of(merging, runs({ 'task-1': { life: 'ended' } }), undefined, task('live'))?.actions).toEqual([])
+  })
+
+  // V9: a closed Finish keeps its resolver task step openable as the task pane, with no script log.
+  it('closes a resolver task step without a script log, and a resolver session step with its log', () => {
+    const entry = (resolveSessionId: string): SessionRecord => record({ actionHistory: [{ key: 'h1', startedAt: 13, endedAt: 20,
+      source: { worktreeMerge: { phase: 'resolving', resolveSessionId, startedAt: 13, failure: 'the resolver failed' } } }] })
+    const task = (runId: string) => runId === 'task-1' ? { life: 'ended' as const, confirmed: true, createdAt: 13, endedAt: 20 } : null
+    const stepOf = (sections: SessionWorkflowInfo[]) => sections.find((section) => section.workflowId === 'h1')?.rounds[0]?.steps
+      .find((step) => step.key === 'merge:resolving')
+    expect(stepOf(SessionWorkflows.sectionsOf(entry('task-1'), runs({}), undefined, undefined, task)))
+      .toMatchObject({ target: { kind: 'agent', runId: 'task-1' }, body: undefined })
+    expect(stepOf(SessionWorkflows.sectionsOf(entry('run-1'), runs({}), undefined, undefined, task)))
+      .toMatchObject({ target: { kind: 'none' }, body: { kind: 'log', runId: 'run-1' } })
+  })
+
   it('shows the resolver as an agent step that opens its tab', () => {
     const workflow = SessionWorkflows.of(record({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'resolver-1', startedAt: 13 } }), runs({}))
     expect(steps(workflow)).toEqual(['Merge the base into the branch: done', "The session's agent resolves the conflicts: running",

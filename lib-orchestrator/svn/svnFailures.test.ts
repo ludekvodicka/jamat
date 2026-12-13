@@ -20,4 +20,23 @@ describe('SvnFailures', () => {
     expect(SvnFailures.infoRevisionOf('<info><entry revision="42"/></info>')).toBe(42)
     expect(SvnFailures.infoRevisionOf('<info/>')).toBeNull()
   })
+
+  it('drops aborted XML stdout from failed svn --xml commands so the diagnostic stays clean (U18.1)', () => {
+    const failure = SvnFailures.failureOf({
+      code: 1,
+      failure: null,
+      stdout: '<?xml version="1.0" encoding="UTF-8"?>\n<info>\n',
+      stderr: "svn: E155007: 'C:\\folder' is not a working copy\n",
+    })
+    expect(failure).toEqual({ code: 'not-a-working-copy', detail: "svn: E155007: 'C:\\folder' is not a working copy" })
+    expect(failure.detail).not.toContain('<?xml')
+
+    const noStderr = SvnFailures.failureOf({
+      code: 1,
+      failure: null,
+      stdout: '<?xml version="1.0" encoding="UTF-8"?>\n<info>\n',
+      stderr: '',
+    })
+    expect(noStderr.detail).toBe('svn could not run (1)')
+  })
 })

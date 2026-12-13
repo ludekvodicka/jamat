@@ -13,15 +13,15 @@ export class TestAll {
   static readonly runnersConst: readonly TestRunner[] = [
     TestAll.vitest('app-host', 'app-host'),
     TestAll.vitest('lib-orchestrator', 'lib-orchestrator', [], 'heavy'),
-    TestAll.vitest('app-client-ui node', 'app-client-ui', ['--config', 'vitest.workspace.ts', '--project', 'node']),
+    TestAll.vitest('app-client-ui node', 'app-client-ui', ['--config', 'vitest.workspace.ts', '--project', 'unit', '--project', 'integration', '--project', 'serial']),
     TestAll.vitest('app-client-ui web', 'app-client-ui', ['--config', 'vitest.workspace.ts', '--project', 'web']),
     TestAll.vitest('app-client-cli', 'app-client-cli'),
-    TestAll.nodeTest('MiniWolService', 'MiniWolService', ['--import', '../scripts/checks/test-tmpdir.mjs', '--test', '*.test.mjs']),
-    TestAll.nodeTest('scripts node', '.', ['--import', './scripts/checks/test-tmpdir.mjs', '--import', 'tsx', '--test',
-      'app-codex/app/*.test.ts', 'app-launcher/app/*.test.ts', 'scripts/checks/test-all.test.ts', 'scripts/checks/test-affected.test.ts', 'scripts/dev/*.test.ts',
-      'scripts/release/*.test.ts', 'scripts/setup/*.test.ts', 'scripts/smoke/*.test.ts']),
-    TestAll.nodeTest('automation groups', '.', ['--import', './scripts/checks/test-tmpdir.mjs', '--test', 'scripts/checks/session-automation-groups.test.mjs']),
-    TestAll.nodeTest('app-gateway', 'app-gateway', ['--import', '../scripts/checks/test-tmpdir.mjs', '--import', 'tsx', '--test', 'app/**/*.test.ts']),
+    TestAll.vitest('MiniWolService', 'MiniWolService', [], 'light', '../node_modules/vitest/vitest.mjs'),
+    TestAll.vitest('app-codex', 'app-codex', [], 'light', '../node_modules/vitest/vitest.mjs'),
+    TestAll.vitest('app-launcher', 'app-launcher', [], 'light', '../node_modules/vitest/vitest.mjs'),
+    TestAll.vitest('app-mcp', 'app-mcp', [], 'light', '../node_modules/vitest/vitest.mjs'),
+    TestAll.vitest('scripts', '.'),
+    TestAll.vitest('app-gateway', 'app-gateway', [], 'light', '../node_modules/vitest/vitest.mjs'),
     TestAll.vitest('app-orchestrator', 'app-orchestrator'),
   ]
 
@@ -92,12 +92,8 @@ export class TestAll {
     })
   }
 
-  private static vitest(name: string, cwd: string, extra: string[] = [], weight: TestRunner['weight'] = 'light'): TestRunner {
-    return { name, cwd, kind: 'vitest', command: 'node', args: ['node_modules/vitest/vitest.mjs', 'run', ...extra], weight }
-  }
-
-  private static nodeTest(name: string, cwd: string, args: string[]): TestRunner {
-    return { name, cwd, kind: 'node', command: 'node', args, weight: 'light' }
+  private static vitest(name: string, cwd: string, extra: string[] = [], weight: TestRunner['weight'] = 'light', entry = 'node_modules/vitest/vitest.mjs'): TestRunner {
+    return { name, cwd, kind: 'vitest', command: 'node', args: [entry, 'run', ...extra], weight }
   }
 
   private static rank(runner: TestRunner): number {

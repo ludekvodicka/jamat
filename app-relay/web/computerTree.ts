@@ -3,19 +3,23 @@ import { SessionGroups } from '../../lib-orchestrator/sessionManager/sessionGrou
 import { AutomationStates } from '../../lib-orchestrator/sessionManager/automationStates';
 import type { AutomationState } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types';
 import type { RemoteControlOperationMap } from '../../lib-orchestrator/remoteControl/remoteControlApi.types';
+import type { AgentTaskAction, AgentTaskEvent, AgentTaskInfo, AgentTaskOutcome, AgentTaskState } from '../../lib-orchestrator/agentTasks/agentTasksApi.types';
 
 export type ComputerSnapshot = RemoteControlOperationMap['sessions.list']['response'];
 export type ComputerSession = ComputerSnapshot['sessions'][number];
 export type ComputerFilter = 'live' | 'all';
+/** What `/api/agent-tasks` answers: the PC's tasks and the operations it grants this relay (D17). */
+export type ComputerAgentTasks = { tasks: AgentTaskInfo[]; operations: string[] };
 /** The bot state chip of a row: read only here, and drawn only for a state this build knows. */
 export type ComputerAutomation = { state: AutomationState; text: string; title: string };
 export type ComputerNode =
   | { kind: 'group' | 'category' | 'project'; key: string; collapseKey: string; label: string; count: number; children: ComputerNode[] }
-  | { kind: 'session'; key: string; session: ComputerSession; automation: ComputerAutomation | null; count: number; children: ComputerNode[] };
+  | { kind: 'session'; key: string; session: ComputerSession; automation: ComputerAutomation | null; tasks: AgentTaskInfo[]; count: number; children: ComputerNode[] };
 
 export class ComputerTree {
-  static build(snapshot: ComputerSnapshot, search: string, filter: ComputerFilter): ComputerNode[] {
+  static build(snapshot: ComputerSnapshot, search: string, filter: ComputerFilter, agentTasks: ComputerAgentTasks | null = null): ComputerNode[] {
     if (filter !== 'live' && filter !== 'all') throw new Error(`Unknown filter: ${filter}`);
+    const tasks = ComputerTree.tasksByParent(snapshot, agentTasks, filter);
     const groups = snapshot.sessionGroups;
     if (groups !== undefined && !SessionGroups.isList(groups))
       throw new Error('Počítač vrátil neplatný seznam skupin.');
@@ -35,7 +39,8 @@ export class ComputerTree {
     const rows = (list: readonly typeof entries[number][]): ComputerNode[] => Hierarchy.sorted(list).map(entry => {
       const descendants = rows(children.get(entry.info.sessionId) ?? []);
       return { kind: 'session', key: `session:${entry.info.sessionId}`, session: entry.info,
-        automation: ComputerTree.automationOf(entry.info), count: 1 + ComputerTree.count(descendants), children: descendants };
+        automation: ComputerTree.automationOf(entry.info), tasks: tasks.get(entry.info.sessionId) ?? [],
+        count: 1 + ComputerTree.count(descendants), children: descendants };
     });
     const categories = (list: readonly typeof entries[number][], prefix: string): ComputerNode[] =>
       Hierarchy.categories(list, snapshot.categories).map(category => ComputerTree.branch('category',
@@ -90,6 +95,84 @@ export class ComputerTree {
         }
       }
       default: throw new Error(`Unknown session life: ${session.life}`);
+    }
+  }
+
+  /**
+   * The agent tasks under each session, newest first as the PC lists them. A task the PC handed to a
+   * terminal is that session from then on, so the session's own row stands for it. The live filter
+   * shows only running tasks.
+   */
+  private static tasksByParent(snapshot: ComputerSnapshot, agentTasks: ComputerAgentTasks | null, filter: ComputerFilter): Map<string, AgentTaskInfo[]> {
+    const sessions = new Set(snapshot.sessions.map(session => session.sessionId));
+    const byParent = new Map<string, AgentTaskInfo[]>();
+    for (const task of agentTasks?.tasks ?? []) {
+      if (task.parentSessionId === null || sessions.has(task.taskId) || (filter === 'live' && task.endedAt !== null)) continue;
+      byParent.set(task.parentSessionId, [...byParent.get(task.parentSessionId) ?? [], task]);
+    }
+    return byParent;
+  }
+
+  /** What the task page offers: the task's actions this PC grants; Continue and Override stay on the desktop. */
+  static taskActions(task: AgentTaskInfo, operations: readonly string[]): AgentTaskAction[] {
+    return task.actions.filter(action => {
+      switch (action) {
+        case 'answer': return operations.includes('agentTasks.answer');
+        case 'permission': return operations.includes('agentTasks.permission');
+        case 'cancel': return operations.includes('agentTasks.cancel');
+        case 'open-in-terminal': return operations.includes('agentTasks.openInTerminal');
+        case 'continue':
+        case 'override': return false;
+        default: throw new Error(`Unknown agent task action: ${action satisfies never}`);
+      }
+    });
+  }
+
+  static taskStatus(state: AgentTaskState): string {
+    switch (state) {
+      case 'starting': return 'Spouští se';
+      case 'running': return 'Pracuje';
+      case 'waiting-person': return 'Čeká na vás';
+      case 'cancelling': return 'Ruší se';
+      case 'handing-off': return 'Přechází do terminálu';
+      case 'completed': return 'Hotovo';
+      case 'result-invalid': return 'Neplatný výsledek';
+      case 'failed': return 'Selhala';
+      case 'cancelled': return 'Zrušena';
+      case 'handed-off': return 'V terminálu';
+      case 'interrupted': return 'Přerušená';
+      default: throw new Error(`Unknown agent task state: ${state satisfies never}`);
+    }
+  }
+
+  /** One event of the task page as text; thinking stays out of the phone's page. */
+  static taskEventText(event: AgentTaskEvent): string | null {
+    const kind = event.kind;
+    switch (kind) {
+      case 'text': return event.text;
+      case 'thinking': return null;
+      case 'tool': return `${event.tool}: ${event.summary} (${event.status})`;
+      case 'permission': return event.answer === undefined ? `Chce spustit ${event.tool}: ${event.summary}`
+        : `${event.tool}: ${event.answer.allow ? 'povoleno' : 'zamítnuto'} (${event.answer.by})`;
+      case 'question': return event.answer === undefined ? `Ptá se: ${event.text}` : `Odpověď (${event.answer.by}): ${event.answer.text}`;
+      case 'usage': return `Tokeny: ${event.inputTokens} vstup, ${event.outputTokens} výstup`;
+      case 'decision': return `${event.decision.subject}: ${event.decision.choice} (${event.decision.reason})`;
+      case 'state': return `Stav: ${ComputerTree.taskStatus(event.state)}${event.detail === undefined ? '' : ` (${event.detail})`}`;
+      case 'truncated': return `${event.dropped} starších událostí vynecháno`;
+      default: throw new Error(`Unknown agent task event: ${kind satisfies never}`);
+    }
+  }
+
+  static taskOutcomeText(outcome: AgentTaskOutcome): string {
+    const kind = outcome.kind;
+    switch (kind) {
+      case 'completed': return 'Hotovo';
+      case 'result-invalid': return `Neplatný výsledek: ${outcome.detail}`;
+      case 'failed': return `Selhala (${outcome.error}): ${outcome.detail}`;
+      case 'cancelled': return `Zrušena (${outcome.by})`;
+      case 'handed-off': return 'Pokračuje v terminálu';
+      case 'interrupted': return 'Přerušená';
+      default: throw new Error(`Unknown agent task outcome: ${kind satisfies never}`);
     }
   }
 

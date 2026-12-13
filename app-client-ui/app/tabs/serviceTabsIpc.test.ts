@@ -221,6 +221,29 @@ describe("app-client-ui/app/tabs/serviceTabsIpc", () =>
     expect(controlBroker.openSessionTask).toHaveBeenCalledTimes(1)
   })
 
+  it("validates agent-task references on tabs:open-session-task and rejects malformed payloads", async () =>
+  {
+    const target = { kind: "remote", remoteEndpointId: "peer", sessionId: "same" } as const
+    expect(await invoke(windows.mainSender, "tabs:open-session-task", target, { kind: "agent-task", taskId: "t1" }, "Conflict merger"))
+      .toEqual({ ok: true, value: undefined })
+    expect(controlBroker.openSessionTask).toHaveBeenLastCalledWith(target, { kind: "agent-task", taskId: "t1" }, "Conflict merger")
+
+    const maxId = "x".repeat(256)
+    expect(await invoke(windows.mainSender, "tabs:open-session-task", { kind: "local", sessionId: "same" }, { kind: "agent-task", taskId: maxId }, "Task"))
+      .toEqual({ ok: true, value: undefined })
+    expect(controlBroker.openSessionTask).toHaveBeenCalledTimes(2)
+
+    for (const bad of [
+      { kind: "agent-task" },
+      { kind: "agent-task", taskId: "" },
+      { kind: "agent-task", taskId: "x".repeat(257) },
+      { kind: "agent-task", taskId: "t1", extra: true },
+      { kind: "agent-task", taskId: 42 },
+    ])
+      expect(await invoke(windows.mainSender, "tabs:open-session-task", target, bad, "Conflict merger")).toMatchObject({ ok: false })
+    expect(controlBroker.openSessionTask).toHaveBeenCalledTimes(2)
+  })
+
   function invoke(
     sender: WebContents,
     channel: keyof AppClientUiIpcInvokeMap,

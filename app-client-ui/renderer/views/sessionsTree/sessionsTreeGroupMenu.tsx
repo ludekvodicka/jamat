@@ -12,6 +12,7 @@ import {
   type ContextMenuEntry,
   type ContextMenuPosition,
 } from "../../widgets/contextMenu"
+import type { StartSourceTarget } from "./startSourceDialog"
 
 /**
  * What a group row is, as far as its menu needs to know: a place a session could be started in, and
@@ -26,6 +27,8 @@ export interface GroupRowFacts {
   group?: SessionGroup
   place: NewSessionPlace | null
   folder: { path: string; sessionId: string } | null
+  /** A project row and a plan source row start a plan or task session here; other rows start none. */
+  start?: { target: StartSourceTarget; label: string }
 }
 
 /**
@@ -40,10 +43,14 @@ export function SessionsTreeGroupMenu(props: {
   /** What the clicked row is, captured when the menu opened: a menu lives for a moment. */
   facts: GroupRowFacts
   groupItem?: ContextMenuEntry
+  onStartSource?: (target: StartSourceTarget) => void
   onClose: () => void
 }): React.JSX.Element
 {
-  const items = SessionsTreeGroupItems.forRow(props.commands, props.facts)
+  const start = props.facts.start
+  const onStart = props.onStartSource
+  const items = [...SessionsTreeGroupItems.forRow(props.commands, props.facts),
+    ...(start === undefined || onStart === undefined ? [] : [{ key: "start-source", label: start.label, onSelect: () => onStart(start.target) }])]
   return (
     <ContextMenu
       position={props.position}
@@ -81,7 +88,7 @@ export class SessionsTreeGroupItems
 
   static any(facts: GroupRowFacts): boolean
   {
-    return facts.groupKey !== undefined || SessionsTreeGroupItems.applicable(facts).length > 0
+    return facts.groupKey !== undefined || facts.start !== undefined || SessionsTreeGroupItems.applicable(facts).length > 0
   }
 
   private static applicable(facts: GroupRowFacts): readonly CommandDescriptor[]

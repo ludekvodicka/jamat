@@ -21,10 +21,25 @@ describe('app-client-ui/shared/sessionsGroupsState', () => {
   it('seeds the sections in the order they are stacked, with no bot section', () => {
     const seeded = SessionsGroupsState.defaultsConst.map((definition) => definition.id)
 
-    expect(seeded).toEqual(['pinned', 'priority', 'none'])
+    expect(seeded).toEqual(['tickets', 'scheduled-sessions', 'pinned', 'priority', 'none'])
     expect(SessionsGroupsState.problemOf(SessionsGroupsState.defaultsConst)).toBeNull()
     for (const id of SessionGroups.structuralConst) expect(seeded).toContain(id)
     expect(seeded.filter((id) => AutomationStates.isFormerSectionId(id))).toEqual([])
+  })
+
+  /*
+   * D15: a ticket session falls into Tickets by itself, above what its project or root holds, while a
+   * session the person moved by hand stays where they put it.
+   */
+  it('files a ticket session under its derived section unless its own key names one', () => {
+    const keys = ['session:local:t', 'project:root/q:/jamat', 'root']
+    const pinnedProject = new Map([['project:root/q:/jamat', 'pinned']])
+
+    expect(SessionsGroupsState.groupOf(keys, pinnedProject, 'tickets')).toBe('tickets')
+    expect(SessionsGroupsState.groupOf(keys, pinnedProject)).toBe('pinned')
+    expect(SessionsGroupsState.groupOf(keys, new Map([['session:local:t', 'pinned']]), 'tickets')).toBe('pinned')
+    expect(SessionsGroupsState.groupOf(keys, undefined, 'tickets')).toBe('tickets')
+    expect(SessionsGroupsState.groupOf(keys, undefined)).toBe('none')
   })
 
   it('names the default section None in a menu and Sessions in a heading', () => {

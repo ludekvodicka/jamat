@@ -17,3 +17,55 @@
 .snapins__item--attention .snapins__state { color: var(--color-attention); }
 .snapins__item--done .snapins__state { color: var(--color-ok); }
 .snapins__log { padding-left: var(--space-4); font-size: var(--fs-secondary); color: var(--color-text-3); }
+.snapins__header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); margin-block-end: var(--space-2); }
+.snapins__header h1 { margin: 0; }
+.snapins__header .snapins__actions { margin-left: auto; }
+.snapins__back, .snapins__open, .snapins__cell-button { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: start; }
+.snapins__back { color: var(--color-text-2); }
+.snapins__open:hover .snapins__value, .snapins__cell-button:hover .snapins__value { text-decoration: underline; }
+.snapins__detail, .snapins__footnote, .snapins__empty { color: var(--color-text-3); font-size: var(--fs-secondary); }
+.snapins__notice { display: flex; align-items: center; gap: var(--space-2); }
+.snapins__choices { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); margin-block: var(--space-1); }
+.snapins__chip { border: thin solid var(--color-border-frame); border-radius: var(--radius-control); padding: 0 var(--space-2); font-size: var(--fs-chip); background: var(--color-surface-control); color: inherit; }
+.snapins__chip--selected { background: var(--color-surface-control-hover); color: var(--color-accent); }
+.snapins__tag { border: thin solid var(--color-border-frame); border-radius: var(--radius-control); padding: 0 var(--space-1); font-size: var(--fs-chip); color: var(--color-text-2); }
+.snapins__search { font: inherit; padding: var(--space-1) var(--space-2); background: var(--color-surface-control); color: var(--color-text-1); border: thin solid var(--color-border-frame); border-radius: var(--radius-control); }
+.snapins__stats { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.snapins__card { padding: var(--space-2); background: var(--color-surface-raised); border-radius: var(--radius-surface); }
+.snapins__card dt { color: var(--color-text-3); font-size: var(--fs-chip); }
+.snapins__card dd { margin: 0; font-size: var(--fs-title); }
+.snapins__table table { width: 100%; border-collapse: collapse; }
+.snapins__table th { color: var(--color-text-3); font-size: var(--fs-chip); font-weight: normal; }
+.snapins__table td, .snapins__table th { padding: var(--space-1) var(--space-2); border-block-end: thin solid var(--color-border-frame); }
+.snapins__cell--start { text-align: start; }
+.snapins__cell--end { text-align: end; }
+.snapins__selection { display: flex; align-items: center; gap: var(--space-2); }
+.snapins__bar { display: inline-block; vertical-align: middle; width: calc(var(--space-4) * 4); height: var(--space-1); margin-inline-end: var(--space-1); background: var(--color-surface-control); border-radius: var(--radius-control); overflow: hidden; }
+.snapins__bar-fill { display: block; height: 100%; background: var(--color-accent); }
+.snapins__tone--active { color: var(--color-accent); }
+.snapins__tone--attention { color: var(--color-attention); }
+.snapins__tone--done { color: var(--color-ok); }
+.snapins__tone--error { color: var(--color-danger); }
+.snapins__dialog-layer { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: flex-start; justify-content: center; padding-top: 10vh; background: var(--color-scrim); }
+.snapins__dialog { display: flex; flex-direction: column; gap: var(--space-2); width: min(520px, 92vw); max-height: 80vh; overflow: auto; padding: var(--space-4); background: var(--color-surface-raised); border: thin solid var(--color-border-frame); border-radius: var(--radius-surface); box-shadow: var(--shadow-overlay); }
+.snapins__dialog h2, .snapins__form h2 { margin: 0; }
+.snapins__dialog-actions { justify-content: flex-end; }
+.snapins__form { display: flex; flex-direction: column; gap: var(--space-2); margin-block: var(--space-2); }
+.snapins__field label { display: flex; align-items: center; gap: var(--space-2); }
+.snapins__field fieldset { border: thin solid var(--color-border-frame); border-radius: var(--radius-control); }
+.snapins__field input, .snapins__field select { font: inherit; padding: var(--space-1) var(--space-2); background: var(--color-surface-control); color: var(--color-text-1); border: thin solid var(--color-border-frame); border-radius: var(--radius-control); }
+.snapins__field input[type="checkbox"] { padding: 0; }
+.snapins__note { margin: 0; font-size: var(--fs-secondary); }
+.snapins__note-label { color: var(--color-text-3); }
+.snapins__tags { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-1); }
+.snapins__tag-remove { background: none; border: none; padding: 0 0 0 var(--space-1); color: inherit; font: inherit; cursor: pointer; }
+.snapins__cards { list-style: none; padding: 0; margin: var(--space-2) 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.snapins__card-item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2); background: var(--color-surface-raised); border: thin solid var(--color-border-frame); border-radius: var(--radius-surface); }
+.snapins__card-heading, .snapins__card-members, .snapins__card-pickers, .snapins__cards-footer { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.snapins__card-heading h3 { margin: 0; font-size: var(--fs-base); color: var(--color-text-1); }
+.snapins__card-index { color: var(--color-text-3); font-size: var(--fs-chip); }
+.snapins__card-lines { display: flex; flex-direction: column; gap: var(--space-1); }
+.snapins__card-lines p { margin: 0; }
+.snapins__picker { font: inherit; padding: var(--space-1) var(--space-2); background: var(--color-surface-control); color: var(--color-text-1); border: thin solid var(--color-border-frame); border-radius: var(--radius-control); }
+.snapins__progress-box { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-2); margin-block: var(--space-2); background: var(--color-surface-raised); border: thin solid var(--color-border-frame); border-radius: var(--radius-surface); }
+.snapins__progress-box h2, .snapins__progress-timing { margin: 0; }

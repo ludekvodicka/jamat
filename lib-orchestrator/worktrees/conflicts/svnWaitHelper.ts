@@ -1,11 +1,14 @@
-import { basename } from 'node:path'
+import { basename, dirname } from 'node:path'
 
 import type { SessionRecord, SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
-import type { SessionCreateSpec, SessionWorkflowInfo, SvnActionNeed } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionWorkflowInfo, SvnActionNeed } from '../../sessionManager/sessionManagerApi.types'
+import { LaunchPlanner } from '../../sessionManager/worktreeSessionRuntime'
 import type { RuntimeChannel } from '../../shared/configIdentity.types'
+import { PathCompare } from '../../shared/pathCompare'
+import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { SvnActionStages } from '../finish/svnActionStages'
+import { WorktreeAgentTasks, type WorktreeAgentTaskDraft } from '../worktreeAgentTasks'
 import { SvnMergerLauncher } from './svnMergerLauncher'
-import { SvnResolverLauncher } from './svnResolverLauncher'
 
 /** What a helper brief is written from: the session, its waiting action, the workflow so far and where things are. */
 export interface SvnWaitHelperBriefInput {
@@ -26,10 +29,10 @@ export interface SvnWaitHelperBriefInput {
 }
 
 /**
- * The interactive agent the person starts on a waiting SVN action (Solve with agent). It is a session
- * of its own beside the action, never a run of it: the action keeps waiting, the agent finds why and
- * fixes what it can in the worktree, and the person then presses the action's button. It is told to
- * say how the Finish could avoid the wait next time, so a failure of Jamat itself gets reported.
+ * The agent task the person starts on a waiting SVN action (Solve with agent, D19). It runs beside
+ * the action, never as a run of it: the action keeps waiting, the agent finds why and fixes what it
+ * can in the worktree, and the person then presses the action's button. It answers how the Finish
+ * could avoid the wait next time, so a failure of Jamat itself gets reported.
  */
 export class SvnWaitHelper {
   /**
@@ -49,33 +52,41 @@ export class SvnWaitHelper {
     }
   }
 
-  /** The worker's Claude conversation when it ran in this worktree, so it knows the change; else a new one of the worker's agent. */
-  static specOf(parent: SessionRecord, input: { root: string; briefFile: string }): SessionCreateSpec {
-    const prompt = SvnWaitHelper.promptOf(input.briefFile)
-    const title = `Solve ${basename(input.root)}`
-    const link = { sessionId: parent.sessionId, kind: 'worker' as const }
-    const fork = SvnResolverLauncher.forkOf(parent, input.root)
-    if (fork !== null)
-      return {
-        kind: 'agent',
-        directory: { mode: 'adHoc', path: fork.cwd },
-        agent: { agentId: 'claude', mode: 'fork', forkParentId: fork.nativeSessionId, initialPrompt: prompt },
-        parent: link,
-        title,
-      }
+  /**
+   * The task without whom it runs on (the proposal adds that, D15): shell asked, writes anywhere,
+   * approvals asked, questions on, the brief's folder readable. Its link names the worker as parent
+   * and no gate, so nothing waits for it or judges it; a hand-off terminal is a helper of the worker.
+   */
+  static draftOf(parent: SessionRecord, input: { root: string; briefFile: string }): WorktreeAgentTaskDraft {
     return {
-      kind: 'agent',
-      directory: { mode: 'adHoc', path: input.root },
-      agent: { agentId: parent.agent?.agentId ?? 'claude', mode: 'new', initialPrompt: prompt },
-      parent: link,
-      title,
+      kind: 'solve-wait',
+      title: `Solve ${basename(input.root)}`,
+      cwd: SvnWaitHelper.cwdOf(parent, input.root),
+      readableDirs: [dirname(input.briefFile)],
+      prompt: SvnWaitHelper.promptOf(input.briefFile),
+      questions: true,
+      tools: [],
+      policy: { shell: 'ask', writes: 'any', approvals: 'ask' },
+      result: { kind: WorktreeAgentTasks.solveWaitKindConst },
+      input: 'trusted',
+      link: { parentSessionId: parent.sessionId, terminal: { parent: { sessionId: parent.sessionId, kind: 'worker' } } },
     }
   }
 
-  /** One line: it travels as a command-line argument, and cmd.exe cuts one at its first newline. */
+  /**
+   * The worker's directory when it lies in the worktree, so the proposal can fork its conversation
+   * (it forks only in the directory the worker ran in); else the worktree. A nested worktree below
+   * the root is another session's.
+   */
+  static cwdOf(parent: SessionRecord, root: string): string {
+    const cwd = LaunchPlanner.cwdOf(parent)
+    const below = PathCompare.normalized(cwd).slice(PathCompare.normalized(root).length).split('/')
+    return PathCompare.isInside(root, cwd) && !below.includes(SvnWorktreeManager.worktreesDirConst) ? cwd : root
+  }
+
   static promptOf(briefFile: string): string {
     return `Jamat's SVN Finish of this worktree stopped and waits for the person. Read ${briefFile}, find why it waits, `
-      + 'fix what you can in this worktree within its rules, then say which button the person presses next and how Jamat could avoid this wait. '
+      + 'fix what you can in this worktree within its rules, then report the four answers its last section asks for. '
       + 'SVN writes are blocked by the worktree shim; use Jamat settlement commands and preserve the person-owned Finish.'
   }
 
@@ -111,12 +122,23 @@ export class SvnWaitHelper {
       '',
       '## Your answer',
       '',
-      '1. What made it wait, and what you changed (files and why).',
-      '2. Which button the person presses next in the Workflow pane, or what they must do outside Jamat first.',
-      '3. **How Jamat could avoid this wait**: a concrete change to the SVN Finish (a rule, a check, a step or a clearer message), '
-        + 'or "nothing" when the wait was right. If it looks like a bug of Jamat itself, say so and name the message that shows it.',
+      'Report these four fields of your result, in this order:',
+      '',
+      ...SvnWaitHelper.answerLinesOf(),
       '',
     ].join('\n')
+  }
+
+  /** One line per field of the `solve-wait` result, in the order of its schema, which the task pane keeps. */
+  static answerLinesOf(): string[] {
+    const fields: Record<keyof typeof WorktreeAgentTasks.solveWaitConst.shape, string> = {
+      cause: 'What made it wait.',
+      changed: 'What you changed, each file and why, or "nothing".',
+      nextPress: 'Which button the person presses next in the Workflow pane, or what they must do outside Jamat first.',
+      avoidance: '**How Jamat could avoid this wait**: a concrete change to the SVN Finish (a rule, a check, a step or a clearer message), '
+        + 'or "nothing" when the wait was right. If it looks like a bug of Jamat itself, say so and name the message that shows it.',
+    }
+    return Object.keys(WorktreeAgentTasks.solveWaitConst.shape).map((name, index) => `${index + 1}. \`${name}\`: ${fields[name as keyof typeof fields]}`)
   }
 
   /** What the agent does for each wait: the person's next press is part of it. `target` selects the session and this instance. */

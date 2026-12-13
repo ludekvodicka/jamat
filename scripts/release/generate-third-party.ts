@@ -133,6 +133,24 @@ class GenerateThirdParty {
   private static readonly licenseFileNameConst = /^(licen[cs]e|copying)(\.(md|txt))?$/i
 
   /**
+   * Components shipped under their vendor's own terms rather than an open-source license. Each is
+   * named here on purpose, with the terms it is used under, because its license file names no SPDX
+   * id and would otherwise fail the run. The Claude driver runs on the Agent SDK (plan 002e, D4).
+   */
+  private static readonly vendorTermsConst: ReadonlyMap<string, string> = new Map([
+    ['@anthropic-ai/claude-agent-sdk', 'LicenseRef-Anthropic-Legal-Agreements (https://code.claude.com/docs/en/legal-and-compliance)'],
+  ])
+
+  /**
+   * The owner's decision that a vendor-terms component may ship in the public MIT client, with its
+   * date. A component of `vendorTermsConst` without an entry here fails the run: a new vendor
+   * license needs the owner's decision before a release carries it.
+   */
+  private static readonly vendorTermsAcceptedConst: ReadonlyMap<string, string> = new Map([
+    ['@anthropic-ai/claude-agent-sdk', '2026-12-07'],
+  ])
+
+  /**
    * Node.js publishes no manifest this repository can read - the sidecar downloads a signed archive
    * from nodejs.org - so its license is named here rather than derived. It has been MIT for the
    * whole 22.x line; the version beside it comes from the sidecar manifest.
@@ -265,6 +283,9 @@ class GenerateThirdParty {
     const declared = entry.license.trim()
     if (declared !== '' && !GenerateThirdParty.isUndeclared(declared))
       return { id: declared, fromLicenseFile: false }
+
+    const vendor = GenerateThirdParty.vendorTermsConst.get(entry.name)
+    if (vendor !== undefined) return { id: vendor, fromLicenseFile: false }
 
     for (const path of entry.paths) {
       const derived = GenerateThirdParty.licenseFromFiles(path)
@@ -460,6 +481,26 @@ class GenerateThirdParty {
     for (const [license, count] of counts) lines.push(`| ${license} | ${String(count)} |`)
     lines.push('')
 
+    const vendorRows = components.filter(row => GenerateThirdParty.vendorTermsConst.has(row.name))
+    if (vendorRows.length > 0) {
+      lines.push('## Vendor terms')
+      lines.push('')
+      lines.push(
+        "These components ship under their vendor's own terms, not an open-source license. The owner",
+      )
+      lines.push('of Jamat accepted the redistribution of each in the public MIT client on the date given.')
+      lines.push('')
+      lines.push('| Component | Terms | Accepted |')
+      lines.push('| --- | --- | --- |')
+      for (const row of vendorRows) {
+        const accepted = GenerateThirdParty.vendorTermsAcceptedConst.get(row.name)
+        if (accepted === undefined)
+          throw new Error(`no owner decision for the vendor terms of ${row.name}`)
+        lines.push(`| \`${row.name}\` | ${row.license} | ${accepted} |`)
+      }
+      lines.push('')
+    }
+
     lines.push('## Components')
     lines.push('')
     lines.push(
@@ -506,6 +547,17 @@ class GenerateThirdParty {
           } finally {
             rmSync(directory, { recursive: true, force: true })
           }
+        },
+      },
+      {
+        name: 'a component under vendor terms is named with its terms, not failed',
+        run: () => {
+          const resolved = GenerateThirdParty.licenseOf(
+            { name: '@anthropic-ai/claude-agent-sdk', versions: ['0.3.337'], paths: [], license: 'Unknown' },
+            '0.3.337',
+            'fixture',
+          )
+          return resolved.id.startsWith('LicenseRef-Anthropic-') ? null : `got ${resolved.id}`
         },
       },
       {

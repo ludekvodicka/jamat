@@ -48,6 +48,7 @@ interface ClientStateFields {
   sessionFilters?: readonly SavedSessionsFilter[]
   sessionGroups?: readonly SessionGroupAssignment[]
   sessionsShownWhenRemote?: readonly string[]
+  sessionFavorites?: readonly string[]
   collapsedSessionGroups?: readonly SessionGroup[]
   splitPins?: SplitPinsBySession
   newSessionAgent?: SessionAgentId
@@ -81,6 +82,7 @@ export class ClientStateStore
   private readonly snapshotsDirectory: string
   private readonly report: (message: string) => void
   private readonly groupListeners: Set<(assignments: readonly SessionGroupAssignment[]) => void>
+  private readonly favoriteListeners: Set<(keys: readonly string[]) => void>
 
   constructor(stateFile: string, snapshotsDirectory: string, report: (message: string) => void)
   {
@@ -88,12 +90,19 @@ export class ClientStateStore
     this.snapshotsDirectory = snapshotsDirectory
     this.report = report
     this.groupListeners = new Set()
+    this.favoriteListeners = new Set()
   }
 
   onSessionGroupsChanged(listener: (assignments: readonly SessionGroupAssignment[]) => void): () => void
   {
     this.groupListeners.add(listener)
     return () => { this.groupListeners.delete(listener) }
+  }
+
+  onSessionFavoritesChanged(listener: (keys: readonly string[]) => void): () => void
+  {
+    this.favoriteListeners.add(listener)
+    return () => { this.favoriteListeners.delete(listener) }
   }
 
   loadLayout(windowId: string): LoadLayoutResult
@@ -290,6 +299,27 @@ export class ClientStateStore
       },
       { snapshotLayout: false },
     )
+  }
+
+  loadSessionFavorites(): readonly string[]
+  {
+    return structuredClone(this.documentOnDisk().sessionFavorites ?? [])
+  }
+
+  setSessionFavorite(key: string, favorite: boolean): boolean
+  {
+    if (!SessionsGroupsState.isSessionKey(key) || typeof favorite !== "boolean")
+      throw new Error("Refusing to store an invalid session favorite mark")
+    const current = this.loadSessionFavorites()
+    const next = SessionsGroupsState.withFavorite(current, key, favorite)
+    if (next.length === current.length && next.every((value, index) => value === current[index]))
+      return !this.readFailed
+    const written = this.write(
+      { ...this.documentOnDisk(), sessionFavorites: next },
+      { snapshotLayout: false },
+    )
+    if (written) for (const listener of this.favoriteListeners) listener(this.loadSessionFavorites())
+    return written
   }
 
   loadCollapsedSessionGroups(): readonly SessionGroup[]
@@ -575,6 +605,7 @@ export class ClientStateStore
       sessionPins?: unknown
       sessionGroups?: unknown
       sessionsShownWhenRemote?: unknown
+      sessionFavorites?: unknown
       collapsedSessionGroups?: unknown
       splitPins?: unknown
       newSessionAgent?: unknown
@@ -595,6 +626,9 @@ export class ClientStateStore
       // default now, so every key it held is already hidden.
       ...(document.sessionsShownWhenRemote === undefined ? {} : {
         sessionsShownWhenRemote: SessionsGroupsState.coerceShownWhenRemote(document.sessionsShownWhenRemote, report),
+      }),
+      ...(document.sessionFavorites === undefined ? {} : {
+        sessionFavorites: SessionsGroupsState.coerceFavorites(document.sessionFavorites, report),
       }),
       ...(document.collapsedSessionGroups === undefined ? {} : {
         collapsedSessionGroups: SessionsGroupsState.coerceCollapsedGroups(document.collapsedSessionGroups, report),

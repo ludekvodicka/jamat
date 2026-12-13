@@ -28,7 +28,7 @@ export interface AgentSessionWorkingContext {
  */
 export class AgentSessionContext {
   static async of(
-    sessions: SessionManager,
+    sessions: Pick<SessionManager, 'transcriptContext'>,
     sessionId: string,
   ): Promise<
     | { ok: true; value: AgentSessionWorkingContext }

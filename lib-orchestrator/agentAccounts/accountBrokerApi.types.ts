@@ -1,8 +1,10 @@
 /**
- * The wire surface of the Claude account broker (`docs/architecture/account-broker.md`). It imports
+ * The wire surface of the local account broker (`docs/architecture/account-broker.md`). It imports
  * nothing, so the CLI and the renderer can read it. Version 1 is frozen: a later version only adds
  * members, and a client ignores the members it does not know.
  */
+
+export type AccountBrokerProvider = 'claude' | 'antigravity' | 'codex'
 
 export type AccountBrokerPurpose = 'interactive' | 'background'
 
@@ -14,10 +16,12 @@ export type AccountBrokerReason = 'chosen' | 'no-eligible-account' | 'account-un
 
 export interface AccountBrokerAnswer {
   brokerVersion: 1
-  provider: 'claude'
+  provider: AccountBrokerProvider
+  /** Echoed when the request carried `providers` (capability signal); absent on v1 calls and CLI fallbacks. */
+  providers?: readonly AccountBrokerProvider[]
   /** `identityKey` is `<organizationUuid>/<email>`; null when the login is unknown. */
   account: { id: string; label: string; identityKey: string | null; tier: string | null }
-  /** The change to the environment of the Claude process: delete each `unset` name, then assign each `set` pair. */
+  /** The change to the environment of the provider process: delete each `unset` name, then assign each `set` pair. */
   env: { set: Record<string, string>; unset: string[] }
   /** True when the choice failed and the answer is Main. */
   fallback: boolean
@@ -26,13 +30,17 @@ export interface AccountBrokerAnswer {
   reuseSeconds: number
   /**
    * The command line that records the token usage of a run made with this answer; the caller writes
-   * Claude's result JSON to its stdin. Added 2026-11-21 inside version 1; absent from the CLI's own
+   * the run's result JSON to its stdin. Added 2026-11-21 inside version 1; absent from the CLI's own
    * fallback answers, because no instance answered them.
    */
   reportCommand?: string
 }
 
-export interface AccountBrokerRequest { caller: string; purpose: AccountBrokerPurpose }
+export interface AccountBrokerRequest {
+  caller: string
+  purpose: AccountBrokerPurpose
+  providers?: readonly AccountBrokerProvider[]
+}
 
 /** The four counters of one model, as the token statistics keep them. */
 export interface AccountUsageCounts { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -42,6 +50,8 @@ export interface AccountUsageReport {
   caller: string
   purpose: AccountBrokerPurpose
   accountId: string
+  /** Absent means `'claude'` (v1 default, also in older log rows). */
+  provider?: AccountBrokerProvider
   models: Record<string, AccountUsageCounts>
 }
 

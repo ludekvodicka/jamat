@@ -12,10 +12,10 @@ describe("app-client-ui/renderer/widgets/tabs/tabGroupNeighbour", () =>
     const left = box("left", 0, 0)
     const right = box("right", 100, 0)
 
-    expect(TabGroupNeighbour.nearest(left, "right", [left, right])?.id).to.equal("right")
-    expect(TabGroupNeighbour.nearest(right, "left", [left, right])?.id).to.equal("left")
-    expect(TabGroupNeighbour.nearest(left, "left", [left, right])).to.equal(null)
-    expect(TabGroupNeighbour.nearest(left, "above", [left, right])).to.equal(null)
+    expect(TabGroupNeighbour.nearest(left, "right", [left, right])?.id).toBe("right")
+    expect(TabGroupNeighbour.nearest(right, "left", [left, right])?.id).toBe("left")
+    expect(TabGroupNeighbour.nearest(left, "left", [left, right])).toBe(null)
+    expect(TabGroupNeighbour.nearest(left, "above", [left, right])).toBe(null)
   })
 
   /** A cousin three branches away is as much "over there" as a sibling; the boxes cannot tell. */
@@ -26,8 +26,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabGroupNeighbour", () =>
     const far = box("far", 400, 0)
     const offAxis = box("off-axis", 120, 300)
 
-    expect(TabGroupNeighbour.nearest(current, "right", [current, far, offAxis, near])?.id)
-      .to.equal("near")
+    expect(TabGroupNeighbour.nearest(current, "right", [current, far, offAxis, near])?.id).toBe("near")
   })
 
   /**
@@ -39,9 +38,8 @@ describe("app-client-ui/renderer/widgets/tabs/tabGroupNeighbour", () =>
     const current = box("current", 0, 0)
     const barely = box("barely", 10, 0)
 
-    expect(TabGroupNeighbour.nearest(current, "right", [current, barely])).to.equal(null)
-    expect(TabGroupNeighbour.nearest(current, "right", [current, box("past", 60, 0)])?.id)
-      .to.equal("past")
+    expect(TabGroupNeighbour.nearest(current, "right", [current, barely])).toBe(null)
+    expect(TabGroupNeighbour.nearest(current, "right", [current, box("past", 60, 0)])?.id).toBe("past")
   })
 
   it("refuses a direction it does not know", () =>
@@ -52,6 +50,6 @@ describe("app-client-ui/renderer/widgets/tabs/tabGroupNeighbour", () =>
       current,
       "sideways" as unknown as "left",
       [current, box("other", 100, 0)],
-    )).to.throw(/Unknown move direction/)
+    )).toThrow(/Unknown move direction/)
   })
 })

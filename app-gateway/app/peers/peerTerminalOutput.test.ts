@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { expect, test } from 'vitest'
 import type { RemoteControlLiveTerminal } from '../../../lib-orchestrator/remoteControl/remoteControlLiveTerminal'
 import type { TerminalFrame } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import { PeerTerminalOutput } from './peerTerminalOutput'
@@ -46,24 +45,24 @@ test('one peer shares its two MiB credit across attachments while another peer k
   const [a, b] = slow.attached.map(value => value.id), flowing = fast.attached[0]!.id
   const frame: TerminalFrame = { type: 'terminal.data', runtimeSessionId: 'runtime', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(512 * 1024) }
   for (let n = 0; n < 40; n++) { slow.emit(n % 2 ? b! : a!, frame); fast.emit(flowing, frame) }
-  assert.equal(slow.writes.length, 3)
-  assert.equal(fast.writes.length, 40)
-  assert.deepEqual(slow.detached, [a, b])
-  assert.ok(slow.writes.reduce((sum, value) => sum + Buffer.byteLength(JSON.stringify(value.value)), 0) <= 2 * 1024 * 1024)
+  expect(slow.writes.length).toBe(3)
+  expect(fast.writes.length).toBe(40)
+  expect(slow.detached).toStrictEqual([a, b])
+  expect(slow.writes.reduce((sum, value) => sum + Buffer.byteLength(JSON.stringify(value.value)), 0) <= 2 * 1024 * 1024).toBeTruthy()
   await slow.output.resizeLive('peer', 'a', 99, 33)
   await slow.output.setLiveActive('peer', 'a', false)
   slow.writes[0]!.done(); slow.writes[1]!.done(); await turn()
-  assert.equal(slow.attached.length, 2)
+  expect(slow.attached.length).toBe(2)
   slow.writes[2]!.done(); await turn()
-  assert.equal(slow.attached.length, 4)
+  expect(slow.attached.length).toBe(4)
   const next = slow.attached[2]!
-  assert.notEqual(next.id, a)
-  assert.deepEqual(next.spec, { sessionId: 'a', size: { cols: 99, rows: 33 } })
-  assert.deepEqual(slow.active, [[next.id, false]])
+  expect(next.id).not.toBe(a)
+  expect(next.spec).toStrictEqual({ sessionId: 'a', size: { cols: 99, rows: 33 } })
+  expect(slow.active).toStrictEqual([[next.id, false]])
   slow.emit(a!, frame); slow.writes[0]!.done()
-  assert.equal(slow.writes.length, 3)
+  expect(slow.writes.length).toBe(3)
   slow.emit(next.id, frame)
-  assert.equal(slow.writes.length, 4)
+  expect(slow.writes.length).toBe(4)
   slow.output.detachOwner('peer'); fast.output.detachOwner('peer')
 })
 
@@ -74,18 +73,18 @@ for (const frame of [{ type: 'terminal.exit', exitCode: 0 } as TerminalFrame,
     await h.attach('reuse'); const old = h.attached[0]!.id
     const data: TerminalFrame = { type: 'terminal.data', runtimeSessionId: 'runtime', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(512 * 1024) }
     h.emit(old, data); h.emit(old, data); h.emit(old, frame)
-    assert.equal((await h.attach('reuse')).ok, true)
+    expect((await h.attach('reuse')).ok).toBe(true)
     const next = h.attached[1]!.id
     h.emit(next, data); h.emit(next, data)
-    assert.equal(h.writes.length, 4)
-    assert.deepEqual(h.detached, [next])
+    expect(h.writes.length).toBe(4)
+    expect(h.detached).toStrictEqual([next])
     h.writes[0]!.done(); h.writes[1]!.done(); h.writes[2]!.done()
-    assert.equal(h.attached.length, 2)
+    expect(h.attached.length).toBe(2)
     h.writes[3]!.done(); await turn()
     const replacement = h.attached[2]!.id
     h.emit(old, frame); h.writes[2]!.done()
-    assert.equal((await h.output.inputLive('peer', 'reuse', 'still live')).ok, true)
-    assert.equal(h.detached.includes(replacement), false)
+    expect((await h.output.inputLive('peer', 'reuse', 'still live')).ok).toBe(true)
+    expect(h.detached.includes(replacement)).toBe(false)
     h.output.detachOwner('peer')
   })
 
@@ -99,10 +98,10 @@ for (const failure of ['refused', 'throw'] as const)
     h.state.attach = failure
     for (const write of h.writes) write.done()
     await turn()
-    assert.equal(h.closed(), 1)
-    assert.equal((await h.output.inputLive('peer', 'a', 'late')).ok, false)
+    expect(h.closed()).toBe(1)
+    expect((await h.output.inputLive('peer', 'a', 'late')).ok).toBe(false)
     for (const write of h.writes) write.done()
-    assert.equal(h.attached.length, 2)
+    expect(h.attached.length).toBe(2)
   })
 
 for (const ending of [{ type: 'terminal.exit', exitCode: 0 } as TerminalFrame,
@@ -116,13 +115,13 @@ for (const ending of [{ type: 'terminal.exit', exitCode: 0 } as TerminalFrame,
     const used = h.writes.reduce((sum, write) => sum + Buffer.byteLength(JSON.stringify(write.value)), 0)
     const envelope = Buffer.byteLength(JSON.stringify(h.writes[0]!.value)) - frame.delta.length
     h.emit(id, { ...frame, delta: 'x'.repeat(2 * 1024 * 1024 - used - envelope - 1) })
-    assert.equal(h.writes.length, 3)
+    expect(h.writes.length).toBe(3)
     h.emit(id, ending)
-    assert.equal(h.closed(), 1)
+    expect(h.closed()).toBe(1)
     for (const write of h.writes) write.done()
     await turn()
-    assert.equal(h.attached.length, 1)
-    assert.equal((await h.output.inputLive('peer', 'a', 'late')).ok, false)
+    expect(h.attached.length).toBe(1)
+    expect((await h.output.inputLive('peer', 'a', 'late')).ok).toBe(false)
   })
 
 for (const failure of ['callback', 'refused', 'oversized'] as const)
@@ -134,9 +133,9 @@ for (const failure of ['callback', 'refused', 'oversized'] as const)
     else throw new Error(`Unknown failure: ${failure}`)
     h.emit(id, { type: 'terminal.data', runtimeSessionId: 'runtime', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'x'.repeat(failure === 'oversized' ? 1024 * 1024 : 1) })
     if (failure === 'callback') { h.writes[0]!.done(new Error('closed')); h.writes[0]!.done() }
-    assert.equal(h.closed(), 1)
-    assert.deepEqual(h.detached, [id])
-    assert.equal((await h.output.inputLive('peer', 'a', 'late')).ok, false)
+    expect(h.closed()).toBe(1)
+    expect(h.detached).toStrictEqual([id])
+    expect((await h.output.inputLive('peer', 'a', 'late')).ok).toBe(false)
     h.emit(id, { type: 'terminal.data', runtimeSessionId: 'runtime', generation: 1, outputEpoch: 1, outputSeq: 1, lastOutputAt: 1, delta: 'late' })
-    assert.equal(h.closed(), 1)
+    expect(h.closed()).toBe(1)
   })

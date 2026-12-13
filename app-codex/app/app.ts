@@ -53,7 +53,7 @@ export class App {
         if (this.deadline !== null) clearTimeout(this.deadline)
         socket.on('message', data => {
           try {
-            const message = this.permissions.request(JSON.parse(data.toString()))
+            const message = this.identity.relay(this.permissions.request(JSON.parse(data.toString())))
             this.identity.sent(message)
             if ((this.backend?.stdin!.writableLength ?? 0) > App.frameBytesConst)
               throw new Error('Codex app-server input is not draining')

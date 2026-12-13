@@ -1,6 +1,7 @@
 import { projectPool } from '../../../lib-orchestrator/rateMonitor/poolProjection'
 import { usageSummary } from '../../../lib-orchestrator/rateMonitor/usageSummary'
 import { PlanWeight } from '../../../lib-orchestrator/agentAccounts/planWeight'
+import { QuotaRoutes } from '../../../lib-orchestrator/agentAccounts/quotaRoutes'
 import type { AgentAccounts } from '../../../lib-orchestrator/agentAccounts/agentAccounts'
 import { z } from 'zod'
 
@@ -11,9 +12,9 @@ import type { AppOperationMap } from '../../../lib-orchestrator/clientApi/appOpe
 /** How much of each provider's rate limit is spent, as the status bar and the Debug tab read it. */
 export class RateMonitorOperations {
   private readonly rateMonitor: RateMonitor
-  private readonly accounts: Pick<AgentAccounts, 'list'>
+  private readonly accounts: Pick<AgentAccounts, 'list' | 'routes'>
 
-  constructor(rateMonitor: RateMonitor, accounts: Pick<AgentAccounts, 'list'>) {
+  constructor(rateMonitor: RateMonitor, accounts: Pick<AgentAccounts, 'list' | 'routes'>) {
     this.rateMonitor = rateMonitor
     this.accounts = accounts
   }
@@ -26,8 +27,10 @@ export class RateMonitorOperations {
         burnWindow: z.enum(['1h', '3h', '6h', 'reset', '7d', '28d']) }).refine(value => value.to > value.from && value.to - value.from <= 90 * 86_400_000),
       run: async request => {
         const now = Date.now()
-        const accounts = (await this.accounts.list()).filter(account => account.agentId === request.agentId && account.state !== 'disabled')
-        const samples = await this.rateMonitor.readHistory({ from: Math.min(request.from, now - 90 * 86_400_000), to: now })
+        const accounts = [...await this.accounts.list(), ...await this.accounts.routes()]
+          .filter(account => account.agentId === request.agentId && account.state !== 'disabled')
+        const recorded = await this.rateMonitor.readHistory({ from: Math.min(request.from, now - 90 * 86_400_000), to: now })
+        const samples = [...recorded, ...QuotaRoutes.samplesOf(recorded)]
         const series = projectPool(samples, accounts.map(account => ({ agentId: account.agentId, accountId: account.accountId,
           weight: PlanWeight.of(account) })), now, Math.min(request.to, now + 31 * 86_400_000), request.burnWindow,
           { from: request.from, to: request.to })
@@ -36,19 +39,20 @@ export class RateMonitorOperations {
     })
     op('usage.get', {
       kind: 'read', description: 'Quota pools and account cards.', input: z.strictObject({}),
-      run: async () => ({ ok: true, value: usageSummary(this.rateMonitor.snapshot(), await this.accounts.list(), Date.now()) }),
+      run: async () => ({ ok: true, value: usageSummary(QuotaRoutes.withRoutes(this.rateMonitor.snapshot()),
+        [...await this.accounts.list(), ...await this.accounts.routes()], Date.now()) }),
     })
     op('rate.get', {
       kind: 'read',
       description: 'The latest rate-limit reading of every provider, with its revision.',
       input: z.strictObject({}),
-      run: async () => ({ ok: true, value: this.rateMonitor.snapshot() }),
+      run: async () => ({ ok: true, value: QuotaRoutes.withRoutes(this.rateMonitor.snapshot()) }),
     })
     op('rate.refresh', {
       kind: 'read',
       description: 'Read the providers again and answer once the reads settled; the monitor keeps its own floor.',
       input: z.strictObject({}),
-      run: async () => ({ ok: true, value: await this.rateMonitor.refresh() }),
+      run: async () => ({ ok: true, value: QuotaRoutes.withRoutes(await this.rateMonitor.refresh()) }),
     })
     op('rate.debugStatus', {
       kind: 'read',

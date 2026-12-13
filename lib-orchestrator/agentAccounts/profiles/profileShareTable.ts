@@ -21,4 +21,6 @@ export interface AgentProfileSpec {
   loginLinkVariable?: 'BROWSER'
   probe(home: string, retain?: RetainProfile): Promise<IdentityProbe>
   beforeLaunch?(profileHome: string, mainHome: string, cwd?: string, settings?: AccountLaunchSettings, retain?: RetainProfile): Promise<void>
+  /** Before every launch of the agent, on any account: shares what each home of the agent knows about the others. */
+  syncHomes?(homes: readonly string[]): Promise<void>
 }

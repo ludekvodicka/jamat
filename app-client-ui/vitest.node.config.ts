@@ -11,14 +11,7 @@ export default defineConfig({
     },
   }],
   test: {
-    name: "node",
     environment: "node",
-    include: [
-      "app/**/*.test.ts",
-      "preload/**/*.test.ts",
-      "shared/**/*.test.ts",
-      "scripts/**/*.test.ts",
-    ],
     // The mounted shared members carry their own tests, which run in the library's template.
     exclude: [...configDefaults.exclude, "shared/electron/**"],
     // The same 30 s the web project takes, and for the same reason it wrote down: these run inside

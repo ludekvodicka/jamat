@@ -75,12 +75,10 @@ describe("app-client-ui/renderer/panels/terminal/terminalBufferScan", () =>
     const capture = captureAt({ rows: wall, cols, terminalRows: 24, viewportY: 200 }, 10, 20)
 
     const rows = TerminalDetectorLimits.captureStitchRowsMax * 2 + 1
-    expect(capture.token).to.not.equal(null)
-    expect((capture.token ?? "").length).to.be.at.most(rows * cols)
-    expect((capture.token ?? "").length)
-      .to.be.at.most(TerminalDetectorLimits.captureTokenCharactersMax)
-    expect(capture.contextText.length)
-      .to.be.at.most(TerminalDetectorLimits.captureContextCharactersMax)
+    expect(capture.token).not.toBe(null)
+    expect((capture.token ?? "").length).toBeLessThanOrEqual(rows * cols)
+    expect((capture.token ?? "").length).toBeLessThanOrEqual(TerminalDetectorLimits.captureTokenCharactersMax)
+    expect(capture.contextText.length).toBeLessThanOrEqual(TerminalDetectorLimits.captureContextCharactersMax)
   })
 
   it("reads the path-char run around a click on one row", () =>

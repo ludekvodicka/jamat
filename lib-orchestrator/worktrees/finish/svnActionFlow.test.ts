@@ -27,7 +27,6 @@ import { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords
 import { ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
 import type {
 SessionActivity,
-SessionCreateSpec,
 SessionsOpResult,
 SvnFinishWorktreeResult,
 SvnLabelledRevision
@@ -35,7 +34,9 @@ SvnLabelledRevision
 import { MainCopyUpdate as SvnActionFlow } from '../landing/mainCopyUpdate'
 import type { SvnWorktreeRemoved } from '../removal/svnWorktreeRemoval'
 import { WorktreeResultsStore } from '../results/worktreeResultsStore'
-import type { SessionInternalMarks } from '../worktreeLifecycle.types'
+import type { AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
+import { FakeDriver } from '../../agentTasks/fixtures/fakeDriver'
+import type { AgentTaskRunRead } from '../worktreeAgentTasks'
 import type { SvnActionPort } from './svnActionFlow'
 import type { SvnLabelsRead } from './svnRevisionLabels'
 import { emptyUpdateTargets, testAssembly } from './finishTestRecords'
@@ -221,7 +222,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
     /** The main copies an ending asked the manager to read again. */
     landedDue: string[]
     /** The worker's commit message proposals a committed Finish used, by session and roots. */
-    spent: [string, readonly string[]][]
+    spent: [string, { roots: readonly { scopeRoot: string; revisions: readonly string[] }[]; proven: boolean }][]
     reports: string[]
     clock: { now: number }
     removal: { state: SvnFinishWorktreeResult }
@@ -245,15 +246,12 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
     /** A client process that starts on the same records, as after a restart. */
     restart: () => SvnActionFlow
     resolver: {
-      unavailable: string | null
       markers: string[]
       briefs: Map<string, string>
-      created: { spec: SessionCreateSpec; marks: SessionInternalMarks }[]
-      /** What the create answers, and the record it leaves: the resolver runs, waits for a replay, ended refused, or none. */
-      answer: SessionsOpResult<{ sessionId: string }>
-      leaves: 'live' | 'pending' | 'ended' | 'none'
-      /** Runs inside the create, before it answers. */
-      onCreate: (() => Promise<void>) | null
+      /** Every resolver task started, with the run id its pointer names. */
+      created: { spec: AgentTaskSpec; runId: string }[]
+      /** The agent task runs by id, as the task-run reader answers them. */
+      tasks: Map<string, AgentTaskRunRead>
       stopped: string[]
     }
   }
@@ -286,7 +284,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
     const activity = new Map<string, SessionActivity>()
     const refusal: Harness['refusal'] = { value: null }
     const resolver: Harness['resolver'] = {
-      unavailable: null, markers: [], briefs: new Map(), created: [], answer: { ok: true, value: { sessionId: '' } }, leaves: 'live', onCreate: null, stopped: [],
+      markers: [], briefs: new Map(), created: [], tasks: new Map(), stopped: [],
     }
     let minted = 0
     const resultsDirectory = join(directory, 'results')
@@ -378,7 +376,6 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
         },
       },
       resolver: {
-        unavailable: () => resolver.unavailable,
         cli: () => ({ ok: true as const, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }), instance: { configIdentity: 'cfg-test', channel: 'development' as const },
         briefs: {
           briefPathOf: (parentId, actionId) => `L:\\logs\\${parentId}\\${actionId}-conflicts.txt`,
@@ -409,30 +406,22 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
         },
       },
       results,
-      createResolver: async (spec, marks) => {
-        resolver.created.push({ spec, marks })
-        await resolver.onCreate?.()
-        const run: SessionRecord = {
-          sessionId: marks.sessionId, kind: 'agent', title: spec.title ?? 'resolver', directory: spec.directory, createdAt: clock.now,
-          agent: { agentId: 'claude', launchMode: spec.agent?.mode ?? 'new', ...marks.oneShot ? { oneShot: true as const } : {}, permission: marks.permission },
-          scriptOf: marks.scriptOf, binding: null, life: 'starting', pendingOperationId: `op-${marks.sessionId}`, pendingOperationKind: 'create',
-        }
-        const leaves = resolver.leaves
-        if (leaves === 'live') await store.put({ ...run, life: 'live', binding: { hostInstanceId: 'h', generation: 1 },
-          pendingOperationId: undefined, pendingOperationKind: undefined })
-        else if (leaves === 'pending') await store.put(run)
-        else if (leaves === 'ended') await store.put({ ...run, life: 'ended', pendingOperationId: undefined, pendingOperationKind: undefined, endedReason: 'refused' })
-        else if (leaves !== 'none') throw new Error(`Unknown resolver record: ${JSON.stringify(leaves satisfies never)}`)
-        if (leaves !== 'none') launched.push(store.get(marks.sessionId)!)
-        return resolver.answer.ok ? { ok: true, value: { sessionId: marks.sessionId } } : resolver.answer
+      startRun: async (spec, runId) => {
+        resolver.created.push({ spec, runId })
+        resolver.tasks.set(runId, { life: 'live', confirmed: true, createdAt: clock.now, endedAt: null })
+        launched.push({ sessionId: runId, kind: 'agent', title: spec.title, directory: { mode: 'adHoc', path: spec.cwd }, binding: null, life: 'live', createdAt: clock.now })
+        return { ok: true, value: { sessionId: runId } }
       },
+      taskChoice: async () => ({ capabilitiesOf: (agentId) => agentId === 'claude' ? FakeDriver.allCapabilitiesConst : null,
+        effortFor: () => undefined, yoloFor: () => false, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }),
+      taskRunOf: (runId) => resolver.tasks.get(runId) ?? null,
       stopRun: async (runId) => {
         resolver.stopped.push(runId)
         return true
       },
       ended: (sessionId) => { ended.push(sessionId) },
       landedDue: (mainCopy) => { landedDue.push(mainCopy) },
-      proposalsSpent: (sessionId, scopeRoots) => { spent.push([sessionId, scopeRoots]) },
+      proposalsSpent: (sessionId, roots) => { spent.push([sessionId, roots]) },
       detach: (work) => { detached.push(work) },
       changed: () => undefined,
       steps: {
@@ -510,6 +499,13 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
         await settled()
         const run = launched.at(-1)
         if (run === undefined) throw new Error('no run was launched')
+        const task = resolver.tasks.get(run.sessionId)
+        if (task !== undefined) {
+          resolver.tasks.set(run.sessionId, { ...task, life: 'ended', endedAt: clock.now })
+          await it_.flow.noteVerdict('s1', exitCode === 0 ? { kind: 'succeeded' } : { kind: 'failed', reason: `the task ended with ${exitCode ?? 'no exit code'}` })
+          await settled()
+          return
+        }
         await saveCommit(run, exitCode, output ?? (exitCode === 0 ? 'Committed revision 51.' : exitCode === 12 ? 'svn: E160028: out of date' : 'svn commit failed'))
         await store.put({ ...store.get(run.sessionId) ?? run, life, binding: null, pendingOperationId: undefined,
           pendingOperationKind: undefined, ...exitCode === undefined ? {} : { exitCode }, endedAt: clock.now })
@@ -685,8 +681,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionFlow', () => {
       await it_.endRun(0)
 
       const { spec } = it_.resolver.created[0]
-      // The worker's conversation ran in the worktree, which is gone: a fresh one-shot in the main copy.
-      expect(spec).toMatchObject({ directory: { mode: 'adHoc', path: ownerConst }, agent: { agentId: 'claude', mode: 'new' } })
+      // The worker's conversation ran in the worktree, which is gone: a new task in the main copy.
+      expect(spec).toMatchObject({ kind: 'svn-resolver', cwd: ownerConst, agent: { agentId: 'claude' }, conversation: { mode: 'new' } })
       const brief = it_.resolver.briefs.get('s1/id-1') ?? ''
       expect(brief).toContain(`Main copy: ${ownerConst}`)
       expect(brief).toContain('- src/a.ts')

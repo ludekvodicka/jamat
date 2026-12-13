@@ -11,6 +11,12 @@ export type ConfigurationTabId =
   | "ui"
   | "sessionGroups"
   | "snapins"
+  | "snapins-general"
+  | "snapins-tickets"
+  | "snapins-trackers"
+  | "snapins-plans"
+  | "snapins-review-todos"
+  | "snapins-perf-stalls"
   | "agents"
   | "accounts"
   | "versioning"
@@ -48,6 +54,8 @@ export interface ConfigurationTabProps {
    * of one - which is the same trade that kept the window's own Save button off the frame.
    */
   worktreeSetupIntents?: WorktreeSetupIntentStore
+  /** Optional jump to another settings screen (e.g. Connect computer -> Remote connections). */
+  onNavigate?: (tab: ConfigurationTabId) => void
 }
 
 interface ConfigurationTabNode {
@@ -55,6 +63,10 @@ interface ConfigurationTabNode {
   title: string
   /** Position among its siblings. Two of them claiming one number is a refused catalog. */
   order: number
+  /** Visual category label in the left navigation rail (non-interactive heading). */
+  category?: string
+  /** Extra search terms matched by the sidebar quick-filter. */
+  keywords?: readonly string[]
 }
 
 /**

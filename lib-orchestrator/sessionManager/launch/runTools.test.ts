@@ -113,6 +113,33 @@ describe('lib-orchestrator/sessionManager/launch/runTools', () => {
     })
   })
 
+  describe('jamatMcp', () => {
+    it('answers the packaged Node runtime and the jamat-mcp bundle in a packaged client', () => {
+      const resources = directory(['launcher/node.exe', 'mcp/start.cjs'])
+      const tools = new RunTools({ resourcesRoot: resources, applicationRoot, platform: 'win32', environment: {} })
+      expect(tools.jamatMcp()).toEqual({
+        ok: true,
+        command: join(resources, 'launcher', 'node.exe'),
+        prefixArgs: [join(resources, 'mcp', 'start.cjs')],
+        env: {},
+      })
+      expect(new RunTools({ resourcesRoot: directory(['launcher/node.exe']), applicationRoot, platform: 'win32', environment: {} })
+        .jamatMcp()).toMatchObject({ ok: false, detail: expect.stringContaining('The packaged Jamat MCP server is missing') })
+    })
+
+    it('runs app-mcp through tsx with its own tsconfig in development', () => {
+      const resolved = new RunTools({ resourcesRoot: null, applicationRoot, environment: process.env }).jamatMcp()
+      if (!resolved.ok) throw new Error(resolved.detail)
+      expect(resolved.command).toBe(process.execPath)
+      expect(resolved.prefixArgs[0]).toBe('--import')
+      expect(resolved.prefixArgs[1]).toMatch(/^file:\/\/.*\/tsx\//)
+      expect(resolved.prefixArgs[2]).toBe(join(applicationRoot, 'app-mcp', 'start.ts'))
+      expect(resolved.env).toEqual({ TSX_TSCONFIG_PATH: join(applicationRoot, 'app-mcp', 'tsconfig.json') })
+      expect(new RunTools({ resourcesRoot: null, applicationRoot: directory(), environment: {} }).jamatMcp())
+        .toMatchObject({ ok: false, detail: expect.stringContaining('The development Jamat MCP server is missing') })
+    })
+  })
+
   // The merger's brief and its allow list name this line, so it must be THIS client's CLI: the
   // person's ~/.claude skill can belong to another installation (UA1-J14-9).
   describe('agentCli', () => {

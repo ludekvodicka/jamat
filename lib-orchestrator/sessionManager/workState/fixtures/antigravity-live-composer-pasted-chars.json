@@ -1,0 +1,39 @@
+{
+  "agent": "antigravity",
+  "expected": {
+    "hint": "unknown",
+    "composer": {
+      "state": "text",
+      "text": "[Pasted text #1 1379 chars]"
+    },
+    "queuedRow": false,
+    "echoHead": null,
+    "pastePlaceholders": 1,
+    "content": {
+      "kind": "placeholder"
+    }
+  },
+  "provenance": {
+    "origin": "AppJamatV3 live Host capture (Antigravity CLI 1.5.28)",
+    "case": "antigravity-live-composer-pasted-chars",
+    "capture": "a 1379-character single-line bracketed paste at 120x30: agy collapses it to \"[Pasted text #1 1379 chars]\"",
+    "ported": "2026-12-10",
+    "identical": "verbatim frame; the account e-mail and workspace path replaced with neutral values"
+  },
+  "recorded": {
+    "build": "agy CLI 1.5.28 (2026-12-10)",
+    "capturedAt": "2026-12-10T16:01:10.179Z",
+    "cols": 120,
+    "rows": 30
+  },
+  "frame": {
+    "rawTail": "\u001b[?9001h\u001b[?1004h\u001b]7501;?\u0007\u001b[?25l\u001b[2J\u001b[m\u001b[H\u001b]0;C:\\WINDOWS\\system32\\cmd.exe\u0007\u001b[?25h\u001b[?2004h\u001b[>4;2m\u001b[>5u\u001b[?u\u001b[0 q\u001b[?25l\u001b[K\r\n      ▄▀▀▄        Antigravity CLI 1.5.28\u001b[K\r\n     ▀▀▀▀▀▀       user@example.com\u001b[K\r\n    ▀▀▀▀▀▀▀▀      C:/work/project\u001b[K\r\n   ▄▀▀    ▀▀▄\u001b[K\r\n  ▄▀▀      ▀▀▄\u001b[K\r\n\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n>\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n? for shortcuts\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[9;3H\u001b[?25h[Pasted text #1 1379 chars]\u001b[?25l\u001b[11;1H\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[9;30H\u001b[?25h\u001b[?25l\u001b[4;19HClaude Opus 5.5 (High)\u001b[K\u001b[5;19HC:/work/project\u001b[11;99HClaude Opus 5.5 · high\u001b[9;30H\u001b[?25h\u001b[?25l\u001b[11;92Hauto · \u001b[9;30H\u001b[?25h",
+    "screenTail": "    ▀▀▀▀▀▀▀▀      Claude Opus 5.5 (High)\n   ▄▀▀    ▀▀▄     C:/work/project\n  ▄▀▀      ▀▀▄\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> [Pasted text #1 1379 chars]\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n                                                                                           auto · Claude Opus 5.5 · high",
+    "wideScreenTail": "\n      ▄▀▀▄        Antigravity CLI 1.5.28\n     ▀▀▀▀▀▀       user@example.com\n    ▀▀▀▀▀▀▀▀      Claude Opus 5.5 (High)\n   ▄▀▀    ▀▀▄     C:/work/project\n  ▄▀▀      ▀▀▄\n\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> [Pasted text #1 1379 chars]\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n                                                                                           auto · Claude Opus 5.5 · high",
+    "screenStyled": true
+  },
+  "viewport": {
+    "screen": "\r\n      ▄▀▀▄        Antigravity CLI 1.5.28\r\n     ▀▀▀▀▀▀       user@example.com\r\n    ▀▀▀▀▀▀▀▀      Claude Opus 5.5 (High)\r\n   ▄▀▀    ▀▀▄\u001b[5CC:/work/project\r\n  ▄▀▀      ▀▀▄\r\n\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n>\u001b[1C[Pasted text #1 1379 chars]\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n\u001b[91Cauto · Claude Opus 5.5 · high\u001b[2A\u001b[91D\u001b[?2004h\u001b[?1004h",
+    "rows": 30
+  }
+}

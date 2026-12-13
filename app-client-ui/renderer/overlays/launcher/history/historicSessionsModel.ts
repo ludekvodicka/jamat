@@ -1,10 +1,12 @@
 import type { SessionHistoryOpenSpec } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
-import type { HistoricSession, HistoricSessionGroup } from "../../../../shared/historicSessions"
+import type { HistoricSession, HistoricSessionGroup, SessionFavoriteRecord } from "../../../../shared/historicSessions"
 
 export interface HistoricSessionRow extends HistoricSession {
   key: string
   root: HistoricSessionGroup["root"]
   project: HistoricSessionGroup["project"]
+  directoryKind?: "project" | "adHoc" | "none"
+  tabTitle?: string
   label: string
   createdLabel: string
   lastUsedLabel: string
@@ -20,7 +22,15 @@ export interface HistoricSessionRow extends HistoricSession {
 export class HistoricSessionsModel
 {
   static readonly rangesConst = ["1d", "2d", "7d", "1m", "all"] as const
-  static readonly sourcesConst = ["AppJamat", "All"] as const
+  static readonly sourcesConst = ["AppJamat", "All", "Favorites"] as const
+
+  static sourceLabelOf(source: typeof HistoricSessionsModel.sourcesConst[number]): string
+  {
+    if (source === "AppJamat") return "AppJamat"
+    else if (source === "All") return "All"
+    else if (source === "Favorites") return "★ Favorites"
+    else throw new Error(`Unknown history source: ${JSON.stringify(source satisfies never)}`)
+  }
 
   private static readonly dateFormatterConst = new Intl.DateTimeFormat(undefined, {
     year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
@@ -119,6 +129,56 @@ export class HistoricSessionsModel
     if (!HistoricSessionsModel.transcriptSuffixConst.test(word)) return word.toLocaleLowerCase()
     const leaf = word.split(/[\\/]/).at(-1) ?? word
     return leaf.replace(HistoricSessionsModel.transcriptSuffixConst, "").toLocaleLowerCase()
+  }
+
+  static fromFavorites(records: readonly SessionFavoriteRecord[]): HistoricSessionRow[]
+  {
+    const rows: HistoricSessionRow[] = []
+    for (const record of records)
+    {
+      if (record.active) continue
+      let root: HistoricSessionGroup["root"]
+      let project: HistoricSessionGroup["project"]
+      if (record.project.kind === "project")
+      {
+        root = record.category ?? { id: record.project.categoryId, label: record.project.categoryId, path: "" }
+        project = { name: record.project.projectName, path: record.project.projectPath }
+      }
+      else if (record.project.kind === "adHoc")
+      {
+        const leaf = record.project.path.replace(/\\/g, "/").replace(/\/+$/, "").split("/").pop() || record.project.path
+        root = { id: "root:adhoc", label: "AD-HOC", path: "" }
+        project = { name: leaf, path: record.project.path }
+      }
+      else if (record.project.kind === "none")
+      {
+        root = { id: "root:none", label: "NO PROJECT", path: "" }
+        project = { name: "Default", path: "" }
+      }
+      else
+        throw new Error(`Unknown project binding: ${JSON.stringify(record.project satisfies never)}`)
+
+      const session: HistoricSession = {
+        sessionId: record.sessionId,
+        agentId: record.agentId,
+        nativeSessionId: record.nativeSessionId ?? "",
+        title: record.title,
+        firstUserMessage: null,
+        createdAt: record.createdAt,
+        lastActivity: record.lastActivity,
+        endedAt: record.endedAt,
+        active: false,
+        model: record.model,
+      }
+      const [built] = HistoricSessionsModel.rows(root, project, [session])
+      rows.push({
+        ...built,
+        key: `favorite:${record.sessionId}`,
+        directoryKind: record.project.kind,
+        tabTitle: record.tabTitle,
+      })
+    }
+    return rows
   }
 
   static spec(row: HistoricSessionRow, action: NonNullable<SessionHistoryOpenSpec["action"]>): SessionHistoryOpenSpec

@@ -52,6 +52,12 @@ export interface TokenUsageScannerOptions {
   cacheFile: string
   resolveAccount(agentId: TokenAgentId, nativeId: string, at: number, rolloutAccount: string | null): string
   resolveProject(cwd: string, nativeId: string, agentId: TokenAgentId): string
+  /**
+   * The agent and account a record was really spent on, when that is not the transcript's own agent:
+   * a model one agent runs on another agent's quota (`QuotaRoutes`). Null keeps the transcript's agent
+   * and `resolveAccount`. Applied when buckets are aggregated, so a change needs no rescan.
+   */
+  attribute?(agentId: TokenAgentId, model: string): { agentId: TokenAgentId; accountId: string } | null
   progress?(progress: TokenScanProgress): void
 }
 
@@ -204,8 +210,10 @@ export class TokenUsageScanner {
       const date = new Date(at)
       const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
       const projectKey = this.options.resolveProject(file.strings[cwdAt]!, nativeId, file.agentId)
-      const key = { day, hour: date.getHours(), projectKey,
-        agentId: file.agentId, accountId: this.options.resolveAccount(file.agentId, nativeId, at, rolloutAccount), model: file.strings[modelAt]! }
+      const model = file.strings[modelAt]!, routed = this.options.attribute?.(file.agentId, model) ?? null
+      const agentId = routed?.agentId ?? file.agentId
+      const key = { day, hour: date.getHours(), projectKey, agentId,
+        accountId: routed?.accountId ?? this.options.resolveAccount(file.agentId, nativeId, at, rolloutAccount), model }
       const id = JSON.stringify(key), bucket = buckets.get(id) ?? { ...key, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
       bucket.input += input
       bucket.output += output
@@ -213,8 +221,8 @@ export class TokenUsageScanner {
       bucket.cacheWrite += cacheWrite
       buckets.set(id, bucket)
       if (nativeId.length > 0) {
-        const sessionKey = `${day}\0${file.agentId}\0${nativeId}`
-        const sessionBucket = sessions.get(sessionKey) ?? { day, agentId: file.agentId, nativeId, projectKey, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+        const sessionKey = `${day}\0${agentId}\0${nativeId}`
+        const sessionBucket = sessions.get(sessionKey) ?? { day, agentId, nativeId, projectKey, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
         if (sessionBucket.projectKey === 'unknown' && projectKey !== 'unknown') sessionBucket.projectKey = projectKey
         sessionBucket.input += input
         sessionBucket.output += output

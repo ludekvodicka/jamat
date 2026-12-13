@@ -65,6 +65,18 @@ export class RemoteControlAuditRows {
     const value = responseValue
     if (response.operation === 'tabs.openFile' && typeof value?.path === 'string')
       target.path = value.path
+    // The proven paths and sizes of a file transfer, never its bytes or hashes.
+    if (response.operation === 'files.list') {
+      if (typeof value?.directory === 'string') target.path = value.directory
+      if (typeof value?.pattern === 'string') target.pattern = value.pattern
+      if (Array.isArray(value?.files)) target.fileCount = value.files.length
+      if (typeof value?.totalBytes === 'number') target.totalBytes = value.totalBytes
+    }
+    if (response.operation === 'files.read' && typeof value?.path === 'string') {
+      target.path = value.path
+      target.offset = value.offset
+      target.length = value.length
+    }
     const session = JsonShape.record(value?.session)
     if (typeof session?.sessionId === 'string') target.createdSessionId = session.sessionId
     return Object.keys(target).length === 0 ? null : target

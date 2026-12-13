@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react"
 import { AppClientUiReport } from "../../../../../shared/appClientUiReport"
 import type { RemoteSettingsSnapshotDto } from "../../../../../shared/remoteSettingsSnapshot"
 import { IpcSnapshotReader } from "../../../../ipc/ipcSnapshotReader"
+import type { ConfigurationTabId } from "../../configurationTab.types"
+import { SettingsPage, SettingsPageHeader, SettingsStatusFooter } from "../../settingsPrimitives"
 import "./remoteControlSettings.css"
 import {
   RemoteControlSettingsEffects,
@@ -19,18 +21,20 @@ export interface RemoteControlBodyProps {
   state: RemoteControlSettingsModelState
   snapshot: RemoteSettingsSnapshotDto
   ports: RemoteControlSettingsPorts
+  onNavigate?: (tab: ConfigurationTabId) => void
 }
 
 /**
- * What every Network screen stands on: one model, one command surface, one snapshot reader, and the
- * three states in which no body may be drawn at all.
- *
- * The three screens under Network are three of these, because what this holds is the wiring and
- * what a body holds is the markup. Each therefore owns its own model and its own reader: they share
- * one document and no state, so a Connect typed on one screen is not half-carried by another.
+ * Shared state, snapshot reader and Settings chrome wrapper for the three Network screens.
  */
 export function RemoteControlSettingsScreen(props: {
+  title: string
+  description: string
+  footerNote?: string
   onDirtyChange: (dirty: boolean) => void
+  onNavigate?: (tab: ConfigurationTabId) => void
+  headerAction?: (body: RemoteControlBodyProps) => React.ReactNode
+  renderFooter?: (body: RemoteControlBodyProps) => React.ReactNode
   Body: (body: RemoteControlBodyProps) => React.JSX.Element
 }): React.JSX.Element
 {
@@ -41,11 +45,13 @@ export function RemoteControlSettingsScreen(props: {
   const dirtyChange = useRef(props.onDirtyChange)
   const mounted = useRef(true)
   dirtyChange.current = props.onDirtyChange
+
   useEffect(() =>
   {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
   const [ports] = useState<RemoteControlSettingsPorts>(() =>
   {
     const self: RemoteControlSettingsPorts = {
@@ -68,12 +74,6 @@ export function RemoteControlSettingsScreen(props: {
     return self
   })
 
-  /*
-   * The push-and-read pair, and the reason these screens have no `load` effect: `remote:changed`
-   * carries nothing, so every push costs a read of the whole document and the reader is what
-   * coalesces them. A command's own answer says only whether it was taken; what it CHANGED arrives
-   * here.
-   */
   useEffect(() =>
   {
     const reader = new IpcSnapshotReader<RemoteSettingsSnapshotDto>(
@@ -91,8 +91,29 @@ export function RemoteControlSettingsScreen(props: {
 
   const snapshot = state.snapshot
   const Body = props.Body
+  const bodyProps: RemoteControlBodyProps | null = snapshot === null
+    ? null
+    : { state, snapshot, ports, onNavigate: props.onNavigate }
+
+  const footer = bodyProps !== null && props.renderFooter
+    ? props.renderFooter(bodyProps)
+    : props.footerNote
+      ? <SettingsStatusFooter>{props.footerNote}</SettingsStatusFooter>
+      : undefined
+
   return (
-    <div className="jamat-configuration-remote">
+    <SettingsPage
+      className="jamat-configuration-remote"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Devices & Network › Network"
+          title={props.title}
+          description={props.description}
+          action={bodyProps !== null && props.headerAction ? props.headerAction(bodyProps) : undefined}
+        />
+      )}
+      footer={footer}
+    >
       {state.readProblem !== null && (
         <p className="jamat-configuration__problem" role="alert">{state.readProblem}</p>
       )}
@@ -105,17 +126,23 @@ export function RemoteControlSettingsScreen(props: {
           here can be written until that file is repaired by hand.
         </p>
       )}
-      {snapshot !== null && <Body state={state} snapshot={snapshot} ports={ports} />}
-    </div>
+      {bodyProps !== null && <Body {...bodyProps} />}
+    </SettingsPage>
   )
 }
 
 export function RemoteOutcomeLine(props: {
   outcome: RemoteControlSettingsOutcome
+  action?: React.ReactNode
 }): React.JSX.Element
 {
   const { outcome } = props
-  return outcome.failed
-    ? <p className="jamat-configuration__problem" role="alert">{outcome.text}</p>
-    : <p className="jamat-configuration-remote__note" role="status">{outcome.text}</p>
+  if (outcome.failed)
+    return <p className="jamat-configuration__problem" role="alert">{outcome.text}</p>
+  return (
+    <div className="jamat-settings-success" role="status">
+      <span>{outcome.text}</span>
+      {props.action && <>{" "}{props.action}</>}
+    </div>
+  )
 }

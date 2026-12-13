@@ -9,7 +9,8 @@ export type TerminalTarget =
 export type SessionViewItem =
   | { kind: 'file'; source: FileViewerDocumentSource }
   | { kind: 'review'; reviewId: string; vcs: 'svn' | 'git'; scopeRoot: string }
-  | { kind: 'task'; task: TabControlTaskRef }
+  /** Never an `agent-task`: that item belongs to this computer's window (D18). */
+  | { kind: 'task'; task: Exclude<TabControlTaskRef, { kind: 'agent-task' }> }
   | { kind: 'workflow' }
 
 export interface SessionOpen {
@@ -21,9 +22,13 @@ export interface SessionOpen {
   item: SessionViewItem
 }
 
+/**
+ * `raise: false` selects the tab without raising or focusing its window: the attention queue brings
+ * an item forward while no Jamat window has the focus, so it never takes the keyboard from another app.
+ */
 export type TabControlCommand = { sharedOpen?: SessionOpen } & (
-  | { kind: 'open-snapin'; requestId: string; panelId: string; snapinKind: string; title: string }
-  | { kind: 'open-commit'; target?: TerminalTarget; reviewId?: string; openId?: string; itemKey?: string; requestId: string; panelId: string; vcs: FileChangesVcsId; scopeRoot: string; paths?: readonly RemoteControlCommitPath[]; title: string; messageApplied: boolean; activate?: boolean; existingOnly?: true
+  | { kind: 'open-snapin'; requestId: string; panelId: string; snapinKind: string; title: string; scope?: string }
+  | { kind: 'open-commit'; target?: TerminalTarget; reviewId?: string; openId?: string; itemKey?: string; requestId: string; panelId: string; vcs: FileChangesVcsId; scopeRoot: string; paths?: readonly RemoteControlCommitPath[]; title: string; messageApplied: boolean; activate?: boolean; raise?: false; existingOnly?: true
     /** With `activate: false`: the review becomes the split's item in front, but neither the tab nor the keyboard focus moves. */
     splitFront?: true }
   | {
@@ -32,6 +37,7 @@ export type TabControlCommand = { sharedOpen?: SessionOpen } & (
       sessionId: string
       tabTitle: string
       activate?: boolean
+      raise?: false
     }
   | {
       kind: 'open-file'
@@ -41,14 +47,15 @@ export type TabControlCommand = { sharedOpen?: SessionOpen } & (
       documentKey: string
       title: string
     }
-  | { kind: 'open-task'; requestId: string; panelId: string; item: TabControlTaskItem; target?: TerminalTarget }
+  | { kind: 'open-task'; requestId: string; panelId: string; item: TabControlTaskItem; target?: TerminalTarget; raise?: false }
   /** The session's workflow item in its own tab's split, made active. */
-  | { kind: 'open-workflow'; requestId: string; panelId: string; sessionId: string; target?: TerminalTarget }
+  | { kind: 'open-workflow'; requestId: string; panelId: string; sessionId: string; target?: TerminalTarget; raise?: false }
   /** The project todo list in the session's own local tab's split, made active. */
   | { kind: 'open-todos'; requestId: string; panelId: string; sessionId: string; view: 'split' | 'sidebar' }
   /** The processes list in the session's own local tab's split, made active. */
   | { kind: 'open-processes'; requestId: string; panelId: string; sessionId: string }
-  | { kind: 'focus-panel'; requestId: string; panelId: string }
+  /** `caret`: after it renders, the keyboard goes where the person types in that panel (its terminal, or a commit waiting in it). */
+  | { kind: 'focus-panel'; requestId: string; panelId: string; raise?: false; caret?: true }
   | { kind: 'close-panel'; requestId: string; panelId: string }
 )
 
@@ -71,11 +78,15 @@ export interface TabControlAck {
   result: TabControlCommandResult
 }
 
-/** Which task of a session a split item shows. */
+/**
+ * Which task of a session a split item shows. An `agent-task` is a task of this computer's agent
+ * task layer under its parent session; it never enters a shared session-open page (D18).
+ */
 export type TabControlTaskRef =
   | { kind: 'subagent'; subagentId: string }
   | { kind: 'shell'; shellId: string }
   | { kind: 'script'; runId: string }
+  | { kind: 'agent-task'; taskId: string }
 
 /** A task view in the parent's split. Main builds it and the window stores it, so both derive one key. */
 export interface TabControlTaskItem {

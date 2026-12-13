@@ -8,12 +8,15 @@ import { MdExtDirectives } from './mdExtDirectives'
 import { MdExtNames } from './mdExtNames'
 import { MdExtRenderer } from './mdExtRenderer'
 import { MdExtSecurity } from './mdExtSecurity'
+import type { MdExtFileText } from './mdExt.types'
 import { MdExtCode } from './renderers/mdExtCode'
 import { MdExtDiagramEngine } from './renderers/mdExtDiagramEngine'
 import { renderArchify } from './renderers/archify/index'
 
 describe('mdext-renderer/renderer', () => {
   afterEach(cleanup)
+
+  const noText = async (): Promise<MdExtFileText> => ({ ok: false, detail: 'no files' })
 
   const interactiveSource = '---\njamat: interactive\n---\n# Checks\n- [ ] Parent\n  - [x] Child\n'
 
@@ -25,7 +28,7 @@ describe('mdext-renderer/renderer', () => {
   ])('uses the same task lines after container fences: %s', (body) => {
     const source = '---\njamat: interactive\n---\n' + body
     const tasks = MarkdownTaskLines.parse(source), toggleTask = vi.fn()
-    render(<MdExtRenderer source={source} resolveImage={async () => null} onLink={vi.fn()}
+    render(<MdExtRenderer resolveText={noText} source={source} resolveImage={async () => null} onLink={vi.fn()}
       interaction={{ enabled: true, toggleTask }} />)
     expect(screen.getAllByRole('checkbox')).toHaveLength(tasks.length)
     fireEvent.click(screen.getByRole('checkbox', { name: 'Real item' }))
@@ -34,13 +37,13 @@ describe('mdext-renderer/renderer', () => {
 
   it('retains sanitized task state and enables native controls only with the opt-in and capability', () => {
     const resolveImage = async () => null, onLink = vi.fn(), toggleTask = vi.fn(), askAbout = vi.fn()
-    const view = render(<MdExtRenderer source={interactiveSource} resolveImage={resolveImage} onLink={onLink} />)
+    const view = render(<MdExtRenderer resolveText={noText} source={interactiveSource} resolveImage={resolveImage} onLink={onLink} />)
     expect(view.container.querySelectorAll('li.task-list-item')).toHaveLength(2)
     expect(screen.getAllByRole('checkbox').map((box) => (box as HTMLInputElement).checked)).toEqual([false, true])
     for (const box of screen.getAllByRole('checkbox')) expect(box).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Ask about/ })).toBeNull()
 
-    view.rerender(<MdExtRenderer source={interactiveSource} resolveImage={resolveImage} onLink={onLink}
+    view.rerender(<MdExtRenderer resolveText={noText} source={interactiveSource} resolveImage={resolveImage} onLink={onLink}
       interaction={{ enabled: true, toggleTask, askAbout }} />)
     const boxes = screen.getAllByRole('checkbox')
     expect(boxes[0]).toHaveAccessibleName('Parent')
@@ -55,7 +58,7 @@ describe('mdext-renderer/renderer', () => {
     expect((boxes[0] as HTMLInputElement).tabIndex).toBe(0)
     expect((screen.getByRole('button', { name: 'Ask about this item: Parent' }) as HTMLButtonElement).tabIndex).toBe(0)
 
-    view.rerender(<MdExtRenderer source='- [ ] Plain' resolveImage={resolveImage} onLink={onLink}
+    view.rerender(<MdExtRenderer resolveText={noText} source='- [ ] Plain' resolveImage={resolveImage} onLink={onLink}
       interaction={{ enabled: true, toggleTask, askAbout }} />)
     expect(screen.getByRole('checkbox')).toBeDisabled()
     expect(screen.queryByRole('button', { name: /Ask about/ })).toBeNull()
@@ -63,7 +66,7 @@ describe('mdext-renderer/renderer', () => {
 
   it('disables busy toggles and omits Ask when no target is supplied', () => {
     const toggleTask = vi.fn()
-    render(<MdExtRenderer source={interactiveSource} resolveImage={async () => null} onLink={vi.fn()}
+    render(<MdExtRenderer resolveText={noText} source={interactiveSource} resolveImage={async () => null} onLink={vi.fn()}
       interaction={{ enabled: false, toggleTask }} />)
     for (const box of screen.getAllByRole('checkbox')) {
       expect(box).toBeDisabled()
@@ -76,14 +79,14 @@ describe('mdext-renderer/renderer', () => {
   it('keeps the drawn tree and focus when a confirmed task or busy state changes', () => {
     const resolveImage = async () => null, onLink = vi.fn(), toggleTask = vi.fn()
     const source = interactiveSource + '\n:::details[Keep open]\nContent\n:::\n\n```text\nCode\n```'
-    const view = render(<MdExtRenderer source={source} resolveImage={resolveImage} onLink={onLink}
+    const view = render(<MdExtRenderer resolveText={noText} source={source} resolveImage={resolveImage} onLink={onLink}
       interaction={{ enabled: true, toggleTask }} />)
     const details = view.container.querySelector('.mdext-details') as HTMLDetailsElement
     details.open = true
     const code = view.container.querySelector('.mdext-source-block')
     const checkbox = screen.getByRole('checkbox', { name: 'Parent' })
     checkbox.focus()
-    view.rerender(<MdExtRenderer source={source.replace('[ ] Parent', '[x] Parent')}
+    view.rerender(<MdExtRenderer resolveText={noText} source={source.replace('[ ] Parent', '[x] Parent')}
       resolveImage={resolveImage} onLink={onLink} interaction={{ enabled: true, toggleTask }} />)
     expect(screen.getByRole('checkbox', { name: 'Parent' })).toBe(checkbox)
     expect(checkbox).toHaveFocus()
@@ -95,7 +98,7 @@ describe('mdext-renderer/renderer', () => {
 
   it('maps a loose task inside a blockquote to its own absolute line', () => {
     const toggleTask = vi.fn()
-    render(<MdExtRenderer source={'---\njamat: interactive\n---\n> - [ ] Quoted\n>\n>   Paragraph\n'}
+    render(<MdExtRenderer resolveText={noText} source={'---\njamat: interactive\n---\n> - [ ] Quoted\n>\n>   Paragraph\n'}
       resolveImage={async () => null} onLink={vi.fn()} interaction={{ enabled: true, toggleTask }} />)
     fireEvent.click(screen.getByRole('checkbox'))
     expect(toggleTask).toHaveBeenCalledWith(4, true)
@@ -180,7 +183,7 @@ describe('mdext-renderer/renderer', () => {
   it('keeps the V1 mdext blocks and five offline diagram families', () => {
     const onLink = vi.fn()
     const view = render(
-      <MdExtRenderer
+      <MdExtRenderer resolveText={noText}
         source={'---\ntitle: Demo\n---\n:::warning[Watch]\nBody\n:::\n\n[bad](javascript:alert(1))'}
         resolveImage={() => Promise.resolve(null)}
         onLink={onLink}
@@ -205,7 +208,7 @@ describe('mdext-renderer/renderer', () => {
     ].join(`${newlineConst}${newlineConst}`)
 
     const view = render(
-      <MdExtRenderer source={source} resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
+      <MdExtRenderer resolveText={noText} source={source} resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
     )
 
     for (const className of [...MdExtNames.calloutClassesConst, ...MdExtNames.chipClassesConst])
@@ -214,7 +217,7 @@ describe('mdext-renderer/renderer', () => {
 
   it('draws an underscore in a status key as a space, keeping diacritics', () => {
     const view = render(
-      <MdExtRenderer source={'::status{PDF_po_stránkách=ok anti-bot=žádný}'}
+      <MdExtRenderer resolveText={noText} source={'::status{PDF_po_stránkách=ok anti-bot=žádný}'}
         resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
     )
     expect([...view.container.querySelectorAll('.mdext-status .mdext-chip')].map((chip) => chip.textContent))
@@ -223,7 +226,7 @@ describe('mdext-renderer/renderer', () => {
 
   it('reads a quoted status key, which the directive syntax itself refuses', () => {
     const view = render(
-      <MdExtRenderer source={'::status{fáze=1 "PDF po stránkách"=ok \'blokátor\'="Agent Toolkit"}'}
+      <MdExtRenderer resolveText={noText} source={'::status{fáze=1 "PDF po stránkách"=ok \'blokátor\'="Agent Toolkit"}'}
         resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
     )
     expect([...view.container.querySelectorAll('.mdext-status .mdext-chip')].map((chip) => chip.textContent))
@@ -248,7 +251,7 @@ describe('mdext-renderer/renderer', () => {
       '- [x] complete\n- [ ] open',
     ].join('\n\n')
     const view = render(
-      <MdExtRenderer
+      <MdExtRenderer resolveText={noText}
         source={source}
         resolveImage={() => Promise.resolve(null)}
         onLink={() => undefined}
@@ -272,13 +275,79 @@ describe('mdext-renderer/renderer', () => {
       ':::note[Meeting at 07:09]\nBody\n:::',
     ].join('\n\n')
     const view = render(
-      <MdExtRenderer source={source} resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
+      <MdExtRenderer resolveText={noText} source={source} resolveImage={() => Promise.resolve(null)} onLink={vi.fn()} />,
     )
     expect([...view.container.querySelectorAll('td')].map((cell) => cell.textContent))
       .toEqual(['07:09', '22:29', 'h:mm', '/pp:work'])
     expect(view.container.querySelector('p')?.textContent)
       .toBe('Run /pp:work at 9:59, formatted h:mm, then :a[label]{x=1}.')
     expect(view.container.querySelector('.mdext-callout-title')?.textContent).toBe('Meeting at 07:09')
+  })
+
+  describe('diagram directive', () => {
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" fill="currentColor">'
+      + '<g data-node="backend"><rect width="4" height="4"/><text>AppBackend</text></g><script>alert(1)</script></svg>'
+    const directive = (attributes: string) =>
+      [`:::diagram{${attributes}}`, '```dot', 'digraph g { backend [label="AppBackend"]; }', '```', ':::'].join('\n')
+
+    it('draws the SVG file inline, sanitized, and toggles to the DOT model', async () => {
+      const resolveText = vi.fn(async (): Promise<MdExtFileText> => ({ ok: true, text: drawing }))
+      const view = render(<MdExtRenderer resolveText={resolveText} resolveImage={async () => null} onLink={vi.fn()}
+        source={`# Doc\n\n${directive('src="doc.diagrams/01-project.svg" kind="project"')}`} />)
+      await waitFor(() => expect(view.container.querySelector('.mdext-diagram-svg [data-node="backend"]')).not.toBeNull())
+      expect(resolveText).toHaveBeenCalledExactlyOnceWith('doc.diagrams/01-project.svg')
+      const wrapper = view.container.querySelector('.mdext-diagram-directive')!
+      expect(wrapper.getAttribute('data-file-line-start')).toBe('3')
+      expect(wrapper.querySelector('.mdext-diagram-directive-kind')?.textContent).toBe('project')
+      expect(wrapper.innerHTML).not.toContain('<script')
+      // The model is not laid out while the drawing is on screen.
+      expect(wrapper.querySelector('.mdext-diagram-dot, .mdext-source-block')).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Model' }))
+      expect(screen.getByRole('button', { name: 'Model' }).getAttribute('aria-pressed')).toBe('true')
+      expect(wrapper.querySelector('.mdext-diagram-svg')).toBeNull()
+      expect(wrapper.querySelector('.mdext-source-block')).not.toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'SVG' }))
+      await waitFor(() => expect(wrapper.querySelector('.mdext-diagram-svg [data-node="backend"]')).not.toBeNull())
+    })
+
+    it('draws only the model when the directive names no file', () => {
+      const resolveText = vi.fn(noText)
+      const view = render(<MdExtRenderer resolveText={resolveText} resolveImage={async () => null} onLink={vi.fn()}
+        source={directive('kind="modules"')} />)
+      expect(view.container.querySelector('.mdext-diagram-directive .mdext-source-block')).not.toBeNull()
+      expect(screen.queryByRole('group', { name: 'Diagram view' })).toBeNull()
+      expect(resolveText).not.toHaveBeenCalled()
+    })
+
+    it('shows a short note and the model when the file cannot be read', async () => {
+      const resolveText = vi.fn(async (): Promise<MdExtFileText> => ({ ok: false, detail: 'The file does not exist' }))
+      const view = render(<MdExtRenderer resolveText={resolveText} resolveImage={async () => null} onLink={vi.fn()}
+        source={directive('src="doc.diagrams/02-gone.svg"')} />)
+      await waitFor(() => expect(screen.getByRole('note').textContent).toBe('Diagram file doc.diagrams/02-gone.svg: The file does not exist'))
+      expect(view.container.querySelector('.mdext-diagram-directive .mdext-source-block')).not.toBeNull()
+      expect(screen.queryByRole('group', { name: 'Diagram view' })).toBeNull()
+    })
+
+    it.each(['https://example.test/a.svg', '//host/a.svg', 'file:///C:/a.svg'])('never asks for a file named %s', (src) => {
+      const resolveText = vi.fn(noText)
+      render(<MdExtRenderer resolveText={resolveText} resolveImage={async () => null} onLink={vi.fn()} source={directive(`src="${src}"`)} />)
+      expect(screen.getByRole('note').textContent).toContain('only a file beside the document is allowed')
+      expect(resolveText).not.toHaveBeenCalled()
+    })
+
+    it('draws a saved drawing that starts with an XML declaration and a comment', async () => {
+      const saved = '\uFEFF<?xml version="1.0" encoding="UTF-8"?>\n<!-- Generator: editor -->\n<!DOCTYPE svg>\n' + drawing
+      const view = render(<MdExtRenderer resolveText={async () => ({ ok: true, text: saved })} resolveImage={async () => null}
+        onLink={vi.fn()} source={directive('src="a.svg"')} />)
+      await waitFor(() => expect(view.container.querySelector('.mdext-diagram-svg [data-node="backend"]')).not.toBeNull())
+    })
+
+    it('counts the drawing against the document diagram budget', async () => {
+      const fences = Array.from({ length: FileViewerLimits.diagramsMax }, () => '```svg\n<svg xmlns="http://www.w3.org/2000/svg"/>\n```').join('\n\n')
+      render(<MdExtRenderer resolveText={async () => ({ ok: true, text: drawing })} resolveImage={async () => null}
+        onLink={vi.fn()} source={`${fences}\n\n${directive('src="a.svg"')}`} />)
+      await waitFor(() => expect(screen.getByText('svg: This document draws its first diagrams only; here is the source')).not.toBeNull())
+    })
   })
 
   it('renders all five archify diagram types to SVG', () => {
@@ -523,7 +592,7 @@ describe('mdext-renderer/renderer', () => {
   it('sends only a relative reference to the image resolver', async () => {
     const asked: string[] = []
     const view = render(
-      <MdExtRenderer
+      <MdExtRenderer resolveText={noText}
         source={[
           '![data](data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=)',
           '![script](javascript:alert(1))',

@@ -6,6 +6,7 @@ import type {
   FileViewerDocument,
 } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type { FileViewerTextResult } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { FileViewerLimits } from "../../../lib-orchestrator/fileViewer/fileViewerLimits"
 import { FileViewerContent, FileViewerText } from "./fileViewerContent"
 
 describe("app-client-ui/renderer/fileViewer/fileViewerContent", () =>
@@ -300,6 +301,7 @@ describe("app-client-ui/renderer/fileViewer/fileViewerContent", () =>
     text: string,
     line: number,
     mode: "rendered" | "raw" | "preview",
+    endLine?: number,
   ): React.JSX.Element
   {
     return (
@@ -309,7 +311,7 @@ describe("app-client-ui/renderer/fileViewer/fileViewerContent", () =>
         text={textOf(text)}
         diff={null}
         baselines={{ error: null, loading: false, chosen: false }}
-        location={{ line }}
+        location={endLine === undefined ? { line } : { line, endLine }}
         onOpenSource={() => undefined}
       />
     )
@@ -395,6 +397,64 @@ describe("app-client-ui/renderer/fileViewer/fileViewerContent", () =>
     expect(target?.textContent).toBe("Target paragraph")
     expect(target).toHaveAttribute("data-file-line-start", "6")
     expect(scroll).toHaveBeenCalled()
+  })
+
+  it("highlights every line in a raw range, scrolls to the start, and clears all of them", () =>
+  {
+    vi.useFakeTimers()
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView")
+    const view = render(content(
+      documentOf({ kind: "text" }, "C:/work/a.txt"),
+      "one\ntwo\nthree\nfour\nfive",
+      2,
+      "raw",
+      4,
+    ))
+
+    const highlighted = [...view.container.querySelectorAll<HTMLElement>(".file-viewer-line-target")]
+    expect(highlighted.map((element) => element.dataset.fileLine)).toEqual(["2", "3", "4"])
+    expect(scroll).toHaveBeenCalledTimes(1)
+    expect(scroll.mock.instances[0]).toBe(highlighted[0])
+
+    act(() => { vi.advanceTimersByTime(1_800) })
+
+    expect(view.container.querySelectorAll(".file-viewer-line-target")).toHaveLength(0)
+  })
+
+  it("highlights Markdown blocks covering a line range without double-highlighting nested children", () =>
+  {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView")
+    const view = render(content(
+      documentOf({ kind: "markdown", flavor: "markdown" }, "C:/work/rules.md"),
+      "1. First\n2. Second:\n   - Child A\n   - Child B\n\nAfter",
+      2,
+      "rendered",
+      4,
+    ))
+
+    const highlighted = [...view.container.querySelectorAll<HTMLElement>(".file-viewer-line-target")]
+    expect(highlighted).toHaveLength(1)
+    expect(highlighted[0].tagName).toBe("LI")
+    expect(highlighted[0]).toHaveAttribute("data-file-line-start", "2")
+    expect(highlighted[0]).toHaveAttribute("data-file-line-end", "4")
+    expect(scroll).toHaveBeenCalledTimes(1)
+  })
+
+  it("highlights every sibling Markdown block spanned by a line range", () =>
+  {
+    const view = render(content(
+      documentOf({ kind: "markdown", flavor: "markdown" }, "C:/work/notes.md"),
+      "# Heading\n\nFirst paragraph\n\nSecond paragraph\n\nThird paragraph",
+      3,
+      "rendered",
+      5,
+    ))
+
+    const highlighted = [...view.container.querySelectorAll<HTMLElement>(".file-viewer-line-target")]
+    expect(highlighted.map((element) => element.textContent)).toEqual([
+      "First paragraph",
+      "Second paragraph",
+    ])
   })
 
   it.each(["png", "svg"] as const)("drags a %s preview by document ID and cancels the browser URL drag", async (format) =>
@@ -487,5 +547,283 @@ describe("app-client-ui/renderer/fileViewer/fileViewerContent", () =>
     expect(slot.querySelector<HTMLButtonElement>("button.file-viewer-html-scripts")?.getAttribute("aria-pressed")).toBe("false")
     await waitFor(() => expect(view.container.querySelector("iframe")?.getAttribute("sandbox")).toBe(""))
     slot.remove()
+  })
+
+  it("edits a Markdown document in CodeMirror and saves back to Rendered with the new text and version", async () =>
+  {
+    let finishSave!: (value: unknown) => void
+    const save = vi.fn(() => new Promise((resolve) => { finishSave = resolve }))
+    const onSaved = vi.fn()
+    const ports = { save } as unknown as SessionFilePorts["viewer"]
+    const doc = documentOf({ kind: "markdown", flavor: "markdown" }, "C:/work/notes.md")
+    const view = render(
+      <FileViewerContent ports={ports} document={doc} mode="rendered"
+        text={textOf("# Original\n")} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} onSaved={onSaved} />,
+    )
+
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    const editorHost = await view.findByLabelText("Editing notes.md")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    expect(cmContent.textContent).toContain("# Original")
+    expect(editorHost.getAttribute("data-own-escape")).toBe("true")
+
+    // Pressing Escape inside the editor does not leave Edit
+    fireEvent.keyDown(cmContent, { key: "Escape" })
+    expect(view.getByRole("button", { name: "Save" })).toBeInTheDocument()
+
+    // Modify text in CodeMirror via DOM mutation / keyboard, then press Ctrl+S twice (single-flight)
+    cmContent.textContent = "# Updated"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(view.getByText("Unsaved changes")).toBeInTheDocument())
+
+    fireEvent.keyDown(cmContent, { key: "s", ctrlKey: true })
+    fireEvent.keyDown(cmContent, { key: "s", ctrlKey: true })
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save).toHaveBeenCalledWith({
+      documentId: "document-1",
+      baseVersion: "100:1",
+      text: "# Updated",
+    })
+
+    await act(() => Promise.resolve(finishSave({
+      ok: true,
+      value: { ok: true, value: { contentVersion: "100:2", size: 9 } },
+    })))
+    await waitFor(() => expect(view.getByRole("heading", { name: "Updated" })).toBeInTheDocument())
+    expect(onSaved).toHaveBeenCalledWith("# Updated", "100:2", 9, expect.any(Number))
+  })
+
+  it("hides Edit for diff, hex, images, size-limited, binary, and unloaded text", () =>
+  {
+    const ports = {
+      save: vi.fn(),
+      mediaResource: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: false as const, code: "not-found" as const, detail: "none" } })),
+    } as unknown as SessionFilePorts["viewer"]
+    const md = documentOf({ kind: "markdown", flavor: "markdown" }, "C:/work/a.md")
+    const view = render(
+      <FileViewerContent ports={ports} document={md} mode="diff"
+        text={textOf("hi")} diff={null} baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} />,
+    )
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+
+    view.rerender(
+      <FileViewerContent ports={ports} document={{ ...md, kind: { kind: "image", mimeType: "image/png", animated: false } }}
+        mode="preview" text={null} diff={null} baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} />,
+    )
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+
+    view.rerender(
+      <FileViewerContent ports={ports} document={md} mode="rendered" textReady={false}
+        text={textOf("hi")} diff={null} baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} />,
+    )
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+
+    view.rerender(
+      <FileViewerContent ports={ports} document={md} mode="raw"
+        text={{ ok: true, kind: "binary", detail: "binary" }} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />,
+    )
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+
+    view.rerender(
+      <FileViewerContent ports={ports} document={md} mode="raw"
+        text={{ ok: true, kind: "too-large", size: 3_000_000, limit: 2_000_000, detail: "too large" }} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />,
+    )
+    expect(view.queryByRole("button", { name: "Edit" })).toBeNull()
+  })
+
+  it("cancels cleanly without confirm when unchanged, confirms when dirty, and displays Changed on disk note", async () =>
+  {
+    const confirm = vi.fn(() => Promise.resolve({ ok: true as const, value: false }))
+    vi.stubGlobal("appClient", { dialog: { confirm } })
+    const ports = { save: vi.fn() } as unknown as SessionFilePorts["viewer"]
+    const doc = documentOf({ kind: "text" }, "C:/work/note.txt")
+    const view = render(
+      <FileViewerContent ports={ports} document={doc} mode="raw"
+        text={textOf("line 1\n")} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} diskNote={null} />,
+    )
+
+    // Clean cancel asks nothing
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    await view.findByRole("button", { name: "Cancel" })
+    fireEvent.click(view.getByRole("button", { name: "Cancel" }))
+    expect(confirm).not.toHaveBeenCalled()
+    expect(view.getByRole("button", { name: "Edit" })).toBeInTheDocument()
+
+    // Dirty cancel asks and declining keeps the editor; diskNote shows "Changed on disk"
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    const editorHost = await view.findByLabelText("Editing note.txt")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    cmContent.textContent = "line 1 edited"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(view.getByText("Unsaved changes")).toBeInTheDocument())
+
+    view.rerender(
+      <FileViewerContent ports={ports} document={doc} mode="raw"
+        text={textOf("line 1\n")} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} diskNote="changed" />,
+    )
+    expect(view.getByText("Changed on disk")).toBeInTheDocument()
+
+    await act(() => { fireEvent.click(view.getByRole("button", { name: "Cancel" })); return Promise.resolve() })
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(view.getByRole("button", { name: "Save" })).toBeInTheDocument()
+
+    confirm.mockResolvedValueOnce({ ok: true as const, value: true })
+    await act(() => { fireEvent.click(view.getByRole("button", { name: "Cancel" })); return Promise.resolve() })
+    await waitFor(() => expect(view.getByRole("button", { name: "Edit" })).toBeInTheDocument())
+  })
+
+  it("offers Overwrite, Discard mine and reload, and Keep editing on conflict, handles second conflict and deleted file", async () =>
+  {
+    const save = vi.fn()
+      .mockResolvedValueOnce({ ok: true, value: { ok: false, code: "conflict", currentVersion: "200:2", detail: "Changed" } })
+      .mockResolvedValueOnce({ ok: true, value: { ok: false, code: "conflict", currentVersion: "300:3", detail: "Changed again" } })
+      .mockResolvedValueOnce({ ok: true, value: { ok: true, value: { contentVersion: "300:4", size: 6 } } })
+    const onReload = vi.fn()
+    const ports = { save } as unknown as SessionFilePorts["viewer"]
+    const doc = documentOf({ kind: "text" }, "C:/work/conflict.txt")
+    const view = render(
+      <FileViewerContent ports={ports} document={doc} mode="raw"
+        text={textOf("before")} diff={null}
+        baselines={{ error: null, loading: false, chosen: false }}
+        onOpenSource={vi.fn()} onReload={onReload} />,
+    )
+
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    const editorHost = await view.findByLabelText("Editing conflict.txt")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    cmContent.textContent = "edited"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(view.getByText("Unsaved changes")).toBeInTheDocument())
+
+    // First Save -> conflict with v2; three choices shown and text unchanged
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await view.findByText("The file changed on disk")
+    expect(view.getByRole("button", { name: "Overwrite" })).toBeInTheDocument()
+    expect(view.getByRole("button", { name: "Discard mine and reload" })).toBeInTheDocument()
+    expect(view.getByRole("button", { name: "Keep editing" })).toBeInTheDocument()
+    expect(cmContent.textContent).toContain("edited")
+
+    // Keep editing -> Save sends original baseVersion (100:1) -> second conflict (300:3)
+    fireEvent.click(view.getByRole("button", { name: "Keep editing" }))
+    expect(view.queryByRole("button", { name: "Overwrite" })).toBeNull()
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await view.findByRole("button", { name: "Overwrite" })
+    expect(save).toHaveBeenNthCalledWith(2, { documentId: "document-1", baseVersion: "100:1", text: "edited" })
+
+    // Overwrite sends currentVersion (300:3) -> succeeds and returns to view with edited text
+    fireEvent.click(view.getByRole("button", { name: "Overwrite" }))
+    await waitFor(() => expect(view.getByText("edited")).toBeInTheDocument())
+    expect(save).toHaveBeenNthCalledWith(3, { documentId: "document-1", baseVersion: "300:3", text: "edited" })
+
+    // Conflict -> Discard mine and reload leaves Edit and triggers onReload
+    save.mockResolvedValueOnce({ ok: true, value: { ok: false, code: "conflict", currentVersion: "400:5", detail: "Changed" } })
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    await view.findByRole("button", { name: "Save" })
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await view.findByRole("button", { name: "Discard mine and reload" })
+    fireEvent.click(view.getByRole("button", { name: "Discard mine and reload" }))
+    expect(onReload).toHaveBeenCalledTimes(1)
+    expect(view.getByRole("button", { name: "Edit" })).toBeInTheDocument()
+
+    // File deleted while editing -> "Deleted on disk", Save returns not-found, no Overwrite, text kept
+    save.mockResolvedValueOnce({ ok: true, value: { ok: false, code: "not-found", detail: "File was deleted" } })
+    fireEvent.click(view.getByRole("button", { name: "Edit" }))
+    await view.findByRole("button", { name: "Save" })
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await view.findByText("Deleted on disk")
+    expect(view.getByText("File was deleted")).toBeInTheDocument()
+    expect(view.queryByRole("button", { name: "Overwrite" })).toBeNull()
+    expect(view.getByRole("button", { name: "Save" })).toBeInTheDocument()
+  })
+
+  it("disables Edit with the reason when remote edit capability is missing or document exceeds 900 KiB, and preserves text on connection error (U7)", async () =>
+  {
+    const doc10k: FileViewerDocument = {
+      ...documentOf({ kind: "text" }, "C:/remote/small.txt"),
+      size: 10 * 1024,
+    }
+    const doc950k: FileViewerDocument = {
+      ...documentOf({ kind: "text" }, "C:/remote/large.txt"),
+      documentId: "document-large",
+      documentKey: "key-large",
+      size: 950 * 1024,
+    }
+
+    // Source PC without session-workspace.edit: save absent, Edit disabled with exact reason.
+    const noCapPorts = {
+      saveLimitBytes: FileViewerLimits.remoteSaveBytes,
+      saveDisabledReason: "The source PC does not support editing",
+    } as unknown as SessionFilePorts["viewer"]
+    const view = render(
+      <FileViewerContent ports={noCapPorts} document={doc10k} mode="raw" text={textOf("hello")}
+        diff={null} baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />,
+    )
+    const noCapButton = view.getByRole("button", { name: "Edit" })
+    expect(noCapButton).toBeDisabled()
+    expect(noCapButton).toHaveAttribute("title", "The source PC does not support editing")
+
+    // Source PC with session-workspace.edit: 950 KiB disabled with size reason, 10 KiB enabled.
+    const save = vi.fn(() => Promise.resolve({ ok: false as const, error: "Connection dropped" }))
+    const remotePorts = {
+      save,
+      saveLimitBytes: FileViewerLimits.remoteSaveBytes,
+    } as unknown as SessionFilePorts["viewer"]
+    view.rerender(
+      <FileViewerContent ports={remotePorts} document={doc950k} mode="raw" text={textOf("large")}
+        diff={null} baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />,
+    )
+    const largeButton = view.getByRole("button", { name: "Edit" })
+    expect(largeButton).toBeDisabled()
+    expect(largeButton.getAttribute("title")).toContain("900 KiB")
+
+    view.rerender(
+      <FileViewerContent ports={remotePorts} document={doc10k} mode="raw" text={textOf("hello")}
+        diff={null} baselines={{ error: null, loading: false, chosen: false }} onOpenSource={vi.fn()} />,
+    )
+    const smallButton = view.getByRole("button", { name: "Edit" })
+    expect(smallButton).toBeEnabled()
+
+    // Connection error during Save keeps the editor open with user's text and displays the error.
+    fireEvent.click(smallButton)
+    const editorHost = await view.findByLabelText("Editing small.txt")
+    const cmContent = await waitFor(() =>
+    {
+      const element = editorHost.querySelector<HTMLElement>(".cm-content")
+      if (element === null) throw new Error("editor not mounted")
+      return element
+    })
+    cmContent.textContent = "edited while connected"
+    fireEvent.input(cmContent)
+    await waitFor(() => expect(view.getByText("Unsaved changes")).toBeInTheDocument())
+    fireEvent.click(view.getByRole("button", { name: "Save" }))
+    await view.findByText("Connection dropped")
+    expect(cmContent.textContent).toContain("edited while connected")
+    expect(view.getByRole("button", { name: "Save" })).toBeInTheDocument()
   })
 })

@@ -29,13 +29,14 @@ describe("FileViewerGetDocument", () =>
   })
   afterEach(cleanup)
 
-  it("offers the text actions for Markdown, text and code only", () =>
+  it("offers the text actions for Markdown, text, code and HTML only", () =>
   {
     expect(FileViewerGetDocument.textual({ kind: "markdown", flavor: "mdext" })).toBe(true)
     expect(FileViewerGetDocument.textual({ kind: "code", language: "ts" })).toBe(true)
     expect(FileViewerGetDocument.textual({ kind: "text" })).toBe(true)
     expect(FileViewerGetDocument.textual({ kind: "image", mimeType: "image/png", animated: false })).toBe(false)
-    expect(FileViewerGetDocument.textual({ kind: "html" })).toBe(false)
+    expect(FileViewerGetDocument.textual({ kind: "html" })).toBe(true)
+    expect(FileViewerGetDocument.textual({ kind: "svg", mimeType: "image/svg+xml" })).toBe(false)
   })
 
   it("copies Markdown formatted, with its source as the text", async () =>
@@ -83,6 +84,46 @@ describe("FileViewerGetDocument", () =>
     fireEvent.click(screen.getByRole("menuitem", { name: "Copy path" }))
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Path copied"))
     expect(copyPath).toHaveBeenCalledWith("doc-1")
+  })
+
+  it("gives an HTML file the Markdown menu, with its own path in place of generating HTML", async () =>
+  {
+    render(<FileViewerGetDocumentControl document={document({ kind: "html" })} text={text("<p>Hi</p>")} />)
+    fireEvent.click(screen.getByRole("button", { name: "Get document ▾" }))
+    expect(screen.getAllByRole("menuitem").map(item => item.textContent)).toEqual(["Copy rich (with formatting)", "Copy as text",
+      "Copy path", "Generate PDF beside the file", "Copy HTML path (the file is HTML)"])
+    fireEvent.click(screen.getByRole("menuitem", { name: "Copy HTML path (the file is HTML)" }))
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Path copied"))
+    expect(exportDocument).not.toHaveBeenCalled()
+  })
+
+  it("copies an HTML file as the text its page shows, one line per block", async () =>
+  {
+    const source = "<html><head><style>p{color:red}</style><title>T</title></head><body><h1>Report</h1><p>First   <b>bold</b><br>next</p>"
+      + "<ul><li>one</li><li>two</li></ul><table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table>"
+      + "<pre>  keep\n    indent</pre><script>alert(1)</script></body></html>"
+    render(<FileViewerGetDocumentControl document={document({ kind: "html" })} text={text(source)} />)
+    choose("Copy as text")
+    await waitFor(() => expect(writeText).toHaveBeenCalled())
+    expect(writeText.mock.calls[0][0]).toBe("Report\nFirst bold\nnext\n- one\n- two\nA\tB\n1\t2\n  keep\n    indent")
+  })
+
+  it("prints an HTML file as its own page, without scripts and with pictures beside it as their alt text", async () =>
+  {
+    const source = "<html><head><style>h1{color:red}</style></head><body><h1 onclick=\"x()\">Report</h1>"
+      + "<img src=\"chart.png\" alt=\"Chart\"><img src=\"data:image/png;base64,AA==\"><script>alert(1)</script></body></html>"
+    render(<FileViewerGetDocumentControl document={document({ kind: "html" })} text={text(source)} />)
+    choose("Generate PDF beside the file")
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved, path copied: C:/work/notes.pdf"))
+    const [, format, page] = exportDocument.mock.calls[0] as [string, string, string]
+    expect(format).toBe("pdf")
+    expect(page).toMatch(/^<!doctype html>/)
+    expect(page).toContain("h1{color:red}")
+    expect(page).toContain("[Chart]")
+    expect(page).toContain("data:image/png;base64,AA==")
+    expect(page).not.toContain("chart.png")
+    expect(page).not.toContain("<script")
+    expect(page).not.toContain("onclick")
   })
 
   it("keeps the text actions disabled until the text is loaded", () =>

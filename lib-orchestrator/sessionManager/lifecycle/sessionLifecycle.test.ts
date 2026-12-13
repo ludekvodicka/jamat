@@ -4,6 +4,8 @@ import { emptyUpdateTargets, testAssembly } from '../../worktrees/worktreeTestin
 import { WorktreeLease } from '../../worktrees/worktreeLease'
 import { SvnStepRunner } from '../../worktrees/svnStepRunner'
 import type { SessionWorktreePort, WorktreePlaceRequest, WorktreePlacing, WorktreeProvision, WorktreeRequest } from '../../worktrees/worktreeLifecycle.types'
+import type { WorktreeAgentTasksPort } from '../../worktrees/worktreeAgentTasks'
+import type { AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -489,6 +491,10 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       seedProblem?: string
       /** Records on disk before the store loads, in whatever shape an older build wrote them. */
       seedRecords?: unknown[]
+      /** The agent tasks the lifecycle reads at every use; absent, none. */
+      agentTasks?: WorktreeAgentTasksPort
+      /** Picks the account for a parentless background task; absent, none. */
+      pickAccount?: import('../../agentAccounts/accountBroker').AccountBroker['pick']
     },
   ): Promise<Harness> {
     const root = mkdtempSync(join(tmpdir(), 'jamat-v3-session-lifecycle-'))
@@ -707,7 +713,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
           },
           labels: { ownCommits: async () => ({ ok: true, value: [] }), afterReview: async () => [], inferred: async () => [] },
           removal: { remove: (sessionId) => svnAction.remove(sessionId) },
-          resolver: { unavailable: () => null, briefs: logs, withMarkers: async () => svnAction.markers, cli: () => ({ ok: true as const, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }), instance: { configIdentity: 'cfg-test', channel: 'development' as const } },
+          resolver: { briefs: logs, withMarkers: async () => svnAction.markers, cli: () => ({ ok: true as const, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }), instance: { configIdentity: 'cfg-test', channel: 'development' as const } },
           resolutions: { recoverLocked: async () => ({ ok: true, value: undefined }), apply: async () => ({ ok: true, value: undefined }) },
           results: new WorktreeResultsStore(join(root, 'worktree-results'), { now: () => clock.now, logs, report: (message) => reports.push(message) }),
           ended: (sessionId) => { svnAction.ended.push(sessionId) },
@@ -724,6 +730,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         modelFor: (agentId) => models.get(agentId),
         effortFor: (agentId) => efforts.get(agentId),
         finishing: (sessionId) => finishing.has(sessionId),
+        agentTasks: () => options?.agentTasks ?? null,
+        pickAccount: () => options?.pickAccount ?? null,
         seedClaudeTrust: (cwd, file) => {
           if (options?.seed) return options.seed(cwd, file)
           seeded.push(cwd)
@@ -5564,6 +5572,123 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       expect(args.slice(-2)).toEqual(['--resume', 'native-2'])
       expect(args).not.toContain('--fork-session')
     })
+
+    it('forks an Antigravity session via forkStored and opens the fork as a resume with the fork title', async () => {
+      const forkCalls: Array<{ agentId: string; nativeSessionId: string; cwd: string }> = []
+      const agentTasks: WorktreeAgentTasksPort = {
+        start: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        list: () => [],
+        info: () => null,
+        command: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        capabilitiesOf: () => null,
+        terminalToolsOf: () => null,
+        forkStored: async (agentId, input) => {
+          forkCalls.push({ agentId, ...input })
+          return { ok: true, nativeSessionId: 'agy-fork-1' }
+        },
+      }
+      const context = await harness({ agentTasks })
+      context.numbers.token = '015'
+      await context.store.put(record('s1', {
+        kind: 'agent',
+        title: '007 - AppJamatV3',
+        agent: {
+          agentId: 'antigravity',
+          launchMode: 'new',
+          nativeSessionId: 'agy-parent',
+          nativeSessionIdSource: 'antigravity-statusline',
+        },
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+      }))
+
+      const forked = successOf(await context.lifecycle.forkFrom('s1'))
+      expect(forkCalls).toEqual([{ agentId: 'antigravity', nativeSessionId: 'agy-parent', cwd: projectRoot }])
+      const child = context.store.get(forked.sessionId)
+      expect(child?.title).toBe('007-015 - AppJamatV3')
+      expect(child?.agent).toEqual({
+        agentId: 'antigravity',
+        accountId: 'main',
+        launchMode: 'resume',
+        nativeSessionId: 'agy-fork-1',
+        forkParentId: 'agy-parent',
+        identityLaunchId: expect.any(String) as unknown as string,
+      })
+      expect(argsOf(context).slice(-2)).toEqual(['--conversation', 'agy-fork-1'])
+    })
+
+    it('returns invalid-spec and creates no record or number when forkStored fails or agent tasks are absent', async () => {
+      const failingTasks: WorktreeAgentTasksPort = {
+        start: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        list: () => [],
+        info: () => null,
+        command: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        capabilitiesOf: () => null,
+        terminalToolsOf: () => null,
+        forkStored: async () => ({ ok: false, detail: 'acp fork timed out' }),
+      }
+      const failing = await harness({ agentTasks: failingTasks })
+      await failing.store.put(record('s1', {
+        kind: 'agent',
+        title: '007 - AppJamatV3',
+        agent: { agentId: 'antigravity', launchMode: 'new', nativeSessionId: 'agy-parent' },
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+      }))
+
+      const failed = failureOf(await failing.lifecycle.forkFrom('s1'))
+      expect(failed.code).toBe('invalid-spec')
+      expect(failed.detail).toContain('acp fork timed out')
+      expect(failing.store.list()).toHaveLength(1)
+      expect(failing.numbers.calls).toEqual([])
+      expect(callsNamed(failing.host, 'runtime.create')).toEqual([])
+
+      const absent = await harness()
+      await absent.store.put(record('s1', {
+        kind: 'agent',
+        title: '007 - AppJamatV3',
+        agent: { agentId: 'antigravity', launchMode: 'new', nativeSessionId: 'agy-parent' },
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+      }))
+
+      const missing = failureOf(await absent.lifecycle.forkFrom('s1'))
+      expect(missing.code).toBe('invalid-spec')
+      expect(missing.detail).toContain('agent tasks are not available')
+      expect(absent.store.list()).toHaveLength(1)
+      expect(absent.numbers.calls).toEqual([])
+      expect(callsNamed(absent.host, 'runtime.create')).toEqual([])
+    })
+
+    it('never calls forkStored when forking Claude or Codex sessions', async () => {
+      for (const agentId of ['claude', 'codex'] as const) {
+        const forkCalls: unknown[] = []
+        const agentTasks: WorktreeAgentTasksPort = {
+          start: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+          list: () => [],
+          info: () => null,
+          command: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+          capabilitiesOf: () => null,
+          terminalToolsOf: () => null,
+          forkStored: async (calledAgentId, input) => {
+            forkCalls.push({ agentId: calledAgentId, ...input })
+            return { ok: true, nativeSessionId: 'unexpected' }
+          },
+        }
+        const context = await harness({ agentTasks })
+        await context.store.put(record('s1', {
+          kind: 'agent',
+          title: '007 - AppJamatV3',
+          agent: { agentId, launchMode: 'new', nativeSessionId: 'native-1' },
+          directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+        }))
+
+        const forked = successOf(await context.lifecycle.forkFrom('s1'))
+        expect(forkCalls).toEqual([])
+        expect(context.store.get(forked.sessionId)?.agent).toMatchObject({
+          agentId,
+          launchMode: 'fork',
+          forkParentId: 'native-1',
+        })
+      }
+    })
   })
 
   describe('opening a provider history conversation', () => {
@@ -5749,6 +5874,58 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       })
       expect(context.store.list()).toEqual([])
     })
+
+    it('forks an Antigravity provider history conversation via forkStored on explicit fork and active rerun', async () => {
+      const forkCalls: Array<{ agentId: string; nativeSessionId: string; cwd: string }> = []
+      let seq = 0
+      const agentTasks: WorktreeAgentTasksPort = {
+        start: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        list: () => [],
+        info: () => null,
+        command: async () => ({ ok: false, code: 'unsupported', detail: 'unused' }),
+        capabilitiesOf: () => null,
+        terminalToolsOf: () => null,
+        forkStored: async (agentId, input) => {
+          forkCalls.push({ agentId, ...input })
+          seq += 1
+          return { ok: true, nativeSessionId: `agy-fork-${seq}` }
+        },
+      }
+      const context = await harness({ agentTasks })
+      context.numbers.token = '015'
+      await context.store.put(record('parent', {
+        kind: 'agent',
+        title: '014 - Existing agy task',
+        directory: { mode: 'project', categoryId: 'c1', projectPath: projectRoot },
+        agent: { agentId: 'antigravity', launchMode: 'resume', nativeSessionId: 'agy-1' },
+        life: 'ended',
+        binding: null,
+      }))
+
+      const explicitFork = successOf(await context.lifecycle.openHistory({ ...spec('antigravity', 'agy-1'), action: 'fork' }))
+      expect(explicitFork.sessionId).not.toBe('parent')
+      expect(context.store.get(explicitFork.sessionId)?.title).toBe('014-015 - Existing agy task')
+      expect(context.store.get(explicitFork.sessionId)?.agent).toMatchObject({
+        agentId: 'antigravity',
+        launchMode: 'resume',
+        nativeSessionId: 'agy-fork-1',
+        forkParentId: 'agy-1',
+      })
+
+      context.numbers.token = '016'
+      const activeRerun = successOf(await context.lifecycle.openHistory(spec('antigravity', 'agy-active', true)))
+      expect(context.store.get(activeRerun.sessionId)?.title).toBe('016 - Provider task')
+      expect(context.store.get(activeRerun.sessionId)?.agent).toMatchObject({
+        agentId: 'antigravity',
+        launchMode: 'resume',
+        nativeSessionId: 'agy-fork-2',
+        forkParentId: 'agy-active',
+      })
+      expect(forkCalls).toEqual([
+        { agentId: 'antigravity', nativeSessionId: 'agy-1', cwd: projectRoot },
+        { agentId: 'antigravity', nativeSessionId: 'agy-active', cwd: projectRoot },
+      ])
+    })
   })
 
   describe('the colour on a session', () => {
@@ -5866,6 +6043,32 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       }))
       const forked = successOf(await context.lifecycle.forkFrom('s1'))
       expect(context.store.get(forked.sessionId)).not.toHaveProperty('automationState')
+    })
+  })
+
+  describe('the ticket facet', () => {
+    it('stores the facet of the create spec, refuses a malformed one, and a fork carries none', async () => {
+      const context = await harness()
+      const ticket = { tickets: [{ tracker: 'svntea-1', project: 'applications/Jamat', ticket: '114' }], stage: 'implement', group: 'tickets:0123456789abcdef', plan: { path: 'p.md', ticket: 'T1' } } as const
+      const created = successOf(await context.lifecycle.create({
+        kind: 'agent',
+        directory: { mode: 'adHoc', path: context.workDirectory },
+        agent: { agentId: 'claude', mode: 'new' },
+        ticket: { ...ticket, tickets: [...ticket.tickets] },
+      }))
+      expect(context.store.get(created.sessionId)?.ticket).toEqual(ticket)
+      for (const bad of [{ ...ticket, tickets: [] }, { ...ticket, stage: 'review' }, { ...ticket, extra: 1 }]) {
+        const refused = await context.lifecycle.create({ kind: 'shell', directory: { mode: 'adHoc', path: context.workDirectory }, ticket: bad as never })
+        expect(failureOf(refused).code).toBe('invalid-spec')
+      }
+
+      await context.store.put(record('s1', {
+        kind: 'agent',
+        ticket: { ...ticket, tickets: [...ticket.tickets] },
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1' },
+      }))
+      const forked = successOf(await context.lifecycle.forkFrom('s1'))
+      expect(context.store.get(forked.sessionId)).not.toHaveProperty('ticket')
     })
   })
 
@@ -7967,6 +8170,236 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       expect(context.store.get(plain.sessionId)).not.toHaveProperty('parent')
       const reloaded = await SessionRecordsStore.load(context.recordsFile, { snapshotsDirectory: context.snapshotsDirectory })
       expect(reloaded.get(sessionId)).toEqual(stored)
+    })
+  })
+
+  /** D13: Open in terminal starts the task's conversation in a PTY session under the task id. */
+  describe('the hand-off terminal of an agent task', () => {
+    function agentArgsOf(launch: RuntimeLaunchSpec): string[] {
+      return launch.args[0] === '/d' ? launch.args.slice(4) : launch.args
+    }
+
+    function taskSpec(cwd: string, overrides: Partial<AgentTaskSpec> = {}): AgentTaskSpec {
+      return {
+        kind: 'git-merge-resolver', title: 'Resolve merge feature', agent: { agentId: 'claude', accountId: 'main', effort: 'high' },
+        conversation: { mode: 'new' }, cwd, readableDirs: [], prompt: 'Resolve it', questions: true, tools: ['conflict_decide'],
+        policy: { shell: 'allow', writes: 'any', approvals: 'ask' }, result: null, input: 'trusted',
+        link: { parentSessionId: 's1', terminal: { scriptOf: { sessionId: 's1', phase: 'after', scriptId: 'merge-resolve', name: 'resolver' },
+          permission: 'accept-edits' } },
+        ...overrides,
+      }
+    }
+
+    it('resumes the conversation under the task id with its marks, keeps the permission for Claude only and names the MCP config file', async () => {
+      const launch = { command: 'node', args: ['jamat-mcp.cjs', '--task', 'task-1'], env: { JAMAT_V3_TASK_TOKEN: 'secret-token' } }
+      const folders = new Map<string, string>()
+      const tasks = { terminalToolsOf: (taskId: string) => folders.has(taskId) ? { launch, directory: folders.get(taskId)! } : null } as unknown as WorktreeAgentTasksPort
+      const context = await harness({ agentTasks: tasks })
+      folders.set('task-1', join(context.workDirectory, 'agent-tasks', 'task-1'))
+
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'task-1', spec: taskSpec(context.workDirectory), nativeSessionId: 'native-1' }))
+      const stored = context.store.get('task-1')!
+      expect(stored).toMatchObject({ kind: 'agent', directory: { mode: 'adHoc', path: context.workDirectory },
+        scriptOf: { sessionId: 's1', scriptId: 'merge-resolve' },
+        agent: { agentId: 'claude', launchMode: 'resume', nativeSessionId: 'native-1', permission: 'accept-edits', effort: 'high' } })
+      const configFile = join(folders.get('task-1')!, 'terminal-mcp.json')
+      const args = agentArgsOf(launchOf(callsNamed(context.host, 'runtime.create')[0]))
+      expect(args.slice(args.indexOf('--mcp-config'))).toEqual(['--mcp-config', configFile, '--allowedTools', 'mcp__jamat__*',
+        '--disallowedTools', 'Bash', '--permission-mode', 'acceptEdits', '--resume', 'native-1'])
+      expect(JSON.parse(readFileSync(configFile, 'utf8')).mcpServers.jamat.env).toEqual({ JAMAT_V3_TASK_TOKEN: 'secret-token' })
+      expect(Object.values(launchOf(callsNamed(context.host, 'runtime.create')[0]).env)).not.toContain('secret-token')
+
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'task-2', nativeSessionId: 'native-2',
+        spec: taskSpec(context.workDirectory, { agent: { agentId: 'codex', accountId: 'main' }, tools: [] }) }))
+      expect(context.store.get('task-2')?.agent).toMatchObject({ agentId: 'codex', launchMode: 'resume', nativeSessionId: 'native-2' })
+      expect(context.store.get('task-2')?.agent).not.toHaveProperty('permission')
+      expect(agentArgsOf(launchOf(callsNamed(context.host, 'runtime.create')[1]))).not.toContain('--mcp-config')
+
+      expect(failureOf(await context.lifecycle.resumeAgentTask({ sessionId: 'task-1', spec: taskSpec(context.workDirectory), nativeSessionId: 'native-1' })))
+        .toEqual({ code: 'invalid-spec', detail: 'Session task-1 exists already' })
+    })
+
+    /** U19: a handed-off merger keeps its run link, so its conflict_decide still settles as the merger's while its PTY lives. */
+    it('hands a merger task to a Claude PTY with the merger rights, and to a Codex PTY without a permission but with the SVN shim', async () => {
+      const context = await harness()
+      await context.store.put({ sessionId: 's1', kind: 'agent', title: 'worker', createdAt: 1, life: 'ended', binding: null,
+        directory: { mode: 'adHoc', path: context.workDirectory }, agent: { agentId: 'codex', launchMode: 'new' },
+        worktree: { worktreePath: context.workDirectory, branch: 'file:///repository/trunk', baseCommit: 'r1', repositoryRoot: context.workDirectory, kind: 'svn' } })
+      const merger = { kind: 'svn-merger' as const, title: 'Merge conflicts tree', tools: ['conflict_decide' as const],
+        policy: { shell: 'deny' as const, writes: { paths: [join(context.workDirectory, 'a.txt')] }, approvals: 'ask' as const },
+        link: { parentSessionId: 's1', terminal: { scriptOf: { sessionId: 's1', phase: 'after' as const, scriptId: 'svn-merge' as const, name: 'merger' }, permission: 'merger' as const } } }
+
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'm1', nativeSessionId: 'native-1', spec: taskSpec(context.workDirectory, merger) }))
+      expect(context.store.get('m1')).toMatchObject({ scriptOf: { sessionId: 's1', scriptId: 'svn-merge' }, agent: { agentId: 'claude', permission: 'merger' } })
+      expect(agentArgsOf(launchOf(callsNamed(context.host, 'runtime.create')[0])).join(' ')).toContain('sessions resolve-conflict:*')
+
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'm2', nativeSessionId: 'native-2',
+        spec: taskSpec(context.workDirectory, { ...merger, agent: { agentId: 'codex', accountId: 'main' } }) }))
+      expect(context.store.get('m2')?.agent).not.toHaveProperty('permission')
+      expect(launchOf(callsNamed(context.host, 'runtime.create')[1]).env.JAMAT_V3_SVN_SHIM_WORKTREE).toBe(context.workDirectory)
+    })
+
+    /** D16: opening an ended merger (or one whose action gate moved on) in a terminal must not be stopped by ScriptRunPlanning. */
+    it('omits scriptOf and links under parent when handing off an ended merger or one whose action gate moved on, while keeping it for an active merger (D16)', async () => {
+      const context = await harness()
+      await context.store.put({ sessionId: 's1', kind: 'agent', title: 'worker', createdAt: 1, life: 'ended', binding: null,
+        directory: { mode: 'adHoc', path: context.workDirectory }, agent: { agentId: 'claude', launchMode: 'new' },
+        worktree: { worktreePath: context.workDirectory, branch: 'file:///repository/trunk', baseCommit: 'r1', repositoryRoot: context.workDirectory, kind: 'svn' },
+        worktreeLifecycle: { version: 1, actionId: 'a1', phase: 'waiting', step: 'worker-resolving', outOfDate: 0, journal: [],
+          wait: { kind: 'conflict-person', reason: '1 left', at: 10 },
+          execution: { root: context.workDirectory, requestedBy: 'window', startedAt: 1, checks: [], checkCursor: 0, rootCursor: 0, evidence: [],
+            merger: { runId: 'm-ended', setAt: 1, startedAt: 1, endedAt: 5 } },
+          facts: { worker: { liveness: 'stopped', resumeFailures: 0 } } } })
+      const merger = { kind: 'svn-merger' as const, title: 'Merge conflicts tree', tools: ['conflict_decide' as const],
+        policy: { shell: 'deny' as const, writes: { paths: [join(context.workDirectory, 'a.txt')] }, approvals: 'ask' as const },
+        link: { parentSessionId: 's1', terminal: { scriptOf: { sessionId: 's1', phase: 'after' as const, scriptId: 'svn-merge' as const, name: 'merger' }, permission: 'merger' as const } } }
+
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'm-ended', nativeSessionId: 'native-ended', spec: taskSpec(context.workDirectory, merger), afterEnd: true }))
+      expect(context.store.get('m-ended')?.scriptOf).toBeUndefined()
+      expect(context.store.get('m-ended')?.parent).toEqual({ sessionId: 's1', kind: 'worker' })
+      expect(Reconciler.plan(context.store.list(), context.host.listing()).filter((change) => 'runId' in change && change.runId === 'm-ended')).toEqual([])
+
+      // Even without afterEnd, an action gate that already moved past the merger must not attach a stale scriptOf.
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'm-stale', nativeSessionId: 'native-stale', spec: taskSpec(context.workDirectory, merger) }))
+      expect(context.store.get('m-stale')?.scriptOf).toBeUndefined()
+      expect(context.store.get('m-stale')?.parent).toEqual({ sessionId: 's1', kind: 'worker' })
+
+      // While the parent's action gate points to the live merger, scriptOf stays attached so the gate keeps watching it.
+      await context.store.update('s1', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'finishing', wait: undefined,
+        execution: { ...record.worktreeLifecycle!.execution!, runId: 'm-live', merger: { runId: 'm-live', setAt: 1, startedAt: 10 } } } }))
+      successOf(await context.lifecycle.resumeAgentTask({ sessionId: 'm-live', nativeSessionId: 'native-live', spec: taskSpec(context.workDirectory, merger) }))
+      expect(context.store.get('m-live')?.scriptOf).toEqual({ sessionId: 's1', phase: 'after', scriptId: 'svn-merge', name: 'merger' })
+      expect(context.store.get('m-live')?.parent).toBeUndefined()
+    })
+
+    it('detects the SVN worktree owner for the shim, maps approvals allow-all to yolo, and refuses a gone profile', async () => {
+      const launchEnv = vi.fn(async () => ({ CLAUDE_CONFIG_DIR: 'C:/acct' }))
+      const accounts = {
+        exists: (_agentId: 'claude' | 'codex', accountId: string) => accountId === 'main',
+        launchEnv,
+        defaultAccount: () => ({ accountId: 'main', noFreeAccount: false }),
+      }
+      const context = await harness({ accounts })
+      const svnRoot = join(context.workDirectory, 'svn-tree')
+      const gitRoot = join(context.workDirectory, 'git-tree')
+      await context.store.put({ sessionId: 's-svn', kind: 'agent', title: 'svn worker', createdAt: 1, life: 'ended', binding: null,
+        directory: { mode: 'adHoc', path: svnRoot }, agent: { agentId: 'claude', launchMode: 'new' },
+        worktree: { worktreePath: svnRoot, branch: 'file:///repository/trunk', baseCommit: 'r1', repositoryRoot: svnRoot, kind: 'svn' } })
+      await context.store.put({ sessionId: 's-git', kind: 'agent', title: 'git worker', createdAt: 1, life: 'ended', binding: null,
+        directory: { mode: 'adHoc', path: gitRoot }, agent: { agentId: 'claude', launchMode: 'new' },
+        worktree: { worktreePath: gitRoot, branch: 'feat', baseCommit: 'abc', repositoryRoot: gitRoot, kind: 'git' } })
+
+      // Profile-gone refusal for Claude and Codex, without calling launchEnv.
+      expect(await context.lifecycle.agentTaskEnvironment(taskSpec(svnRoot, { agent: { agentId: 'claude', accountId: 'gone' } }), 't-gone-c'))
+        .toEqual({ ok: false, detail: 'The claude profile gone of the task is gone' })
+      expect(await context.lifecycle.agentTaskEnvironment(taskSpec(svnRoot, { agent: { agentId: 'codex', accountId: 'gone' } }), 't-gone-x'))
+        .toEqual({ ok: false, detail: 'The codex profile gone of the task is gone' })
+      expect(launchEnv).not.toHaveBeenCalled()
+
+      // SVN-worktree owner lookup enables the SVN shim for nested cwds, and omits it for Git or plain dirs.
+      const nestedSvn = join(svnRoot, 'sub')
+      const inSvn = await context.lifecycle.agentTaskEnvironment(
+        taskSpec(nestedSvn, { policy: { shell: 'allow', writes: 'any', approvals: 'allow-all' } }), 't-svn')
+      expect(inSvn.ok && inSvn.env.JAMAT_V3_SVN_SHIM_WORKTREE).toBe(svnRoot)
+      expect(inSvn.ok && inSvn.env.CLAUDE_CONFIG_DIR).toBe('C:/acct')
+      expect(launchEnv).toHaveBeenLastCalledWith('claude', 'main', nestedSvn, { yolo: true, model: undefined, effort: 'high' })
+
+      const inGit = await context.lifecycle.agentTaskEnvironment(
+        taskSpec(gitRoot, { policy: { shell: 'allow', writes: 'any', approvals: 'ask' } }), 't-git')
+      expect(inGit.ok && inGit.env.JAMAT_V3_SVN_SHIM_WORKTREE).toBeUndefined()
+      expect(launchEnv).toHaveBeenLastCalledWith('claude', 'main', gitRoot, { yolo: false, model: undefined, effort: 'high' })
+    })
+
+    it('orders the fallback tasks of a proposal by the broker across Claude and Codex, the other on its default account', async () => {
+      const picks: import('../../agentAccounts/accountBrokerApi.types').AccountBrokerRequest[] = []
+      let provider: 'claude' | 'codex' = 'claude'
+      const pickAccount: import('../../agentAccounts/accountBroker').AccountBroker['pick'] = async (request) => {
+        picks.push(request)
+        return {
+          brokerVersion: 1, provider, providers: request.providers,
+          account: { id: `${provider}-free`, label: 'Free', identityKey: null, tier: null },
+          env: { set: {}, unset: [] }, fallback: false, reason: 'chosen', reuseSeconds: 300,
+        }
+      }
+      const accounts = { exists: () => true, launchEnv: async () => ({}),
+        defaultAccount: (agentId: string) => ({ accountId: `${agentId}-default`, noFreeAccount: false }) }
+      const context = await harness({ pickAccount, accounts })
+      const choice = await context.lifecycle.taskChoice()
+      expect(picks).toEqual([])
+      expect(await choice.fallbacks()).toEqual([{ agentId: 'claude', accountId: 'claude-free' }, { agentId: 'codex', accountId: 'codex-default' }])
+      expect(picks).toEqual([{ caller: 'jamat-agent-task', purpose: 'interactive', providers: ['claude', 'codex'] }])
+
+      // Every Claude account spent: the broker answers Codex, and Claude goes last.
+      provider = 'codex'
+      expect(await choice.fallbacks()).toEqual([{ agentId: 'codex', accountId: 'codex-free' }, { agentId: 'claude', accountId: 'claude-default' }])
+
+      const unbrokered = await harness({ accounts })
+      expect(await (await unbrokered.lifecycle.taskChoice()).fallbacks())
+        .toEqual([{ agentId: 'claude', accountId: 'claude-default' }, { agentId: 'codex', accountId: 'codex-default' }])
+    })
+
+    it('starts a parentless background task with the account picked for purpose background and its one provider, including fallbacks and refusals', async () => {
+      const startedSpecs: { spec: AgentTaskSpec; taskId: string }[] = []
+      let refusal: string | null = null
+      const tasks = {
+        start: async (spec: AgentTaskSpec, context: { taskId: string; env: Readonly<Record<string, string>> }) => {
+          if (refusal !== null) return { ok: false as const, code: 'invalid-spec' as const, detail: refusal }
+          startedSpecs.push({ spec, taskId: context.taskId })
+          return { ok: true as const, value: { taskId: context.taskId } }
+        },
+      } as unknown as WorktreeAgentTasksPort
+      const picks: import('../../agentAccounts/accountBrokerApi.types').AccountBrokerRequest[] = []
+      let nextAccount = { id: 'mhc', label: 'MHC', fallback: false, reason: 'chosen' as const }
+      const pickAccount: import('../../agentAccounts/accountBroker').AccountBroker['pick'] = async (request) => {
+        picks.push(request)
+        return {
+          brokerVersion: 1, provider: request.providers?.[0] ?? 'claude', providers: request.providers,
+          account: { id: nextAccount.id, label: nextAccount.label, identityKey: null, tier: null },
+          env: { set: {}, unset: [] }, fallback: nextAccount.fallback, reason: nextAccount.reason, reuseSeconds: 60,
+        }
+      }
+      const context = await harness({ agentTasks: tasks, pickAccount })
+      const baseSpec = {
+        kind: 'ticket-triage' as const, title: 'Ticket triage', agent: { agentId: 'claude' as const, model: 'claude-sonnet-4-6' },
+        conversation: { mode: 'new' as const }, cwd: context.workDirectory, readableDirs: [], prompt: 'Triage tickets',
+        questions: false, tools: [], policy: { shell: 'deny' as const, writes: 'none' as const, approvals: 'ask' as const },
+        result: { kind: 'ticket-triage' }, input: 'untrusted' as const,
+      }
+
+      expect(successOf(await context.lifecycle.startBackgroundRun(baseSpec, 'jamat-tickets-triage', 'bg-1'))).toEqual({ sessionId: 'bg-1' })
+      expect(picks[0]).toEqual({ caller: 'jamat-tickets-triage', purpose: 'background', providers: ['claude'] })
+      expect(startedSpecs[0]).toMatchObject({ taskId: 'bg-1',
+        spec: { kind: 'ticket-triage', agent: { agentId: 'claude', accountId: 'mhc', model: 'claude-sonnet-4-6' }, link: { parentSessionId: null, terminal: {} } } })
+
+      nextAccount = { id: 'main', label: 'Main', fallback: true, reason: 'no-eligible-account' as unknown as 'chosen' }
+      expect(successOf(await context.lifecycle.startBackgroundRun({ ...baseSpec, agent: { agentId: 'codex' } }, 'jamat-tickets-triage', 'bg-2')))
+        .toEqual({ sessionId: 'bg-2' })
+      expect(picks[1]).toEqual({ caller: 'jamat-tickets-triage', purpose: 'background', providers: ['codex'] })
+      expect(startedSpecs[1]).toMatchObject({ taskId: 'bg-2',
+        spec: { agent: { agentId: 'codex', accountId: 'main' }, link: { parentSessionId: null, terminal: {} } } })
+
+      refusal = 'Unknown result kind ticket-triage'
+      expect(failureOf(await context.lifecycle.startBackgroundRun(baseSpec, 'jamat-tickets-triage', 'bg-3')))
+        .toEqual({ code: 'invalid-spec', detail: 'Unknown result kind ticket-triage' })
+      expect(startedSpecs).toHaveLength(2)
+      expect(context.store.get('bg-3')).toBeNull()
+
+      refusal = null
+      context.models.set('claude', 'opus')
+      expect(successOf(await context.lifecycle.startRun({
+        ...baseSpec,
+        agent: { agentId: 'claude', accountId: 'main' },
+        link: { parentSessionId: null, terminal: {} },
+      }, 'bg-4'))).toEqual({ sessionId: 'bg-4' })
+      expect(startedSpecs[2]?.spec.agent.model).toBe('opus')
+
+      expect(successOf(await context.lifecycle.startRun({
+        ...baseSpec,
+        agent: { agentId: 'claude', accountId: 'main' },
+        conversation: { mode: 'fork', nativeSessionId: 'native-parent' },
+        link: { parentSessionId: null, terminal: {} },
+      }, 'bg-5'))).toEqual({ sessionId: 'bg-5' })
+      expect(startedSpecs[3]?.spec.agent.model).toBeUndefined()
     })
   })
 })

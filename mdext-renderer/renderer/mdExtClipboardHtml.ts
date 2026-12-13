@@ -5,6 +5,8 @@ import rehypeSanitize from 'rehype-sanitize'
 import remarkDirective from 'remark-directive'
 import remarkGfm from 'remark-gfm'
 
+import { FileViewerLimits } from '../../lib-orchestrator/fileViewer/fileViewerLimits'
+import type { MdExtFileText } from './mdExt.types'
 import { MdExtBudget } from './mdExtBudget'
 import { MdExtDirectives } from './mdExtDirectives'
 import { MdExtFrontmatter } from './mdExtFrontmatter'
@@ -16,7 +18,8 @@ import { MdExtDiagramEngine } from './renderers/mdExtDiagramEngine'
  * rules (Gmail) or render with Word (Outlook), so every look is an inline style on light colours,
  * independent of the viewer's theme. It is the viewer's parse and sanitize without its components:
  * diagrams are drawn by the viewer's engine on paper colours and inlined as SVG, images become their
- * alt text because their files do not travel, and frontmatter is left out.
+ * alt text because their files do not travel, and frontmatter is left out. A `:::diagram` directive
+ * is its SVG file when that can be read, else its model drawn like any other fence.
  */
 export class MdExtClipboardHtml {
   static readonly monospaceConst = "Consolas, 'Courier New', monospace"
@@ -41,14 +44,16 @@ export class MdExtClipboardHtml {
     ['.contains-task-list', 'list-style: none; padding-left: 4px'],
   ]
 
-  static async of(source: string): Promise<string> {
+  static async of(source: string, resolveText: (reference: string) => Promise<MdExtFileText>): Promise<string> {
     const markup = renderToStaticMarkup(createElement(ReactMarkdown, {
       remarkPlugins: [remarkGfm, remarkDirective, MdExtDirectives.plugin],
       rehypePlugins: [[rehypeSanitize, MdExtSecurity.sanitizeSchema]],
     }, MdExtDirectives.source(MdExtFrontmatter.split(source).body)))
     const document = new DOMParser().parseFromString(`<div>${markup}</div>`, 'text/html')
     const root = document.body.firstElementChild!
-    await MdExtClipboardHtml.drawDiagrams(root)
+    const budget = new MdExtBudget()
+    await MdExtClipboardHtml.drawDirectives(root, resolveText, budget)
+    await MdExtClipboardHtml.drawDiagrams(root, budget)
     for (const [selector, style] of MdExtClipboardHtml.stylesConst)
       for (const element of root.querySelectorAll<HTMLElement>(selector))
         element.setAttribute('style', [element.getAttribute('style'), style].filter(Boolean).join('; '))
@@ -67,9 +72,27 @@ export class MdExtClipboardHtml {
     return MdExtClipboardHtml.wrap(root.innerHTML)
   }
 
+  /**
+   * Each directive's SVG file in place of the whole directive; one that cannot be read keeps its
+   * model fence for `drawDiagrams`. Directives take negative budget keys, because fences are counted
+   * by their index.
+   */
+  private static async drawDirectives(root: Element, resolveText: (reference: string) => Promise<MdExtFileText>,
+    budget: MdExtBudget): Promise<void> {
+    for (const [index, directive] of [...root.querySelectorAll('div.mdext-diagram-directive')].entries()) {
+      const reference = MdExtSecurity.relativeReference(directive.getAttribute('data-diagram-src') ?? undefined)
+      if (reference === null) continue
+      const answer = await resolveText(reference).catch((): MdExtFileText => ({ ok: false, detail: 'unreadable' }))
+      if (!answer.ok || answer.text.length > FileViewerLimits.svgSourceCharacters || !budget.allowsDiagram(-1 - index)) continue
+      let svg: string
+      try { svg = MdExtSecurity.svg(await MdExtDiagramEngine.render('svg', MdExtDiagramEngine.svgFile(answer.text), undefined, 'paper')) }
+      catch { continue }
+      if (svg) directive.replaceWith(MdExtClipboardHtml.figure(root, svg))
+    }
+  }
+
   /** Each diagram fence as its SVG; one that fails, or is past the viewer's budget, stays its source. */
-  private static async drawDiagrams(root: Element): Promise<void> {
-    const budget = new MdExtBudget()
+  private static async drawDiagrams(root: Element, budget: MdExtBudget): Promise<void> {
     const fences = [...root.querySelectorAll('pre > code')].flatMap((code, index) => {
       const language = /language-([\w-]+)/.exec(code.className)?.[1]
       const source = (code.textContent ?? '').replace(/\n$/, '')
@@ -82,15 +105,18 @@ export class MdExtClipboardHtml {
       let svg: string
       try { svg = MdExtSecurity.svg(await MdExtDiagramEngine.render(fence.language, fence.source, undefined, 'paper')) }
       catch { continue }
-      if (!svg) continue
-      // The colour is what `currentColor` in a hand-written SVG resolves to.
-      const figure = root.ownerDocument.createElement('div')
-      figure.setAttribute('style', 'margin: 8px 0; color: #1f2328')
-      figure.innerHTML = svg
-      const drawn = figure.firstElementChild
-      drawn?.setAttribute('style', [drawn.getAttribute('style'), 'max-width: 100%; height: auto'].filter(Boolean).join('; '))
-      fence.pre.replaceWith(figure)
+      if (svg) fence.pre.replaceWith(MdExtClipboardHtml.figure(root, svg))
     }
+  }
+
+  private static figure(root: Element, svg: string): Element {
+    // The colour is what `currentColor` in a hand-written SVG resolves to.
+    const figure = root.ownerDocument.createElement('div')
+    figure.setAttribute('style', 'margin: 8px 0; color: #1f2328')
+    figure.innerHTML = svg
+    const drawn = figure.firstElementChild
+    drawn?.setAttribute('style', [drawn.getAttribute('style'), 'max-width: 100%; height: auto'].filter(Boolean).join('; '))
+    return figure
   }
 
   /** Plain text or source code: one preformatted block, so its lines and indentation survive. */

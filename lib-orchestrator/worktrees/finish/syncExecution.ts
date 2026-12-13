@@ -20,14 +20,14 @@ export class SyncExecution {
       if (prior.verdict.kind === 'failed') { await this.state.wait(sessionId, 'svn-failed', prior.verdict.reason); return false }
       await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, runId: undefined, verdict: undefined } }))
     }
-    // After the worker settled Jamat's own conflict prompt the step stays due and is driven again on
-    // each look, so the sync runs once the worker is idle; the sync's own idle gate still decides.
-    const quiet = state.awaitingIdleAt !== undefined && state.execution?.confirmBusy !== true
+    const record = this.deps.records.get(sessionId)!
+    // After a live worker settled Jamat's own conflict prompt the step stays due and is driven again on
+    // each look, so the sync runs once the worker is idle; an ended worker has no turn to wait on (D6).
+    const quiet = record.life === 'live' && state.awaitingIdleAt !== undefined && state.execution?.confirmBusy !== true
     if (quiet) {
       const busy = this.deps.busyReason(sessionId)
       if (busy !== null) { await this.awaitIdle(sessionId, busy); return false }
     }
-    const record = this.deps.records.get(sessionId)!
     const owner = await this.deps.svn.ownerCheck(SvnWorktreeRemoval.locationOf(record.worktree!))
     if (!owner.ok) { await this.state.wait(sessionId, 'svn-failed', owner.detail); return false }
     if (state.approvedAt !== undefined || state.preparation !== undefined)

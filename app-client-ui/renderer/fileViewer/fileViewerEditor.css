@@ -1,0 +1,159 @@
+.file-viewer-edit-button {
+  padding: 2px var(--space-2);
+}
+
+.file-viewer-body[data-editing='true'] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.file-viewer-editor-surface {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.file-viewer-editor-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--color-surface-raised);
+  font-size: var(--fs-secondary);
+}
+
+.file-viewer-editor-bar button {
+  padding: 2px var(--space-2);
+}
+
+.file-viewer-editor-save {
+  border-color: var(--color-accent-strong);
+  color: var(--color-accent);
+}
+
+.file-viewer-editor-dirty {
+  color: var(--color-text-3);
+  font-size: var(--fs-status);
+}
+
+.file-viewer-editor-disk-note {
+  color: var(--color-attention);
+  font-size: var(--fs-status);
+}
+
+.file-viewer-editor-conflict {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: color-mix(in srgb, var(--color-attention) 12%, var(--color-surface-raised));
+  color: var(--color-text-1);
+  font-size: var(--fs-secondary);
+}
+
+.file-viewer-editor-conflict button {
+  padding: 2px var(--space-2);
+}
+
+.file-viewer-editor-overwrite {
+  border-color: var(--color-attention);
+  color: var(--color-attention);
+}
+
+.file-viewer-editor-host {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+}
+
+.file-viewer-editor-host > .cm-editor {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+
+.file-viewer-unsaved-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-scrim);
+}
+
+.file-viewer-unsaved-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: min(420px, calc(100vw - var(--space-4) * 2));
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+  background: var(--color-surface-raised);
+  color: var(--color-text-1);
+  box-shadow: var(--shadow-overlay);
+  font-family: var(--font-ui);
+  font-size: var(--fs-base);
+}
+
+.file-viewer-unsaved-card:focus {
+  outline: none;
+}
+
+.file-viewer-unsaved-title {
+  margin: 0;
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.file-viewer-unsaved-body {
+  margin: 0;
+  color: var(--color-text-2);
+  font-size: var(--fs-secondary);
+}
+
+.file-viewer-unsaved-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.file-viewer-unsaved-actions button {
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+  background: var(--color-surface-control);
+  color: var(--color-text-2);
+  font: inherit;
+  font-size: var(--fs-secondary);
+  cursor: pointer;
+}
+
+.file-viewer-unsaved-actions button:hover:not(:disabled) {
+  background: var(--color-surface-control-hover);
+  color: var(--color-text-1);
+}
+
+.file-viewer-unsaved-actions button:disabled {
+  color: var(--color-text-5);
+  cursor: default;
+}
+
+.file-viewer-unsaved-discard {
+  border-color: var(--color-danger);
+  color: var(--color-danger);
+}

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionUncommittedCandidate } from '../../../lib-orchestrator/sessionManager/sessionUncommittedView'
 import type { SessionActivity } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { SessionUncommittedEntry } from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
+import type {
+  SessionUncommittedCounts,
+  SessionUncommittedEntry,
+  SessionUncommittedScanResult,
+} from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
 import { SessionUncommittedOperations } from './sessionUncommittedOperations'
 import type { SessionUncommittedScanReason } from './sessionUncommittedWorker.types'
 
@@ -10,7 +14,12 @@ const candidate = (sessionId: string, cwd: string): SessionUncommittedCandidate 
   ({ sessionId, agentId: 'claude', nativeSessionId: `native-${sessionId}`, cwd, transcriptCwd: cwd, life: 'live' })
 const entry: SessionUncommittedEntry = { files: 1, sample: ['a.ts'] }
 
-interface Scan { reason: SessionUncommittedScanReason; roots: readonly string[] | undefined; answer(sessions: Record<string, SessionUncommittedEntry>): void; fail(detail: string): void }
+interface Scan {
+  reason: SessionUncommittedScanReason
+  roots: readonly string[] | undefined
+  answer(sessions: Record<string, SessionUncommittedEntry>, counts?: Record<string, SessionUncommittedCounts>): void
+  fail(detail: string): void
+}
 
 function operationsUnderTest() {
   const scans: Scan[] = []
@@ -22,8 +31,13 @@ function operationsUnderTest() {
   const log = vi.fn()
   const worker = {
     scan: vi.fn((_sessions: readonly SessionUncommittedCandidate[], reason: SessionUncommittedScanReason, roots?: readonly string[]) =>
-      new Promise<Record<string, SessionUncommittedEntry>>((resolve, reject) => {
-        scans.push({ reason, roots, answer: resolve, fail: (detail) => reject(new Error(detail)) })
+      new Promise<SessionUncommittedScanResult>((resolve, reject) => {
+        scans.push({
+          reason,
+          roots,
+          answer: (sessions, counts = {}) => resolve({ sessions, counts }),
+          fail: (detail) => reject(new Error(detail)),
+        })
       })),
     observeStatus: vi.fn(async (root: string, entries: readonly { absolutePath: string }[]) => {
       observed.push({ root, paths: entries.map((item) => item.absolutePath) })
@@ -194,5 +208,28 @@ describe('app/sessionUncommitted/sessionUncommittedOperations', () => {
     operations.observeStatus('Q:/wc-a', [])
     expect(scans).toHaveLength(1)
     expect(worker.observeStatus).not.toHaveBeenCalled()
+  })
+
+  it('stores decided counts including clean sessions without moving the mark revision, and keeps them on failure', async () => {
+    const { operations, scans, changed } = operationsUnderTest()
+    expect(operations.counts()).toEqual({})
+
+    operations.setVisible(true)
+    scans[0]!.answer({}, { s1: { files: 0, outsideAidocs: 0 }, s2: { files: 0, outsideAidocs: 0 } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(operations.counts()).toEqual({ s1: { files: 0, outsideAidocs: 0 }, s2: { files: 0, outsideAidocs: 0 } })
+    expect(operations.snapshot()).toEqual({ revision: 0, sessions: {} })
+    expect(changed).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    scans[1]!.answer({ s1: entry }, { s1: { files: 1, outsideAidocs: 1 }, s2: { files: 0, outsideAidocs: 0 } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(operations.counts()).toEqual({ s1: { files: 1, outsideAidocs: 1 }, s2: { files: 0, outsideAidocs: 0 } })
+    expect(operations.snapshot()).toEqual({ revision: 1, sessions: { s1: entry } })
+
+    await vi.advanceTimersByTimeAsync(30_000)
+    scans[2]!.fail('worker failed')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(operations.counts()).toEqual({ s1: { files: 1, outsideAidocs: 1 }, s2: { files: 0, outsideAidocs: 0 } })
   })
 })

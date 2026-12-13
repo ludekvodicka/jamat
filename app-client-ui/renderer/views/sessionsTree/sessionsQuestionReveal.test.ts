@@ -103,4 +103,35 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsQuestionReveal", () 
 
     expect(open(reveal, SessionsFixtures.mixed())).toContain("category:nodejs")
   })
+
+  it("opens the category and project of a planned ticket session that asks, with no plan level between", () =>
+  {
+    const reveal = new SessionsQuestionReveal()
+    const source = withActivity(SessionsFixtures.mixed(), "s-working", "working")
+    const base = source.sessions.find((session) => session.sessionId === "s-working")!
+    const planned: SessionsSnapshot = {
+      ...source,
+      sessions: [{
+        ...base,
+        sessionId: "s-planned",
+        ticket: {
+          tickets: [{ tracker: "svntea", project: "applications/Jamat", ticket: "117" }],
+          stage: "implement",
+          group: "tickets:117",
+          plan: { path: ".aidocs/plans/p.md", ticket: "" },
+        },
+      }],
+    }
+    const buildTickets = (snapshot: SessionsSnapshot): readonly TreeNode[] => SessionsTreeModel.build(
+      snapshot,
+      { filters: SessionsFilterState.allConst, filterText: "", now: 1_754_400_000_000, inFront: new Set(), tabbed: new Set(), group: "tickets", ticketsSection: true },
+      new Set(),
+      null,
+    ).nodes
+    reveal.groupsToOpen([{ above: [], nodes: buildTickets(planned) }])
+    expect([...reveal.groupsToOpen([{ above: [], nodes: buildTickets(withActivity(planned, "s-planned", "waiting")) }])].sort()).toEqual([
+      "category:nodejs",
+      "project:category:nodejs/c:/projects/nodejs/appjamatv3",
+    ])
+  })
 })

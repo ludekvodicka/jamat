@@ -401,4 +401,41 @@ describe('lib-orchestrator/agentAccounts/antigravityLogins', () => {
     expect(listed.logins.find(slot => slot.id === alice.slotId)?.quota?.session?.usedPercent).toBe(72)
     expect(listed.logins.find(slot => slot.id === bob.slotId)?.quota).toBeNull()
   })
+
+  /** A live agy refreshes its token and writes the old account back, so every credential write waits for its tasks to end (V10). */
+  it('cancels the running agy tasks before every credential write, with or without reopening sessions, and never reopens them', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'jamat-agy-logins-'))
+    roots.push(root)
+    const accountFile = join(root, 'antigravity-account.json')
+    const keyring = new MemoryKeyring()
+    const events: string[] = []
+    const activate = keyring.activate.bind(keyring)
+    keyring.activate = async slotId => { events.push('activate'); return activate(slotId) }
+    const clear = keyring.clear.bind(keyring)
+    keyring.clear = async () => { events.push('clear'); return clear() }
+    const reopenSessions = vi.fn(async (sessions: readonly { sessionId: string; title: string }[]) => {
+      events.push(`reopen:${sessions.map(item => item.sessionId).join(',')}`)
+      return { reopened: sessions.length, failed: [] as string[] }
+    })
+    const logins = new AntigravityLogins({
+      keyring, accountFile, runningSessionCount: () => 0, onChanged: () => {}, reopenSessions,
+      stopRunningSessions: async () => { events.push('stop'); return { stopped: [{ sessionId: 'session-1', title: 'One' }], failed: [] } },
+      cancelRunningTasks: async () => { events.push('cancel-tasks') },
+    })
+    instances.push(logins)
+    keyring.activeBlob = 'token-alice'
+    const alice = await logins.store('Alice')
+
+    events.length = 0
+    await logins.switchTo(alice.slotId)
+    expect(events).toEqual(['cancel-tasks', 'activate'])
+
+    events.length = 0
+    await logins.switchTo(alice.slotId, { reopenRunning: true })
+    expect(events).toEqual(['stop', 'cancel-tasks', 'activate', 'reopen:session-1'])
+
+    events.length = 0
+    await logins.clear()
+    expect(events).toEqual(['cancel-tasks', 'clear'])
+  })
 })

@@ -4,6 +4,10 @@ import type { RateAccountState } from '../rateMonitor/rateMonitorApi.types'
 import { sessionUsageRecords } from './sessionUsageView'
 import { SessionAccounts } from './sessionAccounts'
 import { WorktreeOperations } from '../worktrees/worktreeOperations'
+import type { AccountBroker } from '../agentAccounts/accountBroker'
+import { WorktreeAgentTasks, type AgentTaskRunRead, type WorktreeAgentTasksPort } from '../worktrees/worktreeAgentTasks'
+import type { AgentTaskTerminalResume } from '../agentTasks/agentTasks'
+import type { AgentTaskBackgroundSpec, AgentTaskSpec } from '../agentTasks/agentTasksApi.types'
 import { FinishProjection } from '../worktrees/worktreeFinish'
 import { SyncStep } from '../worktrees/worktreeFinish'
 import { WorkerHandoffs } from './notifies/workerHandoffs'
@@ -98,11 +102,15 @@ import {
 } from '../worktrees/worktreeProvision'
 import { SessionColors } from './sessionColors'
 import { AutomationStates } from './automationStates'
+import { SessionSourceFacets } from './sessionSourceFacets'
+import { SessionTicketFacets } from './sessionTicketFacets'
+import { SessionTimedFacets } from './sessionTimedFacets'
 import { SessionNumberStore } from './records/sessionNumberStore'
 import { SessionOutcomes } from './records/sessionOutcomes'
 import type {
   SessionRecord,
   SessionRecordAgent,
+  SessionRecordContinuation,
   SessionRecordScriptLink,
   SessionRecordWorktree,
 } from './records/sessionRecord.types'
@@ -139,6 +147,7 @@ import type {
   SessionCreateSpec,
   SessionDetailsSaved,
   SessionDetailsUpdate,
+  SessionFavoriteRecord,
   SessionFinishChoice,
   SessionFinishPress,
   SessionHistoryOpenSpec,
@@ -175,6 +184,11 @@ import type {
   WorktreeResultDto,
   WorktreeResultsFilter,
 } from './sessionManagerApi.types'
+import { ContinueEligibility } from '../worktrees/continueEligibility'
+import type { FinishEnding } from '../worktrees/worktreeExecution'
+import { WorktreeConfig } from '../projectSetup/worktreeConfig'
+import { ContinuationConversion } from './continuation/continuationConversion'
+import { MainCopyContinuation, type ContinuationMoveOutcome, type ContinuationStepOutcome, type ContinuationUpdateOutcome } from './continuation/mainCopyContinuation'
 import type { SessionProposal, SessionReviewPort } from './sessionReviewPort.types'
 import { SessionReference } from './sessionReference'
 import { SessionWorkingDirectory } from './sessionWorkingDirectory'
@@ -188,8 +202,15 @@ export { SessionNotifier, type NotifySource, type PendingNotify, type SessionNot
 
 export interface SessionManagerDeps {
   perf?: import('../perfMonitor/perfSpans').PerfSpans
+  /** True while the session's commit actions still wait, run or failed: it stays out of the archive so Retry stays reachable. */
+  archiveHeld?: (sessionId: string) => boolean
   accounts?: import('./sessionAccounts').SessionAccountsPort
   rates?: () => readonly RateAccountState[]
+  /**
+   * What runs inside an agent session, from its transcript: whether a background footer is a
+   * sub-agent the agent waits on or only shells it left running. Absent: the footer is work.
+   */
+  childWork?: (sessionId: string) => Promise<import('./workState/workStateMonitor').WorkStateChildren | null>
   /** A session's recovery after a usage limit, drawn by its tab; `limitRecoveryChanged` says when it moved. */
   limitRecovery?: (sessionId: string) => import('../limitRecovery/limitRecoveryApi.types').SessionLimitRecoveryInfo | null
   skillRoots?: () => readonly string[]
@@ -374,6 +395,13 @@ type ReconcileReason = NonNullable<HostDebugStatus['reconcile']['lastReason']>
  * `stop()` detaches and does nothing else. No runtime is stopped and no record is rewritten: a
  * client going away is not a decision about anybody's session.
  */
+export interface SessionContinuationPort {
+  move?: (sessionId: string, continuation: SessionRecordContinuation) => Promise<ContinuationMoveOutcome>
+  deliver?: (sessionId: string, continuation: SessionRecordContinuation) => Promise<ContinuationStepOutcome>
+  linkedPrompt?: (sessionId: string, continuation: SessionRecordContinuation) => string
+  onConverted?: (sessionId: string, info: { worktreePath?: string; mainDir: string; ownerDir: string; revisions: readonly number[] }) => void
+}
+
 export class SessionManager {
   private static readonly visiblePollMillisecondsConst = 2_000
   private static readonly hiddenPollMillisecondsConst = 15_000
@@ -469,6 +497,12 @@ export class SessionManager {
   private resultRemovals: ResultRemovals | null = null
   /** Bound late: the client builds its commit dialog after the sessions. */
   private reviewPort: SessionReviewPort | null = null
+  private continuationPort: SessionContinuationPort | null = null
+  private continuation: MainCopyContinuation | null = null
+  /** The agent tasks of this process, wired by the composer after the manager exists (D8). */
+  private agentTasks: WorktreeAgentTasksPort | null = null
+  /** The local account broker for parentless background agent tasks, wired by the composer (D16). */
+  private accountBroker: Pick<AccountBroker, 'pick'> | null = null
   /** Bound late for the same reason: the file changes, the terminal and the commit reviews are the client's. */
   private mainFinish: MainFinishFlow | null = null
   private readonly worktreeLifecycle: WorktreeLifecycle
@@ -639,6 +673,7 @@ export class SessionManager {
           || status.updatedAt >= lastOutputAt - 2_000
         return fresh ? AgentWorkInspectorAntigravity.fromStatusLine(status) : null
       },
+      ...(deps.childWork === undefined ? {} : { childrenOf: deps.childWork }),
       onChanged: () => this.changed(),
     })
     this.runLines = new RunOutputLines({
@@ -685,7 +720,6 @@ export class SessionManager {
       actions: async () => (await this.lifecycle()).svnActions,
       provision: this.worktreePort,
       changed: () => this.changed(),
-      create: (spec) => this.createSession(spec),
       stop: (id) => this.stopSession(id),
       awaitExit: (id) => this.awaitRuntimeExit(id),
       refresh: () => this.refresh('operation'),
@@ -698,7 +732,8 @@ export class SessionManager {
       onQueue: (work) => this.operate(work),
       stepOf: (record) => this.steps.infoOf(record),
       workflowOf: (record) => this.workflowOf(record),
-      actionsOf: (record) => ({ sections: SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record), this.scripts?.infoOf(record).scripts?.runs) }),
+      actionsOf: (record) => ({ sections: SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record),
+        this.scripts?.infoOf(record).scripts?.runs, (runId) => this.taskRunOf(runId)) }),
     })
     this.starting = null
     this.stopping = false
@@ -896,6 +931,7 @@ export class SessionManager {
         default: throw new Error(`Unknown session directory: ${JSON.stringify(record.directory)}`)
       }
       entries.push({
+        sessionId: record.sessionId,
         category: { id: category.id, label: category.label, path: category.path },
         project,
         agentId: record.agent.agentId,
@@ -906,6 +942,49 @@ export class SessionManager {
         lastActivity: this.records?.lastUserInputAt(record.sessionId) ?? record.lastUserInputAt ?? null,
         endedAt: record.endedAt ?? null,
         active: record.life === 'live' || record.life === 'starting',
+      })
+    }
+    return entries
+  }
+
+  /** Named agent records from active records and archive, including ad-hoc and unattached sessions. */
+  async favoriteRecords(sessionIds: readonly string[]): Promise<SessionFavoriteRecord[]> {
+    await this.lifecycle()
+    const catalog = this.catalog.read()
+    const seen = new Set<string>()
+    const entries: SessionFavoriteRecord[] = []
+    for (const sessionId of sessionIds) {
+      if (seen.has(sessionId)) continue
+      seen.add(sessionId)
+      const record = this.records?.getAny(sessionId)
+      if (!record || record.kind !== 'agent' || record.scriptOf !== undefined || !record.agent) continue
+      const project = catalog.bind(SessionWorkingDirectory.ofRecord(record), SessionManager.bindRootOf(record))
+      let category: SessionsSnapshot['categories'][number] | null = null
+      if (project.kind === 'project') {
+        const found = catalog.categories.find((root) => root.id === project.categoryId)
+        if (found !== undefined) {
+          category = { id: found.id, label: found.label, path: found.path }
+          if (record.directory.mode === 'project') {
+            project.projectPath = record.directory.projectPath
+            project.projectName = PathCompare.normalized(record.directory.projectPath).slice(PathCompare.normalized(found.path).length + 1)
+          }
+        }
+      }
+      entries.push({
+        sessionId: record.sessionId,
+        title: record.title,
+        tabTitle: SessionManager.tabTitleOf(record, project),
+        project,
+        category,
+        agentId: record.agent.agentId,
+        nativeSessionId: record.agent.nativeSessionId ?? null,
+        model: record.agent.model ?? null,
+        color: record.color ?? null,
+        createdAt: record.createdAt,
+        lastActivity: this.records?.lastUserInputAt(record.sessionId) ?? record.lastUserInputAt ?? null,
+        endedAt: record.endedAt ?? null,
+        active: record.life === 'live' || record.life === 'starting',
+        retiredWorktree: record.retiredWorktree !== undefined,
       })
     }
     return entries
@@ -1137,7 +1216,14 @@ export class SessionManager {
 
   private createDirectory(directory: SessionCreateSpec['directory']): SessionCreateSpec['directory'] {
     switch (directory.mode) {
-      case 'project': case 'default': return directory
+      case 'project': {
+        if (directory.cwd !== undefined && PathCompare.comparable(directory.cwd) === PathCompare.comparable(directory.projectPath)) {
+          const { cwd: _same, ...root } = directory
+          return root
+        }
+        return directory
+      }
+      case 'default': return directory
       case 'adHoc': {
         const project = this.catalog.read().bind(directory.path)
         switch (project.kind) {
@@ -1256,6 +1342,19 @@ export class SessionManager {
     return this.worktreeLifecycle.resolveConflict(sessionId, request)
   }
 
+  /** One `conflict_decide` of an agent task: settled by the merger only when the task is the parent's live merger (D16). */
+  async resolveConflictAsRun(runId: string, parentId: string, request: Pick<SvnConflictResolveRequest, 'path' | 'kind' | 'option'>)
+    : ReturnType<WorktreeLifecycle['resolveConflictAsRun']> {
+    await this.lifecycle()
+    return this.worktreeLifecycle.resolveConflictAsRun(runId, parentId, request)
+  }
+
+  /** The person's override of one merger decision: a saved side of a settled `text` or `diverged` path, before the commit (D16). */
+  async overrideConflict(parentId: string, request: { runId: string; path: string; side: string }): Promise<SessionsOpResult<{ path: string }>> {
+    await this.lifecycle()
+    return this.worktreeLifecycle.overrideConflict(parentId, request)
+  }
+
   /** One option for several conflicted paths, each settled as `resolveConflict` settles it. */
   async resolveConflicts(sessionId: string, request: SvnConflictsResolveRequest): Promise<SessionsOpResult<SessionConflictsResolved>> {
     await this.lifecycle()
@@ -1284,8 +1383,23 @@ export class SessionManager {
   }
 
   /** Moves only with a pass, the stage or a run's state; never with a poll or a live line. */
+  private defaultFinishEndingOf(record: SessionRecord): FinishEnding {
+    const worktree = record.worktree
+    if (worktree?.kind !== 'svn') return 'remove'
+    const proposed = this.reviewPort?.proposalEndingOf?.(record.sessionId, worktree.worktreePath) ?? null
+    if (proposed !== null) return proposed
+    const requested = record.worktreeLifecycle?.execution?.ending
+    if (requested !== undefined) return requested
+    const projectEnding = WorktreeConfig.finishEndingSync(worktree.repositoryRoot)
+    if (projectEnding !== null) return projectEnding
+    const settings = this.deps.platformSettingsOf?.() as { finishEnding?: FinishEnding } | undefined
+    if (settings?.finishEnding === 'remove' || settings?.finishEnding === 'keep' || settings?.finishEnding === 'continue')
+      return settings.finishEnding
+    return 'remove'
+  }
+
   private workflowOf(record: SessionRecord): SessionWorkflowInfo | null {
-    return SessionWorkflows.of(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record))
+    return SessionWorkflows.of(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record), (runId) => this.taskRunOf(runId))
   }
 
   private workflowLiveOf(record: SessionRecord): SessionLiveState {
@@ -1313,7 +1427,7 @@ export class SessionManager {
    * A worker's commit message, stored for its worktree root, or for the working copy of its directory
    * when it has no worktree. Nothing opens and nothing is committed: the review uses it later.
    */
-  async proposeCommit(sessionId: string, message: string, scope?: string): Promise<SessionsOpResult<SessionProposal>> {
+  async proposeCommit(sessionId: string, message: string, scope?: string, actions?: readonly unknown[], ending?: FinishEnding): Promise<SessionsOpResult<SessionProposal>> {
     await this.lifecycle()
     const record = this.records?.get(sessionId)
     if (!record) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
@@ -1323,7 +1437,17 @@ export class SessionManager {
     const directory = scope === undefined ? base : resolve(base, scope)
     if (scope !== undefined && (!PathCompare.isInside(base, directory) || !PathCompare.isInside(await realpath(base), await realpath(directory))))
       return { ok: false, code: 'invalid-spec', detail: 'The proposal directory must belong to this session working copy or one of its external mounts' }
-    return this.reviewPort.propose({ sessionId, directory, message })
+    return this.reviewPort.propose({ sessionId, directory, message, ...(actions === undefined ? {} : { actions }), ...(ending === undefined ? {} : { ending }) })
+  }
+
+  /** Commit actions the session's Finish starts with, each checked, for its worktree root or, without one, its directory. */
+  async seedCommitActions(sessionId: string, actions: readonly unknown[]): Promise<SessionsOpResult<{ seeded: number }>> {
+    await this.lifecycle()
+    const record = this.records?.get(sessionId)
+    if (!record) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    if (this.reviewPort?.seed === undefined)
+      return { ok: false, code: 'review-unavailable', detail: 'This client has no commit dialog to keep commit actions for' }
+    return this.reviewPort.seed({ sessionId, directory: record.worktree?.worktreePath ?? SessionWorkingDirectory.ofRecord(record), actions })
   }
 
   /** SVN keeps its URL in `branch` and `r<rev>` in `baseCommit`, because older peers require both. */
@@ -1617,7 +1741,10 @@ export class SessionManager {
     return { ok: true, value: record }
   }
 
+  /** A run id no record holds and an agent task does waits for the task's end, cancelled by its consumer (D8). */
   private async awaitRuntimeExit(sessionId: string): Promise<boolean> {
+    const task = await WorktreeAgentTasks.cancelRun(this.agentTasks, sessionId, (this.records?.get(sessionId) ?? null) !== null)
+    if (task !== null) return task
     const clock = this.deps.exitClock ?? SessionManager.realExitClockConst
     const until = clock.now() + SessionManager.exitBudgetMillisecondsConst
     for (;;) {
@@ -1642,6 +1769,40 @@ export class SessionManager {
   async removeSession(sessionId: string): Promise<SessionsOpResult> {
     await this.lifecycle()
     return this.worktreeLifecycle.removeWithSession(sessionId)
+  }
+
+  /**
+   * Stop a live or starting session, wait for its runtime to exit and its record to reconcile as
+   * ended, then remove it (closing its tabs). Handles auto-archived exits and keeps dirty-worktree
+   * removal refusals intact so a timed schedule never drops uncommitted work.
+   */
+  async closeSession(sessionId: string): Promise<SessionsOpResult> {
+    await this.lifecycle()
+    const record = this.records?.get(sessionId) ?? null
+    if (record === null) {
+      if (this.records?.getAny(sessionId) !== null) {
+        this.deps.onRemovedItself?.(sessionId)
+        return { ok: true, value: undefined }
+      }
+      return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    }
+    if (record.life === 'live' || record.life === 'starting') {
+      const stopped = await this.stopSession(sessionId)
+      if (!stopped.ok) return stopped
+      const ended = await this.awaitEnded(sessionId, 'close it by hand', 'close it by hand')
+      if (!ended.ok && ended.code === 'not-found' && this.records?.getAny(sessionId) !== null) {
+        this.deps.onRemovedItself?.(sessionId)
+        return { ok: true, value: undefined }
+      }
+      if (!ended.ok) return ended
+    }
+    const removed = await this.removeSession(sessionId)
+    if (!removed.ok && removed.code === 'not-found' && this.records?.getAny(sessionId) !== null) {
+      this.deps.onRemovedItself?.(sessionId)
+      return { ok: true, value: undefined }
+    }
+    if (removed.ok) this.deps.onRemovedItself?.(sessionId)
+    return removed
   }
 
   /**
@@ -2011,6 +2172,11 @@ export class SessionManager {
         for (const row of rows) {
           // An UPDATE of this row judges the main copy itself once it ends.
           if (row.record.svnAction !== undefined || row.record.worktree !== undefined || row.record.life === 'live' || row.record.life === 'starting') continue
+          if (MainCopyContinuation.isOpen(row.record)) {
+            if (MainCopyContinuation.isAdvancing(row.record) && await this.landedRows.holds(mainCopy, row.landed) === true)
+              this.continuation?.due(row.record.sessionId)
+            continue
+          }
           if (await this.landedRows.holds(mainCopy, row.landed) === true) await this.removeEnded(row.record.sessionId, true)
         }
       if (this.landedRows.behindDue(mainCopy)) moved = await this.landedRows.refreshBehind(mainCopy) || moved
@@ -2023,9 +2189,49 @@ export class SessionManager {
     return this.worktreeLifecycle.requestCleanup(sessionId)
   }
 
+  /** The agent tasks consumer runs start as and are judged by (D8); the composer wires them once. */
+  setAgentTasks(port: WorktreeAgentTasksPort): void {
+    this.agentTasks = port
+    if (this.records) this.changed()
+  }
+
+  /** The account broker parentless background tasks pick their account from (D16); wired once by the composer. */
+  setAccountBroker(broker: Pick<AccountBroker, 'pick'>): void {
+    this.accountBroker = broker
+  }
+
+  /** Starts a parentless background agent task, picking its account through the broker (D16). */
+  async startBackgroundRun(spec: AgentTaskBackgroundSpec, caller: string, runId: string): Promise<SessionsOpResult<{ sessionId: string }>> {
+    return this.operate((lifecycle) => lifecycle.startBackgroundRun(spec, caller, runId))
+  }
+
+  /** The hand-off terminal of an agent task (D13): a session under the task id that resumes its conversation. */
+  async resumeAgentTask(request: AgentTaskTerminalResume): Promise<{ ok: true } | { ok: false; detail: string }> {
+    const created = await this.operate((lifecycle) => lifecycle.resumeAgentTask(request))
+    return created.ok ? { ok: true } : { ok: false, detail: created.detail }
+  }
+
+  /** The environment a continued agent task runs in, by the rule of its start. */
+  async agentTaskEnvironment(spec: AgentTaskSpec, taskId: string): Promise<{ ok: true; env: Record<string, string> } | { ok: false; detail: string }> {
+    return (await this.lifecycle()).agentTaskEnvironment(spec, taskId)
+  }
+
+  /** A task moved: the snapshot is composed again, so the resolver step and its Stop agent follow it. */
+  agentTasksChanged(): void {
+    if (this.records) this.changed()
+  }
+
+  private taskRunOf(runId: string): AgentTaskRunRead | null {
+    return WorktreeAgentTasks.runOf(this.agentTasks?.info(runId) ?? null)
+  }
+
   /** Where a worker stores commit message proposals. */
   setReviewPort(port: SessionReviewPort): void {
     this.reviewPort = port
+  }
+
+  setContinuationPort(port: SessionContinuationPort): void {
+    this.continuationPort = port
   }
 
   setMainFinishPort(port: MainFinishPort): void {
@@ -2110,6 +2316,7 @@ export class SessionManager {
     // A session whose last attempt never started keeps its row, its reason and its runs' history after
     // the cleanup took its worktree; Retry setup then answers worktree-removed and Remove takes the row away.
     const record = this.records?.get(sessionId)
+    if (MainCopyContinuation.isOpen(record)) return this.changed()
     if (record?.life === 'ended' && record.endedReason !== undefined) return this.changed()
     if (this.finishing.has(sessionId)) this.endedWhileFinishing.add(sessionId)
     else this.detach(this.removeEnded(sessionId), `Removing session ${sessionId} after its worktree ended`)
@@ -2120,7 +2327,8 @@ export class SessionManager {
     let skipped = false
     const removal = idleOnly ? this.operate(async (lifecycle) => {
       const record = this.records?.get(sessionId)
-      if (record?.svnAction !== undefined || record?.worktree !== undefined || record?.life === 'live' || record?.life === 'starting') {
+      if (record?.svnAction !== undefined || record?.worktree !== undefined || record?.life === 'live' || record?.life === 'starting'
+        || MainCopyContinuation.isOpen(record)) {
         skipped = true
         return { ok: true, value: undefined }
       }
@@ -2164,9 +2372,10 @@ export class SessionManager {
       ended: (sessionId) => this.worktreeEnded(sessionId),
       scripts: this.scripts ?? undefined,
       changed: () => this.changed(),
-      launchResolve: async (spec, marks) => {
-        const lifecycle = await this.lifecycle()
-        return this.operate(() => lifecycle.createInternal(spec, marks))
+      tasks: {
+        choice: async () => (await this.lifecycle()).taskChoice(),
+        startRun: (spec, runId) => this.operate((lifecycle) => lifecycle.startRun(spec, runId)),
+        runOf: (runId) => this.taskRunOf(runId),
       },
     })
     return this.mergeFlowValue
@@ -2580,6 +2789,76 @@ export class SessionManager {
       const removals = this.resultRemovals
       if (removals !== null) this.detach(this.results.load().then(() => removals.due()), 'Removing worktrees left by removed sessions')
     }
+    this.driveContinuations()
+  }
+
+  async retryContinuation(sessionId: string): Promise<SessionsOpResult> {
+    await this.lifecycle()
+    if (this.continuation === null) return { ok: false, code: 'invalid-spec', detail: 'Continuation is unavailable' }
+    const res = await this.continuation.retry(sessionId)
+    return res.ok ? { ok: true, value: undefined } : { ok: false, code: 'invalid-spec', detail: res.detail }
+  }
+
+  async startLinkedContinuation(sessionId: string): Promise<SessionsOpResult<SessionCreated>> {
+    await this.lifecycle()
+    const record = this.records?.get(sessionId)
+    if (!record) return OperationOutcomes.notFound(sessionId)
+    const c = record.continuation
+    if (c === undefined || c.failed?.fallback !== 'linked-session' || record.agent === undefined)
+      return { ok: false, code: 'invalid-spec', detail: 'This session does not offer a linked continuation session' }
+    const initialPrompt = this.continuationPort?.linkedPrompt?.(sessionId, c)
+    const created = await this.createSession({
+      kind: 'agent',
+      title: `${record.title} (continued)`,
+      directory: record.directory,
+      agent: {
+        agentId: record.agent.agentId,
+        mode: 'new',
+        ...initialPrompt === undefined ? {} : { initialPrompt },
+        ...record.agent.accountId === undefined ? {} : { accountId: record.agent.accountId },
+        ...record.agent.model === undefined ? {} : { model: record.agent.model },
+        ...record.agent.effort === undefined ? {} : { effort: record.agent.effort },
+      },
+      parent: { sessionId: record.sessionId, kind: 'worktree' },
+      ...record.ticket === undefined ? {} : { ticket: record.ticket },
+    })
+    if (!created.ok) return created
+    await this.records!.update(sessionId, (latest) => {
+      if (latest.continuation?.actionId !== c.actionId) return null
+      const next: SessionRecordContinuation = { ...latest.continuation, delivered: true }
+      delete next.failed
+      return { ...latest, continuation: next }
+    })
+    this.changed()
+    return created
+  }
+
+  private async resumeInPlace(sessionId: string): Promise<ContinuationStepOutcome> {
+    const reopened = await this.operate((lifecycle) => lifecycle.reopen(sessionId, 'continuation'))
+    if (!reopened.ok) return { ok: false, reason: reopened.detail }
+    return { ok: true }
+  }
+
+  private driveContinuations(): void {
+    if (this.continuation === null || this.records === null) return
+    for (const record of this.records.list())
+      if (MainCopyContinuation.isAdvancing(record)) this.continuation.due(record.sessionId)
+  }
+
+  private async continuationUpdateOutcome(sessionId: string): Promise<ContinuationUpdateOutcome> {
+    const record = this.records?.get(sessionId) ?? null
+    if (record === null) return { kind: 'failed', reason: `Session ${sessionId} no longer exists` }
+    if (record.svnAction !== undefined) {
+      if (record.svnAction.needs === undefined) return { kind: 'running' }
+      if (record.svnAction.needs.kind === 'svn-failed') return { kind: 'failed', reason: record.svnAction.needs.reason }
+      return { kind: 'waiting-person', reason: record.svnAction.needs.reason }
+    }
+    const landing = LandedRows.landingOf(record)
+    if (landing === null) return { kind: 'clean' }
+    const holds = await this.landedRows.holds(landing.mainCopy, landing.landed)
+    if (holds === true) return { kind: 'clean' }
+    if (record.worktreeOutcome?.main === 'failed') return { kind: 'failed', reason: 'The main copy update failed' }
+    return { kind: 'running' }
   }
 
   private applyListing(listing: RuntimeListResult): void {
@@ -2648,7 +2927,6 @@ export class SessionManager {
     this.svnRemoval = removal
     this.resultRemovals = new ResultRemovals({ results: this.results, records, svn: this.svnWorktrees, report: this.deps.onError, now: () => Date.now() })
     const resolver = {
-      unavailable: () => SvnResolverLauncher.claudeProblem(process.platform, process.env),
       briefs: logs,
       withMarkers: (root: string, paths: readonly string[]) => SvnResolverLauncher.markersIn(root, paths),
       cli: () => this.tools.agentCli(),
@@ -2722,8 +3000,12 @@ export class SessionManager {
         ended: (sessionId) => this.worktreeEnded(sessionId),
         landedDue: (mainCopy) => this.landedDue(mainCopy),
         mainCopyUpdated: (update) => this.deps.onMainCopyUpdated?.(update),
-        proposalsSpent: (sessionId, scopeRoots) => {
-          for (const scopeRoot of scopeRoots) this.reviewPort?.forgetProposal(sessionId, scopeRoot)
+        proposalsSpent: (sessionId, spent) => {
+          const finishRevisions = [...new Set(spent.roots.flatMap((root) => root.revisions))]
+          for (const root of spent.roots)
+            if (spent.proven) this.reviewPort?.forgetProposal(sessionId, root.scopeRoot, { revisions: root.revisions, finishRevisions,
+              ...(spent.ending === undefined ? {} : { ending: spent.ending }) })
+            else this.reviewPort?.proposalUnproven?.(sessionId, root.scopeRoot)
         },
         proposalOf: (sessionId, scopeRoot) => this.reviewPort?.proposalOf?.(sessionId, scopeRoot) ?? null,
         detach: (work, what) => this.detach(work, what),
@@ -2738,8 +3020,25 @@ export class SessionManager {
       effortFor: this.deps.effortFor,
       finishing: (sessionId) => this.finishing.has(sessionId),
       erasing: (sessionId) => this.erasing.has(sessionId),
+      agentTasks: () => this.agentTasks,
+      pickAccount: () => this.accountBroker ? (request) => this.accountBroker!.pick(request) : null,
     })
     this.finishDriver = lifecycle.svnActions
+    const conversion = new ContinuationConversion({
+      records,
+      onConverted: (sessionId, info) => this.continuationPort?.onConverted?.(sessionId, info),
+    })
+    this.continuation = new MainCopyContinuation({
+      records,
+      conversion,
+      updates: { outcomeOf: (sessionId) => this.continuationUpdateOutcome(sessionId) },
+      move: (sessionId, continuation) => this.continuationPort?.move?.(sessionId, continuation) ?? Promise.resolve({ kind: 'unchanged' }),
+      resume: (sessionId) => this.resumeInPlace(sessionId),
+      deliver: (sessionId, continuation) => this.continuationPort?.deliver?.(sessionId, continuation) ?? Promise.resolve({ ok: true }),
+      changed: () => this.changed(),
+      report: this.deps.onError,
+      detach: (work, what) => this.detach(work, what),
+    })
     // Fired rather than awaited: the reconcile loop that produces it holds the one queue every
     // operation shares, and a merge does git work. The merge's own idempotence is what makes that
     // safe - it reads the disk, so a second run does whatever is still missing and nothing twice.
@@ -2840,6 +3139,8 @@ export class SessionManager {
       && !this.switchingAccounts.has(record.sessionId)
       && !this.restartingHostSessions.has(record.sessionId)
       && !held.has(record.sessionId)
+      && !(this.deps.archiveHeld?.(record.sessionId) ?? false)
+      && !MainCopyContinuation.isOpen(record)
       && LandedRows.landingOf(record) === null) ?? 0
     if (moved > 0) {
       const newlyArchived = (this.records?.archived() ?? []).filter((record) => !previouslyArchived.has(record.sessionId))
@@ -3085,7 +3386,11 @@ export class SessionManager {
     const activityDetail = this.monitor.activityDetail(record.sessionId)
     if (activityDetail !== null) info.activityDetail = activityDetail
     if (this.monitor.compacting(record.sessionId)) info.compacting = true
-    if (info.activity === 'idle' && this.scripts?.serviceRunning(record.sessionId)) info.shellsRunning = true
+    const serverShells = (this.monitor.children(record.sessionId)?.servers ?? 0) > 0
+    if (info.activity === 'idle' && (this.scripts?.serviceRunning(record.sessionId) || serverShells)) info.shellsRunning = true
+    const workDebug = info.activity === null ? null : this.monitor.debugOf(record.sessionId)
+    if (workDebug !== null)
+      info.workDebug = info.shellsRunning === true ? `${workDebug} · shellsRunning(${serverShells ? 'server' : 'service'})` : workDebug
     if (record.agent)
       info.agent = {
         agentId: record.agent.agentId,
@@ -3119,11 +3424,25 @@ export class SessionManager {
       const landing = LandedRows.landingOf(record)
       if (landing !== null) info.retiredWorktree.landing = this.landedRows.infoOf(landing.mainCopy, landing.landed)
     }
+    if (record.continuation !== undefined) {
+      info.continuation = {
+        step: record.continuation.step,
+        mainDir: record.continuation.mainDir,
+        revisions: record.continuation.revisions,
+        ...record.continuation.delivered === true ? { delivered: true as const } : {},
+        ...record.continuation.failed === undefined ? {} : { failed: { ...record.continuation.failed } },
+      }
+    }
     const setup = this.setupInfoOf(record)
     if (setup) info.setup = setup
     if (record.scriptOf !== undefined) SessionManager.legacyLinkInto(info, record.scriptOf)
     const scripts = this.scripts?.infoOf(record)
-    info.actions = { sections: LandedRows.offerOf(SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record), scripts?.scripts?.runs),
+    const endingOptions = record.worktree?.kind === 'svn' ? {
+      continueOffer: ContinueEligibility.of(record, 'local'),
+      defaultEnding: this.defaultFinishEndingOf(record),
+    } : undefined
+    info.actions = { sections: LandedRows.offerOf(SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record), scripts?.scripts?.runs,
+      (runId) => this.taskRunOf(runId), endingOptions),
       info.retiredWorktree?.landing, info.svnAction?.stage) }
     if (scripts?.script !== undefined) info.script = scripts.script
     if (scripts?.scripts !== undefined) info.scripts = scripts.scripts
@@ -3156,6 +3475,12 @@ export class SessionManager {
     if (record.note !== undefined) info.note = record.note
     const automationState = AutomationStates.readOf(record.automationState)
     if (automationState !== undefined) info.automationState = automationState
+    const ticket = SessionTicketFacets.readOf(record.ticket)
+    if (ticket !== undefined) info.ticket = ticket
+    const source = SessionSourceFacets.readOf(record.source)
+    if (source !== undefined) info.source = source
+    const timedSession = SessionTimedFacets.readOf(record.timedSession)
+    if (timedSession !== undefined) info.timedSession = timedSession
     if (record.callerOperationId !== undefined) info.callerOperationId = record.callerOperationId
     if (record.parent !== undefined)
       info.parent = { ...record.parent, sameProject: SessionManager.sameProject(project, bindings.get(record.parent.sessionId)) }
@@ -3187,11 +3512,14 @@ export class SessionManager {
    *
    * It is composed here rather than by the surface that opens the tab: the launcher, the sessions
    * tree, a fork and a promotion all open one, and four composers are four names for one session.
+   * The title is drawn per `SessionTitle.displayOf`, so a long reference id follows the name.
    */
   private static tabTitleOf(record: SessionRecord, project: ProjectBinding): string {
     const place = SessionManager.placeOf(record, project)
     const title = record.title.trim()
-    return title.length === 0 ? place : `${place} - ${title}`
+    if (title.length === 0) return place
+    const { lead, reference } = SessionTitle.displayOf(SessionTitle.partsOf(title))
+    return reference === null ? `${place} - ${lead}` : `${place} - ${lead} - ${reference}`
   }
 
   private static placeOf(record: SessionRecord, project: ProjectBinding): string {
@@ -3229,10 +3557,11 @@ export class SessionManager {
       // started in this one's place" is what a menu asks before it offers the row, and the row now
       // opens the create card rather than calling a create of its own.
       admits.push('newBeside')
-      // No id, nothing to fork from. A Claude session is told its id at launch, a Codex one earns
-      // this the moment its id is found, and a fork of either now has one of its own. Antigravity
-      // CLI has no fork switch, and a resolver's worktree goes when the merge it is settling is done.
-      if (record.agent?.nativeSessionId !== undefined && record.agent.agentId !== 'antigravity' && record.scriptOf === undefined && !retired)
+      // No id, nothing to fork from. A resolver's worktree goes when the merge it is settling is done.
+      const agent = record.agent
+      const forkable = agent !== undefined
+        && (AgentPresets.forksInCli(agent.agentId) || this.agentTasks?.capabilitiesOf(agent.agentId)?.forkStored === true)
+      if (agent?.nativeSessionId !== undefined && forkable && record.scriptOf === undefined && !retired)
         admits.push('fork')
       if (record.life === 'live') admits.push('compact')
     }

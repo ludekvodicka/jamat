@@ -133,3 +133,6 @@
   color: var(--color-danger);
   border-color: var(--color-danger);
 }
+.jamat-launcher-history__star {
+  color: var(--color-text-4);
+}

@@ -12,20 +12,20 @@ describe('lib-orchestrator/shared/errnoCode', () => {
     const error: NodeJS.ErrnoException = new Error('spawn tool ENOENT')
     error.code = 'ENOENT'
 
-    expect(ErrnoCode.of(error)).to.equal('ENOENT')
+    expect(ErrnoCode.of(error)).toBe('ENOENT')
   })
 
   it('answers null for everything that has no code to read', () => {
     for (const thrown of [null, undefined, 'ENOENT', 42, new Error('no code'), {}, []])
-      expect(ErrnoCode.of(thrown), JSON.stringify(thrown ?? null)).to.equal(null)
+      expect(ErrnoCode.of(thrown), JSON.stringify(thrown ?? null)).toBe(null)
   })
 
   it('answers null for a code that is not a string', () => {
-    expect(ErrnoCode.of({ code: 2 })).to.equal(null)
-    expect(ErrnoCode.of({ code: null })).to.equal(null)
+    expect(ErrnoCode.of({ code: 2 })).toBe(null)
+    expect(ErrnoCode.of({ code: null })).toBe(null)
   })
 
   it('does not throw for a thrown null', () => {
-    expect(() => ErrnoCode.of(null)).to.not.throw()
+    expect(() => ErrnoCode.of(null)).not.toThrow()
   })
 })

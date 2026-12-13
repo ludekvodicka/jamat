@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FileViewerLimits } from '../fileViewer/fileViewerLimits'
 import type { RemoteFileRequest } from '../remoteControl/remoteContentApi.types'
 
 const text = z.string().max(32_768)
@@ -27,17 +28,29 @@ const resource = z.strictObject({ resourceId: id, mimeType: text, size, contentV
 const bytes = z.strictObject({ version: id, offset: size, length: size.max(65536), totalSize: size, eof: z.boolean(),
   base64: z.string().max(87_384).regex(/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/) })
 const failure = z.strictObject({ ok: z.literal(false), code: z.enum(['invalid-source', 'outside-root', 'not-file', 'not-found', 'access-denied', 'proof-expired',
-  'document-expired', 'wrong-owner', 'document-changed', 'invalid-range', 'missing', 'directory-expired', 'entry-expired', 'not-directory', 'invalid-reference']), detail: text })
+  'document-expired', 'wrong-owner', 'document-changed', 'invalid-range', 'missing', 'directory-expired', 'entry-expired', 'not-directory', 'invalid-reference', 'too-large', 'not-text']), detail: text })
 const result = (value: z.ZodType) => z.union([z.strictObject({ ok: z.literal(true), value }), failure])
 const detectionBase = { detectionId: id, path: text, name: text, via: z.enum(['direct', 'changed', 'search']) }
 const detections = z.strictObject({ requestId: id, detections: z.array(z.discriminatedUnion('kind', [
-  z.strictObject({ ...detectionBase, kind: z.literal('file'), line: size.nullable(), column: size.nullable(), opensExternally: z.boolean() }),
+  z.strictObject({ ...detectionBase, kind: z.literal('file'), line: size.nullable(), endLine: size.optional(), column: size.nullable(), opensExternally: z.boolean() }),
   z.strictObject({ ...detectionBase, kind: z.literal('directory'), childrenTruncated: z.boolean(), children: z.array(z.strictObject({ detectionId: id, name: text, opensExternally: z.boolean() })).max(256) }),
   z.strictObject({ kind: z.literal('url'), detectionId: id, url: text }),
 ])).max(256) })
 const version = z.union([failure,
   z.strictObject({ ok: z.literal(true), kind: z.enum(['unchanged', 'missing']) }),
   z.strictObject({ ok: z.literal(true), kind: z.literal('changed'), contentVersion: id }),
+])
+const saveResult = z.union([
+  z.strictObject({ ok: z.literal(true), value: z.strictObject({ contentVersion: id, size }) }),
+  z.strictObject({ ok: z.literal(false), code: z.literal('conflict'), currentVersion: id, detail: text }),
+  z.strictObject({
+    ok: z.literal(false),
+    code: z.enum([
+      'not-editable', 'not-found', 'too-large', 'read-only',
+      'invalid-document', 'io-error', 'document-expired', 'wrong-owner',
+    ]),
+    detail: text,
+  }),
 ])
 
 export class RemoteFileResults {
@@ -54,6 +67,8 @@ export class RemoteFileResults {
     else if (request.kind === 'resource-metadata') return z.union([z.strictObject({ kind: z.literal('ready'), resource }), z.strictObject({ kind: z.enum(['missing', 'changed']) })]).safeParse(value).success
     else if (request.kind === 'bytes' || request.kind === 'resource-bytes') return result(bytes).safeParse(value).success
     else if (request.kind === 'media' || request.kind === 'relative' || request.kind === 'export') return result(resource).safeParse(value).success
-    else throw new Error(`Unknown remote file result: ${JSON.stringify(request)}`)
+    else if (request.kind === 'relative-text') return result(z.strictObject({ text: z.string().max(FileViewerLimits.svgSourceCharacters) })).safeParse(value).success
+    else if (request.kind === 'save') return saveResult.safeParse(value).success
+    else throw new Error(`Unknown remote file result: ${JSON.stringify(request.kind satisfies never)}`)
   }
 }

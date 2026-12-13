@@ -1,4 +1,6 @@
 export * from './scripts/scriptLogStore'
+export * from './scripts/scriptLogText'
 export * from './scripts/scriptRunRecords'
+export type { AgentTaskRunState } from './scripts/scriptRunOutcome'
 export * from './scripts/sessionScriptDefinitions'
 export * from './scripts/sessionScriptsManager'

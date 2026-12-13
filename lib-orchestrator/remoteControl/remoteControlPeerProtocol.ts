@@ -50,6 +50,25 @@ export class RemoteControlPeerConst {
      */
     'agents.describe',
     'accounts.list',
+    /*
+     * A peer watches an agent task, answers its questions, approves its tool use, cancels it and
+     * opens it in a terminal on the owning computer (D17). Each is a `control:` capability an older
+     * peer lacks, so a controller offers the task view only to a target that names them. Peers hold
+     * `sessions.reopen` already, so the hand-off adds no right. `agentTasks.tool` is never here: it
+     * is the local endpoint of `jamat-mcp`.
+     */
+    'agentTasks.list',
+    'agentTasks.read',
+    'agentTasks.answer',
+    'agentTasks.permission',
+    'agentTasks.cancel',
+    'agentTasks.openInTerminal',
+    /*
+     * Copying files to the controller (`files pull`). Both are reads scoped to the filesystem root
+     * of a named source session, which `session-workspace.files` already lets a peer browse and read.
+     */
+    'files.list',
+    'files.read',
   ] as const satisfies readonly RemoteControlOperation[]
   /*
    * Every socket operation, taken from the one list rather than copied beside it. `satisfies` only
@@ -79,7 +98,8 @@ export class RemoteControlPeerConst {
     'session-workspace.changes', 'session-workspace.tasks', 'session-workspace.reviews',
     'session-workspace.actions', 'session-workspace.metadata', 'session-workspace.notes',
     'session-workspace.model', 'session-workspace.finish', 'session-workspace.conflicts', 'session-workspace.history', 'session-workspace.sidebar', 'session-workspace.commands',
-    'session-workspace.commit-receipts', 'session-workspace.processes',
+    'session-workspace.commit-receipts', 'session-workspace.processes', 'session-workspace.edit',
+    'session-workspace.server-shells',
   ] as const
   static readonly capabilities = [
     'agents.accounts',

@@ -196,7 +196,7 @@ describe('mdext-renderer/renderer/renderers/mdExtDiagramEngine', () => {
         flows: [],
       })).then(() => null, (error: unknown) => error as Error)
 
-      expect(refusal).to.be.instanceOf(Error)
+      expect(refusal).toBeInstanceOf(Error)
       expect(refusal!.message.length).toBeLessThan(4_200)
       expect(refusal!.message).toMatch(/\.\.\. and \d+ more characters$/)
     })

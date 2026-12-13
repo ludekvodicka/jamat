@@ -1,8 +1,15 @@
-import { SessionTreeHierarchy, type SessionTreeNesting, type SessionTreeParent } from "../../../../lib-orchestrator/sessionManager/sessionTreeHierarchy"
+import {
+  SessionTreeHierarchy,
+  type SessionTreeNesting,
+  type SessionTreeParent,
+} from "../../../../lib-orchestrator/sessionManager/sessionTreeHierarchy"
+import { SessionGroups } from "../../../../lib-orchestrator/sessionManager/sessionGroups"
+import { SessionTitle } from "../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import { AutomationStates } from "../../../../lib-orchestrator/sessionManager/automationStates"
 import { SessionProcesses, type SessionProcess } from "../../../../lib-orchestrator/sessionTasks/sessionProcesses"
 import { SessionWorkspaceKeys } from "../../../shared/sessionWorkspace"
 import type { ProjectBinding } from "../../../../lib-orchestrator/projectManager/projectManagerApi.types"
+import type { AgentTaskAgentId, AgentTaskInfo, AgentTaskState } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type { SessionUncommittedEntry } from "../../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types"
 import type {
   AutomationState,
@@ -14,6 +21,8 @@ import type {
   SessionScriptsBadge,
   SessionsSnapshot,
   SessionStepInfo,
+  SessionTicketStage,
+  SessionTimedFacet,
   SessionWorkflowActionId,
   SessionWorktreeCleanupPhase,
   SessionWorktreeInfo,
@@ -87,6 +96,11 @@ export interface SessionBadges {
   /** The bot state a worker or snap-in wrote, drawn as an outlined chip; null for none or a value this build does not know. */
   automationState: AutomationState | null
   /**
+   * A ticket session's work stage and where it works (`wt` its own worktree, `wc` the project copy),
+   * drawn as a chip before the bot chip; null on any other session.
+   */
+  ticket: { stage: SessionTicketStage; isolation: "wt" | "wc" } | null
+  /**
    * Whether this session has a terminal tab open in any workspace window. It is already what keeps
    * a completed row in the tree at all; the row reads it a second time to know whether its Close
    * button has anything to close.
@@ -131,11 +145,24 @@ export interface TaskRowNode {
   runs?: SessionShellCommandKind
 }
 
+/** One agent task of a session (D18): opens its pane. */
+export interface AgentTaskRowNode {
+  id: string
+  sessionId: string
+  task: { kind: "agent-task"; taskId: string }
+  agentId: AgentTaskAgentId
+  title: string
+  state: AgentTaskState
+  /** Present on ended rows that stay until closed (`interrupted`, `failed`, `result-invalid`): the `endedAt` stamp recorded on close. */
+  closeStamp?: number
+}
+
 /** One row of a session's process group, in the library's order. */
 export type ProcessRowNode =
   | { kind: "run"; sessionId: string }
   | { kind: "history"; run: ScriptRunNode }
   | { kind: "task"; row: TaskRowNode }
+  | { kind: "agent-task"; row: AgentTaskRowNode }
 
 /** The trailing overflow row when more than three processes are retained. */
 export interface SessionProcessesMore {
@@ -197,6 +224,8 @@ export type TreeNode = { group: SessionGroup } & (
       interactive: boolean
       sessionId: string
       title: string
+      /** The row's text: `SessionTitle.displayOf`, the long reference id behind the name. */
+      display: { lead: string; reference: string | null }
       /**
        * What a tab for this session is called. It is not the row's own label: the row hangs under
        * the project already, and a tab does not.
@@ -206,6 +235,8 @@ export type TreeNode = { group: SessionGroup } & (
       note: string | null
       /** Where its worktree is or what became of it, or null; the tooltip carries it. */
       worktreeLine: string | null
+      /** Present when launched from a timed session schedule; used for tooltip and Open schedule link. */
+      timedSession?: SessionTimedFacet | null
       /** The name of the colour this session was given, or null. The row paints itself with it. */
       color: SessionColorName | null
       glyph: SessionGlyph
@@ -259,8 +290,6 @@ export type TreeNode = { group: SessionGroup } & (
       endedReason: string | null
       /** Its ordered process rows (inner runs, background shells and sub-agents), or null when none are retained. */
       processes: SessionProcessesNode | null
-      /** When this row is a running service, its start time from the parent's `scripts.runs`; null otherwise. */
-      service: { startedAt: number } | null
       /** What this client does for the session now, as the library said it; null while nothing runs. */
       step: SessionStepInfo | null
       /**
@@ -278,6 +307,8 @@ export type TreeStateGroup = "attention" | "unread" | "running" | "read"
 export interface TreeViewState {
   assignments?: ReadonlyMap<string, SessionGroup>
   group?: SessionGroup
+  /** The list has the Tickets section, so a ticket session falls into it by itself (D15). */
+  ticketsSection?: boolean
   filters: SessionsFilterValue
   filterText: string
   stateGroup?: TreeStateGroup
@@ -302,6 +333,8 @@ export interface TreeViewState {
   now: number
   /** Task split items in this window, including inactive items. */
   openTaskKeys?: ReadonlySet<string>
+  /** Ended agent tasks closed in the sessions tree: task key -> `endedAt` stamp when closed. */
+  closedAgentTasks?: ReadonlyMap<string, number>
   /** Local sessions whose Session actions item is currently active in a split view. */
   openWorkflows?: ReadonlySet<string>
   /** Active split-pane primary actions keyed by `TerminalTargetCodec.key(target)`. */
@@ -353,10 +386,13 @@ interface NodeContext {
   byId: ReadonlyMap<string, SessionEntry>
   options: SessionsTreeBuildOptions
   tasks: ReadonlyMap<string, SessionTaskListing>
+  /** This computer's agent tasks by parent session id; empty for a remote build. */
+  agentTasks: ReadonlyMap<string, readonly AgentTaskInfo[]>
   nesting: SessionsNesting
   showHelperProcesses: boolean
   now: number
   openTaskKeys: ReadonlySet<string>
+  closedAgentTasks: ReadonlyMap<string, number>
   openWorkflows: ReadonlySet<string>
   splitPrimaryActions: ReadonlyMap<string, SplitPrimaryActionView>
   nextTaskExpiryAt: number | null
@@ -372,6 +408,7 @@ interface NodeContext {
 export class SessionsTreeModel
 {
   private static readonly taskRetentionMsConst = 5_000
+  private static readonly emptyClosedAgentTasksConst: ReadonlyMap<string, number> = new Map()
   static readonly groupsConst = [
     { key: "attention", title: "Needs attention" },
     { key: "unread", title: "Idle unread" },
@@ -415,12 +452,13 @@ export class SessionsTreeModel
     commitOpen: ReadonlySet<string> = new Set(),
     tasks: ReadonlyMap<string, SessionTaskListing> = new Map(),
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>> = {},
+    agentTasks: ReadonlyMap<string, readonly AgentTaskInfo[]> = new Map(),
   ): TreeResult
   {
     if (snapshot.sessions.length === 0)
       return { nodes: [], emptyState: "noSessions", nextTaskExpiryAt: null, fingerprints: new Map() }
     const entries = snapshot.sessions.map((info) =>
-      SessionsTreeModel.entryOf(info, marks, options, commitOpen, view.assignments, view.tabbed, uncommitted))
+      SessionsTreeModel.entryOf(info, marks, options, commitOpen, view, uncommitted))
     const byId = new Map(entries.map((entry) => [entry.info.sessionId, entry]))
     const nesting = view.nesting ?? SessionsTreeModel.nestedConst
     const links = SessionTreeHierarchy.linksOf(entries, nesting)
@@ -442,9 +480,10 @@ export class SessionsTreeModel
     const children = SessionTreeHierarchy.childrenByParent(matching, links)
     const nested = new Set([...children.values()].flat().map((entry) => entry.info.sessionId))
     const roots = matching.filter((entry) => !nested.has(entry.info.sessionId))
-    const context: NodeContext = { children, links, byId, options, tasks, nesting,
+    const context: NodeContext = { children, links, byId, options, tasks, agentTasks, nesting,
       showHelperProcesses: view.showHelperProcesses === true, now: view.now,
-      openTaskKeys: view.openTaskKeys ?? new Set(), openWorkflows: view.openWorkflows ?? new Set(),
+      openTaskKeys: view.openTaskKeys ?? new Set(), closedAgentTasks: view.closedAgentTasks ?? SessionsTreeModel.emptyClosedAgentTasksConst,
+      openWorkflows: view.openWorkflows ?? new Set(),
       splitPrimaryActions: view.splitPrimaryActions ?? new Map(), nextTaskExpiryAt: null }
     const nodes = SessionsTreeModel.decorate(
       SessionsTreeModel.rootNodes(roots, snapshot, context),
@@ -506,11 +545,11 @@ export class SessionsTreeModel
     marks: ReadonlySet<string>,
     options: SessionsTreeBuildOptions,
     commitOpen: ReadonlySet<string>,
-    assignments: TreeViewState["assignments"],
-    tabbed: TreeViewState["tabbed"],
+    view: Pick<TreeViewState, "assignments" | "tabbed" | "ticketsSection">,
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>>,
   ): SessionEntry
   {
+    const { assignments, tabbed } = view
     const target = SessionsTreeModel.targetOf(info.sessionId, options)
     const targetKey = TerminalTargetCodec.key(target)
     const badges: SessionBadges = {
@@ -526,6 +565,10 @@ export class SessionsTreeModel
       attention: marks.has(targetKey),
       completed: info.completed === true,
       automationState: AutomationStates.readOf(info.automationState) ?? null,
+      // A finished worktree session keeps `retiredWorktree` once Finish removed its worktree.
+      // A plan or task session runs the implement stage of its file and shows its WT or WC the same way.
+      ticket: info.ticket !== undefined ? { stage: info.ticket.stage, isolation: info.worktree || info.retiredWorktree ? "wt" : "wc" }
+        : info.source !== undefined ? { stage: "implement", isolation: info.worktree || info.retiredWorktree ? "wt" : "wc" } : null,
       tabbed: tabbed.has(targetKey),
     }
     const searchText = [
@@ -534,14 +577,15 @@ export class SessionsTreeModel
       SessionTreeHierarchy.projectTextOf(info.project),
     ].join(" ").toLowerCase()
     const groupKeys = SessionsGroupsState.keysOf(target, info.project, options.namespace)
-    return { info, badges, searchText, targetKey, group: SessionsGroupsState.groupOf(groupKeys, assignments) }
+    const derived = SessionGroups.derivedOf(info, view.ticketsSection === true)
+    return { info, badges, searchText, targetKey, group: SessionsGroupsState.groupOf(groupKeys, assignments, derived) }
   }
 
   static groupKeyOf(node: TreeNode): string
   {
     if (node.kind === "session") return SessionsGroupsState.sessionKeyOf(node.target)
     else if (node.kind === "category" || node.kind === "project") return node.id
-    else throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)
+    else throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
   }
 
   private static namespaced(id: string, options: SessionsTreeBuildOptions): string
@@ -742,9 +786,11 @@ export class SessionsTreeModel
       interactive: options.interactive,
       sessionId: info.sessionId,
       title: info.title,
+      display: SessionTitle.displayOf(info.titleParts),
       tabTitle: info.tabTitle,
       note: info.note ?? null,
       worktreeLine: SessionsTreeModel.worktreeLineOf(info),
+      timedSession: info.timedSession ?? null,
       color: info.color ?? null,
       glyph: SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId),
       badges: entry.badges,
@@ -785,7 +831,6 @@ export class SessionsTreeModel
       exitCode: info.exitCode ?? null,
       endedReason: info.endedReason ?? null,
       processes,
-      service: SessionsTreeModel.serviceOf(info, context),
       step: held.step ? null : info.step ?? null,
       // Run nodes stay in `children` so decorate, withIdentity, drawnSessionIdsOf and sessionNodeOf walk them; a run past the limit leaves.
       children: children.filter((child) =>
@@ -794,14 +839,6 @@ export class SessionsTreeModel
         return runInfo === null || drawnRuns.has(runInfo.sessionId)
       }),
     }
-  }
-
-  private static serviceOf(info: SessionInfo, context: NodeContext): { startedAt: number } | null
-  {
-    if (info.script?.scriptId !== "service" || !SessionNodeState.isLive(info.life)) return null
-    const parent = context.byId.get(info.script.parentId)?.info
-    const run = parent?.scripts?.runs.find((candidate) => candidate.runId === info.sessionId)
-    return run === undefined ? null : { startedAt: run.startedAt }
   }
 
   private static innerRunOf(child: TreeNode, context: NodeContext): SessionInfo | null
@@ -860,17 +897,25 @@ export class SessionsTreeModel
   ): { processes: SessionProcessesNode | null; drawnRuns: ReadonlySet<string> }
   {
     const listedRows = SessionsTreeModel.listedRowsOf(info, context)
-    const listed = SessionProcesses.listOf(SessionsTreeModel.listedScriptRunsOf(info, children, context), listedRows)
+    const agentTasks = SessionsTreeModel.agentTasksOf(info.sessionId, context)
+    const agentTasksById = new Map(agentTasks.map((task) => [task.taskId, task]))
+    const listed = SessionProcesses.listOf(SessionsTreeModel.listedScriptRunsOf(info, children, context), listedRows, agentTasks)
     const visible = context.showHelperProcesses
       ? listed
       : listed.filter((process) => SessionProcesses.isPrimaryInTree(process))
-    // A run whose record exists stays until it goes (a failed requested run until Remove); history and task rows keep retention.
-    const kept = visible.filter((process) => process.row || SessionsTreeModel.keepsTask(
-      SessionsTreeModel.taskKey(info.sessionId, process.task, context),
-      process.running,
-      process.endedAt,
-      context,
-    ))
+    // A run whose record exists stays until it goes; interrupted/failed/result-invalid agent tasks stay until closed; others expire after 5 s.
+    const kept = visible.filter((process) =>
+    {
+      if (process.row) return true
+      const key = SessionsTreeModel.taskKey(info.sessionId, process.task, context)
+      if (process.task.kind === "agent-task")
+      {
+        const task = agentTasksById.get(process.task.taskId)
+        if (task !== undefined && SessionsTreeModel.staysUntilClosed(task.state))
+          return context.closedAgentTasks.get(key) !== (task.endedAt ?? 0)
+      }
+      return SessionsTreeModel.keepsTask(key, process.running, process.endedAt, context)
+    })
     const { shown, more } = SessionProcesses.shownOf(kept)
     const drawnRuns = new Set(shown.flatMap((process) =>
       process.row && process.task.kind === "script" ? [process.task.runId] : []))
@@ -889,7 +934,7 @@ export class SessionsTreeModel
       processes: {
         placement: nested ? "nested" : "beside",
         numberPrefix: nested ? null : info.titleParts.number,
-        rows: ordered.map((process) => SessionsTreeModel.processRowOf(process, info.sessionId, scriptById, shellById, subagentById)),
+        rows: ordered.map((process) => SessionsTreeModel.processRowOf(process, info.sessionId, scriptById, shellById, subagentById, agentTasksById)),
         more: more === 0 ? null : { count: more, opens: context.options.operationScope === "local" },
       },
     }
@@ -901,6 +946,7 @@ export class SessionsTreeModel
     scripts: ReadonlyMap<string, ScriptRunNode>,
     shells: ReadonlyMap<string, Extract<SessionTaskRow, { kind: "shell" }>>,
     subagents: ReadonlyMap<string, Extract<SessionTaskRow, { kind: "subagent" }>>,
+    agentTasks: ReadonlyMap<string, AgentTaskInfo>,
   ): ProcessRowNode
   {
     const task = process.task
@@ -922,18 +968,67 @@ export class SessionsTreeModel
         if (row === undefined) throw new Error(`Missing subagent ${task.subagentId} for session ${sessionId}`)
         return { kind: "task", row: SessionsTreeModel.taskRowOf(sessionId, row) }
       }
+      case "agent-task": {
+        const info = agentTasks.get(task.taskId)
+        if (info === undefined) throw new Error(`Missing agent task ${task.taskId} for session ${sessionId}`)
+        return {
+          kind: "agent-task",
+          row: {
+            id: `task:${sessionId}:agent-task:${task.taskId}`,
+            sessionId,
+            task,
+            agentId: info.agentId,
+            title: info.title,
+            state: info.state,
+            ...(SessionsTreeModel.staysUntilClosed(info.state) ? { closeStamp: info.endedAt ?? 0 } : {}),
+          },
+        }
+      }
       default:
         throw new Error(`Unknown process task: ${JSON.stringify(task satisfies never)}`)
     }
   }
 
-  private static taskKey(sessionId: string, task: Parameters<typeof TabControlTask.keyOf>[1], context: NodeContext): string
+  /** Ended agent task states that stay in the sessions tree until the person closes them (R1). */
+  static staysUntilClosed(state: AgentTaskState): boolean
   {
-    const target = { ...context.options.target, sessionId }
-    const key = TabControlTask.keyOf(sessionId, task)
+    switch (state)
+    {
+      case "interrupted":
+      case "failed":
+      case "result-invalid":
+        return true
+      case "starting":
+      case "running":
+      case "waiting-person":
+      case "cancelling":
+      case "handing-off":
+      case "completed":
+      case "cancelled":
+      case "handed-off":
+        return false
+      default:
+        throw new Error(`Unknown agent task state: ${JSON.stringify(state satisfies never)}`)
+    }
+  }
+
+  static taskKeyOf(target: TerminalTarget, task: Parameters<typeof TabControlTask.keyOf>[1]): string
+  {
+    const key = TabControlTask.keyOf(target.sessionId, task)
     if (target.kind === "local") return key
     else if (target.kind === "remote") return SessionWorkspaceKeys.of(target, key)
     else throw new Error(`Unknown task target: ${JSON.stringify(target satisfies never)}`)
+  }
+
+  private static taskKey(sessionId: string, task: Parameters<typeof TabControlTask.keyOf>[1], context: NodeContext): string
+  {
+    return SessionsTreeModel.taskKeyOf({ ...context.options.target, sessionId }, task)
+  }
+
+  /** A task whose id a session record holds was handed to that terminal: the session's own row stands for it. */
+  private static agentTasksOf(sessionId: string, context: NodeContext): readonly AgentTaskInfo[]
+  {
+    return (context.agentTasks.get(sessionId) ?? []).filter((task) => !context.byId.has(task.taskId))
   }
 
   private static keepsTask(key: string, running: boolean, endedAt: number | null, context: NodeContext): boolean
@@ -946,9 +1041,13 @@ export class SessionsTreeModel
     return true
   }
 
+  /**
+   * An svn step of a Finish, Discard or UPDATE never gets a row: one action runs an svn command per
+   * external for a few seconds each, and every row that came and went moved the tree under the mouse.
+   */
   private static scriptHistoryOf(sessionId: string, runs: readonly ScriptRunNode[], context: NodeContext): readonly ScriptRunNode[]
   {
-    return runs.filter((run) => !run.row && SessionsTreeModel.keepsTask(
+    return runs.filter((run) => !run.row && run.scriptId !== "svn" && SessionsTreeModel.keepsTask(
       SessionsTreeModel.taskKey(sessionId, { kind: "script", runId: run.runId }, context),
       run.state === "running", run.endedAt ?? null, context))
   }
@@ -1043,7 +1142,8 @@ export class SessionsTreeModel
     return nodes.map((node): TreeNode =>
     {
       const id = SessionsTreeModel.namespaced(node.id, options)
-      const group = node.kind === "session" ? node.group : assignments?.get(id) ?? inherited
+      const group = node.kind === "session" ? node.group
+        : assignments?.get(id) ?? inherited
       const children = SessionsTreeModel.decorate(node.children, options, assignments, group)
       if (node.kind === "category")
         return {
@@ -1071,7 +1171,7 @@ export class SessionsTreeModel
         }
       }
       else
-        throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)
+        throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
     })
   }
 
@@ -1210,5 +1310,65 @@ export class SessionsTreeModel
     if (left.length !== right.length)
       return false
     return left.every((node, index) => node === right[index])
+  }
+}
+
+/**
+ * Ended agent tasks (`interrupted`, `failed`, `result-invalid`) the person closed in the sessions
+ * tree, keyed by task key -> `endedAt` stamp so a later Continue and second end reappears.
+ */
+export class ClosedAgentTasks
+{
+  static readonly storageKeyConst = "jamat:closed-agent-tasks"
+  static readonly maxEntriesConst = 500
+
+  static read(storage: Pick<Storage, "getItem"> | null = ClosedAgentTasks.defaultStorage()): ReadonlyMap<string, number>
+  {
+    if (storage === null) return new Map()
+    try
+    {
+      const raw = storage.getItem(ClosedAgentTasks.storageKeyConst)
+      if (raw === null) return new Map()
+      const parsed: unknown = JSON.parse(raw)
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return new Map()
+      const result = new Map<string, number>()
+      for (const [key, value] of Object.entries(parsed))
+        if (typeof value === "number" && Number.isFinite(value)) result.set(key, value)
+      return result
+    }
+    catch
+    {
+      return new Map()
+    }
+  }
+
+  static close(
+    current: ReadonlyMap<string, number>,
+    key: string,
+    stamp: number,
+    storage: Pick<Storage, "setItem"> | null = ClosedAgentTasks.defaultStorage(),
+  ): ReadonlyMap<string, number>
+  {
+    if (current.get(key) === stamp) return current
+    const next = new Map(current)
+    next.set(key, stamp)
+    const trimmed = ClosedAgentTasks.trim(next)
+    if (storage !== null)
+      try { storage.setItem(ClosedAgentTasks.storageKeyConst, JSON.stringify(Object.fromEntries(trimmed))) }
+      catch { /* storage unavailable or full; in-memory close still holds */ }
+    return trimmed
+  }
+
+  private static trim(entries: Map<string, number>): ReadonlyMap<string, number>
+  {
+    if (entries.size <= ClosedAgentTasks.maxEntriesConst) return entries
+    const kept = [...entries.entries()].sort((left, right) => right[1] - left[1]).slice(0, ClosedAgentTasks.maxEntriesConst)
+    return new Map(kept)
+  }
+
+  private static defaultStorage(): Storage | null
+  {
+    try { return typeof localStorage === "undefined" ? null : localStorage }
+    catch { return null }
   }
 }

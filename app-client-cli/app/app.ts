@@ -6,7 +6,7 @@ import { PassInbox, type PassEvent } from '../../lib-orchestrator/snapins/passIn
 import { PerfReportView } from '../../lib-orchestrator/perfMonitor/perfReportView'
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
 import { AccountBrokerAnswers } from '../../lib-orchestrator/agentAccounts/accountBrokerAnswer'
-import type { AccountBrokerAnswer, AccountBrokerCliReason, AccountBrokerPurpose, AccountUsageCounts, AccountUsageReportResult } from '../../lib-orchestrator/agentAccounts/accountBrokerApi.types'
+import type { AccountBrokerAnswer, AccountBrokerCliReason, AccountBrokerProvider, AccountBrokerPurpose, AccountUsageCounts, AccountUsageReportResult } from '../../lib-orchestrator/agentAccounts/accountBrokerApi.types'
 
 import type {
   RemoteControlCatalogEntryDto,
@@ -63,6 +63,8 @@ import { CommitMessageFile } from './commitMessageFile'
 import { CommitAsideLauncher, type CommitAsideRequest } from './commitAsideLauncher'
 import { CommitStatusReader } from './commitStatusReader'
 import { ScriptRunReader } from './scriptRunReader'
+import { FilePull } from './filePull'
+import { TimedSessionsCli, type TimedSessionsCliPlan } from './timedSessionsCli'
 
 export interface AppClientCliClientPort {
   execute(request: RemoteControlRequestUnion, signal?: AbortSignal): Promise<RemoteControlResponse>
@@ -103,8 +105,8 @@ type AppClientCliPlan =
   | CommitPlan
   | { kind: 'pass'; directory: string; event?: PassEvent }
   | { kind: 'perf'; since: number }
-  | { kind: 'pick'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose }
-  | { kind: 'report'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose; accountId: string; models: Record<string, AccountUsageCounts> }
+  | { kind: 'pick'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose; providers?: readonly AccountBrokerProvider[] }
+  | { kind: 'report'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose; accountId: string; provider?: AccountBrokerProvider; models: Record<string, AccountUsageCounts> }
   | { kind: 'commit-status'; id: string; wait: boolean; timeoutMs: number }
   | {
       kind: 'request'
@@ -116,11 +118,14 @@ type AppClientCliPlan =
       scriptWaitMs?: number
       /** `sessions scripts run --kind service`: watch the service through its settle window. */
       serviceSettle?: true
+      /** `files pull`: where the listed files are written, and whether existing ones are replaced. */
+      pull?: { to: string; overwrite: boolean }
     }
   | { kind: 'local'; request: RemoteControlLocalRequestUnion }
   | { kind: 'events'; afterRevision?: number }
   | { kind: 'operation'; request: RemoteControlRequest<'system.operations'>; name: string }
   | { kind: 'call'; operation: string; body: unknown; requestId: string; operationId: string | null }
+  | TimedSessionsCliPlan
 
 interface CommitPlan {
   kind: 'commit'
@@ -277,6 +282,8 @@ export class AppClientCli {
           return await this.waitScriptRun(client, response, plan.scriptWaitMs)
         if (plan.serviceSettle && response.ok)
           return await this.settleServiceRun(client, response)
+        if (plan.pull !== undefined && response.ok && remoteEndpointId !== null && canonical.value.operation === 'files.list')
+          return await this.pullFiles(client, remoteEndpointId, response, canonical.value.body.session, plan.pull)
         if (plan.request.operation === 'tabs.cancelCommit' && response.ok
           && !AppClientCli.closedCancel(response.value, plan.request.body.commitSessionId)) {
           if (!RemoteControlCapabilities.of(descriptor.value).includes('tabs.commitStatus'))
@@ -321,6 +328,12 @@ export class AppClientCli {
           body: plan.body,
         } as RemoteControlRequestUnion
         const response = await client.execute(request)
+        this.write(response)
+        return AppClientCli.exitCode(response.ok ? null : response.error.code)
+      } else if (plan.kind === 'timed-sessions') {
+        if (!RemoteControlCapabilities.of(descriptor.value).includes(plan.operation))
+          return this.finishFailure(plan, { code: 'unavailable', detail: `${plan.operation} is not exposed by this AppClientUI` })
+        const response = await TimedSessionsCli.execute(plan, client, this.deps, AppClientCli.agentChoiceProblem)
         this.write(response)
         return AppClientCli.exitCode(response.ok ? null : response.error.code)
       } else if (plan.kind === 'events') {
@@ -452,7 +465,13 @@ export class AppClientCli {
       const operation: string = 'accounts.report'
       const response = await this.deps.client(descriptor.value, { timeoutMilliseconds: AppClientCli.pickDeadlineMsConst }).execute({
         protocol: RemoteControlConst.protocol, requestId: this.deps.requestId(), operationId: this.deps.operationId(), operation,
-        body: { caller: plan.caller, purpose: plan.purpose, accountId: plan.accountId, models: plan.models } } as unknown as RemoteControlRequestUnion, signal)
+        body: {
+          caller: plan.caller,
+          purpose: plan.purpose,
+          accountId: plan.accountId,
+          ...(plan.provider === undefined ? {} : { provider: plan.provider }),
+          models: plan.models,
+        } } as unknown as RemoteControlRequestUnion, signal)
       if (response.ok) return { recorded: true }
       return { recorded: false, reason: response.error.code === 'timeout' ? 'timeout' : 'error' }
     } catch { return { recorded: false, reason: 'error' } }
@@ -463,17 +482,31 @@ export class AppClientCli {
       const descriptor = await this.deps.discover(config)
       if (!descriptor.ok) return AccountBrokerAnswers.main(AppClientCli.pickReasonsConst[descriptor.error.code])
       if (!RemoteControlCapabilities.of(descriptor.value).includes('accounts.pick')) return AccountBrokerAnswers.main('unsupported')
+      const client = this.deps.client(descriptor.value, { timeoutMilliseconds: AppClientCli.pickDeadlineMsConst })
       const operation: string = 'accounts.pick'
-      const response = await this.deps.client(descriptor.value, { timeoutMilliseconds: AppClientCli.pickDeadlineMsConst }).execute({
+      const execute = (withProviders: boolean) => client.execute({
         protocol: RemoteControlConst.protocol, requestId: this.deps.requestId(), operationId: this.deps.operationId(), operation,
-        body: { caller: plan.caller, purpose: plan.purpose } } as unknown as RemoteControlRequestUnion, signal)
+        body: { caller: plan.caller, purpose: plan.purpose, ...(withProviders && plan.providers !== undefined ? { providers: plan.providers } : {}) },
+      } as unknown as RemoteControlRequestUnion, signal)
+      let response = await execute(true)
+      // An older Jamat rejects `providers` on its strict v1 body with `invalid-request`; retry once without it.
+      if (!response.ok && response.error.code === 'invalid-request' && plan.providers !== undefined)
+        response = await execute(false)
       if (response.ok && AccountBrokerAnswers.is(response.value)) return response.value
       return AccountBrokerAnswers.main(!response.ok && response.error.code === 'timeout' ? 'timeout' : 'error')
     } catch { return AccountBrokerAnswers.main('error') }
   }
 
   private pickPlan(args: CliArguments): AppClientCliPlan {
-    return { kind: 'pick', args, ...this.brokerCaller(args) }
+    const caller = this.brokerCaller(args)
+    const rawProviders = args.option('--providers')
+    if (rawProviders === null) return { kind: 'pick', args, ...caller }
+    const parts = rawProviders.split(',')
+    if (parts.length === 0 || !parts.every(AccountBrokerAnswers.isProvider))
+      throw new AppClientCliError('invalid-request', `--providers must be a comma-separated list of ${AccountBrokerAnswers.providersConst.join(', ')}`)
+    if (new Set(parts).size !== parts.length)
+      throw new AppClientCliError('invalid-request', '--providers must not repeat a provider')
+    return { kind: 'pick', args, ...caller, providers: parts }
   }
 
   /** Arguments first, then stdin, all before discovery: a malformed report is a usage error. */
@@ -482,13 +515,26 @@ export class AppClientCli {
     const accountId = args.required('--account')
     if (!AccountBrokerAnswers.callerPatternConst.test(accountId))
       throw new AppClientCliError('invalid-request', '--account must be 1 to 64 characters of A-Z a-z 0-9 . _ -')
+    const rawProvider = args.option('--provider')
+    let provider: AccountBrokerProvider | undefined
+    if (rawProvider !== null) {
+      if (!AccountBrokerAnswers.isProvider(rawProvider))
+        throw new AppClientCliError('invalid-request', `--provider must be one of ${AccountBrokerAnswers.providersConst.join(', ')}`)
+      // Omit the default `claude` member so older strict v1 instances keep accepting Claude reports.
+      switch (rawProvider) {
+        case 'claude': break
+        case 'antigravity':
+        case 'codex': provider = rawProvider; break
+        default: throw new Error(`Unknown broker provider: ${JSON.stringify(rawProvider)}`)
+      }
+    }
     let result: unknown
     try { result = JSON.parse(this.deps.readStdin()) }
     catch (error) { throw new AppClientCliError('invalid-request', `stdin must hold Claude's result JSON: ${ErrorText.of(error)}`) }
     const models = AccountBrokerAnswers.usageModels(result)
     if (models === null)
       throw new AppClientCliError('invalid-request', `stdin must hold modelUsage with 1 to ${AccountBrokerAnswers.maxModelsConst} models and whole token counts`)
-    return { kind: 'report', args, ...caller, accountId, models }
+    return { kind: 'report', args, ...caller, accountId, ...(provider === undefined ? {} : { provider }), models }
   }
 
   private brokerCaller(args: CliArguments): { caller: string; purpose: AccountBrokerPurpose } {
@@ -528,6 +574,68 @@ export class AppClientCli {
         name: args.required('--operation'),
       }
     if (args.command.startsWith('todos ')) return this.todosPlan(args)
+    if (args.command.startsWith('timed-sessions ')) return TimedSessionsCli.plan(args, this.deps)
+    if (args.command === 'app restart')
+      return { kind: 'call', operation: 'app.restart', body: {}, requestId: this.deps.requestId(), operationId: args.option('--operation-id') }
+    if (args.command === 'tickets open') {
+      const named = (option: '--stage' | '--mode' | '--agent' | '--model' | '--effort', field: string) => {
+        const value = args.option(option)
+        return value === null ? {} : { [field]: value }
+      }
+      return { kind: 'call', operation: 'tickets.open', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { url: args.required('--url'), ...named('--stage', 'stage'), ...named('--mode', 'isolation'), ...named('--agent', 'agent'),
+          ...named('--model', 'model'), ...named('--effort', 'effort') } }
+    }
+    if (args.command === 'tickets close')
+      return { kind: 'call', operation: 'tickets.close', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { session: this.selfOrSelector(args) } }
+    if (args.command === 'plans attempts')
+      return { kind: 'call', operation: 'plans.attempts', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { path: resolve(this.deps.cwd(), args.required('--path')) } }
+    if (args.command === 'plans watch') {
+      const clear = args.has('--clear')
+      const notifySession = args.option('--notify-session')
+      const notifyText = args.option('--notify-text')
+      if (clear && (notifySession !== null || notifyText !== null))
+        throw new AppClientCliError('invalid-request', '--clear cannot be combined with --notify-session or --notify-text')
+      if (!clear && (notifySession === null) !== (notifyText === null))
+        throw new AppClientCliError('invalid-request', '--notify-session and --notify-text must be provided together')
+      if (!clear && notifySession === null)
+        throw new AppClientCliError('invalid-request', 'plans watch needs --notify-session and --notify-text, or --clear')
+      return { kind: 'call', operation: 'plans.watch', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { path: resolve(this.deps.cwd(), args.required('--path')),
+          ...(clear ? { clear: true as const } : { sessionId: notifySession!, text: notifyText! }) } }
+    }
+    if (args.command === 'plans open') {
+      const named = (option: '--label' | '--number' | '--mode' | '--agent' | '--model' | '--effort', field: string) => {
+        const value = args.option(option)
+        return value === null ? {} : { [field]: value }
+      }
+      const kind = args.option('--kind') ?? 'plan'
+      if (kind !== 'plan' && kind !== 'task') throw new AppClientCliError('invalid-request', '--kind must be plan or task')
+      let caller: string | null = null
+      if (args.has('--exclude-self')) {
+        if (args.option('--mode') !== 'wc') throw new AppClientCliError('invalid-request', '--exclude-self belongs to a WC start: add --mode wc')
+        const self = SelfSession.of(this.deps.env)
+        if (self === null) throw new AppClientCliError('invalid-request', "--exclude-self needs JAMAT_V3_SESSION_ID, which only a Jamat session's terminal has")
+        caller = self.sessionId
+      }
+      const items = args.option('--items')
+      const owner = args.option('--owner')
+      const tickets = args.values('--ticket').map((raw) => {
+        const equals = raw.indexOf('=')
+        const ref = equals > 0 ? raw.slice(0, equals).trim() : ''
+        const ids = equals > 0 ? AppClientCli.itemIds(raw.slice(equals + 1)) : []
+        if (!ref || ids.length === 0) throw new AppClientCliError('invalid-request', '--ticket must be <owner/repo#N>=<id,id>')
+        return { ref, items: ids }
+      })
+      return { kind: 'call', operation: 'plans.open', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { kind, path: resolve(this.deps.cwd(), args.required('--path')), title: args.required('--title'),
+          ...(owner === null ? {} : { owner: resolve(this.deps.cwd(), owner) }), ...(items === null ? {} : { items: AppClientCli.itemIds(items) }),
+          ...(tickets.length === 0 ? {} : { tickets }),
+          ...named('--label', 'label'), ...named('--number', 'number'), ...named('--mode', 'isolation'), ...named('--agent', 'agent'),
+          ...named('--model', 'model'), ...named('--effort', 'effort'), ...(caller === null ? {} : { caller }) } }
+    }
     if (args.command === 'call') {
       const bodyText = args.option('--body')
       const bodyFile = args.option('--body-file')
@@ -715,6 +823,11 @@ export class AppClientCli {
       const choice = args.required('--choice')
       if (choice !== 'commit' && choice !== 'discard' && choice !== 'keep')
         throw new AppClientCliError('invalid-request', '--choice must be commit, discard or keep')
+      const ending = args.option('--ending')
+      if (ending !== null && ending !== 'remove' && ending !== 'keep' && ending !== 'continue')
+        throw new AppClientCliError('invalid-request', '--ending must be remove, keep or continue')
+      if (ending !== null && choice !== 'commit')
+        throw new AppClientCliError('invalid-request', '--ending goes with --choice commit')
       if (args.has('--agent') && choice !== 'commit')
         throw new AppClientCliError('invalid-request', '--agent goes with --choice commit: it starts the merger for the conflicts that are left')
       if (args.has('--refresh-preparation') && (choice !== 'commit' || args.has('--agent')))
@@ -730,6 +843,7 @@ export class AppClientCli {
           {
             session: this.selfOrSelector(args),
             choice,
+            ...(ending === null ? {} : { ending }),
             ...(reason === null ? {} : { reason }),
             ...(acknowledgeSetup === null ? {} : { acknowledgeSetup }),
             ...(args.has('--confirm-working') ? { confirmWorking: true as const } : {}),
@@ -817,6 +931,19 @@ export class AppClientCli {
         this.operationId(args),
       ))
     }
+    else if (args.command === 'sessions items') {
+      const items = args.option('--items')
+      const path = args.option('--path')
+      if (!args.has('--set') && (items !== null || path !== null))
+        throw new AppClientCliError('invalid-request', '--items and --path belong to sessions items --set')
+      if (args.has('--set') && items === null) throw new AppClientCliError('invalid-request', 'sessions items --set needs --items')
+      return { kind: 'call', operation: 'sessions.items', requestId, operationId: args.option('--operation-id'),
+        body: { sessionId: this.itemsSession(args),
+          ...(args.has('--set') ? { set: { ids: AppClientCli.itemIds(items!), ...(path === null ? {} : { path: resolve(this.deps.cwd(), path) }) } } : {}) } }
+    }
+    else if (args.command === 'sessions deliver')
+      return { kind: 'call', operation: 'sessions.deliver', requestId, operationId: args.option('--operation-id'),
+        body: { sessionId: this.itemsSession(args), items: AppClientCli.itemIds(args.required('--items')) } }
     else if (args.command === 'sessions note') {
       const note = args.option('--note')
       const clear = args.has('--clear')
@@ -894,9 +1021,15 @@ export class AppClientCli {
       const message = messageFile === null ? args.option('--message') : this.deps.readMessage(messageFile)
       if (message === null) throw new AppClientCliError('invalid-request', 'commit propose needs --message or --message-file')
       if (!message.trim()) throw new AppClientCliError('invalid-request', 'The proposed commit message is empty')
+      const actionsFile = args.option('--actions-file')
+      const actions = actionsFile === null ? null : this.actionsOf(actionsFile)
+      const ending = args.option('--ending')
+      if (ending !== null && ending !== 'remove' && ending !== 'keep' && ending !== 'continue')
+        throw new AppClientCliError('invalid-request', '--ending must be remove, keep or continue')
       return this.requestPlan(args, this.request(
           'sessions.proposeCommit',
-          { session: this.selfOrSelector(args), message: CommitMessageFile.validate(message), ...(args.option('--directory') === null ? {} : { directory: args.option('--directory')! }) },
+          { session: this.selfOrSelector(args), message: CommitMessageFile.validate(message), ...(args.option('--directory') === null ? {} : { directory: args.option('--directory')! }),
+            ...(actions === null ? {} : { actions }), ...(ending === null ? {} : { ending }) },
           requestId,
           this.operationId(args),
         ))
@@ -910,6 +1043,14 @@ export class AppClientCli {
           requestId,
           this.operationId(args),
         ))
+    else if (args.command === 'files pull') {
+      if (args.option('--computer') === null)
+        throw new AppClientCliError('invalid-request', 'files pull copies from another computer; name it with --computer')
+      return {
+        ...this.requestPlan(args, this.request('files.list', { session: this.selector(args), path: args.required('--path') }, requestId)),
+        pull: { to: resolve(this.deps.cwd(), args.required('--to')), overwrite: args.has('--overwrite') },
+      }
+    }
     else if (args.command === 'tabs open-file')
       return this.requestPlan(args, this.request(
           'tabs.openFile',
@@ -1032,6 +1173,13 @@ export class AppClientCli {
       || input.some((path: unknown) => typeof path !== 'string' || !path.trim() || /[\0\r\n]/.test(path)))
       throw new AppClientCliError('invalid-request', '--paths-file must contain a JSON array of 1 to 2000 conflicted paths as sessions conflicts lists them')
     return input as string[]
+  }
+
+  /** The commit actions of `commit propose`: a JSON array the client checks against each kind. */
+  private actionsOf(file: string): unknown[] {
+    const parsed = this.deps.readJson(file)
+    if (!Array.isArray(parsed)) throw new AppClientCliError('invalid-request', '--actions-file must contain a JSON array of commit actions')
+    return parsed
   }
 
   private commitId(args: CliArguments): string {
@@ -1369,7 +1517,8 @@ export class AppClientCli {
       throw new AppClientCliError(
         'invalid-request',
         '--number on a create must be a reference id of 1-3 letters + 1-6 digits (optionally with '
-        + 'a hyphenated sub-unit of 1-2 digits and up to 2 letters), such as i34, U9, or F1-9. '
+        + 'a hyphenated sub-unit of 1-2 digits and up to 2 letters), such as i34, U9, or F1-9, or a dated '
+        + 'source id such as p261208-003e, p261208-003e.T2 or t261208-002e. '
         + "In a catalog project it pairs with the project's session number as NNN-i34 or NNN-F1-9",
       )
     return value
@@ -1440,7 +1589,7 @@ export class AppClientCli {
     if (number !== null && SessionTitle.isSelectorNumber(number)) return { kind: 'number', number }
     throw new AppClientCliError(
       'invalid-request',
-      '--number must be a session number such as 014, a reference id such as i34 or F1-9, or '
+      '--number must be a session number such as 014, a reference id such as i34, F1-9 or p261208-003e.T2, or '
       + 'their hyphenated combination (e.g. 218-i34, 148-F1-9, 014-015)',
     )
   }
@@ -1486,12 +1635,45 @@ export class AppClientCli {
     return call('projectTodos.apply', { ...address, operation })
   }
 
+  /** The session of an items command: `--self`, or `--session-id` for a person acting on a worker. */
+  private itemsSession(args: CliArguments): string {
+    const explicit = args.option('--session-id')
+    if (args.has('--self') === (explicit !== null))
+      throw new AppClientCliError('invalid-request', `${args.command} needs exactly one of --self and --session-id`)
+    if (explicit !== null) return explicit
+    const self = SelfSession.of(this.deps.env)
+    if (self === null)
+      throw new AppClientCliError('invalid-request', `--self needs JAMAT_V3_SESSION_ID, which only a Jamat session's terminal has; name the session for ${args.command}`)
+    return self.sessionId
+  }
+
+  /** A comma list of item ids; an empty value is the empty list. Jamat checks each id. */
+  private static itemIds(value: string): string[] {
+    return value.split(',').map((id) => id.trim()).filter((id) => id !== '')
+  }
+
   private selfOrSelector(args: CliArguments): RemoteControlSessionSelector {
     if (!args.has('--self')) return this.selector(args)
     const self = SelfSession.of(this.deps.env)
     if (self === null)
       throw new AppClientCliError('invalid-request', `--self needs JAMAT_V3_SESSION_ID, which only a Jamat session's terminal has; name the session for ${args.command}`)
     return { kind: 'sessionId', sessionId: self.sessionId }
+  }
+
+  private async pullFiles(
+    client: AppClientCliClientPort,
+    remoteEndpointId: string,
+    listed: Extract<RemoteControlResponse, { ok: true }>,
+    session: RemoteControlSessionSelector,
+    pull: { to: string; overwrite: boolean },
+  ): Promise<number> {
+    const result = await new FilePull({
+      read: (chunk) => client.executeRemote(remoteEndpointId, this.request('files.read', { session, ...chunk }, this.deps.requestId())),
+    }).pull(listed.value, pull.to, pull.overwrite)
+    const outcome = result.ok ? FilePull.outcomeOf(result.value) : result
+    const ids = { protocol: listed.protocol, requestId: listed.requestId, operation: listed.operation, operationId: listed.operationId }
+    this.write(outcome.ok ? { ...ids, ok: true, value: outcome.value } : { ...ids, ok: false, error: outcome.error })
+    return AppClientCli.exitCode(outcome.ok ? null : outcome.error.code)
   }
 
   private async waitScriptRun(
@@ -1584,6 +1766,7 @@ export class AppClientCli {
       || request.operation === 'sessions.stopScript'
       || request.operation === 'tabs.open'
       || request.operation === 'tabs.openFile'
+      || request.operation === 'files.list'
       || request.operation === 'tabs.openCommit'
       || request.operation === 'terminal.peek'
       || request.operation === 'terminal.send'
@@ -1643,6 +1826,7 @@ export class AppClientCli {
     request: RemoteControlRequestUnion,
   ): { option: string; operation: RemoteControlOperation }[] {
     const features: { option: string; operation: RemoteControlOperation }[] = []
+    if (request.operation === 'files.list') features.push({ option: 'files pull', operation: 'files.read' })
     if (request.operation === 'sessions.create') {
       const spec = request.body.spec
       if (spec.parent !== undefined) features.push({ option: '--parent-session', operation: 'sessions.children' })
@@ -1863,6 +2047,7 @@ export class AppClientCli {
     'sessions.resolveConflicts',
     'sessions.solveWithAgent',
     'sessions.backToWork',
+    'files.list',
   ]
 
   private static readonly deliverMarginMillisecondsConst = 5_000

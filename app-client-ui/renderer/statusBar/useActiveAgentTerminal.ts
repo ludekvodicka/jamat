@@ -69,14 +69,25 @@ export class ActiveAgentTerminals
   ): ActiveAgentTerminal | null
   {
     if (reading === null) return null
+    const info = ActiveAgentTerminals.infoOf(reading, snapshot, remote)
+    if (info === null)
+      return null
+    const endpointId = TerminalTargetCodec.endpointOf(reading.target)
+    const agent = ActiveAgentTerminals.agentOf(info)
+    return agent === null ? null : { ...agent, ...(endpointId ? { remoteEndpointId: endpointId } : {}) }
+  }
+
+  /** The record of the tab in front, from this window's snapshot or its connected peer's; null when neither has it. */
+  static infoOf(
+    reading: ActiveTerminalReading,
+    snapshot: SessionsSnapshot | null,
+    remote?: RemoteConnectionsSnapshot | null,
+  ): SessionInfo | null
+  {
     const endpointId = TerminalTargetCodec.endpointOf(reading.target)
     const endpoint = endpointId === null ? null : remote?.outbound.find((entry) => entry.remoteEndpointId === endpointId)
     const source = endpointId === null ? snapshot : endpoint?.status === "connected" ? endpoint.sessions : null
-    const info = source?.sessions.find((session) => session.sessionId === reading.target.sessionId)
-    if (info === undefined)
-      return null
-    const agent = ActiveAgentTerminals.agentOf(info)
-    return agent === null ? null : { ...agent, ...(endpointId ? { remoteEndpointId: endpointId } : {}) }
+    return source?.sessions.find((session) => session.sessionId === reading.target.sessionId) ?? null
   }
 
   private static agentOf(info: SessionInfo): ActiveAgentTerminal | null

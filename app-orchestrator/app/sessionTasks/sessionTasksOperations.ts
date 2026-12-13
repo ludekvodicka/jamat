@@ -7,6 +7,7 @@ import { RemoteControlZod } from '../../../lib-orchestrator/remoteControl/remote
 import type { SessionManager } from '../../../lib-orchestrator/sessionManager/sessionManager'
 import type { SessionTasks } from '../../../lib-orchestrator/sessionTasks/sessionTasks'
 import type {
+  SessionRunningWork,
   SessionShellOutput,
   SessionSubagentTranscript,
   SessionTaskListing,
@@ -155,7 +156,8 @@ export class SessionTasksOperations {
       const run = this.scriptsOf(sessionId)?.runs.find((run) => run.runId === task.runId)
       if (!run) throw new Error('Source script run is no longer retained')
       title = run.title
-    } else throw new Error(`Unknown source task: ${JSON.stringify(task satisfies never)}`)
+    } else if (task.kind === 'agent-task') throw new Error('An agent task is not a source task view')
+    else throw new Error(`Unknown source task: ${JSON.stringify(task satisfies never)}`)
     return { key: TabControlTask.keyOf(sessionId, task), sessionId, task, title: title.slice(0, 400) }
   }
 
@@ -172,6 +174,22 @@ export class SessionTasksOperations {
       nativeSessionId: context.value.nativeSessionId,
       startedAt: context.value.startedAt,
     }, this.parentOf(sessionId))
+  }
+
+  /**
+   * What runs inside a session now, for the work-state monitor of `SessionManager`. The monitor asks
+   * only while the agent's screen shows work, so the parent counts as busy: an unsettled sub-agent
+   * is running then, not unfinished.
+   */
+  async runningWorkOf(sessionId: string): Promise<SessionRunningWork | null> {
+    const context = await AgentSessionContext.of(this.sessions, sessionId)
+    if (!context.ok) return null
+    return this.tasks.runningWork({
+      agentId: context.value.agentId,
+      cwd: context.value.cwd,
+      nativeSessionId: context.value.nativeSessionId,
+      startedAt: context.value.startedAt,
+    }, { live: true, busy: true, now: Date.now() })
   }
 
   async transcriptOf(

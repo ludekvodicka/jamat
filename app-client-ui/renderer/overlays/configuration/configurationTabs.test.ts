@@ -41,7 +41,7 @@ describe("app-client-ui/renderer/overlays/configuration/configurationTabs", () =
         ["window", 10],
       ])
     expect(ConfigurationTabs.flatten().map((descriptor) => descriptor.id)).toEqual([
-      "projects", "ui", "sessionGroups", "snapins", "agents", "accounts", "versioning", "worktrees",
+      "projects", "ui", "sessionGroups", "snapins", "snapins-general", "snapins-tickets", "snapins-trackers", "snapins-plans", "snapins-review-todos", "snapins-perf-stalls", "agents", "accounts", "versioning", "worktrees",
       "remarkable", "remarkableConnection", "remarkableStorage",
       "remoteControl", "remoteControlThisComputer", "remoteControlConnect",
       "remoteControlConnections",
@@ -84,7 +84,7 @@ describe("app-client-ui/renderer/overlays/configuration/configurationTabs", () =
   it("answers a group with its first screen and a screen with itself", () =>
   {
     expect(ConfigurationTabs.screens().map((screen) => screen.id)).toEqual([
-      "projects", "ui", "sessionGroups", "snapins", "agents", "accounts", "versioning", "worktrees",
+      "projects", "ui", "sessionGroups", "snapins-general", "snapins-tickets", "snapins-trackers", "snapins-plans", "snapins-review-todos", "snapins-perf-stalls", "agents", "accounts", "versioning", "worktrees",
       "remarkableConnection", "remarkableStorage",
       "remoteControlThisComputer", "remoteControlConnect", "remoteControlConnections",
       "autolauncher", "window",

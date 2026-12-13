@@ -95,6 +95,17 @@ export class MdExtDirectives {
         hProperties: { className: ['mdext-details'] },
       }
     }
+    else if (name === 'diagram')
+      // The model fence stays the directive's child, so a reader without this renderer still sees it.
+      node.data = {
+        ...node.data,
+        hName: 'div',
+        hProperties: {
+          className: ['mdext-diagram-directive'],
+          dataDiagramSrc: node.attributes?.src ?? undefined,
+          dataDiagramKind: node.attributes?.kind ?? undefined,
+        },
+      }
     else node.data = { ...node.data, hName: 'div' }
   }
 

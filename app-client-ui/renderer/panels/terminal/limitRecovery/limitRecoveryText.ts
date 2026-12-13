@@ -5,7 +5,10 @@ import type {
 } from "../../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types"
 import { DurationFormat } from "../../../../shared/durationFormat"
 
-export interface LimitRecoveryButton { action: LimitRecoveryAction; label: string }
+/** `continueInClaude` is answered by this client, not by the orchestrator's recovery. */
+export type LimitRecoveryButtonAction = LimitRecoveryAction | "continueInClaude"
+
+export interface LimitRecoveryButton { action: LimitRecoveryButtonAction; label: string }
 
 export interface LimitRecoveryView {
   title: string
@@ -24,7 +27,11 @@ export class LimitRecoveryText
     return LimitRecoveryText.statesConst.includes(info.state)
   }
 
-  static of(info: SessionLimitRecoveryInfo, now: number): LimitRecoveryView
+  /**
+   * `continueInClaude`: a waiting session of another agent can hand its work to a new Claude session
+   * that reads its conversation, because no account of its own agent has quota.
+   */
+  static of(info: SessionLimitRecoveryInfo, now: number, continueInClaude = false): LimitRecoveryView
   {
     const limit = info.limit
     const title = `Account ${limit.account.label} reached its ${LimitRecoveryText.windowOf(limit.window)} limit`
@@ -53,7 +60,9 @@ export class LimitRecoveryText
             ? `Jamat continues when ${info.nextAccount.label} resets, in about ${DurationFormat.of(info.wakeAt - now)}.`
             : "No reset time is known yet; Jamat continues when an account has quota again.",
           ...(reset === null ? [] : [reset]),
-        ], buttons: [cancel] }
+          ...(continueInClaude
+            ? ["Continue in Claude opens a new Claude session that reads this conversation; this session then stops waiting."] : []),
+        ], buttons: continueInClaude ? [{ action: "continueInClaude", label: "Continue in Claude…" }, cancel] : [cancel] }
       case "failed":
         return { title, lines: [info.detail], buttons: [{ action: "dismiss", label: "Close" }] }
       default: throw new Error(`Unknown limit recovery state: ${JSON.stringify(info)}`)

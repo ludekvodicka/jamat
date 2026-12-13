@@ -73,4 +73,25 @@ describe('AccountUsageLog', () => {
     writeFileSync(directory, 'not a directory')
     await expect(new AccountUsageLog(directory).append(entry(Date.UTC(2026, 10, 21)))).rejects.toThrow()
   })
+
+  it('attributes rows without provider to claude, preserves antigravity after reload and skips unknown providers', async () => {
+    const directory = directoryOf()
+    const at = Date.UTC(2026, 11, 6, 18, 0, 0)
+    const log = new AccountUsageLog(directory)
+    await log.append(entry(at, { caller: 'ExampleApp', accountId: 'main', provider: 'antigravity',
+      models: { 'gemini-3-flash': { input: 10, output: 20, cacheRead: 30, cacheWrite: 0 } } }))
+    await log.append(entry(at + 1, { caller: 'LegacyApp', accountId: 'work' }))
+    const file = join(directory, '2026-12.jsonl')
+    writeFileSync(file, `${readFileSync(file, 'utf8')}${JSON.stringify({ ...entry(at + 2), provider: 'bogus' })}\n`)
+    const reloaded = await new AccountUsageLog(directory).buckets()
+    expect(reloaded).toEqual({
+      buckets: [
+        { ...localDay(at), projectKey: 'third-party/ExampleApp', agentId: 'antigravity', accountId: 'main', model: 'gemini-3-flash',
+          input: 10, output: 20, cacheRead: 30, cacheWrite: 0 },
+        { ...localDay(at + 1), projectKey: 'third-party/LegacyApp', agentId: 'claude', accountId: 'work', model: 'claude-opus-5-5',
+          input: 3, output: 40, cacheRead: 600, cacheWrite: 9_000 },
+      ],
+      labels: { 'third-party/ExampleApp': 'ExampleApp (3rd party)', 'third-party/LegacyApp': 'LegacyApp (3rd party)' },
+    })
+  })
 })

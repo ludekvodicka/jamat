@@ -6,6 +6,13 @@ export default defineConfig({
   oxc: { jsx: { runtime: "automatic" } },
   resolve: {
     dedupe: [
+      "@codemirror/commands",
+      "@codemirror/language",
+      "@codemirror/language-data",
+      "@codemirror/search",
+      "@codemirror/state",
+      "@codemirror/view",
+      "@lezer/highlight",
       "@testing-library/react",
       "@viz-js/viz",
       "dockview",

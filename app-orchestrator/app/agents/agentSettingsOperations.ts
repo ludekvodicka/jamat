@@ -30,7 +30,7 @@ export class AgentSettingsOperations {
     const op = registry.registrar<AppOperationMap>()
     op('agentSettings.get', {
       kind: 'read',
-      description: 'The agents section: model, effort, yolo and auto-compact per agent, and the process priority of agent sessions.',
+      description: 'The agents section: model, effort, yolo and auto-compact per agent, the process priority of agent sessions, and the optional agentLanguage.',
       input: z.strictObject({}),
       run: async () => ({ ok: true, value: this.configStore.readSection(AgentSettingsSection.spec) }),
     })

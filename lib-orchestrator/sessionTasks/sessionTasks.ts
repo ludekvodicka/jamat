@@ -19,6 +19,7 @@ import {
   SessionTasksSourceCodex,
 } from './codex/sessionTasksSourceCodex'
 import type {
+  SessionRunningWork,
   SessionShellOutput,
   SessionShellRow,
   SessionSubagentRow,
@@ -52,6 +53,17 @@ interface ListedSource {
   rows: SessionSubagentRow[]
   unread: number
   shells: SessionShellRows
+  /** When the person last prompted the agent, from the shell scan; null when unknown. */
+  lastPromptAt: number | null
+  /** Whether the parent transcript resolved and was scanned for shells. */
+  shellsRead: boolean
+}
+
+/** A listing with the shell-scan metadata that only the work-state count reads. */
+interface ListedSession {
+  listing: SessionTaskListing
+  lastPromptAt: number | null
+  shellsRead: boolean
 }
 
 /**
@@ -118,11 +130,65 @@ export class SessionTasks {
     }
   }
 
+  /**
+   * The running rows of a listing, counted by what they start; null for a listing that has none to
+   * read. A plain command started at or after `lastPromptAt` is awaited: the agent started it in the
+   * current exchange and its CLI wakes the agent when it ends. With no prompt known, every running
+   * command is awaited, so missing evidence never reads idle.
+   */
+  static runningWorkOf(listing: SessionTaskListing, lastPromptAt: number | null): SessionRunningWork | null {
+    if (listing.kind !== 'tasks') return null
+    const work: SessionRunningWork = { agents: 0, agentShells: 0, servers: 0, awaitedCommands: 0, commands: 0 }
+    for (const row of listing.rows) {
+      if (row.state !== 'running') continue
+      if (row.kind === 'subagent') work.agents += 1
+      else if (row.kind !== 'shell') throw new Error(`Unknown session task row: ${JSON.stringify(row satisfies never)}`)
+      else if (row.runs === 'agent') work.agentShells += 1
+      else if (row.runs === 'server') work.servers += 1
+      else if (row.runs === 'command' || row.runs === undefined) {
+        if (lastPromptAt === null || row.startedAt >= lastPromptAt) work.awaitedCommands += 1
+        else work.commands += 1
+      }
+      else throw new Error(`Unknown shell command kind: ${JSON.stringify(row.runs satisfies never)}`)
+    }
+    return work
+  }
+
+  /**
+   * What runs inside the session now, for the work-state monitor. Null when the listing cannot say:
+   * a Codex listing reads no background terminals, a missing parent transcript cannot be scanned for
+   * shells, and a listing that failed has no rows.
+   */
+  async runningWork(context: SessionTasksContext, parent: SessionTaskParentState): Promise<SessionRunningWork | null> {
+    switch (context.agentId) {
+      case 'codex': return null
+      case 'claude':
+      case 'antigravity': {
+        const listed = await this.listed(context, parent)
+        if (!listed.shellsRead) return null
+        return SessionTasks.runningWorkOf(listed.listing, listed.lastPromptAt)
+      }
+      default: throw new Error(`Unknown session task agent: ${JSON.stringify(context.agentId satisfies never)}`)
+    }
+  }
+
   async list(context: SessionTasksContext, parent: SessionTaskParentState): Promise<SessionTaskListing> {
+    return (await this.listed(context, parent)).listing
+  }
+
+  private async listed(context: SessionTasksContext, parent: SessionTaskParentState): Promise<ListedSession> {
     if (!SessionTasks.idPatternConst.test(context.nativeSessionId))
-      return { kind: 'none', code: 'transcript-not-found', reason: 'the native session id is not a plain id' }
+      return {
+        listing: { kind: 'none', code: 'transcript-not-found', reason: 'the native session id is not a plain id' },
+        lastPromptAt: null,
+        shellsRead: false,
+      }
     if (context.agentId === 'codex' && context.startedAt === undefined)
-      return { kind: 'none', code: 'unreadable', reason: 'the session start is not known' }
+      return {
+        listing: { kind: 'none', code: 'unreadable', reason: 'the session start is not known' },
+        lastPromptAt: null,
+        shellsRead: false,
+      }
     let source: (files: readonly ProviderSubagentFileRef[]) => Promise<ListedSource>
     switch (context.agentId) {
       case 'claude': {
@@ -132,7 +198,12 @@ export class SessionTasks {
       }
       case 'codex': {
         const memo = SessionTasks.memoOf(this.codexMemos, context)
-        source = async (files) => ({ ...await this.codex.list(files, parent, memo), shells: SessionTasks.noShellsConst })
+        source = async (files) => ({
+          ...await this.codex.list(files, parent, memo),
+          shells: SessionTasks.noShellsConst,
+          lastPromptAt: null,
+          shellsRead: false,
+        })
         break
       }
       case 'antigravity': {
@@ -150,10 +221,18 @@ export class SessionTasks {
         nativeSessionId: context.nativeSessionId,
         since: context.startedAt ?? 0,
       }))
-      return SessionTasks.listing(listed.rows, listed.unread, listed.shells)
+      return {
+        listing: SessionTasks.listing(listed.rows, listed.unread, listed.shells),
+        lastPromptAt: listed.lastPromptAt,
+        shellsRead: listed.shellsRead,
+      }
     }
     catch (error) {
-      return { kind: 'none', code: 'unreadable', reason: `sub-agents unreadable: ${ErrorText.of(error)}` }
+      return {
+        listing: { kind: 'none', code: 'unreadable', reason: `sub-agents unreadable: ${ErrorText.of(error)}` },
+        lastPromptAt: null,
+        shellsRead: false,
+      }
     }
   }
 
@@ -180,6 +259,8 @@ export class SessionTasks {
           olderFinished: scanned.olderFinished,
           catchingUp: scanned.catchingUp,
         },
+      lastPromptAt: scanned?.lastPromptAt ?? null,
+      shellsRead: scanned !== null,
     }
   }
 
@@ -207,6 +288,8 @@ export class SessionTasks {
           olderFinished: scanned.olderFinished,
           catchingUp: scanned.catchingUp,
         },
+      lastPromptAt: scanned?.lastPromptAt ?? null,
+      shellsRead: scanned !== null,
     }
   }
 

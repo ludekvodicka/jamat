@@ -1,5 +1,4 @@
-import { describe, it } from "vitest";
-import { expect } from "chai";
+import { expect, describe, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DtoAutoUpdateStatus } from "../autoUpdate/common/autoUpdate.dto";
 import { AutoUpdateView } from "../autoUpdate/common/autoUpdateView";
@@ -18,29 +17,29 @@ describe("electron/autoUpdateWidgets/AutoUpdateIndicator", () =>
   it("renders the tone class and the label", () =>
   {
     const html = renderToStaticMarkup(<AutoUpdateIndicator update={controller({ running: "1.0.0", mode: "off", releasePage: false, state: { kind: "off", reason: "Development run" } })} onOpen={() => undefined} className="status-item" />);
-    expect(html).to.contain("auto-update-indicator auto-update-tone-muted status-item");
-    expect(html).to.contain("Updates off");
-    expect(html).to.contain("title=\"Development run\"");
-    expect(html).to.not.contain("Restart and install");
+    expect(html).toContain("auto-update-indicator auto-update-tone-muted status-item");
+    expect(html).toContain("Updates off");
+    expect(html).toContain("title=\"Development run\"");
+    expect(html).not.toContain("Restart and install");
   });
 
   it("shows Restart and install only when ready", () =>
   {
     const html = renderToStaticMarkup(<AutoUpdateIndicator update={controller({ running: "1.0.0", mode: "automatic", releasePage: false, state: { kind: "ready", release } })} onOpen={() => undefined} />);
-    expect(html).to.contain("auto-update-tone-ready");
-    expect(html).to.contain("Restart and install");
+    expect(html).toContain("auto-update-tone-ready");
+    expect(html).toContain("Restart and install");
   });
 
   it("renders nothing before the first status", () =>
   {
-    expect(renderToStaticMarkup(<AutoUpdateIndicator update={controller(null)} onOpen={() => undefined} />)).to.equal("");
+    expect(renderToStaticMarkup(<AutoUpdateIndicator update={controller(null)} onOpen={() => undefined} />)).toBe("");
   });
 
   it("renders only prefixed class names", () =>
   {
     const html = renderToStaticMarkup(<AutoUpdateIndicator update={controller({ running: "1.0.0", mode: "automatic", releasePage: true, state: { kind: "ready", release } })} onOpen={() => undefined} />);
     const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap(match => (match[1] ?? "").split(" "));
-    expect(classes).to.have.length.above(0);
-    expect(classes.filter(name => !name.startsWith("auto-update-"))).to.deep.equal([]);
+    expect(classes.length).toBeGreaterThan(0);
+    expect(classes.filter(name => !name.startsWith("auto-update-"))).toStrictEqual([]);
   });
 });

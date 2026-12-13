@@ -4,6 +4,12 @@ import { type WindowAppearance, WindowAppearanceLimits } from "../../../../../sh
 import { WindowInfoStore } from "../../../../shell/windowInfoStore"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import {
+  SettingsPage,
+  SettingsPageHeader,
+  SettingsRow,
+  SettingsSaveBar,
+} from "../../settingsPrimitives"
 import "./windowSettings.css"
 import { WindowPalette } from "./windowPalette"
 
@@ -19,6 +25,8 @@ export function WindowSettingsTab(props: ConfigurationTabProps): React.JSX.Eleme
   const nameId = useId()
   const palette = WindowPalette.read()
   const modified = !saving && !WindowSettingsTabState.equals(loaded, buffer)
+  const modifiedRef = useRef(modified)
+  modifiedRef.current = modified
 
   useEffect(() =>
   {
@@ -29,7 +37,8 @@ export function WindowSettingsTab(props: ConfigurationTabProps): React.JSX.Eleme
   {
     const appearance = WindowSettingsTabState.appearance()
     setLoaded(appearance)
-    setBuffer(appearance)
+    if (!modifiedRef.current)
+      setBuffer(appearance)
     setProblem(null)
   }), [])
 
@@ -50,63 +59,122 @@ export function WindowSettingsTab(props: ConfigurationTabProps): React.JSX.Eleme
     setSaving(false)
   }
 
+  const noneEntry = palette.find((entry) => entry.color === null)
+  const colorEntries = palette.filter((entry) => entry.color !== null)
+  const selectedName = palette.find((entry) => entry.color === buffer.color)?.name ?? "Default"
+  const previewTitle = buffer.name && buffer.name.trim().length > 0
+    ? `Jamat - ${buffer.name.trim()}`
+    : "Jamat"
+
   return (
-    <div className="jamat-configuration-window">
+    <SettingsPage
+      className="jamat-configuration-window"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Window"
+          title="Window"
+          description="Give this window a persistent name and titlebar accent color to tell workspaces apart."
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={modified}
+          saving={saving}
+          canSave={modified}
+          onDiscard={() => setBuffer(loaded)}
+          onSave={() => void save()}
+        />
+      )}
+    >
       {problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{problem}</p>
       )}
-      <ConfigurationSection title="Name">
-        <label className="jamat-configuration-window__label" htmlFor={nameId}>Window name</label>
-        <input
-          className="jamat-configuration-window__name"
-          disabled={saving}
-          id={nameId}
-          maxLength={WindowAppearanceLimits.nameCharacters}
-          type="text"
-          value={buffer.name ?? ""}
-          onChange={(event) => setBuffer({ ...buffer, name: event.currentTarget.value })}
-        />
-        <span className="jamat-configuration-window__hint">
-          Named windows remain available from the Window menu after they are closed.
+      <div
+        className="jamat-configuration-window__preview"
+        style={buffer.color === null ? undefined : { backgroundColor: buffer.color }}
+      >
+        <span className="jamat-configuration-window__preview-title">
+          <span className="jamat-configuration-window__preview-dot" aria-hidden="true" />
+          {previewTitle}
         </span>
+        <span className="jamat-configuration-window__preview-meta">
+          {`Preview · ${selectedName}`}
+        </span>
+      </div>
+      <ConfigurationSection title="Identity">
+        <SettingsRow
+          label="Window name"
+          htmlFor={nameId}
+          description="Named windows remain available from the Window menu after they are closed."
+        >
+          <input
+            className="jamat-settings-input jamat-configuration-window__name"
+            disabled={saving}
+            id={nameId}
+            maxLength={WindowAppearanceLimits.nameCharacters}
+            placeholder="Unnamed window"
+            type="text"
+            value={buffer.name ?? ""}
+            onChange={(event) => setBuffer({ ...buffer, name: event.currentTarget.value })}
+          />
+        </SettingsRow>
       </ConfigurationSection>
-      <ConfigurationSection title="Color">
+      <ConfigurationSection
+        title="Color"
+        description="Tints this window's chrome so multiple Jamat windows are recognizable at a glance."
+      >
         <div
           className="jamat-configuration-window__palette"
           role="radiogroup"
           aria-label="Window color"
         >
-          {palette.map((entry) => (
-            <button
-              aria-label={entry.name}
-              aria-checked={entry.color === buffer.color}
-              className={entry.color === buffer.color
-                ? "jamat-configuration-window__swatch jamat-configuration-window__swatch--selected"
-                : "jamat-configuration-window__swatch"}
-              disabled={saving}
-              key={entry.name}
-              role="radio"
-              style={entry.color === null ? undefined : { backgroundColor: entry.color }}
-              title={entry.name}
-              type="button"
-              onClick={() => setBuffer({ ...buffer, color: entry.color })}
-            >
-              {entry.color === null ? "None" : ""}
-            </button>
-          ))}
+          {noneEntry && (
+            <div className="jamat-configuration-window__palette-top">
+              <button
+                aria-label={noneEntry.name}
+                aria-checked={buffer.color === null}
+                className={buffer.color === null
+                  ? "jamat-configuration-window__none jamat-configuration-window__none--selected"
+                  : "jamat-configuration-window__none"}
+                disabled={saving}
+                role="radio"
+                title={noneEntry.name}
+                type="button"
+                onClick={() => setBuffer({ ...buffer, color: null })}
+              >
+                {buffer.color === null && <span aria-hidden="true">✓</span>}
+                <span>None (default)</span>
+              </button>
+            </div>
+          )}
+          <div className="jamat-configuration-window__grid">
+            {colorEntries.map((entry) =>
+            {
+              const selected = entry.color === buffer.color
+              return (
+                <button
+                  aria-label={entry.name}
+                  aria-checked={selected}
+                  className={selected
+                    ? "jamat-configuration-window__swatch jamat-configuration-window__swatch--selected"
+                    : "jamat-configuration-window__swatch"}
+                  disabled={saving}
+                  key={entry.name}
+                  role="radio"
+                  style={entry.color === null ? undefined : { backgroundColor: entry.color }}
+                  title={entry.name}
+                  type="button"
+                  onClick={() => setBuffer({ ...buffer, color: entry.color })}
+                >
+                  {selected && <span className="jamat-configuration-window__check" aria-hidden="true">✓</span>}
+                  <span>{entry.name}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
       </ConfigurationSection>
-      <div className="jamat-configuration__actions">
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          disabled={!modified || saving}
-          type="button"
-          onClick={() => void save()}
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-      </div>
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -124,6 +192,6 @@ class WindowSettingsTabState
 
   static equals(one: WindowAppearance, other: WindowAppearance): boolean
   {
-    return one.name === other.name && one.color === other.color
+    return (one.name ?? "") === (other.name ?? "") && one.color === other.color
   }
 }

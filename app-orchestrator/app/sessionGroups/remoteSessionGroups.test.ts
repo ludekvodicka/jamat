@@ -55,6 +55,20 @@ describe('app-client-ui/app/sessionGroups/remoteSessionGroups', () => {
     expect(rig.port.read([{ ...session, project: { kind: 'none' } }]).get('session-1')).toBe('shipped')
   })
 
+  it('reads a ticket session as Tickets above its project, below its own key, and not once Tickets is hidden', () => {
+    const rig = fixture()
+    const ticketSession = { ...session, ticket: { tickets: [{ tracker: 'svntea', project: 'applications/Jamat', ticket: '118' }],
+      stage: 'implement', group: 'tickets:1', plan: null } } as SessionInfo
+    rig.push([{ key: 'project:category:code/q:/apps/one', group: 'review' }])
+    expect(rig.port.read([session]).get('session-1')).toBe('review')
+    expect(rig.port.read([ticketSession]).get('session-1')).toBe('tickets')
+    rig.push([{ key, group: 'pinned' }])
+    expect(rig.port.read([ticketSession]).get('session-1')).toBe('pinned')
+    rig.push([])
+    rig.sections(sectionsConst.filter((section) => section.id !== 'tickets'))
+    expect(rig.port.read([ticketSession]).get('session-1')).toBeNull()
+  })
+
   it('files the session with the tree key, caches only a completed write and tells windows once', async () => {
     const rig = fixture([{ key, group: 'parked' }])
     let complete!: (value: Awaited<ReturnType<ShellSessionGroups['assign']>>) => void
@@ -76,7 +90,7 @@ describe('app-client-ui/app/sessionGroups/remoteSessionGroups', () => {
     const rig = fixture()
     expect(await rig.port.assign('session-1', 'invented-yesterday')).toEqual({ ok: false,
       error: { code: 'invalid-request', detail: 'This computer has no session group "invented-yesterday"; it has '
-        + 'pinned, priority, none, review, parked, shipped, later' } })
+        + 'tickets, scheduled-sessions, pinned, priority, none, review, parked, shipped, later' } })
     expect(rig.assign).not.toHaveBeenCalled()
     expect(rig.changed).not.toHaveBeenCalled()
   })

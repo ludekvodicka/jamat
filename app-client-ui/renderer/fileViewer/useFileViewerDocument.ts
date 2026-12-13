@@ -40,6 +40,8 @@ export interface FileViewerDocumentModel {
   baselines: FileViewerBaselineState
   /** Takes ownership of a document grant already opened by File Changes or Explorer. */
   adopt: (document: FileViewerDocument, hint: FileViewerBaselineHint | undefined) => void
+  /** Replaces the held text, version and size after an in-place Save without reopening the grant. */
+  adoptSaved: (text: string, contentVersion: string, size: number) => void
   /**
    * The same file again, from disk, keeping the view mode, the chosen baseline and what is drawn
    * until the fresh text lands - so an automatic reload does not scroll a reader back to the top.
@@ -338,6 +340,21 @@ export function useFileViewerDocument(
     hint: FileViewerBaselineHint | undefined,
   ): void => accept(next, hint, true), [accept])
 
+  const adoptSaved = useCallback((
+    savedText: string,
+    contentVersion: string,
+    size: number,
+  ): void =>
+  {
+    const documentId = ownedDocumentId.current
+    if (documentId === null) return
+    setDocument((current) => current !== null && current.documentId === documentId
+      ? { ...current, contentVersion, size }
+      : current)
+    setTextDocumentId(documentId)
+    setText({ ok: true, kind: "text", text: savedText, contentVersion })
+  }, [])
+
   const openSource = useCallback((
     nextSource: FileViewerDocumentSource,
     onOpened?: (document: FileViewerDocument) => void,
@@ -377,6 +394,7 @@ export function useFileViewerDocument(
       chosen: diffTarget !== null,
     },
     adopt,
+    adoptSaved,
     reload,
     openSource,
   }

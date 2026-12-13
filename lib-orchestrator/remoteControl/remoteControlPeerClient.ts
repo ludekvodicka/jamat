@@ -16,6 +16,7 @@ import { RemoteControlPeerHandshakeError } from './core/remoteControlPeerHandsha
 
 export interface RemoteControlPeerClientOptions extends RemoteControlPeerConnectionOptions {
   connectTimeoutMilliseconds?: number
+  capabilities?: readonly RemoteControlPeerCapability[]
   socket?(url: string): WebSocket
   now?: () => number
 }
@@ -40,7 +41,8 @@ export class RemoteControlPeerClient {
     profile: RemoteControlPeerProfile,
     signal?: AbortSignal,
   ): Promise<RemoteControlStepResult<RemoteControlPeerConnection>> {
-    return this.attempt(structuredClone(profile), signal, RemoteControlPeerConst.capabilities, true)
+    const capabilities = this.options?.capabilities ?? RemoteControlPeerConst.capabilities
+    return this.attempt(structuredClone(profile), signal, capabilities, true)
   }
 
   private attempt(
@@ -86,8 +88,11 @@ export class RemoteControlPeerClient {
         socket.on('error', () => undefined)
         if (!result.ok) try { socket.terminate() } catch {}
         // A pre-hello 1008 can also mean server-side authentication refusal; retry changes no pin.
-        resolve(retryLegacy
-          ? this.attempt(profile, signal, RemoteControlPeerConst.legacyCapabilities, false)
+        const fallback = this.options?.capabilities
+          ? RemoteControlPeerConst.legacyCapabilities.filter((capability) => this.options!.capabilities!.includes(capability))
+          : RemoteControlPeerConst.legacyCapabilities
+        resolve(retryLegacy && fallback.length > 0 && fallback.length < capabilities.length
+          ? this.attempt(profile, signal, fallback, false)
           : result)
       }
       const opened = (): void => {

@@ -1,21 +1,36 @@
 import { execFile, spawn } from 'node:child_process'
+import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { TerminalDescendants } from '../../app-host/app/terminal/terminalDescendants.js'
-import { TestAffected, type TestMap } from '../checks/test-affected.js'
 
+export type SmokeMap = { smokes: Record<string, { timeoutSeconds: number }> }
 export type SmokeCommand = { name: string; command: string; args: string[]; shell: boolean }
 export type SmokeOutcome = 'pass' | 'fail' | 'timeout'
 export type SmokeRow = { name: string; outcome: SmokeOutcome; exitCode: number | null; seconds: number }
 
 export class SmokeAll {
+  static readonly mapPathConst = 'configs/test-map.json'
+
+  static async loadMap(root: string): Promise<SmokeMap> {
+    const map: unknown = JSON.parse(await readFile(resolve(root, SmokeAll.mapPathConst), 'utf8'))
+    const record = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+    if (!record(map) || !record(map.smokes))
+      throw new Error(`${SmokeAll.mapPathConst}: expected { smokes }`)
+    for (const [name, entry] of Object.entries(map.smokes))
+      if (!/^smoke:[a-z-]+$/.test(name) || !record(entry)
+        || typeof entry.timeoutSeconds !== 'number' || !Number.isFinite(entry.timeoutSeconds) || !(entry.timeoutSeconds > 0))
+        throw new Error(`${SmokeAll.mapPathConst}: smoke ${name} needs { timeoutSeconds }`)
+    return map as SmokeMap
+  }
+
   // `bun run` executes the package.json script and leaves tsx on Node; the shell resolves bun.cmd on Windows.
   static commandOf(name: string): SmokeCommand {
     return { name, command: 'bun', args: ['run', name], shell: true }
   }
 
-  static selected(map: TestMap, only: readonly string[] | undefined): string[] {
+  static selected(map: SmokeMap, only: readonly string[] | undefined): string[] {
     const names = Object.keys(map.smokes)
     const unknown = (only ?? []).filter((name) => !names.includes(name))
     if (unknown.length > 0) throw new Error(`Unknown smoke: ${unknown.join(', ')} (known: ${names.join(', ')})`)
@@ -98,7 +113,7 @@ function parseArgs(args: readonly string[]): { only?: string[] } {
 async function run(): Promise<void> {
   const root = resolve(import.meta.dirname, '..', '..')
   const { only } = parseArgs(process.argv.slice(2))
-  const map = await TestAffected.loadMap(root)
+  const map = await SmokeAll.loadMap(root)
   const names = SmokeAll.selected(map, only)
   const rows: SmokeRow[] = []
   for (const name of names) {

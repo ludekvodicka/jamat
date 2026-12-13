@@ -108,4 +108,19 @@ describe('SessionTaskAccess', () => {
     expect(withProcesses.result.value.scripts.runs.map((run: { runId: string }) => run.runId)).toEqual(['svc-1', 'req-1'])
     expect(withProcesses.result.value.listing.rows[0].runs).toBe('agent')
   })
+  it('gives each viewer the shell kinds it knows: none without processes, server as command without server shells', () => {
+    const rows = [
+      { kind: 'shell' as const, shellId: 'b1', command: 'pnpm dev', description: null, state: 'running' as const, startedAt: 1, endedAt: null, runs: 'server' as const },
+      { kind: 'shell' as const, shellId: 'b2', command: 'codex exec x', description: null, state: 'running' as const, startedAt: 1, endedAt: null, runs: 'agent' as const },
+    ]
+    const value = { listing: { kind: 'tasks' as const, rows, olderFinished: 0, catchingUp: false }, scripts: null }
+    const runsOf = (viewer: { processes: boolean; serverShells: boolean }) => {
+      const listing = SessionTaskAccess.forViewer(value, viewer).listing
+      if (listing.kind !== 'tasks') throw new Error('expected tasks')
+      return listing.rows.map((row) => row.kind === 'shell' ? row.runs : undefined)
+    }
+    expect(runsOf({ processes: true, serverShells: true })).toEqual(['server', 'agent'])
+    expect(runsOf({ processes: true, serverShells: false })).toEqual(['command', 'agent'])
+    expect(runsOf({ processes: false, serverShells: false })).toEqual([undefined, undefined])
+  })
 })

@@ -6,6 +6,7 @@ import type {
   RateMonitorSnapshot,
 } from '../../../lib-orchestrator/rateMonitor/rateMonitorApi.types'
 import { RegistryBench } from '../remoteControl/fixtures/registryBench'
+import { QuotaRoutes } from '../../../lib-orchestrator/agentAccounts/quotaRoutes'
 import { RateMonitorOperations } from './rateMonitorOperations'
 
 describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
@@ -67,7 +68,7 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
   beforeEach(() => {
     bench = new RegistryBench()
     refreshes = 0
-    new RateMonitorOperations(monitorUnderTest(), { list: async () => [] }).register(bench.registry)
+    new RateMonitorOperations(monitorUnderTest(), { list: async () => [], routes: async () => [] }).register(bench.registry)
   })
 
   /** Each channel the window used to call, by the operation it is now. */
@@ -83,7 +84,7 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
   })
 
   it('answers the read with the snapshot the monitor holds', async () => {
-    expect(await invoke('rate:get')).toEqual({ ok: true, value: snapshotConst })
+    expect(await invoke('rate:get')).toEqual({ ok: true, value: QuotaRoutes.withRoutes(snapshotConst) })
   })
 
   /*
@@ -91,7 +92,7 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
    * caller then never has to race the event it would otherwise wait for.
    */
   it('answers the manual read with the snapshot after it settled', async () => {
-    expect(await invoke('rate:refresh')).toEqual({ ok: true, value: refreshedConst })
+    expect(await invoke('rate:refresh')).toEqual({ ok: true, value: QuotaRoutes.withRoutes(refreshedConst) })
     expect(refreshes).toBe(1)
   })
 
@@ -128,7 +129,7 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
       const monitor = { readHistory: async () => [2, 3, 9].map(at => ({ at: at * hour, agentId: 'claude' as const,
         accountId: 'main', source: 'poll' as const, windows: [{ durationMinutes: 10080, usedPercent: at * 10, resetsAt: null }] })) } as unknown as RateMonitor
       new RateMonitorOperations(monitor, { list: async () => [{ accountId: 'main', agentId: 'claude', label: 'Main',
-        state: 'active', isMain: true, identity: null, profileProblem: null }] }).register(registry.registry)
+        state: 'active', isMain: true, identity: null, profileProblem: null }], routes: async () => [] }).register(registry.registry)
       expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 3 * hour, burnWindow: '3h' })).toMatchObject({
         ok: true, value: { displayRange: { from: 2 * hour, to: 3 * hour }, until: 3 * hour,
           recorded: [{ at: 2 * hour, remaining: 80 }, { at: 3 * hour, remaining: 70 }], projected: [],
@@ -139,6 +140,32 @@ describe('app-client-ui/app/rateMonitor/rateMonitorOperations', () => {
       })
       expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 12 * hour, burnWindow: 'reset' })).toMatchObject({
         ok: true, value: { burnPerHour: 0 },
+      })
+    } finally { clock.mockRestore() }
+  })
+
+  it('counts a quota route as an account of the agent it serves, read from its source windows', async () => {
+    const hour = 3_600_000, now = 10 * hour
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      const registry = new RegistryBench()
+      const agy = (used: number) => [{ durationMinutes: 10080, usedPercent: 1, resetsAt: null },
+        { durationMinutes: 10080, usedPercent: used, resetsAt: null, model: '3p' }]
+      const monitor = {
+        snapshot: () => ({ revision: 1, providers: snapshotConst.providers, accounts: [{ key: { agentId: 'antigravity', accountId: 'main' },
+          label: 'Main', state: { kind: 'ok', fetchedAt: now, windows: agy(40) }, estimated: null, source: 'statusline' }] }),
+        readHistory: async () => [2, 3].map(at => ({ at: at * hour, agentId: 'antigravity' as const, accountId: 'main',
+          source: 'statusline' as const, windows: agy(at * 10) })),
+      } as unknown as RateMonitor
+      const route = { accountId: 'antigravity', agentId: 'claude' as const, label: 'Antigravity', state: 'active' as const, isMain: false,
+        identity: null, profileProblem: null, capacity: { weight: 0.2, tier: 'Antigravity 3p' }, route: { agentId: 'antigravity' as const, model: 'm' } }
+      new RateMonitorOperations(monitor, { list: async () => [], routes: async () => [route] }).register(registry.registry)
+      const usage = await registry.call('usage.get', {}) as { ok: true; value: { accounts: { key: unknown; state: unknown }[]; pools: { agentId: string; weeklyLeftPercent: number | null }[] } }
+      expect(usage.value.accounts).toContainEqual(expect.objectContaining({ key: { agentId: 'claude', accountId: 'antigravity' },
+        state: { kind: 'ok', fetchedAt: now, windows: [{ durationMinutes: 10080, usedPercent: 40, resetsAt: null }] } }))
+      expect(usage.value.pools.find(pool => pool.agentId === 'claude')?.weeklyLeftPercent).toBe(60)
+      expect(await registry.call('usage.history', { agentId: 'claude', from: 2 * hour, to: 3 * hour, burnWindow: '3h' })).toMatchObject({
+        ok: true, value: { recorded: [{ at: 2 * hour, remaining: 80 }, { at: 3 * hour, remaining: 70 }] },
       })
     } finally { clock.mockRestore() }
   })

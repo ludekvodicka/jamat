@@ -160,7 +160,7 @@ Existing launcher HMAC, configuration and installed pairings remain unchanged.
 
 ## Checks
 
-Run `node --test service.test.mjs pairing.test.mjs`. Real loopback HTTP/UDP fixtures check exact
+Run `pnpm test`. Real loopback HTTP/UDP fixtures check exact
 packet bytes, key authorization, inventory privacy, closed launcher states and failures, cooldowns,
 coalescing, deadlines, removed paths without effects and version metadata. Pairing checks preserve
 source matching, spoofed headers, IPv4 mapping, expiry, replacement, replay, concurrent redemption,

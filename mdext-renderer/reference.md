@@ -10,7 +10,7 @@ There is no new syntax to learn for the prose layer — it is GitHub-Flavored Ma
 - **Fenced code languages** drive syntax highlighting (standard Markdown, just tag them).
 - **YAML frontmatter** is lifted into a metadata strip instead of being rendered as body text.
 - **Diagram fences** (`mermaid` / `dot` / `vega-lite` / `archify`) route to an engine → inline SVG.
-- **Typed-block directives** (`:::callout`, `::status`, `:::details`) add structured boxes.
+- **Typed-block directives** (`:::callout`, `::status`, `:::details`, `:::diagram`) add structured boxes.
 
 `.mdext` vs `.md`: identical rendering. `.mdext` only advertises "this file leans on the rich view."
 Both degrade to readable source in a plain viewer (graceful degradation is a hard requirement).
@@ -219,6 +219,32 @@ values containing spaces or `%` (`coverage="82%"`). Tone is inferred from the va
 A native `<details>`/`<summary>`, collapsed by default. Title from `[Title]` (default "Details").
 Body is full Markdown. Use for alternatives-considered, raw logs, long optional context.
 
+### Diagram (`:::diagram{src kind}` … `:::`)
+
+An architecture diagram whose drawing is an SVG file beside the document and whose model is a
+` ```dot ` fence inside the directive:
+
+````
+:::diagram{src="notes.diagrams/03-communication.svg" kind="communication"}
+```dot
+digraph communication { backend [label="AppBackend", kind=service]; }
+```
+:::
+````
+
+- **`src`** is a relative path to an `.svg` file inside the document's folder tree, conventionally
+  `<document-stem>.diagrams/NN-topic.svg`. The file is drawn inline, sanitized like a ` ```svg `
+  fence, so `fill="currentColor"` follows the theme. A leading XML declaration, doctype or comment
+  is allowed. The file may have at most 256 000 characters.
+- **`kind`** is a short name shown above the drawing (`project`, `modules`, `communication`, ...).
+- **SVG | Model** above the drawing switches to the DOT model, laid out by Graphviz.
+- **Without `src`** the model is the picture and there is no toggle.
+- A missing file, a file that is not an `.svg`, an absolute path or a URL shows the note
+  `Diagram file <src>: <reason>` and the model.
+- Copy rich and the generated HTML/PDF use the SVG file; when it cannot be read, the model.
+
+Plain Markdown viewers show the directive line and the readable DOT block.
+
 ### Graceful fallback
 
 An unrecognized directive name (`:::whatever`) renders its content as a plain block — no styling, no
@@ -241,7 +267,9 @@ The maintained renderer and authoring contract live together in `AppJamatV3/mdex
 FileViewer imports the public exports from `renderer/index.ts` and supplies capability-bound image,
 link and optional task handlers:
 
-`<MdExtRenderer source={text} resolveImage={resolveImage} onLink={onLink} interaction? className? />`.
+`<MdExtRenderer source={text} resolveImage={resolveImage} resolveText={resolveText} onLink={onLink} interaction? className? />`.
+`resolveText(reference)` answers `{ ok: true, text }` or `{ ok: false, detail }`; FileViewer serves only
+the text of a relative `.svg` inside the document grant.
 
 `MdExtInteraction` carries `enabled`, `toggleTask(line, checked)` and optional `askAbout(line)`.
 The renderer uses it only when frontmatter contains `jamat: interactive`; without the capability,

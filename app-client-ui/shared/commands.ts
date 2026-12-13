@@ -58,6 +58,16 @@ export class AppCommands
       accelerator: "Ctrl+H",
       terminalSafe: true,
     },
+    {
+      id: "session.favorites",
+      title: "Favorite sessions",
+      target: "renderer",
+      windowScope: "main",
+      menu: { section: "file", group: 0 },
+      surfaces: ["menu"],
+      accelerator: "Ctrl+Shift+H",
+      terminalSafe: true,
+    },
     /*
      * The third profile of the same launcher, and the key the pair above freed. It is NOT part of
      * that pair: the preference swaps which card the two local keys open, and this one always opens
@@ -176,8 +186,8 @@ export class AppCommands
     },
     /*
      * `New session` holds three blocks: fresh sessions beside the clicked session, fresh reference
-     * sessions that pass the clicked session's reference as an initial prompt, and native fork (for
-     * Claude and Codex only; Antigravity CLI has no fork). None starts work outright: each opens
+     * sessions that pass the clicked session's reference as an initial prompt, and session fork
+     * (offered whenever the session admits `fork`). None starts work outright: each opens
      * the create card with what the clicked session already answers.
      *
      * The session's own agent comes first in both agent blocks: `session.newBeside` and
@@ -357,12 +367,21 @@ export class AppCommands
       terminalSafe: true,
     },
     {
+      id: "session.toggleFavorite",
+      title: "Add to favorites",
+      target: "renderer",
+      windowScope: "any",
+      surfaces: ["contextMenu", "sessionsTree"],
+      contextMenuGroup: 4,
+      terminalSafe: true,
+    },
+    {
       id: "tab.copyProjectFolder",
       title: "Copy project folder",
       target: "renderer",
       windowScope: "any",
       surfaces: ["contextMenu", "sessionsTree"],
-      contextMenuGroup: 4,
+      contextMenuGroup: 5,
       terminalSafe: true,
     },
     // Beside the folder copy, because it is the second thing somebody copies out of a session, and
@@ -374,7 +393,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["contextMenu", "sessionsTree"],
-      contextMenuGroup: 4,
+      contextMenuGroup: 5,
       terminalSafe: true,
     },
     // The same two words on a project row, and two commands rather than a widened argument on the
@@ -386,7 +405,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["sessionsTreeGroup"],
-      contextMenuGroup: 4,
+      contextMenuGroup: 5,
       carriesValue: true,
       terminalSafe: true,
     },
@@ -396,7 +415,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["sessionsTreeGroup"],
-      contextMenuGroup: 4,
+      contextMenuGroup: 5,
       carriesValue: true,
       terminalSafe: true,
     },
@@ -406,7 +425,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["sessionsTreeGroup"],
-      contextMenuGroup: 4,
+      contextMenuGroup: 5,
       carriesValue: true,
       terminalSafe: true,
     },
@@ -418,7 +437,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       terminalSafe: true,
     },
     {
@@ -428,7 +447,7 @@ export class AppCommands
       windowScope: "any",
       menu: { section: "tab", group: 0 },
       surfaces: ["menu", "contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       accelerator: "Ctrl+W",
       terminalSafe: true,
     },
@@ -438,7 +457,7 @@ export class AppCommands
       target: "renderer",
       windowScope: "any",
       surfaces: ["contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       terminalSafe: true,
     },
     {
@@ -448,7 +467,7 @@ export class AppCommands
       windowScope: "any",
       menu: { section: "tab", group: 1 },
       surfaces: ["menu", "contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       accelerator: "Ctrl+Shift+Right",
       terminalSafe: true,
     },
@@ -459,7 +478,7 @@ export class AppCommands
       windowScope: "any",
       menu: { section: "tab", group: 1 },
       surfaces: ["menu", "contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       accelerator: "Ctrl+Shift+Down",
       terminalSafe: true,
     },
@@ -470,7 +489,7 @@ export class AppCommands
       windowScope: "any",
       menu: { section: "tab", group: 1 },
       surfaces: ["menu", "contextMenu"],
-      contextMenuGroup: 5,
+      contextMenuGroup: 6,
       terminalSafe: true,
     },
     /*
@@ -630,6 +649,15 @@ export class AppCommands
     {
       id: "tools.usage",
       title: "Usage",
+      target: "renderer",
+      windowScope: "any",
+      menu: { section: "tools", group: 0 },
+      surfaces: ["menu"],
+      terminalSafe: true,
+    },
+    {
+      id: "tools.timedSessions",
+      title: "Timed sessions",
       target: "renderer",
       windowScope: "any",
       menu: { section: "tools", group: 0 },

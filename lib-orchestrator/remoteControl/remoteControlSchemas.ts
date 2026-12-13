@@ -4,11 +4,14 @@ import { worktreeRepositoryReviewSchema } from '../sessionManager/worktreeReview
 import { SessionTitle } from '../sessionManager/records/sessionTitle'
 import { SessionColors } from '../sessionManager/sessionColors'
 import { AutomationStates } from '../sessionManager/automationStates'
+import { SessionSourceFacets } from '../sessionManager/sessionSourceFacets'
+import { SessionTicketFacets } from '../sessionManager/sessionTicketFacets'
+import { SessionTimedFacets } from '../sessionManager/sessionTimedFacets'
 import { SessionGroups } from '../sessionManager/sessionGroups'
 import { SessionLimits } from '../sessionManager/sessionLimits'
-import type { AutomationState, SessionColorName, SessionGroup, SessionParentKind } from '../sessionManager/sessionManagerApi.types'
+import type { AutomationState, SessionColorName, SessionGroup, SessionParentKind, SessionSourceFacet, SessionTicketFacet, SessionTimedFacet } from '../sessionManager/sessionManagerApi.types'
 import type { RemoteControlOperation, RemoteControlRequestBody } from './remoteControlApi.types'
-import { RemoteControlDeliverConst } from './remoteControlProtocol'
+import { RemoteControlDeliverConst, RemoteControlFilesConst } from './remoteControlProtocol'
 
 /**
  * The pieces every body is built from. Each carries the sentence a caller reads, and the registry puts
@@ -67,6 +70,27 @@ export class RemoteControlZod {
     })
   }
 
+  /** The library's facet guard, so the wire, the lifecycle and every reader refuse the same facets. */
+  static ticketFacet(): z.ZodType<SessionTicketFacet> {
+    return z.custom<SessionTicketFacet>(SessionTicketFacets.isFacet, {
+      error: `must be a ticket facet: 1 to ${SessionTicketFacets.ticketsMaxConst} tickets, a stage, a group and a plan or null`,
+    })
+  }
+
+  /** The library's source facet guard, as for the ticket facet. */
+  static sourceFacet(): z.ZodType<SessionSourceFacet> {
+    return z.custom<SessionSourceFacet>(SessionSourceFacets.isFacet, {
+      error: 'must be a source facet: kind plan or task, an absolute file path, a label or null and a caller or null',
+    })
+  }
+
+  /** The library's timedSession facet guard, as for the ticket and source facets. */
+  static timedFacet(): z.ZodType<SessionTimedFacet> {
+    return z.custom<SessionTimedFacet>(SessionTimedFacets.isFacet, {
+      error: 'must be a timedSession facet: scheduleId, runId and scheduleName',
+    })
+  }
+
   /** Only the shape: whether this computer has the group is the client's answer, naming those it has. */
   static group(): z.ZodType<SessionGroup> {
     return z.custom<SessionGroup>(SessionGroups.isId, { error: `is invalid: ${SessionGroups.idRuleConst}` })
@@ -117,6 +141,7 @@ const projectDirectory = z.strictObject({
   mode: z.literal('project'),
   categoryId: RemoteControlZod.text(),
   projectPath: RemoteControlZod.text(RemoteControlZod.pathLengthConst),
+  cwd: RemoteControlZod.text(RemoteControlZod.pathLengthConst).optional(),
 })
 
 const directory = z.discriminatedUnion('mode', [
@@ -172,10 +197,13 @@ const sessionSpec = z.strictObject({
   // The shape alone, here and in the library both: this one is a wire contract and the library's is
   // the write, and neither may be the only place a malformed number is stopped.
   number: RemoteControlZod.text(SessionTitle.numberCharactersConst).refine(SessionTitle.isCustomNumber, {
-    error: 'number must be 1-3 letters + 1-6 digits, with an optional hyphenated sub-unit (1-2 digits and up to 2 letters), such as "i34" or "F1-9"',
+    error: 'number must be 1-3 letters + 1-6 digits, with an optional hyphenated sub-unit (1-2 digits and up to 2 letters), such as "i34" or "F1-9", or a dated source id such as "p261208-003e.T2"',
   }).optional(),
   color: RemoteControlZod.color().optional(),
   automationState: RemoteControlZod.automationState().optional(),
+  ticket: RemoteControlZod.ticketFacet().optional(),
+  source: RemoteControlZod.sourceFacet().optional(),
+  timedSession: RemoteControlZod.timedFacet().optional(),
   flowId: RemoteControlZod.text().optional(),
   acknowledgeSetup: RemoteControlZod.text().optional(),
   deferSetupAgreement: z.literal(true).optional(),
@@ -342,9 +370,13 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     refreshPreparation: z.literal(true).optional(),
     confirmEnvironment: z.literal(true).optional(),
     confirmWorking: z.literal(true, { error: 'confirmWorking must be true' }).optional(),
+    ending: z.enum(['remove', 'keep', 'continue'], { error: 'ending must be remove, keep or continue' }).optional(),
+    keepWorktree: z.literal(true, { error: 'keepWorktree must be true' }).optional(),
     agent: z.literal(true, { error: 'agent must be true' }).optional(),
     reason: RemoteControlZod.text(800).optional(),
-  }).refine((body) => body.reason === undefined || body.choice === 'discard', { error: 'reason goes with choice discard' }),
+  }).refine((body) => body.reason === undefined || body.choice === 'discard', { error: 'reason goes with choice discard' })
+    .refine((body) => !(body.keepWorktree !== undefined && body.ending !== undefined), { error: 'keepWorktree and ending cannot both be set' })
+    .refine((body) => body.ending === undefined || body.choice === 'commit', { error: 'ending goes with choice commit' }),
   'sessions.updateMain': z.strictObject({
     session: RemoteControlZod.sessionSelector,
     confirmLive: z.array(RemoteControlZod.text(128)).max(200, { error: 'confirmLive names at most 200 sessions' }).optional(),
@@ -384,6 +416,8 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     mainChoice: z.enum(['commit-close', 'commit-continue', 'close', 'cancel', 'check'],
       { error: 'mainChoice must be commit-close, commit-continue, close, cancel or check' }).optional(),
   }),
+  'sessions.retryContinuation': RemoteControlZod.sessionBody(),
+  'sessions.startLinkedContinuation': RemoteControlZod.sessionBody(),
   'sessions.children': z.strictObject({ sessionId: RemoteControlZod.text() }),
   'sessions.worktreeResults': z.strictObject({
     tag: worktreeTag.optional(),
@@ -395,6 +429,9 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     session: RemoteControlZod.sessionSelector,
     message: RemoteControlZod.string(messageLengthConst),
     directory: RemoteControlZod.text(32768).optional(),
+    // The client checks the list, its limits and each kind; the array bound only caps the request.
+    actions: z.array(z.unknown()).max(100).optional(),
+    ending: z.enum(['remove', 'keep', 'continue'], { error: 'ending must be remove, keep or continue' }).optional(),
   }),
   'sessions.transcript': RemoteControlZod.sessionBody(),
   'sessions.clearActions': RemoteControlZod.sessionBody(),
@@ -474,6 +511,17 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     session: RemoteControlZod.sessionSelector,
     path: RemoteControlZod.text(RemoteControlZod.pathLengthConst),
   }),
+  'files.list': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    path: RemoteControlZod.text(RemoteControlZod.pathLengthConst),
+  }),
+  'files.read': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    path: RemoteControlZod.text(RemoteControlZod.pathLengthConst),
+    version: RemoteControlZod.text(),
+    offset: RemoteControlZod.integer(0, RemoteControlFilesConst.fileBytesMaxConst),
+    length: RemoteControlZod.integer(1, RemoteControlFilesConst.chunkBytesConst),
+  }),
   'tabs.openCommit': tabsOpenCommit,
   'tabs.commitStatus': z.strictObject({ commitSessionId }),
   'tabs.cancelCommit': z.strictObject({ commitSessionId }),
@@ -487,4 +535,27 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     timeoutMs: RemoteControlZod.integer(50, 60_000).optional(),
   }),
   'terminal.deliver': terminalDeliver,
+  'agentTasks.tool': z.strictObject({
+    taskId: RemoteControlZod.text(),
+    token: RemoteControlZod.text(),
+    tool: RemoteControlZod.text(64),
+    input: z.unknown(),
+  }),
+  'agentTasks.list': RemoteControlZod.empty(),
+  'agentTasks.read': z.strictObject({
+    taskId: RemoteControlZod.text(),
+    afterSeq: RemoteControlZod.integer(0, Number.MAX_SAFE_INTEGER).optional(),
+  }),
+  'agentTasks.answer': z.strictObject({
+    taskId: RemoteControlZod.text(),
+    requestId: RemoteControlZod.text(),
+    text: RemoteControlZod.string(20_000),
+  }),
+  'agentTasks.permission': z.strictObject({
+    taskId: RemoteControlZod.text(),
+    requestId: RemoteControlZod.text(),
+    allow: RemoteControlZod.boolean(),
+  }),
+  'agentTasks.cancel': z.strictObject({ taskId: RemoteControlZod.text() }),
+  'agentTasks.openInTerminal': z.strictObject({ taskId: RemoteControlZod.text() }),
 }

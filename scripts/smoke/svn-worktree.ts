@@ -28,7 +28,9 @@ import type { FileChangeEntry } from '../../lib-orchestrator/fileChangesManager/
 import { CommitTargets } from '../../lib-orchestrator/clientApi/commitTargets.js'
 import { LandedRows } from '../../lib-orchestrator/worktrees/worktreeLanding.js'
 import { Reconciler } from '../../lib-orchestrator/sessionManager/lifecycle/reconciler.js'
-import type { SessionInternalMarks, WorktreePlaceRequest } from '../../lib-orchestrator/worktrees/worktreeLifecycle.types.js'
+import type { WorktreePlaceRequest } from '../../lib-orchestrator/worktrees/worktreeLifecycle.types.js'
+import type { AgentTaskRunRead, WorktreeAgentTaskChoice } from '../../lib-orchestrator/worktrees/worktreeAgentTasks.js'
+import type { AgentTaskSpec } from '../../lib-orchestrator/agentTasks/agentTasksApi.types.js'
 import { SessionSteps } from '../../lib-orchestrator/sessionManager/lifecycle/sessionSteps.js'
 import { SessionWorkflows } from '../../lib-orchestrator/sessionManager/lifecycle/sessionWorkflows.js'
 import type { SvnActionFlowDeps } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
@@ -52,7 +54,7 @@ import { SessionRecordsStore } from '../../lib-orchestrator/sessionManager/recor
 import { WorktreeResultsStore } from '../../lib-orchestrator/worktrees/worktreeResults.js'
 import { ScriptChain } from '../../lib-orchestrator/sessionManager/scripts/scriptChain.js'
 import { ScriptLogStore } from '../../lib-orchestrator/sessionManager/scripts/scriptLogStore.js'
-import type { SessionCreateSpec, SessionFinishPress, SessionsOpResult, SvnLabelledRevision } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types.js'
+import type { SessionFinishPress, SessionsOpResult, SvnLabelledRevision } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types.js'
 import { CommandInvoker } from '../../lib-orchestrator/shared/commandInvoker.js'
 import { ErrorText } from '../../lib-orchestrator/shared/errorText.js'
 import { PathCompare } from '../../lib-orchestrator/shared/pathCompare.js'
@@ -130,10 +132,12 @@ class SmokeSvnActions {
   /** The main copies a committed ending or an UPDATE asked the manager to read again. */
   readonly landedDue: string[] = []
   decision: { of: (scopeRoot: string) => 'commit' | 'cancel' } = { of: () => 'commit' }
-  /** What the resolver does in the directory it runs in; null: no Claude can run here. */
+  /** What the resolver or merger task does in the directory it runs in; null: no agent task can run here. */
   resolve: ((cwd: string) => Promise<void>) | null = null
-  /** The prompt of every resolver started, in order. */
+  /** The prompt of every resolver and merger task started, in order. */
   readonly prompts: string[] = []
+  /** The agent task runs this harness started, as the task-run reader answers them. */
+  private readonly tasks = new Map<string, AgentTaskRunRead>()
   /** The agreed install a Finish runs by itself when dependency inputs changed (`after/setup`); null: none. */
   install: SessionRecordScriptStep | null = null
   /** The `scripts.after` checks a press freezes, as name and one shell command in the worktree. */
@@ -194,7 +198,6 @@ class SmokeSvnActions {
       labels: new SvnRevisionLabels(manager),
       removal,
       resolver: {
-        unavailable: () => this.resolve === null ? 'no Claude runs in this smoke' : null,
         briefs: new ScriptLogStore(logs),
         withMarkers: (root, paths) => SvnResolverLauncher.markersIn(root, paths),
         cli: () => ({ ok: true as const, command: 'jamat-v3' }),
@@ -202,7 +205,9 @@ class SmokeSvnActions {
       },
       resolutions: new SvnConflictResolutions({ svn: commands, afterFilesChanged: (root) => commands.accept(root), markersIn: (root, paths) => SvnResolverLauncher.markersIn(root, paths), now: () => Date.now() }),
       results: this.results,
-      createResolver: (spec, marks) => this.resolver(spec, marks),
+      startRun: (spec, runId) => this.startTask(spec, runId),
+      taskChoice: async () => this.taskChoice(),
+      taskRunOf: (runId) => this.tasks.get(runId) ?? null,
       stopRun: (id) => scripts.confirmStopped(id),
 
       ended,
@@ -219,7 +224,7 @@ class SmokeSvnActions {
       now: () => Date.now() + this.clockOffset,
     }
     const conflicts = new SvnConflictFlow({ svn: manager, briefs: this.logs, handover: this.results, resolutions: deps.resolutions,
-      savedDirectoryOf: (id) => this.results.savedDirectoryOf(id), withMarkers: deps.resolver.withMarkers, unavailable: deps.resolver.unavailable, cli: deps.resolver.cli, now: deps.now })
+      savedDirectoryOf: (id) => this.results.savedDirectoryOf(id), withMarkers: deps.resolver.withMarkers, now: deps.now })
     const handoffs = new WorkerHandoffs(() => records, (_record, args) => WorkerHandoffs.lineOf('jamat-v3', [], args, 'posix'))
     const sync = new SyncStep({ records, svn: manager, runner: deps.runner, commands, conflicts, handoffs, ready: { current: async () => true },
       busyReason: () => null, reading: async () => {}, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, changed: () => {} })
@@ -259,10 +264,14 @@ class SmokeSvnActions {
   /** A press of Commit, answered once the action is written, then every stage until it waits or ended. */
   async finish(sessionId: string, options: { select?: (rows: FileChangeEntry[]) => readonly FileChangeEntry[]; message?: string;
     messageSource?: SessionFinishPress['messageSource']; acknowledgedFindings?: SessionFinishPress['acknowledgedFindings'] } = {}): Promise<{ answer: SessionsOpResult<{ actionId: string | null }>; outcome: SessionRecord['worktreeOutcome']; action: SessionRecord['svnAction'] }> {
-    const resolving = this.records.get(sessionId)?.worktreeLifecycle?.step === 'worker-resolving'
+    const beforeStart = this.records.get(sessionId)?.worktreeLifecycle
+    const resolving = beforeStart?.step === 'worker-resolving'
+    const hadMerger = beforeStart?.execution?.merger !== undefined
     const started = await this.flow.start(sessionId, { choice: 'commit', requestedBy: 'window' })
     await this.settled()
-    if (this.idleFallback && (await this.fallback(sessionId) || resolving && this.records.get(sessionId)?.worktreeLifecycle?.step === 'reviewing')) {
+    const afterStart = this.records.get(sessionId)?.worktreeLifecycle
+    const mergerRan = !hadMerger && afterStart?.execution?.merger !== undefined
+    if (this.idleFallback && (afterStart?.wait?.kind === 'conflict-person' || mergerRan || await this.fallback(sessionId) || resolving && afterStart?.step === 'reviewing')) {
       const record = this.records.get(sessionId)
       return { answer: started, outcome: record?.worktreeOutcome, action: record === null ? undefined : FinishProjection.action(record) }
     }
@@ -425,43 +434,46 @@ class SmokeSvnActions {
     }] }))
   }
 
+  /** Every driver enforces every rule here; with no scripted resolver no driver runs, and the proposal names why. */
+  private taskChoice(): WorktreeAgentTaskChoice {
+    const capabilities = { efforts: [], result: 'native' as const, fork: true, forkStored: false, terminalTools: true,
+      enforces: { shellDeny: true, shellAsk: true, writesNone: true, writePaths: true } }
+    return { capabilitiesOf: () => this.resolve === null ? null : capabilities, effortFor: () => undefined, yoloFor: () => false, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }
+  }
+
   /**
-   * The create of the resolver (an UPDATE) or the merger (a worktree Finish): its record, the scripted
-   * edit in its directory, then its end with exit 0. The merger here ends without a call, so the
-   * check after it settles what it merged.
+   * The resolver (an UPDATE) or the merger (a worktree Finish) as a fake agent task: the scripted edit
+   * in its directory, then its end as a completed task, judged like a task run. The merger here settles
+   * what it merged as `conflict_decide` does, by the merger, and the check after it settles the rest.
    */
-  private async resolver(spec: SessionCreateSpec, marks: SessionInternalMarks): Promise<SessionsOpResult<{ sessionId: string }>> {
+  private async startTask(spec: AgentTaskSpec, runId: string): Promise<SessionsOpResult<{ sessionId: string }>> {
     const resolve = this.resolve
-    if (resolve === null) throw new Error('A resolver was started with no Claude')
-    const cwd = spec.directory.mode === 'adHoc' ? spec.directory.path : ''
-    this.prompts.push(spec.agent?.initialPrompt ?? '')
-    const run: SessionRecord = {
-      sessionId: marks.sessionId, kind: 'agent', title: spec.title ?? 'resolver', directory: spec.directory, createdAt: Date.now(),
-      agent: { agentId: 'claude', launchMode: spec.agent?.mode ?? 'new', ...marks.oneShot ? { oneShot: true as const } : {}, permission: marks.permission },
-      scriptOf: marks.scriptOf, binding: null, life: 'live',
+    if (resolve === null) throw new Error('A resolver task was started with no driver')
+    const parentId = spec.link.parentSessionId
+    if (parentId === null) throw new Error('A resolver task needs a parent session')
+    this.prompts.push(spec.prompt)
+    this.tasks.set(runId, { life: 'live', confirmed: true, createdAt: Date.now(), endedAt: null })
+    const ended = async (): Promise<void> => {
+      this.tasks.set(runId, { life: 'ended', confirmed: true, createdAt: this.tasks.get(runId)!.createdAt, endedAt: Date.now() })
+      await this.flow.noteVerdict(parentId, { kind: 'succeeded' })
     }
-    await this.records.put(run)
-    if (marks.scriptOf.scriptId === 'svn-merge') {
+    if (spec.kind === 'svn-merger') {
       this.pendingMergers.push(async () => {
-        await resolve(cwd)
-        const set = this.records.get(marks.scriptOf.sessionId)?.worktreeLifecycle?.syncConflictSet
+        await resolve(spec.cwd)
+        const set = this.records.get(parentId)?.worktreeLifecycle?.syncConflictSet
         for (const entry of set?.entries ?? []) {
-          if (entry.state === 'settled' || entry.kind !== 'text' || (await SvnResolverLauncher.markersIn(cwd, [entry.path])).length > 0) continue
-          const settled = await this.flow.resolveConflict(marks.scriptOf.sessionId, { path: entry.path, option: 'merged', confirm: false, requestedBy: 'cli', by: 'agent' })
+          if (entry.state === 'settled' || entry.kind !== 'text' || (await SvnResolverLauncher.markersIn(spec.cwd, [entry.path])).length > 0) continue
+          const settled = await this.flow.resolveConflict(parentId, { path: entry.path, option: 'merged', confirm: false, requestedBy: 'cli', by: 'merger' })
           if (!settled.ok) throw new Error(`The scripted merger could not settle ${entry.path}: ${settled.detail}`)
         }
-        await this.saveRun(run, 0, 'Scripted merger completed')
-        await this.records.put({ ...run, life: 'ended', exitCode: 0, exitReason: 'process-exit', endedAt: Date.now() })
-        await this.flow.noteVerdict(marks.scriptOf.sessionId, { kind: 'succeeded' })
-        await this.flow.drive(marks.scriptOf.sessionId)
+        await ended()
+        await this.flow.drive(parentId)
       })
-      return { ok: true, value: { sessionId: marks.sessionId } }
+      return { ok: true, value: { sessionId: runId } }
     }
-    await resolve(cwd)
-    await this.saveRun(run, 0, 'Scripted resolver completed')
-    await this.records.put({ ...run, life: 'ended', exitCode: 0, exitReason: 'process-exit', endedAt: Date.now() })
-    await this.flow.noteVerdict(marks.scriptOf.sessionId, { kind: 'succeeded' })
-    return { ok: true, value: { sessionId: marks.sessionId } }
+    await resolve(spec.cwd)
+    await ended()
+    return { ok: true, value: { sessionId: runId } }
   }
 
 }
@@ -984,7 +996,7 @@ class SmokeSvnWorktree extends SmokeHarness {
       const made = await manager.create({ ownerDir: owner, folder: `001-${id.toLowerCase()}` })
       if (!made.ok) throw new Error(made.detail)
       const tree = made.value.worktreePath
-      await records.put({ sessionId: id, kind: 'agent', title: id, createdAt: Date.now(), life: 'ended', binding: null,
+      await records.put({ sessionId: id, kind: 'agent', title: id, createdAt: Date.now(), life: id === 'NF02' || id === 'NF03' ? 'live' : 'ended', binding: null,
         agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: `fixture-${id}` }, directory: { mode: 'adHoc', path: owner },
         worktree: { kind: 'svn', worktreePath: tree, repositoryRoot: owner, branch: made.value.url, baseCommit: `r${made.value.baseRevision}`,
           agentStartedAt: Date.now(), ...(made.value.directoryId === null ? {} : { directoryId: made.value.directoryId }) } })
@@ -1842,11 +1854,8 @@ class SmokeSvnWorktree extends SmokeHarness {
     this.check('L3 an update from another client brings the landed revision in', await landedRows.holds(owner, first) === true)
 
     // UPDATE meets a text conflict with a local change in the main copy. The UPDATE the Finish starts
-    // starts no resolver; the press does.
+    // starts the resolver by itself (2026-12-04).
     await writeFile(join(owner, 'a.txt'), 'one\ntwo main\nthree\nfour\n')
-    const second = await landedSession('update-session', '015-update', 'one\ntwo worktree\nthree\nfour\n')
-    this.check('L4 the UPDATE a Finish starts waits on its text conflict for Resolve with agent and starts no resolver',
-      records.get('update-session')?.svnAction?.needs?.kind === 'conflict' && actions.prompts.length === 0)
     const merged = 'one\ntwo main and worktree\nthree\nfour\n'
     const resolvedIn: string[] = []
     actions.resolve = async (cwd) => {
@@ -1856,19 +1865,18 @@ class SmokeSvnWorktree extends SmokeHarness {
       await writeFile(join(cwd, 'a.txt'), merged)
     }
     const landedBefore = actions.landedDue.length
-    const started = await actions.flow.startUpdate('update-session', owner, 'cli')
-    await actions.settled()
+    const second = await landedSession('update-session', '015-update', 'one\ntwo worktree\nthree\nfour\n')
     actions.resolve = null
     const diffRun = records.get('update-session')?.worktreeLifecycle?.journal.find((run) => run.kind === 'diff')
     const conflicts = SvnWorktreeEvidence.conflicts(await repository.run(owner, ['status', '--xml', '--', '.']), owner)
-    this.check('L4 UPDATE runs svn update in the main copy, the resolver there, and a visible svn diff of what it resolved',
-      started.ok && records.get('update-session')?.svnAction === undefined && resolvedIn.length === 1 && resolvedIn[0] === owner
+    this.check('L4 the UPDATE a Finish starts runs svn update in the main copy, the resolver there with no press, and a visible svn diff of what it resolved',
+      records.get('update-session')?.svnAction === undefined && resolvedIn.length === 1 && resolvedIn[0] === owner
       && await readFile(join(owner, 'a.txt'), 'utf8') === merged && conflicts.length === 0
       && diffRun?.args?.join(' ') === 'diff --old .@BASE --new . -- a.txt' && diffRun.cwd === owner && diffRun.outcome === 'ok'
       && diffRun.output?.includes('+two main and worktree') === true
       && records.get('update-session')?.scriptRuns?.some((run) => run.runId === diffRun.runId && run.log.state === 'saved') === true)
     this.check('L4 the recording of an UPDATE reads the landed rows of its main copy at once, and the main copy holds them',
-      actions.landedDue.length === landedBefore + 1 && actions.landedDue.at(-1) === owner && await landedRows.holds(owner, second) === true)
+      actions.landedDue.length > landedBefore && actions.landedDue.at(-1) === owner && await landedRows.holds(owner, second) === true)
     this.check('L4 an UPDATE writes no worktree result', actions.results.list({ sessionId: 'update-session' }).every((entry) => entry.action === 'finish'))
     await repository.run(owner, ['revert', '--', 'a.txt'])
 
@@ -1977,18 +1985,15 @@ class SmokeSvnWorktree extends SmokeHarness {
     await actions.finish('073-blocks', { message: '[Jamat] Show usage', messageSource: 'agent-proposal' })
     const waiting = records.get('073-blocks')
     const workflow = waiting === null ? null : SessionWorkflows.of(waiting, (runId) => records.get(runId))
-    this.check('I2 two blocks added at one place wait after the Finish with one press, Resolve with agent, and no resolver started',
-      waiting?.worktreeOutcome?.result === 'committed' && waiting.svnAction?.needs?.kind === 'conflict'
-      && workflow?.actions[0]?.label === 'Resolve with agent' && actions.prompts.length === 0)
-    await actions.flow.startUpdate('073-blocks', owner, 'window')
-    await actions.settled()
-    this.check('I2 the press starts the resolver; one that leaves the conflict makes the UPDATE wait again',
-      actions.prompts.length === 1 && records.get('073-blocks')?.svnAction?.needs !== undefined && await conflicted() === 1)
+    // The UPDATE a Finish starts by itself starts the resolver too (2026-12-04).
+    this.check('I2 two blocks added at one place start the resolver after the Finish by itself; one that leaves the conflict makes the UPDATE wait for its press',
+      waiting?.worktreeOutcome?.result === 'committed' && waiting.svnAction?.needs !== undefined
+      && workflow?.actions[0]?.id === 'update-main' && actions.prompts.length === 1 && await conflicted() === 1)
     actions.resolve = async (cwd) => { await writeFile(join(cwd, 'ui.ts'), ui([...extensions, ...usage])) }
     await actions.flow.startUpdate('073-blocks', owner, 'window')
     await actions.settled()
     actions.resolve = null
-    this.check('I2 a second press runs the resolver again and the UPDATE lands with both blocks',
+    this.check('I2 the press runs the resolver again and the UPDATE lands with both blocks',
       actions.prompts.length === 2 && updated('073-blocks') && await readFile(join(owner, 'ui.ts'), 'utf8') === ui([...extensions, ...usage])
       && await conflicted() === 0)
 
@@ -2666,10 +2671,12 @@ class SmokeSvnWorktree extends SmokeHarness {
     this.check('F17 merged of a text file the person edited settles it on real svn, and the Finish keeps waiting for the last one',
       merged.ok && merged.value.state === 'settled' && merged.value.left === 1 && FinishProjection.action(records.get('resolve-session')!)?.needs?.kind === 'conflict')
     await actions.settled()
-    const before = await readFile(join(worktreePath, 'src', 'wallets.ts'), 'utf8')
-    const refused = await actions.flow.resolveConflict('resolve-session', { path: 'src/wallets.ts', option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' })
-    this.check('F17 keep-mine of a text file from the CLI answers person-only and changes nothing',
-      !refused.ok && refused.code === 'person-only' && await readFile(join(worktreePath, 'src', 'wallets.ts'), 'utf8') === before)
+    // Every admitted option is the agent's, Keep mine too (2026-12-04).
+    const kept = await actions.flow.resolveConflict('resolve-session', { path: 'src/wallets.ts', option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' })
+    const wallets = FinishProjection.action(records.get('resolve-session')!)?.conflictSet?.entries.find((candidate) => candidate.path === 'src/wallets.ts')
+    this.check('F17 an agent settles keep-mine of a text file on real svn: no marker is left, a copy was saved first and the loss is recorded',
+      kept.ok && kept.value.state === 'settled' && wallets?.settledWith === 'keep-mine' && wallets.confirmedLoss === true && wallets.saved !== undefined
+      && !(await readFile(join(worktreePath, 'src', 'wallets.ts'), 'utf8')).includes('<<<<<<<'))
   }
 
   /**

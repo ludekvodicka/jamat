@@ -113,13 +113,15 @@ export class ScreenTail {
   static frameOf(
     projection: Pick<TerminalProjectionSnapshot, 'raw' | 'screen' | 'cols' | 'screenLines' | 'screenLinesStyled'>,
   ): AgentWorkFrame {
-    if (projection.screenLines !== undefined)
+    if (projection.screenLines !== undefined) {
+      const lines = ScreenTail.trimTrailingEmptyRows(projection.screenLines)
       return {
         rawTail: ScreenTail.rawTail(projection.raw ?? ''),
-        screenTail: projection.screenLines.slice(-ScreenTail.screenRowsConst).join('\n'),
-        wideScreenTail: projection.screenLines.slice(-ScreenTail.wideScreenRowsConst).join('\n'),
+        screenTail: lines.slice(-ScreenTail.screenRowsConst).join('\n'),
+        wideScreenTail: lines.slice(-ScreenTail.wideScreenRowsConst).join('\n'),
         screenStyled: projection.screenLinesStyled === true,
       }
+    }
     // One pass for both windows: they are two tails of the same rows, and counting the rows twice
     // was the whole second walk over the screen.
     const starts = ScreenTail.rowStarts(projection.screen, projection.cols)
@@ -140,14 +142,27 @@ export class ScreenTail {
   static composerFrameOf(
     projection: Pick<TerminalProjectionSnapshot, 'screen' | 'cols' | 'screenLines' | 'screenLinesStyled'>,
   ): Pick<AgentWorkFrame, 'wideScreenTail' | 'screenStyled'> {
-    if (projection.screenLines !== undefined)
+    if (projection.screenLines !== undefined) {
+      const lines = ScreenTail.trimTrailingEmptyRows(projection.screenLines)
       return {
-        wideScreenTail: projection.screenLines.slice(-ScreenTail.composerRowsConst).join('\n'),
+        wideScreenTail: lines.slice(-ScreenTail.composerRowsConst).join('\n'),
         screenStyled: projection.screenLinesStyled === true,
       }
+    }
     return {
       wideScreenTail: ScreenTail.rows(projection.screen, ScreenTail.composerRowsConst, projection.cols),
     }
+  }
+
+  /**
+   * Strips unused blank viewport rows that a TUI leaves below its last drawn line when it shrinks
+   * its active block (for example an Antigravity `ask_question` prompt on a tall viewport) and
+   * parks the hidden cursor at the bottom of the screen.
+   */
+  private static trimTrailingEmptyRows(lines: readonly string[]): readonly string[] {
+    let end = lines.length
+    while (end > 0 && ScreenTail.stripAnsi(lines[end - 1]).trim() === '') end -= 1
+    return end === lines.length ? lines : lines.slice(0, end)
   }
 
   /** The classification buffer, not the ring: the Host's ring is half a megabyte of history. */

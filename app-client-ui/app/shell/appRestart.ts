@@ -14,6 +14,8 @@ export interface AppRestartDeps {
   report: (message: string) => void
   relaunch: () => void
   quit: () => void
+  /** Optional guard run before spawning/relaunching; false cancels the restart. */
+  beforeRestart?: () => Promise<boolean>
   /** The tests script every restart through these; nothing in production passes them. */
   spawnImpl?: typeof spawn
   graceMilliseconds?: number
@@ -60,8 +62,10 @@ export class AppRestart
 
   constructor(deps: AppRestartDeps) { this.deps = deps }
 
-  async restart(): Promise<boolean>
+  async restart(options?: { skipUnsavedCheck?: boolean }): Promise<boolean>
   {
+    if (options?.skipUnsavedCheck !== true && this.deps.beforeRestart !== undefined)
+      if (!await this.deps.beforeRestart()) return false
     if (this.deps.devRendererUrl !== undefined)
       return this.restartDevPipeline()
     else

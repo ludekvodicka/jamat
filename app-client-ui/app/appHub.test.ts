@@ -434,6 +434,14 @@ vi.mock("../../lib-orchestrator/sessionManager/sessionManager", async (importOri
 
     setMainFinishPort(): void {}
 
+    setContinuationPort(): void {}
+
+    setAgentTasks(): void {}
+
+    setAccountBroker(): void {}
+
+    agentTasksChanged(): void {}
+
     noteCommitted(receipt: unknown): void
     {
       captured.receipts.push(receipt)
@@ -669,6 +677,7 @@ describe("app-client-ui/app/appHub", () =>
   }
   let stateRoot: string
   const owners: OrchestratorHub[] = []
+  const hubs: { hub: MainHub; disposed: () => boolean }[] = []
 
   function hubUnderTest(): MainHub
   {
@@ -690,6 +699,8 @@ describe("app-client-ui/app/appHub", () =>
       },
     } as unknown as AppContext
     const hub = new MainHub(context, vi.fn())
+    const dispose = vi.spyOn(hub, "dispose")
+    hubs.push({ hub, disposed: () => dispose.mock.calls.length > 0 })
     const native = hub as unknown as { shell: ConstructorParameters<typeof OrchestratorHub>[1]; serviceTransport: IpcServiceTransport;
       gatewayCalls: ConstructorParameters<typeof OrchestratorHub>[3]; perf: ConstructorParameters<typeof OrchestratorHub>[4]; orchestratorClient: OrchestratorApiClient }
     const client = native.orchestratorClient as unknown as { deps: ConstructorParameters<typeof OrchestratorApiClient>[0] }
@@ -761,6 +772,8 @@ describe("app-client-ui/app/appHub", () =>
     const registry = {
       main: () => main,
       focusedWorkspace: focused,
+      hasUnsavedDirty: () => false,
+      confirmUnsavedForWindow: () => Promise.resolve(true),
       broadcast: (channel: string, ...args: unknown[]) =>
       {
         main.publish(channel, ...args)
@@ -819,6 +832,10 @@ describe("app-client-ui/app/appHub", () =>
   afterEach(async () =>
   {
     // A composed owner keeps its timers and file work alive; left running, they starve later tests under load.
+    // The main hub's perf monitor is one: after any 1 s stall each live monitor records a 10 s CPU profile,
+    // and the profiles of every earlier test's hub then blocked this worker past the hook timeout.
+    // A test that disposed its hub itself may have replaced what dispose waits for, so it is not disposed twice.
+    await Promise.all(hubs.splice(0).filter(entry => !entry.disposed()).map(entry => entry.hub.dispose().catch(() => undefined)))
     await Promise.all(owners.splice(0).map(owner => owner.dispose().catch(() => false)))
     delete process.env.JAMAT_V3_LOCAL_STATE_DIR
     rmSync(stateRoot, { recursive: true, force: true })
@@ -916,6 +933,20 @@ describe("app-client-ui/app/appHub", () =>
     for (const window of [main, holder])
       expect(window.sent).toContainEqual(["rate:changed"])
     expect(main.sent).toContainEqual(["app:error", "the usage endpoint answered 429"])
+  })
+
+  it("cancels the agent tasks by quit before the control server stops", async () =>
+  {
+    const hub = hubUnderTest()
+    await hub.initialize()
+    const api = (orchestratorOf(hub) as OrchestratorHub).api
+    const order: string[] = []
+    const stopAgentTasks = api.stopAgentTasks.bind(api), stopControl = api.stopRemoteControlServer.bind(api)
+    const agentTasks = vi.spyOn(api, "stopAgentTasks").mockImplementation(async () => { order.push("agent tasks"); await stopAgentTasks() })
+    const control = vi.spyOn(api, "stopRemoteControlServer").mockImplementation(async () => { order.push("control"); await stopControl() })
+    try { await hub.dispose() }
+    finally { agentTasks.mockRestore(); control.mockRestore() }
+    expect(order).toEqual(["agent tasks", "control"])
   })
 
   // reMarkable may own an active child or a noninterruptible atomic copy, so it is aborted and
@@ -1237,7 +1268,7 @@ workspaceWindows: { acceptsRenderer: () => true }})
     }
 
     expect(services.sessionNotifier.port.terminal).toBe(services.directoryNotes.terminal)
-    expect(services.sessionNotifier.sources).toHaveLength(5)
+    expect(services.sessionNotifier.sources).toHaveLength(6)
     await hub.initialize()
     expect(services.sessionNotifier.started).toBe(true)
     await hub.dispose()
@@ -1246,21 +1277,22 @@ workspaceWindows: { acceptsRenderer: () => true }})
 
   it("holds the final IPC parity counts", () =>
   {
-    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(188)
-    expect(Object.keys(GatewayChannelsConst)).toHaveLength(41)
-    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(147)
-    expect(Object.keys(AppClientUiBridgeEventsConst)).toHaveLength(33)
+    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(200)
+    expect(Object.keys(GatewayChannelsConst)).toHaveLength(47)
+    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(153)
+    expect(Object.keys(AppClientUiBridgeEventsConst)).toHaveLength(37)
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onCommitOpenSessionsChanged", "versioning:commit-open-sessions-changed")
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onUsageChanged", "usage:changed")
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onUsageProgress", "usage:progress")
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onUsageCallersChanged", "usage:callers-changed")
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onSnapinsChanged")
+    expect(AppClientUiBridgeEventsConst).toHaveProperty("onTimedSessionsChanged", "timedSessions:changed")
     expect(Object.keys({ ...ServiceTabsIpc.channelsConst, ...ServiceTabRequestsIpc.channelsConst })).toHaveLength(19)
     expect(Object.keys(ServiceTabsIpc.channelsConst)).toHaveLength(13)
     expect(Object.keys(ServiceTabRequestsIpc.channelsConst)).toHaveLength(6)
-    expect(Object.keys({ ...ServiceFileViewerIpc.channelsConst, ...ServiceFileViewerShellIpc.channelsConst })).toHaveLength(23)
-    expect(Object.keys(ServiceFileViewerIpc.channelsConst)).toHaveLength(16)
-    expect(Object.keys(ServiceFileViewerShellIpc.channelsConst)).toHaveLength(7)
+    expect(Object.keys({ ...ServiceFileViewerIpc.channelsConst, ...ServiceFileViewerShellIpc.channelsConst })).toHaveLength(27)
+    expect(Object.keys(ServiceFileViewerIpc.channelsConst)).toHaveLength(18)
+    expect(Object.keys(ServiceFileViewerShellIpc.channelsConst)).toHaveLength(9)
     expect(Object.keys(ServiceRemarkableIpc.channelsConst)).toHaveLength(16)
   })
 
@@ -1761,9 +1793,9 @@ workspaceWindows: { beginQuit: () => order.push("windows") }})
     const source = await readFile(new URL("../../app-orchestrator/app/appHub.ts", import.meta.url), "utf8")
 
     // The two polled readers, the file-changes manager, the session manager's reference block, the
-    // sub-agent listing, the Codex child threads an erase deletes and the two usage-limit readers
-    // (Claude and Antigravity), and no ninth way in.
-    expect(source.match(/this\.projects\.transcripts/g)).toHaveLength(8)
+    // sub-agent listing, the Codex child threads an erase deletes, the two usage-limit readers
+    // (Claude and Antigravity) and the session documents reader, and no tenth way in.
+    expect(source.match(/this\.projects\.transcripts/g)).toHaveLength(9)
     expect(source).not.toContain("new ProviderTranscriptView(")
   })
 

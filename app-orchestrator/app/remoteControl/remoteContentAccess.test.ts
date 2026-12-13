@@ -1,11 +1,15 @@
 import { expect, it, vi } from 'vitest'
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FileViewer } from '../../../lib-orchestrator/fileViewer/fileViewer'
+import { FileViewerLimits } from '../../../lib-orchestrator/fileViewer/fileViewerLimits'
+import { RemoteFileResults } from '../../../lib-orchestrator/clientApi/remoteFileResults'
+import type { RemoteControlAuditEntry } from '../../../lib-orchestrator/remoteControl/remoteControlAuditRows'
 import { FileViewerAccess } from '../fileViewer/fileViewerAccess'
 import { RemoteContentPages } from './remoteContentPages'
 import { RemoteSessionSchemas } from '../../../lib-orchestrator/remoteControl/remoteSessionSchemas'
+import { RemoteSessionViews } from './remoteSessionViews'
 import { RemoteContentAccess } from './remoteContentAccess'
 
 const view = { peerId: 'peer', viewId: 'view', viewerId: 'viewer', epoch: 'epoch', sessionId: 'session' }
@@ -61,6 +65,33 @@ it('reads source bytes at the granted version and refuses foreign, stale and inv
     expect(RemoteSessionSchemas.viewRequest({ ...wireView, requestId: 'id', operation: 'files.request', body: request })).not.toBeNull()
     for (const invalid of [{ offset: -1 }, { length: 65537 }, { length: 0 }])
       expect(RemoteSessionSchemas.viewRequest({ ...wireView, requestId: 'id', operation: 'files.request', body: { ...request, ...invalid } })).toBeNull()
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('serves the text of a diagram SVG beside the document and refuses one outside its grant', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'remote-content-')))
+  try {
+    const drawing = '<svg xmlns="http://www.w3.org/2000/svg"><g data-node="a"/></svg>'
+    await mkdir(join(root, 'notes.diagrams'))
+    await writeFile(join(root, 'notes.diagrams', '01-project.svg'), drawing)
+    await writeFile(join(root, 'notes.md'), '# notes')
+    const viewer = new FileViewer()
+    const owner = new FileViewerAccess({ viewer, sessions: { workingContext: async () => ({ ok: true, value: { cwd: root } }) } as never,
+      restoreExternal: vi.fn(), restoreDetected: vi.fn(), allowsDetected: () => false, restoreWorkingTree: vi.fn() })
+    const access = new RemoteContentAccess(owner, viewer)
+    const opened = await access.restore(view, { kind: 'workspace', sessionId: 'session', path: 'notes.md' }, false)
+    if (!opened.ok) throw new Error('No document')
+    const answer = async (reference: string) => {
+      const read = await access.request(view, { kind: 'relative-text', documentId: opened.value.documentId, reference })
+      if (!read.ok) throw new Error('No page')
+      return JSON.parse(Buffer.from(read.value.base64, 'base64').toString())
+    }
+    expect(await answer('notes.diagrams/01-project.svg')).toEqual({ ok: true, value: { text: drawing } })
+    expect(await answer(join(root, 'notes.diagrams', '01-project.svg'))).toMatchObject({ ok: false, code: 'invalid-reference' })
+    expect(await answer('notes.md')).toMatchObject({ ok: false, code: 'not-file' })
+    const wireView = { viewId: view.viewId, viewerId: view.viewerId, epoch: view.epoch, sessionId: view.sessionId }
+    expect(RemoteSessionSchemas.viewRequest({ ...wireView, requestId: 'id', operation: 'files.request',
+      body: { kind: 'relative-text', documentId: opened.value.documentId, reference: 'notes.diagrams/01-project.svg' } })).not.toBeNull()
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 
@@ -120,5 +151,93 @@ it('reopens source conflict files and merger briefs after view replacement witho
     expect(await access.restore(view, { kind: 'detected', sessionId: 'session', path }, false)).toMatchObject({ ok: false })
     const outside = await access.request(view, { kind: 'conflict', path: '../outside.txt' })
     expect(outside.ok && JSON.parse(Buffer.from(outside.value.base64, 'base64').toString())).toMatchObject({ ok: false })
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('saves granted remote documents, audits with proven path, enforces size cap and validates all result codes', async () => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'remote-save-')))
+  try {
+    const filePath = join(root, 'note.md')
+    await writeFile(filePath, 'hello\n')
+    const viewer = new FileViewer()
+    const owner = new FileViewerAccess({ viewer, sessions: { workingContext: async () => ({ ok: true, value: { cwd: root } }) } as never,
+      restoreExternal: vi.fn(), restoreDetected: vi.fn(), allowsDetected: () => false, restoreWorkingTree: vi.fn() })
+    const audited: RemoteControlAuditEntry[] = []
+    const access = new RemoteContentAccess(owner, viewer, undefined, undefined, { append: (entry) => audited.push(entry) })
+    const opened = await access.restore(view, { kind: 'workspace', sessionId: 'session', path: 'note.md' }, false)
+    if (!opened.ok) throw new Error('No document')
+    const decode = async (targetView: typeof view, req: { kind: 'save'; documentId: string; baseVersion: string; text: string }) => {
+      const page = await access.request(targetView, req)
+      if (!page.ok) throw new Error(page.error.detail)
+      const parsed = JSON.parse(Buffer.from(page.value.base64, 'base64').toString())
+      expect(RemoteFileResults.valid(req, parsed)).toBe(true)
+      return parsed
+    }
+
+    // Foreign view/epoch is refused with wrong-owner and writes nothing.
+    const wrongOwner = await decode({ ...view, viewId: 'foreign' }, { kind: 'save', documentId: opened.value.documentId, baseVersion: opened.value.contentVersion!, text: 'hijack' })
+    expect(wrongOwner).toMatchObject({ ok: false, code: 'wrong-owner' })
+    const wrongEpoch = await decode({ ...view, epoch: 'other-epoch' }, { kind: 'save', documentId: opened.value.documentId, baseVersion: opened.value.contentVersion!, text: 'hijack' })
+    expect(wrongEpoch).toMatchObject({ ok: false, code: 'wrong-owner' })
+    expect(await readFile(filePath, 'utf8')).toBe('hello\n')
+
+    // Missing/expired documentId returns document-expired and passes RemoteFileResults.valid.
+    const expired = await decode(view, { kind: 'save', documentId: 'missing-doc', baseVersion: opened.value.contentVersion!, text: 'x' })
+    expect(expired).toMatchObject({ ok: false, code: 'document-expired' })
+
+    // Oversized text (> remoteSaveBytes JSON UTF-8) is refused with too-large and writes nothing.
+    const tooLarge = await decode(view, { kind: 'save', documentId: opened.value.documentId, baseVersion: opened.value.contentVersion!, text: 'x'.repeat(FileViewerLimits.remoteSaveBytes) })
+    expect(tooLarge).toMatchObject({ ok: false, code: 'too-large' })
+    expect(await readFile(filePath, 'utf8')).toBe('hello\n')
+
+    // Valid save writes file and appends one audit entry naming peer, session and proven path.
+    audited.length = 0
+    const saved = await decode(view, { kind: 'save', documentId: opened.value.documentId, baseVersion: opened.value.contentVersion!, text: 'saved remotely\n' })
+    expect(saved).toMatchObject({ ok: true, value: { size: Buffer.byteLength('saved remotely\n') } })
+    expect(await readFile(filePath, 'utf8')).toBe('saved remotely\n')
+    expect(audited).toHaveLength(1)
+    expect(audited[0]).toMatchObject({
+      transport: 'peer-control',
+      callerId: view.peerId,
+      callerKind: 'remote-peer',
+      operation: 'files.save',
+      ok: true,
+      target: { peerId: view.peerId, sessionId: view.sessionId, path: filePath, size: Buffer.byteLength('saved remotely\n') },
+    })
+
+    // Stale baseVersion returns conflict with currentVersion and writes nothing.
+    const conflict = await decode(view, { kind: 'save', documentId: opened.value.documentId, baseVersion: opened.value.contentVersion!, text: 'stale edit' })
+    expect(conflict).toMatchObject({ ok: false, code: 'conflict', currentVersion: saved.value.contentVersion })
+    expect(await readFile(filePath, 'utf8')).toBe('saved remotely\n')
+
+    // Capability and view authority gating through RemoteSessionViews.
+    const views = new RemoteSessionViews({
+      exists: () => true,
+      press: async () => ({ ok: true, value: null }),
+      read: async (activeView, req) => req.operation === 'files.request' ? access.request(activeView, req.body) : { ok: false, error: { code: 'invalid-request', detail: 'unexpected' } },
+      release: (activeView) => access.release(activeView),
+    })
+    const peerBase = {
+      connectionId: 'epoch-2',
+      remoteIdentity: {
+        remoteComputerId: 'c1', remoteEndpointId: 'e1', configIdentity: 'cfg', runtimeChannel: 'development' as const,
+        displayName: 'Peer', signing: { algorithm: 'ed25519' as const, publicKey: 'k', fingerprint: 'f' },
+      },
+    }
+    const peerWithoutEdit = { ...peerBase, capabilities: ['session-workspace.views', 'session-workspace.files'] as const }
+    const openedView = await views.request(peerWithoutEdit, { requestId: 'r1', epoch: 'epoch-2', operation: 'views.open', body: { sessionId: 'session', viewerId: 'v1' } })
+    if (!openedView.ok || openedView.value === null || !('viewId' in openedView.value)) throw new Error('View failed')
+    const refusedCap = await views.request(peerWithoutEdit, {
+      requestId: 'r2', epoch: 'epoch-2', sessionId: 'session', viewerId: 'v1', viewId: openedView.value.viewId,
+      operation: 'files.request', body: { kind: 'save', documentId: opened.value.documentId, baseVersion: saved.value.contentVersion, text: 'no-cap' },
+    })
+    expect(refusedCap).toEqual({ ok: false, error: { code: 'forbidden', detail: 'Editing source files is unsupported' } })
+    const peerWithEdit = { ...peerBase, capabilities: ['session-workspace.views', 'session-workspace.files', 'session-workspace.edit'] as const }
+    const refusedView = await views.request(peerWithEdit, {
+      requestId: 'r3', epoch: 'epoch-2', sessionId: 'session', viewerId: 'v1', viewId: 'wrong-view',
+      operation: 'files.request', body: { kind: 'save', documentId: opened.value.documentId, baseVersion: saved.value.contentVersion, text: 'wrong-view' },
+    })
+    expect(refusedView).toEqual({ ok: false, error: { code: 'forbidden', detail: 'Session view is not owned by this viewer' } })
+    expect(await readFile(filePath, 'utf8')).toBe('saved remotely\n')
   } finally { await rm(root, { recursive: true, force: true }) }
 })

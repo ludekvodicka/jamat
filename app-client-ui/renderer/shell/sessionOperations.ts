@@ -49,11 +49,13 @@ export class SessionOperations
   static sessionFactsOf(
     sessions: Pick<SnapshotStore<SessionsSnapshot>, "current">,
     sessionId: string,
+    isFavorite?: (sessionId: string) => boolean,
   ): TabSessionFacts | null
   {
     const info = sessions.current().snapshot?.sessions
       .find((session) => session.sessionId === sessionId)
     if (info === undefined) return null
+    const canFavorite = info.kind === "agent" && info.script === undefined && info.parent === undefined
     return {
       live: info.life === "live",
       agentId: info.agent?.agentId ?? null,
@@ -65,6 +67,8 @@ export class SessionOperations
       // UI01 is about worktree sessions; any other row's Finish arms a second click on the row itself.
       finish: info.worktree !== undefined && FinalizeAsks.rowActionsOf(info, "local").includes("finalize"),
       hasAutomationState: AutomationStates.readOf(info.automationState) !== undefined,
+      canFavorite,
+      isFavorite: canFavorite && isFavorite !== undefined ? isFavorite(sessionId) : false,
     }
   }
 

@@ -52,4 +52,16 @@ describe('app-client-ui/app/agents/agentSettingsSection', () => {
     expect(AgentSettingsSection.spec.damaged?.({ claude: { yolo: true, model: 'opus' } })).toBe(false)
     expect(AgentSettingsSection.spec.damaged?.({ claude: { yolo: true, model: 'rm -rf' } })).toBe(true)
   })
+
+  it('round-trips valid agentLanguage, refuses invalid values naming it, and latches damaged values', () => {
+    const valid = AgentSettings.withAgentLanguage(AgentSettings.defaultValue(), 'Czech')
+    expect(AgentSettingsSection.spec.validate(valid)).toBeNull()
+    expect(AgentSettingsSection.spec.coerce(valid, () => undefined)).toEqual(valid)
+    expect(AgentSettingsSection.spec.damaged?.(valid)).toBe(false)
+
+    const invalid = { ...AgentSettings.defaultValue(), agentLanguage: 'Czech<script>' }
+    const refusal = AgentSettingsSection.spec.validate(invalid as never)
+    expect(refusal).toContain('agentLanguage')
+    expect(AgentSettingsSection.spec.damaged?.(invalid)).toBe(true)
+  })
 })

@@ -3,6 +3,12 @@ import { useId } from "react"
 import { RemoteControlSettings } from "../../../../../shared/remoteControlSettings"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import {
+  SettingsRow,
+  SettingsSaveBar,
+  SettingsStatusPill,
+  SettingsSwitch,
+} from "../../settingsPrimitives"
 import { RemoteControlSettingsModel } from "./remoteControlSettingsModel"
 import {
   RemoteControlSettingsScreen,
@@ -10,20 +16,44 @@ import {
   type RemoteControlBodyProps,
 } from "./remoteControlSettingsScreen"
 
-/**
- * What this computer offers the network: the listener it is asked to run, who it says it is, and
- * the bundle another computer is handed to reach it.
- *
- * The listener and the bundle are one screen because the bundle names the ADVERTISED endpoint of
- * the listener above it, so one copied while nothing is bound sends the other computer at a port
- * that answers nobody. Nothing about ANOTHER computer is here, in either direction: this screen
- * answers only "what is this machine, and what do I hand to the person over there".
- */
 export function RemoteControlThisComputerTab(props: ConfigurationTabProps): React.JSX.Element
 {
   return (
     <RemoteControlSettingsScreen
+      title="This computer"
+      description="Configure this machine's network listener, inspect its public identity and copy its pairing bundle."
       onDirtyChange={props.onDirtyChange}
+      onNavigate={props.onNavigate}
+      headerAction={({ snapshot }) =>
+      {
+        const runtime = snapshot.listener.runtime
+        if (runtime.status === "listening")
+          return <SettingsStatusPill tone="ok" dot>{`Listening :${runtime.actualPort}`}</SettingsStatusPill>
+        else if (runtime.status === "starting")
+          return <SettingsStatusPill tone="accent" dot>Starting…</SettingsStatusPill>
+        else if (runtime.status === "failed")
+          return <SettingsStatusPill tone="danger" dot>Listener failed</SettingsStatusPill>
+        else
+          return <SettingsStatusPill tone="neutral" dot>Disabled</SettingsStatusPill>
+      }}
+      renderFooter={({ state, ports }) =>
+      {
+        const locked = RemoteControlSettingsModel.locked(state)
+        const saving = state.listener.saving !== null
+        const disabled = locked || state.listener.buffer === null || saving
+        const modified = RemoteControlSettingsModel.isModified(state)
+        return (
+          <SettingsSaveBar
+            dirty={modified}
+            saving={saving}
+            canSave={!locked && modified}
+            resetLabel="Reset to default"
+            resetDisabled={disabled}
+            onReset={() => ports.dispatch({ input: "reset" })}
+            onSave={() => ports.dispatch({ input: "save" })}
+          />
+        )
+      }}
       Body={ThisComputerBody}
     />
   )
@@ -41,38 +71,44 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
   const saving = state.listener.saving !== null
   const buffer = state.listener.buffer
   const disabled = locked || buffer === null || saving
-  const listening = snapshot.listener.runtime.status === "listening"
-  // Locked as well, though a copy writes nothing: no command runs while the section is damaged, and
-  // a button that runs nothing has to look like one.
+  const runtime = snapshot.listener.runtime
+  const listening = runtime.status === "listening"
   const copyDisabled = locked || snapshot.bundleText === null || state.running !== null
+  const runtimeClass = runtime.status === "listening"
+    ? "jamat-configuration-remote__runtime jamat-configuration-remote__runtime--ok"
+    : runtime.status === "failed"
+      ? "jamat-configuration-remote__runtime jamat-configuration-remote__runtime--danger"
+      : "jamat-configuration-remote__runtime"
+
   return (
     <>
       <ConfigurationSection title="Listener">
         {state.listener.problem !== null && (
           <p className="jamat-configuration__problem" role="alert">{state.listener.problem}</p>
         )}
-        <div className="jamat-configuration-remote__row">
-          <input
+        <SettingsRow
+          label="Let paired computers reach this one"
+          htmlFor={enabledId}
+          description="Nothing listens on the network until this is on and the bind below succeeds."
+        >
+          <SettingsSwitch
             id={enabledId}
-            type="checkbox"
             disabled={disabled}
             checked={buffer?.enabled ?? false}
-            onChange={(event) => ports.dispatch({
+            onChange={(checked) => ports.dispatch({
               input: "listener-enabled",
-              value: event.currentTarget.checked,
+              value: checked,
             })}
           />
-          <label htmlFor={enabledId}>
-            Let paired computers reach this one
-            <span>Nothing listens on the network until this is on and the bind below succeeds.</span>
-          </label>
-        </div>
+        </SettingsRow>
         <div className="jamat-configuration-remote__fields">
           <label htmlFor={bindHostId}>Bind address</label>
           <input
             id={bindHostId}
+            className="jamat-settings-input jamat-settings-input--mono"
             type="text"
             spellCheck={false}
+            placeholder="0.0.0.0"
             disabled={disabled}
             value={buffer?.bindHost ?? ""}
             onChange={(event) => ports.dispatch({
@@ -83,6 +119,7 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
           <label htmlFor={portId}>Port</label>
           <input
             id={portId}
+            className="jamat-settings-input"
             type="number"
             min={RemoteControlSettings.portMinConst}
             max={RemoteControlSettings.portMaxConst}
@@ -97,8 +134,10 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
           <label htmlFor={advertisedHostId}>Advertised address</label>
           <input
             id={advertisedHostId}
+            className="jamat-settings-input jamat-settings-input--mono"
             type="text"
             spellCheck={false}
+            placeholder="LAN or VPN IP (e.g. 10.0.0.10)"
             disabled={disabled}
             value={buffer?.advertisedHost ?? ""}
             onChange={(event) => ports.dispatch({
@@ -111,24 +150,11 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
           The advertised address is what the pairing bundle tells the other computer to dial, so it
           is the one this machine is reachable at rather than the one it binds.
         </p>
-        <p className="jamat-configuration-remote__runtime">
-          {`Listener: ${RemoteControlSettingsModel.runtimeTextOf(snapshot.listener.runtime)}`}
+        <p className={runtimeClass}>
+          {`Listener: ${RemoteControlSettingsModel.runtimeTextOf(runtime)}`}
         </p>
-        <div className="jamat-configuration__actions">
-          <button
-            className="jamat-configuration__button"
-            type="button"
-            disabled={disabled}
-            onClick={() => ports.dispatch({ input: "reset" })}
-          >Reset to default</button>
-          <button
-            className="jamat-configuration__button jamat-configuration__button--primary"
-            type="button"
-            disabled={locked || saving || !RemoteControlSettingsModel.isModified(state)}
-            onClick={() => ports.dispatch({ input: "save" })}
-          >{saving ? "Saving…" : "Save"}</button>
-        </div>
       </ConfigurationSection>
+
       <ConfigurationSection title="Identity">
         <dl className="jamat-configuration-remote__facts">
           <dt>Name</dt>
@@ -141,6 +167,7 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
           this one. The name proves nothing and is only there to tell two machines apart.
         </p>
       </ConfigurationSection>
+
       <ConfigurationSection title="Pairing bundle">
         {!listening && (
           <p className="jamat-configuration-remote__warning">
@@ -166,7 +193,9 @@ function ThisComputerBody(props: RemoteControlBodyProps): React.JSX.Element
             type="button"
             disabled={copyDisabled}
             onClick={() => ports.dispatch({ input: "copy-bundle" })}
-          >Copy pairing bundle</button>
+          >
+            Copy pairing bundle
+          </button>
         </div>
       </ConfigurationSection>
     </>

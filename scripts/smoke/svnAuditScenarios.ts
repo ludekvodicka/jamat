@@ -164,12 +164,12 @@ export class SvnAuditScenarios {
     const recover = new CommitStep({ records, svn: manager, logs, runner: { run: unreachable }, now: Date.now })
     assert.deepEqual(await recover.recover(retry, main), { kind: 'landed', revision: recoveredRevision })
     console.log('  ok  N1 same-action failed predecessor does not make a real lost commit reply ambiguous')
-    const resolver = { briefs: logs, unavailable: () => 'No agent in this fixture', withMarkers: SvnResolverLauncher.markersIn, cli: () => ({ ok: false as const, detail: 'No agent in this fixture' }),
+    const resolver = { briefs: logs, withMarkers: SvnResolverLauncher.markersIn, cli: () => ({ ok: false as const, detail: 'No agent in this fixture' }),
       instance: { configIdentity: 'audit', channel: 'development' as const } }
     const operations = new WorktreeOperations({ records, scripts, now: Date.now, newId: randomUUID, changed: () => {}, commands,
       svn: manager, seed: new SvnWorktreeSeed(svn), results, resolver, busyReason: () => null, reading: async () => {}, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, handoffs: { checksFailed: async () => {}, conflicts: async () => {}, notifyCaller: async () => {}, messageWanted: async () => {} } })
     const flow = new SvnConflictFlow({ svn: manager, briefs: logs, handover: results, resolutions: operations.resolutions,
-      savedDirectoryOf: (id) => results.savedDirectoryOf(id), withMarkers: resolver.withMarkers, unavailable: resolver.unavailable, cli: resolver.cli, now: Date.now })
+      savedDirectoryOf: (id) => results.savedDirectoryOf(id), withMarkers: resolver.withMarkers, now: Date.now })
     let action: SessionRecordSvnAction = { actionId: 'audit', kind: 'finish', stage: 'fixing', root: tree, checks: [], checkCursor: 0, rootCursor: 0,
       evidence: [], rounds: { incoming: 0, outOfDate: 0, lock: 0 }, requestedBy: 'window', startedAt: Date.now() }
     await run(tree, ['move', 'moved.txt', 'renamed.txt'])

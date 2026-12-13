@@ -1,6 +1,7 @@
 import { SessionWorkspaceKeys } from '../../../lib-orchestrator/clientApi/sessionWorkspace'
 import { TabControlTask, type TabControlTaskRef } from '../../../lib-orchestrator/clientApi/tabControl'
 import type { SessionOpen } from '../../../lib-orchestrator/clientApi/sessionViewItems'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { createHash, randomUUID } from 'node:crypto'
 
 import type {
@@ -46,6 +47,7 @@ export class TabControlBroker implements RemoteControlTabsPort {
   private readonly commits: Pick<VersioningCommitManager, 'prepare' | 'attach' | 'releaseUnattached' | 'status' | 'cancel' | 'reviews'>
   private readonly attention: Pick<AttentionQueue, 'refresh'>
   private readonly deps: TabControlBrokerDeps | undefined
+  private readonly background: AsyncLocalStorage<true>
 
   constructor(
     tabs: TabRequestPort,
@@ -66,6 +68,7 @@ export class TabControlBroker implements RemoteControlTabsPort {
     this.attention = attention
     this.deps = deps
     this.requestId = deps?.requestId ?? randomUUID
+    this.background = new AsyncLocalStorage()
   }
 
   async list(): Promise<readonly RemoteControlTabDto[]> {
@@ -218,7 +221,7 @@ export class TabControlBroker implements RemoteControlTabsPort {
       kind: 'open-commit', requestId: this.requestId(), panelId: opened.value.panelId,
       reviewId: review.draftId, vcs: review.vcs, scopeRoot: review.scopeRoot,
       ...(review.paths === undefined ? {} : { paths: review.paths }),
-      title: `Commit ${review.vcs.toUpperCase()}`, messageApplied: false, activate: true,
+      title: `Commit ${review.vcs.toUpperCase()}`, messageApplied: false, activate: true, ...this.raise(),
     })
     if (!result.ok) return null
     this.commits.attach(review.draftId, result.value.windowId)
@@ -232,7 +235,7 @@ export class TabControlBroker implements RemoteControlTabsPort {
     const owner = this.tabs.panelsOfTerminalTarget(TerminalTargetCodec.key(entry.target))[0]
     if (owner === undefined) return null
     const result = await this.tabs.request(owner.windowId, { ...entry.command, panelId: owner.panel.panelId,
-      requestId: this.requestId(), activate: true, existingOnly: true, messageApplied: false })
+      requestId: this.requestId(), activate: true, existingOnly: true, messageApplied: false, ...this.raise() })
     return result.ok ? result.value.panelId : null
   }
 
@@ -280,10 +283,11 @@ export class TabControlBroker implements RemoteControlTabsPort {
       sessionId,
       tabTitle,
       ...(options?.activate === undefined ? {} : { activate: options.activate }),
+      ...this.raise(),
     })
   }
 
-  async focus(panelId: string): Promise<RemoteControlStepResult<RemoteControlTabCommandDto>> {
+  async focus(panelId: string, options?: { caret?: true }): Promise<RemoteControlStepResult<RemoteControlTabCommandDto>> {
     const windowId = this.tabs.ownerOf(panelId)
     if (windowId === null)
       return TabControlBroker.error('not-found', `No tab ${JSON.stringify(panelId)}`)
@@ -291,14 +295,17 @@ export class TabControlBroker implements RemoteControlTabsPort {
       kind: 'focus-panel',
       requestId: this.requestId(),
       panelId,
+      ...this.raise(),
+      ...(options?.caret === true ? { caret: true as const } : {}),
     })
   }
 
-  async openSnapin(kind: string, title: string): Promise<RemoteControlStepResult<TabControlSnapinOpenedDto>> {
+  async openSnapin(kind: string, title: string, scope?: string): Promise<RemoteControlStepResult<TabControlSnapinOpenedDto>> {
     if (this.stopping) return TabControlBroker.error('unavailable', 'The AppClientUI process is stopping')
-    const panelId = `snapin:${kind}`
+    const panelId = scope === undefined ? `snapin:${kind}` : `snapin:${kind}:${scope}`
     const windowId = this.tabs.ownerOf(panelId) ?? this.tabs.lastFocusedWindowId() ?? 'main'
-    return this.tabs.request(windowId, { kind: 'open-snapin', requestId: this.requestId(), panelId, snapinKind: kind, title })
+    return this.tabs.request(windowId, { kind: 'open-snapin', requestId: this.requestId(), panelId, snapinKind: kind, title,
+      ...(scope === undefined ? {} : { scope }) })
   }
 
   async openFile(
@@ -342,13 +349,16 @@ export class TabControlBroker implements RemoteControlTabsPort {
       ? await this.openTab(item.sessionId, tabTitle, { activate: true })
       : { ok: true as const, value: { windowId: existing.windowId, panelId: existing.panel.panelId } }
     if (!opened.ok) return opened
-    const sharedOpen = await this.recordOpen(item.sessionId, item.key, item.title, { kind: 'task', task: item.task }, intentId)
+    // An agent task belongs to this computer's window; it never enters the shared session-open page (D18).
+    const sharedOpen = item.task.kind === 'agent-task' ? undefined
+      : await this.recordOpen(item.sessionId, item.key, item.title, { kind: 'task', task: item.task }, intentId)
     return this.tabs.request(opened.value.windowId, {
       ...(sharedOpen ? { sharedOpen } : {}),
       kind: 'open-task',
       requestId: this.requestId(),
       panelId: opened.value.panelId,
       item,
+      ...this.raise(),
     })
   }
 
@@ -370,6 +380,7 @@ export class TabControlBroker implements RemoteControlTabsPort {
       requestId: this.requestId(),
       panelId: opened.value.panelId,
       sessionId,
+      ...this.raise(),
     })
   }
 
@@ -430,6 +441,19 @@ export class TabControlBroker implements RemoteControlTabsPort {
       requestId: this.requestId(),
       panelId,
     })
+  }
+
+  /**
+   * Runs `operation` so that every tab it opens or selects stays behind the window in front: the
+   * attention queue's show while no Jamat window has the focus. The flag follows the operation's
+   * awaits, so a person's or an agent's request that interleaves is not affected.
+   */
+  inBackground<T>(operation: () => Promise<T>): Promise<T> {
+    return this.background.run(true, operation)
+  }
+
+  private raise(): { raise?: false } {
+    return this.background.getStore() === true ? { raise: false } : {}
   }
 
   cancelAll(): void { this.stopping = true }

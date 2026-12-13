@@ -2,16 +2,16 @@ import type { ProjectManager } from '../../../../lib-orchestrator/projectManager
 import type { ProjectsOpResult } from '../../../../lib-orchestrator/projectManager/projectManagerApi.types'
 import type { SessionManager } from '../../../../lib-orchestrator/sessionManager/sessionManager'
 import type { SessionModelReader } from '../../../../lib-orchestrator/sessionModelReader/sessionModelReader'
-import type { HistoricSession, HistoricSessionGroup } from '../../../../lib-orchestrator/clientApi/historicSessions'
+import type { HistoricSession, HistoricSessionGroup, SessionFavoriteRecord } from '../../../../lib-orchestrator/clientApi/historicSessions'
 
 export class HistoricSessions {
   private readonly projects: Pick<ProjectManager, 'listProjects' | 'listProjectSessions'>
-  private readonly sessions: Pick<SessionManager, 'historyReferences' | 'localHistory'>
+  private readonly sessions: Pick<SessionManager, 'historyReferences' | 'localHistory' | 'favoriteRecords'>
   private readonly models: Pick<SessionModelReader, 'read'>
 
   constructor(
     projects: Pick<ProjectManager, 'listProjects' | 'listProjectSessions'>,
-    sessions: Pick<SessionManager, 'historyReferences' | 'localHistory'>,
+    sessions: Pick<SessionManager, 'historyReferences' | 'localHistory' | 'favoriteRecords'>,
     models: Pick<SessionModelReader, 'read'>,
   ) {
     this.projects = projects
@@ -34,6 +34,7 @@ export class HistoricSessions {
       }
       const id = `${entry.agentId}:${entry.nativeSessionId}`
       const row: HistoricSession = {
+        sessionId: entry.sessionId,
         agentId: entry.agentId, nativeSessionId: entry.nativeSessionId,
         title: entry.title, model: entry.model, firstUserMessage: null,
         createdAt: entry.createdAt, lastActivity: entry.lastActivity, endedAt: entry.endedAt,
@@ -102,6 +103,7 @@ export class HistoricSessions {
       else throw new Error(`Unknown model reading: ${JSON.stringify(model)}`)
       rows.push({
         ...summary,
+        ...(reference === undefined ? {} : { sessionId: reference.sessionId }),
         title: reference?.title ?? summary.title,
         endedAt: reference?.endedAt ?? null,
         active: false,
@@ -109,5 +111,9 @@ export class HistoricSessions {
       })
     }
     return { ok: true, value: rows }
+  }
+
+  favorites(sessionIds: readonly string[]): Promise<SessionFavoriteRecord[]> {
+    return this.sessions.favoriteRecords(sessionIds)
   }
 }

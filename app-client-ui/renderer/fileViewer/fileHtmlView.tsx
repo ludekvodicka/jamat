@@ -168,10 +168,81 @@ export class FileHtmlPage
     return FileHtmlPage.finalize(parsed, documentId, ports)
   }
 
+  /**
+   * The page as it is copied or printed to PDF: sanitised like the frame, its own styling intact. A
+   * picture beside the file becomes its alt text, as in a Markdown export, because the PDF printer
+   * loads nothing but the page itself; an embedded `data:` picture stays.
+   */
+  static printable(source: string): string
+  {
+    const parsed = new DOMParser().parseFromString(MdExtSecurity.page(source), "text/html")
+    FileHtmlPage.strip(parsed)
+    for (const image of parsed.querySelectorAll("img"))
+    {
+      if (/^data:image\//i.test((image.getAttribute("src") ?? "").trim())) continue
+      const alt = image.getAttribute("alt")
+      image.replaceWith(parsed.createTextNode(alt ? `[${alt}]` : ""))
+    }
+    return FileHtmlPage.serialize(parsed)
+  }
+
+  /**
+   * What a reader sees, as plain lines: one line per block, a table row's cells split by tabs, a list
+   * item led by `- `, and a `pre` block kept as written. The page is parsed, never laid out, so the
+   * line breaks come from the block elements and not from `innerText`.
+   */
+  static text(source: string): string
+  {
+    const parsed = new DOMParser().parseFromString(MdExtSecurity.page(source), "text/html")
+    const lines: string[] = []
+    let line = ""
+    const flush = (): void =>
+    {
+      const trimmed = line.trim()
+      if (trimmed) lines.push(trimmed)
+      line = ""
+    }
+    const walk = (node: Node): void =>
+    {
+      if (node.nodeType === Node.TEXT_NODE)
+      {
+        line += (node.textContent ?? "").replace(/\s+/g, " ")
+        return
+      }
+      if (!(node instanceof Element) || FileHtmlPage.textSkippedConst.has(node.localName)) return
+      if (node.localName === "br") return flush()
+      if (node.localName === "pre")
+      {
+        flush()
+        lines.push(...(node.textContent ?? "").replace(/\n$/, "").split("\n"))
+        return
+      }
+      const block = FileHtmlPage.textBlocksConst.has(node.localName)
+      if (block) flush()
+      if (node.localName === "li") line += "- "
+      for (const child of node.childNodes) walk(child)
+      if (node.localName === "td" || node.localName === "th") line += "\t"
+      if (block) flush()
+    }
+    walk(parsed.body)
+    flush()
+    return lines.join("\n")
+  }
+
+  private static readonly textSkippedConst: ReadonlySet<string> = new Set(["style", "template", "svg", "noscript"])
+  private static readonly textBlocksConst: ReadonlySet<string> = new Set(["address", "article", "aside", "blockquote", "dd",
+    "details", "div", "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6",
+    "header", "hr", "li", "main", "nav", "ol", "p", "section", "summary", "table", "tr", "ul"])
+
   private static async finalize(parsed: Document, documentId: string, ports: Pick<SessionFilePorts["viewer"], "relativeResource">): Promise<string>
   {
     FileHtmlPage.strip(parsed)
     await FileHtmlPage.images(parsed, documentId, ports)
+    return FileHtmlPage.serialize(parsed)
+  }
+
+  private static serialize(parsed: Document): string
+  {
     const style = parsed.createElement("style")
     style.textContent = FileHtmlPage.baseStyleConst
     parsed.head.insertBefore(style, parsed.head.firstChild)
@@ -204,7 +275,7 @@ export class FileHtmlPage
     {
       const value = image.getAttribute("src") ?? ""
       if (/^data:image\//i.test(value.trim())) return
-      const reference = MdExtSecurity.relativeImage(value)
+      const reference = MdExtSecurity.relativeReference(value)
       if (reference === null)
       {
         image.removeAttribute("src")

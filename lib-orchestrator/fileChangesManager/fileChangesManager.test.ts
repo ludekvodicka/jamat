@@ -322,10 +322,9 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
     })
 
     if (!listed.ok) throw new Error(listed.detail)
-    expect(asked).to.deep.equal([{ agentId: 'claude', nativeSessionId: 'native', cwd: root, since: 0 }])
+    expect(asked).toStrictEqual([{ agentId: 'claude', nativeSessionId: 'native', cwd: root, since: 0 }])
     const chat = listed.value.history.groups.filter((group) => group.groupId.startsWith('chat-message:'))
-    expect(chat.map((group) => [group.groupId, group.entries.map((entry) => entry.path.replace(/\\/g, '/'))]))
-      .to.deep.equal([
+    expect(chat.map((group) => [group.groupId, group.entries.map((entry) => entry.path.replace(/\\/g, '/'))])).toStrictEqual([
         ['chat-message:message-two', ['Q:/Project/src/a.ts']],
         ['chat-message:message-one', ['Q:/Project/src/own.ts']],
       ])

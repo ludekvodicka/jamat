@@ -15,6 +15,7 @@ export interface ResolvedPath {
   path: string
   kind: 'file' | 'directory'
   line: number | null
+  endLine: number | null
   column: number | null
   via: TerminalDetectionOrigin
 }
@@ -65,27 +66,27 @@ export class TerminalPathEvaluator {
       seen.add(comparable)
       const kind = await TerminalPathEvaluator.nodeKindOf(candidate.path)
       if (kind === null) continue
-      resolved.push({ path: candidate.path, kind, line: candidate.line, column: candidate.column, via: 'direct' })
+      resolved.push({ path: candidate.path, kind, line: candidate.line, endLine: candidate.endLine, column: candidate.column, via: 'direct' })
       if (resolved.length >= TerminalDetectorLimits.detectionsMax) break
     }
     return resolved
   }
 
-  private static searchesOf(candidates: readonly PathCandidate[]): { partial: string; line: number | null }[] {
-    const searches: { partial: string; line: number | null }[] = []
+  private static searchesOf(candidates: readonly PathCandidate[]): { partial: string; line: number | null; endLine: number | null }[] {
+    const searches: { partial: string; line: number | null; endLine: number | null }[] = []
     const seen = new Set<string>()
     for (const candidate of candidates) {
       if (candidate.kind !== 'search') continue
       if (seen.has(candidate.partial)) continue
       seen.add(candidate.partial)
-      searches.push({ partial: candidate.partial, line: candidate.line })
+      searches.push({ partial: candidate.partial, line: candidate.line, endLine: candidate.endLine })
     }
     return searches
   }
 
   private static async againstChangeLog(
     hints: readonly ChangedPathHint[],
-    searches: readonly { partial: string; line: number | null }[],
+    searches: readonly { partial: string; line: number | null; endLine: number | null }[],
   ): Promise<ResolvedPath[]> {
     const files = hints.map((hint) => ({
       hint,
@@ -104,7 +105,7 @@ export class TerminalPathEvaluator {
         for (const match of matches.slice(0, TerminalDetectorLimits.detectionsMax)) {
           const kind = await TerminalPathEvaluator.nodeKindOf(match.hint.path)
           if (kind === null) continue
-          resolved.push({ path: match.hint.path, kind, line: search.line, column: null, via: 'changed' })
+          resolved.push({ path: match.hint.path, kind, line: search.line, endLine: search.endLine, column: null, via: 'changed' })
         }
         if (resolved.length > 0) return resolved
       }
@@ -114,12 +115,12 @@ export class TerminalPathEvaluator {
 
   private static async againstProject(
     cwd: string,
-    searches: readonly { partial: string; line: number | null }[],
+    searches: readonly { partial: string; line: number | null; endLine: number | null }[],
   ): Promise<ResolvedPath[]> {
     for (const search of searches) {
       const hits = await SuffixWalk.find(cwd, search.partial)
       if (hits.length === 0) continue
-      return hits.map((path) => ({ path, kind: 'file' as const, line: search.line, column: null, via: 'search' as const }))
+      return hits.map((path) => ({ path, kind: 'file' as const, line: search.line, endLine: search.endLine, column: null, via: 'search' as const }))
     }
     return []
   }

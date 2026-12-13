@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { mkdir } from 'node:fs/promises'
-import { join } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { finishTestRecords, emptyUpdateTargets } from '../finish/finishTestRecords'
 import type { SvnActionFlowDeps } from '../finish/svnActionFlow'
@@ -13,6 +13,9 @@ import { LandedRows } from './landedRows'
 import { WorktreeRecovery } from '../worktreeRecovery'
 import { WorktreeDue } from '../worktreeDue'
 import { PathCompare } from '../../shared/pathCompare'
+import type { AgentTaskAgentId, AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
+import { FakeDriver } from '../../agentTasks/fixtures/fakeDriver'
+import type { WorktreeAgentTaskChoice } from '../worktreeAgentTasks'
 
 async function harness() {
   const h = await finishTestRecords({ phase: 'waiting', step: 'removing', wait: { kind: 'removal-blocked', reason: 'editor holds file', at: 1 } })
@@ -35,6 +38,9 @@ async function harness() {
   let id = 0
   const events: string[] = []
   const detached: Promise<unknown>[] = []
+  let drivers: readonly AgentTaskAgentId[] = ['claude']
+  const taskChoice: WorktreeAgentTaskChoice = { capabilitiesOf: (agentId) => drivers.includes(agentId) ? FakeDriver.allCapabilitiesConst : null,
+    effortFor: () => undefined, yoloFor: () => true, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }
   const deps = {
     records: h.records, logs, results, lease: new WorktreeLease('update-test', () => []),
     commands: { accept: vi.fn(async () => { events.push('accepted'); expect(deps.lease.heldRoot(h.root)).toBeDefined() }) },
@@ -52,14 +58,16 @@ async function harness() {
       mountStates: async () => ({ ok: true, value: new Map() }),
     },
     runner: { run: vi.fn(async () => { events.push('update'); conflicts = after; return { ok: true, runId: 'run', exitCode: 0, output: after.length > 0 ? 'Summary of conflicts:\n  Text conflicts: 1\n' : 'Updated', failure: null } }) },
-    resolver: { briefs: logs, unavailable: () => null, withMarkers: async () => [], cli: () => ({ ok: true as const, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }), instance: { configIdentity: 'cfg-test', channel: 'development' as const } }, resolutions: { recoverLocked: async () => ({ ok: true, value: undefined }) },
-    createResolver: vi.fn(async () => ({ ok: true, value: { sessionId: 'resolver' } })),
+    resolver: { briefs: logs, withMarkers: async () => [], cli: () => ({ ok: true as const, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }), instance: { configIdentity: 'cfg-test', channel: 'development' as const } }, resolutions: { recoverLocked: async () => ({ ok: true, value: undefined }) },
+    taskChoice: async () => taskChoice,
+    startRun: vi.fn(async (_spec: AgentTaskSpec, runId: string) => ({ ok: true, value: { sessionId: runId } })), taskRunOf: () => null,
     stopRun: async () => true, ended: () => {}, landedDue: () => {}, changed: () => {},
     steps: { at: () => {}, clear: () => false }, report: () => {}, now: () => 10, newId: () => `update-${++id}`,
     detach: (work: Promise<unknown>) => detached.push(work),
   } as unknown as SvnActionFlowDeps & { lease: WorktreeLease; commands: Pick<WorktreeSvnCommands, 'accept'> }
   const update = new MainCopyUpdate(deps)
   return { ...h, treeRoot: root, deps, update, results, logs, events, setConflicts: (before: string[], created: string[], kind: Record<string, 'property'> = {}) => { conflicts = before; after = created; kinds = kind },
+    setDrivers: (agents: readonly AgentTaskAgentId[]) => { drivers = agents },
     settled: async () => { while (detached.length > 0) await Promise.all(detached.splice(0)) } }
 }
 
@@ -242,12 +250,12 @@ describe('MainCopyUpdate', () => {
     await h.settled()
     expect(h.records.get('worker')!.svnAction?.conflicts?.paths).toEqual(['a'])
     expect(h.records.get('worker')!.svnAction?.updateProtection?.before).toEqual(['older'])
-    expect(h.deps.createResolver).toHaveBeenCalledTimes(1)
+    expect(h.deps.startRun).toHaveBeenCalledTimes(1)
     const older = await harness()
     older.setConflicts(['older'], ['older'])
     await older.update.startUpdate('worker', older.root, 'cli')
     await older.settled()
-    expect(older.deps.createResolver).not.toHaveBeenCalled()
+    expect(older.deps.startRun).not.toHaveBeenCalled()
     expect(older.records.get('worker')!.svnAction).toBeUndefined()
     expect(older.results.list({})[0].main).toEqual({ revision: 2, by: 'agent', at: 10 })
   })
@@ -261,7 +269,7 @@ describe('MainCopyUpdate', () => {
     expect(action.conflictSet?.entries.map((entry) => entry.path)).toEqual(['a'])
     expect(action.needs?.reason).toBe('1 conflict needs you: a (property); settle them, then press Update again; '
       + 'conflicts from before this UPDATE are not part of it and stay yours as svn left them: older')
-    expect(h.deps.createResolver).not.toHaveBeenCalled()
+    expect(h.deps.startRun).not.toHaveBeenCalled()
   })
 
   it('resumes the same UPDATE on the next press of its session, so a conflict it left stays listed and waited on', async () => {
@@ -361,16 +369,11 @@ describe('MainCopyUpdate', () => {
       }),
     }
     const update = new MainCopyUpdate({ ...h.deps, svn: { ...h.deps.svn, updateTargets } })
+    // The UPDATE a Finish starts by itself starts its resolver; it resolves 'a' and exits 0.
     h.setConflicts([], ['a'])
-    expect(await update.startUpdate('worker', h.root, 'window', false, false)).toMatchObject({ ok: true })
+    expect(await update.startUpdate('worker', h.root, 'window', false)).toMatchObject({ ok: true })
     await h.settled()
-    expect(h.records.get('worker')!.svnAction?.needs?.kind).toBe('conflict')
     expect(h.records.get('worker')!.worktreeLifecycle?.update?.completed).toBe(false)
-
-    // Person clicks Resolve with agent; resolver resolves 'a' and exits 0.
-    h.setConflicts(['a'], ['a'])
-    expect(await update.startUpdate('worker', h.root, 'window')).toMatchObject({ ok: true })
-    await h.settled()
     const resolving = h.records.get('worker')!.svnAction!
     expect(resolving).toMatchObject({ stage: 'resolving', conflicts: { paths: ['a'] } })
     const runId = resolving.runId!
@@ -394,13 +397,74 @@ describe('MainCopyUpdate', () => {
     expect(landedDue).toHaveBeenCalledWith(h.root)
   })
 
+  it('starts the resolver as an agent task that may write only the conflicted files, its pointer written first (U18)', async () => {
+    const h = await harness()
+    h.setConflicts([], ['a', 'src/b.ts'])
+    let pointed: string | undefined
+    vi.mocked(h.deps.startRun).mockImplementationOnce(async (_spec, runId) => {
+      pointed = h.records.get('worker')!.svnAction?.runId
+      return { ok: true, value: { sessionId: runId } }
+    })
+    await h.update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    const action = h.records.get('worker')!.svnAction!
+    expect(action).toMatchObject({ stage: 'resolving', resolverSpent: true, conflicts: { paths: ['a', 'src/b.ts'] } })
+    const [spec, runId] = vi.mocked(h.deps.startRun).mock.calls[0]
+    expect(runId).toBe(action.runId)
+    expect(pointed).toBe(runId)
+    const briefFile = h.logs.briefPathOf('worker', action.actionId)
+    expect(spec).toMatchObject({
+      kind: 'svn-resolver', cwd: h.root, readableDirs: [dirname(briefFile)], questions: true, tools: [], input: 'trusted',
+      agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'new' }, result: { kind: 'svn-resolution' },
+      // Asked even under YOLO: a resolver of a shared main copy never runs unasked.
+      policy: { shell: 'deny', writes: { paths: [resolve(h.root, 'a'), resolve(h.root, 'src/b.ts')] }, approvals: 'ask' },
+      link: { parentSessionId: 'worker', terminal: { permission: 'accept-edits', scriptOf: { sessionId: 'worker', phase: 'after', scriptId: 'svn-resolve', name: 'resolver' } } },
+    })
+    expect(spec.prompt).toContain(readFileSync(briefFile, 'utf8'))
+  })
+
+  it('waits for the person with every refusal when no agent task can take the conflicts (U18)', async () => {
+    const h = await harness()
+    h.setDrivers([])
+    h.setConflicts([], ['a'])
+    await h.update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    expect(h.deps.startRun).not.toHaveBeenCalled()
+    // The run id is the update's: no resolver was ever pointed at.
+    expect(h.records.get('worker')!.svnAction).toMatchObject({ runId: 'run', needs: { kind: 'conflict',
+      reason: 'conflicts after the update: a; nobody can resolve them here (no claude driver runs agent tasks)' } })
+  })
+
+  it('hands the files to the person when the resolver task does not start (U18)', async () => {
+    const h = await harness()
+    h.setConflicts([], ['a'])
+    vi.mocked(h.deps.startRun).mockResolvedValueOnce({ ok: false, code: 'invalid-spec', detail: 'claude is not signed in' })
+    await h.update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({ kind: 'resolver-failed',
+      reason: expect.stringContaining('the conflict resolver could not start (claude is not signed in)') })
+  })
+
+  it('judges a completed resolver task by the markers it left and names the file (U18)', async () => {
+    const h = await harness()
+    h.setConflicts([], ['a', 'b'])
+    let task: { life: 'live' | 'ended'; confirmed: boolean; createdAt: number; endedAt: number | null } = { life: 'live', confirmed: true, createdAt: 10, endedAt: null }
+    Object.assign(h.deps, { taskRunOf: () => task, resolver: { ...h.deps.resolver, withMarkers: async () => ['b'] } })
+    const update = new MainCopyUpdate(h.deps)
+    await update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.stage).toBe('resolving')
+    expect(await update.noteVerdict('worker', { kind: 'succeeded' })).toBe(false)
+    task = { ...task, life: 'ended', endedAt: 11 }
+    expect(await update.noteVerdict('worker', { kind: 'succeeded' })).toBe(true)
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({ kind: 'resolver-failed', reason: expect.stringContaining('the resolver left conflicts in: b;') })
+  })
+
   it.each([true, false])('stops an UPDATE resolver past its limit and says whether the stop held (stop confirmed: %s)', async (confirmed) => {
     const h = await harness()
     h.setConflicts([], ['a'])
-    expect(await h.update.startUpdate('worker', h.root, 'window', false, false)).toMatchObject({ ok: true })
-    await h.settled()
-    h.setConflicts(['a'], ['a'])
-    expect(await h.update.startUpdate('worker', h.root, 'window')).toMatchObject({ ok: true })
+    expect(await h.update.startUpdate('worker', h.root, 'window', false)).toMatchObject({ ok: true })
     await h.settled()
     expect(h.records.get('worker')!.svnAction).toMatchObject({ stage: 'resolving' })
     const stopRun = vi.fn(async () => confirmed)
@@ -413,25 +477,21 @@ describe('MainCopyUpdate', () => {
       reason: confirmed ? expect.stringContaining('was stopped') : expect.stringContaining('could not stop it, so it may still edit files') })
   })
 
-  it('starts no resolver for an UPDATE nobody pressed, then one per press, again after a failed one (Finish 072)', async () => {
+  it('starts the resolver also for an UPDATE nobody pressed, and once more per press after a failed one (2026-12-04)', async () => {
     const h = await harness()
     h.setConflicts([], ['a'])
-    expect(await h.update.startUpdate('worker', h.root, 'window', false, false)).toMatchObject({ ok: true })
-    await h.settled()
-    expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({ kind: 'conflict', reason: expect.stringContaining(': a; Resolve with agent merges them and checks them again') })
-    expect(h.deps.createResolver).not.toHaveBeenCalled()
-    h.setConflicts(['a'], ['a'])
-    expect(await h.update.startUpdate('worker', h.root, 'window')).toMatchObject({ ok: true })
+    expect(await h.update.startUpdate('worker', h.root, 'window', false)).toMatchObject({ ok: true })
     await h.settled()
     expect(h.records.get('worker')!.svnAction).toMatchObject({ stage: 'resolving', conflicts: { paths: ['a'] } })
-    expect(h.deps.createResolver).toHaveBeenCalledTimes(1)
+    expect(h.deps.startRun).toHaveBeenCalledTimes(1)
     await h.records.update('worker', (record) => ({ ...record, svnAction: { ...record.svnAction!, verdict: { kind: 'failed', reason: 'the resolver stopped' } } }))
     h.update.due('worker')
     await h.settled()
     expect(h.records.get('worker')!.svnAction?.needs?.kind).toBeDefined()
+    h.setConflicts(['a'], ['a'])
     expect(await h.update.startUpdate('worker', h.root, 'window')).toMatchObject({ ok: true })
     await h.settled()
-    expect(h.deps.createResolver).toHaveBeenCalledTimes(2)
+    expect(h.deps.startRun).toHaveBeenCalledTimes(2)
   })
 
   it('settles a conflict that merges cleanly once line ends are ignored by its rule, with no resolver (Finish 072)', async () => {
@@ -444,10 +504,10 @@ describe('MainCopyUpdate', () => {
     }
     const apply = vi.fn(async () => { h.setConflicts([], []); return { ok: true as const, value: undefined } })
     Object.assign(h.deps.resolutions, { apply })
-    await h.update.startUpdate('worker', h.root, 'window', false, false)
+    await h.update.startUpdate('worker', h.root, 'window', false)
     await h.settled()
     expect(apply).toHaveBeenCalledWith(expect.objectContaining({ path: 'a', kind: 'text', option: 'merged', rebuild: true, mainCopy: true }))
-    expect(h.deps.createResolver).not.toHaveBeenCalled()
+    expect(h.deps.startRun).not.toHaveBeenCalled()
     expect(h.records.get('worker')!.svnAction).toBeUndefined()
     expect(h.results.list({})[0].main).toMatchObject({ revision: 2 })
   })
@@ -589,5 +649,20 @@ describe('MainCopyUpdate', () => {
     expect(WorktreeDue.of([record], 60_000, 1, new Set()).some((row) => row.kind === 'clean-worktree')).toBe(false)
     const kept = { ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'kept' as const, step: undefined, wait: undefined } }
     expect(WorktreeDue.of([kept], 60_000, 1, new Set())).toContainEqual({ kind: 'clean-worktree', sessionId: 'worker' })
+  })
+
+  it('shows a plain sentence without raw XML when the main-copy root is not an SVN working copy (U18.1)', async () => {
+    const h = await harness()
+    h.deps.svn.status = async () => ({
+      ok: false,
+      code: 'not-a-working-copy',
+      detail: `<?xml version="1.0" encoding="UTF-8"?>\n<info>\nsvn: E155007: '${h.root}' is not a working copy`,
+    })
+    await h.update.startUpdate('worker', h.root, 'window')
+    await h.update.drive('worker')
+    const needs = h.records.get('worker')!.svnAction!.needs!
+    expect(needs.kind).toBe('svn-failed')
+    expect(needs.reason).toBe(`${h.root} is not an SVN working copy.`)
+    expect(needs.reason).not.toContain('<?xml')
   })
 })

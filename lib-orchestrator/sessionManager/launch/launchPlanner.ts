@@ -1,9 +1,15 @@
-import { SvnShim } from './svnShim'
-import { OrchestratorPaths } from '../../shared/orchestratorPaths'
+import { createHash } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
+import { SvnShim } from './svnShim'
+import { ErrnoCode } from '../../shared/errnoCode'
+import { OrchestratorPaths } from '../../shared/orchestratorPaths'
+
 import type { RuntimeChannel, RuntimeLaunchSpec } from '../../../app-host/app/wire/hostWire.js'
+import type { JamatMcpLaunch } from '../../agentTasks/agentTaskDriver.types'
+import { JamatTools } from '../../agentTasks/jamatTools'
 import { ChildEnvironment } from '../../shared/childEnvironment'
 import type {
   SessionDirectoryRef,
@@ -87,6 +93,13 @@ export interface LaunchPlanOptions {
   /** The CLI lines a worktree worker's handoffs give (`WorkerHandoffs.linesOf`), which its launch allows. */
   workerCli?: readonly string[]
   /**
+   * The Jamat tools the hand-off terminal of an agent task keeps (D13). Claude reads `configFile`
+   * (`--mcp-config`, written by `SessionLifecycle`) and is allowed every `jamat` tool. Codex's
+   * app-server gets the server as `mcp_servers.jamat` overrides (`CodexSessionFiles`) and the token
+   * by name from this launch's environment, so it is in neither argv nor the launch file.
+   */
+  taskTools?: { launch: JamatMcpLaunch; configFile: string | null }
+  /**
    * The two shapes this class decides - the win32 wrap and the stripped environment - are the whole
    * reason it exists, and both are read off the running process. They are injectable so a test can
    * assert either shape from either platform instead of asserting whatever it happens to run on.
@@ -111,6 +124,7 @@ export class LaunchPlanner {
   static readonly sessionIdVariableConst = 'JAMAT_V3_SESSION_ID'
   static readonly sessionControllerVariableConst = 'JAMAT_V3_SESSION_CONTROLLER'
   static readonly sessionChannelVariableConst = 'JAMAT_V3_SESSION_CHANNEL'
+  static readonly claudeMcpConfigFileNameConst = 'terminal-mcp.json'
   private static readonly defaultColsConst = 120
   private static readonly defaultRowsConst = 30
   /**
@@ -131,16 +145,7 @@ export class LaunchPlanner {
       // shell tool that outlived the worker held the worktree its Finish removes (UA1-J14-7).
       ...(record.scriptOf === undefined && record.worktree === undefined ? {} : { stopDescendants: true as const }),
       cwd: LaunchPlanner.cwdOf(record),
-      env: {
-        ...ChildEnvironment.withoutJamat(environment),
-        ...options?.worktreeVariables,
-        ...options?.accountEnv,
-        [LaunchPlanner.sessionIdVariableConst]: record.sessionId,
-        ...(options?.controller === undefined ? {} : {
-          [LaunchPlanner.sessionControllerVariableConst]: options.controller.configIdentity,
-          [LaunchPlanner.sessionChannelVariableConst]: options.controller.channel,
-        }),
-      },
+      env: LaunchPlanner.environmentOf(record.sessionId, environment, options),
       cols: options?.cols ?? LaunchPlanner.defaultColsConst,
       rows: options?.rows ?? LaunchPlanner.defaultRowsConst,
     }
@@ -148,28 +153,17 @@ export class LaunchPlanner {
       if (record.process !== undefined)
         return LaunchPlanner.processLaunch(record.sessionId, record.process, options?.tools, common)
       if (record.commands !== undefined && record.commands.length > 0)
-        return LaunchPlanner.scriptedShell(record.commands, platform, environment, common)
+        return LaunchPlanner.scriptedShell(record.commands, platform, environment, common, options)
       return { command: LaunchPlanner.shellCommand(platform, environment), args: [], ...common }
     }
     else if (record.kind === 'agent') {
       const shimWorktree = record.worktree?.kind === 'svn' ? record.worktree.worktreePath : options?.svnShimWorktree
-      if (shimWorktree !== undefined) {
-        const svn = options?.tools?.resolve('svn')
-        if (svn === undefined || !svn.ok) throw new Error(svn?.detail ?? 'Worktree workers require the resolved SVN executable')
-        const directory = SvnShim.ensure(options?.localStateDir ?? OrchestratorPaths.machineRoot())
-        const env = common.env as Record<string, string>
-        const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH'
-        env[pathKey] = `${directory}${platform === 'win32' ? ';' : ':'}${env[pathKey] ?? ''}`
-        env.JAMAT_V3_REAL_SVN = svn.command
-        env[SvnShim.worktreeVariableConst] = shimWorktree
-        const node = options?.tools?.node?.()
-        if (node === undefined || !node.ok) throw new Error(node?.detail ?? 'Worktree workers require the resolved Node executable')
-        env.JAMAT_V3_SVN_SHIM_NODE = node.command.replace(/\\/g, '/')
-      }
+      if (shimWorktree !== undefined) LaunchPlanner.withSvnShim(common.env, shimWorktree, platform, options)
       const agent = record.agent
       if (!agent)
         throw new Error(`An agent session without an agent: ${JSON.stringify(record.sessionId)}`)
-      const modeArgs = options?.agentArgs ?? AgentPresets.reopenArgs(agent, options?.jamatCli)
+      const resumeCwd = agent.agentId === 'codex' && !options?.codexBridge && record.continuation !== undefined ? common.cwd : undefined
+      const modeArgs = options?.agentArgs ?? AgentPresets.reopenArgs(agent, options?.jamatCli, resumeCwd)
       // In FRONT of the mode args: Codex reads `resume` and `fork` as subcommands, and a root option
       // after one of them is not a root option any more. The initial prompt stays where the presets
       // put it, last inside the mode args, so nothing here can be read as more prompt either.
@@ -190,7 +184,11 @@ export class LaunchPlanner {
         ...(options?.claudeSettingsFile === undefined
           ? []
           : LaunchPlanner.settingsArgsOf(agent.agentId, options.claudeSettingsFile)),
+        // Last of the front: both Claude flags are variadic, and the mode args of a resume start with a flag.
+        ...(options?.taskTools === undefined ? [] : LaunchPlanner.taskToolArgsOf(agent.agentId, options.taskTools)),
       ]
+      if (options?.taskTools !== undefined && agent.agentId === 'codex')
+        Object.assign(common.env, LaunchPlanner.taskToolEnvironmentOf(options.taskTools.launch))
       // A worker only: a merger or a resolver has rights of its own and never gains these.
       const args = record.worktree?.kind === 'svn' && agent.permission === undefined && options?.workerCli !== undefined
         ? AgentPresets.workerRightsOf(agent.agentId, [...front, ...modeArgs], options.workerCli) : [...front, ...modeArgs]
@@ -203,6 +201,50 @@ export class LaunchPlanner {
     }
     else
       throw new Error(`Unknown session kind: ${JSON.stringify(record.kind)}`)
+  }
+
+  /**
+   * The complete environment of an agent task's driver, by the rule `plan` gives a session: the
+   * inherited environment without Jamat's own names, the worktree's variables, the account's, the
+   * task id as `JAMAT_V3_SESSION_ID` and the controller, and the SVN shim first on `PATH` inside an
+   * SVN worktree. The driver layer removes the provider keys from it again (D3).
+   */
+  static taskEnvironmentOf(taskId: string, options?: LaunchPlanOptions): Record<string, string> {
+    const env = LaunchPlanner.environmentOf(taskId, options?.environment ?? process.env, options)
+    if (options?.svnShimWorktree !== undefined)
+      LaunchPlanner.withSvnShim(env, options.svnShimWorktree, options.platform ?? process.platform, options)
+    return env
+  }
+
+  private static environmentOf(sessionId: string, environment: NodeJS.ProcessEnv, options?: LaunchPlanOptions): Record<string, string> {
+    const stateDir = environment[JamatTools.stateDirectoryVariableConst]
+    return {
+      ...ChildEnvironment.withoutJamat(environment),
+      ...options?.worktreeVariables,
+      ...options?.accountEnv,
+      [LaunchPlanner.sessionIdVariableConst]: sessionId,
+      ...(options?.controller === undefined ? {} : {
+        [LaunchPlanner.sessionControllerVariableConst]: options.controller.configIdentity,
+        [LaunchPlanner.sessionChannelVariableConst]: options.controller.channel,
+        // An isolated instance places its pass directories and control descriptor under its private
+        // state root; forwarding it beside the controller lets `jamat-v3` inside the session reach them.
+        ...(stateDir !== undefined && stateDir !== '' ? { [JamatTools.stateDirectoryVariableConst]: stateDir } : {}),
+      }),
+    }
+  }
+
+  /** Confines the child's `svn` to `shimWorktree`: the shim goes first on `PATH` and is told the real `svn`. */
+  private static withSvnShim(env: Record<string, string>, shimWorktree: string, platform: NodeJS.Platform, options?: LaunchPlanOptions): void {
+    const svn = options?.tools?.resolve('svn')
+    if (svn === undefined || !svn.ok) throw new Error(svn?.detail ?? 'Worktree workers require the resolved SVN executable')
+    const directory = SvnShim.ensure(options?.localStateDir ?? OrchestratorPaths.machineRoot())
+    const pathKey = Object.keys(env).find((key) => key.toLowerCase() === 'path') ?? 'PATH'
+    env[pathKey] = `${directory}${platform === 'win32' ? ';' : ':'}${env[pathKey] ?? ''}`
+    env.JAMAT_V3_REAL_SVN = svn.command
+    env[SvnShim.worktreeVariableConst] = shimWorktree
+    const node = options?.tools?.node?.()
+    if (node === undefined || !node.ok) throw new Error(node?.detail ?? 'Worktree workers require the resolved Node executable')
+    env.JAMAT_V3_SVN_SHIM_NODE = node.command.replace(/\\/g, '/')
   }
 
   /**
@@ -240,12 +282,13 @@ export class LaunchPlanner {
     environment: NodeJS.ProcessEnv,
     options: LaunchPlanOptions | undefined,
   ): { command: string; args: string[] } {
-    if (!args.some((value) => LaunchPlanner.spansLines(value)))
+    const unsafe = LaunchPlanner.cmdUnsafeIn(args)
+    if (unsafe === null)
       return {
         command: environment.ComSpec ?? 'cmd.exe',
         args: ['/d', '/q', '/c', executable, ...args],
       }
-    const spanning = LaunchPlanner.spanningLaunchOf(executable, args, environment, options)
+    const spanning = LaunchPlanner.spanningLaunchOf(executable, args, unsafe, environment, options)
     // An invariant rather than a refusal a caller meets here: `SessionLifecycle` asks
     // `argumentProblem` before it writes a record, and before the reconciler replays one.
     if (spanning.problem !== null) throw new Error(spanning.problem)
@@ -255,7 +298,7 @@ export class LaunchPlanner {
   /**
    * Why an argument could not reach this agent whole on this machine, or null when it can. The
    * gates that refuse a create and a replay both ask this, so a caller is told the limit instead of
-   * being handed a session whose first instruction stops at its first newline.
+   * being handed a session whose prompt is cut at a newline or fails under cmd.exe redirection.
    */
   static argumentProblem(
     agentId: SessionRecordAgent['agentId'],
@@ -264,25 +307,28 @@ export class LaunchPlanner {
   ): string | null {
     const platform = options?.platform ?? process.platform
     const environment = options?.environment ?? process.env
-    if (platform !== 'win32' || !LaunchPlanner.spansLines(value)) return null
-    return LaunchPlanner.spanningLaunchOf(LaunchPlanner.executableOf(agentId), [value], environment, options).problem
+    if (platform !== 'win32') return null
+    const unsafe = LaunchPlanner.cmdUnsafeKindOf(value)
+    if (unsafe === null) return null
+    return LaunchPlanner.spanningLaunchOf(LaunchPlanner.executableOf(agentId), [value], unsafe, environment, options).problem
   }
 
   /**
-   * The win32 launch for arguments that span lines, or the one reason there is none. The plan and
-   * the gates in front of it ask this same function, so a create is refused exactly where a plan
-   * would have thrown.
+   * The win32 launch for arguments that cannot safely pass through cmd.exe, or the one reason there
+   * is none. The plan and the gates in front of it ask this same function, so a create is refused
+   * exactly where a plan would have thrown.
    */
   private static spanningLaunchOf(
     executable: string,
     args: string[],
+    unsafe: 'newline' | 'shell-meta',
     environment: NodeJS.ProcessEnv,
     options: Pick<LaunchPlanOptions, 'spanningLaunch'> | undefined,
   ): SpanningLaunchOutcome {
     const resolve = options?.spanningLaunch
       ?? ((command: string) => LaunchPlanner.machineSpanningLaunch(command, environment))
     const spanning = resolve(executable)
-    if (spanning === null) return { launch: null, problem: LaunchPlanner.spanningProblemOf(executable) }
+    if (spanning === null) return { launch: null, problem: LaunchPlanner.spanningProblemOf(executable, unsafe) }
     if (spanning.kind === 'image')
       return { launch: { command: spanning.imagePath, args }, problem: null }
     else if (spanning.kind === 'powershellScript') {
@@ -313,9 +359,29 @@ export class LaunchPlanner {
     return hostPath === null ? null : { kind: 'powershellScript', hostPath, scriptPath }
   }
 
-  /** CR alone counts: cmd.exe swallows it, which silently welds two lines into one. */
-  private static spansLines(value: string): boolean {
-    return value.includes('\n') || value.includes('\r')
+  private static cmdUnsafeIn(args: readonly string[]): 'newline' | 'shell-meta' | null {
+    let found: 'newline' | 'shell-meta' | null = null
+    for (const value of args) {
+      const kind = LaunchPlanner.cmdUnsafeKindOf(value)
+      if (kind === 'newline') return 'newline'
+      else if (kind === 'shell-meta') found = 'shell-meta'
+      else if (kind !== null) throw new Error(`Unknown cmd safety kind: ${JSON.stringify(kind satisfies never)}`)
+    }
+    return found
+  }
+
+  /**
+   * Why `value` cannot survive `cmd.exe /c` intact: CR/LF cuts the line; MSVCRT turns `"` into `\"`
+   * which cmd.exe reads as toggling quotes rather than escaping them, exposing `<`, `>`, `|`, `&`,
+   * `^` and `%` as unquoted shell operators (`<` fails at once with "The system cannot find the file
+   * specified."); without whitespace or quotes MSVCRT adds no outer quotes either, so those operators
+   * reach cmd.exe unquoted too.
+   */
+  private static cmdUnsafeKindOf(value: string): 'newline' | 'shell-meta' | null {
+    if (value.includes('\n') || value.includes('\r')) return 'newline'
+    if (value.includes('"') && /[<>|&^%]/.test(value)) return 'shell-meta'
+    if (!/[\s"]/.test(value) && /[<>|&^%]/.test(value)) return 'shell-meta'
+    return null
   }
 
   /**
@@ -329,9 +395,15 @@ export class LaunchPlanner {
     return value.startsWith('-') && value.includes(':')
   }
 
-  private static spanningProblemOf(executable: string): string {
-    return `this machine reaches ${executable} only through cmd.exe, which cuts a command line at its `
-      + 'first newline, so a prompt that spans lines cannot be delivered to it'
+  private static spanningProblemOf(executable: string, unsafe: 'newline' | 'shell-meta'): string {
+    if (unsafe === 'newline')
+      return `this machine reaches ${executable} only through cmd.exe, which cuts a command line at its `
+        + 'first newline, so a prompt that spans lines cannot be delivered to it'
+    else if (unsafe === 'shell-meta')
+      return `this machine reaches ${executable} only through cmd.exe, which reads shell operators such as `
+        + '<, >, | and & unquoted when a prompt holds double quotes or no spaces, so this prompt cannot be delivered to it safely'
+    else
+      throw new Error(`Unknown cmd safety kind: ${JSON.stringify(unsafe satisfies never)}`)
   }
 
   private static powershellProblemOf(executable: string): string {
@@ -433,6 +505,50 @@ export class LaunchPlanner {
   }
 
   /**
+   * The tool launch of a hand-off terminal. Claude takes the config file and an allow rule for the
+   * `jamat` server's tools; Codex takes nothing here, because its MCP servers run in the app-server
+   * and the bridge starts that one (`codexTaskToolOverridesOf`). Antigravity's terminal loads no
+   * Jamat tools (`terminalTools` is false), so it is never handed any.
+   */
+  private static taskToolArgsOf(agentId: SessionRecordAgent['agentId'], tools: NonNullable<LaunchPlanOptions['taskTools']>): string[] {
+    if (agentId === 'claude') {
+      if (tools.configFile === null) throw new Error('A Claude hand-off terminal needs its Jamat MCP config file')
+      return ['--mcp-config', tools.configFile, '--allowedTools', 'mcp__jamat__*']
+    }
+    else if (agentId === 'codex') return []
+    else if (agentId === 'antigravity') throw new Error('The Antigravity terminal loads no Jamat tools')
+    else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
+  }
+
+  /** Claude's `--mcp-config` file of one `jamat-mcp`, token included; `SessionLifecycle` writes it owner-only. */
+  static claudeMcpConfigOf(launch: JamatMcpLaunch): string {
+    return JSON.stringify({ mcpServers: { jamat: { type: 'stdio', command: launch.command, args: launch.args, env: launch.env } } }, null, 2)
+  }
+
+  /**
+   * The `-c` overrides that start `jamat-mcp` in a Codex app-server (V11, V21). The token and the
+   * state directory are forwarded by name (`env_vars`) from the launch environment, which
+   * `taskToolEnvironmentOf` fills, so neither reaches argv or the launch file; the rest of the
+   * server's environment goes inline. `JSON.stringify` is the TOML basic-string escape here too.
+   */
+  static codexTaskToolOverridesOf(launch: JamatMcpLaunch): string[] {
+    const forwarded = Object.keys(LaunchPlanner.taskToolEnvironmentOf(launch))
+    const inline = Object.entries(launch.env).filter(([name]) => !forwarded.includes(name))
+    return [
+      `mcp_servers.jamat.command=${JSON.stringify(launch.command)}`,
+      `mcp_servers.jamat.args=${JSON.stringify(launch.args)}`,
+      ...inline.length === 0 ? [] : [`mcp_servers.jamat.env={${inline.map(([name, value]) => `${JSON.stringify(name)}=${JSON.stringify(value)}`).join(',')}}`],
+      `mcp_servers.jamat.env_vars=${JSON.stringify(forwarded)}`,
+    ]
+  }
+
+  /** The variables a Codex hand-off terminal forwards to `jamat-mcp` by name: the token and the state directory. */
+  private static taskToolEnvironmentOf(launch: JamatMcpLaunch): Record<string, string> {
+    return Object.fromEntries(Object.entries(launch.env)
+      .filter(([name]) => name === JamatTools.tokenVariableConst || name === JamatTools.stateDirectoryVariableConst))
+  }
+
+  /**
    * A worktree is where the session actually runs; the directory it came from only names the repo.
    * A removed worktree still answers its own path, so a launch fails there rather than running in
    * the main copy.
@@ -454,7 +570,7 @@ export class LaunchPlanner {
    * so it has no home directory of the Host's to name.
    */
   static directoryOf(directory: SessionDirectoryRef): string {
-    if (directory.mode === 'project') return directory.projectPath
+    if (directory.mode === 'project') return directory.cwd ?? directory.projectPath
     else if (directory.mode === 'adHoc') return directory.path
     else if (directory.mode === 'default') return homedir()
     else throw new Error(`Unknown session directory: ${JSON.stringify(directory)}`)
@@ -508,8 +624,13 @@ export class LaunchPlanner {
     platform: NodeJS.Platform,
     environment: NodeJS.ProcessEnv,
     common: Omit<RuntimeLaunchSpec, 'command' | 'args'>,
+    options?: LaunchPlanOptions,
   ): RuntimeLaunchSpec {
     if (platform === 'win32') {
+      if (commands.some((step) => step.command.includes('"'))) {
+        const scriptFile = LaunchPlanner.win32ScriptFile(commands, join(options?.localStateDir ?? OrchestratorPaths.machineRoot(), 'script-runs'))
+        return { command: LaunchPlanner.shellCommand(platform, environment), args: ['/d', '/q', '/c', scriptFile], ...common }
+      }
       const line = commands
         .map((step) => `cd /d ${LaunchPlanner.caretEscaped(step.cwd)} || exit /b`
           + ` & ${step.command} || exit /b`)
@@ -525,6 +646,36 @@ export class LaunchPlanner {
         + `; ${step.command} || exit $?`)
       .join('; ')
     return { command: LaunchPlanner.posixScriptedShellConst, args: ['-c', line], ...common }
+  }
+
+  /**
+   * Runs win32 commands that contain `"` through a `.cmd` file so node-pty's MSVCRT quoting never
+   * turns inner quotes into `\"` (which cmd.exe leaves intact and splits quoted arguments at spaces).
+   * Multi-step lists wrap each step in `cmd /d /q /c` so a `.cmd` shim in step 1 returns to step 2.
+   */
+  private static win32ScriptFile(commands: readonly SessionRecordSetupCommand[], directory: string): string {
+    const stepFiles = commands.map((step) => LaunchPlanner.writeWin32Script(directory, [
+      '@echo off',
+      `cd /d ${LaunchPlanner.caretEscaped(step.cwd)}`,
+      'if not %errorlevel%==0 exit /b %errorlevel%',
+      step.command,
+      'if not %errorlevel%==0 exit /b %errorlevel%',
+      '',
+    ].join('\r\n')))
+    if (stepFiles.length === 1) return stepFiles[0]
+    return LaunchPlanner.writeWin32Script(directory, [
+      '@echo off',
+      ...stepFiles.flatMap((file) => [`cmd /d /q /c "${file}"`, 'if not %errorlevel%==0 exit /b %errorlevel%']),
+      '',
+    ].join('\r\n'))
+  }
+
+  private static writeWin32Script(directory: string, content: string): string {
+    mkdirSync(directory, { recursive: true })
+    const file = join(directory, `cmd-${createHash('sha256').update(content).digest('hex').slice(0, 16)}.cmd`)
+    try { writeFileSync(file, content, { encoding: 'utf8', flag: 'wx' }) }
+    catch (error) { if (ErrnoCode.of(error) !== 'EEXIST') throw error }
+    return file
   }
 
   /**

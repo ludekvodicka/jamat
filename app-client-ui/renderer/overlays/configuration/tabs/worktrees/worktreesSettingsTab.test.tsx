@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 import { SetupFamilies } from "../../../../../../lib-orchestrator/projectSetup/setupFamilies"
+import { WorktreeSettings } from "../../../../../shared/worktreeSettings"
 import type { AppClientUiBridge } from "../../../../../shared/appClientUiIpc"
 import { WorktreeSetupIntentStore } from "../../worktreeSetupIntentStore"
 import { WorktreesSettingsTab } from "./worktreesSettingsTab"
@@ -31,7 +32,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
         "worktreeSettings.get": {
-          value: () => Promise.resolve({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
+          value: () => Promise.resolve({ ok: true, value: WorktreeSettings.defaultValue() }),
         },
         "worktreeSettings.save": { library: (body: { value: unknown }) =>
         {
@@ -117,8 +118,27 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
       .find((button) => button.textContent === "Save")!
     await act(() => { fireEvent.click(save); return Promise.resolve() })
 
-    expect(saved).toEqual([{ node: { pnpm: { globalVirtualStore: true } } }])
+    expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), node: { pnpm: { globalVirtualStore: true } } }])
     expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it("edits default Finish ending and continue prompt, and restores the default prompt when cleared", async () =>
+  {
+    const { saved, view } = await mount()
+    const select = view.getByLabelText("Default Finish ending") as HTMLSelectElement
+    const prompt = view.getByLabelText("Prompt after continuing in the main copy") as HTMLTextAreaElement
+    expect(select.value).toBe("remove")
+    expect(prompt.value).toBe(WorktreeSettings.defaultContinuePromptConst)
+
+    await act(() => { fireEvent.change(select, { target: { value: "continue" } }); return Promise.resolve() })
+    await act(() => { fireEvent.change(prompt, { target: { value: "" } }); return Promise.resolve() })
+    await act(() => { fireEvent.blur(prompt); return Promise.resolve() })
+    expect(prompt.value).toBe(WorktreeSettings.defaultContinuePromptConst)
+
+    const save = [...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Save")!
+    await act(() => { fireEvent.click(save); return Promise.resolve() })
+    expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), finishEnding: "continue" }])
   })
 
   it("keeps the buffer and says why when the store refuses the write", async () =>
@@ -149,7 +169,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     it("shows nothing about a project when nobody named one", async () =>
     {
       const { view } = await mount()
-      expect(view.container.querySelector("textarea")).toBeNull()
+      expect(view.container.querySelector(".jamat-configuration-worktrees__setup")).toBeNull()
       expect(view.container.textContent).not.toContain("AppJamatV3")
     })
 
@@ -157,14 +177,14 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     {
       const { view } = await mount({ intent: true, projectSetup: ["pnpm install", "./boot.sh"] })
       expect(view.container.textContent).toContain("AppJamatV3")
-      expect((view.container.querySelector("textarea") as HTMLTextAreaElement).value)
+      expect((view.container.querySelector(".jamat-configuration-worktrees__setup") as HTMLTextAreaElement).value)
         .toBe(["pnpm install", "./boot.sh"].join("\n"))
     })
 
     it("writes the lines that were typed, one command per line", async () =>
     {
       const { savedProject, view } = await mount({ intent: true, projectSetup: [] })
-      const box = view.container.querySelector("textarea")!
+      const box = view.container.querySelector(".jamat-configuration-worktrees__setup")!
       const typed = ["pnpm i", "", "  ./boot.sh  "].join("\n")
       await act(() => { fireEvent.change(box, { target: { value: typed } }); return Promise.resolve() })
       const save = [...view.container.querySelectorAll("button")]
@@ -178,7 +198,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     it("offers no editor over a file that could not be read, and says why", async () =>
     {
       const { view } = await mount({ intent: true, projectProblem: "is not valid JSON" })
-      expect(view.container.querySelector("textarea")).toBeNull()
+      expect(view.container.querySelector(".jamat-configuration-worktrees__setup")).toBeNull()
       expect(view.container.querySelector("[role=\"alert\"]")?.textContent)
         .toContain("not valid JSON")
     })
@@ -197,7 +217,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     ;(window as unknown as { appClient: BridgeStub }).appClient = {
       control: ControlBridgeFixture.routes({
         "worktreeSettings.get": {
-          value: () => Promise.resolve({ ok: true, value: { node: { pnpm: { globalVirtualStore: false } } } }),
+          value: () => Promise.resolve({ ok: true, value: WorktreeSettings.defaultValue() }),
         },
         "worktreeSettings.save": {
           library: () => new Promise((resolve) =>

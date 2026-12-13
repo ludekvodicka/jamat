@@ -15,6 +15,9 @@ import type { ErasureReport } from '../purge/agentHistoryEraser.types'
 import { SvnConflictShapes } from '../../svn/svnConflictShapes'
 import { SessionLimits } from '../sessionLimits'
 import { AutomationStates } from '../automationStates'
+import { SessionSourceFacets } from '../sessionSourceFacets'
+import { SessionTicketFacets } from '../sessionTicketFacets'
+import { SessionTimedFacets } from '../sessionTimedFacets'
 import type { SessionParentKind, SessionWorktreeKind, SvnLabelledRevision } from '../sessionManagerApi.types'
 import { SessionScriptDefinitions } from '../scripts/sessionScriptDefinitions'
 import { MainFinishWorkflow } from '../lifecycle/mainFinishWorkflow'
@@ -903,6 +906,19 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       // A state a newer build wrote is absent here, never a refused record (`AutomationStates`).
       if (record.automationState !== undefined && AutomationStates.readOf(record.automationState) === undefined)
         delete record.automationState
+      // A malformed or newer facet costs the facet, never the record.
+      if (record.ticket !== undefined && !SessionTicketFacets.isFacet(record.ticket)) {
+        this.report(`Session records at ${this.file}: record ${JSON.stringify(record.sessionId)} loses its unreadable ticket facet`)
+        delete record.ticket
+      }
+      if (record.source !== undefined && !SessionSourceFacets.isFacet(record.source)) {
+        this.report(`Session records at ${this.file}: record ${JSON.stringify(record.sessionId)} loses its unreadable source facet`)
+        delete record.source
+      }
+      if (record.timedSession !== undefined && !SessionTimedFacets.isFacet(record.timedSession)) {
+        this.report(`Session records at ${this.file}: record ${JSON.stringify(record.sessionId)} loses its unreadable timedSession facet`)
+        delete record.timedSession
+      }
       if (this.unreadableRecords.has(record.sessionId)) {
         seen.add(record.sessionId)
         records.push(record)
@@ -1243,6 +1259,7 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       ?? SessionRecordsStore.svnActionProblem(record.svnAction)
       ?? SessionRecordsStore.worktreeOutcomeProblem(record.worktreeOutcome)
       ?? SessionRecordsStore.retiredWorktreeProblem(record.retiredWorktree)
+      ?? SessionRecordsStore.continuationProblem(record.continuation)
       ?? SessionRecordsStore.worktreeCleanupProblem(record.worktreeCleanup)
       ?? SessionRecordsStore.flowIdProblem(record.flowId)
       ?? SessionRecordsStore.callerOperationIdProblem(record.callerOperationId)
@@ -1554,6 +1571,36 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
     return SessionRecordsStore.callerProblem(value.caller)
   }
 
+  private static continuationProblem(value: SessionRecord['continuation']): string | null {
+    if (value === undefined) return null
+    if (!value || typeof value !== 'object') return 'continuation must be an object'
+    if (!SessionRecordsStore.isFilledString(value.actionId))
+      return 'continuation needs an actionId string'
+    if (!Array.isArray(value.revisions) || value.revisions.some((rev) => typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev <= 0))
+      return 'continuation revisions must be a list of positive integers'
+    if (value.worktreePath !== undefined && !SessionRecordsStore.isFilledString(value.worktreePath))
+      return 'continuation worktreePath must be a non-empty string'
+    if (value.ownerDir !== undefined && !SessionRecordsStore.isFilledString(value.ownerDir))
+      return 'continuation ownerDir must be a non-empty string'
+    if (!SessionRecordsStore.isFilledString(value.mainDir))
+      return 'continuation needs a mainDir string'
+    if (value.convertedAt !== undefined && (typeof value.convertedAt !== 'number' || !Number.isFinite(value.convertedAt) || value.convertedAt < 0))
+      return 'continuation convertedAt must be a non-negative number'
+    const steps = ['awaiting-update', 'converting', 'moving', 'resuming', 'delivering']
+    if (!steps.includes(value.step))
+      return `unknown continuation step ${JSON.stringify(value.step)}`
+    if (value.delivered !== undefined && value.delivered !== true)
+      return 'continuation delivered must be true when present'
+    if (value.failed !== undefined) {
+      if (!value.failed || typeof value.failed !== 'object') return 'continuation failed must be an object'
+      if (!steps.includes(value.failed.step)) return `unknown continuation failed step ${JSON.stringify(value.failed.step)}`
+      if (!SessionRecordsStore.isFilledString(value.failed.reason)) return 'continuation failed needs a reason string'
+      if (value.failed.fallback !== undefined && value.failed.fallback !== 'linked-session')
+        return `unknown continuation fallback ${JSON.stringify(value.failed.fallback)}`
+    }
+    return null
+  }
+
   private static worktreeCleanupProblem(value: SessionRecord['worktreeCleanup']): string | null {
     if (value === undefined) return null
     if (!value || typeof value !== 'object') return 'worktreeCleanup must be an object'
@@ -1672,6 +1719,8 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       if (!SessionRecordsStore.isFilledString(value.categoryId)
         || !SessionRecordsStore.isFilledString(value.projectPath))
         return 'a project directory needs categoryId and projectPath'
+      if (value.cwd !== undefined && !SessionRecordsStore.isFilledString(value.cwd))
+        return 'a project directory cwd must be a non-empty string'
       return null
     }
     else if (value.mode === 'adHoc') {

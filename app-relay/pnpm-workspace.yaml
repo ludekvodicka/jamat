@@ -2,3 +2,5 @@ allowBuilds:
   bun: true
   esbuild: true
 pmOnFail: error
+patchedDependencies:
+  bun@1.4.5: ../configs/pnpm-patches/bun@1.4.5.patch

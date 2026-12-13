@@ -1,5 +1,7 @@
 allowBuilds:
   bun: true
   esbuild: true
+patchedDependencies:
+  bun@1.4.5: configs/pnpm-patches/bun@1.4.5.patch
 pmOnFail: error
 sideEffectsCache: true

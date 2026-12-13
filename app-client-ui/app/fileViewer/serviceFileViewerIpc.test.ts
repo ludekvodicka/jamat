@@ -104,6 +104,7 @@ describe("app-client-ui/app/fileViewer/serviceFileViewerIpc", () =>
       directoryAt: record("directoryAt", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
       text: record("text", Promise.resolve({ ok: true, kind: "text", text: "a", contentVersion: "1:1" })),
       toggleTask: record("toggleTask", Promise.resolve({ ok: true, value: { contentVersion: "2:1" } })),
+      save: record("save", Promise.resolve({ ok: true, value: { contentVersion: "2:1", size: 5 } })),
       chunk: record("chunk", Promise.resolve({ ok: false, code: "missing", detail: "x" })),
       rootDirectory: record("rootDirectory", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
       projectDirectory: record("projectDirectory", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
@@ -113,6 +114,7 @@ describe("app-client-ui/app/fileViewer/serviceFileViewerIpc", () =>
       openFileEntry: record("openFileEntry", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
       mediaResource: record("mediaResource", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
       relativeResource: record("relativeResource", Promise.resolve({ ok: false, code: "not-found", detail: "x" })),
+      relativeText: record("relativeText", Promise.resolve({ ok: true, value: { text: "<svg/>" } })),
       path: record("path", { ok: true, path: "C:/work/a.ts" }),
       imageDragPath,
       release: record("release", undefined),
@@ -262,6 +264,21 @@ describe("app-client-ui/app/fileViewer/serviceFileViewerIpc", () =>
     expect(await invoke("fileViewer:toggle-task", sender, request))
       .toEqual({ ok: true, value: { ok: true, value: { contentVersion: "2:1" } } })
     expect(calls).toEqual([{ method: "toggleTask", args: ["window-1", request] }])
+  })
+
+  it("forwards a pathless save with the trusted sender owner", async () =>
+  {
+    const request = { documentId: "document-1", baseVersion: "1:1", text: "hello" }
+    expect(await invoke("fileViewer:save", sender, request))
+      .toEqual({ ok: true, value: { ok: true, value: { contentVersion: "2:1", size: 5 } } })
+    expect(calls).toEqual([{ method: "save", args: ["window-1", request] }])
+  })
+
+  it("forwards a diagram's relative SVG reference with the trusted sender owner", async () =>
+  {
+    expect(await invoke("fileViewer:relative-text", sender, "document-1", "notes.diagrams/01-project.svg"))
+      .toEqual({ ok: true, value: { ok: true, value: { text: "<svg/>" } } })
+    expect(calls).toEqual([{ method: "relativeText", args: ["window-1", "document-1", "notes.diagrams/01-project.svg"] }])
   })
 
   it("restores filesystem files only against the current session filesystem root", async () =>
@@ -415,7 +432,7 @@ describe("app-client-ui/app/fileViewer/serviceFileViewerIpc", () =>
   {
     const channels = Object.keys({ ...ServiceFileViewerIpc.channelsConst, ...ServiceFileViewerShellIpc.channelsConst }) as
       (keyof AppClientUiIpcInvokeMap)[]
-    expect(channels.length).toBe(23)
+    expect(channels.length).toBe(27)
 
     for (const channel of channels)
       expect(await invoke(channel, rejected, "https://example.test/a", "second", true), channel)

@@ -159,6 +159,21 @@ export class ClaudeShellFixtures {
       })
   }
 
+  /**
+   * A prompt record. `origin` `human` is how Claude Code 2.1 marks the person's prompt; `null` writes
+   * an older record without `origin`; `meta` adds `isMeta: true`.
+   */
+  static prompt(text: string, at: string, options: { origin?: string | null; meta?: boolean } = {}): string {
+    const origin = options.origin === undefined ? 'human' : options.origin
+    return ClaudeShellFixtures.line({
+      type: 'user',
+      message: { role: 'user', content: [{ type: 'text', text }] },
+      timestamp: at,
+      ...origin === null ? {} : { origin: { kind: origin } },
+      ...options.meta === true ? { isMeta: true } : {},
+    })
+  }
+
   static assistantText(text: string, at: string): string {
     return ClaudeShellFixtures.line({
       type: 'assistant',

@@ -1,5 +1,4 @@
-import { describe, it } from "vitest";
-import { expect } from "chai";
+import { expect, describe, it } from "vitest";
 import { AutoUpdateConst } from "../common/autoUpdateApi";
 import type { AutoUpdateLogHandler, AutoUpdateReleasePageUrl } from "./autoUpdate.types";
 import { AutoUpdateIpc } from "./autoUpdateIpc";
@@ -50,7 +49,7 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     expect([...handlers.keys()]).to.have.members([AutoUpdateConst.channelStatus, AutoUpdateConst.channelCheck,
       AutoUpdateConst.channelInstall, AutoUpdateConst.channelOpenReleasePage]);
     ipc.unregister();
-    expect(handlers.size).to.equal(0);
+    expect(handlers.size).toBe(0);
   });
 
   it("broadcasts every change to every live window and stops after unregister", () =>
@@ -58,10 +57,10 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     const { ipc, manager, sent } = createIpc(null);
     ipc.register();
     manager.start();
-    expect(sent).to.deep.equal([{ window: "main", channel: AutoUpdateConst.channelChanged }, { window: "second", channel: AutoUpdateConst.channelChanged }]);
+    expect(sent).toStrictEqual([{ window: "main", channel: AutoUpdateConst.channelChanged }, { window: "second", channel: AutoUpdateConst.channelChanged }]);
     ipc.unregister();
     manager.start();
-    expect(sent).to.have.length(2);
+    expect(sent).toHaveLength(2);
   });
 
   it("answers the status channel", () =>
@@ -69,7 +68,7 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     const { ipc, manager, handlers } = createIpc(null);
     ipc.register();
     manager.start();
-    expect(handlers.get(AutoUpdateConst.channelStatus)?.()).to.deep.equal(manager.getStatus());
+    expect(handlers.get(AutoUpdateConst.channelStatus)?.()).toStrictEqual(manager.getStatus());
   });
 
   it("opens an https GitHub release page", async () =>
@@ -77,7 +76,7 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     const { ipc, handlers, opened } = createIpc(() => "https://github.com/owner/repo/releases");
     ipc.register();
     await handlers.get(AutoUpdateConst.channelOpenReleasePage)?.();
-    expect(opened).to.deep.equal(["https://github.com/owner/repo/releases"]);
+    expect(opened).toStrictEqual(["https://github.com/owner/repo/releases"]);
   });
 
   it("refuses http, other hosts and a malformed URL with a warning", async () =>
@@ -87,8 +86,8 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
       const { ipc, handlers, opened, warnings } = createIpc(() => url);
       ipc.register();
       await handlers.get(AutoUpdateConst.channelOpenReleasePage)?.();
-      expect(opened).to.deep.equal([]);
-      expect(warnings).to.deep.equal([`Release page refused: ${url}`]);
+      expect(opened).toStrictEqual([]);
+      expect(warnings).toStrictEqual([`Release page refused: ${url}`]);
     }
   });
 
@@ -97,7 +96,7 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     const { ipc, handlers, opened, warnings } = createIpc(null);
     ipc.register();
     await handlers.get(AutoUpdateConst.channelOpenReleasePage)?.();
-    expect(opened).to.deep.equal([]);
-    expect(warnings).to.deep.equal([]);
+    expect(opened).toStrictEqual([]);
+    expect(warnings).toStrictEqual([]);
   });
 });

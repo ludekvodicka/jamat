@@ -41,7 +41,8 @@ export interface TabsControllerPorts {
   saveLayout: (layout: string) => Promise<boolean>
   clearLayout: () => Promise<boolean>
   claimPanel: (panel: WorkspacePanelPresence, activate?: boolean) => Promise<ClaimPanelResult>
-  focusPanelContent?: (panelId: string) => void
+  /** `content`: the split beside the terminal when one is open; `primary`: where the person types (default `content`). */
+  focusPanelContent?: (panelId: string, target?: "primary" | "content") => void
   reconcilePanels: (panels: readonly WorkspacePanelPresence[]) => Promise<ReconcilePanelsResult>
   releasePanel: (panelId: string) => Promise<void>
   setActivePanel: (panelId: string | null) => Promise<void>
@@ -56,14 +57,8 @@ export interface TabsControllerPorts {
    */
   mayReopen: (panel: WorkspacePanelPresence) => boolean
   reportError: (message: string) => void
-  /**
-   * Asked before a panel a PERSON is closing goes, and only then: the four paths below are the ones
-   * a click can reach, and the window tearing down empties dockview without passing through any of
-   * them. `false` leaves the panel where it is.
-   *
-   * It exists for the one panel whose tab is the only place its session is drawn - closing that IS
-   * ending it - and every other panel answers `true` without being asked anything.
-   */
+  /** Asked before closing, replacing, or transferring a panel out; false keeps the panel open. */
+  beforeClosePanel?: (panelId: string) => Promise<boolean>
 }
 
 /**
@@ -439,9 +434,9 @@ constructor(ports: TabsControllerPorts)
     api.getPanel(focused.id)?.api.setActive()
   }
 
-  focusPanelContent(panelId: string): void
+  focusPanelContent(panelId: string, target: "primary" | "content" = "content"): void
   {
-    if (this.activePanelId() === panelId) this.ports.focusPanelContent?.(panelId)
+    if (this.activePanelId() === panelId) this.ports.focusPanelContent?.(panelId, target)
   }
 
   /**
@@ -485,6 +480,8 @@ constructor(ports: TabsControllerPorts)
   ): Promise<void>
   {
     if (!this.api?.getPanel(panelId))
+      return
+    if (this.ports.beforeClosePanel && !await this.ports.beforeClosePanel(panelId))
       return
     const outcome = await this.openPanel(key, title, params, undefined, { inPlaceOf: panelId })
     // A run tab that closed while the claim was answered has nothing left to hand over.
@@ -575,6 +572,10 @@ constructor(ports: TabsControllerPorts)
   {
     const api = this.api
     if (!api?.getPanel(panelId))
+      return
+    if (this.ports.beforeClosePanel && !await this.ports.beforeClosePanel(panelId))
+      return
+    if (!api.getPanel(panelId))
       return
     const wasActive = api.activePanel?.id === panelId
     const previous = wasActive && followHistory ? await this.previousOf(panelId) : null
@@ -709,6 +710,8 @@ constructor(ports: TabsControllerPorts)
     const panelId = this.activePanelId()
     if (panelId === null || this.keyOf(panelId) === PanelKeysConst.welcome)
       return
+    if (this.ports.beforeClosePanel && !await this.ports.beforeClosePanel(panelId))
+      return
     await this.ports.movePanel(this.transferPayload(panelId), target)
   }
 
@@ -837,6 +840,8 @@ constructor(ports: TabsControllerPorts)
       return
     for (const panel of TabsController.snapshotOf(api))
       await this.hide(panel.id, false, false)
+    if (TabsController.snapshotOf(api).length > 0)
+      return
     this.closedPanelParameters.clear()
     this.focusHistory.clear()
     this.openWelcome()

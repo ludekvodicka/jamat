@@ -48,9 +48,12 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
     ] }
 
     const held = SessionNodeState.heldByActionsOf(actions, "local")
-    expect([...held.runs].sort()).toEqual(["r-agent", "r-check", "r-install"])
+    expect([...held.runs].sort()).toEqual(["r-check", "r-install"])
+    expect(held.runs.has("r-agent")).toBe(false)
     expect(held.step).toBe(true)
     expect(SessionNodeState.heldByActionsOf({ sections: [actions.sections[0]] }, "local").step).toBe(false)
+    expect(SessionNodeState.heldByActionsOf({ sections: [section(true, [step("update", "running", { kind: "run", runId: "r-update" })])] }, "local").step).toBe(true)
+    expect(SessionNodeState.heldByActionsOf({ sections: [section(true, [step("fix", "running", { kind: "agent", runId: "r-agent" })])] }, "local").step).toBe(false)
     expect(SessionNodeState.heldByActionsOf(undefined, "local")).toEqual({ runs: new Set(), step: false })
     expect(SessionNodeState.heldByActionsOf(actions, "remote")).toEqual({ runs: new Set(), step: false })
   })

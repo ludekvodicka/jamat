@@ -5,10 +5,11 @@ export class ServiceAttentionIpc extends ServiceIpcBase<typeof ServiceAttentionI
   static readonly channelsConst = {
     'attention:get': true,
     'attention:next': true,
+    'attention:submitted': true,
   } as const
-  private readonly queue: Pick<AttentionQueue, 'snapshot' | 'next'>
+  private readonly queue: Pick<AttentionQueue, 'snapshot' | 'next' | 'promptSent'>
 
-  constructor(queue: Pick<AttentionQueue, 'snapshot' | 'next'>) {
+  constructor(queue: Pick<AttentionQueue, 'snapshot' | 'next' | 'promptSent'>) {
     super()
     this.queue = queue
   }
@@ -16,6 +17,7 @@ export class ServiceAttentionIpc extends ServiceIpcBase<typeof ServiceAttentionI
   initialize(): void {
     this.register('attention:get', () => this.queue.snapshot())
     this.register('attention:next', () => this.queue.next())
+    this.register('attention:submitted', () => this.queue.promptSent())
     this.assertComplete(ServiceAttentionIpc.channelsConst)
   }
 }

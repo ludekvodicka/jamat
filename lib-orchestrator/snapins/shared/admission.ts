@@ -13,7 +13,7 @@ export interface AdmissionInput {
   limit: number
   agents: SessionAgentId[]
   kinds: KindAdmission[]
-  foreign: { title: string; directory: string }[]
+  foreign: { sessionId: string; title: string; directory: string }[]
 }
 export interface Grant { kind: string; entry: QueueEntry; item: SnapinItem; agentId: SessionAgentId }
 export interface AdmissionAnswer { grants: Grant[]; holds: { itemKey: string; hold: string }[]; dropped: string[] }
@@ -54,13 +54,20 @@ export function admit(input: AdmissionInput): AdmissionAnswer {
         continue
       }
       let hold = item.hold
+      if (!hold && item.after?.length) {
+        const waiting = item.after.filter((key) => !kind.attempts.some(({ record }) => record.itemKey === key && record.phase === 'completed'))
+        if (waiting.length)
+          hold = `waits for ${waiting.map((key) => kind.queue.find((q) => q.item?.key === key)?.item?.title
+            ?? kind.attempts.find(({ record }) => record.itemKey === key)?.record.title ?? key).join(', ')}`
+      }
       if (!hold && entry.setupAgreement && entry.acknowledgeSetup !== entry.setupAgreement.hash) hold = 'Worktree commands need approval'
       if (!hold && kind.attempts.some(({ record }) => record.itemKey === item.key && (isOpen(record) || record.phase === 'review')))
         hold = 'already running'
       if (item.mode === 'wc') {
         if (!hold && leases.some((lease) => lease.id !== entry.inheritsLeaseFrom && pathsConflict(lease.directory, item.projectDirectory)))
           hold = 'working copy busy'
-        const foreign = input.foreign.find((session) => pathsConflict(session.directory, item.projectDirectory))
+        // The caller of a WC start keeps its own session in the copy and only talks meanwhile (`excludeSession`).
+        const foreign = input.foreign.find((session) => session.sessionId !== item.excludeSession && pathsConflict(session.directory, item.projectDirectory))
         if (!hold && foreign && !entry.startAnyway) hold = `session ${foreign.title} works here`
       } else if (item.mode === 'wt') {
         if (!hold && setups <= 0) hold = 'setup cap'

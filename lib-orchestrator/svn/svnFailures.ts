@@ -28,7 +28,12 @@ export class SvnFailures {
   }
 
   static failureOf(outcome: CommandOutcome): { code: SvnErrorCode; detail: string } {
-    const output = [outcome.stdout.trim(), outcome.stderr.trim()].filter(Boolean).join('\n') || `svn could not run (${outcome.failure ?? outcome.code})`
+    const stdout = outcome.stdout.trim()
+    const stderr = outcome.stderr.trim()
+    // A failed `svn --xml` command writes an aborted XML header to stdout while the diagnostic is on stderr.
+    const xmlStdout = stdout.startsWith('<?xml')
+    const combined = xmlStdout ? stderr : [stdout, stderr].filter(Boolean).join('\n')
+    const output = combined || `svn could not run (${outcome.failure ?? outcome.code})`
     const kind = SvnFailures.classify(output, outcome.code)
     if (outcome.failure === 'command-missing') return { code: 'svn-missing', detail: output }
     switch (kind) {

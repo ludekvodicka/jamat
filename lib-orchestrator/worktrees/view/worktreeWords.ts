@@ -1,5 +1,12 @@
 import type { SessionSvnActionInfo, SessionInfo, SessionWorkflowAction, SessionWorkflowCommand, SessionWorkflowInfo, SessionWorktreeState, WorktreeView, WorktreeQuestionView } from '../../sessionManager/sessionManagerApi.types'
+import type { ContinueEligibilityResult } from '../continueEligibility'
+import type { FinishEnding } from '../worktreeExecution'
 import type { FinishStep, WorktreeLifecycle, WorktreeWaitKind } from '../worktreeState'
+
+export interface WorktreeActionEndingOptions {
+  continueOffer?: ContinueEligibilityResult
+  defaultEnding?: FinishEnding
+}
 import { WorktreeTransitions } from '../worktreeTransitions'
 import { WorktreePublication } from '../worktreePublication'
 import { SvnConflictFlow } from '../conflicts/svnConflictFlow'
@@ -15,6 +22,8 @@ export class WorktreeWords {
   static readonly tryAgainConst = 'Try again'
   static readonly recheckConst = 'Recheck local changes'
   static readonly prepareAgainConst = 'Update and prepare again'
+  static readonly publishKeepConst = 'Publish, keep worktree'
+  static readonly publishContinueConst = 'Publish, continue in main copy'
   private static readonly syncBusyConst = 'Waiting for an idle worker: '
   // The work-state monitor counts a worker idle only after 15 s without working output, read every 2 s
   // while the window is visible and every 15 s while it is not.
@@ -174,7 +183,8 @@ export class WorktreeWords {
       case 'active': return { title: 'Worktree active', tone: 'running', actions: [] }
       case 'kept': {
         const conflicts = (state.syncConflictSet?.entries.filter((entry) => entry.state !== 'settled').length ?? state.conflictMemory?.paths.length ?? 0) + (state.syncConflictSet?.more ?? 0)
-        return { title: conflicts === 0 ? 'Worktree kept' : `Worktree kept with ${conflicts} conflict${conflicts === 1 ? '' : 's'}`, tone: 'done', actions: WorktreeWords.actions(state) }
+        const kept = state.execution?.ending === 'keep' ? 'Published, worktree kept' : 'Worktree kept'
+        return { title: conflicts === 0 ? kept : `${kept} with ${conflicts} conflict${conflicts === 1 ? '' : 's'}`, tone: 'done', actions: WorktreeWords.actions(state) }
       }
       case 'removed': return { title: state.execution?.neverStartedReason === undefined ? 'Worktree removed' : 'Never started; nothing to land', tone: 'done', actions: [] }
       case 'landed': return { title: state.execution?.evidence.length === 0 && !published ? 'Nothing to land' : 'Changes published', tone: 'done', actions: [] }
@@ -225,8 +235,8 @@ export class WorktreeWords {
    * and Discard, which the reason names too. Its wait offered no resume, and Back to work left the
    * worker dead (UA1-J14R-3).
    */
-  static actions(state: WorktreeLifecycle): SessionWorkflowAction[] {
-    const actions = WorktreeWords.stepActions(state)
+  static actions(state: WorktreeLifecycle, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowAction[] {
+    const actions = WorktreeWords.stepActions(state, endingOptions)
     if (state.unreadable !== undefined || state.wait?.kind !== 'worker-lost') return actions
     const decisions = WorktreeWords.decisions(state).filter((decision) => !actions.some((action) => action.id === decision.id))
     return [{ id: 'resume-worker', label: 'Resume worker', primary: true, place: 'step' },
@@ -240,7 +250,7 @@ export class WorktreeWords {
         WorktreePublication.mountsOf(state)) }]
   }
 
-  private static stepActions(state: WorktreeLifecycle): SessionWorkflowAction[] {
+  private static stepActions(state: WorktreeLifecycle, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowAction[] {
     if (state.unreadable !== undefined) return []
     const [keep, discard] = WorktreeWords.decisions(state)
     const back: SessionWorkflowAction[] = WorktreeTransitions.beforeCommit(state) ? [{ id: 'back-to-work', label: 'Back to work', primary: false }, ...WorktreeWords.confirmStopped(state)] : []
@@ -278,9 +288,47 @@ export class WorktreeWords {
         ...back.map((action) => action.id === 'back-to-work' ? { ...action, place: 'step' as const } : action),
         { id: 'open-in-vscode', label: 'Open in VS Code', primary: false, place: 'step' },
       ]
-      return [...publishable
-        ? [{ id: 'finish-again' as const, label: state.review?.selection.length === 0 ? 'Complete without commit' : 'Publish verified changes',
-          primary: true, place: 'step' as const, requiresCommit: true as const }] : [],
+      const empty = state.review?.selection.length === 0
+      const publishActions: SessionWorkflowAction[] = []
+      if (publishable) {
+        if (empty) {
+          publishActions.push({ id: 'finish-again', label: 'Complete without commit', primary: true, place: 'step', requiresCommit: true })
+        } else {
+          const canContinue = endingOptions?.continueOffer?.ok === true
+          const requested = endingOptions?.defaultEnding ?? 'remove'
+          const preferred: FinishEnding = requested === 'continue' && !canContinue ? 'remove' : requested
+          const removeAction: SessionWorkflowAction = {
+            id: 'finish-again',
+            label: 'Publish verified changes',
+            primary: preferred === 'remove',
+            place: 'step',
+            requiresCommit: true,
+            ending: 'remove',
+          }
+          const continueAction: SessionWorkflowAction | null = canContinue ? {
+            id: 'finish-again',
+            label: WorktreeWords.publishContinueConst,
+            primary: preferred === 'continue',
+            place: 'step',
+            requiresCommit: true,
+            ending: 'continue',
+            note: 'Updates the main copy, removes the worktree and resumes this session in the main copy',
+          } : null
+          const keepAction: SessionWorkflowAction = {
+            id: 'finish-again',
+            label: WorktreeWords.publishKeepConst,
+            primary: preferred === 'keep',
+            place: 'step',
+            requiresCommit: true,
+            ending: 'keep',
+            keepWorktree: true,
+            note: 'Updates the main copy; the worktree and its agent stay for more work',
+          }
+          const ordered = [removeAction, ...continueAction === null ? [] : [continueAction], keepAction]
+          publishActions.push(...ordered.filter((item) => item.primary), ...ordered.filter((item) => !item.primary))
+        }
+      }
+      return [...publishActions,
         { id: 'refresh-preparation', label: WorktreeWords.recheckConst, primary: needsPreparation, place: 'step',
           ...needsPreparation ? {} : { note: 'Only after you edit files in the worktree' } },
         { id: 'prepare-worktree', label: WorktreeWords.prepareAgainConst, primary: state.knownIncoming !== undefined, place: 'step',
@@ -375,6 +423,8 @@ export class WorktreeWords {
       case 'close-session': return { operation: 'sessions.finishMain', body: { mainChoice: 'close' } }
       case 'cancel-finish': return { operation: 'sessions.finishMain', body: { mainChoice: 'cancel' } }
       case 'check-finish': return { operation: 'sessions.finishMain', body: { mainChoice: 'check' } }
+      case 'continue-main': return { operation: 'sessions.retryContinuation', body: {} }
+      case 'start-linked-session': return { operation: 'sessions.startLinkedContinuation', body: {} }
       case 'stop-agent': case 'stop-run': return action.runId === undefined ? undefined : { operation: 'sessions.finalize', sessionId: action.runId, body: { expect: 'stop' } }
       case 'remove-run': return action.runId === undefined ? undefined : { operation: 'sessions.remove', sessionId: action.runId, body: {} }
       case 'remove-row': return { operation: 'sessions.remove', body: {} }

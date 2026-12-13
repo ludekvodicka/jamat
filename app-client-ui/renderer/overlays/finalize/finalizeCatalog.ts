@@ -14,6 +14,10 @@ export interface FinalizeAgreement {
   acknowledgeSetup?: string
   /** The person finishes a session that is still working. */
   confirmWorking?: true; overrideChecks?: true
+  /** The approval of a press with a Finish ending (`remove` | `keep` | `continue`). */
+  ending?: import("../../../../lib-orchestrator/worktrees/worktreeExecution").FinishEnding
+  /** Older peers only: maps to `ending: 'keep'`. */
+  keepWorktree?: true
 }
 
 export interface SessionFinalizePorts {

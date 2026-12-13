@@ -1,6 +1,9 @@
 import { WorktreeWords } from '../worktrees/worktreeViews'
 import { WorktreeStateValidation } from '../worktrees/worktreeStateValidation'
 import { AutomationStates } from './automationStates'
+import { SessionSourceFacets } from './sessionSourceFacets'
+import { SessionTicketFacets } from './sessionTicketFacets'
+import { SessionTimedFacets } from './sessionTimedFacets'
 import type {
   OrphanInfo,
   SessionInfo,
@@ -76,7 +79,7 @@ export class SessionsSnapshotValidation {
   private static readonly conflictLossesConst: readonly string[] =
     ['nothing', 'mine', 'incoming'] satisfies readonly SvnConflictLoss[]
   private static readonly workflowActionsConst: readonly string[] =
-    ['refresh-preparation', 'prepare-worktree', 'confirm-environment', 'override-checks', 'review-correction', 'finish-again', 'keep', 'discard', 'retry-setup', 'stop-agent', 'open-in-vscode', 'resolve-with-agent', 'open-merger', 'solve-with-agent', 'agree-setup', 'cancel-setup', 'update-main', 'later', 'remove-row', 'back-to-work', 'confirm-stopped', 'stop-run', 'remove-run', 'confirm-busy', 'resume-worker', 'commit-close', 'commit-continue', 'close-session', 'cancel-finish', 'check-finish'] satisfies readonly SessionWorkflowActionId[]
+    ['refresh-preparation', 'prepare-worktree', 'confirm-environment', 'override-checks', 'review-correction', 'finish-again', 'keep', 'discard', 'retry-setup', 'stop-agent', 'open-in-vscode', 'resolve-with-agent', 'open-merger', 'solve-with-agent', 'agree-setup', 'cancel-setup', 'update-main', 'later', 'remove-row', 'back-to-work', 'confirm-stopped', 'stop-run', 'remove-run', 'confirm-busy', 'resume-worker', 'commit-close', 'commit-continue', 'close-session', 'cancel-finish', 'check-finish', 'continue-main', 'start-linked-session'] satisfies readonly SessionWorkflowActionId[]
 
   static parse(value: unknown): SessionsSnapshot | null {
     const snapshot = JsonShape.record(value)
@@ -126,6 +129,10 @@ export class SessionsSnapshotValidation {
       if (session.parent !== undefined && !SessionsSnapshotValidation.parent(session.parent)) delete session.parent
       // A newer peer's bot state costs the chip, never the session.
       if (session.automationState !== undefined && !AutomationStates.isState(session.automationState)) delete session.automationState
+      // A newer or malformed facet costs the field, never the session.
+      if (session.ticket !== undefined && !SessionTicketFacets.isFacet(session.ticket)) delete session.ticket
+      if (session.source !== undefined && !SessionSourceFacets.isFacet(session.source)) delete session.source
+      if (session.timedSession !== undefined && !SessionTimedFacets.isFacet(session.timedSession)) delete session.timedSession
       if (session.step !== undefined && !SessionsSnapshotValidation.step(session.step)) delete session.step
       if (session.workflow !== undefined) {
         const workflow = SessionsSnapshotValidation.workflow(session.workflow)
@@ -225,6 +232,8 @@ export class SessionsSnapshotValidation {
       && (action.id !== 'agree-setup' || SessionsSnapshotValidation.filledText(action.acknowledgeSetup))
       && (action.id !== 'update-main' || SessionsSnapshotValidation.every(action.confirmLive, SessionsSnapshotValidation.filledText))
       && (action.requiresCommit === undefined || action.requiresCommit === true)
+      && (action.keepWorktree === undefined || action.keepWorktree === true && action.requiresCommit === true)
+      && (action.ending === undefined || (action.ending === 'remove' || action.ending === 'keep' || action.ending === 'continue') && action.requiresCommit === true)
       && (action.confirm === undefined || typeof action.confirm === 'string')
       && (action.place === undefined || action.place === 'step')
       && (action.deferred === undefined || typeof action.deferred === 'string')
@@ -495,6 +504,7 @@ export class SessionsSnapshotValidation {
     if (directory === null) return false
     else if (directory.mode === 'project')
       return typeof directory.categoryId === 'string' && typeof directory.projectPath === 'string'
+        && (directory.cwd === undefined || typeof directory.cwd === 'string')
     else if (directory.mode === 'adHoc') return typeof directory.path === 'string'
     else if (directory.mode === 'default') return true
     else return false

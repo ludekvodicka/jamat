@@ -272,7 +272,7 @@ describe("app-client-ui/app/shell/workspaceWindows", () =>
 
   const placement = WorkspaceWindow as unknown as Placement
 
-  function harness(): Harness
+  function harness(overrides: { unsavedQueryTimeoutMilliseconds?: number } = {}): Harness
   {
     const store = new StateStore()
     const created: string[] = []
@@ -304,6 +304,9 @@ describe("app-client-ui/app/shell/workspaceWindows", () =>
         },
         onPersonActive: () => { active.count += 1 },
         report: (message) => close.reports.push(message),
+        ...(overrides.unsavedQueryTimeoutMilliseconds === undefined
+          ? {}
+          : { unsavedQueryTimeoutMilliseconds: overrides.unsavedQueryTimeoutMilliseconds }),
       },
     )
     return { registry, store, created, visibility, rendererGone, closed, close, active }
@@ -363,6 +366,30 @@ describe("app-client-ui/app/shell/workspaceWindows", () =>
     expect(active.count).toBe(2)
     holder.emitWindow("focus")
     expect(active.count).toBe(3)
+  })
+
+  it("reports clicks, scrolls and touches in any workspace window at most twice a second, never a mouse move", () =>
+  {
+    const { registry, active } = harness()
+    registry.createMain()
+    registry.createHolder("holder-pointer")
+    const [main, holder] = FakeWindow.created
+    const now = vi.spyOn(Date, "now").mockReturnValue(10_000)
+
+    main.emit("input-event", { type: "mouseMove" })
+    main.emit("input-event", { type: "mouseUp" })
+    expect(active.count).toBe(0)
+    main.emit("input-event", { type: "mouseDown" })
+    holder.emit("input-event", { type: "mouseWheel" })
+    expect(active.count).toBe(1)
+    now.mockReturnValue(10_000 + WorkspaceWindows.pointerActivityMillisecondsConst)
+    holder.emit("input-event", { type: "mouseWheel" })
+    expect(active.count).toBe(2)
+    now.mockReturnValue(11_000)
+    main.emit("input-event", { type: "gestureScrollBegin" })
+    now.mockReturnValue(12_000)
+    holder.emit("input-event", { type: "touchStart" })
+    expect(active.count).toBe(4)
   })
 
   it("routes mouse Back and Forward only to the workspace window that received it", () =>
@@ -943,5 +970,139 @@ describe("app-client-ui/app/shell/workspaceWindows", () =>
     expect(context.close.confirmations).toEqual([])
     expect(context.close.explicitClose).toEqual([])
     expect(context.store.extraWindows.holder).toEqual({})
+  })
+
+  it("sends zero unsaved queries on clean quit and clean holder close", async () =>
+  {
+    const context = harness()
+    context.registry.createMain()
+    context.registry.createHolder("holder")
+    context.registry.markRendererReady(senderOf(0))
+    context.registry.markRendererReady(senderOf(1))
+
+    expect(await context.registry.confirmUnsavedAll()).toBe(true)
+    FakeWindow.created[1].close()
+
+    expect(FakeWindow.created[0].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")).toEqual([])
+    expect(FakeWindow.created[1].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")).toEqual([])
+    expect(FakeWindow.created[1].destroyed).toBe(true)
+  })
+
+  it("recovers cleanly on Stay and quits on Proceed when main window is dirty with no holders", async () =>
+  {
+    const context = harness()
+    context.registry.createMain()
+    const mainSender = senderOf(0)
+    context.registry.markRendererReady(mainSender)
+    context.registry.setUnsavedDirty("main", true)
+
+    FakeWindow.created[0].close()
+
+    const firstQuery = FakeWindow.created[0].sent.find(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(firstQuery).toBeDefined()
+    expect(context.registry.acceptsRenderer(mainSender)).toBe(true)
+    expect(context.close.quitRequests).toBe(0)
+
+    context.registry.answerUnsavedQuery("main", firstQuery![1] as string, "stay")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(context.registry.acceptsRenderer(mainSender)).toBe(true)
+    expect(context.close.explicitClose).toEqual([])
+    expect(context.close.quitRequests).toBe(0)
+
+    FakeWindow.created[0].close()
+    const queries = FakeWindow.created[0].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(queries).toHaveLength(2)
+    context.registry.answerUnsavedQuery("main", queries[1][1] as string, "proceed")
+
+    await vi.waitFor(() => expect(context.close.quitRequests).toBe(1))
+    expect(context.close.explicitClose).toEqual(["main"])
+    expect(context.close.acceptingDuringExplicit).toEqual([false])
+  })
+
+  it("recovers cleanly on Stay and runs holder confirmation on Proceed when main closes with dirty holders", async () =>
+  {
+    const context = harness()
+    context.close.confirmationResult = Promise.resolve(false)
+    context.registry.createMain()
+    context.registry.createHolder("holder")
+    const mainSender = senderOf(0)
+    context.registry.markRendererReady(mainSender)
+    context.registry.markRendererReady(senderOf(1))
+    context.registry.setUnsavedDirty("holder", true)
+
+    FakeWindow.created[0].close()
+    const holderQueries1 = FakeWindow.created[1].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(holderQueries1).toHaveLength(1)
+    expect(context.close.confirmations).toEqual([])
+
+    context.registry.answerUnsavedQuery("holder", holderQueries1[0][1] as string, "stay")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(context.registry.acceptsRenderer(mainSender)).toBe(true)
+    expect(context.close.confirmations).toEqual([])
+
+    FakeWindow.created[0].close()
+    const holderQueries2 = FakeWindow.created[1].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(holderQueries2).toHaveLength(2)
+    context.registry.answerUnsavedQuery("holder", holderQueries2[1][1] as string, "proceed")
+
+    await vi.waitFor(() => expect(context.close.confirmations).toHaveLength(1))
+    await vi.waitFor(() => expect(context.registry.acceptsRenderer(mainSender)).toBe(true))
+    expect(context.close.quitRequests).toBe(0)
+  })
+
+  it("guards dirty holder close and closes once the renderer answers proceed", async () =>
+  {
+    const context = harness()
+    context.registry.createMain()
+    context.registry.createHolder("holder")
+    const holderSender = senderOf(1)
+    context.registry.markRendererReady(senderOf(0))
+    context.registry.markRendererReady(holderSender)
+    context.registry.setUnsavedDirty("holder", true)
+
+    FakeWindow.created[1].close()
+    expect(FakeWindow.created[1].destroyed).toBe(false)
+    expect(context.registry.acceptsRenderer(holderSender)).toBe(true)
+    const firstQuery = FakeWindow.created[1].sent.find(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(firstQuery).toBeDefined()
+
+    context.registry.answerUnsavedQuery("holder", firstQuery![1] as string, "stay")
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(FakeWindow.created[1].destroyed).toBe(false)
+    expect(context.registry.acceptsRenderer(holderSender)).toBe(true)
+
+    FakeWindow.created[1].close()
+    const queries = FakeWindow.created[1].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")
+    expect(queries).toHaveLength(2)
+    context.registry.answerUnsavedQuery("holder", queries[1][1] as string, "proceed")
+
+    await vi.waitFor(() => expect(FakeWindow.created[1].destroyed).toBe(true))
+    expect(context.close.explicitClose).toEqual(["holder"])
+  })
+
+  it("proceeds after timeout when a dirty renderer does not answer", async () =>
+  {
+    const context = harness({ unsavedQueryTimeoutMilliseconds: 20 })
+    context.registry.createMain()
+    context.registry.markRendererReady(senderOf(0))
+    context.registry.setUnsavedDirty("main", true)
+
+    expect(await context.registry.confirmUnsavedAll()).toBe(true)
+    expect(context.registry.hasUnsavedDirty("main")).toBe(false)
+    expect(context.close.reports).toHaveLength(1)
+  })
+
+  it("clears dirty state when a renderer navigates", async () =>
+  {
+    const context = harness()
+    context.registry.createMain()
+    context.registry.markRendererReady(senderOf(0))
+    context.registry.setUnsavedDirty("main", true)
+
+    FakeWindow.created[0].emit("did-start-navigation", "http://localhost/", false, true)
+
+    expect(context.registry.hasUnsavedDirty("main")).toBe(false)
+    expect(await context.registry.confirmUnsavedAll()).toBe(true)
+    expect(FakeWindow.created[0].sent.filter(([channel]) => channel === "fileViewer:unsaved-query")).toEqual([])
   })
 })

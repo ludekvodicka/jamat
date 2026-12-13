@@ -1,3 +1,4 @@
+import type { AgentTaskInfo } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type { SessionGroup } from "../../../shared/sessionsGroupsState"
 import { SessionsFilterState, type SessionFilterStatus } from "../../../shared/sessionsFilterState"
 import { describe, expect, it } from "vitest"
@@ -11,10 +12,12 @@ import type {
 } from "../../../../lib-orchestrator/sessionTasks/sessionTasksApi.types"
 import { SessionsFixtures } from "../../sessions/fixtures/sessionsFixtures"
 import {
+  ClosedAgentTasks,
   SessionsTreeModel,
   type SessionsTreeBuildOptions,
   type TaskRowNode,
   type TaskRowRef,
+  type AgentTaskRowNode,
   type TreeNode,
   type TreeResult,
   type TreeViewState,
@@ -92,6 +95,20 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
     return node.children.map((child) => child.kind === "session" ? child.title : child.label)
   }
 
+  it("draws a dual-id reference behind the name and keeps the full title for the tooltip", () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const title = "332-t261210-001e - Member directory"
+    const snapshot = { ...source, sessions: source.sessions.map((info) => info.sessionId !== "s-working" ? info
+      : { ...info, title, titleParts: { number: "332-t261210-001e", sessionNumber: "332", reference: "t261210-001e", name: "Member directory" } }) }
+    const row = find(build(snapshot).nodes, "session:s-working")
+    if (row.kind !== "session")
+      throw new Error(`session:s-working is a ${row.kind}`)
+    expect([row.title, row.display]).toEqual([title, { lead: "332 - Member directory", reference: "t261210-001e" }])
+    const plain = find(build(source).nodes, "session:s-working")
+    expect(plain.kind === "session" && plain.display).toEqual({ lead: "Alpha worktree", reference: null })
+  })
+
   it("partitions sessions and retains their shared project in both groups", () =>
   {
     const snapshot = SessionsFixtures.mixed()
@@ -124,6 +141,54 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
     const pinned = build(snapshot, { ...all, assignments: new Map([["project:root:adhoc/q:/scratch", "pinned"]]), group: "pinned" })
     expect(everyId(pinned.nodes).filter((id) => id.startsWith("session:")))
       .toEqual(["session:s-adhoc", "session:s-adhoc-cased"])
+  })
+
+  /*
+   * D15 and D16 (applications/Jamat issue 129): a ticket session falls into Tickets by itself while the list
+   * has that section, a session moved by hand stays where it was put, and Tickets draws the same
+   * category -> project hierarchy as other sections: every ticket session sits directly under its
+   * project, with or without a plan (the plan moved to the session toolbar), with stage/isolation badges.
+   */
+  it("draws ticket sessions in Tickets directly under category -> project, with no plan level, and leaves a hand-moved one in its own section", () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = source.sessions.find((session) => session.sessionId === "s-working")!
+    const ref = (ticket: string) => ({ tracker: "svntea", project: "applications/Jamat", ticket })
+    const plan = { path: ".aidocs/plans/2026-12-07-002e-feat-ticket-sessions-plan.md", ticket: "" }
+    const ticketSession = (sessionId: string, ticket: string, withPlan: boolean): SessionInfo => ({ ...base, sessionId, title: sessionId,
+      ticket: { tickets: [ref(ticket)], stage: "implement", group: `tickets:${ticket}`, plan: withPlan ? plan : null } })
+    const snapshot = { ...source, sessions: [...source.sessions, ticketSession("T117", "117", true), ticketSession("T118", "118", true),
+      ticketSession("T125", "125", false), { ...ticketSession("T42", "42", false), worktree: undefined },
+      { ...base, sessionId: "filed", title: "filed" }] }
+    const view = { ...all, ticketsSection: true,
+      assignments: new Map<string, SessionGroup>([["session:T42", "pinned"], ["session:filed", "tickets"]]) }
+
+    const tickets = build(snapshot, { ...view, group: "tickets" })
+    expect(tickets.nodes).toHaveLength(1)
+    const category = tickets.nodes[0]
+    expect(category.kind).toBe("category")
+    expect(category.kind === "category" ? category.categoryId : null).toBe("nodejs")
+    expect(category.children).toHaveLength(1)
+    const project = category.children[0]
+    expect(project.kind).toBe("project")
+    expect(project.children.map((node) => node.kind === "session" ? node.title : node.kind).sort())
+      .toEqual(["T117", "T118", "T125", "filed"])
+    const row = find(tickets.nodes, "session:T117")
+    expect(row.kind === "session" ? row.badges.ticket : null).toEqual({ stage: "implement", isolation: "wt" })
+    const moved = find(build(snapshot, { ...view, group: "pinned" }).nodes, "session:T42")
+    expect(moved.kind === "session" ? moved.badges.ticket : null).toEqual({ stage: "implement", isolation: "wc" })
+    // Finish removed the worktree: the session still worked in one.
+    const finished = { ...snapshot, sessions: [{ ...ticketSession("T119", "119", true), worktree: undefined,
+      retiredWorktree: { worktreePath: "Q:/apps/jamat/.worktrees/119", revisions: ["http://svn.local/applications:r1"] } }] }
+    const retired = find(build(finished, { ...view, group: "tickets" }).nodes, "session:T119")
+    expect(retired.kind === "session" ? retired.badges.ticket : null).toEqual({ stage: "implement", isolation: "wt" })
+    expect(everyId(build(snapshot, { ...view, group: "none" }).nodes)).not.toContain("session:T117")
+
+    // Tickets removed from the list (its assignments pruned): the ticket sessions are back under their project.
+    const removed = { ...view, ticketsSection: false, assignments: new Map<string, SessionGroup>([["session:T42", "pinned"]]) }
+    const hidden = build(snapshot, { ...removed, group: "none" })
+    expect(everyId(hidden.nodes)).toEqual(expect.arrayContaining(["session:T117", "session:T118", "session:T125"]))
+    expect(build(snapshot, { ...removed, group: "tickets" }).nodes).toEqual([])
   })
 
   it("files a run in its parent group whatever its own assignment says, and still applies filters", () =>
@@ -1404,12 +1469,13 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       return { kind: "tasks", rows, olderFinished, catchingUp: false }
     }
 
-    function idOf(task: TaskRowRef): string
+    function idOf(task: TaskRowRef | AgentTaskRowNode["task"]): string
     {
       switch (task.kind)
       {
         case "subagent": return task.subagentId
         case "shell": return task.shellId
+        case "agent-task": return task.taskId
         default: throw new Error(`Unknown task: ${JSON.stringify(task satisfies never)}`)
       }
     }
@@ -1444,6 +1510,127 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
     {
       return (node.processes?.rows ?? []).flatMap((row) => row.kind === "task" ? [row.row] : [])
     }
+
+    it("draws an agent task as a process row under its parent, and only the session row once a record holds its id", () =>
+    {
+      const taskOf = (taskId: string, title: string): AgentTaskInfo => ({
+        taskId, kind: "git-merge-resolver", title, parentSessionId: "s-working", agentId: "claude", accountId: "main", model: null, effort: null,
+        cwd: "C:\\work", state: "running", nativeSessionId: null, cliVersion: null, createdAt: nowConst - 1_000, updatedAt: nowConst,
+        endedAt: null, pending: [], decisions: [], outcome: null, actions: ["cancel"] })
+      const build = (tasks: readonly AgentTaskInfo[]): TreeResult => SessionsTreeModel.build(
+        SessionsFixtures.mixed(), { inFront: noneInFront, tabbed: noneTabbed, now: nowConst, ...all }, noMarks, null, undefined, new Set(), new Map(), {},
+        new Map([["s-working", tasks]]))
+      const drawn = sessionOf(build([taskOf("t-1", "Resolve merge feature")]), "session:s-working").processes
+      expect(drawn?.rows).toEqual([{ kind: "agent-task", row: { id: "task:s-working:agent-task:t-1", sessionId: "s-working",
+        task: { kind: "agent-task", taskId: "t-1" }, agentId: "claude", title: "Resolve merge feature", state: "running" } }])
+      // `s-done` is a session record: the task was handed to that terminal, so only the session's own row stands for it.
+      const handedOff = sessionOf(build([taskOf("s-done", "Handed off")]), "session:s-working").processes
+      expect(handedOff).toBeNull()
+    })
+
+    it("keeps a handed-off agent session row under its parent in the local tree even when Session actions targets its run id (D5)", () =>
+    {
+      const fixture = SessionsFixtures.mixed()
+      const worker = fixture.sessions.find((session) => session.sessionId === "s-working")!
+      const handoff: SessionInfo = {
+        ...worker,
+        sessionId: "t-handoff",
+        title: "Resolve merge feature",
+        tabTitle: "AppJamatV3 - Resolve merge feature",
+        script: { parentId: "s-working", phase: "after", scriptId: "merge-resolve" },
+      }
+      const snapshot: SessionsSnapshot = {
+        ...fixture,
+        sessions: [
+          ...fixture.sessions.map((session) => session.sessionId !== "s-working" ? session : {
+            ...session,
+            actions: { sections: [{ kind: "git-finish" as const, workflowId: "git:s-working", title: "Finish", badge: "resolving",
+              summary: "Resolving", open: true, actions: [], rounds: [{ title: "Finish", steps: [{
+                key: "merge:resolving", title: "The session's agent resolves the conflicts", state: "running" as const,
+                detail: "", startedAt: 1, endedAt: null, target: { kind: "agent" as const, runId: "t-handoff" },
+              }] }] }] },
+          }),
+          handoff,
+        ],
+      }
+      const task: AgentTaskInfo = {
+        taskId: "t-handoff", kind: "git-merge-resolver", title: "Resolve merge feature", parentSessionId: "s-working", agentId: "codex", accountId: "main",
+        model: null, effort: null, cwd: "C:\\work", state: "handed-off", nativeSessionId: "thread-1", cliVersion: null,
+        createdAt: nowConst - 1_000, updatedAt: nowConst, endedAt: nowConst, pending: [], decisions: [], outcome: { kind: "handed-off", sessionId: "t-handoff" }, actions: [] }
+      const local = SessionsTreeModel.build(snapshot, { inFront: noneInFront, tabbed: noneTabbed, now: nowConst, ...all },
+        noMarks, null, undefined, new Set(), new Map(), {}, new Map([["s-working", [task]]]))
+      const workerNode = sessionOf(local, "session:s-working")
+      expect(workerNode.processes).toBeNull()
+      expect(workerNode.children.map((child) => child.id)).toContain("session:t-handoff")
+      expect(lookup(local.nodes, "session:t-handoff")).not.toBeNull()
+    })
+
+    it("keeps interrupted, failed and result-invalid agent tasks past 5 s until closed, while completed and cancelled leave after 5 s", () =>
+    {
+      const taskOf = (taskId: string, state: AgentTaskInfo["state"], endedAt: number): AgentTaskInfo => ({
+        taskId, kind: "git-merge-resolver", title: `Task ${taskId}`, parentSessionId: "s-working", agentId: "claude", accountId: "main", model: null, effort: null,
+        cwd: "C:\\work", state, nativeSessionId: "native-1", cliVersion: null, createdAt: endedAt - 1_000, updatedAt: endedAt,
+        endedAt, pending: [], decisions: [], outcome: null, actions: [] })
+      const ended = nowConst - 10_000
+      const build = (tasks: readonly AgentTaskInfo[], view: Partial<TreeViewState> = {}): TreeResult => SessionsTreeModel.build(
+        SessionsFixtures.mixed(), { inFront: noneInFront, tabbed: noneTabbed, now: nowConst, ...all, ...view }, noMarks, null, undefined, new Set(), new Map(), {},
+        new Map([["s-working", tasks]]))
+
+      // Completed and cancelled expire after 5 s (unless open); sticky states stay past 5 s with closeStamp and no expiry timer.
+      const oldTransient = build([
+        taskOf("t-done", "completed", ended),
+        taskOf("t-cancel", "cancelled", ended),
+      ])
+      expect(sessionOf(oldTransient, "session:s-working").processes).toBeNull()
+      expect(oldTransient.nextTaskExpiryAt).toBeNull()
+
+      const recentTransient = build([
+        taskOf("t-done", "completed", nowConst - 2_000),
+        taskOf("t-cancel", "cancelled", nowConst - 1_000),
+      ])
+      expect(recentTransient.nextTaskExpiryAt).toBe(nowConst + 3_000)
+      expect(sessionOf(recentTransient, "session:s-working").processes?.rows).toEqual([
+        { kind: "agent-task", row: { id: "task:s-working:agent-task:t-cancel", sessionId: "s-working", task: { kind: "agent-task", taskId: "t-cancel" }, agentId: "claude", title: "Task t-cancel", state: "cancelled" } },
+        { kind: "agent-task", row: { id: "task:s-working:agent-task:t-done", sessionId: "s-working", task: { kind: "agent-task", taskId: "t-done" }, agentId: "claude", title: "Task t-done", state: "completed" } },
+      ])
+
+      const stickyTasks = [
+        taskOf("t-int", "interrupted", ended),
+        taskOf("t-fail", "failed", ended + 1),
+        taskOf("t-inv", "result-invalid", ended + 2),
+      ]
+      const sticky = build(stickyTasks)
+      expect(sticky.nextTaskExpiryAt).toBeNull()
+      expect(sessionOf(sticky, "session:s-working").processes?.rows).toEqual([
+        { kind: "agent-task", row: { id: "task:s-working:agent-task:t-inv", sessionId: "s-working", task: { kind: "agent-task", taskId: "t-inv" }, agentId: "claude", title: "Task t-inv", state: "result-invalid", closeStamp: ended + 2 } },
+        { kind: "agent-task", row: { id: "task:s-working:agent-task:t-fail", sessionId: "s-working", task: { kind: "agent-task", taskId: "t-fail" }, agentId: "claude", title: "Task t-fail", state: "failed", closeStamp: ended + 1 } },
+        { kind: "agent-task", row: { id: "task:s-working:agent-task:t-int", sessionId: "s-working", task: { kind: "agent-task", taskId: "t-int" }, agentId: "claude", title: "Task t-int", state: "interrupted", closeStamp: ended } },
+      ])
+
+      // Closing removes the matching ended stamp; a newer endedAt after Continue reappears.
+      const closed = new Map([[SessionsTreeModel.taskKeyOf({ kind: "local", sessionId: "s-working" }, { kind: "agent-task", taskId: "t-fail" }), ended + 1]])
+      const afterClose = build(stickyTasks, { closedAgentTasks: closed })
+      expect((sessionOf(afterClose, "session:s-working").processes?.rows ?? []).map((one) => one.kind === "agent-task" ? one.row.task.taskId : ""))
+        .toEqual(["t-inv", "t-int"])
+      const afterContinueAndReFail = build([taskOf("t-fail", "failed", ended + 500)], { closedAgentTasks: closed })
+      expect((sessionOf(afterContinueAndReFail, "session:s-working").processes?.rows ?? []).map((one) => one.kind === "agent-task" ? one.row.task.taskId : ""))
+        .toEqual(["t-fail"])
+    })
+
+    it("persists and reloads closed agent task stamps through storage and ignores corrupt entries", () =>
+    {
+      const backing = new Map<string, string>()
+      const storage = {
+        getItem: (key: string) => backing.get(key) ?? null,
+        setItem: (key: string, value: string) => { backing.set(key, value) },
+      }
+      expect(ClosedAgentTasks.read(storage).size).toBe(0)
+      const first = ClosedAgentTasks.close(new Map(), "task:s-1:agent-task:t-1", 100, storage)
+      expect(ClosedAgentTasks.read(storage)).toEqual(new Map([["task:s-1:agent-task:t-1", 100]]))
+      expect(ClosedAgentTasks.close(first, "task:s-1:agent-task:t-1", 100, storage)).toBe(first)
+      backing.set(ClosedAgentTasks.storageKeyConst, "{bad json")
+      expect(ClosedAgentTasks.read(storage).size).toBe(0)
+    })
 
     it("keeps recent finished rows, puts a depth-2 row under its depth-1 row and caps at three rows with a more count", () =>
     {
@@ -1584,6 +1771,31 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       expect(node.scriptHistoryRows.map((entry) => entry.runId)).toEqual(["recent", "open", "open-unknown"])
       expect(result.nextTaskExpiryAt).toBe(nowConst + 3_000)
       expect(sessionOf(build(SessionsFixtures.setupOutcomes()), "session:s-failed-install")).toBeTruthy()
+    })
+
+    it("draws no row for an svn step, running, just ended or open, on this computer or a paired one", () =>
+    {
+      const source = SessionsFixtures.setupCollapsed()
+      const parent = source.sessions.find((info) => info.sessionId === "s-installed")!
+      const run = { ...parent.scripts!.runs[0], phase: "after" as const, scriptId: "svn" as const }
+      const snapshot = { ...source, sessions: [{ ...parent, scripts: { ...parent.scripts!, runs: [
+        { ...run, runId: "running", state: "running" as const, endedAt: undefined },
+        { ...run, runId: "recent", endedAt: nowConst - 2_000 },
+        { ...run, runId: "open", endedAt: nowConst - 7_000 },
+      ] } }] }
+      const view = { ...all, openTaskKeys: new Set(["task:s-installed:script:open"]) }
+      const local = build(snapshot, view)
+      expect(sessionOf(local, "session:s-installed").scriptHistoryRows).toEqual([])
+      expect(local.nextTaskExpiryAt).toBeNull()
+      const remoteOptions: SessionsTreeBuildOptions = {
+        namespace: "",
+        target: { kind: "remote", remoteEndpointId: "endpoint-a" },
+        operationScope: "remote",
+        interactive: true,
+        allowLocalPaths: false,
+      }
+      const remote = build(snapshot, view, noMarks, null, remoteOptions)
+      expect(sessionOf(remote, "session:s-installed").scriptHistoryRows).toEqual([])
     })
 
     it("gives a new node to the session whose listing moved, and keeps every other session node", () =>
@@ -1854,7 +2066,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
         const parent = sessionOf(result, "session:p-1")
         expect(parent.processes?.rows.map((row) =>
           row.kind === "history" ? `history:${row.run.runId}`
-            : row.kind === "task" ? `task:${idOf(row.row.task)}` : row.sessionId))
+            : row.kind === "task" || row.kind === "agent-task" ? `task:${idOf(row.row.task)}` : row.sessionId))
           .toEqual(["task:sh-run", "history:req-ended"])
       })
 
@@ -1989,7 +2201,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       return { ...source, sessions: [parent, service, requested] }
     }
 
-    it("gives a live service run the service glyph and startedAt, and keeps requested as shell", () =>
+    it("gives a live service run the service glyph, and keeps requested as shell", () =>
     {
       const result = build(serviceSnapshot(true), { ...all, showHelperProcesses: true })
       const service = find(result.nodes, "session:svc-1")
@@ -1997,19 +2209,16 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       if (service.kind !== "session" || requested.kind !== "session") throw new Error("no session nodes")
 
       expect(service.glyph).toBe("service")
-      expect(service.service).toEqual({ startedAt: nowConst - 45_000 })
       expect(requested.glyph).toBe("shell")
-      expect(requested.service).toBeNull()
     })
 
-    it("leaves service time null and throws nothing when the parent run entry is missing", () =>
+    it("keeps the service glyph and throws nothing when the parent run entry is missing", () =>
     {
       const result = build(serviceSnapshot(false))
       const service = find(result.nodes, "session:svc-1")
       if (service.kind !== "session") throw new Error("no service node")
 
       expect(service.glyph).toBe("service")
-      expect(service.service).toBeNull()
     })
 
     it("files and filters a live service run with idle, never with running", () =>

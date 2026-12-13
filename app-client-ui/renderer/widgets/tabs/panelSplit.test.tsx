@@ -165,6 +165,22 @@ describe("app-client-ui/renderer/widgets/tabs/panelSplit", () =>
       expect(restored.active).toBe(script.key)
     })
 
+    it("opens and restores an agent task item and drops one without its task id", () =>
+    {
+      const agentTask: PanelSplitTaskItem = { kind: "task", key: "task:s1:agent-task:t1", title: "Resolve merge feature",
+        sessionId: "s1", task: { kind: "agent-task", taskId: "t1" } }
+      const state = opened(PanelSplitParams.default(), agentTask)
+      expect(state.items).toEqual([agentTask])
+      const restored = PanelSplitParams.of(JSON.parse(JSON.stringify({ split: { ...state, items: [
+        agentTask,
+        { ...agentTask, key: "task:s1:agent-task:other" },
+        { ...agentTask, task: { kind: "agent-task" } },
+        { ...agentTask, task: { kind: "agent-task", taskId: "" } },
+      ] } })))
+      expect(restored.items).toEqual([agentTask])
+      expect(restored.active).toBe(agentTask.key)
+    })
+
     it("offers Copy id and Close and no Pin for a task", () =>
     {
       const copiedIds: string[] = []
@@ -1294,6 +1310,52 @@ describe("app-client-ui/renderer/widgets/tabs/panelSplit", () =>
 
       expect(screen.getByText("terminal")).toBe(before)
       expect(container.querySelector(".jamat-panel-split__pane")).not.toBeNull()
+    })
+
+    it("guards PanelSplitStrip switch and close through beforeLeave", async () =>
+    {
+      const items = [itemFixture("a.md"), itemFixture("b.md")]
+      const onActivate = vi.fn()
+      const onClose = vi.fn()
+      const beforeLeave = vi.fn<(_key: string) => Promise<boolean>>()
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true)
+        .mockResolvedValueOnce(false)
+        .mockResolvedValueOnce(true)
+
+      render(
+        <PanelSplitStrip
+          items={items}
+          active="key:a.md"
+          preview={null}
+          onActivate={onActivate}
+          onKeepOpen={vi.fn()}
+          onSetPinned={vi.fn()}
+          onReload={vi.fn()}
+          onCopyPath={vi.fn()}
+          onCopyId={vi.fn()}
+          onClose={onClose}
+          onDetach={vi.fn()}
+          beforeLeave={beforeLeave}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole("tab", { name: /b\.md/ }))
+      await act(async () => { await Promise.resolve() })
+      expect(beforeLeave).toHaveBeenCalledWith("key:a.md")
+      expect(onActivate).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("tab", { name: /b\.md/ }))
+      await act(async () => { await Promise.resolve() })
+      expect(onActivate).toHaveBeenCalledWith("key:b.md")
+
+      fireEvent.click(screen.getByRole("button", { name: "Close a.md" }))
+      await act(async () => { await Promise.resolve() })
+      expect(onClose).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Close a.md" }))
+      await act(async () => { await Promise.resolve() })
+      expect(onClose).toHaveBeenCalledWith("key:a.md")
     })
   })
 })

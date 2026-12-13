@@ -1,11 +1,9 @@
 import '../scripts/checks/test-tmpdir.mjs'
-import { defineConfig } from 'vitest/config'
+import { configDefaults, defineConfig } from 'vitest/config'
 
 export default defineConfig({
   test: {
-    name: 'lib-orchestrator',
     environment: 'node',
-    include: ['**/*.test.ts'],
     passWithNoTests: true,
     // 30 s, the same budget app-client-ui's two projects carry, and for the same reason: these run
     // inside the publish build gate over a worktree checked out seconds earlier, and on a CI runner
@@ -18,5 +16,34 @@ export default defineConfig({
     // real-git worktree cases already do with their own `timeout: 120_000`.
     testTimeout: 30_000,
     hookTimeout: 30_000,
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['**/*.test.ts'],
+          exclude: [...configDefaults.exclude, '**/*.serial.test.ts', '**/*.integration.test.ts'],
+          sequence: { groupOrder: 0 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'integration',
+          include: ['**/*.integration.test.ts'],
+          maxWorkers: '50%',
+          sequence: { groupOrder: 1 },
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'serial',
+          include: ['**/*.serial.test.ts'],
+          fileParallelism: false,
+          sequence: { groupOrder: 2 },
+        },
+      },
+    ],
   },
 })

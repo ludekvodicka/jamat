@@ -47,6 +47,7 @@ export class SessionsAttentionModel {
   private readonly previousActivity = new Map<string, SessionActivity | null>()
   private readonly previousLife = new Map<string, SessionInfo['life']>()
   private readonly previousBadge = new Map<string, SessionScriptsBadge['state'] | null>()
+  private readonly previousContinuationFailed = new Map<string, boolean>()
   private attention: ReadonlySet<string> = new Set()
 
   apply(input: AttentionInput): ReadonlySet<string> {
@@ -61,6 +62,7 @@ export class SessionsAttentionModel {
       this.previousActivity.set(session.sessionId, session.activity)
       this.previousLife.set(session.sessionId, session.life)
       this.previousBadge.set(session.sessionId, session.scripts?.badge?.state ?? null)
+      this.previousContinuationFailed.set(session.sessionId, session.continuation?.failed !== undefined)
       // Looked at is read: the mark goes out on the session in front, whatever raised it.
       if (lookedAt.has(session.sessionId))
         attention.delete(session.sessionId)
@@ -87,6 +89,13 @@ export class SessionsAttentionModel {
 
   private raises(session: SessionInfo): boolean {
     if (session.script !== undefined) return false
+    const continuationOpen = session.continuation !== undefined && session.continuation.delivered !== true
+    if (continuationOpen) {
+      const seen = this.previousLife.has(session.sessionId)
+      const failedNow = session.continuation!.failed !== undefined
+      const failedBefore = this.previousContinuationFailed.get(session.sessionId) === true
+      return seen && failedNow && !failedBefore
+    }
     return SessionsAttentionModel.badgeFailed(this.previousLife.has(session.sessionId),
       this.previousBadge.get(session.sessionId), session.scripts?.badge?.state)
       || SessionsAttentionModel.settled(
@@ -169,6 +178,7 @@ export class SessionsAttentionModel {
         this.previousLife.delete(sessionId)
         this.previousActivity.delete(sessionId)
         this.previousBadge.delete(sessionId)
+        this.previousContinuationFailed.delete(sessionId)
       }
     for (const sessionId of [...attention])
       if (!alive.has(sessionId))

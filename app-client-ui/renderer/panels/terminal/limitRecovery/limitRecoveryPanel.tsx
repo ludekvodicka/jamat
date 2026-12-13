@@ -4,16 +4,18 @@ import type {
   LimitRecoveryAction,
   SessionLimitRecoveryInfo,
 } from "../../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types"
-import { LimitRecoveryText } from "./limitRecoveryText"
+import { LimitRecoveryText, type LimitRecoveryButtonAction } from "./limitRecoveryText"
 import "./limitRecoveryPanel.css"
 
 /**
  * The usage-limit popup of one terminal tab. It draws the state the orchestrator owns and ticks its
  * own clock for the countdown; `act` is absent on a remote tab, whose computer runs the recovery.
+ * `continueInClaude` is present only where the tab may hand the work to a new Claude session.
  */
 export function LimitRecoveryPanel(props: {
   info: SessionLimitRecoveryInfo
   act?: (action: LimitRecoveryAction) => Promise<string | null>
+  continueInClaude?: () => Promise<string | null>
 }): React.JSX.Element
 {
   const [now, setNow] = useState(() => Date.now())
@@ -25,13 +27,14 @@ export function LimitRecoveryPanel(props: {
     return () => clearInterval(timer)
   }, [])
   useEffect(() => setError(null), [props.info.state])
-  const view = LimitRecoveryText.of(props.info, now)
+  const continueInClaude = props.continueInClaude
+  const view = LimitRecoveryText.of(props.info, now, continueInClaude !== undefined)
   const act = props.act
-  const press = async (action: LimitRecoveryAction): Promise<void> =>
+  const press = async (action: LimitRecoveryButtonAction): Promise<void> =>
   {
     if (act === undefined) return
     setBusy(true)
-    try { setError(await act(action)) }
+    try { setError(action === "continueInClaude" ? await continueInClaude!() : await act(action)) }
     finally { setBusy(false) }
   }
   return (

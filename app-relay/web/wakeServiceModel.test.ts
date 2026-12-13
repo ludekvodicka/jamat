@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { expect, test } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import type { LauncherState, WakeServiceProblem } from '../app/miniWolClient.js';
@@ -11,32 +10,31 @@ const ready: WakeServiceState = { state: 'ready', version: '2.0.0', computers: [
 ] };
 
 test('missing target explains repair while old responses and online peers keep their behavior', () => {
-  assert.match(cardView(false, ready, 'office', 'failed', undefined, undefined, 'target-missing').launcherText!, /Autolauncher/);
-  assert.equal(cardView(false, ready, 'office', 'failed', undefined, undefined, 'C:/private.exe').launcherText,
-    cardView(false, ready, 'office', 'failed').launcherText);
-  assert.equal(cardView(true, ready, 'office', 'failed', undefined, undefined, 'target-missing').launcherText, 'Jamat je připojený.');
+  expect(cardView(false, ready, 'office', 'failed', undefined, undefined, 'target-missing').launcherText!).toMatch(/Autolauncher/);
+  expect(cardView(false, ready, 'office', 'failed', undefined, undefined, 'C:/private.exe').launcherText).toBe(cardView(false, ready, 'office', 'failed').launcherText);
+  expect(cardView(true, ready, 'office', 'failed', undefined, undefined, 'target-missing').launcherText).toBe('Jamat je připojený.');
 });
 
 test('online peer wins and only MiniWol computers offer wake', () => {
-  assert.deepEqual(cardView(true, ready, 'office', 'unavailable', { kind: 'waking' }), {
+  expect(cardView(true, ready, 'office', 'unavailable', { kind: 'waking' })).toStrictEqual({
     launcherText: 'Jamat je připojený.', showWake: false, showStart: false, showSetup: true,
   });
-  assert.equal(cardView(false, ready, 'laptop', undefined).showWake, false);
-  assert.equal(cardView(false, ready, 'plain', undefined).showWake, true);
-  assert.equal(cardView(false, ready, 'plain', undefined).launcherText, undefined);
-  assert.deepEqual(cardView(false, { state: 'needs-update' }, 'office', 'ready'), {
+  expect(cardView(false, ready, 'laptop', undefined).showWake).toBe(false);
+  expect(cardView(false, ready, 'plain', undefined).showWake).toBe(true);
+  expect(cardView(false, ready, 'plain', undefined).launcherText).toBe(undefined);
+  expect(cardView(false, { state: 'needs-update' }, 'office', 'ready')).toStrictEqual({
     showWake: false, showStart: false, showSetup: false,
   });
-  assert.equal(footerText({ state: 'needs-update' }), 'Služba probouzení potřebuje aktualizaci.');
-  assert.equal(footerText(ready), 'Služba probouzení 2.0.0');
+  expect(footerText({ state: 'needs-update' })).toBe('Služba probouzení potřebuje aktualizaci.');
+  expect(footerText(ready)).toBe('Služba probouzení 2.0.0');
 });
 
 test('invitation instructions, warning and countdown describe expiry and replacement', () => {
   for (const [seconds, text] of [[300, 'Platí ještě 5:00'], [61, 'Platí ještě 1:01'], [1, 'Platí ještě 0:01'],
     [0, 'Pozvánka vypršela. Vytvořte novou.']] as const)
-    assert.equal(invitationCountdown(seconds), text);
-  assert.equal(invitationWarning('Local PC'), 'Pozvánku použijte přímo na počítači Local PC v domácí síti, ne přes VPN. Nová pozvánka zneplatní předchozí.');
-  assert.deepEqual(invitationInstructions('Local PC'), [
+    expect(invitationCountdown(seconds)).toBe(text);
+  expect(invitationWarning('Local PC')).toBe('Pozvánku použijte přímo na počítači Local PC v domácí síti, ne přes VPN. Nová pozvánka zneplatní předchozí.');
+  expect(invitationInstructions('Local PC')).toStrictEqual([
     'Na počítači Local PC otevřete Jamat a přejděte do Nastavení → Autolauncher.',
     'Zkopírujte celou pozvánku níže a vložte ji do pole v nastavení.',
     'Potvrďte instalaci spouštěče pro aktuální profil.',
@@ -50,36 +48,36 @@ test('launcher states and wake notices retain their Czech meanings', () => {
     unavailable: 'Spouštěč Jamatu není dostupný. Probuďte počítač a obnovte stav.',
   };
   for (const [state, text] of Object.entries(texts))
-    assert.equal(cardView(false, ready, 'office', state as LauncherState).launcherText, text);
-  assert.equal(cardView(false, ready, 'office', undefined, { kind: 'waking' }).notice, 'Paket odeslán. Probuzení zatím není ověřené.');
-  assert.equal(cardView(false, ready, 'office', undefined, { kind: 'wake-timeout' }).notice, 'Počítač zatím neodpovídá.');
+    expect(cardView(false, ready, 'office', state as LauncherState).launcherText).toBe(text);
+  expect(cardView(false, ready, 'office', undefined, { kind: 'waking' }).notice).toBe('Paket odeslán. Probuzení zatím není ověřené.');
+  expect(cardView(false, ready, 'office', undefined, { kind: 'wake-timeout' }).notice).toBe('Počítač zatím neodpovídá.');
 });
 
 test('all problems and service failures have Czech text and unknown variants throw', () => {
   const problems: WakeServiceProblem[] = ['unreachable', 'needs-update', 'key-rejected', 'unknown-computer',
     'no-launcher', 'rate-limited', 'wol-send-failed', 'launcher-unavailable', 'protocol-error'];
-  for (const problem of problems) assert.ok(problemText(problem).length > 15);
-  assert.equal(problemText('rate-limited', 3), 'Příliš mnoho požadavků, zkuste to za 3 s.');
+  for (const problem of problems) expect(problemText(problem).length > 15).toBeTruthy();
+  expect(problemText('rate-limited', 3)).toBe('Příliš mnoho požadavků, zkuste to za 3 s.');
   for (const state of ['not-configured', 'unreachable', 'needs-update', 'key-rejected', 'protocol-error'] as const)
-    assert.ok(footerText({ state }).length > 15);
-  assert.throws(() => problemText('unexpected' as WakeServiceProblem), /Unknown/);
-  assert.throws(() => footerText({ state: 'unexpected' } as unknown as WakeServiceState), /Unknown/);
+    expect(footerText({ state }).length > 15).toBeTruthy();
+  expect(() => problemText('unexpected' as WakeServiceProblem)).toThrow(/Unknown/);
+  expect(() => footerText({ state: 'unexpected' } as unknown as WakeServiceState)).toThrow(/Unknown/);
 });
 
 test('start stays visible offline and its outcome yields to failure, readiness and online peer', () => {
-  assert.equal(cardView(false, ready, 'office', 'starting', { kind: 'starting' }).notice, 'Jamat se spouští. Za chvíli obnovte stav.');
+  expect(cardView(false, ready, 'office', 'starting', { kind: 'starting' }).notice).toBe('Jamat se spouští. Za chvíli obnovte stav.');
   const failed = cardView(false, ready, 'office', 'failed', { kind: 'starting' });
-  assert.equal(failed.launcherText, 'Spuštění Jamatu selhalo. Zkontrolujte spouštěč na počítači.');
-  assert.equal(failed.notice, undefined);
-  assert.equal(failed.showStart, true);
+  expect(failed.launcherText).toBe('Spuštění Jamatu selhalo. Zkontrolujte spouštěč na počítači.');
+  expect(failed.notice).toBe(undefined);
+  expect(failed.showStart).toBe(true);
   const online = cardView(true, ready, 'office', 'starting', { kind: 'starting' });
-  assert.equal(online.launcherText, 'Jamat je připojený.');
-  assert.equal(online.notice, undefined);
-  assert.equal(online.showStart, false);
+  expect(online.launcherText).toBe('Jamat je připojený.');
+  expect(online.notice).toBe(undefined);
+  expect(online.showStart).toBe(false);
   const expired = cardView(false, ready, 'office', 'starting', { kind: 'start-timeout' });
-  assert.equal(expired.launcherText, 'Jamat se spouští. Za chvíli obnovte stav.');
-  assert.equal(expired.notice, 'Jamat se zatím nepřipojil.');
-  assert.equal(cardView(false, ready, 'plain', undefined).showStart, false);
+  expect(expired.launcherText).toBe('Jamat se spouští. Za chvíli obnovte stav.');
+  expect(expired.notice).toBe('Jamat se zatím nepřipojil.');
+  expect(cardView(false, ready, 'plain', undefined).showStart).toBe(false);
 });
 
 interface PageElement {
@@ -141,17 +139,17 @@ test('actual page keeps one in-flight start across rerenders and disables its bu
   let calls = 0;
   const page = pageHarness(async () => { calls++; return new Promise(resolve => { finish = resolve; }); });
   const first = page.api.runWakeAction('office', 'start');
-  assert.ok(page.buttons().every(button => button.disabled));
+  expect(page.buttons().every(button => button.disabled)).toBeTruthy();
   page.api.refresh();
-  assert.ok(page.buttons().every(button => button.disabled));
+  expect(page.buttons().every(button => button.disabled)).toBeTruthy();
   await page.api.runWakeAction('office', 'start');
-  assert.equal(calls, 1);
+  expect(calls).toBe(1);
   finish({ state: 'starting' });
   await first;
-  assert.ok(page.buttons().every(button => !button.disabled));
-  assert.equal(page.api.action().kind, 'starting');
-  assert.equal([...page.intervals.values()][0].milliseconds, 3000);
-  assert.equal([...page.timeouts.values()][0].milliseconds, 180000);
+  expect(page.buttons().every(button => !button.disabled)).toBeTruthy();
+  expect(page.api.action().kind).toBe('starting');
+  expect([...page.intervals.values()][0].milliseconds).toBe(3000);
+  expect([...page.timeouts.values()][0].milliseconds).toBe(180000);
 });
 
 test('actual page polls only status, stops on ready or failed and ends at its deadline', async () => {
@@ -167,19 +165,19 @@ test('actual page polls only status, stops on ready or failed and ends at its de
     await [...page.intervals.values()][0].callback();
     if (end === 'timeout') {
       [...page.timeouts.values()][0].callback();
-      assert.equal(page.api.action().kind, 'start-timeout');
+      expect(page.api.action().kind).toBe('start-timeout');
     } else
-      assert.equal(page.api.launcher(), end);
-    assert.equal(page.api.polling(), false);
-    assert.equal(page.intervals.size, 0);
-    assert.equal(mutations.length, 1);
+      expect(page.api.launcher()).toBe(end);
+    expect(page.api.polling()).toBe(false);
+    expect(page.intervals.size).toBe(0);
+    expect(mutations.length).toBe(1);
   }
   const wake = pageHarness(async path => path.endsWith('/wake') ? { sent: true } : { online: false });
   await wake.api.runWakeAction('office', 'wake');
-  assert.equal([...wake.timeouts.values()][0].milliseconds, 90000);
+  expect([...wake.timeouts.values()][0].milliseconds).toBe(90000);
   [...wake.timeouts.values()][0].callback();
-  assert.equal(wake.api.action().kind, 'wake-timeout');
-  assert.equal(wake.api.polling(), false);
+  expect(wake.api.action().kind).toBe('wake-timeout');
+  expect(wake.api.polling()).toBe(false);
 });
 
 test('actual invitation page warns before issuance, renders read-only text and copies exactly that text', async () => {
@@ -188,25 +186,24 @@ test('actual invitation page warns before issuance, renders read-only text and c
   let issue!: (value: unknown) => void;
   const page = pageHarness(async () => { calls++; return new Promise(resolve => { issue = resolve; }); });
   page.api.renderPcCards();
-  assert.equal(page.list.children[0].children[3].children.find(child => child.tag === 'p')?.textContent,
-    'Pozvánku použijte přímo na počítači Local PC v domácí síti, ne přes VPN. Nová pozvánka zneplatní předchozí.');
+  expect(page.list.children[0].children[3].children.find(child => child.tag === 'p')?.textContent).toBe('Pozvánku použijte přímo na počítači Local PC v domácí síti, ne přes VPN. Nová pozvánka zneplatní předchozí.');
   const first = page.api.runWakeAction('office', 'invitation');
   page.api.refresh();
-  assert.ok(page.buttons().every(button => button.disabled));
+  expect(page.buttons().every(button => button.disabled)).toBeTruthy();
   await page.api.runWakeAction('office', 'invitation');
-  assert.equal(calls, 1);
+  expect(calls).toBe(1);
   issue({ invitationUrl: url, expiresInSeconds: 300 });
   await first;
   const panel = page.list.children[0].children.find(child => child.tag === 'section')!;
   const field = panel.children.find(child => child.tag === 'textarea')!;
-  assert.equal(field.value === url, true);
-  assert.equal(field.readOnly, true);
-  assert.equal(panel.children.some(child => child.tag === 'a'), false);
+  expect(field.value === url).toBe(true);
+  expect(field.readOnly).toBe(true);
+  expect(panel.children.some(child => child.tag === 'a')).toBe(false);
   const copy = panel.children.find(child => child.tag === 'button')!;
   await copy.onclick!();
-  assert.equal(page.copied[0] === field.value, true);
-  assert.equal(panel.children.some(child => child.textContent === 'Platí ještě 5:00'), true);
-  assert.equal(panel.children.some(child => child.textContent === 'Po obnovení stránky pozvánka zmizí.'), true);
+  expect(page.copied[0] === field.value).toBe(true);
+  expect(panel.children.some(child => child.textContent === 'Platí ještě 5:00')).toBe(true);
+  expect(panel.children.some(child => child.textContent === 'Po obnovení stránky pozvánka zmizí.')).toBe(true);
 });
 
 test('actual page redirects on 401 without retrying a mutation or keeping its poll', async () => {
@@ -214,10 +211,10 @@ test('actual page redirects on 401 without retrying a mutation or keeping its po
   const page = pageHarness(async path => { calls.push(path); return { loginUrl: '/login' }; }, 401);
   await page.api.runWakeAction('office', 'start');
   await page.api.runWakeAction('office', 'start');
-  assert.deepEqual(page.redirects, ['/login']);
-  assert.deepEqual(calls, ['/api/wake-service/office/start']);
-  assert.equal(page.intervals.size, 0);
-  assert.equal(page.api.polling(), false);
+  expect(page.redirects).toStrictEqual(['/login']);
+  expect(calls).toStrictEqual(['/api/wake-service/office/start']);
+  expect(page.intervals.size).toBe(0);
+  expect(page.api.polling()).toBe(false);
 });
 
 test('accepted wake follows every launcher state until peer connection and automatically selects the PC', async () => {
@@ -231,24 +228,24 @@ test('accepted wake follows every launcher state until peer connection and autom
   await page.api.runWakeAction('office', 'wake');
   const poll = [...page.intervals.values()][0];
   const deadline = [...page.timeouts.keys()][0];
-  assert.equal(page.timeouts.get(deadline)!.milliseconds, 90000);
+  expect(page.timeouts.get(deadline)!.milliseconds).toBe(90000);
   for (state of ['unavailable', 'stopped', 'starting', 'failed', 'ready']) {
     await poll.callback();
-    assert.equal(page.api.launcher(), state);
-    assert.equal(page.api.polling(), true);
-    assert.equal(page.api.action().kind, 'waking');
-    assert.equal(page.timeouts.has(deadline), true);
-    assert.equal(page.navigations.length, 0);
+    expect(page.api.launcher()).toBe(state);
+    expect(page.api.polling()).toBe(true);
+    expect(page.api.action().kind).toBe('waking');
+    expect(page.timeouts.has(deadline)).toBe(true);
+    expect(page.navigations.length).toBe(0);
   }
   online = true;
   await poll.callback();
-  assert.equal(page.api.polling(), false);
-  assert.equal(page.intervals.size, 0);
-  assert.equal(page.timeouts.has(deadline), false);
+  expect(page.api.polling()).toBe(false);
+  expect(page.intervals.size).toBe(0);
+  expect(page.timeouts.has(deadline)).toBe(false);
   const selection = [...page.timeouts.values()].find(timer => timer.milliseconds === 500)!;
   selection.callback();
-  assert.deepEqual(page.navigations, ['/computer.html?pc=office']);
-  assert.equal(mutations, 1);
+  expect(page.navigations).toStrictEqual(['/computer.html?pc=office']);
+  expect(mutations).toBe(1);
 });
 
 test('wake still expires at 90 seconds when its launcher answers but the peer never connects', async () => {
@@ -256,14 +253,14 @@ test('wake still expires at 90 seconds when its launcher answers but the peer ne
     : path.startsWith('/pc-status') ? { online: false } : { state: 'ready' });
   await page.api.runWakeAction('office', 'wake');
   await [...page.intervals.values()][0].callback();
-  assert.equal(page.api.polling(), true);
+  expect(page.api.polling()).toBe(true);
   const deadline = [...page.timeouts.values()][0];
-  assert.equal(deadline.milliseconds, 90000);
+  expect(deadline.milliseconds).toBe(90000);
   deadline.callback();
-  assert.equal(page.api.polling(), false);
-  assert.equal(page.api.action().kind, 'wake-timeout');
-  assert.equal(page.api.launcher(), 'ready');
-  assert.equal(page.navigations.length, 0);
+  expect(page.api.polling()).toBe(false);
+  expect(page.api.action().kind).toBe('wake-timeout');
+  expect(page.api.launcher()).toBe('ready');
+  expect(page.navigations.length).toBe(0);
 });
 
 test('older service and launcher refreshes cannot replace a newer healthy state', async () => {
@@ -281,19 +278,19 @@ test('older service and launcher refreshes cannot replace a newer healthy state'
   await Promise.resolve();
   serviceReplies[0]({ state: 'unreachable' });
   await olderService;
-  assert.equal(page.api.service().state, 'ready');
-  assert.equal(page.footer.textContent, 'Služba probouzení 2.0.1');
-  assert.deepEqual(page.buttons().map(button => button.textContent), ['Probudit', 'Spustit Jamat', 'Nastavit spouštění Jamatu']);
-  assert.equal(launcherReplies.length, 1);
+  expect(page.api.service().state).toBe('ready');
+  expect(page.footer.textContent).toBe('Služba probouzení 2.0.1');
+  expect(page.buttons().map(button => button.textContent)).toStrictEqual(['Probudit', 'Spustit Jamat', 'Nastavit spouštění Jamatu']);
+  expect(launcherReplies.length).toBe(1);
   const olderLauncher = page.api.refreshLauncher('office');
   const newerLauncher = page.api.refreshLauncher('office');
   launcherReplies[2]({ state: 'ready' });
   await newerLauncher;
   launcherReplies[1]({ problem: 'unreachable' });
   await olderLauncher;
-  assert.equal(page.api.launcher(), 'ready');
-  assert.equal(page.api.readProblem(), undefined);
-  assert.equal(page.list.children[0].children[2].textContent, 'Jamat je připravený.');
+  expect(page.api.launcher()).toBe('ready');
+  expect(page.api.readProblem()).toBe(undefined);
+  expect(page.list.children[0].children[2].textContent).toBe('Jamat je připravený.');
 });
 
 test('launcher read recovery clears only the read problem and preserves wake progress and mutation errors', async () => {
@@ -307,27 +304,27 @@ test('launcher read recovery clears only the read problem and preserves wake pro
   await page.api.runWakeAction('office', 'wake');
   const poll = [...page.intervals.values()][0];
   await poll.callback();
-  assert.equal(page.api.readProblem()?.problem, 'unreachable');
-  assert.equal(page.api.action().kind, 'waking');
-  assert.equal(page.list.children[0].children[4].textContent, 'Paket odeslán. Probuzení zatím není ověřené.');
-  assert.equal(page.list.children[0].children[5].textContent, 'Služba probouzení není dostupná.');
+  expect(page.api.readProblem()?.problem).toBe('unreachable');
+  expect(page.api.action().kind).toBe('waking');
+  expect(page.list.children[0].children[4].textContent).toBe('Paket odeslán. Probuzení zatím není ověřené.');
+  expect(page.list.children[0].children[5].textContent).toBe('Služba probouzení není dostupná.');
   readFailure = false;
   await page.api.refreshLauncher('office');
-  assert.equal(page.api.readProblem(), undefined);
-  assert.equal(page.api.action().kind, 'waking');
-  assert.equal(page.list.children[0].children.length, 5);
+  expect(page.api.readProblem()).toBe(undefined);
+  expect(page.api.action().kind).toBe('waking');
+  expect(page.list.children[0].children.length).toBe(5);
   mutationFailure = true;
   await page.api.runWakeAction('office', 'wake');
   readFailure = true;
   await page.api.refreshLauncher('office');
-  assert.equal(page.api.readProblem()?.problem, 'unreachable');
+  expect(page.api.readProblem()?.problem).toBe('unreachable');
   readFailure = false;
   await poll.callback();
-  assert.equal(page.api.readProblem(), undefined);
-  assert.equal(page.api.action().problem, 'rate-limited');
-  assert.equal(page.api.polling(), true);
-  assert.equal(page.list.children[0].children[4].textContent, 'Příliš mnoho požadavků, zkuste to za 3 s.');
-  assert.equal(page.list.children[0].children.length, 5);
+  expect(page.api.readProblem()).toBe(undefined);
+  expect(page.api.action().problem).toBe('rate-limited');
+  expect(page.api.polling()).toBe(true);
+  expect(page.list.children[0].children[4].textContent).toBe('Příliš mnoho požadavků, zkuste to za 3 s.');
+  expect(page.list.children[0].children.length).toBe(5);
 });
 
 test('rejected repeat actions preserve the accepted wake poll and its original deadline', async () => {
@@ -346,22 +343,22 @@ test('rejected repeat actions preserve the accepted wake poll and its original d
     const [pollId, poll] = [...page.intervals.entries()][0];
     const deadlineId = [...page.timeouts.keys()][0];
     const repeated = page.api.runWakeAction('office', repeat);
-    assert.equal(page.api.polling(), true);
+    expect(page.api.polling()).toBe(true);
     await page.api.runWakeAction('office', repeat);
-    assert.equal(posts, 2);
+    expect(posts).toBe(2);
     rejectRepeat({ problem: 'rate-limited', retryAfter: 3 });
     await repeated;
-    assert.equal(page.intervals.get(pollId), poll);
-    assert.equal(page.timeouts.has(deadlineId), true);
+    expect(page.intervals.get(pollId)).toBe(poll);
+    expect(page.timeouts.has(deadlineId)).toBe(true);
     await poll.callback();
-    assert.equal(page.api.polling(), true);
-    assert.equal(page.api.action().problem, 'rate-limited');
+    expect(page.api.polling()).toBe(true);
+    expect(page.api.action().problem).toBe('rate-limited');
     online = true;
     await poll.callback();
-    assert.equal(page.api.polling(), false);
+    expect(page.api.polling()).toBe(false);
     [...page.timeouts.values()].find(timer => timer.milliseconds === 500)!.callback();
-    assert.deepEqual(page.navigations, ['/computer.html?pc=office']);
-    assert.equal(posts, 2);
+    expect(page.navigations).toStrictEqual(['/computer.html?pc=office']);
+    expect(posts).toBe(2);
   }
 });
 
@@ -378,15 +375,15 @@ test('a launcher read begun during a mutation cannot overwrite its accepted star
   await start;
   finishRead({ state: 'stopped' });
   await staleRead;
-  assert.equal(page.api.launcher(), 'starting');
-  assert.equal(page.api.action().kind, 'starting');
-  assert.equal(page.api.polling(), true);
+  expect(page.api.launcher()).toBe('starting');
+  expect(page.api.action().kind).toBe('starting');
+  expect(page.api.polling()).toBe(true);
 });
 
 test('built wakeServiceModel.js defines the WakeServiceModel global of a classic script', () => {
   const context: { WakeServiceModel?: Record<string, unknown> } = {};
   runInNewContext(readFileSync(new URL('../dist/web/wakeServiceModel.js', import.meta.url), 'utf8'), context);
   for (const name of ['footerText', 'cardView', 'invitationWarning', 'invitationInstructions', 'invitationCountdown'])
-    assert.equal(typeof context.WakeServiceModel?.[name], 'function', name);
-  assert.equal((context.WakeServiceModel!.footerText as typeof footerText)(ready), 'Služba probouzení 2.0.0');
+    expect(typeof context.WakeServiceModel?.[name], name).toBe('function');
+  expect((context.WakeServiceModel!.footerText as typeof footerText)(ready)).toBe('Služba probouzení 2.0.0');
 });

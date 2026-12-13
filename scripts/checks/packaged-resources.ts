@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 interface ExtraResource {
   from: string
@@ -15,7 +16,7 @@ interface ExtraResource {
  * from `app-client-ui/package.json`, so a new `extraResources` entry is checked without an edit
  * here; `keyFilesOf` adds the files inside them that the installed client starts.
  */
-class PackagedResources {
+export class PackagedResources {
   private static readonly uiRootConst = resolve(import.meta.dirname, '..', '..', 'app-client-ui')
   private static readonly distRootConst = join(PackagedResources.uiRootConst, 'dist')
   /** electron-builder's `${os}` per Node platform; each build machine packages only its own. */
@@ -67,12 +68,12 @@ class PackagedResources {
     return [...new Set(problems)]
   }
 
-  private static keyFilesOf(): string[] {
+  static keyFilesOf(): string[] {
     const node = process.platform === 'win32' ? 'node.exe' : join('bin', 'node')
     return [
       join('host', 'start.cjs'), join('host', 'node_modules', 'node-pty'), join('host', 'manifest.json'),
       ...['start', 'fileDiffWorker', 'tokenUsageWorker', 'svnAssemblyWorker', 'sessionUncommittedWorker'].map(name => join('orchestrator', name + '.cjs')),
-      join('codex', 'start.cjs'), join('gateway', 'start.cjs'), join('cli', 'jamat-v3.cjs'), join('launcher', node),
+      join('codex', 'start.cjs'), join('mcp', 'start.cjs'), join('gateway', 'start.cjs'), join('cli', 'jamat-v3.cjs'), join('launcher', node),
       join('launcher', 'launcher.cjs'), join('skills', 'claude'), join('skills', 'codex'), join('skills', 'antigravity'),
       join('mdext-renderer', 'USAGE.md'), join('remarkable-sidecar', 'manifest.json'),
     ]
@@ -90,19 +91,23 @@ class PackagedResources {
     if (os === undefined) throw new Error(`no electron-builder platform for ${process.platform}`)
     return os
   }
-}
 
-const directories = PackagedResources.resourcesDirectories()
-if (directories.length === 0) {
-  console.error(`[check:packaged-resources] no packaged resources directory under app-client-ui/dist`)
-  process.exitCode = 1
-}
-const entries = PackagedResources.extraResources()
-for (const resources of directories) {
-  const missing = PackagedResources.missing(resources, entries)
-  if (missing.length === 0) console.log(`[check:packaged-resources] ${resources}: complete (${entries.length} extraResources)`)
-  else {
-    console.error(`[check:packaged-resources] ${resources} is missing: ${missing.join(', ')}`)
-    process.exitCode = 1
+  static run(): void {
+    const directories = PackagedResources.resourcesDirectories()
+    if (directories.length === 0) {
+      console.error(`[check:packaged-resources] no packaged resources directory under app-client-ui/dist`)
+      process.exitCode = 1
+    }
+    const entries = PackagedResources.extraResources()
+    for (const resources of directories) {
+      const missing = PackagedResources.missing(resources, entries)
+      if (missing.length === 0) console.log(`[check:packaged-resources] ${resources}: complete (${entries.length} extraResources)`)
+      else {
+        console.error(`[check:packaged-resources] ${resources} is missing: ${missing.join(', ')}`)
+        process.exitCode = 1
+      }
+    }
   }
 }
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) PackagedResources.run()

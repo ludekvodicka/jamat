@@ -1,10 +1,10 @@
 import { createRequire } from 'node:module'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { FileViewer } from '../../lib-orchestrator/fileViewer/fileViewer.js'
-import type { FileViewerOpenResult, FileViewerResourceResult } from '../../lib-orchestrator/fileViewer/fileViewerApi.types.js'
+import type { FileViewerOpenResult, FileViewerResourceResult, FileViewerSaveResult } from '../../lib-orchestrator/fileViewer/fileViewerApi.types.js'
 import type { SessionManager } from '../../lib-orchestrator/sessionManager/sessionManager.js'
 import type { RemoteSessionView } from '../../lib-orchestrator/remoteControl/remoteSessionApi.types.js'
 import type { RemoteFileBytes } from '../../lib-orchestrator/remoteControl/remoteContentApi.types.js'
@@ -120,7 +120,25 @@ export class RemoteContentScenarios {
     const fresh = await client.read<FileViewerOpenResult>(endpointId, replacement,
       { kind: 'restore', source: { kind: 'workspace', sessionId, path: join(directory, 'report.md') }, supportsDiff: false })
     assert(fresh.ok)
+    const editablePath = join(directory, 'editable.md')
+    await writeFile(editablePath, '# Original\n')
+    const editableOpen = await client.read<FileViewerOpenResult>(endpointId, replacement,
+      { kind: 'restore', source: { kind: 'workspace', sessionId, path: editablePath }, supportsDiff: false })
+    assert(editableOpen.ok && editableOpen.value.contentVersion)
+    const savedText = '# Saved over encrypted peer\n'
+    const saved = await client.read<FileViewerSaveResult>(endpointId, replacement,
+      { kind: 'save', documentId: editableOpen.value.documentId, baseVersion: editableOpen.value.contentVersion, text: savedText })
+    assert(saved.ok, 'Remote save succeeds over the encrypted peer channel')
+    assert.equal(saved.value.size, Buffer.byteLength(savedText))
+    assert.equal(await readFile(editablePath, 'utf8'), savedText, 'Source file bytes match the remote save')
+    const reread: { ok: true; value: RemoteFileBytes } | { ok: false } = await client.read(endpointId, replacement,
+      { kind: 'bytes', documentId: editableOpen.value.documentId, version: saved.value.contentVersion, offset: 0, length: 65536 })
+    assert(reread.ok)
+    assert.equal(Buffer.from(reread.value.base64, 'base64').toString('utf8'), savedText, 'Next byte read uses refreshed version')
+    const stale = await client.read<FileViewerSaveResult>(endpointId, replacement,
+      { kind: 'save', documentId: editableOpen.value.documentId, baseVersion: editableOpen.value.contentVersion, text: '# Stale\n' })
+    assert(!stale.ok && stale.code === 'conflict' && stale.currentVersion === saved.value.contentVersion, 'Stale save detects conflict')
     await connections.sessionView(endpointId, { ...replacement, requestId: randomUUID(), operation: 'views.close', body: {} })
-    console.log('remote-content: source rich/media/binary bytes, bounds, terminal progress, changed version, revoked and fresh grants passed')
+    console.log('remote-content: source rich/media/binary bytes, remote save, bounds, terminal progress, changed version, revoked and fresh grants passed')
   }
 }

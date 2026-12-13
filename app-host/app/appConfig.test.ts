@@ -73,6 +73,6 @@ describe('app-host/app/appConfig', () => {
     expect(config.runtimeChannel).toBe('production')
     expect(() => launch(['--config-dir', temporaryConfigDir()], {
       JAMAT_V3_RUNTIME_CHANNEL: 'staging',
-    })).to.throw('--channel must be production or development')
+    })).toThrow('--channel must be production or development')
   })
 })

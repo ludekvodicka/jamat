@@ -8,6 +8,8 @@ import { WorkflowPane, WorkflowStepRow, WorkflowPlaces, WorkflowLive, WorkflowFo
   useRunLines, useSecondTicks, type WorkflowPorts } from "../workflow/workflowPane"
 import { CommitPane, type CommitPaneDraftState } from "../versioning/commitPane"
 import { CommitPaneChannel } from "../versioning/commitPanePorts"
+import { CommitActionsList } from "../versioning/commitActionsList"
+import { TicketLogList } from "./ticketLogList"
 import type { CommitRepositoryMessageItem } from "../versioning/commitTargetsList"
 import type { FileViewerChangedOpen } from "../fileViewer/fileViewerPanel.types"
 import type { SplitPrimaryAction } from "../shell/splitPrimaryActionRegistry"
@@ -111,6 +113,11 @@ export function SessionActionsPane(props: ActionsPaneProps): React.JSX.Element
       onExpandStep={(key, value) => setExpandedSteps((held) => ({ ...held, [section.workflowId]: { ...held[section.workflowId], [key]: value } }))}
       reviewOpen={reviewKey !== null && reviewKey === activeReview} hidden={activeReview !== null && reviewKey !== activeReview}
       onReview={() => setDismissedReview(null)} onCloseReview={() => setDismissedReview(reviewKey)} />)}
+    {activeReview === null && props.session.ticket !== undefined && <TicketLogList port={props.ports.ticketLog} sessionId={props.session.sessionId}
+      refreshKey={`${props.session.worktreeView?.version ?? 0}:${props.session.actions.sections.length}:${props.session.life}`} />}
+    {activeReview === null && <CommitActionsList port={props.ports.reviews?.commitActions} sessionId={props.session.sessionId} scopeRoot={null}
+      showProposal={false} runs={() => true} title="Commit actions"
+      refreshKey={`${props.session.worktreeView?.version ?? 0}:${props.session.actions.sections.length}:${props.session.continuation?.step ?? ""}:${props.session.life}`} />}
   </section>
 }
 
@@ -132,7 +139,12 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
     if (section.open && !wasOpen.current) expand.current(true)
     wasOpen.current = section.open
   }, [section.open])
-  const [note, setNote] = useState<ReturnType<typeof WorkflowFooterNotes.of>>({ kind: "none" })
+  const workflowStateKey = WorkflowFooterNotes.stateKeyOf(section)
+  const workflowStateKeyRef = useRef(workflowStateKey)
+  workflowStateKeyRef.current = workflowStateKey
+  const [noteState, setNoteState] = useState<{ value: ReturnType<typeof WorkflowFooterNotes.of>; stateKey: string }>({ value: { kind: "none" }, stateKey: workflowStateKey })
+  const note = noteState.value.kind !== "none" && noteState.stateKey === workflowStateKey ? noteState.value : { kind: "none" as const }
+  const setNote = (value: ReturnType<typeof WorkflowFooterNotes.of>): void => setNoteState({ value, stateKey: workflowStateKeyRef.current })
   const [busy, setBusy] = useState(false)
   /** The press that waits for its answer; a Finish step can take seconds before the record moves (UA1-J09-8). */
   const [pressing, setPressing] = useState<SessionWorkflowAction | null>(null)
@@ -260,7 +272,9 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
     && (outdated || state?.ready !== true || missingSelection(state).length > 0 || repositoryWaits(state).length > 0
       || !multipleRepositories && state.checked.length > 0 && state.messageFindings?.some((finding) => finding.id === "empty") === true
       || !multipleRepositories && (state.checked.length > 0 ? !state.message.trim() : state.hasChanges))
-  const reviewSubmit = props.reviewOpen ? section.actions.find((action) => action.requiresCommit) : undefined
+  const reviewSubmit = props.reviewOpen
+    ? section.actions.find((action) => action.requiresCommit && action.primary) ?? section.actions.find((action) => action.requiresCommit)
+    : undefined
   const reviewSubmitLabel = reviewSubmit === undefined ? null
     : reviewSubmit.requiresCommit === true && partial(draftState ?? undefined) && reviewBody?.kind === "commit" && reviewBody.partial !== undefined
       ? reviewBody.partial.label : reviewSubmit.label
@@ -272,7 +286,7 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
   {
     const state = draft.current
     if (reviewSubmit === undefined || state === null || blocked(reviewSubmit, state)) return
-    void press(reviewSubmit, {}, state)
+    void press(reviewSubmit, agreementOf(reviewSubmit), state)
   }
   useEffect(() =>
   {
@@ -290,21 +304,25 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
       run: () => { submitReviewRef.current() },
     })
   }, [props.reviewOpen, section.workflowId, section.summary, reviewSubmit?.id, reviewSubmit?.note, reviewSubmitLabel, reviewSubmitBlocked])
+  /** What a press agrees to by itself: the publication carries its Finish ending with its approval. */
+  const agreementOf = (action: SessionWorkflowAction): FinalizeAgreement =>
+    action.ending !== undefined ? { ending: action.ending }
+      : action.keepWorktree === true ? { keepWorktree: true } : {}
   const buttons = (actions: SessionWorkflowAction[], state?: CommitPaneDraftState, compactNotes = false): React.JSX.Element => <>
-    {actions.map((action) => <button key={action.id} type="button"
+    {actions.map((action) => <button key={`${action.id}:${action.label}`} type="button"
       className={`workflow__action${action.primary ? " workflow__action--primary" : ""}${action.confirm ? " session-actions__danger" : ""}`}
       title={action.note}
       disabled={blocked(action, state)}
-      onClick={() => action.confirm === undefined ? void press(action, {}, state) : setConfirm(action)}>
-      {action.requiresCommit === true && partial(state) && reviewBody?.kind === "commit" && reviewBody.partial !== undefined
+      onClick={() => action.confirm === undefined ? void press(action, agreementOf(action), state) : setConfirm(action)}>
+      {action.requiresCommit === true && action.keepWorktree !== true && action.ending !== "keep" && action.ending !== "continue" && partial(state) && reviewBody?.kind === "commit" && reviewBody.partial !== undefined
         ? reviewBody.partial.label : action.label}</button>)}
     {!compactNotes && actions.some((action) => !action.primary && action.note !== undefined) && <ul className="workflow__action-notes">
-      {actions.filter((action) => !action.primary && action.note !== undefined).map((action) => <li key={action.id}>{action.label}: {action.note}</li>)}
+      {actions.filter((action) => !action.primary && action.note !== undefined).map((action) => <li key={`${action.id}:${action.label}`}>{action.label}: {action.note}</li>)}
     </ul>}
     {confirm !== null && actions.some((action) => action.id === confirm.id) && <div className="session-actions__confirm" role="alert">
       <p>{confirm.confirm}</p>
       <button type="button" className="workflow__action session-actions__danger" disabled={busy}
-        onClick={() => { setConfirm(null); void press(confirm, {}, state) }}>Confirm {confirm.label}</button>
+        onClick={() => { setConfirm(null); void press(confirm, agreementOf(confirm), state) }}>Confirm {confirm.label}</button>
       <button type="button" className="workflow__action" onClick={() => setConfirm(null)}>Cancel</button>
     </div>}
     {pressing !== null && actions.some((action) => action.id === pressing.id)
@@ -328,6 +346,8 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
         value: repositoryMessages[key] ?? (repository.message || `${repository.expectedPrefix} `),
         findings: repositoryEmpty(repository) ? findings : findings.filter((finding) => finding.id !== "empty"),
         disabled: busy,
+        actions: <CommitActionsList port={props.ports.reviews?.commitActions} sessionId={props.session!.sessionId} scopeRoot={repository.root}
+          showProposal disabled={busy} />,
         open: repositoryOpen(repository),
         onToggle: (next) => setOpenRepositories((held) => ({ ...held, [key]: next })),
         onChange: (message) =>
@@ -469,7 +489,7 @@ function ActionsStep(props: { step: SessionWorkflowStep; sectionKind: SessionWor
     wasWaiting.current = step.state === "waits"
   }, [step.state, inlineConflicts])
   const expanded = props.expanded ?? initiallyExpanded.current
-  const conflictsPorts = props.sectionKind === "finish" ? props.ports.conflicts : { ...props.ports.conflicts, delegateToAgent: undefined }
+  const conflictsPorts = props.ports.conflicts
   const hasDetailsToggle = step.body !== undefined && step.body.kind !== "commit" && (!inlineConflicts || fixedConflicts > 0)
   return <>
     <WorkflowStepRow step={step} now={props.now} live={props.live} progress={props.progress}

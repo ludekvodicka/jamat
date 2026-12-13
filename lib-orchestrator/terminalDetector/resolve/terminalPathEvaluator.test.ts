@@ -63,8 +63,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate(['\\\\detector-unreachable-host\\share\\notes.md'], context(root))
 
-    expect(resolved).to.deep.equal([])
-    expect(probes.paths).to.deep.equal([])
+    expect(resolved).toStrictEqual([])
+    expect(probes.paths).toStrictEqual([])
   })
 
   /**
@@ -80,7 +80,7 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     // Answering at all is the point: without the budget this call never returns. What answers is the
     // tier below, so the probe gave up rather than the whole detection dying with it.
-    expect(resolved.map((path) => path.via)).to.not.include('direct')
+    expect(resolved.map((path) => path.via)).not.toContain('direct')
   })
 
   it('takes a path the token names outright', async () => {
@@ -89,8 +89,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate([target], context(root))
 
-    expect(resolved).to.have.length(1)
-    expect(resolved[0]).to.include({ path: target, kind: 'file', via: 'direct' })
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0]).toEqual(expect.objectContaining({ path: target, kind: 'file', via: 'direct' }))
   })
 
   it('reads a directory as a directory', async () => {
@@ -98,7 +98,7 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate([join(root, 'src')], context(root))
 
-    expect(resolved[0]).to.include({ kind: 'directory', via: 'direct' })
+    expect(resolved[0]).toEqual(expect.objectContaining({ kind: 'directory', via: 'direct' }))
   })
 
   it('resolves a relative token under the working directory', async () => {
@@ -106,7 +106,7 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate(['src/deep/report.md'], context(root))
 
-    expect(resolved[0]).to.include({ path: join(root, 'src', 'deep', 'report.md'), via: 'direct' })
+    expect(resolved[0]).toEqual(expect.objectContaining({ path: join(root, 'src', 'deep', 'report.md'), via: 'direct' }))
   })
 
   it('carries the line reference of the token', async () => {
@@ -114,7 +114,18 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate([`${join(root, 'a.md')}:42:7`], context(root))
 
-    expect(resolved[0]).to.include({ line: 42, column: 7 })
+    expect(resolved[0]).toEqual(expect.objectContaining({ line: 42, endLine: null, column: 7 }))
+  })
+
+  it('carries a line range on direct and change-log hits', async () => {
+    const root = workspace(['far/away/writing-rules.md'])
+    const target = join(root, 'far', 'away', 'writing-rules.md')
+
+    const direct = await evaluator.evaluate([`${target.replace(/\\/g, '/')}:68-74`], context(root))
+    expect(direct[0]).toEqual(expect.objectContaining({ path: target, kind: 'file', line: 68, endLine: 74, column: null, via: 'direct' }))
+
+    const changed = await evaluator.evaluate(['writing-rules.md:68-74'], context(root, [{ path: target }]))
+    expect(changed[0]).toEqual(expect.objectContaining({ path: target, kind: 'file', line: 68, endLine: 74, via: 'changed' }))
   })
 
   it('lets the change log answer a token no path names, ahead of walking the project', async () => {
@@ -124,8 +135,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
     const resolved = await evaluator.evaluate(['cut\\report.md'],
       context(root, [{ path: changed }]))
 
-    expect(resolved).to.have.length(1)
-    expect(resolved[0]).to.include({ path: changed, via: 'changed' })
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0]).toEqual(expect.objectContaining({ path: changed, via: 'changed' }))
   })
 
   it('prefers the longest suffix the change log matches', async () => {
@@ -137,8 +148,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate(['deep\\report.md'], context(root, hints))
 
-    expect(resolved).to.have.length(1)
-    expect(resolved[0].path).to.equal(join(root, 'src', 'deep', 'report.md'))
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0].path).toBe(join(root, 'src', 'deep', 'report.md'))
   })
 
   it('does not offer a change-log hit the agent deleted', async () => {
@@ -148,7 +159,7 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
     const resolved = await evaluator.evaluate(['cut\\report.md'],
       context(root, [{ path: gone }]))
 
-    expect(resolved).to.deep.equal([])
+    expect(resolved).toStrictEqual([])
   })
 
   it('falls through to the walk when every change-log hit is gone', async () => {
@@ -158,8 +169,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
     const resolved = await evaluator.evaluate(['report.md'],
       context(root, [{ path: gone }]))
 
-    expect(resolved).to.have.length(1)
-    expect(resolved[0]).to.include({ path: join(root, 'src', 'deep', 'report.md'), via: 'search' })
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0]).toEqual(expect.objectContaining({ path: join(root, 'src', 'deep', 'report.md'), via: 'search' }))
   })
 
   it('walks the project only when the change log knows nothing', async () => {
@@ -167,8 +178,8 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
 
     const resolved = await evaluator.evaluate(['report.md'], context(root))
 
-    expect(resolved).to.have.length(1)
-    expect(resolved[0]).to.include({ path: join(root, 'src', 'deep', 'report.md'), via: 'search' })
+    expect(resolved).toHaveLength(1)
+    expect(resolved[0]).toEqual(expect.objectContaining({ path: join(root, 'src', 'deep', 'report.md'), via: 'search' }))
   })
 
   it('never walks when a direct hit already answered', async () => {
@@ -181,17 +192,17 @@ describe('lib-orchestrator/terminalDetector/resolve/terminalPathEvaluator', () =
       changedPaths: () => { asked += 1; return Promise.resolve([]) },
     })
 
-    expect(resolved[0].via).to.equal('direct')
-    expect(asked).to.equal(0)
+    expect(resolved[0].via).toBe('direct')
+    expect(asked).toBe(0)
   })
 
   it('finds nothing for a token that names no file anywhere', async () => {
     const root = workspace(['a.md'])
 
-    expect(await evaluator.evaluate(['nothing-like-this.md'], context(root))).to.deep.equal([])
+    expect(await evaluator.evaluate(['nothing-like-this.md'], context(root))).toStrictEqual([])
   })
 
   it('finds nothing without a working directory and a relative token', async () => {
-    expect(await evaluator.evaluate(['src/deep/report.md'], context(null))).to.deep.equal([])
+    expect(await evaluator.evaluate(['src/deep/report.md'], context(null))).toStrictEqual([])
   })
 })

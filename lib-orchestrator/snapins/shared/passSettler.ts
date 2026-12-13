@@ -45,7 +45,9 @@ export class PassSettler {
     let session = sessionOf(preview, context.sessions.snapshot())
     if (session) preview.sessionId = session.sessionId
     const now = context.now()
-    const due = (isOpen(preview) || preview.phase === 'review') && (reconcile || preview.evidenceCheckedAt === undefined || now - preview.evidenceCheckedAt >= 30_000)
+    const wtEnded = preview.mode === 'wt' && WorktreeEnding.of(session) !== 'open'
+    const due = (isOpen(preview) || preview.phase === 'review')
+      && (reconcile || wtEnded || preview.evidenceCheckedAt === undefined || now - preview.evidenceCheckedAt >= 30_000)
     const evidence = due ? await definition.evidence(context, preview) : null
     if (isOpen(preview) && (reconcile || (preview.goneObservedAt !== undefined && now - preview.goneObservedAt >= 120_000)))
       events.push(...await inbox.after(events.at(-1)?.n ?? attempt.appliedThrough))
@@ -92,6 +94,9 @@ export class PassSettler {
       } else if ('discarded' in evidence) {
         endAttempt(doc, attempt, 'discarded', now)
         logs.push(`Attempt ${attempt.attemptId}: discarded`)
+      } else if ('ended' in evidence) {
+        endAttempt(doc, attempt, evidence.ended, now)
+        logs.push(`Attempt ${attempt.attemptId}: ${evidence.ended}`)
       }
     }
     if (reconcile && attempt.phase === 'pending' && !session) {

@@ -14,7 +14,7 @@ import type { SessionModelCurrent } from "../sessionModel/sessionModelStore"
 import type { StatusBarItem } from "./statusBar"
 import { UpdateStatusItem, VersionStatusItem } from "./updateStatusItem"
 import { AgentCliUpdateStatusItem, type AgentCliUpdatePorts } from "./agentCliUpdateStatusItem"
-import { AttentionStatusItem, type AttentionStatusPorts } from "./attentionStatusItem"
+import { AttentionStatusItem, AttentionTimingItem, type AttentionStatusPorts } from "./attentionStatusItem"
 import type { ActiveAgentTerminal } from "./useActiveAgentTerminal"
 
 /**
@@ -106,6 +106,7 @@ export class AppShellItems
           <RateStatusItem
             agentId={focus.agentId}
             accountId={focus.accountId}
+            model={widgets.sessionModel?.focus.sessionId === focus.sessionId ? widgets.sessionModel.info.model : undefined}
             ports={widgets.rate.ports}
             store={widgets.rate.store}
           />
@@ -114,6 +115,9 @@ export class AppShellItems
     }
     if (appInfo)
       items.push({ key: "channel", node: <span>{appInfo.runtimeChannel}</span> })
+    const timing = widgets.attention.snapshot?.timing
+    if (timing !== undefined)
+      items.push({ key: "attention-timing", node: <AttentionTimingItem timing={timing} /> })
     const waiting = widgets.attention.snapshot?.items ?? []
     if (waiting.length > 0)
       items.push({ key: "attention", node: <AttentionStatusItem items={waiting} ports={widgets.attention.ports} /> })

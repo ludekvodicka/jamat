@@ -4,6 +4,7 @@ import type { SessionColorName } from '../sessionManager/sessionManagerApi.types
 export type CommandId =
   | 'session.new'
   | 'session.history'
+  | 'session.favorites'
   | 'session.newRemote'
   | 'settings.open'
   | 'app.quit'
@@ -16,6 +17,7 @@ export type CommandId =
   | 'debug.open'
   | 'session.details'
   | 'session.setColor'
+  | 'session.toggleFavorite'
   | 'session.clearAutomationState'
   | 'session.newHere'
   | 'session.newBeside'
@@ -63,6 +65,7 @@ export type CommandId =
   | 'view.fileForward'
   | 'view.maximizeToggle'
   | 'tools.usage'
+  | 'tools.timedSessions'
   | 'tools.remarkable'
   | 'tools.memory'
 
@@ -103,6 +106,7 @@ export type NewSessionPlace =
 export interface CommandArgById {
   'session.details': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.setColor': { color: SessionColorName | null; sessionId?: string; remoteEndpointId?: string }
+  'session.toggleFavorite': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.clearAutomationState': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.newHere': { place: NewSessionPlace }
   'session.newBeside': { sessionId?: string; remoteEndpointId?: string } | undefined
@@ -143,6 +147,8 @@ export interface CommandArgById {
   'project.copyFolderPath': { path: string }
   /** The whole project, because the settings card names it as well as reads its file. */
   'project.worktreeSetup': { project: Extract<ProjectBinding, { kind: 'project' }> }
+  /** Opens Tools > Timed sessions, optionally pre-selecting one schedule by id. */
+  'tools.timedSessions': { scheduleId?: string } | undefined
 }
 
 export type CommandArgOf<K extends CommandId> =

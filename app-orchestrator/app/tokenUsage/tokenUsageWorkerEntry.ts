@@ -3,6 +3,7 @@ import { AntigravityUsageParser } from '../../../lib-orchestrator/tokenUsage/ant
 import { ClaudeUsageParser } from '../../../lib-orchestrator/tokenUsage/claudeUsageParser'
 import { CodexUsageParser } from '../../../lib-orchestrator/tokenUsage/codexUsageParser'
 import { TokenUsageScanner } from '../../../lib-orchestrator/tokenUsage/tokenUsageScanner'
+import { QuotaRoutes } from '../../../lib-orchestrator/agentAccounts/quotaRoutes'
 import type { TokenAccountResolver } from '../../../lib-orchestrator/tokenUsage/tokenUsageSource'
 import { AntigravitySummariesDb } from '../../../lib-orchestrator/projectManager/providers/antigravity/antigravitySummariesDb'
 import { TokenUsageProjectsView } from '../../../lib-orchestrator/projectManager/tokenUsageProjectsView'
@@ -41,6 +42,7 @@ function scannerFor(request: TokenUsageWorkerRequest): TokenUsageScanner {
     sources: [claude, CodexUsageParser.source(request.codexHome), antigravity],
     cacheFile: request.cacheFile,
     resolveAccount: (agentId, ...args) => current().accounts[agentId](...args),
+    attribute: QuotaRoutes.tokenAttributionOf,
     resolveProject: (cwd, nativeId, agentId) => current().projects.project(
       cwd || (agentId === 'antigravity' ? current().antigravityWorkspaces.get(nativeId) ?? '' : ''),
       nativeId,
@@ -66,7 +68,12 @@ port.on('message', (request: TokenUsageWorkerRequest) => {
     const antigravityTitles: [string, string][] = []
     for (const summary of antigravitySummaries) {
       if (summary.workspacePaths.length > 0) antigravityWorkspaces.set(summary.conversationId, summary.workspacePaths[0]!)
-      if (summary.title) antigravityTitles.push([`antigravity/${summary.conversationId}`, summary.title])
+      if (summary.title) {
+        antigravityTitles.push([`antigravity/${summary.conversationId}`, summary.title])
+        // A conversation on a quota route counts its routed records under the served agent's session key.
+        for (const route of QuotaRoutes.allConst)
+          if (route.source.agentId === 'antigravity') antigravityTitles.push([`${route.agentId}/${summary.conversationId}`, summary.title])
+      }
     }
     attribution = {
       projects,

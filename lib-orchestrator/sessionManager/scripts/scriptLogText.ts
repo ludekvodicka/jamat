@@ -20,12 +20,28 @@ export interface ScriptLogHeader {
 /** The text of one saved run log: a header that says what ran, then the rows the terminal showed. */
 export class ScriptLogText {
   static readonly maxBytesConst = 262_144
+  static readonly lastOutputLimitConst = 200
   /** The install shell dims its own notices with SGR 2 and 22; in a text file they are noise. */
   private static readonly dimMarkersConst = /\u001b\[(?:2|22)m/g
+  private static readonly ansiCodesConst = /\u001b\[[0-9;?]*[ -/]*[@-~]/g
   private static readonly separatorConst = '-'.repeat(60)
 
   static withoutDimMarkers(row: string): string {
     return row.replace(ScriptLogText.dimMarkersConst, '')
+  }
+
+  /** The last non-empty output line below the log header, stripped of ANSI escapes, or null when empty. */
+  static lastOutputLineOf(text: string): string | null {
+    const marker = `\n${ScriptLogText.separatorConst}\n`
+    const index = text.indexOf(marker)
+    const body = index === -1 ? text : text.slice(index + marker.length)
+    const lines = body.replace(/\r\n?/g, '\n').split('\n')
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      const line = lines[i].replace(ScriptLogText.ansiCodesConst, '').trim()
+      if (line !== '')
+        return line.length > ScriptLogText.lastOutputLimitConst ? `${line.slice(0, ScriptLogText.lastOutputLimitConst)}...` : line
+    }
+    return null
   }
 
   /** Header, then the rows without dim markers; past the cap the earliest rows go and the header says so. */

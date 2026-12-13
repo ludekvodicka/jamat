@@ -31,7 +31,7 @@ export class GitWorktreeProvisioner implements Pick<SessionWorktreePort, 'place'
         detail: `A Git worktree is cut from the repository of a catalog project, and ${request.directory} is none; `
           + 'a worktree of any directory is an SVN worktree of checkpoints mode',
       }
-    return { ok: true, value: { kind: 'git', ownerDir: request.projectRoot, cwdSubpath: '', catalogProject: request.projectRoot } }
+    return { ok: true, value: { kind: 'git', ownerDir: request.directory, cwdSubpath: '', catalogProject: request.projectRoot } }
   }
 
   async create(request: WorktreeRequest): Promise<WorktreeProvision> {
@@ -133,21 +133,22 @@ export class CheckpointsWorktreeProvisioner implements Pick<SessionWorktreePort,
   async place(request: WorktreePlaceRequest): Promise<WorktreePlacing> {
     const projectRoot = request.projectRoot
     if (request.owner !== undefined || projectRoot === null) return this.svnWorktrees.place(request)
-    const inSvn = await this.svn.inWorkingCopy(projectRoot)
+    const target = request.directory
+    const inSvn = await this.svn.inWorkingCopy(target)
     // Without an answer the project may still be an SVN working copy, and a Git worktree there would
     // be the wrong kind for good.
     if (!inSvn.ok)
       return {
         ok: false,
         code: SvnCodes.sessionCodeOf(inSvn.code),
-        detail: `Checkpoints mode cannot tell whether ${projectRoot} is in an SVN working copy, so it makes no worktree: ${inSvn.detail}`,
+        detail: `Checkpoints mode cannot tell whether ${target} is in an SVN working copy, so it makes no worktree: ${inSvn.detail}`,
       }
     if (inSvn.value) return this.svnWorktrees.place(request)
-    if (await this.git.repositoryRootOf(projectRoot) !== null) return this.gitWorktrees.place(request)
+    if (await this.git.repositoryRootOf(target) !== null) return this.gitWorktrees.place(request)
     return {
       ok: false,
       code: 'invalid-spec',
-      detail: `${projectRoot} is in no SVN working copy and no Git repository of its own, so checkpoints `
+      detail: `${target} is in no SVN working copy and no Git repository of its own, so checkpoints `
         + 'mode has no worktree for it',
     }
   }

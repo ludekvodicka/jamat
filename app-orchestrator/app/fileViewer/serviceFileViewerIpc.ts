@@ -14,6 +14,7 @@ export class ServiceFileViewerIpc extends ServiceIpcBase<
     'fileViewer:text': true,
     'fileViewer:version': true,
     'fileViewer:toggle-task': true,
+    'fileViewer:save': true,
     'fileViewer:chunk': true,
     'fileViewer:root-directory': true,
     'fileViewer:project-directory': true,
@@ -24,6 +25,7 @@ export class ServiceFileViewerIpc extends ServiceIpcBase<
     'fileViewer:open-entry': true,
     'fileViewer:media-resource': true,
     'fileViewer:relative-resource': true,
+    'fileViewer:relative-text': true,
     'fileViewer:release': true,
   } as const
 
@@ -57,6 +59,8 @@ export class ServiceFileViewerIpc extends ServiceIpcBase<
       this.viewer.version(this.ownerId(event), documentId))
     this.register('fileViewer:toggle-task', (event, request) =>
       this.viewer.toggleTask(this.ownerId(event), request))
+    this.register('fileViewer:save', (event, request) =>
+      this.viewer.save(this.ownerId(event), request))
     this.register('fileViewer:chunk', (event, documentId, offset) =>
       this.viewer.chunk(this.ownerId(event), documentId, offset))
     this.register('fileViewer:root-directory', (event, sessionId) =>
@@ -77,6 +81,8 @@ export class ServiceFileViewerIpc extends ServiceIpcBase<
       this.granted(event, this.viewer.mediaResource(this.ownerId(event), documentId)))
     this.register('fileViewer:relative-resource', (event, documentId, reference) =>
       this.granted(event, this.viewer.relativeResource(this.ownerId(event), documentId, reference)))
+    this.register('fileViewer:relative-text', (event, documentId, reference) =>
+      this.viewer.relativeText(this.ownerId(event), documentId, reference))
     this.register('fileViewer:release', (event, documentId) =>
       this.viewer.release(this.ownerId(event), documentId))
     this.assertComplete(ServiceFileViewerIpc.channelsConst)

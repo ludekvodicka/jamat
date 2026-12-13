@@ -136,7 +136,7 @@ export interface SvnActionConflictEntry {
   saved?: string
   /** Keep mine of incoming work, confirmed by the person in the window. */
   confirmedLoss?: true
-  /** Person delegated this conflict occurrence to the agent (Let agent decide), permitting any admitted option. */
+  /** Person delegated this conflict occurrence to the agent (`sessions.delegateConflict`). Kept as a record only: every agent may choose any admitted option (2026-12-04). */
   agentAuthorized?: true
 }
 

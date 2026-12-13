@@ -28,6 +28,9 @@ function fixture(content = data, kind: FileViewerDocumentKind = { kind: "text" }
       value = { ok: true, value: { base64: Buffer.from(chunk).toString("base64"), version: invalid ? "changed" : "version",
         offset: request.offset, length: chunk.length, totalSize: size, eof: request.offset + chunk.length === size } }
     }
+    else if (request.kind === "relative-text") value = request.reference === "huge.svg"
+      ? { ok: true, value: { text: "x".repeat(FileViewerLimits.svgSourceCharacters + 1) } }
+      : { ok: true, value: { text: `<svg>${request.reference}</svg>` } }
     else if (request.kind === "root-directory") value = { ok: true, value: { directoryId: "directory", path: "C:/same", rootPath: "C:/same", relativePath: "", canGoParent: false, truncated: false, entries: [{ entryId: "file", name: "source-only.txt", path: "C:/same/source-only.txt", nodeKind: "file", targetKind: "file", size: 1, modifiedAt: null, openable: true, detail: null }] } }
     else value = null
     transfer = Buffer.from(JSON.stringify(value))
@@ -50,6 +53,15 @@ it("reads source text, hex and directories without any local filesystem bridge",
   expect(f.requestFiles.mock.calls.every(([endpoint, viewId]) => endpoint === "source" && viewId === "view")).toBe(true)
   f.invalid()
   expect(await f.ports.viewer.chunk("document", 0)).toMatchObject({ ok: false, error: "Invalid remote byte range" })
+})
+
+it("reads a diagram's SVG text through the source PC and refuses an oversized answer", async () =>
+{
+  const f = fixture()
+  expect(await f.ports.viewer.relativeText("document", "notes.diagrams/01.svg"))
+    .toEqual({ ok: true, value: { ok: true, value: { text: "<svg>notes.diagrams/01.svg</svg>" } } })
+  expect(f.requestFiles).toHaveBeenCalledWith("source", "view", { kind: "relative-text", documentId: "document", reference: "notes.diagrams/01.svg" })
+  expect(await f.ports.viewer.relativeText("document", "huge.svg")).toEqual({ ok: false, error: "Malformed remote file response" })
 })
 
 it("assembles HTML above the ordinary text limit from remote byte ranges", async () =>
@@ -98,4 +110,59 @@ it("rejects late adoption after source retirement and cleanup cannot reopen that
   await f.ports.viewer.release("document")
   expect(await f.ports.viewer.restore(document.source as never, false)).toMatchObject({ ok: false })
   expect(f.requestFiles).toHaveBeenCalledTimes(before)
+})
+
+it("checks remoteSaveBytes before sending, updates cached size and version on save, and reads back cleanly", async () =>
+{
+  let currentText = "initial text"
+  let currentBytes = new TextEncoder().encode(currentText)
+  let currentVersion = "v1"
+  const requestFiles = vi.fn((_endpoint: string, _view: string, request: RemoteFileRequest) =>
+  {
+    let value: unknown
+    if (request.kind === "restore")
+      value = { ok: true, value: { ...document, size: currentBytes.length, contentVersion: currentVersion } }
+    else if (request.kind === "save")
+    {
+      if (request.baseVersion !== currentVersion)
+        value = { ok: false, code: "conflict", currentVersion, detail: "The file changed on disk" }
+      else
+      {
+        currentText = request.text
+        currentBytes = new TextEncoder().encode(currentText)
+        currentVersion = "v2"
+        value = { ok: true, value: { contentVersion: currentVersion, size: currentBytes.length } }
+      }
+    }
+    else if (request.kind === "bytes")
+    {
+      const chunk = currentBytes.slice(request.offset, request.offset + request.length)
+      value = { ok: true, value: { base64: Buffer.from(chunk).toString("base64"), version: currentVersion,
+        offset: request.offset, length: chunk.length, totalSize: currentBytes.length, eof: request.offset + chunk.length === currentBytes.length } }
+    }
+    else value = null
+    const transfer = Buffer.from(JSON.stringify(value))
+    return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: "t", version: "p", offset: 0, totalBytes: transfer.length, base64: transfer.toString("base64") } } })
+  })
+  const ports = new RemoteFileViewerPorts(target, () => Promise.resolve(view),
+    { requestFiles, readFilePage: vi.fn() } as unknown as AppClientUiBridge["remote"], vi.fn())
+  await ports.viewer.restore(document.source as never, false)
+
+  // Oversized text is refused locally before sending any peer request.
+  const callsBefore = requestFiles.mock.calls.length
+  const tooLarge = await ports.viewer.save!({ documentId: "document", baseVersion: "v1", text: "x".repeat(FileViewerLimits.remoteSaveBytes) })
+  expect(tooLarge).toMatchObject({ ok: true, value: { ok: false, code: "too-large" } })
+  expect(requestFiles).toHaveBeenCalledTimes(callsBefore)
+
+  // Saving updates BOTH cached size and contentVersion, so a subsequent text() read succeeds without "Invalid remote byte range".
+  const nextText = "saved text that is significantly longer than before: příliš žluťoučký 🐱"
+  const saved = await ports.viewer.save!({ documentId: "document", baseVersion: "v1", text: nextText })
+  expect(saved).toEqual({ ok: true, value: { ok: true, value: { contentVersion: "v2", size: new TextEncoder().encode(nextText).length } } })
+  const reread = await ports.viewer.text("document")
+  expect(reread).toEqual({ ok: true, value: { ok: true, kind: "text", text: nextText, contentVersion: "v2" } })
+
+  // A stale baseVersion returns conflict without corrupting cached version/size.
+  const conflict = await ports.viewer.save!({ documentId: "document", baseVersion: "v1", text: "stale" })
+  expect(conflict).toMatchObject({ ok: true, value: { ok: false, code: "conflict", currentVersion: "v2" } })
+  expect(await ports.viewer.text("document")).toEqual({ ok: true, value: { ok: true, kind: "text", text: nextText, contentVersion: "v2" } })
 })

@@ -16,7 +16,7 @@ describe('WorktreeWords', () => {
     expect(WorktreeWords.actions(waiting).map((action) => action.id)).toContain('resolve-with-agent')
     expect(WorktreeWords.actions(waiting).map((action) => action.id)).not.toContain('solve-with-agent')
     expect(WorktreeWords.actions({ ...waiting, syncConflictSet: { ...waiting.syncConflictSet,
-      entries: [{ ...waiting.syncConflictSet.entries[0], shape: 'binary', options: ['take-incoming'] }] } })
+      entries: [{ ...waiting.syncConflictSet.entries[0], shape: 'binary', options: [] }] } })
       .map((action) => action.id)).toContain('solve-with-agent')
   })
   // 027-i111 (2026-12-02): the ready sync after `commit propose` left this state; the row said
@@ -131,7 +131,7 @@ describe('WorktreeWords', () => {
     const actions = WorktreeWords.actions(waiting)
     expect(actions.map((row) => row.id).slice(0, 2)).toEqual(['finish-again', 'resolve-with-agent'])
     expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'commit', agent: true } })
-    const personOnly = { ...waiting, syncConflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: ['take-incoming' as const] }] } }
+    const personOnly = { ...waiting, syncConflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: [] }] } }
     expect(WorktreeWords.actions(personOnly).map((row) => row.id)).not.toContain('resolve-with-agent')
     const merging = { ...waiting, phase: 'finishing' as const, wait: undefined, execution: { ...waiting.execution, merger: { runId: 'm1', setAt: 1, startedAt: 2 } } }
     expect(WorktreeWords.actions(merging).map((row) => row.id)).toEqual(['finish-again', 'open-merger', 'stop-agent', 'back-to-work', 'open-in-vscode', 'keep', 'discard'])
@@ -237,6 +237,44 @@ describe('WorktreeWords', () => {
       .some((action) => action.label === WorktreeWords.recheckConst)).toBe(true)
   })
 
+  it('offers a publication that keeps the worktree beside the primary one, never for an empty selection, and names the kept result', () => {
+    const review = { version: 2, selection: ['a.txt'], hashes: { 'a.txt': 'h' }, message: '[App] Change', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
+    const prepared = { format: 1 as const, manifest: 'fixture', content: 'h', metadata: 'm', commands: 'c', checks: 'none' as const, checkedAt: 1, attempt: 0 }
+    const ready: WorktreeLifecycle = { version: 1, actionId: 'a', phase: 'waiting', step: 'reviewing', review, preparation: prepared,
+      wait: { kind: 'review', reason: 'x', at: 1 }, outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } }
+    const commits = (state: WorktreeLifecycle) => WorktreeWords.actions(state).filter((action) => action.requiresCommit === true)
+      .map((action) => [action.label, action.primary, action.keepWorktree])
+    expect(commits(ready)).toEqual([['Publish verified changes', true, undefined], [WorktreeWords.publishKeepConst, false, true]])
+    expect(commits({ ...ready, review: { ...review, selection: [] } })).toEqual([['Complete without commit', true, undefined]])
+    const execution = { root: 'C:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window' as const, startedAt: 1 }
+    const kept: WorktreeLifecycle = { version: 3, actionId: 'a', phase: 'kept', outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } }, execution }
+    expect(WorktreeWords.presentation(kept).title).toBe('Worktree kept')
+    expect(WorktreeWords.presentation({ ...kept, execution: { ...execution, ending: 'keep' } }).title).toBe('Published, worktree kept')
+  })
+
+  it('offers Publish, continue in main copy when eligible, preselected by defaultEnding, and omits it when ineligible', () => {
+    const review = { version: 2, selection: ['a.txt'], hashes: { 'a.txt': 'h' }, message: '[App] Change', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
+    const prepared = { format: 1 as const, manifest: 'fixture', content: 'h', metadata: 'm', commands: 'c', checks: 'none' as const, checkedAt: 1, attempt: 0 }
+    const ready: WorktreeLifecycle = { version: 1, actionId: 'a', phase: 'waiting', step: 'reviewing', review, preparation: prepared,
+      wait: { kind: 'review', reason: 'x', at: 1 }, outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } }
+    const offered = WorktreeWords.actions(ready, { continueOffer: { ok: true }, defaultEnding: 'continue' })
+      .filter((action) => action.requiresCommit === true)
+      .map((action) => [action.label, action.primary, action.ending])
+    expect(offered).toEqual([
+      [WorktreeWords.publishContinueConst, true, 'continue'],
+      ['Publish verified changes', false, 'remove'],
+      [WorktreeWords.publishKeepConst, false, 'keep'],
+    ])
+    const ineligible = WorktreeWords.actions(ready, {
+      continueOffer: { ok: false, refusal: 'plan-stage', reason: 'Plan-stage ticket sessions do not continue in the main copy' },
+      defaultEnding: 'continue',
+    }).filter((action) => action.requiresCommit === true)
+    expect(ineligible.map((action) => [action.label, action.primary, action.ending])).toEqual([
+      ['Publish verified changes', true, 'remove'],
+      [WorktreeWords.publishKeepConst, false, 'keep'],
+    ])
+  })
+
   it('says beside each secondary press of the review when it is needed, so the one primary is the next step (Finish 072)', () => {
     const review = { version: 2, selection: ['a.txt'], hashes: { 'a.txt': 'h' }, message: '[App] Change', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
     const prepared = { format: 1 as const, manifest: 'fixture', content: 'h', metadata: 'm', commands: 'c', checks: 'none' as const, checkedAt: 1, attempt: 0 }
@@ -246,6 +284,7 @@ describe('WorktreeWords', () => {
       .map((action) => [action.label, action.primary, action.note])
     expect(step(ready)).toEqual([
       ['Publish verified changes', true, undefined],
+      [WorktreeWords.publishKeepConst, false, 'Updates the main copy; the worktree and its agent stay for more work'],
       [WorktreeWords.recheckConst, false, 'Only after you edit files in the worktree'],
       [WorktreeWords.prepareAgainConst, false, 'Only to take newer repository changes first'],
       ['Back to work', false, undefined],

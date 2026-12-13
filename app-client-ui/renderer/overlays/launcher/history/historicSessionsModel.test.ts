@@ -98,4 +98,64 @@ describe("app-client-ui/renderer/overlays/launcher/history/historicSessionsModel
     expect(HistoricSessionsModel.lastUsedSince(range, Date.parse("2026-09-13T14:30:00Z")))
       .toBe(expected === null ? null : Date.parse(expected))
   })
+
+  it("maps ended favorite records (catalog, AD-HOC, NO PROJECT) and omits running ones", () =>
+  {
+    expect(HistoricSessionsModel.sourcesConst).toEqual(["AppJamat", "All", "Favorites"])
+    expect(HistoricSessionsModel.sourceLabelOf("Favorites")).toBe("★ Favorites")
+    const rows = HistoricSessionsModel.fromFavorites([
+      {
+        sessionId: "s-running",
+        title: "Running fav",
+        tabTitle: "App: Running fav",
+        project: { kind: "project", categoryId: "root", projectName: "App", projectPath: "Q:/Apps/App" },
+        category: rootConst,
+        agentId: "claude",
+        nativeSessionId: "nat-run",
+        model: null,
+        color: null,
+        createdAt: 1_000,
+        lastActivity: 2_000,
+        endedAt: null,
+        active: true,
+        retiredWorktree: false,
+      },
+      {
+        sessionId: "s-ended",
+        title: "003 - apostyla",
+        tabTitle: "App: 003 - apostyla",
+        project: { kind: "project", categoryId: "root", projectName: "App", projectPath: "Q:/Apps/App" },
+        category: rootConst,
+        agentId: "claude",
+        nativeSessionId: "nat-ended",
+        model: "claude-opus",
+        color: null,
+        createdAt: 1_000,
+        lastActivity: 2_000,
+        endedAt: 5_000,
+        active: false,
+        retiredWorktree: false,
+      },
+      {
+        sessionId: "s-adhoc",
+        title: "Instrukce",
+        tabTitle: "agent_extensions: Instrukce",
+        project: { kind: "adHoc", path: "Q:/Tooling/agent_extensions" },
+        category: null,
+        agentId: "codex",
+        nativeSessionId: "nat-adhoc",
+        model: null,
+        color: null,
+        createdAt: 1_000,
+        lastActivity: null,
+        endedAt: 4_000,
+        active: false,
+        retiredWorktree: false,
+      },
+    ])
+    expect(rows.map((row) => [row.sessionId, row.root.label, row.project.name, row.directoryKind])).toEqual([
+      ["s-ended", "Applications", "App", "project"],
+      ["s-adhoc", "AD-HOC", "agent_extensions", "adHoc"],
+    ])
+  })
 })

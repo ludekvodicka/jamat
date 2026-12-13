@@ -1,9 +1,10 @@
 import type { SessionFilePorts } from "../../shared/sessionWorkspace"
 import { useCallback, useEffect, useRef, useState } from "react"
 
-import type { FileViewerDocumentSource } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { FileViewerDocumentSource, FileViewerLocation } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type { PanelSplitFileItem, PanelSplitReading } from "../widgets/tabs/panelSplit"
 import { FileViewerContent } from "./fileViewerContent"
+import { useUnsavedEditsRegistry } from "./unsavedEditsRegistry"
 import { FileViewerGetDocumentControl } from "./fileViewerGetDocument"
 import type { PromptInsertTarget } from "../shell/terminalInputRegistry"
 import {
@@ -52,9 +53,13 @@ export function FileViewerPane(props: {
   onRefused: (reason: string) => void
   onDiffModeChange?: (active: boolean) => void
   insertPrompt?: PromptInsertTarget
+  panelId?: string
 }): React.JSX.Element
 {
+  const unsavedEdits = useUnsavedEditsRegistry()
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
+  const [editing, setEditing] = useState(false)
+  const [savedLocation, setSavedLocation] = useState<FileViewerLocation | undefined>(undefined)
   const model = useFileViewerDocument(
     props.item.source,
     props.item.baselineHint,
@@ -94,6 +99,12 @@ export function FileViewerPane(props: {
   {
     if (model.document?.kind.kind === "html" && model.mode === "rendered") model.setMode("raw")
   })
+  const searchClose = search.close
+  useEffect(() =>
+  {
+    if (editing && search.open) searchClose()
+  }, [editing, search.open, searchClose])
+  useEffect(() => { setSavedLocation(undefined) }, [props.item.key, props.item.location])
   // The pane mounts once per shown item, so the offset it mounted with is restored once.
   const [restore, setRestore] = useState<{ place: FileViewerPlace; afterDocumentId?: string } | undefined>(() =>
   {
@@ -123,6 +134,7 @@ export function FileViewerPane(props: {
   // A place still being restored on a newer grant is where the reader is: the body may not show it yet.
   const reload = useCallback((): void =>
   {
+    setSavedLocation(undefined)
     if (itemLocation !== undefined) setDismissedLocation(itemLocation)
     setRestore((current) =>
     {
@@ -133,7 +145,13 @@ export function FileViewerPane(props: {
     })
     modelReload()
   }, [body, currentDocumentId, itemLocation, modelReload])
-  const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, props.ports.viewer, props.visible !== false)
+  const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, props.ports.viewer, props.visible !== false, editing)
+  const adoptSaved = model.adoptSaved
+  const handleSaved = useCallback((savedText: string, contentVersion: string, size: number, activeLine?: number): void =>
+  {
+    adoptSaved(savedText, contentVersion, size)
+    setSavedLocation(activeLine !== undefined && activeLine >= 1 ? { line: activeLine } : undefined)
+  }, [adoptSaved])
   // The value the pane mounted with is not a request: a freshly mounted pane has just read the file.
   const servedReload = useRef(props.reloadRequest)
   useEffect(() =>
@@ -164,11 +182,12 @@ export function FileViewerPane(props: {
       aria-label="Split file"
       ref={props.ref}
       tabIndex={-1}
-      data-file-search-open={search.open || undefined}
+      data-file-search-open={!editing && search.open || undefined}
       data-file-wrap={wrapLines || undefined}
+      data-own-escape={editing || undefined}
       onKeyDown={(event) =>
       {
-        search.onKeyDown(event)
+        if (!editing) search.onKeyDown(event)
         FileViewerKeyboardScroll.handle(event, body.current)
       }}
       style={{ "--file-viewer-zoom": FileViewerZoom.scaleOf(zoomPercent) } as React.CSSProperties}
@@ -179,50 +198,71 @@ export function FileViewerPane(props: {
           className="file-viewer-back"
           aria-label={props.backPath === null ? "Close document" : "Back to previous document"}
           title={props.backPath === null ? "Close document" : `Back to ${props.backPath}`}
-          onClick={props.backPath === null ? props.onClose : props.onBack}
+          onClick={() =>
+          {
+            const leave = props.backPath === null ? props.onClose : props.onBack
+            if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId: props.panelId, documentKey: props.item.key }))
+            {
+              leave()
+              return
+            }
+            void unsavedEdits.settle({ panelId: props.panelId, documentKey: props.item.key }).then((ok) =>
+            {
+              if (ok) leave()
+            })
+          }}
         >
           {props.backPath === null ? "× Close" : "← Back"}
         </button>
         {model.document && (
           <>
-            <FileViewerViewControl
-              modes={model.document.modes}
-              value={model.mode}
-              onChange={model.setMode}
-            />
-            {model.mode === "diff" && (
-              <FileViewerDiffControl
-                targets={model.targets}
-                value={model.diffTarget}
-                onChange={(target) =>
-                {
-                  model.setDiffTarget(target)
-                  const refusal = props.onOpenItem({
-                    ...props.item,
-                    baselineHint: target?.hint,
-                  })
-                  if (refusal !== null)
-                    props.onRefused(refusal)
-                }}
-              />
+            {!editing && (
+              <>
+                <FileViewerViewControl
+                  modes={model.document.modes}
+                  value={model.mode}
+                  onChange={model.setMode}
+                />
+                {model.mode === "diff" && (
+                  <FileViewerDiffControl
+                    targets={model.targets}
+                    value={model.diffTarget}
+                    onChange={(target) =>
+                    {
+                      model.setDiffTarget(target)
+                      const refusal = props.onOpenItem({
+                        ...props.item,
+                        baselineHint: target?.hint,
+                      })
+                      if (refusal !== null)
+                        props.onRefused(refusal)
+                    }}
+                  />
+                )}
+              </>
             )}
             <FileViewerZoomControl percent={zoomPercent} onChange={changeZoom} />
             <FileViewerWrapControl wrap={wrapLines} onChange={changeWrap} />
-            <FileViewerFindButton onFind={search.show} />
-            <FileViewerReloadControl missing={freshness.missing} onReload={reload} />
-            <FileViewerGetDocumentControl document={model.document} text={model.text} />
+            {!editing && (
+              <>
+                <FileViewerFindButton onFind={search.show} />
+                <FileViewerReloadControl missing={freshness.missing} onReload={reload} />
+                <FileViewerGetDocumentControl document={model.document} text={model.text} />
+              </>
+            )}
             <span className="file-viewer-toolbar-slot" ref={setToolbarSlot} />
           </>
         )}
       </div>
-      <FileViewerSearchBar search={search} />
-      <div className="file-viewer-body" ref={body} tabIndex={-1}>
+      {!editing && <FileViewerSearchBar search={search} />}
+      <div className="file-viewer-body" ref={body} tabIndex={-1} data-editing={editing || undefined}>
         {model.error && <p className="file-viewer-error">{model.error}</p>}
         {!model.error && !model.document && <p className="file-viewer-note">Opening file...</p>}
         {model.document && (
             <FileViewerContent ports={props.ports.viewer}
               insertPrompt={props.insertPrompt}
               toolbarSlot={toolbarSlot}
+              panelId={props.panelId}
               document={model.document}
               mode={model.mode}
               baselines={model.baselines}
@@ -230,9 +270,12 @@ export function FileViewerPane(props: {
               textReady={model.textReady}
               diff={model.diff}
               wrapLines={wrapLines}
-              location={props.item.location === dismissedLocation ? undefined : props.item.location}
+              location={savedLocation ?? (props.item.location === dismissedLocation ? undefined : props.item.location)}
               onOpenSource={openSource}
               onReload={reload}
+              diskNote={freshness.diskNote}
+              onEditingChange={setEditing}
+              onSaved={handleSaved}
             />
         )}
       </div>

@@ -10,7 +10,7 @@ export type SessionAgentSpec = NonNullable<SessionCreateSpec['agent']>
  * which edits files and runs no command, or the SVN merger's, which edits files and runs two Jamat
  * commands.
  */
-export type AgentLaunchSpec = SessionAgentSpec & { oneShot?: true; permission?: SessionRecordAgent['permission'] }
+export type AgentLaunchSpec = SessionAgentSpec & { oneShot?: true; permission?: SessionRecordAgent['permission']; cwd?: string }
 
 /**
  * The command line each launch mode turns into, one agent at a time.
@@ -111,7 +111,7 @@ export class AgentPresets {
    * that gate refuses cannot arrive here; if one does, the gate was bypassed, and that is an
    * invariant violation rather than a launch to improvise.
    */
-  static reopenArgs(agent: SessionRecordAgent, cli?: string): string[] {
+  static reopenArgs(agent: SessionRecordAgent, cli?: string, cwd?: string): string[] {
     const problem = AgentPresets.reopenProblem(agent)
     if (problem) throw new Error(`Refusing to build a reopen launch: ${problem}`)
     // `initialPrompt` is deliberately NOT carried: the conversation being resumed has already been
@@ -124,6 +124,7 @@ export class AgentPresets {
         nativeSessionId: agent.nativeSessionId,
         // A reopened merger or resolver keeps its rights; it never gains the person's.
         permission: agent.permission,
+        ...cwd === undefined ? {} : { cwd },
       },
       undefined,
       cli,
@@ -203,21 +204,6 @@ export class AgentPresets {
   }
 
   /**
-   * Whether this agent has NO print mode this build can judge, which is what the name says and
-   * what the answers mean: `claude` is false, `codex` and `antigravity` are true.
-   *
-   * Claude's `-p` prints the answer and exits, which is what the merge resolver is judged by. Codex
-   * has no equivalent this build knows of, and Antigravity is not wired as a headless resolver yet,
-   * so a conflict in those sessions takes the manual path from the start rather than launching
-   * something nothing can judge. When that changes, this is the one line that changes with it.
-   */
-  static headlessUnsupported(agentId: SessionAgentId): boolean {
-    if (agentId === 'claude' || agentId === 'antigravity') return false
-    else if (agentId === 'codex') return true
-    else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
-  }
-
-  /**
    * A configured line in the agent's own command syntax, and how to put it into the composer. A
    * leading `/` names a Claude or Antigravity command or skill, typed, because a bracketed paste
    * leaves it as pasted text. Codex answers "Unrecognized command" to a `/` it does not know and
@@ -234,7 +220,7 @@ export class AgentPresets {
   private static oneShotArgsOf(agentId: SessionAgentId): string[] {
     if (agentId === 'claude' || agentId === 'antigravity') return ['-p']
     else if (agentId === 'codex')
-      throw new Error('Codex has no print mode this build can judge; see headlessUnsupported')
+      throw new Error('Codex has no print mode this build can judge; its headless work runs as an agent task')
     else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
   }
 
@@ -284,6 +270,16 @@ export class AgentPresets {
   }
 
   /**
+   * Whether this agent's CLI forks a conversation on launch. An agent whose CLI cannot fork
+   * forks the stored conversation before the session exists and resumes that fork id.
+   */
+  static forksInCli(agentId: SessionAgentId): boolean {
+    if (agentId === 'claude' || agentId === 'codex') return true
+    else if (agentId === 'antigravity') return false
+    else throw new Error(`Unknown agent: ${JSON.stringify(agentId satisfies never)}`)
+  }
+
+  /**
    * Only Claude accepts an id chosen before the conversation exists, so only Claude gets one minted -
    * for a fresh conversation and for a fork alike, both of which start a conversation that does not
    * exist yet. `resume` and `continue` join one that does.
@@ -318,7 +314,9 @@ export class AgentPresets {
     else if (agent.mode === 'continue')
       return ['resume', '--last']
     else if (agent.mode === 'resume')
-      return agent.nativeSessionId ? ['resume', agent.nativeSessionId] : ['resume', '--last']
+      return agent.nativeSessionId
+        ? ['resume', agent.nativeSessionId, ...agent.cwd ? ['-C', agent.cwd] : []]
+        : ['resume', '--last']
     else if (agent.mode === 'fork')
       return agent.forkParentId ? ['fork', agent.forkParentId] : ['fork', '--last']
     else

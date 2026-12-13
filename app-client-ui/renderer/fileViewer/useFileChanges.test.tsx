@@ -116,9 +116,9 @@ describe("app-client-ui/renderer/fileViewer/useFileChanges", () =>
 
     await settle(lists[0], listAnswer(snapshotOf("snapshot-1", "group-1", "cursor-1")))
 
-    expect(read().snapshot?.snapshotId).to.equal("snapshot-1")
-    expect(read().nextCursor).to.equal("cursor-1")
-    expect(read().loading).to.equal(false)
+    expect(read().snapshot?.snapshotId).toBe("snapshot-1")
+    expect(read().nextCursor).toBe("cursor-1")
+    expect(read().loading).toBe(false)
   })
 
   /**
@@ -143,8 +143,8 @@ describe("app-client-ui/renderer/fileViewer/useFileChanges", () =>
       value: { ok: true, value: { groups: [groupOf("stale-group")], nextCursor: "cursor-stale" } },
     })
 
-    expect(read().groups.map((group) => group.groupId)).to.deep.equal(["group-2"])
-    expect(read().nextCursor).to.equal("cursor-2")
+    expect(read().groups.map((group) => group.groupId)).toStrictEqual(["group-2"])
+    expect(read().nextCursor).toBe("cursor-2")
     expect(read().loadingMore).toBe(false)
   })
 
@@ -159,8 +159,8 @@ describe("app-client-ui/renderer/fileViewer/useFileChanges", () =>
       value: { ok: true, value: { groups: [groupOf("group-2")], nextCursor: null } },
     })
 
-    expect(read().groups.map((group) => group.groupId)).to.deep.equal(["group-1", "group-2"])
-    expect(read().nextCursor).to.equal(null)
+    expect(read().groups.map((group) => group.groupId)).toStrictEqual(["group-1", "group-2"])
+    expect(read().nextCursor).toBe(null)
   })
 
   it("renews already loaded history pages with tokens from the fresh snapshot", async () =>
@@ -195,10 +195,10 @@ describe("app-client-ui/renderer/fileViewer/useFileChanges", () =>
     expect(lists).toHaveLength(2)
 
     await settle(lists[0], listAnswer(snapshotOf("abandoned", "group-1", "cursor-1")))
-    expect(read().snapshot).to.equal(null)
+    expect(read().snapshot).toBe(null)
 
     await settle(lists[1], listAnswer(snapshotOf("current", "group-2", "cursor-2")))
-    expect(read().snapshot?.snapshotId).to.equal("current")
+    expect(read().snapshot?.snapshotId).toBe("current")
   })
   it("reloads an expired history snapshot through its injected owner", async () =>
   {

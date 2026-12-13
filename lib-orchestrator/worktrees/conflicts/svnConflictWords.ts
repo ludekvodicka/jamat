@@ -80,6 +80,15 @@ export class SvnConflictWords {
     }
   }
 
+  /** A saved side the person may put back over a merger's decision (D16), as the Override menu names it. */
+  static sideLabelOf(side: 'mine' | 'incoming'): string {
+    switch (side) {
+      case 'mine': return 'Keep mine'
+      case 'incoming': return 'Take incoming'
+      default: throw new Error(`Unknown conflict side: ${JSON.stringify(side satisfies never)}`)
+    }
+  }
+
   /** The result lines of what Jamat's rules settled: one FIXED line per path, at most 20, then where the saved copies are. */
   static fixedLinesOf(fixed: readonly SvnActionFixed[], savedDir: string): string[] {
     if (fixed.length === 0) return []

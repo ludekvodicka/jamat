@@ -41,8 +41,8 @@ describe('lib-orchestrator/fileChangesManager/listing/fileChangesListing', () =>
       vcsEntries: [],
       logGroups: groups,
     })
-    expect(without.map((item) => item.entry.displayPath)).to.deep.equal(['src', 'src/file.ts'])
-    expect(without.at(-1)?.entry).to.deep.include({ location: 'workspace', sources: ['chat'] })
+    expect(without.map((item) => item.entry.displayPath)).toStrictEqual(['src', 'src/file.ts'])
+    expect(without.at(-1)?.entry).toEqual(expect.objectContaining({ location: 'workspace', sources: ['chat'] }))
 
     // With a VCS that reported nothing, the same mutation is dropped: a file written and reverted
     // is not a change, and the status is what knows that.
@@ -52,7 +52,7 @@ describe('lib-orchestrator/fileChangesManager/listing/fileChangesListing', () =>
       vcsEntries: [],
       logGroups: groups,
     })
-    expect(withVcs).to.deep.equal([])
+    expect(withVcs).toStrictEqual([])
   })
 
   /*
@@ -77,12 +77,12 @@ describe('lib-orchestrator/fileChangesManager/listing/fileChangesListing', () =>
     })
 
     const renamed = listed.find((item) => item.entry.nodeKind === 'file')
-    expect(renamed?.entry).to.deep.include({
+    expect(renamed?.entry).toEqual(expect.objectContaining({
       displayPath: 'src/new.ts',
       previousDisplayPath: 'src/old.ts',
       // The absolute form is still there, because a caller that has to reach the file needs it.
       previousPath: 'Q:/Project/src/old.ts',
-    })
+    }))
   })
 
   it('keeps VCS authoritative, attributes chat, adds external files and directory rows', async () => {
@@ -172,8 +172,8 @@ describe('lib-orchestrator/fileChangesManager/listing/fileChangesListing', () =>
       warnings,
     })
 
-    expect(items).to.have.length(FileChangesLimits.listingEntriesMax)
-    expect(warnings).to.have.length(1)
-    expect(warnings[0]).to.contain('cut at')
+    expect(items).toHaveLength(FileChangesLimits.listingEntriesMax)
+    expect(warnings).toHaveLength(1)
+    expect(warnings[0]).toContain('cut at')
   })
 })

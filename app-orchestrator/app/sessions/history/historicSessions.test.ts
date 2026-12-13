@@ -15,6 +15,7 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
       listProjectSessions,
     }, {
       localHistory: vi.fn(),
+      favoriteRecords: vi.fn(),
       historyReferences: async () => ({ ok: true, value: { references: [
         { sessionId: 'local', agentId: 'codex', nativeSessionId: 'native-0', title: '014 - Local title', titleParts: { number: '014', name: 'Local title' }, life: 'ended', endedAt: 5_000 },
         { sessionId: 'running', agentId: 'codex', nativeSessionId: 'native-1', title: '015 - Still running', titleParts: { number: '015', name: 'Still running' }, life: 'live', endedAt: null },
@@ -39,7 +40,7 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
     const history = new HistoricSessions({
       listProjects: async () => ({ ok: true, value: { projects: [], entries: [], virtualFolders: [], truncated: false, available: true } }),
       listProjectSessions,
-    }, { historyReferences: vi.fn(), localHistory: vi.fn() }, { read: vi.fn() })
+    }, { historyReferences: vi.fn(), localHistory: vi.fn(), favoriteRecords: vi.fn() }, { read: vi.fn() })
     expect(await history.project('root', 'Missing')).toMatchObject({ ok: false, code: 'project-not-found' })
     expect(listProjectSessions).not.toHaveBeenCalled()
   })
@@ -55,7 +56,7 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
     const history = new HistoricSessions({
       listProjects: async () => ({ ok: true, value: { projects: [{ name: 'App', path: 'Q:/Apps/App', lastActivity: null }], entries: [], virtualFolders: [], truncated: false, available: true } }),
       listProjectSessions: async () => ({ ok: true, value: { claude: [], codex: [], merged: rows } }),
-    }, { historyReferences, localHistory: vi.fn() }, { read })
+    }, { historyReferences, localHistory: vi.fn(), favoriteRecords: vi.fn() }, { read })
     const result = await history.project('root', 'App', 1_000)
     if (!result.ok) throw new Error(result.detail)
     expect(result.value.map((row) => row.nativeSessionId)).toEqual(['boundary', 'recent'])
@@ -73,13 +74,14 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
 
   it('reads AppJamat records without project discovery or transcripts and merges duplicate conversations', async () => {
     const entry = {
+      sessionId: 's-1',
       category: { id: 'root', label: 'Root', path: 'Q:/Apps' },
       project: { kind: 'project' as const, categoryId: 'root', projectName: 'App', projectPath: 'Q:/Apps/App' },
       agentId: 'codex' as const, nativeSessionId: 'native', title: 'Live title', model: 'saved-model',
       createdAt: 100, lastActivity: 1_000, endedAt: null, active: true,
     }
     const projects = { listProjects: vi.fn(), listProjectSessions: vi.fn() }
-    const sessions = { historyReferences: vi.fn(), localHistory: vi.fn(async () => [
+    const sessions = { historyReferences: vi.fn(), favoriteRecords: vi.fn(), localHistory: vi.fn(async () => [
       entry,
       { ...entry, title: 'Ended title', createdAt: 10, lastActivity: 1_100, endedAt: 1_200, active: false },
       { ...entry, agentId: 'claude' as const, title: 'Other provider', active: false },
@@ -111,6 +113,7 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
     const day = 24 * 60 * 60 * 1000
     const now = 100 * day
     const base = {
+      sessionId: 's-null',
       category: { id: 'root', label: 'Root', path: 'Q:/Apps' },
       project: { kind: 'project' as const, categoryId: 'root', projectName: 'App', projectPath: 'Q:/Apps/App' },
       agentId: 'claude' as const,
@@ -121,6 +124,7 @@ describe('app-client-ui/app/sessions/history/historicSessions', () => {
       { listProjects: vi.fn(), listProjectSessions: vi.fn() },
       {
         historyReferences: vi.fn(),
+        favoriteRecords: vi.fn(),
         localHistory: vi.fn(async () => [
           { ...base, nativeSessionId: 'recent-null-input', title: 'CLI session', createdAt: now - 2 * day, lastActivity: null, endedAt: now - 3_600_000 },
           { ...base, nativeSessionId: 'old-null-input', title: 'Old CLI session', createdAt: now - 11 * day, lastActivity: null, endedAt: now - 10 * day },

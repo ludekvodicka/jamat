@@ -420,6 +420,18 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
     expect(parsed?.sessions[1]?.automationState).toBe('completed')
   })
 
+  it('drops a malformed ticket facet of a peer session and keeps the session and a valid facet', () => {
+    const facet = { tickets: [{ tracker: 'svntea-1', project: 'applications/Jamat', ticket: '114' }], stage: 'implement', group: 'tickets:0123456789abcdef', plan: { path: 'p.md', ticket: 'T1' } }
+    const value = snapshot([
+      session({ sessionId: 'a', ticket: { ...facet, tickets: 'x' } }),
+      session({ sessionId: 'b', ticket: facet }),
+    ])
+    const parsed = SessionsSnapshotValidation.parse(value)
+    expect(parsed?.sessions.map((entry) => entry.sessionId)).toEqual(['a', 'b'])
+    expect(parsed?.sessions[0]).not.toHaveProperty('ticket')
+    expect(parsed?.sessions[1]?.ticket).toEqual(facet)
+  })
+
   it('keeps a requested run and its link', () => {
     const run = {
       runId: 'r', phase: 'inner', scriptId: 'requested', name: 'tests', title: 'tests', state: 'failed',

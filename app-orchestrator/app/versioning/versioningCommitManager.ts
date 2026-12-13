@@ -32,6 +32,9 @@ import type { NotifySource, PendingNotify } from '../../../lib-orchestrator/sess
 import { SessionLimits } from '../../../lib-orchestrator/sessionManager/sessionLimits'
 import { CommitPrefix, type CommitPrefixOfRoot } from '../../../lib-orchestrator/worktrees/worktreeFinish'
 import type { VersioningCommitMessageStore } from './versioningCommitMessageStore'
+import type { CommitActionsRunner } from './commitActionsRunner'
+import type { FinishEnding } from '../../../lib-orchestrator/worktrees/worktreeExecution'
+import type { CommitAction } from '../../../lib-orchestrator/versioning/commitActions'
 
 export interface VersioningCommitManagerDeps {
   workflow?: VersioningWorkflowPort
@@ -40,7 +43,9 @@ export interface VersioningCommitManagerDeps {
   externalDiff?: import('./externalDiffLauncher').ExternalDiffLauncher['launch']
   interactions?: Pick<ReviewInteractionAccess, 'isActive'>
   reviews?: Pick<VersioningReviewStore, 'read' | 'save'>
-  messages: Pick<VersioningCommitMessageStore, 'read' | 'save' | 'remove'>
+  messages: Pick<VersioningCommitMessageStore, 'read' | 'save' | 'remove' | 'actionsOf' | 'setActions' | 'seed' | 'seedsShownAt' | 'clearActions' | 'endingOf' | 'setEnding'>
+  /** Validates a proposal's commit actions and runs them after the commit; absent: proposals carry none. */
+  actions?: Pick<CommitActionsRunner, 'validate' | 'committed'>
   sessions: Pick<SessionManager, 'workingContext' | 'worktreeAt'> & Partial<Pick<SessionManager, 'proposeWorktreeReady' | 'snapshot'>>
   vcsStatus: Pick<VcsStatusView, 'detect'>
   fileAccess(ownerId: string, snapshotId: string, fileId: string): FileChangesFileAccessResult
@@ -99,7 +104,8 @@ type CancelResult = RemoteControlStepResult<RemoteControlCommitStatusDto>
 export type VersioningCommitProposeResult =
   /** `findings` are the review's hints on the stored text; none of them stops the proposal. */
   | { ok: true; scopeRoot: string; findings?: string[] }
-  | { ok: false; code: 'message-empty' | 'message-too-long' | 'no-working-copy' | 'message-edited' | 'message-prefix' | 'busy'; detail: string }
+  | { ok: false; code: 'message-empty' | 'message-too-long' | 'no-working-copy' | 'message-edited' | 'message-prefix' | 'busy' | 'invalid-actions'
+    detail: string }
 
 type TargetSets = { named: PathSet; subtrees: PathSet; checkedNamed: PathSet; checkedSubtrees: PathSet }
 
@@ -266,11 +272,29 @@ export class VersioningCommitManager {
    * way the split keeps a proposal, and nothing opens. An open split of that scope shows it at once.
    * A message a person wrote there wins, as it wins over every proposal.
    */
-  async propose(sessionId: string, directory: string, message: string): Promise<VersioningCommitProposeResult> {
+  /**
+   * `actions`, when given, replace the commit actions of the proposal, each checked; each is checked by
+   * the handler of its kind before anything is stored. Without them the proposal keeps its actions.
+   */
+  private keepActions(scope: { sessionId: string; vcs: 'svn'; scopeRoot: string }, actions: readonly CommitAction[],
+    open: Draft | undefined, finish: Draft | undefined): boolean {
+    const rows = actions.map((action) => ({ action, checked: true }))
+    const stored = this.deps.messages.setActions(scope.sessionId, scope.scopeRoot, rows)
+      || (open !== undefined && this.deps.messages.save(open.dto) && this.deps.messages.setActions(scope.sessionId, scope.scopeRoot, rows))
+    if (!stored) return false
+    if (open !== undefined) this.bump(open)
+    if (finish !== undefined && finish !== open) this.bump(finish)
+    return true
+  }
+
+  async propose(sessionId: string, directory: string, message: string, actions?: readonly unknown[], ending?: FinishEnding): Promise<VersioningCommitProposeResult> {
     const proposed = VersioningCommitMessage.normalize(message)
     if (!proposed.trim()) return { ok: false, code: 'message-empty', detail: 'The proposed commit message is empty' }
     if (proposed.length > VersioningCommitLimits.messageMaxCharactersConst)
       return { ok: false, code: 'message-too-long', detail: `The commit message is limited to ${VersioningCommitLimits.messageMaxCharactersConst} characters` }
+    const validated = actions === undefined ? undefined : this.deps.actions?.validate(actions)
+      ?? { ok: false as const, detail: 'This client runs no commit actions' }
+    if (validated !== undefined && !validated.ok) return { ok: false, code: 'invalid-actions', detail: validated.detail }
     const workingCopy = await this.workingCopyOf(directory, 'svn')
     if (workingCopy === null) return { ok: false, code: 'no-working-copy', detail: `${directory} is not inside an SVN working copy` }
     const scopeRoot = workingCopy.scopeRoot
@@ -287,8 +311,12 @@ export class VersioningCommitManager {
     // edit that left a field empty: Mirabia 113 refused a proposal into an empty row (2026-10-30).
     const field = row !== undefined && this.deps.workflow?.separateMessages?.(finish!.dto) === true ? row : undefined
     const kept = field === undefined ? open?.dto ?? this.deps.messages.read(scope) : undefined
-    if (field !== undefined ? SvnCommitMessageCheck.personMessage(field.message, field.source) : kept !== undefined && VersioningCommitManager.personEdited(kept))
-      return { ok: false, code: 'message-edited', detail: `A person already wrote the commit message for ${scopeRoot}; the proposal was not stored` }
+    if (field !== undefined ? SvnCommitMessageCheck.personMessage(field.message, field.source) : kept !== undefined && VersioningCommitManager.personEdited(kept)) {
+      // The person's text wins, but the worker's actions still belong to this root's commit (plan 001e F3).
+      const actionsKept = validated !== undefined && this.keepActions(scope, validated.actions, open, finish)
+      return { ok: false, code: 'message-edited', detail: `A person already wrote the commit message for ${scopeRoot}; the proposal was not stored`
+        + (validated === undefined ? '' : actionsKept ? '; its commit actions were kept' : '; its commit actions could not be kept') }
+    }
     if (open?.dto.phase.kind === 'running' || finish?.dto.phase.kind === 'running')
       return { ok: false, code: 'busy', detail: `A commit of ${scopeRoot} is running; propose again after it` }
     // The same rule Publish applies, answered while the worker can still correct it. Before the
@@ -308,6 +336,10 @@ export class VersioningCommitManager {
       open.dto.messageAt = this.now()
       if (!this.deps.messages.save(open.dto)) throw new Error('The commit message could not be saved')
     }
+    if (validated !== undefined && !this.deps.messages.setActions(sessionId, scopeRoot, validated.actions.map((action) => ({ action, checked: true }))))
+      throw new Error('The commit actions could not be saved')
+    if (ending !== undefined && !this.deps.messages.setEnding(sessionId, scopeRoot, ending))
+      throw new Error('The proposed Finish ending could not be saved')
     // The field shows the proposal the Finish publishes, not an older one the review was prepared with.
     if (finish !== undefined) finish.dto.repositories = this.repositoryMessagesOf(finish, scopeRoot, proposed, 'agent-proposal')
     if (open !== undefined) this.bump(open)
@@ -327,16 +359,74 @@ export class VersioningCommitManager {
       { url: detection.scopeUrl, relativeUrl: detection.repositoryPathPrefix })
   }
 
+  /**
+   * Actions a session's Finish starts with, each checked, before any message: the review of the
+   * working copy that holds `directory` lists them until a proposal names their kind.
+   */
+  seed(sessionId: string, directory: string, actions: readonly unknown[]): { ok: true; seeded: number } | { ok: false; code: 'invalid-actions'; detail: string } {
+    const validated = this.deps.actions?.validate(actions) ?? { ok: false as const, detail: 'This client runs no commit actions' }
+    if (!validated.ok) return { ok: false, code: 'invalid-actions', detail: validated.detail }
+    if (!this.deps.messages.seed(sessionId, directory, validated.actions, this.now())) throw new Error('The commit actions could not be saved')
+    return { ok: true, seeded: validated.actions.length }
+  }
+
   /** The message kept for the session's whole working copy at `scopeRoot`, or null when there is none to use. */
   proposalOf(sessionId: string, scopeRoot: string): string | null {
     const saved = this.deps.messages.read({ sessionId, vcs: 'svn', scopeRoot })
     return saved === undefined || !saved.message.trim() ? null : saved.message
   }
 
-  /** A Finish committed the worktree at `scopeRoot`, so the message kept for it there has served. */
-  forgetProposal(sessionId: string, scopeRoot: string): void {
+  /** The Finish ending proposed for the session's whole working copy at `scopeRoot`, or null. */
+  proposalEndingOf(sessionId: string, scopeRoot: string): FinishEnding | null {
+    return this.deps.messages.endingOf(sessionId, scopeRoot)
+  }
+
+  /**
+   * A Finish committed the worktree at `scopeRoot`, so the message kept for it there has served; the
+   * proposal's checked commit actions run with the revisions that root received. With `ending: 'continue'`,
+   * `ticket.close` is deferred until the person confirms the test in the main copy (D11).
+   */
+  forgetProposal(sessionId: string, scopeRoot: string, committed?: { revisions: readonly string[]; finishRevisions?: readonly string[]; ending?: FinishEnding }): void {
+    if (committed !== undefined) this.settleActions(sessionId, scopeRoot, committed.revisions, true, committed.finishRevisions, committed.ending)
     if (!this.deps.messages.remove({ sessionId, vcs: 'svn', scopeRoot }))
       throw new Error('The commit message could not be removed')
+  }
+
+  /** A Finish landed only part of its commits: the actions wait for Run, and the message stays for the rest. */
+  proposalUnproven(sessionId: string, scopeRoot: string): void {
+    this.settleActions(sessionId, scopeRoot, [], false)
+  }
+
+  /**
+   * Moves the proposal's checked actions into a run record before they leave the proposal, so a
+   * replayed step finds them recorded instead of running them again. A commit that already happened
+   * never fails because its actions could not be recorded: they stay with the proposal.
+   */
+  private settleActions(sessionId: string, scopeRoot: string, revisions: readonly string[], proven: boolean,
+    finishRevisions: readonly string[] = revisions, ending?: FinishEnding): void {
+    const actions = this.deps.messages.actionsOf(sessionId, scopeRoot)
+    if (actions.length === 0 || this.deps.actions === undefined) return
+    try {
+      const seeded = new Set(this.deps.messages.seedsShownAt(sessionId, scopeRoot).map((entry) => entry.action.id))
+      const deferred = proven && ending === 'continue'
+        ? actions.filter((entry) => entry.action.kind === 'ticket.close')
+        : []
+      const immediate = deferred.length === 0
+        ? actions
+        : actions.filter((entry) => entry.action.kind !== 'ticket.close')
+      if (deferred.length > 0) {
+        const closeRevisions = finishRevisions.length > 0 ? finishRevisions : revisions
+        this.deps.actions.committed({ sessionId, root: scopeRoot, revisions: closeRevisions, proven, defer: 'waiting for test confirmation' }, deferred)
+      }
+      // A seed is the post-action of the whole Finish: a root that received no revision (the change went to a mount) runs it with the Finish's.
+      if (immediate.length > 0) {
+        if (proven && revisions.length === 0 && finishRevisions.length > 0 && seeded.size > 0) {
+          this.deps.actions.committed({ sessionId, root: scopeRoot, revisions, proven }, immediate.filter((entry) => !seeded.has(entry.action.id)))
+          this.deps.actions.committed({ sessionId, root: scopeRoot, revisions: finishRevisions, proven }, immediate.filter((entry) => seeded.has(entry.action.id)))
+        } else this.deps.actions.committed({ sessionId, root: scopeRoot, revisions, proven }, immediate)
+      }
+      this.deps.messages.clearActions(sessionId, scopeRoot)
+    } catch { /* kept with the proposal; see above */ }
   }
 
   /**
@@ -1078,6 +1168,8 @@ export class VersioningCommitManager {
       const revision = completed.map((item) => item.revision).join(', ')
       const output = completed.map((item) => groups.length === 1 ? item.output : `${item.scope}: ${item.revision}\n${item.output}`).join('\n\n')
       draft.dto.phase = { kind: 'done', revision, output, finishedAt: this.now() }
+      // The proposal is the whole working copy's entry; a review opened with paths keys its own message apart.
+      if (draft.dto.vcs === 'svn') this.settleActions(draft.dto.sessionId, draft.dto.scopeRoot, completed.map((item) => item.revision), true)
       this.deps.messages.remove(draft.dto)
       this.bump(draft)
       this.svnSettled(draft, completed)
@@ -1229,8 +1321,10 @@ export class VersioningCommitManager {
       try { await opened.closed }
       finally { draft.externalReview = 'closed'; this.bump(draft) }
       // TortoiseSVN does not say whether it committed; the cleanup reads the worktree before it removes anything.
-      if (draft.dto.vcs === 'svn')
+      if (draft.dto.vcs === 'svn') {
+        this.settleActions(draft.dto.sessionId, draft.dto.scopeRoot, [], false)
         this.deps.committed?.({ sessionId: draft.dto.sessionId, scopes: [{ scopeRoot: draft.dto.scopeRoot, revision: null }], paths: [] })
+      }
       return { ok: true }
     } catch (error) {
       if (draft.externalReview === 'running') { draft.externalReview = 'closed'; this.bump(draft) }

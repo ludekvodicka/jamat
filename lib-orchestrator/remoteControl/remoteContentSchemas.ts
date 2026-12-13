@@ -43,6 +43,7 @@ export class RemoteContentSchemas {
     z.strictObject({ kind: z.literal('directory-at'), path }),
     z.strictObject({ kind: z.enum(['directory-entry', 'open-entry']), directoryId: id, entryId: id }),
     z.strictObject({ kind: z.literal('parent-directory'), directoryId: id }),
-    z.strictObject({ kind: z.literal('relative'), documentId: id, reference: path }),
+    z.strictObject({ kind: z.enum(['relative', 'relative-text']), documentId: id, reference: path }),
+    z.strictObject({ kind: z.literal('save'), documentId: id, baseVersion: id, text: z.string() }),
   ])
 }

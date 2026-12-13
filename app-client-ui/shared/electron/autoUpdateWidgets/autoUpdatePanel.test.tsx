@@ -1,5 +1,4 @@
-import { describe, it } from "vitest";
-import { expect } from "chai";
+import { expect, describe, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { DtoAutoUpdateStatus } from "../autoUpdate/common/autoUpdate.dto";
 import { AutoUpdateView } from "../autoUpdate/common/autoUpdateView";
@@ -18,28 +17,28 @@ describe("electron/autoUpdateWidgets/AutoUpdatePanel", () =>
   it("renders nothing while closed", () =>
   {
     const update = controller({ running: "1.0.0", mode: "automatic", releasePage: true, state: { kind: "ready", release } });
-    expect(renderToStaticMarkup(<AutoUpdatePanel update={update} open={false} onClose={() => undefined} />)).to.equal("");
+    expect(renderToStaticMarkup(<AutoUpdatePanel update={update} open={false} onClose={() => undefined} />)).toBe("");
   });
 
   it("shows the release, escaped notes and the ready actions", () =>
   {
     const update = controller({ running: "1.0.0", mode: "automatic", releasePage: true, state: { kind: "ready", release } });
     const html = renderToStaticMarkup(<AutoUpdatePanel update={update} open={true} onClose={() => undefined} />);
-    expect(html).to.contain("Version 2.0.0 ready");
-    expect(html).to.contain("Version 2 (2026-10-01)");
-    expect(html).to.contain("Fixed &lt;b&gt;bold&lt;/b&gt; text");
-    expect(html).to.contain("Restart and install");
-    expect(html).to.contain("View on GitHub");
-    expect(html).to.not.contain("Check now");
+    expect(html).toContain("Version 2.0.0 ready");
+    expect(html).toContain("Version 2 (2026-10-01)");
+    expect(html).toContain("Fixed &lt;b&gt;bold&lt;/b&gt; text");
+    expect(html).toContain("Restart and install");
+    expect(html).toContain("View on GitHub");
+    expect(html).not.toContain("Check now");
   });
 
   it("offers Check now without a release link when there is no release page", () =>
   {
     const update = controller({ running: "1.0.0", mode: "automatic", releasePage: false, state: { kind: "current", checkedAt: 1 } });
     const html = renderToStaticMarkup(<AutoUpdatePanel update={update} open={true} onClose={() => undefined} />);
-    expect(html).to.contain("Check now");
-    expect(html).to.not.contain("View on GitHub");
-    expect(html).to.not.contain("auto-update-notes");
-    expect(html).to.contain("Close");
+    expect(html).toContain("Check now");
+    expect(html).not.toContain("View on GitHub");
+    expect(html).not.toContain("auto-update-notes");
+    expect(html).toContain("Close");
   });
 });

@@ -21,7 +21,7 @@ describe('lib-orchestrator/terminalDetector/register/openedPathsStore', () => {
   }
 
   it('reads a missing file as an empty register', () => {
-    expect(OpenedPathsStore.load(registerFile(), () => undefined).entries()).to.deep.equal([])
+    expect(OpenedPathsStore.load(registerFile(), () => undefined).entries()).toStrictEqual([])
   })
 
   it('lands a burst of saves as the latest register', async () => {
@@ -30,9 +30,8 @@ describe('lib-orchestrator/terminalDetector/register/openedPathsStore', () => {
     for (let index = 1; index <= 5; index++)
       store.save(Array.from({ length: index }, (_, at) => ({ path: `E:\\f${at}.md`, kind: 'file' as const, openedAt: at })))
 
-    await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).to.have.length(5))
-    expect(OpenedPathsStore.load(file, () => undefined).entries()[4])
-      .to.deep.equal({ path: 'E:\\f4.md', kind: 'file', openedAt: 4 })
+    await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).toHaveLength(5))
+    expect(OpenedPathsStore.load(file, () => undefined).entries()[4]).toStrictEqual({ path: 'E:\\f4.md', kind: 'file', openedAt: 4 })
   })
 
   it('never writes over a register it could not read', async () => {
@@ -40,15 +39,15 @@ describe('lib-orchestrator/terminalDetector/register/openedPathsStore', () => {
     const reports: string[] = []
     OpenedPathsStore.load(file, () => undefined)
       .save([{ path: 'E:\\a.md', kind: 'file', openedAt: 1 }])
-    await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).to.have.length(1))
+    await vi.waitFor(() => expect(OpenedPathsStore.load(file, () => undefined).entries()).toHaveLength(1))
     const damaged = JSON.stringify({ schemaVersion: 1, paths: [{ path: 'E:\\a.md', kind: 'symlink', openedAt: 1 }] })
     writeFileSync(file, damaged, 'utf8')
 
     const store = OpenedPathsStore.load(file, (message) => reports.push(message))
-    expect(store.entries()).to.deep.equal([])
+    expect(store.entries()).toStrictEqual([])
     store.save([{ path: 'E:\\b.md', kind: 'file', openedAt: 2 }])
 
-    await vi.waitFor(() => expect(reports).to.have.length(1))
-    expect(readFileSync(file, 'utf8')).to.equal(damaged)
+    await vi.waitFor(() => expect(reports).toHaveLength(1))
+    expect(readFileSync(file, 'utf8')).toBe(damaged)
   })
 })

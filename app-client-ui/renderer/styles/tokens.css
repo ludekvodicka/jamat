@@ -20,12 +20,21 @@
 
   --color-accent: #4fc1ff;
   --color-accent-strong: #1e7cc4;
+  --color-accent-tint: rgba(79, 193, 255, 0.12);
+  --color-accent-border: rgba(79, 193, 255, 0.42);
 
   --color-ok: #23d18b;
+  --color-ok-tint: rgba(35, 209, 139, 0.14);
+  --color-ok-border: rgba(35, 209, 139, 0.4);
   --color-idle: var(--color-accent);
   --color-attention: #e5b567;
+  --color-attention-tint: rgba(229, 181, 103, 0.14);
+  --color-attention-border: rgba(229, 181, 103, 0.45);
   --color-warn: #f0a58a;
   --color-danger: #f14c4c;
+  --color-danger-tint: rgba(241, 76, 76, 0.12);
+  --color-danger-border: rgba(241, 76, 76, 0.45);
+  --color-neutral-tint: rgba(139, 160, 181, 0.15);
 
   /* The bot state chips (outline and text), bright enough to read on a coloured dark row. */
   --automation-working: var(--color-accent);
@@ -97,6 +106,24 @@
   --color-text-4: #8ba0b5;
   /* decoration and disabled ONLY: below AA, so it never carries information on its own */
   --color-text-5: #697f95;
+
+  /* CodeMirror editor syntax highlighting and surface chrome (dark palette). */
+  --syntax-keyword: #c586c0;
+  --syntax-string: #ce9178;
+  --syntax-number: #b5cea8;
+  --syntax-comment: #6a9955;
+  --syntax-type: #4ec9b0;
+  --syntax-function: #dcdcaa;
+  --syntax-variable: #9cdcfe;
+  --syntax-property: #9cdcfe;
+  --syntax-operator: #d4d4d4;
+  --syntax-heading: #569cd6;
+  --syntax-tag: #569cd6;
+  --syntax-attribute: #9cdcfe;
+  --syntax-meta: #c586c0;
+  --syntax-invalid: var(--color-danger);
+  --editor-gutter-bg: var(--color-surface-sunken);
+  --editor-active-line: rgba(255, 255, 255, 0.04);
 
   --size-statusbar: 24px;
   /* Sidebar chrome only. The widths themselves live in SidebarsState, because the clamp that

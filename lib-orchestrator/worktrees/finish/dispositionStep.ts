@@ -2,6 +2,7 @@ import { join } from 'node:path'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
 import type { WorktreeRemovalPermit } from '../removal/worktreeRemovalPermit'
+import type { FinishEnding } from '../worktreeExecution'
 
 export class DispositionStep {
   private readonly records: SessionRecordsStore
@@ -9,16 +10,22 @@ export class DispositionStep {
 
   constructor(records: SessionRecordsStore, svn: DispositionStep['svn']) { this.records = records; this.svn = svn }
 
-  async run(sessionId: string, savedDirectory: string, keepWorktree = false): Promise<WorktreeRemovalPermit | null> {
+  async run(sessionId: string, savedDirectory: string, ending: FinishEnding = 'remove'): Promise<WorktreeRemovalPermit | null> {
     const record = this.records.get(sessionId)
     const state = record?.worktreeLifecycle
     if (record?.worktree === undefined || state?.step !== 'disposing' || !state.verified?.length
       && !(state.approvedAt !== undefined && state.review?.selection.length === 0))
       throw new Error('Dispositions require verified publication or an approved empty selection')
-    if (keepWorktree) {
-      await this.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
-        ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1, phase: 'kept', step: undefined, wait: undefined } })
-      return null
+    switch (ending) {
+      case 'keep': {
+        // As a Keep leaves it (`WorktreeTransitions`): the next Finish of the kept worktree prepares and approves again.
+        await this.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
+          ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1, phase: 'kept', step: undefined, wait: undefined,
+            preparation: undefined, approvedAt: undefined, update: undefined, updateFailure: undefined } })
+        return null
+      }
+      case 'remove': case 'continue': break
+      default: throw new Error(`Unknown Finish ending: ${JSON.stringify(ending satisfies never)}`)
     }
     const root = record.worktree.worktreePath
     const baseline = { ...record.worktree.setupBaseline?.hashes, ...state.checkBaseline }

@@ -42,6 +42,11 @@ export interface AntigravityLoginsDeps {
   runningSessionCount(): number
   reopenableSessionCount?(): number
   stopRunningSessions?: () => Promise<{ stopped: readonly AntigravityStoppedSession[]; failed: readonly string[] }>
+  /**
+   * Ends every running agy agent task before a credential write, on every switch and clear: a live
+   * `agy` writes its old token back. A task is cancelled, never reopened, so it is not a stopped session.
+   */
+  cancelRunningTasks?: () => Promise<void>
   reopenSessions?: (sessions: readonly AntigravityStoppedSession[]) => Promise<AntigravitySwitchResult>
   rates?: () => readonly RateAccountState[]
   resetRates?: (switchedAt: number) => void
@@ -66,6 +71,7 @@ export class AntigravityLogins {
   private readonly runningSessionCount: () => number
   private readonly reopenableSessionCount: () => number
   private readonly stopRunningSessions: (() => Promise<{ stopped: readonly AntigravityStoppedSession[]; failed: readonly string[] }>) | undefined
+  private readonly cancelRunningTasks: () => Promise<void>
   private readonly reopenSessions: ((sessions: readonly AntigravityStoppedSession[]) => Promise<AntigravitySwitchResult>) | undefined
   private readonly rates: (() => readonly RateAccountState[]) | undefined
   private readonly resetRates: ((switchedAt: number) => void) | undefined
@@ -92,6 +98,7 @@ export class AntigravityLogins {
     this.runningSessionCount = deps.runningSessionCount
     this.reopenableSessionCount = deps.reopenableSessionCount ?? (() => 0)
     this.stopRunningSessions = deps.stopRunningSessions
+    this.cancelRunningTasks = deps.cancelRunningTasks ?? (async () => {})
     this.reopenSessions = deps.reopenSessions
     this.rates = deps.rates
     this.resetRates = deps.resetRates
@@ -221,6 +228,7 @@ export class AntigravityLogins {
       ])
       const previousActive = AntigravityLogins.resolveActiveSlotId(inspected, inspected.present ? observed.email : null)
       if (previousActive !== null) await this.captureCurrentQuota(cache, previousActive)
+      await this.cancelRunningTasks()
       await this.writeKeyring(() => this.keyring.clear())
       await this.deleteObservedIdentity()
       cache.switchedAt = this.now()
@@ -262,6 +270,7 @@ export class AntigravityLogins {
       const stopped = options?.reopenRunning && this.stopRunningSessions
         ? await this.stopRunningSessions()
         : { stopped: [] as readonly AntigravityStoppedSession[], failed: [] as readonly string[] }
+      await this.cancelRunningTasks()
       await this.writeKeyring(() => this.keyring.activate(slotId))
       if (slot.email !== null) await this.writeObservedIdentity(slot.email, slot.planTier)
       else await this.deleteObservedIdentity()

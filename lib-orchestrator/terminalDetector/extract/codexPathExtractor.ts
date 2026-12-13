@@ -7,11 +7,11 @@ import { TerminalPathExtractor, type PathCandidate, type PathResolveContext } fr
  */
 export class CodexPathExtractor extends TerminalPathExtractor {
   override resolve(token: string, context: PathResolveContext): PathCandidate[] {
-    const { path, line, column } = this.parse(token)
+    const { path, line, endLine, column } = this.parse(token)
     const normalized = path.replace(/\//g, '\\')
     const index = normalized.toLowerCase().indexOf('\\.codex\\')
     if (!normalized.startsWith('\\') || index === -1) return super.resolve(token, context)
     const rewritten = this.directPath(`~${normalized.slice(index)}`, null)
-    return rewritten === null ? [] : [{ kind: 'direct', path: rewritten, line, column }]
+    return rewritten === null ? [] : [{ kind: 'direct', path: rewritten, line, endLine, column }]
   }
 }

@@ -30,6 +30,8 @@ export interface RateStatusPorts {
 export function RateStatusItem(props: {
   agentId: RateAgentId
   accountId?: string
+  /** The model the session runs now, when read: a model on a quota route shows the route's pool. */
+  model?: string
   ports: RateStatusPorts
   store: SnapshotStore<RateMonitorSnapshot>
 }): React.JSX.Element
@@ -81,7 +83,7 @@ export function RateStatusItem(props: {
         <span className="jamat-rate__absent">usage …</span>
       </span>
     )
-  const reading = RateStatusModel.readingOf(state.snapshot, agentId, Date.now(), props.accountId)
+  const reading = RateStatusModel.readingOf(state.snapshot, agentId, Date.now(), props.accountId, props.model)
   // Held rather than read off `reading` inside the handler: a const is what keeps the narrowing.
   const usageUrl = reading.usageUrl
   return (

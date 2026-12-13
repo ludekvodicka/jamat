@@ -152,6 +152,7 @@ describe('projectPool', () => {
     const monthSeries = projectPool(samples, account, now, now + week, '28d')
     // Total spent across 3 weeks: 70 + 84 + 84 = 238% over (3 * 168 - 1)h.
     expect(monthSeries.burnPerHour).toBeCloseTo(238 / (3 * 168 - 1))
+    expect(projectPool(samples, account, now, now + week).burnPerHour).toBeCloseTo(monthSeries.burnPerHour)
   })
   it('ignores interleaved stale receipts from an earlier reset cycle in both last-reset and trailing burns', () => {
     const week = 168 * hour

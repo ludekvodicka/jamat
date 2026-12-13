@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { test } from 'node:test'
+import { expect, test } from 'vitest'
 import { setTimeout } from 'node:timers/promises'
 import { TerminalGateway, type TerminalGatewayDeps } from '../../../lib-orchestrator/sessionManager/terminalGateway'
 import { TerminalPortClient } from '../../../lib-orchestrator/sessionManager/terminalPortClient'
@@ -42,7 +41,7 @@ function fixture() {
     attach: async (id: string, source: 'local' | 'remote' = 'local') => {
       await client.publishRefs([{ sessionId: 'session', resolution: { ok: true, alive: true,
         ref: { hostInstanceId: 'host', runtimeSessionId: 'runtime', generation: 1 } } }])
-      assert.deepEqual(await client.attach(id, { sessionId: 'session', size: null }, { source, windowId: 'window', onFrame() {} }), { ok: true })
+      expect(await client.attach(id, { sessionId: 'session', size: null }, { source, windowId: 'window', onFrame() {} })).toStrictEqual({ ok: true })
     },
     close: () => { service.stop(); clientCalls.close(); serverCalls.close() },
   }
@@ -54,12 +53,12 @@ test('acknowledged inhibit holds every input source, authoritative count bypasse
     await h.attach('local'); await h.attach('peer', 'remote'); await h.attach('automation')
     const inhibit = await h.client.inhibit('session')
     const pending = [h.client.input('local', 'local'), h.client.input('peer', 'peer'), h.client.input('automation', 'automation')]
-    assert.deepEqual(h.emitted, [])
-    assert.equal(h.hint().get('session') ?? 0, 0)
-    assert.equal(await h.client.pendingInput('session'), 3)
+    expect(h.emitted).toStrictEqual([])
+    expect(h.hint().get('session') ?? 0).toBe(0)
+    expect(await h.client.pendingInput('session')).toBe(3)
     inhibit.release()
-    assert.deepEqual(await Promise.all(pending), [{ kind: 'sent' }, { kind: 'sent' }, { kind: 'sent' }])
-    assert.deepEqual(h.emitted, ['local', 'peer', 'automation'])
+    expect(await Promise.all(pending)).toStrictEqual([{ kind: 'sent' }, { kind: 'sent' }, { kind: 'sent' }])
+    expect(h.emitted).toStrictEqual(['local', 'peer', 'automation'])
   } finally { h.close() }
 })
 
@@ -71,12 +70,12 @@ test('detach settles held input and a waiting transaction without any later repl
     const input = h.client.input('same', 'never')
     const transaction = h.client.transaction('same')
     h.client.detach('same')
-    assert.deepEqual(await input, { kind: 'unknown-attach' })
+    expect(await input).toStrictEqual({ kind: 'unknown-attach' })
     await h.attach('same')
     inhibit.release()
-    assert.deepEqual(await transaction, { refused: 'not-writer' })
-    assert.deepEqual(h.emitted, [])
-    assert.deepEqual(await h.client.input('same', 'replacement'), { kind: 'sent' })
+    expect(await transaction).toStrictEqual({ refused: 'not-writer' })
+    expect(h.emitted).toStrictEqual([])
+    expect(await h.client.input('same', 'replacement')).toStrictEqual({ kind: 'sent' })
   } finally { h.close() }
 })
 
@@ -86,15 +85,15 @@ test('a successful grant whose reply is lost is released by later cancellation',
     await h.attach('writer')
     h.holdReplies(true)
     const controller = new AbortController()
-    const cancelled = assert.rejects(h.clientCalls.call('terminals', 'inhibit', ['session'], { signal: controller.signal }), /cancelled/)
+    const cancelled = expect(h.clientCalls.call('terminals', 'inhibit', ['session'], { signal: controller.signal })).rejects.toThrow(/cancelled/)
     await setTimeout(0)
-    assert.equal(h.replies.length, 1)
+    expect(h.replies.length).toBe(1)
     controller.abort()
     await cancelled
     h.holdReplies(false)
     h.clientCalls.receive(h.replies.shift()!)
-    assert.deepEqual(await h.client.input('writer', 'unheld'), { kind: 'sent' })
-    assert.deepEqual(h.emitted, ['unheld'])
+    expect(await h.client.input('writer', 'unheld')).toStrictEqual({ kind: 'sent' })
+    expect(h.emitted).toStrictEqual(['unheld'])
   } finally { h.close() }
 })
 
@@ -105,13 +104,13 @@ test('a cancelled waiting transaction ends a grant that arrives after cancellati
     await h.gateway.attach('private', { sessionId: 'session', size: null }, { source: 'local', windowId: 'window', onFrame() {} })
     const inhibit = await h.gateway.inhibit('session')
     const controller = new AbortController()
-    const cancelled = assert.rejects(h.service.invoke({ method: 'transaction', args: ['private'] },
-      { signal: controller.signal, pending() {} }), /cancelled/)
+    const cancelled = expect(h.service.invoke({ method: 'transaction', args: ['private'] },
+      { signal: controller.signal, pending() {} })).rejects.toThrow(/cancelled/)
     controller.abort()
     inhibit.release()
     await cancelled
-    assert.deepEqual(await h.client.input('writer', 'unheld'), { kind: 'sent' })
-    assert.deepEqual(h.emitted, ['unheld'])
+    expect(await h.client.input('writer', 'unheld')).toStrictEqual({ kind: 'sent' })
+    expect(h.emitted).toStrictEqual(['unheld'])
   } finally { h.close() }
 })
 
@@ -124,13 +123,13 @@ test('close flushes a coalesced activity mark before acknowledgement and refuses
     await h.client.input('writer', 'first')
     at += 100
     await h.client.input('writer', 'second')
-    assert.deepEqual(h.marks, [{ sessionId: 'session', at: 100_000 }])
+    expect(h.marks).toStrictEqual([{ sessionId: 'session', at: 100_000 }])
     const inhibit = await h.client.inhibit('session')
     const queued = h.client.input('writer', 'never')
     await h.client.close()
-    assert.deepEqual(h.marks, [{ sessionId: 'session', at: 100_000 }, { sessionId: 'session', at: 100_100 }])
-    assert.deepEqual(await queued, { kind: 'unknown-attach' })
+    expect(h.marks).toStrictEqual([{ sessionId: 'session', at: 100_000 }, { sessionId: 'session', at: 100_100 }])
+    expect(await queued).toStrictEqual({ kind: 'unknown-attach' })
     inhibit.release()
-    assert.deepEqual(h.emitted, ['first', 'second'])
+    expect(h.emitted).toStrictEqual(['first', 'second'])
   } finally { Date.now = originalNow; h.close() }
 })

@@ -7,6 +7,7 @@ import { claudeShareTable } from './claude/claudeProfile'
 import { mergeClaudeJson } from './claude/claudeJsonMerge'
 import type { IdentityProbe } from './profiles/profileShareTable'
 import { ClaudeIdentityProbe } from './claude/claudeIdentityProbe'
+import type { RateWindow } from '../rateMonitor/rateMonitorApi.types'
 
 describe('AgentAccounts', () => {
   let root: string
@@ -95,6 +96,27 @@ describe('AgentAccounts', () => {
     expect(await accounts.defaultAccount('claude', 'paced', new Set(['work', 'main'])))
       .toEqual({ accountId: 'main', noFreeAccount: true, resetsAt: null })
     expect(history).toHaveBeenCalledTimes(1)
+  })
+
+  it('offers the Antigravity route apart from the list and recommends it when Claude accounts are spent', async () => {
+    accounts.stop()
+    const now = Date.now(), hour = 3_600_000
+    const reset = (days: number) => new Date(now + days * 24 * hour).toISOString()
+    const rate = (agentId: 'claude' | 'antigravity', windows: RateWindow[]) => ({ key: { agentId, accountId: 'main' }, label: 'Main',
+      estimated: null, source: 'poll' as const, state: { kind: 'ok' as const, fetchedAt: 0, windows } })
+    accounts = new AgentAccounts({ mainHomes: { claude: main, codex: join(root, 'codex'), antigravity: join(root, 'agy') }, specs: [],
+      stored: () => stored, store: value => { stored = value }, accountsRoot: join(root, 'accounts'),
+      hasRunningSession: () => busy, onChanged: () => {},
+      rates: () => [rate('claude', [{ durationMinutes: 10080, usedPercent: 100, resetsAt: reset(1) }]),
+        rate('antigravity', [{ durationMinutes: 10080, usedPercent: 1, resetsAt: reset(6) },
+          { durationMinutes: 300, usedPercent: 19, resetsAt: reset(0.1), model: '3p' },
+          { durationMinutes: 10080, usedPercent: 10, resetsAt: reset(6), model: '3p' }])] })
+    expect((await accounts.list()).some(view => view.accountId === 'antigravity')).toBe(false)
+    expect(await accounts.routes()).toEqual([expect.objectContaining({ agentId: 'claude', accountId: 'antigravity',
+      route: { agentId: 'antigravity', model: 'claude-opus-5-5-high' },
+      quota: { sessionUsedPercent: 19, weeklyUsedPercent: 10, weeklyResetsAt: reset(6) },
+      defaultChoice: { noFreeAccount: false, resetsAt: reset(6) } })])
+    expect((await accounts.defaultAccount('claude')).accountId).toBe('main')
   })
 
   it('creates pending profiles, seeds only onboarding and MCP, and keeps the id on rename', async () => {
@@ -287,6 +309,28 @@ describe('AgentAccounts', () => {
     expect((await accounts.list()).find(view => view.accountId === accountId)?.profileProblem).toContain(reason)
     expect(stored[0]!.identity).toEqual(identity)
     expect(await accounts.launchEnv('claude', 'main')).toEqual({})
+  })
+
+  it('shares every home of the agent before each launch on any account and never refuses a launch on a failed share', async () => {
+    const syncHomes = vi.fn<(homes: readonly string[]) => Promise<void>>(async () => {})
+    accounts.stop()
+    accounts = new AgentAccounts({ mainHomes: { claude: main, codex: join(root, 'codex') },
+      specs: [{ agentId: 'claude', mainHome: () => main, shareTable: claudeShareTable, homeVariable: 'CLAUDE_CONFIG_DIR',
+        extraEnv: () => ({}), loginCommand: 'claude auth login', probe, syncHomes }],
+      stored: () => stored, store: value => { stored = value }, accountsRoot: join(root, 'accounts'),
+      hasRunningSession: () => busy, onChanged: () => {} })
+    const { accountId } = await accounts.add('claude', 'Work')
+    const identity = { key: 'org/work', label: 'work' }
+    stored = stored.map(account => ({ ...account, identity }))
+    probe.mockResolvedValue({ kind: 'logged-in', identity })
+    expect(await accounts.launchEnv('claude', 'main')).toEqual({})
+    expect(syncHomes).toHaveBeenLastCalledWith([main, accounts.homeOf('claude', accountId)])
+    syncHomes.mockRejectedValueOnce(new Error('file is held'))
+    expect(await accounts.launchEnv('claude', accountId)).toEqual({ CLAUDE_CONFIG_DIR: accounts.homeOf('claude', accountId) })
+    expect(await accounts.launchEnv('claude', 'main')).toEqual({})
+    expect(syncHomes).toHaveBeenCalledTimes(3)
+    expect(await accounts.launchEnv('codex', 'main')).toEqual({})
+    expect(syncHomes).toHaveBeenCalledTimes(3)
   })
 
   it('parses identity without returning any other response fields', () => {

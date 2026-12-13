@@ -12,6 +12,11 @@ let expansion = null;
 let returningScroll = 0;
 let previewStamp = '';
 let refreshing = null;
+/** The PC's agent tasks and the operations it grants; null when it shares none (an older desktop answers 404). */
+let agentTasks = null;
+/** The task whose page the preview shows, instead of a session. */
+let openTask = null;
+let taskRevision = 0;
 
 async function read(path, options) {
   const response = await fetch(path, options);
@@ -45,15 +50,17 @@ async function refreshSnapshot() {
   get('status').textContent = 'Načítám sessions…';
   navigation.invalidate();
   try {
-    const [status, next] = await Promise.all([api('status'), api('sessions')]);
-    ComputerTree.build(next, '', 'all');
+    const [status, next, tasks] = await Promise.all([api('status'), api('sessions'), api('agent-tasks').catch(() => null)]);
+    ComputerTree.build(next, '', 'all', tasks);
     snapshot = next;
+    agentTasks = tasks;
     const selection = navigation.reconcile(snapshot.sessions);
     get('status').textContent = `Jamat ${status.identity.applicationVersion} online · ${snapshot.sessions.filter(s => s.life === 'live' || s.life === 'starting').length} běžících sessions · načteno ${new Date().toLocaleTimeString()}`;
     get('groups-status').textContent = snapshot.sessionGroups === undefined
       ? 'Tato verze Jamatu neposílá názvy a pořadí skupin. Zobrazuji kategorie a projekty; pro skupiny aktualizujte desktop.' : '';
     render();
-    if (selection === 'retained') {
+    if (openTask) await showTask();
+    else if (selection === 'retained') {
       previewControls();
       await preview(navigation.previewKind);
     } else if (selection === 'missing') {
@@ -78,7 +85,7 @@ function render() {
   const focused = host.contains(document.activeElement) ? document.activeElement.dataset.key : null;
   const top = host.scrollTop;
   const query = get('search').value;
-  const nodes = ComputerTree.build(snapshot, query, get('filter').value);
+  const nodes = ComputerTree.build(snapshot, query, get('filter').value, agentTasks);
   let id = 0;
   function list(items) {
     const ul = document.createElement('ul');
@@ -111,8 +118,9 @@ function render() {
         button.append(detail);
         button.addEventListener('click', () => openSession(session));
         li.append(button);
+        if (node.tasks.length) li.append(taskRows(node.tasks));
         if (node.children.length) li.append(list(node.children));
-      } else if (node.kind === 'group' || node.kind === 'category' || node.kind === 'project') {
+      } else if (node.kind === 'group' || node.kind === 'category' || node.kind === 'project' || node.kind === 'plan') {
         const expanded = expansion.expanded(node.collapseKey, node.kind, query.trim() !== '');
         button.className = 'branch';
         button.setAttribute('aria-expanded', String(expanded));
@@ -157,8 +165,152 @@ function render() {
     [...host.querySelectorAll('button')].find(button => button.dataset.key === focused)?.focus({ preventScroll: true });
 }
 
+function taskRows(tasks) {
+  const ul = document.createElement('ul');
+  ul.className = 'agent-tasks';
+  for (const task of tasks) {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'agent-task';
+    button.dataset.key = `agent-task:${task.taskId}`;
+    button.dataset.state = task.state;
+    button.setAttribute('aria-pressed', String(openTask?.taskId === task.taskId));
+    const label = document.createElement('span');
+    label.className = 'row-title';
+    label.textContent = task.title;
+    const detail = document.createElement('small');
+    detail.textContent = `${task.agentId} · ${ComputerTree.taskStatus(task.state)}`;
+    button.append(label, detail);
+    button.addEventListener('click', () => openAgentTask(task));
+    li.append(button);
+    ul.append(li);
+  }
+  return ul;
+}
+
+function openAgentTask(task) {
+  returningScroll = window.scrollY;
+  navigation.close();
+  terminalPreview.clear();
+  previewStamp = '';
+  openTask = { taskId: task.taskId };
+  get('session-title').textContent = task.title;
+  document.querySelector('.preview-actions').hidden = true;
+  get('preview').hidden = false;
+  document.body.dataset.view = 'detail';
+  render();
+  if (matchMedia('(max-width:720px)').matches) {
+    window.scrollTo(0, 0);
+    get('close-preview').focus({ preventScroll: true });
+  }
+  void showTask();
+}
+
+/** Reads the task from its first event in pages of 256, at most 20, as the desktop pane does. */
+async function readTask(taskId) {
+  let afterSeq = 0;
+  let info = null;
+  const events = [];
+  for (let page = 0; page < 20; page++) {
+    const data = await api(`agent-task?taskId=${encodeURIComponent(taskId)}&afterSeq=${afterSeq}`);
+    info = data.info;
+    events.push(...data.events);
+    if (data.events.length < 256) break;
+    afterSeq = data.events.at(-1).seq;
+  }
+  return { info, events };
+}
+
+async function showTask(note = null) {
+  if (!openTask) return;
+  const taskId = openTask.taskId;
+  const revision = ++taskRevision;
+  get('preview-status').textContent = 'Načítám úlohu…';
+  try {
+    const page = await readTask(taskId);
+    if (revision !== taskRevision || openTask?.taskId !== taskId) return;
+    get('session-title').textContent = page.info.title;
+    renderTask(page.info, page.events);
+    get('preview-status').textContent = note ?? `${page.info.agentId} · ${ComputerTree.taskStatus(page.info.state)}`;
+  } catch (error) {
+    if (revision === taskRevision) get('preview-status').textContent = note === null ? error.message : `${note} ${error.message}`;
+  }
+}
+
+function renderTask(info, events) {
+  const content = get('content');
+  content.replaceChildren();
+  const actions = ComputerTree.taskActions(info, agentTasks?.operations ?? []);
+  const taskId = info.taskId;
+  const button = (text, onClick) => {
+    const element = document.createElement('button');
+    element.type = 'button';
+    element.textContent = text;
+    element.addEventListener('click', () => onClick(element));
+    return element;
+  };
+  for (const request of info.pending) {
+    const box = document.createElement('div');
+    box.className = 'task-request';
+    const label = document.createElement('p');
+    if (request.kind === 'question') {
+      label.textContent = `Agent se ptá: ${request.text}`;
+      box.append(label);
+      if (actions.includes('answer')) {
+        const text = document.createElement('textarea');
+        text.setAttribute('aria-label', 'Odpověď');
+        const send = button('Odeslat', () => taskCommand('answer', { taskId, requestId: request.requestId, text: text.value }));
+        send.disabled = true;
+        text.addEventListener('input', () => { send.disabled = text.value.trim() === ''; });
+        box.append(text, send);
+      }
+    } else if (request.kind === 'permission') {
+      label.textContent = `Agent chce spustit ${request.tool}: ${request.summary}`;
+      box.append(label);
+      if (actions.includes('permission')) {
+        const choices = document.createElement('div');
+        choices.className = 'task-choices';
+        choices.append(button('Povolit', () => taskCommand('permission', { taskId, requestId: request.requestId, allow: true })),
+          button('Zamítnout', () => taskCommand('permission', { taskId, requestId: request.requestId, allow: false })));
+        box.append(choices);
+      }
+    } else
+      throw new Error('Neznámý druh požadavku.');
+    content.append(box);
+  }
+  const commands = document.createElement('div');
+  commands.className = 'task-choices';
+  if (actions.includes('cancel')) commands.append(button('Zrušit', () => taskCommand('cancel', { taskId })));
+  if (actions.includes('open-in-terminal')) commands.append(button('Otevřít v terminálu', () => taskCommand('open-in-terminal', { taskId })));
+  if (commands.childElementCount) content.append(commands);
+  const log = document.createElement('pre');
+  log.textContent = [...events.map(event => ComputerTree.taskEventText(event)).filter(line => line !== null),
+    ...info.outcome === null ? [] : [ComputerTree.taskOutcomeText(info.outcome)]].join('\n\n');
+  content.append(log);
+}
+
+async function taskCommand(path, body) {
+  for (const element of get('content').querySelectorAll('button, textarea')) element.disabled = true;
+  try {
+    const answer = await api(`agent-task/${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (path === 'open-in-terminal') {
+      await refresh();
+      const session = snapshot?.sessions.find(one => one.sessionId === answer.sessionId);
+      if (session) { openTask = null; openSession(session); return; }
+      await showTask('Terminál běží na počítači; v seznamu se objeví po obnovení.');
+      return;
+    }
+    await showTask();
+  } catch (error) {
+    await showTask(`Nepřijato: ${error.message}`);
+  }
+}
+
 function openSession(session) {
   returningScroll = window.scrollY;
+  openTask = null;
+  document.querySelector('.preview-actions').hidden = false;
   navigation.select(session);
   get('session-title').textContent = session.tabTitle;
   get('preview').hidden = false;
@@ -231,14 +383,16 @@ get('filter').addEventListener('change', render);
 get('terminal').addEventListener('click', () => preview('terminal'));
 get('transcript').addEventListener('click', () => preview('transcript'));
 get('close-preview').addEventListener('click', () => {
-  const selected = navigation.selected?.sessionId;
+  const selected = openTask === null ? `session:${navigation.selected?.sessionId}` : `agent-task:${openTask.taskId}`;
+  openTask = null;
+  document.querySelector('.preview-actions').hidden = false;
   navigation.close();
   get('preview').hidden = true;
   terminalPreview.clear();
   document.body.dataset.view = 'list';
   render();
   window.scrollTo(0, returningScroll);
-  [...get('sessions').querySelectorAll('button')].find(button => button.dataset.key === `session:${selected}`)?.focus({ preventScroll: true });
+  [...get('sessions').querySelectorAll('button')].find(button => button.dataset.key === selected)?.focus({ preventScroll: true });
 });
 
 async function initialize() {

@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
  * rewrite the user's config file every time something matched a cwd against it.
  */
 export class PathCompare {
-  private static readonly caseInsensitiveConst = process.platform === 'win32'
+  static readonly caseInsensitiveConst = process.platform === 'win32'
 
   /** Absolute, forward-slashed, no trailing separator - and still spelled in the original case. */
   static normalized(value: string): string {

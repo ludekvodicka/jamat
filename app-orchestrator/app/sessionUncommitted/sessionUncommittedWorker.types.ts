@@ -1,6 +1,9 @@
 import type { FileChangesShellRun } from '../../../lib-orchestrator/fileChangesManager/sessionMutationsView'
 import type { SessionUncommittedCandidate } from '../../../lib-orchestrator/sessionManager/sessionUncommittedView'
-import type { SessionUncommittedEntry } from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
+import type {
+  SessionUncommittedCounts,
+  SessionUncommittedEntry,
+} from '../../../lib-orchestrator/sessionUncommitted/sessionUncommitted.types'
 
 /** What the thread is started with; it reads nothing else of the orchestrator's state. */
 export interface SessionUncommittedWorkerStart {
@@ -32,7 +35,12 @@ export type SessionUncommittedWorkerRequest =
 
 export type SessionUncommittedWorkerResponse =
   | { kind: 'ready' }
-  | { kind: 'result'; requestId: number; sessions: Record<string, SessionUncommittedEntry> }
+  | {
+    kind: 'result'
+    requestId: number
+    sessions: Record<string, SessionUncommittedEntry>
+    counts: Record<string, SessionUncommittedCounts>
+  }
   | { kind: 'claims'; requestId: number; touched: readonly string[]; shellRuns: readonly FileChangesShellRun[] }
   | { kind: 'claims'; requestId: number; touched: null }
   /** An `observeStatus` was applied, or a `stop` flushed the cache. */

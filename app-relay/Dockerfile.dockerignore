@@ -13,6 +13,9 @@
 !app-relay/web/**
 !app-relay/.private/
 !app-relay/.private/config-remote.json
+!configs/
+!configs/pnpm-patches/
+!configs/pnpm-patches/**
 !lib-orchestrator/
 !lib-orchestrator/**
 lib-orchestrator/node_modules/

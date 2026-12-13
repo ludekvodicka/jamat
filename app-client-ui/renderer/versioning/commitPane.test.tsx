@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import type { FileChangeEntry, FileChangesWorkingTreeSnapshot } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
 import type { VersioningCommitDraftDto } from "../../shared/versioningCommit"
 import type { CommitPanePorts } from "./commitPanePorts"
+import type { CommitActionsPort } from "./commitActionsList"
+import type { CommitActionsView } from "../../../lib-orchestrator/versioning/commitActions"
 import { CommitPane } from "./commitPane"
 import { CommitTargetsList } from "./commitTargetsList"
 
@@ -54,6 +56,119 @@ afterEach(async () => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); loc
 
 describe("app-client-ui/renderer/versioning/commitPane", () =>
 {
+  describe("commit actions", () =>
+  {
+    function withActions(f: ReturnType<typeof CommitPaneTest.fixture>, view: CommitActionsView)
+    {
+      let current = structuredClone(view)
+      const check = vi.fn((_session: string, _root: string, id: string, checked: boolean) =>
+      {
+        current = { ...current, proposal: current.proposal.map((row) => row.id === id ? { ...row, checked } : row) }
+        return Promise.resolve({ ok: true as const, value: { checked } })
+      })
+      const checkChoice = vi.fn((_session: string, _root: string, id: string, choiceId: string, checked: boolean) =>
+      {
+        current = { ...current, proposal: current.proposal.map((row) => row.id !== id ? row
+          : { ...row, choices: row.choices?.map((choice) => choice.id === choiceId ? { ...choice, checked } : choice) }) }
+        return Promise.resolve({ ok: true as const, value: { checked } })
+      })
+      const retry = vi.fn(() => Promise.resolve({ ok: true as const, value: { started: true } }))
+      const port: CommitActionsPort = { read: vi.fn(() => Promise.resolve({ ok: true as const, value: structuredClone(current) })), check, checkChoice, retry }
+      f.ports.commitActions = port
+      return { check, checkChoice, retry, set: (next: CommitActionsView) => { current = structuredClone(next) } }
+    }
+    const done = { kind: "done" as const, revision: "42", output: "Committed revision 42.", finishedAt: 1 }
+
+    it("lists the proposal's action checked under the message and stores an uncheck", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      const a = withActions(f, { proposal: [{ id: "close-1", kind: "ticket.close", title: "Close applications/Jamat#42 in the tracker", checked: true }], runs: [] })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      const row = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Close applications/Jamat#42 in the tracker" })
+      expect(row.checked).toBe(true)
+      fireEvent.click(row)
+      await waitFor(() => expect(a.check).toHaveBeenCalledWith("session", "Q:/app", "close-1", false))
+      await waitFor(() => expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "Close applications/Jamat#42 in the tracker" }).checked).toBe(false))
+    })
+
+    it("lists an action's choices under it and stores an unchecked choice", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      const a = withActions(f, { proposal: [{ id: "apply-1", kind: "afterCommit.command", title: "Apply items", checked: true,
+        choices: [{ id: "U1", label: "U1", checked: true }, { id: "U2", label: "U2", checked: false }] }], runs: [] })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      const first = await screen.findByRole<HTMLInputElement>("checkbox", { name: "U1" })
+      expect([first.checked, screen.getByRole<HTMLInputElement>("checkbox", { name: "U2" }).checked]).toEqual([true, false])
+      fireEvent.click(first)
+      await waitFor(() => expect(a.checkChoice).toHaveBeenCalledWith("session", "Q:/app", "apply-1", "U1", false))
+      await waitFor(() => expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "U1" }).checked).toBe(false))
+    })
+
+    it("counts the checked choices, checks them all or none, and locks them while the action is off", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      const ids = ["U1", "U2", "U3", "U4", "U5", "U6"]
+      const a = withActions(f, { proposal: [{ id: "apply-1", kind: "afterCommit.command", title: "Apply items", checked: true,
+        choices: ids.map((id) => ({ id, label: id, checked: id !== "U5" })) }], runs: [] })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      expect(await screen.findByText("5 / 6")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "All" }))
+      await waitFor(() => expect(screen.getByText("6 / 6")).toBeTruthy())
+      expect(a.checkChoice.mock.calls).toEqual([["session", "Q:/app", "apply-1", "U5", true]])
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "All" }).disabled).toBe(true)
+      fireEvent.click(screen.getByRole("button", { name: "None" }))
+      await waitFor(() => expect(screen.getByText("0 / 6")).toBeTruthy())
+      expect(a.checkChoice).toHaveBeenCalledTimes(7)
+      fireEvent.click(screen.getByRole("checkbox", { name: "Apply items" }))
+      await waitFor(() => expect(screen.getByText("off")).toBeTruthy())
+      expect(screen.getByRole<HTMLInputElement>("checkbox", { name: "U1" }).disabled).toBe(true)
+      expect(screen.getByRole<HTMLButtonElement>("button", { name: "All" }).disabled).toBe(true)
+    })
+
+    it("offers no All or None for fewer than six choices", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      withActions(f, { proposal: [{ id: "apply-1", kind: "afterCommit.command", title: "Apply items", checked: true,
+        choices: [{ id: "U1", label: "U1", checked: true }] }], runs: [] })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      expect(await screen.findByText("1 / 1")).toBeTruthy()
+      expect(screen.queryByRole("button", { name: "All" })).toBeNull()
+    })
+
+    it("stays open after a commit while an action failed, offers Retry, and closes once every action is done", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      const close = vi.fn()
+      const run = (state: "failed" | "done") => ({ runId: "run-1", root: "Q:/app", revisions: ["42"], at: 1,
+        actions: [{ id: "close-1", kind: "ticket.close", title: "Close #42", state, ...(state === "failed" ? { detail: "tracker down" } : {}) }] })
+      const a = withActions(f, { proposal: [], runs: [run("failed")] })
+      f.setDraft({ ...f.getDraft(), revision: 5, phase: done, published: [{ scopeRoot: "Q:/app", revision: "42", paths: ["Q:/app/a.txt"] }] })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={close} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      expect(await screen.findByText("failed")).toBeTruthy()
+      expect(screen.getByText("tracker down")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+      await waitFor(() => expect(a.retry).toHaveBeenCalledWith("run-1", "close-1"))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+      expect(close).not.toHaveBeenCalled()
+      a.set({ proposal: [], runs: [run("done")] })
+      f.setDraft({ ...f.getDraft(), revision: 6 })
+      await waitFor(() => expect(close).toHaveBeenCalled())
+    })
+
+    it("shows the actions of a Tortoise commit as skipped with Run", async () =>
+    {
+      const f = CommitPaneTest.fixture()
+      const a = withActions(f, { proposal: [], runs: [{ runId: "run-2", root: "Q:/app", revisions: [], at: Date.now() + 1_000,
+        actions: [{ id: "close-1", kind: "ticket.close", title: "Close #42", state: "skipped", detail: "commit not proven" }] }] })
+      f.setDraft({ ...f.getDraft(), externalReview: "closed" })
+      render(<CommitPane sessionId="session" item={f.item} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      expect(await screen.findByText("skipped")).toBeTruthy()
+      expect(screen.getByText("commit not proven")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: "Run" }))
+      await waitFor(() => expect(a.retry).toHaveBeenCalledWith("run-2", "close-1"))
+    })
+  })
+
   it("binds the initial file-list revision before a fast message edit and single approval", async () =>
   {
     const f = CommitPaneTest.fixture()

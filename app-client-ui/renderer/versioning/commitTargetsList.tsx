@@ -20,6 +20,8 @@ export interface CommitRepositoryMessageItem {
   open: boolean
   onToggle: (open: boolean) => void
   onChange: (message: string) => void
+  /** The commit actions of this repository's proposal, drawn under its message. */
+  actions?: React.ReactNode
 }
 
 const normalizePath = (value: string): string => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
@@ -397,6 +399,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
               </div>
             </details>
             {repo.findings.map((finding) => <p key={finding.id} className="commit-warning commit-group-finding" role="status">{finding.text}</p>)}
+            {repo.actions}
           </>}
           {!filesCollapsed && group.entries.length > 0 && <div className="commit-group-files">
             <VirtualizedTargetRows entries={group.entries} scrollContainerRef={element} renderRow={row} />

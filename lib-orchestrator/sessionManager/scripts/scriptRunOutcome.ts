@@ -1,7 +1,11 @@
 import type { RuntimeSessionInfo } from '../../../app-host/app/wire/hostWire.js'
+import type { AgentTaskInfo } from '../../agentTasks/agentTasksApi.types'
 import type { SessionRecord } from '../records/sessionRecord.types'
 import { SessionOutcomes } from '../records/sessionOutcomes'
 import type { SessionScriptEnd, SessionScriptWords } from './sessionScriptDefinitions'
+
+/** What a run read off an agent task needs of it (D8): its state, its outcome and its times. */
+export type AgentTaskRunState = Pick<AgentTaskInfo, 'taskId' | 'state' | 'outcome' | 'createdAt' | 'endedAt' | 'nativeSessionId'>
 
 /** What a run that is no longer running did, in the words its history entry keeps. */
 export type ScriptRunEndedOutcome = 'succeeded' | 'failed' | 'stopped' | 'lost'
@@ -31,10 +35,15 @@ export class ScriptRunOutcome {
     live: ReadonlyMap<string, RuntimeSessionInfo>,
     words: SessionScriptWords,
     endsBy: SessionScriptEnd = 'exit-code',
+    /** The agent tasks by id: a run id no record holds is judged by its task (D8). */
+    tasks: ReadonlyMap<string, AgentTaskRunState> = new Map(),
   ): ScriptRunJudgement {
     const { session, actor } = words
     const run = records.find((record) => record.sessionId === runId)
-    if (!run) return ScriptRunOutcome.failed('lost', `its ${session} session record is gone`)
+    if (!run) {
+      const task = tasks.get(runId)
+      return task === undefined ? ScriptRunOutcome.failed('lost', `its ${session} session record is gone`) : ScriptRunOutcome.ofTask(task, words)
+    }
     // Asked before the exit code, because a stopped run did not finish whatever code the platform
     // reports for a killed process - and on POSIX a signalled process reports 0, which would read
     // here as a clean run. The Host's witness counts too: a pass can settle the exit before the
@@ -76,6 +85,31 @@ export class ScriptRunOutcome {
       return ScriptRunOutcome.failed('lost', `its ${session} session was lost`)
     else
       throw new Error(`Unknown session life: ${JSON.stringify(run.life satisfies never)}`)
+  }
+
+  /**
+   * A run that is an agent task, by its state. A hand-off keeps running: the terminal it went to takes
+   * the same id, and its record is read first from then on. A cancel is a stop, an interrupted task is
+   * lost with the process that ran it, and a result that never validated is a failure like any other.
+   */
+  static ofTask(task: AgentTaskRunState, words: SessionScriptWords): ScriptRunJudgement {
+    const { actor } = words
+    const state = task.state
+    switch (state) {
+      case 'starting': case 'running': case 'waiting-person': case 'cancelling': case 'handing-off': case 'handed-off':
+        return { kind: 'running' }
+      case 'completed': return ScriptRunOutcome.succeededConst
+      case 'cancelled': return ScriptRunOutcome.failed('stopped', `its ${actor} was stopped`)
+      case 'interrupted': return ScriptRunOutcome.failed('lost', `its ${actor} was interrupted when Jamat stopped`)
+      case 'failed': case 'result-invalid':
+        return ScriptRunOutcome.failed('failed', `the ${actor} failed: ${ScriptRunOutcome.taskDetailOf(task)}`)
+      default: throw new Error(`Unknown agent task state: ${JSON.stringify(state satisfies never)}`)
+    }
+  }
+
+  private static taskDetailOf(task: AgentTaskRunState): string {
+    const outcome = task.outcome
+    return outcome !== null && (outcome.kind === 'failed' || outcome.kind === 'result-invalid') ? outcome.detail : task.state
   }
 
   private static failed(

@@ -33,8 +33,8 @@ describe('lib-orchestrator/fileViewer/directory/fileDirectoryReader', () => {
 
     const read = await new FileDirectoryReader().read(cwd, cwd)
 
-    expect(read.publicEntries.map((entry) => entry.name)).to.deep.equal(['src', 'a.txt', 'b.txt'])
-    expect(read.truncated).to.equal(false)
+    expect(read.publicEntries.map((entry) => entry.name)).toStrictEqual(['src', 'a.txt', 'b.txt'])
+    expect(read.truncated).toBe(false)
   })
 
   /**
@@ -50,8 +50,8 @@ describe('lib-orchestrator/fileViewer/directory/fileDirectoryReader', () => {
     const read = await new FileDirectoryReader().read(cwd, cwd)
     const entry = read.publicEntries.find((candidate) => candidate.name === 'escape')
 
-    expect(entry?.openable).to.equal(false)
-    expect(entry?.detail ?? '').to.contain('outside')
+    expect(entry?.openable).toBe(false)
+    expect(entry?.detail ?? '').toContain('outside')
   })
 
   it('answers for a link that points at nothing without throwing', async () => {
@@ -61,7 +61,7 @@ describe('lib-orchestrator/fileViewer/directory/fileDirectoryReader', () => {
     const read = await new FileDirectoryReader().read(cwd, cwd)
     const entry = read.publicEntries.find((candidate) => candidate.name === 'dangling')
 
-    expect(entry?.openable).to.equal(false)
+    expect(entry?.openable).toBe(false)
   })
 
   /**
@@ -96,10 +96,9 @@ describe('lib-orchestrator/fileViewer/directory/fileDirectoryReader', () => {
 
     const read = await new FileDirectoryReader().read(cwd, cwd)
 
-    expect(read.truncated).to.equal(true)
-    expect(read.publicEntries).to.have.length(FileViewerLimits.directoryEntries)
-    expect(read.publicEntries[0]?.name).to.equal('file-000000.txt')
-    expect(read.publicEntries.at(-1)?.name)
-      .to.equal(`file-${String(FileViewerLimits.directoryEntries - 1).padStart(6, '0')}.txt`)
+    expect(read.truncated).toBe(true)
+    expect(read.publicEntries).toHaveLength(FileViewerLimits.directoryEntries)
+    expect(read.publicEntries[0]?.name).toBe('file-000000.txt')
+    expect(read.publicEntries.at(-1)?.name).toBe(`file-${String(FileViewerLimits.directoryEntries - 1).padStart(6, '0')}.txt`)
   })
 })

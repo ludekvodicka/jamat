@@ -3,6 +3,7 @@ import type { SessionErasure, SessionHistoryOpenSpec } from "../../../../../lib-
 import type { TerminalTarget } from "../../../../shared/terminalTarget"
 import { ErrorText } from "../../../../shared/errorText"
 import { AppClientUiReport } from "../../../../shared/appClientUiReport"
+import { SessionsGroupsState } from "../../../../shared/sessionsGroupsState"
 import type { PanelOpenOutcome } from "../../../shell/appShell.types"
 import { SessionTabOpener } from "../../../shell/sessionTabOpener"
 import { HistoricSessionsModel, type HistoricSessionRow } from "./historicSessionsModel"
@@ -30,6 +31,20 @@ export class HistoricSessionsEffects
       return HistoricSessionsModel.sorted(answer.value.flatMap((group) => HistoricSessionsModel.rows(group.root, group.project, group.sessions)))
     }
     else if (source === "All") return this.loadAll(lastUsedSince, active, report, progress)
+    else if (source === "Favorites")
+    {
+      const saved = await window.appClient.state.loadSessionFavorites()
+      if (!active()) return []
+      if (!saved.ok) throw new Error(saved.error)
+      const sessionIds = saved.value
+        .map((key) => SessionsGroupsState.sessionIdOf(key))
+        .filter((id): id is string => id !== null)
+      if (sessionIds.length === 0) return []
+      const answer = await AppControl.value("historicSessions.favorites", { sessionIds })
+      if (!active()) return []
+      if (!answer.ok) throw new Error(answer.error)
+      return HistoricSessionsModel.sorted(HistoricSessionsModel.fromFavorites(answer.value))
+    }
     else throw new Error(`Unknown history source: ${String(source)}`)
   }
 
@@ -118,6 +133,45 @@ export class HistoricSessionsEffects
       if (!answer.ok) throw new Error(answer.error)
       if (!answer.value.ok) throw new Error(answer.value.detail)
       this.started = answer.value.value
+    }
+    const { sessionId, tabTitle } = this.started
+    const published = await window.appClient.tabs.publishTerminalRestarted(sessionId)
+    if (!published.ok) AppClientUiReport.error(`terminal restart not published: ${published.error}`)
+    const failure = await SessionTabOpener.open(
+      (id, title) => openTerminal({ kind: "local", sessionId: id }, title),
+      sessionId, tabTitle,
+    )
+    if (failure !== null) throw new Error(failure)
+  }
+
+  async openRow(
+    row: HistoricSessionRow,
+    action: NonNullable<SessionHistoryOpenSpec["action"]>,
+    openTerminal: (target: TerminalTarget, title: string) => Promise<PanelOpenOutcome>,
+  ): Promise<void>
+  {
+    if ((row.directoryKind === undefined || row.directoryKind === "project") && row.nativeSessionId.length > 0)
+      return this.open(HistoricSessionsModel.spec(row, action), openTerminal)
+    if (row.sessionId === undefined)
+      throw new Error("This favorite session cannot be reopened: its session id is missing.")
+    if (this.started === null)
+    {
+      if (action === "rerun")
+      {
+        const answer = await AppControl.sessionsDone("sessions.reopen", { session: AppControl.sessionOf(row.sessionId) })
+        if (!answer.ok) throw new Error(answer.error)
+        if (!answer.value.ok) throw new Error(answer.value.detail)
+        this.started = { sessionId: row.sessionId, tabTitle: row.tabTitle ?? row.label }
+      }
+      else if (action === "fork")
+      {
+        const answer = await AppControl.sessions("sessions.fork", { session: AppControl.sessionOf(row.sessionId) })
+        if (!answer.ok) throw new Error(answer.error)
+        if (!answer.value.ok) throw new Error(answer.value.detail)
+        this.started = answer.value.value
+      }
+      else
+        throw new Error(`Unknown history action: ${JSON.stringify(action satisfies never)}`)
     }
     const { sessionId, tabTitle } = this.started
     const published = await window.appClient.tabs.publishTerminalRestarted(sessionId)

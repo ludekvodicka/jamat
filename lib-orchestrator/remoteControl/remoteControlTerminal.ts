@@ -29,6 +29,7 @@ import type {
   RemoteControlTerminalDeliverComposeProof,
   RemoteControlTerminalDeliverDto,
   RemoteControlTerminalDeliverFailureData,
+  RemoteControlTerminalDeliverInput,
   RemoteControlTerminalDeliverProof,
   RemoteControlTerminalDeliverSubmitKey,
   RemoteControlTerminalPeekDto,
@@ -70,6 +71,15 @@ export type RemoteControlTerminalTakeResult =
   | { kind: 'partial'; reason: 'not-erased' | 'text-remains'; detail: string }
   | { kind: 'empty' }
   | { kind: 'refused'; reason: RemoteControlTerminalTakeRefusal; detail: string }
+
+export type RemoteControlTerminalResubmitOutcome = 'delivered' | 'draft-remains' | 'gone' | 'unproven'
+
+export interface RemoteControlTerminalResubmitOptions {
+  input: RemoteControlTerminalDeliverInput
+  expectedDraft: string
+  submitTimeoutMs: number
+  queue?: boolean
+}
 
 export interface RemoteControlTerminalDeps {
   internalAttachId?(): string
@@ -361,11 +371,70 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
     }
   }
 
+  /**
+   * Re-sends the submit key for an unsubmitted draft that an earlier `deliver` left in the
+   * composer (`draft-remains`), only while the composer still holds that exact draft (never a
+   * foreign or edited draft), and verifies that the composer empties and submits. Never re-writes
+   * the text itself.
+   */
+  async resubmitDraft(
+    sessionId: string,
+    text: string,
+    options: RemoteControlTerminalResubmitOptions,
+    proof: RemoteControlTerminalDeliverProofPort,
+  ): Promise<RemoteControlTerminalResubmitOutcome> {
+    if (this.delivering.has(sessionId)) return 'draft-remains'
+    this.delivering.add(sessionId)
+    this.sessions.deliveryPending?.(sessionId, true)
+    try {
+      return await this.resubmitOnce(sessionId, text, options, proof)
+    } finally {
+      this.delivering.delete(sessionId)
+      this.sessions.deliveryPending?.(sessionId, false)
+    }
+  }
+
   private async deliverOnce(
     sessionId: string,
     text: string,
     options: RemoteControlTerminalDeliverOptions,
     proof: RemoteControlTerminalDeliverProofPort,
+  ): Promise<RemoteControlStepResult<RemoteControlTerminalDeliverDto>> {
+    const backstop = options.readyTimeoutMs + RemoteControlDeliverConst.composeTimeoutMillisecondsConst
+      + options.submitTimeoutMs + RemoteControlTerminal.backstopMillisecondsConst
+    return this.runDeliverySession(sessionId, backstop, (attachId, state, finish) =>
+      this.deliverPhases(attachId, sessionId, text, options, proof, state, finish))
+  }
+
+  private async resubmitOnce(
+    sessionId: string,
+    text: string,
+    options: RemoteControlTerminalResubmitOptions,
+    proof: RemoteControlTerminalDeliverProofPort,
+  ): Promise<RemoteControlTerminalResubmitOutcome> {
+    const initial = await this.sessions.terminalComposer(sessionId)
+    if (!initial.ok)
+      return initial.code === 'no-projection' ? 'draft-remains' : 'gone'
+    if (!initial.reading.alive) return 'gone'
+    if (initial.reading.hint === 'blocked' || initial.reading.hint === 'waiting') return 'draft-remains'
+    if (!RemoteControlTerminal.holdsPendingDraft(initial.reading, text, options.input, options.expectedDraft))
+      return 'unproven'
+    const backstop = options.submitTimeoutMs + RemoteControlTerminal.backstopMillisecondsConst
+    const result = await this.runDeliverySession(sessionId, backstop, (attachId, state, finish) =>
+      this.resubmitPhases(attachId, sessionId, text, options, proof, state, finish))
+    if (result.ok) return 'delivered'
+    const reason = result.error.data?.reason
+    if (reason === 'draft-remains' || reason === 'dialog' || reason === 'read-only' || reason === 'in-flight')
+      return 'draft-remains'
+    if (reason === 'not-live' || reason === 'exited' || reason === 'shell-session')
+      return 'gone'
+    return 'unproven'
+  }
+
+  private async runDeliverySession(
+    sessionId: string,
+    backstop: number,
+    run: (attachId: string, state: DeliverState, finish: DeliverFinish) => Promise<void>,
   ): Promise<RemoteControlStepResult<RemoteControlTerminalDeliverDto>> {
     const state: DeliverState = {
       pendingWrite: null,
@@ -377,8 +446,6 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       startedAt: this.now(),
       last: null,
     }
-    const backstop = options.readyTimeoutMs + RemoteControlDeliverConst.composeTimeoutMillisecondsConst
-      + options.submitTimeoutMs + RemoteControlTerminal.backstopMillisecondsConst
     const result = await this.once<RemoteControlTerminalDeliverDto>(
       'deliver',
       sessionId,
@@ -389,15 +456,14 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
           state.attached = true
           if (!frame.writer)
             finish(RemoteControlTerminal.deliverError('conflict', 'The terminal attach is read-only', state, 'read-only'))
-          else if (state.typed || state.pendingWrite !== null)
-            finish(RemoteControlTerminal.deliverError('unavailable', 'The terminal reattached during delivery', state, 'reattached'))
           else if (!state.started) {
             state.started = true
-            void this.deliverPhases(attachId, sessionId, text, options, proof, state, finish)
-          }
+            void run(attachId, state, finish)
+          } else if (state.typed || state.entered > 0 || state.pendingWrite !== null)
+            finish(RemoteControlTerminal.deliverError('unavailable', 'The terminal reattached during delivery', state, 'reattached'))
         } else if (frame.type === 'terminal.status') {
           if (frame.status === 'connecting') {
-            if (state.typed || state.pendingWrite !== null)
+            if (state.typed || state.entered > 0 || state.pendingWrite !== null)
               finish(RemoteControlTerminal.deliverError('unavailable', 'The terminal disconnected during delivery', state, 'disconnected'))
           } else if (frame.status === 'read-only')
             finish(RemoteControlTerminal.deliverError('conflict', 'The terminal attach is read-only', state, 'read-only'))
@@ -429,6 +495,95 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       state,
       RemoteControlTerminal.reasonOf(result.error.code, state),
     )
+  }
+
+  private async resubmitPhases(
+    attachId: string,
+    sessionId: string,
+    text: string,
+    options: RemoteControlTerminalResubmitOptions,
+    proof: RemoteControlTerminalDeliverProofPort,
+    state: DeliverState,
+    finish: DeliverFinish,
+  ): Promise<void> {
+    try {
+      await this.resubmitSteps(attachId, sessionId, text, options, proof, state, finish)
+    } catch (error) {
+      this.deps.onError(`Remote terminal resubmit failed: ${ErrorText.of(error)}`)
+      finish(RemoteControlTerminal.deliverError('operation-failed', 'The terminal resubmit operation failed', state, 'failed'))
+    }
+  }
+
+  private async resubmitSteps(
+    attachId: string,
+    sessionId: string,
+    text: string,
+    options: RemoteControlTerminalResubmitOptions,
+    proof: RemoteControlTerminalDeliverProofPort,
+    state: DeliverState,
+    finish: DeliverFinish,
+  ): Promise<void> {
+    const read = await this.sessions.terminalComposer(sessionId)
+    if (state.done) return
+    if (!read.ok) {
+      const reason = read.code === 'not-agent' ? 'shell-session'
+        : read.code === 'no-projection' ? 'draft-remains' : 'not-live'
+      finish(RemoteControlTerminal.deliverError('not-found', 'The session is not live', state, reason))
+      return
+    }
+    state.last = read.reading
+    if (!read.reading.alive) {
+      finish(RemoteControlTerminal.deliverError('not-found', 'The session is not alive', state, 'not-live'))
+      return
+    }
+    if (read.reading.hint === 'blocked' || read.reading.hint === 'waiting') {
+      finish(RemoteControlTerminal.deliverError('conflict', 'The agent is showing a dialog', state, 'dialog'))
+      return
+    }
+    if (!RemoteControlTerminal.holdsPendingDraft(read.reading, text, options.input, options.expectedDraft)) {
+      finish(RemoteControlTerminal.deliverError('operation-failed', 'The pending draft is no longer in the composer', state, 'unproven'))
+      return
+    }
+    const turns = RemoteControlTerminal.userTurnsOf(await proof.transcript())
+    if (state.done) return
+    const baseline: DeliverBaseline = {
+      hint: read.reading.hint,
+      queuedRow: read.reading.queuedRow,
+      queuedCount: read.reading.queuedCount,
+      echoHead: read.reading.echoHead,
+      pastePlaceholders: 0,
+      turns,
+      submitKey: RemoteControlTerminal.submitKeyOf(options, read.reading),
+    }
+    const composeProof: RemoteControlTerminalDeliverComposeProof = RemoteControlTerminal.holdsOurText(read.reading, text, options.input)
+      ? 'text'
+      : 'placeholder'
+    const composedDraft = read.reading.composer.state === 'text'
+      ? RemoteControlTerminal.normalized(read.reading.composer.text)
+      : options.expectedDraft
+    const readyAt = this.now()
+    const entered = await this.writeDelivery(attachId, RemoteControlTerminal.submitKeysConst[baseline.submitKey], state, 'first-enter')
+    if (!entered.ok) {
+      finish(RemoteControlTerminal.deliverError(entered.error.code, entered.error.detail, state, RemoteControlTerminal.reasonOf(entered.error.code, state)))
+      return
+    }
+    if (state.done) return
+    const submittedProof = await this.awaitSubmitted(
+      attachId, sessionId, text, { ...options, readyTimeoutMs: 0 }, proof, baseline, composedDraft, state, finish,
+    )
+    if (submittedProof === null) return
+    finish(RemoteControlTerminal.success({
+      sessionId,
+      accepted: true,
+      characterCount: text.length,
+      delivered: true,
+      input: options.input,
+      composeProof,
+      proof: submittedProof,
+      submitKey: baseline.submitKey,
+      readyAfterMs: 0,
+      submittedAfterMs: this.now() - readyAt,
+    }))
   }
 
   private async deliverPhases(
@@ -480,15 +635,15 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       return
     }
     if (state.done) return
-    const composeProof = await this.awaitComposed(sessionId, text, options, baseline, readyAt, state, finish)
-    if (composeProof === null) return
+    const composed = await this.awaitComposed(sessionId, text, options, baseline, readyAt, state, finish)
+    if (composed === null) return
     const entered = await this.writeDelivery(attachId, RemoteControlTerminal.submitKeysConst[baseline.submitKey], state, 'first-enter')
     if (!entered.ok) {
       finish(RemoteControlTerminal.deliverError(entered.error.code, entered.error.detail, state, RemoteControlTerminal.reasonOf(entered.error.code, state)))
       return
     }
     if (state.done) return
-    const submittedProof = await this.awaitSubmitted(attachId, sessionId, text, options, proof, baseline, state, finish)
+    const submittedProof = await this.awaitSubmitted(attachId, sessionId, text, options, proof, baseline, composed.draft, state, finish)
     if (submittedProof === null) return
     finish(RemoteControlTerminal.success({
       sessionId,
@@ -496,7 +651,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       characterCount: text.length,
       delivered: true,
       input: options.input,
-      composeProof,
+      composeProof: composed.proof,
       proof: submittedProof,
       submitKey: baseline.submitKey,
       readyAfterMs: readyAt - state.startedAt,
@@ -557,7 +712,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
     readyAt: number,
     state: DeliverState,
     finish: DeliverFinish,
-  ): Promise<RemoteControlTerminalDeliverComposeProof | null> {
+  ): Promise<{ proof: RemoteControlTerminalDeliverComposeProof; draft: string } | null> {
     for (;;) {
       await this.pause(RemoteControlTerminal.composePollMillisecondsConst)
       if (state.done) return null
@@ -565,8 +720,13 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       if (state.done) return null
       if (read.ok) {
         state.last = read.reading
-        if (RemoteControlTerminal.holdsOurText(read.reading, text)) return 'text'
-        if (RemoteControlTerminal.holdsOurPlaceholder(read.reading, options, baseline)) return 'placeholder'
+        const draft = read.reading.composer.state === 'text'
+          ? RemoteControlTerminal.normalized(read.reading.composer.text)
+          : ''
+        if (RemoteControlTerminal.holdsOurText(read.reading, text, options.input))
+          return { proof: 'text', draft }
+        if (RemoteControlTerminal.holdsOurPlaceholder(read.reading, options, baseline))
+          return { proof: 'placeholder', draft }
       }
       if (this.now() - readyAt >= RemoteControlDeliverConst.composeTimeoutMillisecondsConst) {
         finish(RemoteControlTerminal.deliverError('operation-failed', 'The text never appeared in the composer', state, 'text-not-visible'))
@@ -582,6 +742,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
     options: RemoteControlTerminalDeliverOptions,
     proof: RemoteControlTerminalDeliverProofPort,
     baseline: DeliverBaseline,
+    composedDraft: string,
     state: DeliverState,
     finish: DeliverFinish,
   ): Promise<RemoteControlTerminalDeliverProof | null> {
@@ -593,8 +754,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       const read = await this.sessions.terminalComposer(sessionId)
       if (state.done) return null
       if (read.ok) state.last = read.reading
-      const holds = read.ok && (RemoteControlTerminal.holdsOurText(read.reading, text)
-        || RemoteControlTerminal.holdsOurPlaceholder(read.reading, options, baseline))
+      const holds = read.ok && RemoteControlTerminal.holdsComposed(read.reading, text, options, baseline, composedDraft)
       const elapsed = this.now() - submitStartedAt
       if (!holds) {
         let transcriptProof = false
@@ -660,7 +820,7 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
    * reading, the last one before anything is written.
    */
   private static submitKeyOf(
-    options: RemoteControlTerminalDeliverOptions,
+    options: Pick<RemoteControlTerminalDeliverOptions, 'queue'>,
     ready: TerminalComposerReading,
   ): RemoteControlTerminalDeliverSubmitKey {
     return options.queue === true
@@ -670,13 +830,25 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
       : 'enter'
   }
 
-  /** Whitespace-free, so a draft the terminal wrapped compares equal to the text we wrote. */
-  private static holdsOurText(reading: TerminalComposerReading, text: string): boolean {
+  /**
+   * Whitespace-free, so a draft the terminal wrapped compares equal to the text we wrote.
+   * For a paste that scrolled or clipped inside a bounded composer box (Claude, Codex or
+   * Antigravity), also matches a long exact suffix or prefix of the text we wrote.
+   */
+  private static holdsOurText(
+    reading: TerminalComposerReading,
+    text: string,
+    input: RemoteControlTerminalDeliverInput,
+  ): boolean {
     if (reading.composer.state !== 'text') return false
     const draft = RemoteControlTerminal.normalized(reading.composer.text)
     const own = RemoteControlTerminal.normalized(text)
-    return draft.startsWith(own.slice(0, RemoteControlTerminal.headCharactersConst))
-      && draft.endsWith(own.slice(-RemoteControlTerminal.tailCharactersConst))
+    if (draft.startsWith(own.slice(0, RemoteControlTerminal.headCharactersConst))
+      && draft.endsWith(own.slice(-RemoteControlTerminal.tailCharactersConst)))
+      return true
+    if (input !== 'paste') return false
+    return (draft.length >= RemoteControlTerminal.tailCharactersConst && own.endsWith(draft))
+      || (draft.length >= RemoteControlTerminal.headCharactersConst && own.startsWith(draft))
   }
 
   /**
@@ -685,16 +857,46 @@ export class RemoteControlTerminal implements RemoteControlTerminalPort {
    */
   private static holdsOurPlaceholder(
     reading: TerminalComposerReading,
-    options: RemoteControlTerminalDeliverOptions,
-    baseline: DeliverBaseline,
+    options: Pick<RemoteControlTerminalDeliverOptions, 'input'>,
+    baseline: Pick<DeliverBaseline, 'pastePlaceholders'>,
   ): boolean {
     return options.input === 'paste'
       && reading.onlyPlaceholders
       && reading.pastePlaceholders > baseline.pastePlaceholders
   }
 
+  /** Whether the composer still holds our composed text, placeholder, or exact pre-submit draft. */
+  private static holdsComposed(
+    reading: TerminalComposerReading,
+    text: string,
+    options: Pick<RemoteControlTerminalDeliverOptions, 'input'>,
+    baseline: Pick<DeliverBaseline, 'pastePlaceholders'>,
+    composedDraft: string,
+  ): boolean {
+    if (RemoteControlTerminal.holdsOurText(reading, text, options.input)) return true
+    if (RemoteControlTerminal.holdsOurPlaceholder(reading, options, baseline)) return true
+    return composedDraft !== ''
+      && reading.composer.state === 'text'
+      && RemoteControlTerminal.normalized(reading.composer.text) === composedDraft
+  }
+
+  /** Whether the composer still holds our unsubmitted draft for a safe submit-only retry. */
+  private static holdsPendingDraft(
+    reading: TerminalComposerReading,
+    text: string,
+    input: RemoteControlTerminalDeliverInput,
+    expectedDraft: string,
+  ): boolean {
+    if (reading.composer.state !== 'text') return false
+    if (RemoteControlTerminal.holdsOurText(reading, text, input)) return true
+    return input === 'paste'
+      && reading.onlyPlaceholders
+      && reading.pastePlaceholders > 0
+      && RemoteControlTerminal.normalized(reading.composer.text) === expectedDraft
+  }
+
   /** The same normalization as `ScreenTail.normalizeTty`, which `echoHead` is already in. */
-  private static normalized(text: string): string {
+  static normalized(text: string): string {
     return text.toLowerCase().replace(/\s+/g, '')
   }
 

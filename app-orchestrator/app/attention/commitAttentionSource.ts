@@ -52,6 +52,7 @@ export class CommitAttentionSource implements AttentionSource {
           sessionId: review.sessionId,
           panelId,
           title,
+          endsByPersonOnly: true,
           show: () => this.ports.showLocal(review, title),
         })
       }
@@ -64,6 +65,8 @@ export class CommitAttentionSource implements AttentionSource {
         sessionId: projected.sessionId,
         panelId: projected.panelId,
         title: projected.title,
+        endsByPersonOnly: true,
+        remote: true,
         show: () => this.ports.showProjected(projected.id),
       })
     }

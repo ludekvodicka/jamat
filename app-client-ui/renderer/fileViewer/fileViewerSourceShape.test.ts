@@ -73,11 +73,15 @@ describe("app-client-ui/renderer/fileViewer/fileViewerSourceShape", () =>
     })).toBe(undefined)
   })
 
-  it("reads only positive safe one-based locations", () =>
+  it("reads only positive safe one-based locations and optional end lines", () =>
   {
     expect(FileViewerSourceShape.location({ line: 1571 })).toEqual({ line: 1571 })
+    expect(FileViewerSourceShape.location({ line: 68, endLine: 74 })).toEqual({ line: 68, endLine: 74 })
+    expect(FileViewerSourceShape.location({ line: 68, endLine: 68 })).toEqual({ line: 68 })
     for (const line of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "12"])
       expect(FileViewerSourceShape.location({ line }), String(line)).toBe(undefined)
+    for (const endLine of [67, 0, -1, 70.5, Number.MAX_SAFE_INTEGER + 1, "74"])
+      expect(FileViewerSourceShape.location({ line: 68, endLine }), String(endLine)).toBe(undefined)
     expect(FileViewerSourceShape.location(null)).toBe(undefined)
   })
 })

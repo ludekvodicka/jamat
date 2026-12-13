@@ -1,5 +1,4 @@
-import assert from 'node:assert/strict'
-import { describe, it } from 'node:test'
+import { describe, expect, it } from 'vitest'
 
 import { RemoteControlPeerCodec } from '../../../lib-orchestrator/remoteControl/remoteControlPeerCodec'
 import { RemoteControlPeerNonceStore } from './remoteControlPeerNonceStore'
@@ -11,12 +10,12 @@ describe('app-gateway/app/peers/remoteControlPeerNonceStore', () => {
     let now = 1_000
     const store = new RemoteControlPeerNonceStore(() => now)
 
-    assert.equal(store.accept('computer-a', 'nonce-a', now), true)
-    assert.equal(store.accept('computer-a', 'nonce-a', now), false)
-    assert.equal(store.accept('computer-b', 'nonce-a', now), true)
+    expect(store.accept('computer-a', 'nonce-a', now)).toBe(true)
+    expect(store.accept('computer-a', 'nonce-a', now)).toBe(false)
+    expect(store.accept('computer-b', 'nonce-a', now)).toBe(true)
 
     now += skew + 1
-    assert.equal(store.accept('computer-a', 'nonce-a', now), true)
+    expect(store.accept('computer-a', 'nonce-a', now)).toBe(true)
   })
 
   /*
@@ -30,15 +29,15 @@ describe('app-gateway/app/peers/remoteControlPeerNonceStore', () => {
     const store = new RemoteControlPeerNonceStore(() => now)
     const sentAt = now - skew
 
-    assert.equal(store.accept('computer-a', 'nonce-a', sentAt), true)
-    assert.equal(store.accept('computer-a', 'nonce-a', sentAt), false)
+    expect(store.accept('computer-a', 'nonce-a', sentAt)).toBe(true)
+    expect(store.accept('computer-a', 'nonce-a', sentAt)).toBe(false)
 
     // Still inside the codec's window by one millisecond, so the replay must still be refused.
     now = sentAt + skew
-    assert.equal(store.accept('computer-a', 'nonce-a', sentAt), false)
+    expect(store.accept('computer-a', 'nonce-a', sentAt)).toBe(false)
 
     // Past it: the codec would refuse this hello on its own now, and the entry is free to go.
     now = sentAt + skew + 1
-    assert.equal(store.accept('computer-a', 'nonce-a', sentAt), true)
+    expect(store.accept('computer-a', 'nonce-a', sentAt)).toBe(true)
   })
 })

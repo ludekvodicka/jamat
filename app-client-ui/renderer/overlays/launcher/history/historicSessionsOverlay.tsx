@@ -2,9 +2,10 @@ import { useEffect, useMemo, useRef, useState } from "react"
 
 import type { SessionHistoryOpenSpec } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { ErrorText } from "../../../../shared/errorText"
+import { SessionsGroupsState } from "../../../../shared/sessionsGroupsState"
 import type { TerminalTarget } from "../../../../shared/terminalTarget"
 import type { PanelOpenOutcome } from "../../../shell/appShell.types"
-import { ContextMenu, type ContextMenuPosition } from "../../../widgets/contextMenu"
+import { ContextMenu, type ContextMenuEntry, type ContextMenuPosition } from "../../../widgets/contextMenu"
 import { AgentMemoryDialog } from "../../agentMemory/agentMemoryDialog"
 import { HistoricSessionsEffects } from "./historicSessionsEffects"
 import { HistoricSessionsModel, type HistoricSessionRow } from "./historicSessionsModel"
@@ -31,6 +32,7 @@ export function HistoricSessionsOverlay(props: {
   const [pruning, setPruning] = useState<HistoricSessionRow | null>(null)
   const [memoryOf, setMemoryOf] = useState<HistoricSessionRow | null>(null)
   const [notice, setNotice] = useState<string[]>([])
+  const [favoriteIds, setFavoriteIds] = useState<ReadonlySet<string>>(() => new Set())
   const [effects] = useState(() => new HistoricSessionsEffects())
   const busyRef = useRef(false)
   const handedOff = useRef(false)
@@ -53,13 +55,33 @@ export function HistoricSessionsOverlay(props: {
 
   useEffect(() =>
   {
+    const loadFavorites = window.appClient?.state?.loadSessionFavorites
+    if (typeof loadFavorites !== "function") return
+    let active = true
+    const refreshFavorites = (): void =>
+    {
+      void loadFavorites().then((answer) =>
+      {
+        if (!active || !answer.ok) return
+        setFavoriteIds(new Set(answer.value
+          .map((key) => SessionsGroupsState.sessionIdOf(key))
+          .filter((id): id is string => id !== null)))
+      }).catch(() => {})
+    }
+    const unsubscribe = window.appClient?.onSessionFavoritesChanged?.(refreshFavorites)
+    refreshFavorites()
+    return () => { active = false; unsubscribe?.() }
+  }, [])
+
+  useEffect(() =>
+  {
     let active = true
     setLoading(true)
     setErrors([])
     setProgress({ completed: 0, total: 0 })
     void HistoricSessionsEffects.load(
       source,
-      HistoricSessionsModel.lastUsedSince(range),
+      source === "Favorites" ? null : HistoricSessionsModel.lastUsedSince(range),
       () => active,
       (detail) => setErrors((current) => [...current, detail]),
       (completed, total) => setProgress({ completed, total }),
@@ -86,6 +108,8 @@ export function HistoricSessionsOverlay(props: {
     try
     {
       const answer = await HistoricSessionsEffects.prune(row)
+      if (row.sessionId !== undefined && favoriteIds.has(row.sessionId))
+        void window.appClient?.state?.setSessionFavorite?.(SessionsGroupsState.localSessionKeyOf(row.sessionId), false)
       setRows((current) => current.filter((one) => one.agentId !== row.agentId || one.nativeSessionId !== row.nativeSessionId))
       setNotice([`Purged ${row.label}: ${answer.erased.length} item(s) deleted.`,
         ...answer.leftovers.map((line) => `Left: ${line}`), ...answer.notes])
@@ -102,6 +126,31 @@ export function HistoricSessionsOverlay(props: {
       filter.current?.focus()
     }
   }
+  const toggleFavorite = async (row: HistoricSessionRow): Promise<void> =>
+  {
+    const sessionId = row.sessionId
+    if (sessionId === undefined) return
+    const next = !favoriteIds.has(sessionId)
+    try
+    {
+      const answer = await window.appClient.state.setSessionFavorite(SessionsGroupsState.localSessionKeyOf(sessionId), next)
+      if (!answer.ok) throw new Error(answer.error)
+      if (!answer.value) throw new Error("The client state refused the write.")
+      setFavoriteIds((current) =>
+      {
+        const updated = new Set(current)
+        if (next) updated.add(sessionId)
+        else updated.delete(sessionId)
+        return updated
+      })
+      if (!next && displayedSource === "Favorites")
+        setRows((current) => current.filter((one) => one.sessionId !== sessionId))
+    }
+    catch (error)
+    {
+      setFailure(ErrorText.of(error))
+    }
+  }
   const open = async (row = selected): Promise<void> =>
   {
     if (!row || busyRef.current || loading) return
@@ -111,7 +160,7 @@ export function HistoricSessionsOverlay(props: {
     setFailure(null)
     try
     {
-      await effects.open(HistoricSessionsModel.spec(row, action), props.onOpenTerminal)
+      await effects.openRow(row, action, props.onOpenTerminal)
       handedOff.current = true
       props.onClose()
     }
@@ -172,19 +221,19 @@ export function HistoricSessionsOverlay(props: {
             value={query} disabled={busy || effects.hasStarted()} role="combobox" aria-expanded="true" aria-controls="historic-sessions-list"
             aria-autocomplete="list" aria-activedescendant={selected ? `historic-session-${filtered.indexOf(selected)}` : undefined}
             onChange={(event) => { setQuery(event.target.value); setSelectedKey(null) }} />
-          <div className="jamat-launcher-history__actions" role="group" aria-label="History source" title="AppJamat reads saved session records; All includes external Claude, Codex and Antigravity history">
+          <div className="jamat-launcher-history__actions" role="group" aria-label="History source" title="AppJamat reads saved session records; All includes external Claude, Codex and Antigravity history; Favorites lists ended favorite sessions">
             {HistoricSessionsModel.sourcesConst.map((value) => (
               <button key={value} type="button" aria-pressed={source === value} disabled={busy || effects.hasStarted()}
                 onClick={() =>
                 {
                   if (value !== source) { setSource(value); setLoading(true) }
                   filter.current?.focus()
-                }}>{value}</button>
+                }}>{HistoricSessionsModel.sourceLabelOf(value)}</button>
             ))}
           </div>
-          <div className="jamat-launcher-history__actions" role="group" aria-label="Last used range" title="Filter by last use; 1m is 30 days">
+          <div className="jamat-launcher-history__actions" role="group" aria-label="Last used range" title={source === "Favorites" ? "Favorites are never cut by age" : "Filter by last use; 1m is 30 days"}>
             {HistoricSessionsModel.rangesConst.map((value) => (
-              <button key={value} type="button" aria-pressed={range === value} disabled={busy || effects.hasStarted()}
+              <button key={value} type="button" aria-pressed={range === value} disabled={busy || effects.hasStarted() || source === "Favorites"}
                 onClick={() =>
                 {
                   if (value !== range) { setRange(value); setLoading(true) }
@@ -222,14 +271,17 @@ export function HistoricSessionsOverlay(props: {
                 <span title={row.project.path}>{row.project.name}</span>
                 {/* The id on the hover, because it is what a search by id was typed from: a row
                     found that way has to be confirmable as the right one without opening it. */}
-                <span title={`${row.label}\n${row.nativeSessionId}`}>{row.label}</span>
-                <span title={displayedSource === "AppJamat" ? `Model saved at launch: ${row.model ?? "Unknown"}` : row.model ?? "Model was not recorded"}>{row.model ?? "Unknown"}<small>{row.agentId === "claude" ? "Claude" : row.agentId === "codex" ? "Codex" : "Antigravity"}</small></span>
+                <span title={`${row.label}\n${row.nativeSessionId}`}>
+                  {row.sessionId !== undefined && favoriteIds.has(row.sessionId) && <span className="jamat-launcher-history__star" aria-label="Favorite">★ </span>}
+                  {row.label}
+                </span>
+                <span title={displayedSource === "AppJamat" || displayedSource === "Favorites" ? `Model saved at launch: ${row.model ?? "Unknown"}` : row.model ?? "Model was not recorded"}>{row.model ?? "Unknown"}<small>{row.agentId === "claude" ? "Claude" : row.agentId === "codex" ? "Codex" : "Antigravity"}</small></span>
                 <time dateTime={new Date(row.createdAt).toISOString()}>{row.createdLabel}</time>
-                <time dateTime={row.lastActivity === null ? undefined : new Date(row.lastActivity).toISOString()} title={displayedSource === "AppJamat" ? row.lastActivity === null ? "User input time was not recorded; filtered by end or creation time." : "Last user input recorded by AppJamat" : "Transcript last modified"}>{row.lastUsedLabel}</time>
+                <time dateTime={row.lastActivity === null ? undefined : new Date(row.lastActivity).toISOString()} title={displayedSource === "AppJamat" || displayedSource === "Favorites" ? row.lastActivity === null ? "User input time was not recorded; filtered by end or creation time." : "Last user input recorded by AppJamat" : "Transcript last modified"}>{row.lastUsedLabel}</time>
                 <time dateTime={row.endedInstant === null ? undefined : new Date(row.endedInstant).toISOString()} title={row.endedTitle}>{row.endedLabel}</time>
               </div>
             ))}
-            {filtered.length === 0 && <p className="jamat-launcher-history__empty">{loading ? "Loading sessions…" : rows.length === 0 ? displayedSource === "AppJamat" && range !== "all" ? "No sessions found in this time range. Choose a wider range or all." : "No historic sessions found." : "No sessions match this filter."}</p>}
+            {filtered.length === 0 && <p className="jamat-launcher-history__empty">{loading ? "Loading sessions…" : rows.length === 0 ? displayedSource === "Favorites" ? "No ended favorite sessions yet." : displayedSource === "AppJamat" && range !== "all" ? "No sessions found in this time range. Choose a wider range or all." : "No historic sessions found." : "No sessions match this filter."}</p>}
           </div>
         </div>
         {failure && <p className="jamat-launcher__error" role="alert">{failure}</p>}
@@ -240,11 +292,23 @@ export function HistoricSessionsOverlay(props: {
           <button type="button" disabled={busy} onClick={() => { setPruning(null); filter.current?.focus() }}>Cancel</button>
         </div>}
         {menu !== null && <ContextMenu position={menu.position} ariaLabel="Historic session actions" className="jamat-tab-menu"
-          items={[
-            { key: "memory", label: "Memory files…", onSelect: () => setMemoryOf(menu.row) },
-            { kind: "separator" as const, key: "prune-separator" },
-            { key: "prune", label: "Purge session…", title: "Permanently deletes the transcript, prompt history and Jamat records of this conversation from this computer", onSelect: () => setPruning(menu.row) },
-          ]}
+          items={(() =>
+          {
+            const top: ContextMenuEntry[] = [
+              ...(menu.row.sessionId === undefined ? [] : [{
+                key: "favorite",
+                label: favoriteIds.has(menu.row.sessionId) ? "★ Remove from favorites" : "★ Add to favorites",
+                onSelect: () => { void toggleFavorite(menu.row) },
+              }]),
+              ...(menu.row.nativeSessionId.length === 0 ? [] : [{ key: "memory", label: "Memory files…", onSelect: () => setMemoryOf(menu.row) }]),
+            ]
+            const bottom: ContextMenuEntry[] = menu.row.nativeSessionId.length === 0
+              ? []
+              : [{ key: "prune", label: "Purge session…", title: "Permanently deletes the transcript, prompt history and Jamat records of this conversation from this computer", onSelect: () => setPruning(menu.row) }]
+            return top.length > 0 && bottom.length > 0
+              ? [...top, { kind: "separator" as const, key: "prune-separator" }, ...bottom]
+              : [...top, ...bottom]
+          })()}
           onClose={() => setMenu(null)} />}
         {memoryOf !== null && <AgentMemoryDialog key={memoryOf.key} initialSession={memoryOf.key}
           sessions={[{ key: memoryOf.key, label: memoryOf.label,

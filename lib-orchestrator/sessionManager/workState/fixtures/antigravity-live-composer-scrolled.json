@@ -1,0 +1,39 @@
+{
+  "agent": "antigravity",
+  "expected": {
+    "hint": "unknown",
+    "composer": {
+      "state": "text",
+      "text": "Conflict item 7: resolve path src/module-7/component.tsx keeping both sides and settle with option merged after\nverifying every edited file.\nConflict item 8: resolve path src/module-8/component.tsx keeping both sides and settle with option merged after\nverifying every edited file.\nConflict item 9: resolve path src/module-9/component.tsx keeping both sides and settle with option merged after\nverifying every edited file.\nConflict item 10: resolve path src/module-10/component.tsx keeping both sides and settle with option merged after\nverifying every edited file.\nConflict item 11: resolve path src/module-11/component.tsx keeping both sides and settle with option merged after\nverifying every edited file.\nConflict item 12: resolve path src/module-12/component.tsx keeping both sides and settle with option merged after\nverifying every edited file."
+    },
+    "queuedRow": false,
+    "echoHead": null,
+    "pastePlaceholders": 0,
+    "content": {
+      "kind": "clipped"
+    }
+  },
+  "provenance": {
+    "origin": "AppJamatV3 live Host capture (Antigravity CLI 1.5.28)",
+    "case": "antigravity-live-composer-scrolled",
+    "capture": "a 12-line wrapped bracketed paste scrolled inside the composer box at 120x24: agy expands it inline and draws \"↑ 12 more lines\" on the marker row",
+    "ported": "2026-12-10",
+    "identical": "verbatim frame; the account e-mail and workspace path replaced with neutral values"
+  },
+  "recorded": {
+    "build": "agy CLI 1.5.28 (2026-12-10)",
+    "capturedAt": "2026-12-10T16:01:08.073Z",
+    "cols": 120,
+    "rows": 24
+  },
+  "frame": {
+    "rawTail": "\u001b[2;7H▄▀▀▄        Antigravity CLI 1.5.28\r\n     ▀▀▀▀▀▀       user@example.com\u001b[4;5H▀▀▀▀▀▀▀▀      Claude Opus 5.5 (High)\r\n   ▄▀▀    ▀▀▄     C:/work/project\r\n  ▄▀▀      ▀▀▄\r\n\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[9;2H\u001b[K\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n? for shortcuts                                                                                   Claude Opus 5.5 · high\r\n\u001b[K\r\n                                                                                                                        \r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\r\n\u001b[K\u001b[9;3H\u001b[?25h\u001b[?25lAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\u001b[11;92Hauto · \u001b[9;3H\u001b[?25h↑ 12 more lines\u001b[K\r\n  Conflict item 7: resolve path src/module-7/component.tsx keeping both sides and settle with option merged after       \r\n  verifying every edited file.\u001b[K\r\n  Conflict item 8: resolve path src/module-8/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 9: resolve path src/module-9/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 10: resolve path src/module-10/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 11: resolve path src/module-11/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 12: resolve path src/module-12/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[23;92Hauto · Claude Opus 5.5 · high\u001b[21;31H\u001b[?25l\u001b[3;43H (Google AI Pro)\u001b[21;31H\u001b[?25h",
+    "screenTail": "  Conflict item 10: resolve path src/module-10/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 11: resolve path src/module-11/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 12: resolve path src/module-12/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n                                                                                           auto · Claude Opus 5.5 · high",
+    "wideScreenTail": "────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n> ↑ 12 more lines\n  Conflict item 7: resolve path src/module-7/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 8: resolve path src/module-8/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 9: resolve path src/module-9/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 10: resolve path src/module-10/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 11: resolve path src/module-11/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n  Conflict item 12: resolve path src/module-12/component.tsx keeping both sides and settle with option merged after\n  verifying every edited file.\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\n                                                                                           auto · Claude Opus 5.5 · high",
+    "screenStyled": true
+  },
+  "viewport": {
+    "screen": "\r\n\u001b[6C▄▀▀▄        Antigravity CLI 1.5.28\r\n     ▀▀▀▀▀▀       user@example.com (Google AI Pro)\r\n\u001b[4C▀▀▀▀▀▀▀▀      Claude Opus 5.5 (High)\r\n   ▄▀▀    ▀▀▄     C:/work/project\r\n  ▄▀▀      ▀▀▄\r\n\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n>\u001b[1C↑ 12 more lines\r\n  Conflict item 7: resolve path src/module-7/component.tsx keeping both sides and settle with option merged after       \r\n  verifying every edited file.\r\n  Conflict item 8: resolve path src/module-8/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.                                                                                          \r\n  Conflict item 9: resolve path src/module-9/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 10: resolve path src/module-10/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 11: resolve path src/module-11/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n  Conflict item 12: resolve path src/module-12/component.tsx keeping both sides and settle with option merged after\r\n  verifying every edited file.\r\n────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\r\n\u001b[91Cauto · Claude Opus 5.5 · high\u001b[2A\u001b[90D\u001b[?2004h\u001b[?1004h",
+    "rows": 24
+  }
+}

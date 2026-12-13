@@ -1,9 +1,9 @@
 import type { SessionRecord, SessionRecordAgent, SessionRecordProcess, SessionRecordScriptLink, SessionRecordScriptStep, SessionRecordWorktree } from '../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../sessionManager/worktreeSessionRecords'
-import type { SessionActivity, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionStepInfo, SessionWorktreeKind, SessionsOpErrorCode, SessionsOpResult, SessionWorkflowInfo, SessionActionsInfo } from '../sessionManager/sessionManagerApi.types'
+import type { SessionActivity, SessionFinishChoice, SessionFinishPress, SessionStepInfo, SessionWorktreeKind, SessionsOpErrorCode, SessionsOpResult, SessionWorkflowInfo, SessionActionsInfo } from '../sessionManager/sessionManagerApi.types'
 import type { WorktreeChoicesInput, WorktreeFinisher } from './finish/worktreeFinish.types'
 import type { FinishChecksGate } from '../sessionManager/worktreeSessionRuntime'
-import type { SessionConflictDelegated, SessionConflictResolved, SessionCreateSpec, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictActor } from '../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionConflictResolved, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictActor } from '../sessionManager/sessionManagerApi.types'
 import type { SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
 
 /**
@@ -96,7 +96,6 @@ export interface WorktreeLifecycleDeps {
   actions(): Promise<WorktreeActions>
   provision: SessionWorktreePort
   changed(): void
-  create(spec: SessionCreateSpec): Promise<SessionsOpResult<SessionCreated>>
   stop(sessionId: string): Promise<SessionsOpResult>
   awaitExit(sessionId: string): Promise<boolean>
   refresh(): Promise<void>
@@ -117,12 +116,15 @@ export type WorktreeDueChange = { kind: 'clean-worktree' | 'svn-action-due' | 'r
   | { kind: 'stop-script-run'; runId: string }
 
 export interface WorktreeActions {
-  resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor }): Promise<SessionsOpResult<SessionConflictResolved>>
+  resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor; mergerRunId?: string }): Promise<SessionsOpResult<SessionConflictResolved>>
   delegateConflict?(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>>
-  helperOf(sessionId: string): Promise<SessionsOpResult<SessionCreateSpec>>
+  /** Solve with agent: the helper task it started beside the waiting action, by id and title. */
+  solveWithAgent(sessionId: string): Promise<SessionsOpResult<{ taskId: string; title: string }>>
   backToWork(sessionId: string, actor: 'person' | 'agent', confirmStoppedRunId?: string): Promise<SessionsOpResult<{ actionId: string | null }>>
-  startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait?: boolean, press?: boolean): Promise<SessionsOpResult<{ actionId: string }>>
+  startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait?: boolean): Promise<SessionsOpResult<{ actionId: string }>>
   noteVerdict(sessionId: string, verdict: SvnActionVerdict): Promise<boolean>
+  /** The person's override of one merger decision: a saved side of a settled `text` or `diverged` path (D16). */
+  overrideConflict?(sessionId: string, request: { runId: string; path: string; side: 'mine' | 'incoming' }): Promise<SessionsOpResult<{ path: string }>>
 }
 
 export interface LocalBeforeStep {

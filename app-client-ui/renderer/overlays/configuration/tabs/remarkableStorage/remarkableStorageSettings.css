@@ -1,76 +1,95 @@
-.jamat-configuration-remarkable-storage {
+.jamat-configuration-remarkable-storage__cards {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
 }
-.jamat-configuration-remarkable-storage__note,
-.jamat-configuration-remarkable-storage__bad {
-  margin: 0;
-  font-size: var(--fs-secondary);
-}
-.jamat-configuration-remarkable-storage__note {
-  color: var(--color-text-5);
-}
-.jamat-configuration-remarkable-storage__bad {
-  color: var(--color-danger);
-}
-.jamat-configuration-remarkable-storage__scope {
+
+.jamat-configuration-remarkable-storage__card {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  margin: 0;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-background);
   border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-surface);
 }
-.jamat-configuration-remarkable-storage__scope legend {
-  padding: 0 var(--space-1);
-  color: var(--color-text-1);
+
+.jamat-configuration-remarkable-storage__card--selected {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-border);
 }
-/* The hint sits under the title rather than beside it: the two choices differ in what they cost
-   later, and that does not fit on the same line as a three-word name. */
-.jamat-configuration-remarkable-storage__scope label {
+
+.jamat-configuration-remarkable-storage__choice {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 0 var(--space-2);
+  gap: 2px var(--space-2);
   align-items: baseline;
+  cursor: pointer;
 }
+
+.jamat-configuration-remarkable-storage__choice input[type="radio"] {
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
 .jamat-configuration-remarkable-storage__label {
-  color: var(--color-text-2);
+  font-size: var(--fs-base);
+  font-weight: 600;
+  color: var(--color-text-1);
 }
+
 .jamat-configuration-remarkable-storage__hint {
   grid-column: 2;
   font-size: var(--fs-secondary);
+  line-height: 1.4;
   color: var(--color-text-4);
 }
+
+.jamat-configuration-remarkable-storage__nested {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 22px;
+}
+
 .jamat-configuration-remarkable-storage__row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-2) var(--space-4);
 }
+
 .jamat-configuration-remarkable-storage__heading {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 2px;
+}
+
+.jamat-configuration-remarkable-storage__heading label {
+  font-size: var(--fs-secondary);
+  font-weight: 600;
   color: var(--color-text-1);
 }
+
 .jamat-configuration-remarkable-storage__heading span {
-  font-size: var(--fs-secondary);
+  font-size: var(--fs-status);
   color: var(--color-text-4);
 }
-.jamat-configuration-remarkable-storage input[type="text"] {
-  flex: 0 1 320px;
-  padding: 3px 8px;
-  font: inherit;
-  color: var(--color-text-2);
-  background: var(--color-surface-control-hover);
-  border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
+
+.jamat-configuration-remarkable-storage__input {
+  width: min(320px, 100%);
 }
-.jamat-configuration-remarkable-storage input[type="text"][aria-invalid="true"] {
-  border-color: var(--color-danger);
+
+.jamat-configuration-remarkable-storage__bad {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--color-danger);
 }
-.jamat-configuration-remarkable-storage input[type="text"]:disabled {
-  color: var(--color-text-5);
+
+.jamat-configuration-remarkable-storage__note {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--color-text-4);
 }

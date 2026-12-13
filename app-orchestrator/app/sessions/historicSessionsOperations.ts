@@ -22,6 +22,12 @@ export class HistoricSessionsOperations {
       input: z.strictObject({ lastUsedSince }),
       run: async (body) => ({ ok: true, value: await history.appJamat(body.lastUsedSince ?? null) }),
     })
+    op('historicSessions.favorites', {
+      kind: 'read',
+      description: 'Named agent session records from active records and the archive, for the Favorites sheet and history source.',
+      input: z.strictObject({ sessionIds: z.array(RemoteControlZod.text()).max(10_000) }),
+      run: async (body) => ({ ok: true, value: await history.favorites(body.sessionIds) }),
+    })
     op('historicSessions.project', {
       kind: 'read',
       description: 'The agent conversations of one project, from the providers and from this client.',

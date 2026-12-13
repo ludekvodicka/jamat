@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import type {
   FileViewerDocument,
   FileViewerDocumentSource,
+  FileViewerLocation,
 } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import { ErrorText } from "../../shared/errorText"
 import { JsonShape } from "../../shared/jsonShape"
@@ -29,6 +30,7 @@ import type {
   FileViewerPanelVisit,
 } from "./fileViewerPanel.types"
 import { FileViewerContent } from "./fileViewerContent"
+import { useUnsavedEditsRegistry } from "./unsavedEditsRegistry"
 import { FileViewerGetDocumentControl } from "./fileViewerGetDocument"
 import type { TerminalInputRegistry } from "../shell/terminalInputRegistry"
 import type { PanelHistoryDirection, PanelHistoryRegistry } from "../shell/panelHistoryRegistry"
@@ -78,6 +80,7 @@ function FileViewerPanelBody(
 ): React.JSX.Element
 {
   const params = props.restored
+  const unsavedEdits = useUnsavedEditsRegistry()
   const target = SessionWorkspaceTargets.panel(params)
   const insertPrompt = useSyncExternalStore(
     useCallback((changed) => props.inputs?.subscribePrompts(changed) ?? (() => {}), [props.inputs]),
@@ -205,6 +208,7 @@ function FileViewerPanelBody(
   // A place still being restored on a newer grant is where the reader is: the body may not show it yet.
   const reload = useCallback((): void =>
   {
+    setSavedLocation(undefined)
     if (paramLocation !== undefined) setDismissedLocation(paramLocation)
     if (shownKey === undefined) { modelReload(); return }
     setReloadPlace((current) =>
@@ -218,6 +222,8 @@ function FileViewerPanelBody(
     })
     modelReload()
   }, [body, modelReload, paramLocation, shownDocumentId, shownKey, visitPlace, visitReady])
+  const [editing, setEditing] = useState(false)
+  const [savedLocation, setSavedLocation] = useState<FileViewerLocation | undefined>(undefined)
   const [panelVisible, setPanelVisible] = useState(props.api.isVisible)
   useEffect(() =>
   {
@@ -225,18 +231,38 @@ function FileViewerPanelBody(
     const subscription = props.api.onDidVisibilityChange(event => setPanelVisible(event.isVisible))
     return () => subscription.dispose()
   }, [props.api])
-  const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, ports.viewer, panelVisible)
+  const freshness = useFileViewerFreshness(model.document?.documentId ?? null, reload, ports.viewer, panelVisible, editing)
+  const adoptSaved = model.adoptSaved
+  const handleSaved = useCallback((savedText: string, contentVersion: string, size: number, activeLine?: number): void =>
+  {
+    adoptSaved(savedText, contentVersion, size)
+    setSavedLocation(activeLine !== undefined && activeLine >= 1 ? { line: activeLine } : undefined)
+  }, [adoptSaved])
+  const settlePanel = useCallback((): Promise<boolean> =>
+  {
+    if (unsavedEdits === null) return Promise.resolve(true)
+    return unsavedEdits.settle({ panelId: props.api.id })
+  }, [props.api.id, unsavedEdits])
   const step = useCallback((direction: PanelHistoryDirection): void =>
   {
-    const current = currentParameters()
-    const leaving = FileViewerPanelState.visitOf(current, shown.current, FileViewerScrollTop.of(body.current))
-    const next = FileViewerPanelState.stepped(current, direction, leaving)
-    if (next !== null)
+    const perform = (): void =>
     {
-      setConsumedRestore(null)
-      updateParameters(next)
+      const current = currentParameters()
+      const leaving = FileViewerPanelState.visitOf(current, shown.current, FileViewerScrollTop.of(body.current))
+      const next = FileViewerPanelState.stepped(current, direction, leaving)
+      if (next !== null)
+      {
+        setConsumedRestore(null)
+        updateParameters(next)
+      }
     }
-  }, [body, currentParameters, updateParameters])
+    if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId: props.api.id }))
+    {
+      perform()
+      return
+    }
+    void settlePanel().then((ok) => { if (ok) perform() })
+  }, [body, currentParameters, props.api.id, settlePanel, unsavedEdits, updateParameters])
   useEffect(() => props.history.register(props.api.id, step), [props.api.id, props.history, step])
   const backTo = params.history.at(-1)
   // Held and written the way the zoom above is, for the same reason.
@@ -252,6 +278,12 @@ function FileViewerPanelBody(
   {
     if (model.document?.kind.kind === "html" && model.mode === "rendered") model.setMode("raw")
   })
+  const searchClose = search.close
+  useEffect(() =>
+  {
+    if (editing && search.open) searchClose()
+  }, [editing, search.open, searchClose])
+  useEffect(() => { setSavedLocation(undefined) }, [shownKey, params.location])
 
   useEffect(() => props.fileTools.register(props.api.id, {
     toggle: sidebar.toggle,
@@ -260,13 +292,41 @@ function FileViewerPanelBody(
 
   const openChanged = (value: FileViewerChangedOpen): void =>
   {
-    model.adopt(value.document, value.baselineHint ?? undefined)
+    if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId: props.api.id })
+      || shown.current?.documentKey === value.document.documentKey)
+    {
+      model.adopt(value.document, value.baselineHint ?? undefined)
+      return
+    }
+    void settlePanel().then((ok) =>
+    {
+      if (ok) model.adopt(value.document, value.baselineHint ?? undefined)
+      else void ports.viewer.release(value.document.documentId)
+    })
   }
-  const openDocument = (next: FileViewerDocument): void => model.adopt(next, undefined)
+  const openDocument = (next: FileViewerDocument): void =>
+  {
+    if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId: props.api.id })
+      || shown.current?.documentKey === next.documentKey)
+    {
+      model.adopt(next, undefined)
+      return
+    }
+    void settlePanel().then((ok) =>
+    {
+      if (ok) model.adopt(next, undefined)
+      else void ports.viewer.release(next.documentId)
+    })
+  }
   const openSource = useCallback((source: FileViewerDocumentSource): void =>
   {
-    model.openSource(source)
-  }, [model.openSource])
+    if (unsavedEdits === null || !unsavedEdits.hasDirty({ panelId: props.api.id }))
+    {
+      model.openSource(source)
+      return
+    }
+    void settlePanel().then((ok) => { if (ok) model.openSource(source) })
+  }, [model.openSource, props.api.id, settlePanel, unsavedEdits])
 
   const sidebarView = (
     <SidebarDock
@@ -299,11 +359,12 @@ function FileViewerPanelBody(
         className="file-viewer"
         aria-label="File viewer"
         tabIndex={-1}
-        data-file-search-open={search.open || undefined}
+        data-file-search-open={!editing && search.open || undefined}
         data-file-wrap={wrapLines || undefined}
+        data-own-escape={editing || undefined}
         onKeyDown={(event) =>
         {
-          search.onKeyDown(event)
+          if (!editing) search.onKeyDown(event)
           FileViewerKeyboardScroll.handle(event, body.current)
         }}
         style={{
@@ -317,30 +378,38 @@ function FileViewerPanelBody(
                 <button type="button" className="file-viewer-back" aria-label="Back to previous document"
                   title={`Back to ${backTo.source.path}`} onClick={() => step("back")}>← Back</button>
               )}
-              <FileViewerViewControl
-                modes={model.document.modes}
-                value={model.mode}
-                onChange={model.setMode}
-              />
-              {model.mode === "diff" && (
-                <FileViewerDiffControl
-                  targets={model.targets}
-                  value={model.diffTarget}
-                  onChange={(target) =>
-                  {
-                    model.setDiffTarget(target)
-                    updateParameters({
-                      ...currentParameters(),
-                      baselineHint: target?.hint,
-                    })
-                  }}
-                />
+              {!editing && (
+                <>
+                  <FileViewerViewControl
+                    modes={model.document.modes}
+                    value={model.mode}
+                    onChange={model.setMode}
+                  />
+                  {model.mode === "diff" && (
+                    <FileViewerDiffControl
+                      targets={model.targets}
+                      value={model.diffTarget}
+                      onChange={(target) =>
+                      {
+                        model.setDiffTarget(target)
+                        updateParameters({
+                          ...currentParameters(),
+                          baselineHint: target?.hint,
+                        })
+                      }}
+                    />
+                  )}
+                </>
               )}
               <FileViewerZoomControl percent={zoomPercent} onChange={changeZoom} />
               <FileViewerWrapControl wrap={wrapLines} onChange={changeWrap} />
-              <FileViewerFindButton onFind={search.show} />
-              <FileViewerReloadControl missing={freshness.missing} onReload={reload} />
-              <FileViewerGetDocumentControl document={model.document} text={model.text} />
+              {!editing && (
+                <>
+                  <FileViewerFindButton onFind={search.show} />
+                  <FileViewerReloadControl missing={freshness.missing} onReload={reload} />
+                  <FileViewerGetDocumentControl document={model.document} text={model.text} />
+                </>
+              )}
               <span className="file-viewer-toolbar-slot" ref={setToolbarSlot} />
             </div>
             <FileViewerPathControl
@@ -352,14 +421,15 @@ function FileViewerPanelBody(
             />
           </>
         )}
-        <FileViewerSearchBar search={search} />
-        <div className="file-viewer-body" ref={body} tabIndex={-1}>
+        {!editing && <FileViewerSearchBar search={search} />}
+        <div className="file-viewer-body" ref={body} tabIndex={-1} data-editing={editing || undefined}>
           {model.error && <p className="file-viewer-error">{model.error}</p>}
           {!model.error && !model.document && <p className="file-viewer-note">Opening file...</p>}
           {model.document && (
               <FileViewerContent ports={ports.viewer}
                 insertPrompt={insertPrompt}
                 toolbarSlot={toolbarSlot}
+                panelId={props.api.id}
                 document={model.document}
                 mode={model.mode}
                 baselines={model.baselines}
@@ -367,9 +437,12 @@ function FileViewerPanelBody(
                 textReady={model.textReady}
                 diff={model.diff}
                 wrapLines={wrapLines}
-                location={params.location === dismissedLocation ? undefined : params.location}
+                location={savedLocation ?? (params.location === dismissedLocation ? undefined : params.location)}
                 onOpenSource={openSource}
                 onReload={reload}
+                diskNote={freshness.diskNote}
+                onEditingChange={setEditing}
+                onSaved={handleSaved}
               />
           )}
         </div>

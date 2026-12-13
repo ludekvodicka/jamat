@@ -52,7 +52,7 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
   {
     await mount()
 
-    expect(rows()).toEqual(["Pinned", "Priority", "Sessions", "Review", "Shipped"])
+    expect(rows()).toEqual(["Tickets & Plans", "Scheduled sessions", "Pinned", "Priority", "Sessions", "Review", "Shipped"])
   })
 
   /*
@@ -84,8 +84,8 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/sessionGroups/sessi
 
     fireEvent.click(screen.getByRole("button", { name: "Move Sessions up" }))
     await act(() => { fireEvent.click(view.getByText("Save")); return Promise.resolve() })
-    expect((saved[0] as readonly SessionGroupDefinition[]).map((one) => one.id).slice(0, 3))
-      .toEqual(["pinned", "none", "priority"])
+    expect((saved[0] as readonly SessionGroupDefinition[]).map((one) => one.id).slice(0, 5))
+      .toEqual(["tickets", "scheduled-sessions", "pinned", "none", "priority"])
   })
 
   it("adds a section under the name typed, and clears the field", async () =>

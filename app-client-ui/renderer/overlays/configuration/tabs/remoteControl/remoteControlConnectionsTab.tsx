@@ -7,6 +7,7 @@ import type {
 } from "../../../../../shared/remoteSettingsSnapshot"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { SettingsStatusPill } from "../../settingsPrimitives"
 import type { RemoteControlSettingsPorts } from "./remoteControlSettingsEffects"
 import {
   RemoteControlSettingsModel,
@@ -18,20 +19,15 @@ import {
   type RemoteControlBodyProps,
 } from "./remoteControlSettingsScreen"
 
-/**
- * Every remote computer this one has a relationship with, in both directions and in one place: the
- * ones it dials, above the ones it lets in.
- *
- * The two directions are independent - a computer this one dials has no say in what it may do here,
- * and a computer allowed in is not dialled back - so they are two lists rather than one. They are
- * on one screen anyway because they answer the same question, "which computers are there and what
- * is each one doing right now", and that is the question somebody opens this screen with.
- */
 export function RemoteControlConnectionsTab(props: ConfigurationTabProps): React.JSX.Element
 {
   return (
     <RemoteControlSettingsScreen
+      title="Remote connections"
+      description="Inspect and control outbound computers this machine dials and inbound peers allowed in."
+      footerNote="Connection commands apply immediately; revoking an inbound peer disconnects it."
       onDirtyChange={props.onDirtyChange}
+      onNavigate={props.onNavigate}
       Body={ConnectionsBody}
     />
   )
@@ -42,7 +38,10 @@ function ConnectionsBody(props: RemoteControlBodyProps): React.JSX.Element
   const { state, snapshot, ports } = props
   return (
     <>
-      <ConfigurationSection title="Computers this one reaches">
+      <ConfigurationSection
+        title="Computers this one reaches"
+        headerAction={<SettingsStatusPill tone="neutral">{snapshot.profiles.length}</SettingsStatusPill>}
+      >
         {snapshot.profiles.length === 0 && (
           <p className="jamat-configuration-remote__note">
             No computer is paired with this one yet. Connect computer is where one is added.
@@ -52,7 +51,10 @@ function ConnectionsBody(props: RemoteControlBodyProps): React.JSX.Element
           <PairedRow key={profile.profileId} profile={profile} state={state} ports={ports} />
         ))}
       </ConfigurationSection>
-      <ConfigurationSection title="Computers allowed in">
+      <ConfigurationSection
+        title="Computers allowed in"
+        headerAction={<SettingsStatusPill tone="neutral">{snapshot.inbound.length}</SettingsStatusPill>}
+      >
         {snapshot.inbound.length === 0 && (
           <p className="jamat-configuration-remote__note">
             No computer may reach this one. One is added when somebody here answers Allow on the
@@ -72,14 +74,18 @@ function ConnectionsBody(props: RemoteControlBodyProps): React.JSX.Element
   )
 }
 
-/**
- * One paired computer, and everything the sessions tree cannot say about it: why it is not there.
- * The sessions tree draws connected computers and nothing else by decision, so the last success,
- * the next retry, the version over there and a manual Retry are read here or nowhere.
- *
- * The only right on the row is this computer's own dialling; what that computer may do HERE is
- * granted and revoked in the list below, and never from a row about dialling out.
- */
+function statusClassOf(status: RemoteSettingsProfileDto["status"]): string
+{
+  if (status === "connected")
+    return "jamat-configuration-remote__status jamat-configuration-remote__status--ok"
+  else if (status === "connecting")
+    return "jamat-configuration-remote__status jamat-configuration-remote__status--accent"
+  else if (status === "offline")
+    return "jamat-configuration-remote__status jamat-configuration-remote__status--danger"
+  else
+    return "jamat-configuration-remote__status"
+}
+
 function PairedRow(props: {
   profile: RemoteSettingsProfileDto
   state: RemoteControlSettingsModelState
@@ -99,32 +105,49 @@ function PairedRow(props: {
   const armed = state.forgetAsk === profile.profileId
   const locked = RemoteControlSettingsModel.locked(state)
   const busy = locked || state.running !== null
+
   return (
     <div className="jamat-configuration-remote__computer" data-profile={profile.profileId}>
       <div className="jamat-configuration-remote__computer-head">
-        <strong>{profile.displayName}</strong>
-        <span>{`${profile.endpoint.host}:${profile.endpoint.port}`}</span>
-        <span className="jamat-configuration-remote__status">
+        <div className="jamat-configuration-remote__computer-id">
+          <strong>{profile.displayName}</strong>
+          <span className="jamat-configuration-remote__endpoint">
+            {`${profile.endpoint.host}:${profile.endpoint.port}`}
+          </span>
+        </div>
+        <span className={statusClassOf(profile.status)}>
           {RemoteControlSettingsModel.statusTextOf(profile.status)}
         </span>
       </div>
-      <dl className="jamat-configuration-remote__facts">
-        <dt>Fingerprint</dt>
-        <dd><code>{profile.fingerprint}</code></dd>
-        <dt>Last connected</dt>
-        <dd>{RemoteMoment.orAbsent(profile.lastConnectedAt, "never")}</dd>
-        <dt>Next retry</dt>
-        <dd>{RemoteMoment.orAbsent(profile.nextRetryAt, "none waiting")}</dd>
-        <dt>Version over there</dt>
-        <dd>{profile.applicationVersion ?? "not answered yet"}</dd>
-        <dt>Last error</dt>
-        <dd>{profile.error ?? "none"}</dd>
-      </dl>
+
+      {profile.error !== null && (
+        <p className="jamat-configuration-remote__error-line">{`Last error: ${profile.error}`}</p>
+      )}
+
+      <details className="jamat-configuration-remote__details">
+        <summary>
+          {`Details · ${profile.applicationVersion ?? "not answered yet"} · Last connected ${RemoteMoment.orAbsent(profile.lastConnectedAt, "never")}`}
+        </summary>
+        <dl className="jamat-configuration-remote__facts">
+          <dt>Fingerprint</dt>
+          <dd><code>{profile.fingerprint}</code></dd>
+          <dt>Last connected</dt>
+          <dd>{RemoteMoment.orAbsent(profile.lastConnectedAt, "never")}</dd>
+          <dt>Next retry</dt>
+          <dd>{RemoteMoment.orAbsent(profile.nextRetryAt, "none waiting")}</dd>
+          <dt>Version over there</dt>
+          <dd>{profile.applicationVersion ?? "not answered yet"}</dd>
+          <dt>Last error</dt>
+          <dd>{profile.error ?? "none"}</dd>
+        </dl>
+      </details>
+
       {edit !== null && (
         <div className="jamat-configuration-remote__fields">
           <label htmlFor={hostId}>Host</label>
           <input
             id={hostId}
+            className="jamat-settings-input jamat-settings-input--mono"
             type="text"
             spellCheck={false}
             disabled={busy}
@@ -137,6 +160,7 @@ function PairedRow(props: {
           <label htmlFor={portId}>Port</label>
           <input
             id={portId}
+            className="jamat-settings-input"
             type="number"
             min={RemoteControlSettings.portMinConst}
             max={RemoteControlSettings.portMaxConst}
@@ -150,14 +174,20 @@ function PairedRow(props: {
           />
         </div>
       )}
+
       {outcome !== null && <RemoteOutcomeLine outcome={outcome} />}
-      <div className="jamat-configuration__actions">
+
+      <div className="jamat-configuration-remote__card-actions">
         <button
-          className="jamat-configuration__button"
+          className={profile.status === "connected"
+            ? "jamat-configuration__button"
+            : "jamat-configuration__button jamat-configuration__button--primary"}
           type="button"
           disabled={busy}
           onClick={() => ports.dispatch({ input: "profile-retry", profileId: profile.profileId })}
-        >Connect</button>
+        >
+          Connect
+        </button>
         {edit === null && (
           <button
             className="jamat-configuration__button"
@@ -168,7 +198,9 @@ function PairedRow(props: {
               profileId: profile.profileId,
               endpoint: profile.endpoint,
             })}
-          >Edit endpoint</button>
+          >
+            Edit endpoint
+          </button>
         )}
         {edit !== null && (
           <>
@@ -177,12 +209,16 @@ function PairedRow(props: {
               type="button"
               disabled={busy}
               onClick={() => ports.dispatch({ input: "endpoint-save" })}
-            >Save endpoint</button>
+            >
+              Save endpoint
+            </button>
             <button
               className="jamat-configuration__button"
               type="button"
               onClick={() => ports.dispatch({ input: "endpoint-cancel" })}
-            >Cancel</button>
+            >
+              Cancel
+            </button>
           </>
         )}
         <button
@@ -192,24 +228,23 @@ function PairedRow(props: {
           onClick={() => ports.dispatch(armed
             ? { input: "forget-confirm" }
             : { input: "forget-ask", profileId: profile.profileId })}
-        >{armed ? "Confirm forget" : "Forget"}</button>
+        >
+          {armed ? "Confirm forget" : "Forget"}
+        </button>
         {armed && (
           <button
             className="jamat-configuration__button"
             type="button"
             onClick={() => ports.dispatch({ input: "forget-cancel" })}
-          >Keep</button>
+          >
+            Keep
+          </button>
         )}
       </div>
     </div>
   )
 }
 
-/**
- * One computer that was let in, and the only way to take that back. There is no armed confirm here
- * the way Forget has one: Revoke costs that computer a reconnection and a second Allow, where a
- * Forget throws away an endpoint somebody typed.
- */
 function AllowedInRow(props: {
   peer: RemoteSettingsInboundPeerDto
   state: RemoteControlSettingsModelState
@@ -224,15 +259,20 @@ function AllowedInRow(props: {
     ? last
     : null
   const busy = RemoteControlSettingsModel.locked(state) || state.running !== null
+
   return (
     <div className="jamat-configuration-remote__computer" data-inbound={peer.remoteEndpointId}>
       <div className="jamat-configuration-remote__computer-head">
-        <strong>{peer.displayName}</strong>
+        <div className="jamat-configuration-remote__computer-id">
+          <strong>{peer.displayName}</strong>
+        </div>
         <span
           className={peer.connected
             ? "jamat-configuration-remote__live jamat-configuration-remote__live--now"
             : "jamat-configuration-remote__live"}
-        >{peer.connected ? "connected now" : "not connected"}</span>
+        >
+          {peer.connected ? "connected now" : "not connected"}
+        </span>
       </div>
       <dl className="jamat-configuration-remote__facts">
         <dt>Fingerprint</dt>
@@ -241,7 +281,7 @@ function AllowedInRow(props: {
         <dd>{RemoteMoment.of(peer.addedAt)}</dd>
       </dl>
       {outcome !== null && <RemoteOutcomeLine outcome={outcome} />}
-      <div className="jamat-configuration__actions">
+      <div className="jamat-configuration-remote__card-actions">
         <button
           className="jamat-configuration__button jamat-configuration__button--danger"
           type="button"
@@ -251,13 +291,14 @@ function AllowedInRow(props: {
             remoteComputerId: peer.remoteComputerId,
             remoteEndpointId: peer.remoteEndpointId,
           })}
-        >Revoke</button>
+        >
+          Revoke
+        </button>
       </div>
     </div>
   )
 }
 
-/** A moment as this screen reads it, and the sentence for one that has never happened. */
 class RemoteMoment
 {
   static of(timestamp: number): string

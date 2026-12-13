@@ -1,1 +1,1 @@
-export type { HistoricSession, HistoricSessionGroup } from "../../lib-orchestrator/clientApi/historicSessions"
+export type { HistoricSession, HistoricSessionGroup, SessionFavoriteRecord } from "../../lib-orchestrator/clientApi/historicSessions"

@@ -2,10 +2,11 @@ import { createContext, useContext, useEffect, useState } from 'react'
 import type { Components } from 'react-markdown'
 
 import { MdExtBudget } from './mdExtBudget'
-import type { MdExtInteraction } from './mdExt.types'
+import type { MdExtFileText, MdExtInteraction } from './mdExt.types'
 import { MdExtSecurity } from './mdExtSecurity'
 import { MdExtCode } from './renderers/mdExtCode'
 import { MdExtDiagram } from './renderers/mdExtDiagram'
+import { MdExtDiagramDirective } from './renderers/mdExtDiagramDirective'
 import { MdExtDiagramEngine } from './renderers/mdExtDiagramEngine'
 
 export class MdExtComponents {
@@ -14,6 +15,7 @@ export class MdExtComponents {
 
   static create(input: {
     resolveImage(reference: string): Promise<string | null>
+    resolveText(reference: string): Promise<MdExtFileText>
     onLink(reference: string): void
     lineOffset: number
   }): Components {
@@ -64,7 +66,22 @@ export class MdExtComponents {
       ),
       tr: ({ node, ...props }) => <tr {...props} {...MdExtComponents.linesOf(node, input.lineOffset)} />,
       hr: ({ node, ...props }) => <hr {...props} {...MdExtComponents.linesOf(node, input.lineOffset)} />,
-      div: ({ node, ...props }) => <div {...props} {...MdExtComponents.linesOf(node, input.lineOffset)} />,
+      div: ({ node, ...props }) => {
+        const context = useContext(MdExtComponents.context)
+        const lines = MdExtComponents.linesOf(node, input.lineOffset)
+        if (!props.className?.split(' ').includes('mdext-diagram-directive')) return <div {...props} {...lines} />
+        if (!context) throw new Error('MdExt diagram requires its document context')
+        const attribute = (value: unknown): string | null => typeof value === 'string' && value ? value : null
+        // Where the directive begins, which is what the budget remembers its drawing by; the model
+        // fence inside starts a line later and is counted on its own when it is drawn.
+        const line = node?.position?.start.line ?? 0
+        return (
+          <MdExtDiagramDirective reference={attribute(node?.properties.dataDiagramSrc)} kind={attribute(node?.properties.dataDiagramKind)}
+            allowed={() => context.budget.allowsDiagram(line)} resolve={input.resolveText} lines={lines}>
+            {props.children}
+          </MdExtDiagramDirective>
+        )
+      },
       details: ({ node, ...props }) => (
         <details {...props} {...MdExtComponents.linesOf(node, input.lineOffset)} />
       ),
@@ -152,7 +169,7 @@ function MdExtImage(props: {
   alt: string
   resolve(reference: string): Promise<string | null>
 }): React.JSX.Element {
-  const reference = MdExtSecurity.relativeImage(props.reference)
+  const reference = MdExtSecurity.relativeReference(props.reference)
   const [source, setSource] = useState<string | null>(null)
 
   useEffect(() => {

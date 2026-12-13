@@ -166,6 +166,7 @@ export class TerminalDetector {
         path: item.path,
         name: basename(item.path),
         line: item.line,
+        ...(item.endLine !== null ? { endLine: item.endLine } : {}),
         column: item.column,
         via: item.via,
         opensExternally: TerminalDetector.opensExternally('file', item.path),

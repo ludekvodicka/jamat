@@ -105,13 +105,13 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       // A whisker inside. The read is also a use, so this one's window starts again from here.
       clock.forward(2 * hourConst - 1)
-      expect(grants.document('read', 'window-1').ok).to.equal(true)
+      expect(grants.document('read', 'window-1').ok).toBe(true)
 
       clock.forward(2)
       const expired = grants.document('untouched', 'window-1')
-      expect(expired.ok).to.equal(false)
-      expect(expired.ok ? null : expired.code).to.equal('document-expired')
-      expect(grants.document('read', 'window-1').ok).to.equal(true)
+      expect(expired.ok).toBe(false)
+      expect(expired.ok ? null : expired.code).toBe('document-expired')
+      expect(grants.document('read', 'window-1').ok).toBe(true)
     })
 
     /* The window slides on every read, which is what makes a document open all day keep working. */
@@ -122,11 +122,11 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       for (let hour = 0; hour < 6; hour += 1) {
         clock.forward(hourConst)
-        expect(grants.document('doc-1', 'window-1').ok).to.equal(true)
+        expect(grants.document('doc-1', 'window-1').ok).toBe(true)
       }
 
       clock.forward(2 * hourConst + 1)
-      expect(grants.document('doc-1', 'window-1').ok).to.equal(false)
+      expect(grants.document('doc-1', 'window-1').ok).toBe(false)
     })
 
     it('expires a resource and a directory on the same clock', () => {
@@ -149,8 +149,8 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       })
 
       clock.forward(2 * hourConst + 1)
-      expect(grants.directory(directoryId, 'window-1').ok).to.equal(false)
-      expect(grants.resource(resource.resourceId)).to.equal(null)
+      expect(grants.directory(directoryId, 'window-1').ok).toBe(false)
+      expect(grants.resource(resource.resourceId)).toBe(null)
     })
 
     /*
@@ -188,14 +188,13 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       clock.forward(2 * hourConst - 1)
       const found = grants.entry(directoryId, 'e1', 'window-1')
-      expect(found.ok).to.equal(true)
-      expect(found.ok ? found.entry.path : null).to.equal('C:/work/src/a.ts')
+      expect(found.ok).toBe(true)
+      expect(found.ok ? found.entry.path : null).toBe('C:/work/src/a.ts')
     })
 
     it('refuses to fill in a directory token nobody minted', () => {
       const grants = store(new Clock())
-      expect(() => grants.setDirectoryEntries('nothing', new Map()))
-        .to.throw(/Unknown directory token/)
+      expect(() => grants.setDirectoryEntries('nothing', new Map())).toThrow(/Unknown directory token/)
     })
   })
 
@@ -205,10 +204,10 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       put(grants, 'doc-1', 'window-1')
 
       const wrong = grants.document('doc-1', 'window-2')
-      expect(wrong.ok).to.equal(false)
-      expect(wrong.ok ? null : wrong.code).to.equal('wrong-owner')
-      expect(grants.path('doc-1', 'window-2').ok).to.equal(false)
-      expect(grants.path('doc-1', 'window-1')).to.deep.equal({ ok: true, path: 'C:/work/a.ts' })
+      expect(wrong.ok).toBe(false)
+      expect(wrong.ok ? null : wrong.code).toBe('wrong-owner')
+      expect(grants.path('doc-1', 'window-2').ok).toBe(false)
+      expect(grants.path('doc-1', 'window-1')).toStrictEqual({ ok: true, path: 'C:/work/a.ts' })
     })
 
     it('refuses a directory and an entry the same way', () => {
@@ -222,10 +221,10 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       grants.setDirectoryEntries(directoryId, new Map())
 
       const wrong = grants.entry(directoryId, 'e1', 'window-2')
-      expect(wrong.ok).to.equal(false)
-      expect(wrong.ok ? null : wrong.code).to.equal('wrong-owner')
+      expect(wrong.ok).toBe(false)
+      expect(wrong.ok ? null : wrong.code).toBe('wrong-owner')
       const missing = grants.entry(directoryId, 'e1', 'window-1')
-      expect(missing.ok ? null : missing.code).to.equal('entry-expired')
+      expect(missing.ok ? null : missing.code).toBe('entry-expired')
     })
   })
 
@@ -276,9 +275,9 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       grants.revokeDocument('doc-1', 'window-1')
 
-      expect(grants.document('doc-1', 'window-1').ok).to.equal(false)
-      expect(grants.resource(resource.resourceId)).to.equal(null)
-      expect(grants.directory(directoryId, 'window-1').ok).to.equal(false)
+      expect(grants.document('doc-1', 'window-1').ok).toBe(false)
+      expect(grants.resource(resource.resourceId)).toBe(null)
+      expect(grants.directory(directoryId, 'window-1').ok).toBe(false)
     })
 
     it('leaves alone what another document and another window opened', () => {
@@ -303,9 +302,9 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       grants.revokeDocument('doc-1', 'window-1')
 
-      expect(grants.document('doc-2', 'window-1').ok).to.equal(true)
-      expect(grants.directory(otherDirectory, 'window-1').ok).to.equal(true)
-      expect(grants.resource(otherDocument.resourceId)).to.not.equal(null)
+      expect(grants.document('doc-2', 'window-1').ok).toBe(true)
+      expect(grants.directory(otherDirectory, 'window-1').ok).toBe(true)
+      expect(grants.resource(otherDocument.resourceId)).not.toBe(null)
     })
 
     it('refuses to revoke a document on behalf of the window that does not hold it', () => {
@@ -314,7 +313,7 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       grants.revokeDocument('doc-1', 'window-2')
 
-      expect(grants.document('doc-1', 'window-1').ok).to.equal(true)
+      expect(grants.document('doc-1', 'window-1').ok).toBe(true)
     })
 
     it('takes everything one window held when that window goes', () => {
@@ -345,11 +344,11 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
 
       grants.revokeOwner('window-1')
 
-      expect(grants.document('doc-1', 'window-1').ok).to.equal(false)
-      expect(grants.directory(closing, 'window-1').ok).to.equal(false)
-      expect(grants.resource(closingResource.resourceId)).to.equal(null)
-      expect(grants.document('doc-2', 'window-2').ok).to.equal(true)
-      expect(grants.directory(staying, 'window-2').ok).to.equal(true)
+      expect(grants.document('doc-1', 'window-1').ok).toBe(false)
+      expect(grants.directory(closing, 'window-1').ok).toBe(false)
+      expect(grants.resource(closingResource.resourceId)).toBe(null)
+      expect(grants.document('doc-2', 'window-2').ok).toBe(true)
+      expect(grants.directory(staying, 'window-2').ok).toBe(true)
     })
   })
 
@@ -363,12 +362,12 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       for (let index = 0; index < 256; index += 1) put(grants, `doc-${index}`)
 
       // Used again, so it is no longer the oldest.
-      expect(grants.document('doc-0', 'window-1').ok).to.equal(true)
+      expect(grants.document('doc-0', 'window-1').ok).toBe(true)
       put(grants, 'doc-256')
 
-      expect(grants.document('doc-0', 'window-1').ok).to.equal(true)
-      expect(grants.document('doc-1', 'window-1').ok).to.equal(false)
-      expect(grants.document('doc-256', 'window-1').ok).to.equal(true)
+      expect(grants.document('doc-0', 'window-1').ok).toBe(true)
+      expect(grants.document('doc-1', 'window-1').ok).toBe(false)
+      expect(grants.document('doc-256', 'window-1').ok).toBe(true)
     })
 
     /*
@@ -392,10 +391,10 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       }
 
       // The one just filled in is the one somebody is looking at, and the oldest went first.
-      expect(grants.directory(walked.at(-1)!, 'window-1').ok).to.equal(true)
-      expect(grants.directory(walked[0]!, 'window-1').ok).to.equal(false)
+      expect(grants.directory(walked.at(-1)!, 'window-1').ok).toBe(true)
+      expect(grants.directory(walked[0]!, 'window-1').ok).toBe(false)
       const alive = walked.filter((id) => grants.directory(id, 'window-1').ok)
-      expect(alive.length).to.be.at.most(10)
+      expect(alive.length).toBeLessThanOrEqual(10)
     })
 
     /*
@@ -419,12 +418,12 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
       }
       // Minted before the reads below, so the reads leave it FIRST in the map.
       const looking = mint('looking')
-      for (const id of filled) expect(grants.directory(id, 'window-1').ok).to.equal(true)
+      for (const id of filled) expect(grants.directory(id, 'window-1').ok).toBe(true)
 
       grants.setDirectoryEntries(looking, entriesOf(5_000))
 
-      expect(grants.directory(looking, 'window-1').ok).to.equal(true)
-      expect(grants.directory(filled[0]!, 'window-1').ok).to.equal(false)
+      expect(grants.directory(looking, 'window-1').ok).toBe(true)
+      expect(grants.directory(filled[0]!, 'window-1').ok).toBe(false)
     })
 
     it('bounds the directories and the resources as well', () => {
@@ -449,10 +448,10 @@ describe('lib-orchestrator/fileViewer/access/fileViewerGrantStore', () => {
           contentVersion: 'v1',
         }).resourceId)
 
-      expect(grants.directory(directories[0]!, 'window-1').ok).to.equal(false)
-      expect(grants.directory(directories.at(-1)!, 'window-1').ok).to.equal(true)
-      expect(grants.resource(resources[0]!)).to.equal(null)
-      expect(grants.resource(resources.at(-1)!)).to.not.equal(null)
+      expect(grants.directory(directories[0]!, 'window-1').ok).toBe(false)
+      expect(grants.directory(directories.at(-1)!, 'window-1').ok).toBe(true)
+      expect(grants.resource(resources[0]!)).toBe(null)
+      expect(grants.resource(resources.at(-1)!)).not.toBe(null)
     })
   })
 })

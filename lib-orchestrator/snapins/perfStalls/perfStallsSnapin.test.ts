@@ -13,13 +13,14 @@ const at = Date.UTC(2026, 10, 2, 12)
 const build: PerfBuild = { version: '3.10.0', inputHash: 'a'.repeat(64), builtAt: new Date(at - 3_600_000).toISOString() }
 let root: string
 function context(): SnapinContext {
-  return { log: vi.fn(), now: () => at + 120_000, projects: { projects: async () => [] },
+  return { log: vi.fn(), now: () => at + 120_000, changed: vi.fn(), invalidate: vi.fn(), items: () => [], startNow: vi.fn(), projects: { projects: async () => [] },
     svn: { urlOf: vi.fn(async () => ({ ok: true as const, value: 'https://svn/project' })), listAtHead: async () => ({ ok: true, value: [] }),
-      changedNames: async () => ({ ok: true, value: [] }) },
+      changedNames: async () => ({ ok: true, value: [] }), externals: async () => ({ ok: true, value: [] }) },
     sessions: { snapshot: vi.fn(() => ({ revision: 0, reconciled: true, sessions: [], categories: [], orphans: [],
       host: { presence: 'running' as const, hostVersion: null, hostInstanceId: null, liveCount: 0, lastStartError: null } })),
       versioningMode: () => 'checkpoints', openTerminal: async () => 'ok', createSession: async () => { throw new Error('Unexpected create') },
-      worktreeResults: vi.fn(async () => ({ ok: true as const, value: { results: [] } })), acknowledgeWorktreeResult: async actionId => ({ ok: true, value: { actionId } }) } }
+      worktreeResults: vi.fn(async () => ({ ok: true as const, value: { results: [] } })), acknowledgeWorktreeResult: async actionId => ({ ok: true, value: { actionId } }),
+      seedCommitActions: async (_sessionId, actions) => ({ ok: true, value: { seeded: actions.length } }) } }
 }
 async function records(identity = build) {
   const base = { v: 1 as const, at, process: 'main' as const, pid: 1, build: identity }

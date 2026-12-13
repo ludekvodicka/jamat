@@ -1,7 +1,6 @@
 import type { RemoteSessionViewRequest } from '../../../lib-orchestrator/remoteControl/remoteSessionApi.types'
-import assert from 'node:assert/strict'
 import { isDeepStrictEqual } from 'node:util'
-import { beforeEach, afterEach, describe, it, mock } from 'node:test'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 
 import type { RemoteControlRequestUnion } from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
 import type { RemoteControlPeerApplicationMessage } from '../../../lib-orchestrator/remoteControl/remoteControlPeerApi.types'
@@ -35,31 +34,53 @@ describe('WindowPeers renderer authority', () => {
   it('combines outbound and inbound without credentials', async () => {
     const sender = new WindowPeersTestSender()
     const answer = await WindowPeersTest.invoke('remote:snapshot', sender)
-    assert.partialDeepStrictEqual(answer, {
+    expect(answer).toMatchObject({
       ok: true,
       value: { revision: 9, outbound: [{ remoteEndpointId: 'outbound' }], inbound: [{ connectionId: 'inbound' }] },
     })
     if (!answer.ok) throw new Error(answer.error)
-    assert.equal(answer.value.outbound.length, 1)
-    assert.equal(answer.value.inbound.length, 1)
+    expect(answer.value.outbound.length).toBe(1)
+    expect(answer.value.inbound.length).toBe(1)
     const serialized = JSON.stringify(answer)
-    assert.equal((serialized).includes('publicKey'), false)
-    assert.equal((serialized).includes('privateKey'), false)
-    assert.equal((serialized).includes('token'), false)
+    expect((serialized).includes('publicKey')).toBe(false)
+    expect((serialized).includes('privateKey')).toBe(false)
+    expect((serialized).includes('token')).toBe(false)
   })
 
   it('preserves source command operation IDs and admits no approval through the generic command channel', async () => {
     const sender = new WindowPeersTestSender()
     const command = { operation: 'sessions.fork' as const, operationId: 'one-fork', body: { session: { kind: 'sessionId' as const, sessionId: 'source' } } }
     await WindowPeersTest.invoke('remote:session-command', sender, 'endpoint-a', command)
-    assert.partialDeepStrictEqual(calls.find(call => call.method === 'execute'), { method: 'execute', args: ['endpoint-a', command] })
+    expect(calls.find(call => call.method === 'execute')).toMatchObject({ method: 'execute', args: ['endpoint-a', command] })
     const answer = await WindowPeersTest.invoke('remote:session-command', sender, 'endpoint-a', {
       ...command, operation: 'sessions.finishWorktree', body: { ...command.body, choice: 'commit', confirmWorking: true },
     } as never)
-    assert.equal(answer.ok, false)
+    expect(answer.ok).toBe(false)
     if (answer.ok) throw new Error('Forbidden command was accepted')
-    assert.match(answer.error, /not admitted/)
-    assert.equal((calls.filter((call) => call.method === 'execute')).length, 1)
+    expect(answer.error).toMatch(/not admitted/)
+    expect((calls.filter((call) => call.method === 'execute')).length).toBe(1)
+  })
+
+  it('sends each remote agent task channel to its peer as the one protocol operation it names (D17)', async () => {
+    const sender = new WindowPeersTestSender()
+    await WindowPeersTest.invoke('remote:agent-tasks-list', sender, 'endpoint-a')
+    await WindowPeersTest.invoke('remote:agent-tasks-read', sender, 'endpoint-a', { taskId: 'task-1', afterSeq: 4 })
+    await WindowPeersTest.invoke('remote:agent-tasks-answer', sender, 'endpoint-a', { taskId: 'task-1', requestId: 'q1', text: 'Keep mine' })
+    await WindowPeersTest.invoke('remote:agent-tasks-permission', sender, 'endpoint-a', { taskId: 'task-1', requestId: 'p1', allow: true })
+    await WindowPeersTest.invoke('remote:agent-tasks-cancel', sender, 'endpoint-a', { taskId: 'task-1' })
+    await WindowPeersTest.invoke('remote:agent-tasks-open-in-terminal', sender, 'endpoint-a', { taskId: 'task-1' })
+    const sent = calls.filter((call) => call.method === 'execute').map((call) => {
+      const request = call.args[1] as RemoteControlRequestUnion
+      return [call.args[0], request.operation, request.body, request.operationId === undefined ? 'read' : 'write']
+    })
+    expect(sent).toStrictEqual([
+      ['endpoint-a', 'agentTasks.list', {}, 'read'],
+      ['endpoint-a', 'agentTasks.read', { taskId: 'task-1', afterSeq: 4 }, 'read'],
+      ['endpoint-a', 'agentTasks.answer', { taskId: 'task-1', requestId: 'q1', text: 'Keep mine' }, 'write'],
+      ['endpoint-a', 'agentTasks.permission', { taskId: 'task-1', requestId: 'p1', allow: true }, 'write'],
+      ['endpoint-a', 'agentTasks.cancel', { taskId: 'task-1' }, 'write'],
+      ['endpoint-a', 'agentTasks.openInTerminal', { taskId: 'task-1' }, 'write'],
+    ])
   })
 
   /*
@@ -73,7 +94,7 @@ describe('WindowPeers renderer authority', () => {
     await WindowPeersTest.invoke('remote:connect', two, 'network-settings', 'target-endpoint')
     await WindowPeersTest.invoke('remote:release', one, 'network-settings')
 
-    assert.deepEqual(calls.filter((call) => ['connectComputer', 'releaseConnections'].includes(call.method)), [
+    expect(calls.filter((call) => ['connectComputer', 'releaseConnections'].includes(call.method))).toStrictEqual([
         { method: 'connectComputer', args: [`renderer ${one.id} network-settings`, 'target-endpoint'] },
         { method: 'connectComputer', args: [`renderer ${two.id} network-settings`, 'target-endpoint'] },
         { method: 'releaseConnections', args: [`renderer ${one.id} network-settings`] },
@@ -92,7 +113,7 @@ describe('WindowPeers renderer authority', () => {
 
     sender.fire('destroyed')
 
-    assert.deepEqual(calls.map((call) => call.args[0]).sort(), [
+    expect(calls.map((call) => call.args[0]).sort()).toStrictEqual([
       `renderer ${sender.id} launcher-computers`,
       `renderer ${sender.id} network-settings`,
     ])
@@ -102,8 +123,8 @@ describe('WindowPeers renderer authority', () => {
     const sender = new WindowPeersTestSender()
     const answer = await WindowPeersTest.invoke('remote:sessions-create', sender, 'outbound',
       { kind: 'shell', directory: { mode: 'default' }, worktree: { slug: 'child' } }, 'child-create')
-    assert.partialDeepStrictEqual(answer, { ok: true, value: { ok: false, error: { code: 'unavailable' } } })
-    assert.deepEqual(calls.filter((call) => call.method === 'execute'), [])
+    expect(answer).toMatchObject({ ok: true, value: { ok: false, error: { code: 'unavailable' } } })
+    expect(calls.filter((call) => call.method === 'execute')).toStrictEqual([])
   })
 
   it('builds exact semantic requests for create, reopen and finalize', async () => {
@@ -129,10 +150,10 @@ describe('WindowPeers renderer authority', () => {
     )
     const requests = calls.filter((call) => call.method === 'execute')
       .map((call) => call.args[1] as RemoteControlPeerApplicationMessage)
-    assert.equal((requests).length, 3)
-    assert.partialDeepStrictEqual((requests)[0], { operation: 'sessions.create', operationId: 'operation-id' })
-    assert.partialDeepStrictEqual((requests)[1], { operation: 'sessions.reopen', body: { session: { sessionId: 'session-a' } } })
-    assert.partialDeepStrictEqual((requests)[2], { operation: 'sessions.finalize', body: { session: { sessionId: 'session-a' } } })
+    expect((requests).length).toBe(3)
+    expect((requests)[0]).toMatchObject({ operation: 'sessions.create', operationId: 'operation-id' })
+    expect((requests)[1]).toMatchObject({ operation: 'sessions.reopen', body: { session: { sessionId: 'session-a' } } })
+    expect((requests)[2]).toMatchObject({ operation: 'sessions.finalize', body: { session: { sessionId: 'session-a' } } })
   })
 
   /** An older target refuses an unknown key with the whole request, so a press nobody agreed on sends none. */
@@ -145,7 +166,7 @@ describe('WindowPeers renderer authority', () => {
 
     const bodies = calls.filter((call) => call.method === 'execute')
       .map((call) => (call.args[1] as RemoteControlRequestUnion).body)
-    assert.deepEqual(bodies, [
+    expect(bodies).toStrictEqual([
       { session: { kind: 'sessionId', sessionId: 'session-a' } },
       { session: { kind: 'sessionId', sessionId: 'session-a' }, acknowledgeSetup: 'hash-1' },
     ])
@@ -167,9 +188,9 @@ describe('WindowPeers renderer authority', () => {
 
     const requests = calls.filter((call) => call.method === 'execute')
       .map((call) => call.args[1] as RemoteControlPeerApplicationMessage)
-    assert.equal((requests).length, 2)
-    assert.partialDeepStrictEqual((requests)[0], { operation: 'sessions.create', operationId: 'intent-7' })
-    assert.partialDeepStrictEqual((requests)[1], { operation: 'sessions.create', operationId: 'intent-7' })
+    expect((requests).length).toBe(2)
+    expect((requests)[0]).toMatchObject({ operation: 'sessions.create', operationId: 'intent-7' })
+    expect((requests)[1]).toMatchObject({ operation: 'sessions.create', operationId: 'intent-7' })
   })
 
   /**
@@ -186,12 +207,12 @@ describe('WindowPeers renderer authority', () => {
     await WindowPeersTest.invoke('remote:accounts-list', sender, 'endpoint-a')
 
     const requests = calls.filter((call) => call.method === 'execute').map((call) => call.args[1])
-    assert.equal((requests).length, 3)
-    assert.partialDeepStrictEqual((requests)[0], { operation: 'projects.list', body: { categoryId: 'nodejs', sort: 'recent' } })
-    assert.partialDeepStrictEqual((requests)[1], { operation: 'agents.describe', body: {} })
-    assert.partialDeepStrictEqual((requests)[2], { operation: 'accounts.list', body: {} })
-    assert.equal(requests.every((request) =>
-      !Object.hasOwn(request as Record<string, unknown>, 'operationId')), true)
+    expect((requests).length).toBe(3)
+    expect((requests)[0]).toMatchObject({ operation: 'projects.list', body: { categoryId: 'nodejs', sort: 'recent' } })
+    expect((requests)[1]).toMatchObject({ operation: 'agents.describe', body: {} })
+    expect((requests)[2]).toMatchObject({ operation: 'accounts.list', body: {} })
+    expect(requests.every((request) =>
+      !Object.hasOwn(request as Record<string, unknown>, 'operationId'))).toBe(true)
   })
 
   /**
@@ -208,11 +229,11 @@ describe('WindowPeers renderer authority', () => {
       'session-a',
     )
 
-    assert.deepEqual(answer, {
+    expect(answer).toStrictEqual({
       ok: true,
       value: { ok: true, value: { text: 'AppJamatV3 session remote session-a' } },
     })
-    assert.deepEqual(calls, [{ method: 'sessionReference', args: ['endpoint-a', 'session-a'] }])
+    expect(calls).toStrictEqual([{ method: 'sessionReference', args: ['endpoint-a', 'session-a'] }])
   })
 
   it('routes terminal frames only to the owning renderer and cleans up on navigation', async () => {
@@ -226,12 +247,12 @@ describe('WindowPeers renderer authority', () => {
     )
     const frame = { type: 'terminal.status', status: 'connecting', detail: null }
     onFrame?.(frame)
-    assert.deepEqual(sender.sent, [['remote:terminal-frame', 'endpoint-a', 'attach-a', frame]])
+    expect(sender.sent).toStrictEqual([['remote:terminal-frame', 'endpoint-a', 'attach-a', frame]])
     sender.fire('did-start-navigation')
     await Promise.resolve()
     const privateId = calls.find(call => call.method === 'attachTerminal')!.args[1]
-    assert.notEqual(privateId, 'attach-a')
-    assert.deepEqual(calls.at(-1), { method: 'detachTerminal', args: ['endpoint-a', privateId] })
+    expect(privateId).not.toBe('attach-a')
+    expect(calls.at(-1)).toStrictEqual({ method: 'detachTerminal', args: ['endpoint-a', privateId] })
   })
 
   it('refuses terminal mutation from a renderer that does not own the endpoint attach pair', async () => {
@@ -244,13 +265,13 @@ describe('WindowPeers renderer authority', () => {
       'attach-a',
       { sessionId: 'session-a', size: null },
     )
-    assert.deepEqual(await WindowPeersTest.invoke(
+    expect(await WindowPeersTest.invoke(
       'remote:terminal-input',
       other,
       'endpoint-a',
       'attach-a',
       'whoami\r',
-    ), {
+    )).toStrictEqual({
       ok: false,
       error: 'Remote terminal attach is not owned by this renderer: attach-a',
     })
@@ -261,14 +282,14 @@ describe('WindowPeers renderer authority', () => {
     const a = await WindowPeersTest.invoke('remote:view-open', one, 'endpoint', 'session')
     const b = await WindowPeersTest.invoke('remote:view-open', one, 'endpoint', 'session')
     if (!a.ok || !a.value.ok || !b.ok || !b.value.ok) throw new Error('No view')
-    assert.notEqual(a.value.value.viewId, b.value.value.viewId)
-    assert.partialDeepStrictEqual(await WindowPeersTest.invoke('remote:view-close', other, 'endpoint', a.value.value.viewId), { ok: false })
-    assert.partialDeepStrictEqual(await WindowPeersTest.invoke('remote:view-detail', one, 'foreign-endpoint', a.value.value.viewId), { ok: false })
+    expect(a.value.value.viewId).not.toBe(b.value.value.viewId)
+    expect(await WindowPeersTest.invoke('remote:view-close', other, 'endpoint', a.value.value.viewId)).toMatchObject({ ok: false })
+    expect(await WindowPeersTest.invoke('remote:view-detail', one, 'foreign-endpoint', a.value.value.viewId)).toMatchObject({ ok: false })
     await WindowPeersTest.invoke('remote:view-close', one, 'endpoint', a.value.value.viewId)
-    assert.partialDeepStrictEqual(await WindowPeersTest.invoke('remote:view-detail', one, 'endpoint', b.value.value.viewId), { ok: true })
+    expect(await WindowPeersTest.invoke('remote:view-detail', one, 'endpoint', b.value.value.viewId)).toMatchObject({ ok: true })
     one.fire('did-start-navigation')
     const closes = calls.filter((call) => call.method === 'sessionView' && (call.args[1] as RemoteSessionViewRequest).operation === 'views.close')
-    assert.equal((closes).length, 2)
+    expect((closes).length).toBe(2)
   })
 
 })
@@ -390,28 +411,28 @@ class WindowPeersTestSender {
 }
 
 
-it('keeps equal source view ids on two endpoints owned and released independently', async t => {
-  const releaseMedia = mock.fn()
+it('keeps equal source view ids on two endpoints owned and released independently', async () => {
+  const releaseMedia = vi.fn()
   const source = {
     viewEpoch: () => 'epoch',
-    sessionView: mock.fn(async (_endpoint: string, request: RemoteSessionViewRequest) => request.operation === 'views.open'
+    sessionView: vi.fn(async (_endpoint: string, request: RemoteSessionViewRequest) => request.operation === 'views.open'
       ? { ok: true, value: { viewId: 'same', epoch: 'epoch', ...request.body } }
       : { ok: true, value: null }),
-    sessionDetail: mock.fn(async (endpoint: string) => ({ ok: true, value: { endpoint } })),
+    sessionDetail: vi.fn(async (endpoint: string) => ({ ok: true, value: { endpoint } })),
   }
   const fixture = new WindowPeersFixture(source as unknown as RemoteOutboundPort, { snapshot: () => [] },
     { revision: () => 1, acceptsRenderer: () => true, releaseMedia })
-  t.after(() => fixture.close())
+  onTestFinished(() => fixture.close())
   const sender = new WindowPeersTestSender()
   await WindowPeersTest.invoke('remote:view-open', sender, 'one', 'session')
   await WindowPeersTest.invoke('remote:view-open', sender, 'two', 'session')
-  assert.partialDeepStrictEqual(await WindowPeersTest.invoke('remote:view-detail', sender, 'one', 'same'), { value: { ok: true, value: { endpoint: 'one' } } })
+  expect(await WindowPeersTest.invoke('remote:view-detail', sender, 'one', 'same')).toMatchObject({ value: { ok: true, value: { endpoint: 'one' } } })
   await WindowPeersTest.invoke('remote:view-close', sender, 'one', 'same')
-  assert.ok(releaseMedia.mock.calls.some(call => isDeepStrictEqual(call.arguments, ['one', 'same'])))
-  assert.partialDeepStrictEqual(await WindowPeersTest.invoke('remote:view-detail', sender, 'two', 'same'), { value: { ok: true, value: { endpoint: 'two' } } })
+  expect(releaseMedia.mock.calls.some(call => isDeepStrictEqual(call, ['one', 'same']))).toBeTruthy()
+  expect(await WindowPeersTest.invoke('remote:view-detail', sender, 'two', 'same')).toMatchObject({ value: { ok: true, value: { endpoint: 'two' } } })
 })
 
-it('routes every content operation under a current endpoint and window owned view', async t => {
+it('routes every content operation under a current endpoint and window owned view', async () => {
   const calls: { method: string; args: unknown[] }[] = [], source = WindowPeersTest.outbound(calls, () => {})
   const original = source.sessionView
   source.sessionView = async (endpoint, request) => {
@@ -420,7 +441,7 @@ it('routes every content operation under a current endpoint and window owned vie
     return { ok: true, value: { transferId: 'transfer', version: 'version', offset: 0, totalBytes: 1, base64: 'eA==' } }
   }
   const fixture = new WindowPeersFixture(source, { snapshot: () => [] }, { revision: () => 1, acceptsRenderer: () => true })
-  t.after(() => fixture.close())
+  onTestFinished(() => fixture.close())
   const sender = new WindowPeersTestSender(), other = new WindowPeersTestSender()
   const opened = await WindowPeersTest.invoke('remote:view-open', sender, 'peer', 'session')
   if (!opened.ok || !opened.value.ok) throw new Error('No view')
@@ -429,51 +450,51 @@ it('routes every content operation under a current endpoint and window owned vie
     'tasks.request', 'tasks.page', 'items.open', 'items.request', 'items.page', 'files.request', 'files.page']) {
     const method = ('remote:' + operation.replace('.', '-')) as keyof WindowRemoteInvokeMap
     const body = { marker: operation }
-    assert.partialDeepStrictEqual(await WindowPeersTest.invoke(method, sender, 'peer', view.viewId, body), { ok: true, value: { ok: true } })
-    assert.partialDeepStrictEqual(calls.at(-1), { method: 'content', args: ['peer', { ...view, operation, body }] })
-    assert.partialDeepStrictEqual(await WindowPeersTest.invoke(method, other, 'peer', view.viewId, body), { ok: false })
+    expect(await WindowPeersTest.invoke(method, sender, 'peer', view.viewId, body)).toMatchObject({ ok: true, value: { ok: true } })
+    expect(calls.at(-1)).toMatchObject({ method: 'content', args: ['peer', { ...view, operation, body }] })
+    expect(await WindowPeersTest.invoke(method, other, 'peer', view.viewId, body)).toMatchObject({ ok: false })
   }
-  assert.equal(calls.filter(call => call.method === 'content').length, 13)
+  expect(calls.filter(call => call.method === 'content').length).toBe(13)
 })
 
-it('drops delayed views from a replaced peer epoch and releases only the old view', async t => {
+it('drops delayed views from a replaced peer epoch and releases only the old view', async () => {
   const calls: { method: string; args: unknown[] }[] = [], source = WindowPeersTest.outbound(calls, () => {})
   let epoch = 'old', finish!: (value: Awaited<ReturnType<RemoteOutboundPort['sessionView']>>) => void
   source.viewEpoch = () => epoch
   const original = source.sessionView
   source.sessionView = (endpoint, request) => request.operation === 'views.open' ? new Promise(resolve => { finish = resolve }) : original(endpoint, request)
-  const release = mock.fn(), fixture = new WindowPeersFixture(source, { snapshot: () => [] }, { revision: () => 1, acceptsRenderer: () => true, releaseMedia: release })
-  t.after(() => fixture.close())
+  const release = vi.fn(), fixture = new WindowPeersFixture(source, { snapshot: () => [] }, { revision: () => 1, acceptsRenderer: () => true, releaseMedia: release })
+  onTestFinished(() => fixture.close())
   const sender = new WindowPeersTestSender(), pending = WindowPeersTest.invoke('remote:view-open', sender, 'peer', 'session')
   epoch = 'new'
   finish({ ok: true, value: { viewId: 'view', epoch: 'old', sessionId: 'session', viewerId: 'viewer' } })
-  assert.partialDeepStrictEqual(await pending, { ok: true, value: { ok: false, error: { code: 'unavailable' } } })
-  assert.throws(() => fixture.window(sender).authorizeView('peer', 'view'), /not owned/)
-  assert.deepEqual(release.mock.calls.map(call => call.arguments), [['peer', 'view']])
-  assert.partialDeepStrictEqual(calls.at(-1), { method: 'sessionView', args: ['peer', { operation: 'views.close', epoch: 'old', viewId: 'view' }] })
+  expect(await pending).toMatchObject({ ok: true, value: { ok: false, error: { code: 'unavailable' } } })
+  expect(() => fixture.window(sender).authorizeView('peer', 'view')).toThrow(/not owned/)
+  expect(release.mock.calls).toStrictEqual([['peer', 'view']])
+  expect(calls.at(-1)).toMatchObject({ method: 'sessionView', args: ['peer', { operation: 'views.close', epoch: 'old', viewId: 'view' }] })
 })
 
-it('does not let cancellation of an older connect release a replacement hold', async t => {
+it('does not let cancellation of an older connect release a replacement hold', async () => {
   const calls: { method: string; args: unknown[] }[] = [], source = WindowPeersTest.outbound(calls, () => {})
   const fixture = new WindowPeersFixture(source, { snapshot: () => [] }, { revision: () => 1, acceptsRenderer: () => true })
-  t.after(() => fixture.close())
+  onTestFinished(() => fixture.close())
   const sender = new WindowPeersTestSender(), owner = fixture.window(sender), old = new AbortController(), current = new AbortController()
   await owner.invoke({ method: 'remote:connect', args: ['network-settings', 'peer'] }, { signal: old.signal, pending: () => {} })
   await owner.invoke({ method: 'remote:connect', args: ['network-settings', 'peer'] }, { signal: current.signal, pending: () => {} })
   old.abort()
-  assert.equal(calls.filter(call => call.method === 'releaseConnections').length, 0)
+  expect(calls.filter(call => call.method === 'releaseConnections').length).toBe(0)
   current.abort()
-  assert.equal(calls.filter(call => call.method === 'releaseConnections').length, 1)
+  expect(calls.filter(call => call.method === 'releaseConnections').length).toBe(1)
 })
 
-it('revokes delayed clipboard work and old frames on attach reuse, while admitting only new private chunks', async t => {
+it('revokes delayed clipboard work and old frames on attach reuse, while admitting only new private chunks', async () => {
   const calls: { method: string; args: unknown[] }[] = [], frames: ((frame: unknown) => void)[] = []
   const source = WindowPeersTest.outbound(calls, frame => frames.push(frame))
   let signal!: AbortSignal, finish!: (value: Awaited<ReturnType<WindowPeersDependencies['clipboard']>>) => void
   source.terminalPasteFile = async (endpoint, id, chunk) => { calls.push({ method: 'chunk', args: [endpoint, id, chunk] }); return { ok: true, value: { path: 'remote-file' } } }
   const fixture = new WindowPeersFixture(source, { snapshot: () => [] }, { revision: () => 1, acceptsRenderer: () => true,
     clipboard: (_endpoint, _id, lifetime) => { signal = lifetime; return new Promise(resolve => { finish = resolve }) } })
-  t.after(() => fixture.close())
+  onTestFinished(() => fixture.close())
   const sender = new WindowPeersTestSender(), owner = fixture.window(sender)
   await WindowPeersTest.invoke('remote:terminal-attach', sender, 'peer', 'reused', { sessionId: 'old', size: null })
   const old = calls.find(call => call.method === 'attachTerminal')!.args[1] as string
@@ -481,16 +502,16 @@ it('revokes delayed clipboard work and old frames on attach reuse, while admitti
   await WindowPeersTest.invoke('remote:terminal-detach', sender, 'peer', 'reused')
   await WindowPeersTest.invoke('remote:terminal-attach', sender, 'peer', 'reused', { sessionId: 'new', size: null })
   const current = calls.filter(call => call.method === 'attachTerminal').at(-1)!.args[1] as string
-  assert.equal(signal.aborted, true)
-  assert.notEqual(current, old)
+  expect(signal.aborted).toBe(true)
+  expect(current).not.toBe(old)
   const chunk = { uploadId: 'upload', fileName: 'file', size: 1, offset: 0, data: 'eA==' }
-  assert.throws(() => owner.pasteFile('peer', old, chunk), /expired/)
-  assert.partialDeepStrictEqual(await owner.pasteFile('peer', current, chunk), { ok: true })
+  expect(() => owner.pasteFile('peer', old, chunk)).toThrow(/expired/)
+  expect(await owner.pasteFile('peer', current, chunk)).toMatchObject({ ok: true })
   frames[0]!({ type: 'terminal.status', status: 'lost', detail: 'obsolete' })
-  assert.deepEqual(sender.sent, [])
+  expect(sender.sent).toStrictEqual([])
   finish({ ok: true, value: { kind: 'text', text: 'old-result' } })
-  assert.partialDeepStrictEqual(await pending, { ok: false })
-  assert.equal(calls.filter(call => call.method === 'chunk').length, 1)
+  expect(await pending).toMatchObject({ ok: false })
+  expect(calls.filter(call => call.method === 'chunk').length).toBe(1)
 })
 
 class WindowPeersFixture {

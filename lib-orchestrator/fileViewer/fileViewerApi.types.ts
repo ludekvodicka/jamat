@@ -11,6 +11,29 @@ export type FileViewerToggleTaskResult =
   | { ok: true; value: { contentVersion: string; line: number; checked: boolean } }
   | { ok: false; code: 'document-changed' | 'not-interactive' | 'not-a-task'
     | 'not-found' | 'invalid-document' | 'io-error'; detail: string }
+
+export interface FileViewerSaveRequest {
+  documentId: string
+  baseVersion: string
+  text: string
+}
+
+export type FileViewerSaveResult =
+  | { ok: true; value: { contentVersion: string; size: number } }
+  | { ok: false; code: 'conflict'; currentVersion: string; detail: string }
+  | {
+    ok: false
+    code:
+      | 'not-editable'
+      | 'not-found'
+      | 'too-large'
+      | 'read-only'
+      | 'invalid-document'
+      | 'io-error'
+      | 'document-expired'
+      | 'wrong-owner'
+    detail: string
+  }
 export type FileViewerDirectoryNodeKind = 'file' | 'directory' | 'symlink' | 'other'
 
 export type FileViewerDocumentKind =
@@ -36,6 +59,7 @@ export type FileViewerDocumentSource = (
 
 export interface FileViewerLocation {
   line: number
+  endLine?: number
 }
 
 export interface FileViewerDocument {
@@ -173,6 +197,21 @@ export type FileViewerResourceResult =
     ok: false
     code: 'document-expired' | 'wrong-owner' | 'invalid-reference' | 'outside-root'
       | 'not-file' | 'not-found' | 'access-denied'
+    detail: string
+  }
+
+/**
+ * The text of a file a document names by a relative reference, today only an SVG diagram.
+ *
+ * Text, not a resource grant: the window's CSP keeps `connect-src 'self'`, so the renderer cannot
+ * fetch a granted file, and a drawing that follows the theme has to be inline markup anyway.
+ */
+export type FileViewerRelativeTextResult =
+  | { ok: true; value: { text: string } }
+  | {
+    ok: false
+    code: 'document-expired' | 'wrong-owner' | 'invalid-reference' | 'outside-root'
+      | 'not-file' | 'not-found' | 'access-denied' | 'too-large' | 'not-text'
     detail: string
   }
 

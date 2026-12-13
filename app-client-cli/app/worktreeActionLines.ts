@@ -12,7 +12,7 @@ type Operation = SessionWorkflowCommand['operation']
 export class WorktreeActionLines {
   private static readonly operationsConst: readonly string[] = ['sessions.retrySetup', 'sessions.discardWorktree', 'sessions.finishWorktree',
     'sessions.updateMain', 'sessions.solveWithAgent', 'sessions.backToWork', 'sessions.finalize', 'sessions.remove', 'sessions.reopen',
-    'sessions.finishMain'] satisfies readonly Operation[]
+    'sessions.finishMain', 'sessions.retryContinuation', 'sessions.startLinkedContinuation'] satisfies readonly Operation[]
 
   /** `self` is the caller's own session id, so its own buttons read `--self`. */
   static annotate(value: Record<string, unknown>, self: string | null): Record<string, unknown> {
@@ -59,7 +59,10 @@ export class WorktreeActionLines {
       case 'sessions.finalize': return ['sessions finalize', selector(false), ...body.expect === 'stop' ? ['--expect stop'] : []].join(' ')
       case 'sessions.remove': return `sessions remove ${selector(false)}`
       case 'sessions.reopen': return `sessions reopen ${selector(false)}`
-      case 'sessions.finishMain': return null
+      case 'sessions.finishMain':
+      case 'sessions.retryContinuation':
+      case 'sessions.startLinkedContinuation':
+        return null
       default: throw new Error(`Unknown workflow operation: ${JSON.stringify(operation satisfies never)}`)
     }
   }

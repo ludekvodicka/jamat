@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --import ../scripts/checks/test-tmpdir.mjs --import tsx --test app/**/*.test.ts",
+    "test": "node ../node_modules/vitest/vitest.mjs run",
     "typecheck": "bun check --no-script -p ."
   }
 }

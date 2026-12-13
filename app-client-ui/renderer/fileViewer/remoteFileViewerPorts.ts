@@ -1,6 +1,6 @@
 import type { RemoteFileBytes, RemoteFileRequest } from "../../../lib-orchestrator/remoteControl/remoteContentApi.types"
 import type { RemoteSessionView } from "../../../lib-orchestrator/remoteControl/remoteSessionApi.types"
-import type { FileViewerChunkResult, FileViewerDirectoryResult, FileViewerDocument, FileViewerOpenResult, FileViewerTextResult } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { FileViewerChunkResult, FileViewerDirectoryResult, FileViewerDocument, FileViewerOpenResult, FileViewerSaveRequest, FileViewerSaveResult, FileViewerTextResult } from "../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import { FileViewerLimits } from "../../../lib-orchestrator/fileViewer/fileViewerLimits"
 import type { AppClientUiBridge, IpcResult } from "../../shared/appClientUiIpc"
 import type { SessionFilePorts, SessionTarget, SessionDirectoryPorts } from "../../shared/sessionWorkspace"
@@ -15,17 +15,20 @@ export class RemoteFileViewerPorts
   private readonly target: Extract<SessionTarget, { kind: "remote" }>
   private readonly open: () => Promise<RemoteSessionView>
   private readonly bridge: Pick<AppClientUiBridge["remote"], "requestFiles" | "readFilePage" | "mediaResource" | "exportFile" | "startImageDrag">
+  private readonly onAdopt?: (document: FileViewerDocument) => void
   private generation = 0
   private closed = false
   private readonly documents = new Map<string, FileViewerDocument>()
 
   constructor(target: Extract<SessionTarget, { kind: "remote" }>, open: () => Promise<RemoteSessionView>,
     bridge: Pick<AppClientUiBridge["remote"], "requestFiles" | "readFilePage" | "mediaResource" | "exportFile" | "startImageDrag">,
-    external: AppClientUiBridge["fileViewer"]["openExternal"])
+    external: AppClientUiBridge["fileViewer"]["openExternal"],
+    onAdopt?: (document: FileViewerDocument) => void)
     {
     this.target = target
     this.open = open
     this.bridge = bridge
+    this.onAdopt = onAdopt
     this.viewer = {
       restore: async (source, supportsDiff) => this.adopt(await this.request<FileViewerOpenResult>({ kind: "restore", source, supportsDiff })),
       release: (documentId) =>
@@ -36,8 +39,11 @@ export class RemoteFileViewerPorts
       text: (documentId) => this.text(documentId),
       chunk: (documentId, offset) => this.chunk(documentId, offset),
       version: (documentId) => this.request({ kind: "version", documentId }),
+      save: (request) => this.save(request),
+      saveLimitBytes: FileViewerLimits.remoteSaveBytes,
       mediaResource: (documentId) => this.media(documentId, null),
       relativeResource: (documentId, reference) => this.media(documentId, reference),
+      relativeText: (documentId, reference) => this.request({ kind: "relative-text", documentId, reference }),
       exportFile: async (documentId, name) =>
       {
         if (this.closed) return { ok: false, error: "Remote content view closed" }
@@ -74,6 +80,36 @@ export class RemoteFileViewerPorts
   }
 
   clear(): void { this.closed = true; this.generation++; this.documents.clear() }
+
+  hasDocument(documentId: string): boolean { return !this.closed && this.documents.has(documentId) }
+
+  static saveTooLarge(text: string): boolean
+  {
+    return new TextEncoder().encode(JSON.stringify(text)).length > FileViewerLimits.remoteSaveBytes
+  }
+
+  async save(request: FileViewerSaveRequest): Promise<IpcResult<FileViewerSaveResult>>
+  {
+    if (RemoteFileViewerPorts.saveTooLarge(request.text))
+      return { ok: true, value: { ok: false, code: "too-large", detail: `The document exceeds the ${Math.round(FileViewerLimits.remoteSaveBytes / 1024)} KiB remote save limit` } }
+    const answer = await this.request<FileViewerSaveResult>({
+      kind: "save",
+      documentId: request.documentId,
+      baseVersion: request.baseVersion,
+      text: request.text,
+    })
+    if (answer.ok && answer.value.ok)
+    {
+      const cached = this.documents.get(request.documentId)
+      if (cached)
+        this.documents.set(request.documentId, {
+          ...cached,
+          size: answer.value.value.size,
+          contentVersion: answer.value.value.contentVersion,
+        })
+    }
+    return answer
+  }
 
   async request<T>(request: RemoteFileRequest): Promise<IpcResult<T>>
   {
@@ -112,6 +148,7 @@ export class RemoteFileViewerPorts
     if (document.source.sessionId !== this.target.sessionId) throw new Error("Remote document belongs to another session")
     const qualified = { ...document, documentKey: SessionWorkspaceKeys.of(this.target, document.documentKey) }
     this.documents.set(qualified.documentId, qualified)
+    this.onAdopt?.(qualified)
     return qualified
   }
 

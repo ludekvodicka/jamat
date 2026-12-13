@@ -66,14 +66,54 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
       expect(read(file).composer).toEqual({ state: 'text', text: 'Reply with the single word pong and nothing else.' })
   })
 
-  it('counts a collapsed paste as a placeholder in both agents', () => {
+  it('counts a collapsed paste as a placeholder in all three agents', () => {
     expect(read('claude-live-composer-pasted.json')).toMatchObject({
-      composer: { state: 'text', text: '[Pasted text #1 +14 lines]' }, pastePlaceholders: 1,
+      composer: { state: 'text', text: '[Pasted text #1 +14 lines]' }, pastePlaceholders: 1, onlyPlaceholders: true,
     })
     expect(read('codex-live-composer-pasted.json')).toMatchObject({
-      composer: { state: 'text', text: '[Pasted Content 1129 chars]' }, pastePlaceholders: 1,
+      composer: { state: 'text', text: '[Pasted Content 1129 chars]' }, pastePlaceholders: 1, onlyPlaceholders: true,
+    })
+    const rule = '─'.repeat(120)
+    const agyPasted = (line: string) => AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+      screen: '',
+      cols: 120,
+      screenLines: [rule, `> ${line}`, rule, 'auto · Gemini 4 Neon · high'],
+      screenLinesStyled: true,
+    }))
+    expect(agyPasted('[Pasted text #1 +122 lines]')).toMatchObject({
+      composer: { state: 'text', text: '[Pasted text #1 +122 lines]' }, pastePlaceholders: 1, onlyPlaceholders: true,
+    })
+    expect(agyPasted('[Pasted text #1 +1 line]')).toMatchObject({
+      composer: { state: 'text', text: '[Pasted text #1 +1 line]' }, pastePlaceholders: 1, onlyPlaceholders: true,
+    })
+    expect(agyPasted('[Pasted text #1 1379 chars]')).toMatchObject({
+      composer: { state: 'text', text: '[Pasted text #1 1379 chars]' }, pastePlaceholders: 1, onlyPlaceholders: true,
+    })
+    expect(agyPasted('[Pasted text #1 1 char]')).toMatchObject({
+      composer: { state: 'text', text: '[Pasted text #1 1 char]' }, pastePlaceholders: 1, onlyPlaceholders: true,
+    })
+    expect(agyPasted('note [Pasted text #1 +122 lines]')).toMatchObject({
+      pastePlaceholders: 1, onlyPlaceholders: false,
+    })
+    expect(agyPasted('note [Pasted text #1 1379 chars]')).toMatchObject({
+      pastePlaceholders: 1, onlyPlaceholders: false,
     })
     expect(read('claude-live-composer-text.json').pastePlaceholders).toBe(0)
+  })
+
+  it('strips Antigravity composer scroll indicators from read() while keeping a lone indicator line as text', () => {
+    const rule = '─'.repeat(120)
+    const readAgy = (rows: string[]) => AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf({
+      screen: '', cols: 120, screenLines: rows, screenLinesStyled: true,
+    }))
+    expect(readAgy([rule, '> ↑ 42 more lines', '  line 43', '  line 44', rule, 'auto · Gemini 4 Neon · high']).composer)
+      .toEqual({ state: 'text', text: 'line 43\nline 44' })
+    expect(readAgy([rule, '> line 1', '  line 2', '  ↓ 1 more line', rule, 'auto · Gemini 4 Neon · high']).composer)
+      .toEqual({ state: 'text', text: 'line 1\nline 2' })
+    expect(readAgy([rule, '> ↑ 1 more line', '  middle row', '  ↓ 4 more lines', rule, 'auto · Gemini 4 Neon · high']).composer)
+      .toEqual({ state: 'text', text: 'middle row' })
+    expect(readAgy([rule, '> ↑ 5 more lines', rule, 'auto · Gemini 4 Neon · high']).composer)
+      .toEqual({ state: 'text', text: '↑ 5 more lines' })
   })
 
   it('reads a draft as placeholders only when nothing else is typed around them', () => {
@@ -133,7 +173,23 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
     })).composer
     expect(composerOf(hint)).toEqual({ state: 'empty' })
     expect(composerOf('Accept-edits mode: file edits auto-approved (shift+tab to cycle)')).toEqual({ state: 'empty' })
+    expect(composerOf('Auto mode: edits & safe commands auto-approved (shift+tab to c...')).toEqual({ state: 'empty' })
+    expect(composerOf('Accept-edits mode: file edits auto-approved (shift+...')).toEqual({ state: 'empty' })
+    expect(composerOf('Plan mode: research & plan only (shif...')).toEqual({ state: 'empty' })
+    expect(composerOf('Auto mode: edits...')).toEqual({ state: 'empty' })
     expect(composerOf('Plan mode: write the plan first')).toEqual({ state: 'text', text: 'Plan mode: write the plan first' })
+    expect(composerOf('Plan mode: write the plan first...')).toEqual({ state: 'text', text: 'Plan mode: write the plan first...' })
+    expect(composerOf('Auto mode...')).toEqual({ state: 'text', text: 'Auto mode...' })
+    expect(composerOf(`${hint}...`)).toEqual({ state: 'text', text: `${hint}...` })
+    const multiLineRows = plain.flatMap((row) => row === `> ${hint}`
+      ? ['> Auto mode: edits & safe commands', '  auto-approved (shift+tab to cycle)']
+      : [row])
+    expect(AgentComposerReader.read('antigravity', ScreenTail.frameOf({
+      screen: '', cols: 120, screenLines: multiLineRows, screenLinesStyled: true,
+    })).composer).toEqual({
+      state: 'text',
+      text: 'Auto mode: edits & safe commands\nauto-approved (shift+tab to cycle)',
+    })
   })
 
   it.each([
@@ -421,7 +477,7 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
       }
     })
 
-    it('refuses a collapsed paste and an attached image in both agents', () => {
+    it('refuses a collapsed paste and an attached image in all three agents', () => {
       for (const file of [
         'claude-live-composer-pasted.json',
         'codex-live-composer-pasted.json',
@@ -429,6 +485,12 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
         'codex-live-composer-image.json',
       ])
         expect(content(file), file).toEqual({ kind: 'placeholder' })
+      expect(AgentComposerReader.content('antigravity', viewport(['', rule, '> [Pasted text #1 +122 lines]', rule, 'auto · Gemini 4 Neon · high'])))
+        .toEqual({ kind: 'placeholder' })
+      expect(AgentComposerReader.content('antigravity', viewport(['', rule, '> [Pasted text #1 1379 chars]', rule, 'auto · Gemini 4 Neon · high'])))
+        .toEqual({ kind: 'placeholder' })
+      expect(AgentComposerReader.content('antigravity', viewport(['', rule, '> [Image #1]', rule, 'auto · Gemini 4 Neon · high'])))
+        .toEqual({ kind: 'placeholder' })
     })
 
     it('reads the placeholder, the queued hint and the boot suggestion as empty, and a dialog as absent', () => {
@@ -444,8 +506,12 @@ describe('lib-orchestrator/sessionManager/workState/agentComposerReader', () => 
     })
 
     it('never takes a draft taller than its box shows', () => {
-      for (const file of ['claude-live-composer-tall.json', 'codex-live-composer-tall.json'])
+      for (const file of ['claude-live-composer-tall.json', 'codex-live-composer-tall.json', 'antigravity-live-composer-scrolled.json'])
         expect(content(file), file).toEqual({ kind: 'clipped' })
+      expect(AgentComposerReader.content('antigravity', viewport(['', rule, '> ↑ 12 more lines', '  visible line', rule, 'auto · Gemini 4 Neon · high'])))
+        .toEqual({ kind: 'clipped' })
+      expect(AgentComposerReader.content('antigravity', viewport(['', rule, '> visible line', '  ↓ 4 more lines', rule, 'auto · Gemini 4 Neon · high'])))
+        .toEqual({ kind: 'clipped' })
     })
 
     it('reads wide and combining characters as drawn, with room to erase the typed text', () => {

@@ -4,14 +4,42 @@ import { RemoteControlPeerClient } from '../../lib-orchestrator/remoteControl/re
 import { RemoteControlPeerChannel } from '../../lib-orchestrator/remoteControl/remoteControlPeerChannel.js';
 import { RemoteControlPeerKeys } from '../../lib-orchestrator/remoteControl/remoteControlPeerKeys.js';
 import { RemoteControlPairing } from '../../lib-orchestrator/remoteControl/remoteControlPairing.js';
-import type { RemoteControlPeerProfile } from '../../lib-orchestrator/remoteControl/remoteControlPeerApi.types.js';
-import type { RemoteControlRequestUnion, RemoteControlResponse } from '../../lib-orchestrator/remoteControl/remoteControlApi.types.js';
+import type { RemoteControlPeerCapability, RemoteControlPeerProfile } from '../../lib-orchestrator/remoteControl/remoteControlPeerApi.types.js';
+import { RemoteControlRequestValidation } from '../../lib-orchestrator/remoteControl/remoteControlRequestValidation.js';
+import type { RemoteControlErrorCode, RemoteControlRequestUnion, RemoteControlResponse } from '../../lib-orchestrator/remoteControl/remoteControlApi.types.js';
 import type { RelayPeerIdentity, PcConfig } from './appConfig.js';
 import type { PcEndpoint, PcStatus } from './pcEndpoint.js';
 import { json, jsonBody } from './http.js';
 import { SessionLaunch, type SessionLaunchOptions } from './sessionLaunch.js';
 
+/** The six agent task operations a paired peer may use (D17), each behind its own route. */
+type AgentTaskOperation = typeof JamatPc.agentTaskRoutesConst[keyof typeof JamatPc.agentTaskRoutesConst];
+
 export class JamatPc implements PcEndpoint {
+  /** Only the control operations the mobile relay calls; workspace capabilities such as `session-workspace.edit` stay off-limits. */
+  static readonly relayCapabilitiesConst = [
+    'control:system.status',
+    'control:projects.list',
+    'control:sessions.list',
+    'control:sessions.create',
+    'control:sessions.transcript',
+    'control:terminal.peek',
+    'control:agents.describe',
+    'control:agentTasks.list',
+    'control:agentTasks.read',
+    'control:agentTasks.answer',
+    'control:agentTasks.permission',
+    'control:agentTasks.cancel',
+    'control:agentTasks.openInTerminal',
+  ] as const satisfies readonly RemoteControlPeerCapability[];
+  static readonly agentTaskRoutesConst = {
+    'GET /api/agent-tasks': 'agentTasks.list',
+    'GET /api/agent-task': 'agentTasks.read',
+    'POST /api/agent-task/answer': 'agentTasks.answer',
+    'POST /api/agent-task/permission': 'agentTasks.permission',
+    'POST /api/agent-task/cancel': 'agentTasks.cancel',
+    'POST /api/agent-task/open-in-terminal': 'agentTasks.openInTerminal',
+  } as const;
   private readonly id: string;
   private readonly profile: RemoteControlPeerProfile;
   private readonly client: RemoteControlPeerClient;
@@ -25,7 +53,10 @@ export class JamatPc implements PcEndpoint {
     this.id = pc.id;
     this.profile = RemoteControlPairing.profile(pc.peer, { profileId: pc.id });
     this.client = new RemoteControlPeerClient(credentials.identity,
-      payload => RemoteControlPeerKeys.sign(credentials.privateKey, payload), { connectTimeoutMilliseconds: 3000 });
+      payload => RemoteControlPeerKeys.sign(credentials.privateKey, payload), {
+        connectTimeoutMilliseconds: 3000,
+        capabilities: JamatPc.relayCapabilitiesConst,
+      });
   }
 
   async status(): Promise<PcStatus> {
@@ -37,6 +68,11 @@ export class JamatPc implements PcEndpoint {
 
   async handle(req: IncomingMessage, res: ServerResponse, path: string): Promise<void> {
     const url = new URL(path, 'http://relay.invalid');
+    const route = `${req.method} ${url.pathname}`;
+    if (Object.hasOwn(JamatPc.agentTaskRoutesConst, route)) {
+      await this.agentTask(req, res, url, JamatPc.agentTaskRoutesConst[route as keyof typeof JamatPc.agentTaskRoutesConst]);
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/api/sessions') {
       await this.create(req, res);
       return;
@@ -125,6 +161,60 @@ export class JamatPc implements PcEndpoint {
     else {
       const uncertain = ['timeout', 'unavailable', 'operation-failed'].includes(result.error.code);
       json(res, { error: result.error.detail, code: result.error.code, operationId: request.operationId, uncertain }, uncertain ? 503 : 400);
+    }
+  }
+
+  /**
+   * One agent task operation, only when the PC lists it: an older desktop answers 404, so the page
+   * draws no task. The list names the operations the PC grants, so the page offers only those.
+   */
+  private async agentTask(req: IncomingMessage, res: ServerResponse, url: URL, operation: AgentTaskOperation): Promise<void> {
+    let channel: RemoteControlPeerChannel;
+    try {
+      channel = await this.connection();
+    } catch (error) {
+      json(res, { error: error instanceof Error ? error.message : 'Jamat nedostupný.' }, 503);
+      return;
+    }
+    const granted = Object.values(JamatPc.agentTaskRoutesConst).filter(one => channel.transport.capabilities.includes(`control:${one}`));
+    if (!granted.includes(operation)) {
+      json(res, { error: 'Tento Jamat nesdílí úlohy agentů. Aktualizujte desktop.' }, 404);
+      return;
+    }
+    let body: unknown;
+    try {
+      body = operation === 'agentTasks.list' ? {}
+        : operation === 'agentTasks.read' ? { taskId: url.searchParams.get('taskId'), afterSeq: Number(url.searchParams.get('afterSeq') ?? '0') }
+        : await jsonBody(req);
+    } catch (error) {
+      json(res, { error: error instanceof Error ? error.message : 'Neplatný požadavek.' }, 400);
+      return;
+    }
+    const writes = operation !== 'agentTasks.list' && operation !== 'agentTasks.read';
+    const parsed = RemoteControlRequestValidation.parse({ protocol: 'appjamat-v3-control.v1', requestId: randomUUID(), operation,
+      ...writes ? { operationId: randomUUID() } : {}, body });
+    if (!parsed.ok) {
+      json(res, { error: parsed.error.detail }, 400);
+      return;
+    }
+    const result = await this.call(parsed.request);
+    if (result.ok)
+      json(res, operation === 'agentTasks.list' ? { ...result.value as object, operations: granted } : result.value);
+    else
+      json(res, { error: result.error.detail, code: result.error.code }, JamatPc.statusOf(result.error.code));
+  }
+
+  private static statusOf(code: RemoteControlErrorCode): number {
+    switch (code) {
+      case 'invalid-request': return 400;
+      case 'forbidden': return 403;
+      case 'not-found': return 404;
+      case 'conflict': return 409;
+      case 'protocol-mismatch':
+      case 'unavailable':
+      case 'timeout':
+      case 'operation-failed': return 503;
+      default: throw new Error(`Unknown control error: ${code satisfies never}`);
     }
   }
 

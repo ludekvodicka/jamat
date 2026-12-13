@@ -1,56 +1,133 @@
-.jamat-configuration-window {
+.jamat-configuration-window__preview {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 8px 14px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+}
+
+.jamat-configuration-window__preview-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--color-text-1);
+}
+
+.jamat-configuration-window__preview-dot {
+  width: 8px;
+  height: 8px;
+  background: var(--color-text-1);
+  border-radius: 50%;
+  opacity: 0.75;
+}
+
+.jamat-configuration-window__preview-meta {
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-2);
+  opacity: 0.85;
+}
+
+.jamat-configuration-window__name {
+  width: min(360px, 100%);
+}
+
+.jamat-configuration-window__palette {
   display: flex;
   flex-direction: column;
+  gap: var(--space-3);
+}
+
+.jamat-configuration-window__palette-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
 }
-.jamat-configuration-window__label {
-  color: var(--color-text-1);
-}
-.jamat-configuration-window__name {
-  width: min(420px, 100%);
-  padding: var(--space-2);
+
+.jamat-configuration-window__none {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
   font: inherit;
-  color: var(--color-text-1);
-  background: var(--color-surface-control);
-  border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
-}
-.jamat-configuration-window__name:focus-visible {
-  outline: 1px solid var(--color-accent-strong);
-  outline-offset: 2px;
-}
-.jamat-configuration-window__hint {
-  font-size: var(--fs-status);
-  color: var(--color-text-4);
-}
-.jamat-configuration-window__palette {
-  display: grid;
-  grid-template-columns: repeat(7, minmax(44px, 1fr));
-  gap: var(--space-2);
-  max-width: 520px;
-}
-.jamat-configuration-window__swatch {
-  min-width: 44px;
-  height: 34px;
-  padding: 0 var(--space-1);
-  overflow: hidden;
-  font: inherit;
-  font-size: var(--fs-status);
+  font-size: var(--fs-secondary);
+  font-weight: 500;
   color: var(--color-text-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: var(--color-surface-control);
+  border: 2px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+  cursor: pointer;
+}
+
+.jamat-configuration-window__none:hover:not(:disabled) {
+  border-color: var(--color-text-3);
+}
+
+.jamat-configuration-window__none--selected {
+  color: var(--color-text-1);
+  border-color: var(--color-accent);
+}
+
+.jamat-configuration-window__grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.jamat-configuration-window__swatch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-height: 52px;
+  padding: 6px 4px;
+  font: inherit;
+  font-size: var(--fs-status);
+  font-weight: 600;
+  color: var(--color-text-1);
   background: var(--color-surface-control);
   border: 2px solid transparent;
   border-radius: var(--radius-control);
   cursor: pointer;
 }
-.jamat-configuration-window__swatch:hover {
+
+.jamat-configuration-window__swatch:hover:not(:disabled) {
   border-color: var(--color-text-3);
 }
+
+.jamat-configuration-window__swatch:focus-visible,
+.jamat-configuration-window__none:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.jamat-configuration-window__swatch:disabled,
+.jamat-configuration-window__none:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
 .jamat-configuration-window__swatch--selected {
   border-color: var(--color-text-1);
+  box-shadow: 0 0 0 1px var(--color-accent);
 }
-.jamat-configuration-window__swatch:focus-visible {
-  outline: 1px solid var(--color-accent-strong);
-  outline-offset: 2px;
+
+.jamat-configuration-window__check {
+  font-size: var(--fs-secondary);
+  line-height: 1;
+}
+
+@media (max-width: 720px) {
+  .jamat-configuration-window__grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }

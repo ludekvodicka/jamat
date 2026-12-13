@@ -152,6 +152,8 @@ export function ProcessesPane(props: {
         />
       )
     }
+    // The pane lists the session's runs and task rows; its agent tasks are rows of the sessions tree.
+    else if (kind === "agent-task") return null
     else
       throw new Error(`Unknown process kind: ${JSON.stringify(kind satisfies never)}`)
   }
@@ -288,6 +290,9 @@ function ShellRow(props: { row: SessionShellRow; onOpen: () => void }): React.JS
           <span className="processes-pane__tag">shell</span>
           {row.runs === "agent" && (
             <span className="processes-pane__tag" title="Background shell running an agent">agent</span>
+          )}
+          {row.runs === "server" && (
+            <span className="processes-pane__tag" title="Background shell running a dev instance">server</span>
           )}
         </div>
         <div className="processes-pane__meta">

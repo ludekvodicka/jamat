@@ -13,7 +13,7 @@ function fixture() {
   ] }] } }] } as unknown as SessionsSnapshot
   WorktreeWords.decorate(snapshot.sessions[0])
   const execute = vi.fn(async () => ({ ok: true, value: {} }) as RemoteControlAnswer)
-  return { owner: new RemoteSessionActions(() => snapshot, { execute }), snapshot, execute }
+  return { owner: new RemoteSessionActions(() => snapshot, { execute }, () => false), snapshot, execute }
 }
 
 describe('source-owned session actions', () => {
@@ -57,5 +57,32 @@ describe('source-owned session actions', () => {
     await f.owner.press(view, { kind: 'clear-history', revision: 7 }, 'clear')
     expect(f.execute).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'sessions.clearActions',
       body: { session: { kind: 'sessionId', sessionId: 'session' } } }), expect.anything())
+  })
+
+  // V27: Stop agent of a resolver task cancels the task; `sessions.finalize` knows no task (D8).
+  it('cancels an agent task on Stop agent, and finalizes a run a session holds', async () => {
+    const snapshot = { revision: 7, sessions: [{ sessionId: 'session', actions: { sections: [{ workflowId: 'workflow', actions: [
+      { id: 'stop-agent', label: 'Stop agent', primary: false, runId: 'task-1' },
+      { id: 'stop-run', label: 'Stop', primary: false, runId: 'run-1' },
+    ] }] } }, { sessionId: 'run-1' }] } as unknown as SessionsSnapshot
+    WorktreeWords.decorate(snapshot.sessions[0])
+    const execute = vi.fn(async () => ({ ok: true, value: {} }) as RemoteControlAnswer)
+    const tasks = new Set(['task-1', 'run-1'])
+    const owner = new RemoteSessionActions(() => snapshot, { execute }, (runId) => tasks.has(runId))
+    expect(await owner.press(view, { ...request, actionId: 'stop-agent' }, 'op-stop')).toEqual({ ok: true, value: null })
+    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'agentTasks.cancel', body: { taskId: 'task-1' } }),
+      expect.objectContaining({ callerKind: 'window', allowedOperations: ['agentTasks.cancel'] }))
+    tasks.delete('task-1')
+    await owner.press(view, { ...request, actionId: 'stop-agent' }, 'op-stop-2')
+    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'sessions.finalize',
+      body: { session: { kind: 'sessionId', sessionId: 'task-1' }, expect: 'stop' } }), expect.anything())
+    // A session holding the id is read first, even where a task has it too (a hand-off terminal).
+    const handedOff = { ...snapshot, sessions: [{ ...snapshot.sessions[0], actions: { sections: [{ workflowId: 'workflow', actions: [
+      { id: 'stop-agent', label: 'Stop agent', primary: false, runId: 'run-1' }] }] } }, snapshot.sessions[1]] } as unknown as SessionsSnapshot
+    WorktreeWords.decorate(handedOff.sessions[0])
+    const handed = new RemoteSessionActions(() => handedOff, { execute }, (runId) => tasks.has(runId))
+    await handed.press(view, { ...request, actionId: 'stop-agent' }, 'op-stop-3')
+    expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'sessions.finalize',
+      body: { session: { kind: 'sessionId', sessionId: 'run-1' }, expect: 'stop' } }), expect.anything())
   })
 })

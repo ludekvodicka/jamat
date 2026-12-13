@@ -77,13 +77,21 @@ export class RateStatusModel
     agentId: RateAgentId,
     now: number,
     accountId = "main",
+    model?: string,
   ): RateReading
   {
-    const account = snapshot.accounts?.find(item => item.key.agentId === agentId && item.key.accountId === accountId)
-    const state = account?.state ?? (accountId === "main" ? snapshot.providers[agentId] : undefined) ?? { kind: "never-read" as const }
-    const name = RateStatusModel.namesConst[agentId]
+    // A session whose model runs on a quota route spends only the route's pool; any other session of
+    // the route's source login spends only what the routes leave of its windows.
+    const routes = (snapshot.routes ?? []).filter(item => item.source.agentId === agentId && item.source.accountId === accountId)
+    const route = model === undefined ? undefined : routes.find(item => model.startsWith(item.modelPrefix))
+    const key = route?.key ?? { agentId, accountId }
+    const account = snapshot.accounts?.find(item => item.key.agentId === key.agentId && item.key.accountId === key.accountId)
+    const read = account?.state ?? (route === undefined && accountId === "main" ? snapshot.providers[agentId] : undefined) ?? { kind: "never-read" as const }
+    const state = route === undefined ? RateStatusModel.withoutModels(read, routes.map(item => item.source.model)) : read
+    const name = route === undefined ? RateStatusModel.namesConst[agentId]
+      : `${RateStatusModel.namesConst[route.key.agentId]} via ${RateStatusModel.namesConst[agentId]}`
     const tooltip = RateStatusModel.tooltipOf(name, state, now)
-    const usageUrl = RateStatusModel.usageUrlsConst[agentId]
+    const usageUrl = route === undefined ? RateStatusModel.usageUrlsConst[agentId] : null
     if (state.kind === "unconfigured")
       return { name, text: RateStatusModel.absentGlyphConst, dim: true, tooltip, usageUrl }
     else if (state.kind === "never-read" || state.kind === "ok" || state.kind === "stale")
@@ -213,6 +221,19 @@ export class RateStatusModel
       && initial !== RateStatusModel.weeklyLetterConst)
       return initial
     return `${initial}${model.slice(1, 2).toLowerCase()}`
+  }
+
+  /** The windows scoped to none of these models: what a session outside every route spends. */
+  private static withoutModels(state: RateProviderState, models: readonly string[]): RateProviderState
+  {
+    if (models.length === 0)
+      return state
+    if (state.kind === "ok" || state.kind === "stale")
+      return { ...state, windows: state.windows.filter(window => window.model === undefined || !models.includes(window.model)) }
+    else if (state.kind === "never-read" || state.kind === "unconfigured")
+      return state
+    else
+      throw new Error(`Unknown rate provider state in withoutModels: ${JSON.stringify(state)}`)
   }
 
   private static windowsOf(state: RateProviderState): readonly RateWindow[]

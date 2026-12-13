@@ -9,6 +9,8 @@ interface LiveSpec {
   kind: AttentionKind
   panelId: string | null
   refuse?: boolean
+  endsByPersonOnly?: true
+  remote?: true
 }
 
 class QueueHarness {
@@ -20,10 +22,14 @@ class QueueHarness {
   returnWindow: number | null = 300_000
   clock = 0
   readonly shown: string[] = []
+  /** Shows that ran through `inBackground`: the tab came forward without raising its window. */
+  readonly shownInBackground: string[] = []
+  private background = false
   readonly focusedPanels: string[] = []
   readonly reports: string[] = []
   changes = 0
   readonly live = new Map<string, LiveSpec>()
+  readonly ignoredSessions = new Set<string>()
   readonly queue: AttentionQueue
 
   constructor(sources?: readonly AttentionSource[]) {
@@ -34,9 +40,12 @@ class QueueHarness {
         sessionId: spec.key,
         panelId: spec.panelId,
         title: `Title ${spec.key}`,
+        ...(spec.endsByPersonOnly ? { endsByPersonOnly: true as const } : {}),
+        ...(spec.remote ? { remote: true as const } : {}),
         show: async () => {
           if (spec.refuse) return null
           this.shown.push(spec.key)
+          if (this.background) this.shownInBackground.push(spec.key)
           const targetPanel = spec.panelId ?? `panel:${spec.key}`
           spec.panelId = targetPanel
           this.front = targetPanel
@@ -52,22 +61,30 @@ class QueueHarness {
         this.focusedPanels.push(panelId)
         this.front = panelId
       },
+      inBackground: async (operation) => {
+        this.background = true
+        try { return await operation() }
+        finally { this.background = false }
+      },
       autoSwitchEnabled: () => this.autoSwitch,
       idleMilliseconds: () => this.idle,
       returnEnabled: () => this.returnEnabled,
       returnWindowMilliseconds: () => this.returnWindow,
+      ignoredLocalSessions: () => this.ignoredSessions,
       onChanged: () => { this.changes += 1 },
       report: (message) => this.reports.push(message),
       now: () => this.clock,
     })
   }
 
-  addLive(key: string, options: { kind?: AttentionKind; panelId?: string | null; refuse?: boolean } = {}): void {
+  addLive(key: string, options: { kind?: AttentionKind; panelId?: string | null; refuse?: boolean; endsByPersonOnly?: true; remote?: true } = {}): void {
     this.live.set(key, {
       key,
       kind: options.kind ?? 'commit-review',
       panelId: options.panelId === undefined ? key : options.panelId,
       refuse: options.refuse,
+      endsByPersonOnly: options.endsByPersonOnly,
+      remote: options.remote,
     })
     this.queue.refresh()
   }
@@ -96,7 +113,7 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
   beforeEach(() => { vi.useFakeTimers() })
   afterEach(() => { vi.useRealTimers() })
 
-  it('holds while the person types, switches 30 s after typing stops, and keeps the item in ! N until done', async () => {
+  it('holds while the person types, switches 30 s after typing stops, keeps the item in ! N until done, and returns after the quiet time', async () => {
     const h = new QueueHarness()
     h.type(1_000)
     h.addLive('review')
@@ -116,7 +133,48 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     h.finish('review')
     await h.settled()
     expect(h.queue.snapshot().items).toEqual([])
+    expect(h.focusedPanels).toEqual([])
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 16_000, switchAt: 76_000, reason: 'quiet' })
+    await h.wait(29_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
     expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('reports the last input and the switch deadline, sending timing changes at most once per second', async () => {
+    const h = new QueueHarness()
+    h.type(1_000)
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 1_000, switchAt: null, reason: 'nothing-waiting' })
+    h.addLive('review')
+    await h.settled()
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 1_000, switchAt: 31_000, reason: 'quiet' })
+
+    const revision = h.queue.snapshot().revision
+    h.type(1_400)
+    expect(h.queue.snapshot().revision).toBe(revision)
+    h.type(2_000)
+    expect(h.queue.snapshot().revision).toBe(revision + 1)
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 2_000, switchAt: 32_000, reason: 'quiet' })
+
+    h.focused = false
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 2_000, switchAt: 32_000, reason: 'quiet' })
+    h.focused = true
+    h.autoSwitch = false
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 2_000, switchAt: null, reason: 'off' })
+
+    h.autoSwitch = true
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['review'])
+    expect(h.queue.snapshot().timing.reason).toBe('holding')
+
+    h.front = 'original'
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 32_000, switchAt: 32_000 + AttentionQueue.revisitCooldownMillisecondsConst, reason: 'cooldown' })
   })
 
   it('brings an item forward at once when already idle for 30 s', async () => {
@@ -145,21 +203,188 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     expect(h.queue.snapshot().items.map((item) => item.key)).toEqual(['one', 'two', 'three'])
   })
 
-  it('waits while no workspace has the focus, and measures 30 s from the focus coming back', async () => {
+  it('brings the first item into its tab once while no workspace has the focus, and moves nothing else until the person is back', async () => {
     const h = new QueueHarness()
     h.focused = false
-    h.addLive('review')
-    await h.wait(60_000)
+    h.addLive('one')
+    h.addLive('two')
+    await h.wait(29_999)
     expect(h.shown).toEqual([])
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 0, switchAt: 30_000, reason: 'quiet' })
+    await h.wait(1)
+    expect(h.shownInBackground).toEqual(['one'])
+
+    // The item resolves while the person is away: no next item, no return.
+    h.finish('one')
+    await h.wait(120_000)
+    expect(h.shown).toEqual(['one'])
+    expect(h.focusedPanels).toEqual([])
+    expect(h.queue.snapshot().timing).toEqual({ lastInputAt: 0, switchAt: null, reason: 'unfocused' })
+
     h.focused = true
     h.type(h.clock)
     await h.wait(29_999)
-    expect(h.shown).toEqual([])
+    expect(h.shown).toEqual(['one'])
     await h.wait(1)
-    expect(h.shown).toEqual(['review'])
+    expect(h.shown).toEqual(['one', 'two'])
+    expect(h.shownInBackground).toEqual(['one'])
   })
 
-  it('brings the first item forward 3 s after a turn starts in the panel in front, and a further key restores 30 s', async () => {
+  it('returns to the panel left before an item came forward without the focus, once the person answers it', async () => {
+    const h = new QueueHarness()
+    h.focused = false
+    h.addLive('one')
+    await h.wait(30_000)
+    expect(h.shownInBackground).toEqual(['one'])
+
+    h.focused = true
+    h.type(h.clock + 60_000)
+    h.finish('one')
+    h.queue.turnStarted(['one'])
+    await h.wait(4_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
+    expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('returns 5 s after the person answers the last item with Enter, whether the Enter or the finish arrives first', async () => {
+    for (const order of ['answer-first', 'finish-first'] as const) {
+      const h = new QueueHarness()
+      h.addLive('question', { kind: 'agent-waiting' })
+      await h.wait(30_000)
+      expect(h.shown).toEqual(['question'])
+
+      h.type(h.clock + 20_000)
+      if (order === 'answer-first') { h.queue.promptSent(); h.finish('question') }
+      else if (order === 'finish-first') { h.finish('question'); await h.settled(); h.queue.promptSent() }
+      else throw new Error(`Unknown order: ${order}`)
+      await h.settled()
+      await h.wait(4_999)
+      expect(h.focusedPanels).toEqual([])
+      await h.wait(1)
+      expect(h.focusedPanels).toEqual(['original'])
+    }
+  })
+
+  it('shows its state and records the inputs and decisions of a sequence in the debug status', async () => {
+    const h = new QueueHarness()
+    h.addLive('review', { endsByPersonOnly: true })
+    await h.wait(30_000)
+    h.type(h.clock)
+    h.type(h.clock + 100)
+    const held = h.queue.debugStatus()
+    expect(held).toMatchObject({
+      front: { focused: true, panelId: 'review' },
+      holding: { key: 'review', panelId: 'review', endsByPersonOnly: true },
+      origin: { panelId: 'original', at: 30_000 },
+      finishedIn: null,
+      left: null,
+      items: [{ key: 'review', kind: 'commit-review', panelId: 'review', visitedAt: null, failedAt: null, next: true }],
+    })
+
+    h.finish('review')
+    await h.settled()
+    const status = h.queue.debugStatus()
+    expect(status.log.map((entry) => [entry.event, entry.detail, entry.count])).toEqual([
+      ['item added', 'review (commit-review) in review', 1],
+      ['panel', 'original', 1],
+      ['show', 'review: review', 1],
+      ['input', '', 1],
+      ['timer', 'in 30000 ms', 1],
+      ['input', '', 1],
+      ['item gone', 'review', 1],
+      ['panel', 'review', 1],
+      ['finished', 'review in its panel by the person: the sequence goes on', 1],
+      ['return', 'original', 1],
+    ])
+    expect(status.log.map((entry) => entry.seq)).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  })
+
+  it('takes a commit, cancel or Finish decision as done at once: the next item and the return come at once', async () => {
+    const h = new QueueHarness()
+    h.addLive('one', { endsByPersonOnly: true })
+    h.addLive('two', { endsByPersonOnly: true })
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['one'])
+
+    // The click on Commit is an ordinary input; the review closing is what moves on.
+    h.type(h.clock + 20_000)
+    h.finish('one')
+    await h.settled()
+    expect(h.shown).toEqual(['one', 'two'])
+
+    h.type(h.clock + 10_000)
+    h.finish('two')
+    await h.settled()
+    expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('returns after a commit when the person stepped away from the review for a moment and came back', async () => {
+    const h = new QueueHarness()
+    h.addLive('review', { endsByPersonOnly: true })
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['review'])
+
+    h.front = 'elsewhere'
+    h.type(h.clock + 5_000)
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.debugStatus().left).toEqual({ key: 'review', origin: { panelId: 'original', at: 30_000 } })
+
+    h.front = 'review'
+    h.type(h.clock + 2_000)
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.debugStatus().origin).toEqual({ panelId: 'original', at: 30_000 })
+
+    h.finish('review')
+    await h.settled()
+    expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('still waits the quiet time for the return after an item that can end by itself', async () => {
+    const h = new QueueHarness()
+    h.addLive('question', { kind: 'agent-waiting' })
+    await h.wait(30_000)
+    h.type(h.clock + 20_000)
+    h.finish('question')
+    await h.wait(29_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
+    expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('waits the full quiet time for the return when the person keeps typing after the answer', async () => {
+    const h = new QueueHarness()
+    h.addLive('question', { kind: 'agent-waiting' })
+    await h.wait(30_000)
+    h.clock = 40_000
+    h.queue.personActive()
+    h.queue.promptSent()
+    h.type(42_000)
+    h.finish('question')
+    await h.wait(29_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
+    expect(h.focusedPanels).toEqual(['original'])
+  })
+
+  it('brings the next item 5 s after an answer with Enter while another item waits', async () => {
+    const h = new QueueHarness()
+    h.addLive('one', { kind: 'agent-waiting' })
+    h.addLive('two', { kind: 'agent-waiting' })
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['one'])
+    h.queue.promptSent()
+    h.finish('one')
+    await h.settled()
+    await h.wait(4_999)
+    expect(h.shown).toEqual(['one'])
+    await h.wait(1)
+    expect(h.shown).toEqual(['one', 'two'])
+  })
+
+  it('brings the first item forward 5 s after a turn starts in the panel in front, and a further key restores 30 s', async () => {
     const h = new QueueHarness()
     h.type(1_000)
     h.addLive('review')
@@ -171,12 +396,16 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     expect(h.shown).toEqual([])
 
     h.queue.turnStarted(['original'])
-    await h.wait(2_999)
+    await h.wait(4_999)
     expect(h.shown).toEqual([])
     await h.wait(1)
     expect(h.shown).toEqual(['review'])
+    // The person answers: the item clears and the agent's turn starts in the panel in front.
     h.finish('review')
-    await h.settled()
+    h.queue.turnStarted(['review'])
+    await h.wait(4_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
     expect(h.focusedPanels).toEqual(['original'])
 
     h.addLive('next')
@@ -189,6 +418,36 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     expect(h.shown).toEqual(['review', 'next'])
   })
 
+  it('brings the next item 5 s after a plain Enter to an agent, also when the Enter key reaches the queue after the submit', async () => {
+    for (const order of ['key-first', 'submit-first'] as const) {
+      const h = new QueueHarness()
+      h.addLive('review')
+      await h.settled()
+      h.clock = 10_000
+      if (order === 'key-first') { h.queue.personActive(); h.queue.promptSent() }
+      else if (order === 'submit-first') { h.queue.promptSent(); h.queue.personActive() }
+      else throw new Error(`Unknown order: ${order}`)
+      await h.wait(4_999)
+      expect(h.shown).toEqual([])
+      await h.wait(1)
+      expect(h.shown).toEqual(['review'])
+    }
+  })
+
+  it('restores the full quiet time for a key typed after the submitted prompt', async () => {
+    const h = new QueueHarness()
+    h.addLive('review')
+    await h.settled()
+    h.clock = 10_000
+    h.queue.personActive()
+    h.queue.promptSent()
+    h.type(12_000)
+    await h.wait(29_999)
+    expect(h.shown).toEqual([])
+    await h.wait(1)
+    expect(h.shown).toEqual(['review'])
+  })
+
   it('takes no turn start into account while no workspace has the focus', async () => {
     const h = new QueueHarness()
     h.type(1_000)
@@ -196,8 +455,10 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     await h.settled()
     h.focused = false
     h.queue.turnStarted(['original'])
-    await h.wait(60_000)
+    await h.wait(29_999)
     expect(h.shown).toEqual([])
+    await h.wait(1)
+    expect(h.shownInBackground).toEqual(['review'])
   })
 
   it('holds until the item in front finishes, then jumps straight to the next and returns after the last', async () => {
@@ -320,9 +581,11 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     h.finish('two')
     await h.settled()
     expect(h.shown).toEqual(['one', 'two'])
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(30_000)
     expect(h.focusedPanels).toEqual(['elsewhere'])
 
-    await h.wait(AttentionQueue.revisitCooldownMillisecondsConst - 30_001)
+    await h.wait(AttentionQueue.revisitCooldownMillisecondsConst - 60_001)
     expect(h.shown).toEqual(['one', 'two'])
     await h.wait(1)
     expect(h.shown).toEqual(['one', 'two', 'one'])
@@ -350,7 +613,7 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     expect(h.shown).toEqual(['one', 'two', 'one'])
   })
 
-  it('snoozes all items on the left panel, treats a cleared and reappearing item as fresh, and holds with 0 s idle', async () => {
+  it('snoozes all items on the left panel, keeps the visit of an item that disappears and comes back, and holds with 0 s idle', async () => {
     const h = new QueueHarness()
     h.idle = 0
     h.addLive('one', { panelId: 'shared' })
@@ -364,22 +627,54 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     await h.wait(60_000)
     expect(h.shown).toEqual(['one'])
 
-    // Clearing 'one' and later raising it again makes it fresh immediately.
+    // A wait that flickers away and back (an agent redrawing its prompt) stays snoozed.
     h.finish('one')
     await h.settled()
     h.addLive('one', { panelId: 'shared' })
     await h.settled()
-    expect(h.shown).toEqual(['one', 'one'])
+    expect(h.shown).toEqual(['one'])
 
-    // Leaving again refreshes both items on the panel; after a full 10 min cooldown, the oldest
-    // due item ('two') comes forward.
-    h.front = 'elsewhere'
-    h.queue.refresh()
-    await h.settled()
-    await h.wait(AttentionQueue.revisitCooldownMillisecondsConst - 1)
-    expect(h.shown).toEqual(['one', 'one'])
+    // After the 10 min cooldown, the oldest due item ('two') comes forward and holds.
+    await h.wait(AttentionQueue.revisitCooldownMillisecondsConst - 60_001)
+    expect(h.shown).toEqual(['one'])
     await h.wait(1)
-    expect(h.shown).toEqual(['one', 'one', 'two'])
+    expect(h.shown).toEqual(['one', 'two'])
+    await h.wait(60_000)
+    expect(h.shown).toEqual(['one', 'two'])
+  })
+
+  it('keeps the person in place while a held wait flickers away during scrolling, and holds it again when it comes back', async () => {
+    const h = new QueueHarness()
+    h.clock = 30_000
+    h.addLive('ticket', { kind: 'agent-waiting' })
+    await h.settled()
+    expect(h.shown).toEqual(['ticket'])
+
+    // Scrolling the agent's own view hides its prompt: the wait disappears while the person scrolls.
+    h.type(31_000)
+    h.finish('ticket')
+    await h.settled()
+    await h.wait(5_000)
+    h.type(h.clock)
+    await h.wait(5_000)
+    expect(h.focusedPanels).toEqual([])
+
+    // The prompt is drawn again: it is shown in the panel the person is in and held there.
+    h.addLive('ticket', { kind: 'agent-waiting', panelId: 'ticket' })
+    await h.settled()
+    await h.wait(60_000)
+    expect(h.focusedPanels).toEqual([])
+    expect(h.shown).toEqual(['ticket', 'ticket'])
+    expect(h.front).toBe('ticket')
+    expect(h.queue.snapshot().timing.reason).toBe('holding')
+
+    // Answering it now finishes the sequence: back to the origin 30 s after the last key.
+    h.type(h.clock)
+    h.finish('ticket')
+    await h.wait(29_999)
+    expect(h.focusedPanels).toEqual([])
+    await h.wait(1)
+    expect(h.focusedPanels).toEqual(['original'])
   })
 
   it('protects a manually visited pending item from focus steals and advances on completion without returning', async () => {
@@ -424,14 +719,31 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
       h.addLive('one')
       h.addLive('two')
       await h.settled()
-      h.clock = 300_001
+      h.clock = 1_000
       h.finish('one')
       await h.settled()
+      h.clock = 301_001
       h.finish('two')
       await h.settled()
       expect(h.shown).toEqual(['one', 'two'])
       expect(h.focusedPanels).toEqual([])
     }
+  })
+
+  it('measures the return window from the last item of the sequence, so several items in a row still return', async () => {
+    const h = new QueueHarness()
+    h.idle = 0
+    h.addLive('one')
+    h.addLive('two')
+    await h.settled()
+    h.clock = 240_000
+    h.finish('one')
+    await h.settled()
+    h.clock = 480_000
+    h.finish('two')
+    await h.settled()
+    expect(h.shown).toEqual(['one', 'two'])
+    expect(h.focusedPanels).toEqual(['original'])
   })
 
   it('skips an item whose activation fails during next() and opens the next healthy item in the same click', async () => {
@@ -465,10 +777,14 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     expect(h.shown).toEqual(['one'])
     expect(h.focusedPanels).toEqual([])
 
+    // The refused item is tried first after the quiet time, then the healthy one after another.
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['one'])
     await h.wait(29_999)
     expect(h.shown).toEqual(['one'])
     await h.wait(1)
     expect(h.shown).toEqual(['one', 'three'])
+    expect(h.focusedPanels).toEqual([])
   })
 
   it('reports a source that throws and keeps reading healthy sources', async () => {
@@ -493,5 +809,125 @@ describe('app-orchestrator/app/attention/attentionQueue', () => {
     await h.wait(60_000)
     expect(h.shown).toEqual([])
     expect(h.queue.snapshot().items).toEqual([])
+  })
+
+  it('ignores a remotely attached session in ! N and auto-switch, then picks it up once disconnected with ! still pending', async () => {
+    const h = new QueueHarness()
+    h.type(1_000)
+    h.ignoredSessions.add('remote-s1')
+    h.addLive('remote-s1', { kind: 'agent-waiting' })
+    await h.settled()
+
+    expect(h.queue.snapshot().items).toEqual([])
+    expect(h.queue.snapshot().timing.reason).toBe('nothing-waiting')
+    await h.queue.next()
+    expect(h.shown).toEqual([])
+
+    // Even well past the idle window, nothing jumps while the remote peer stays attached.
+    await h.wait(60_000)
+    expect(h.shown).toEqual([])
+
+    // Remote peer disconnects while ! is still pending: enters ! N and jumps right away because idle > 30 s.
+    h.ignoredSessions.delete('remote-s1')
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().items.map((item) => item.key)).toEqual(['remote-s1'])
+    expect(h.shown).toEqual(['remote-s1'])
+  })
+
+  it('waits for the quiet window after a remote peer disconnects if the local person is actively typing', async () => {
+    const h = new QueueHarness()
+    h.type(1_000)
+    h.ignoredSessions.add('remote-s1')
+    h.addLive('remote-s1', { kind: 'agent-waiting' })
+    await h.settled()
+
+    h.clock = 5_000
+    h.ignoredSessions.delete('remote-s1')
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().items.map((item) => item.key)).toEqual(['remote-s1'])
+    expect(h.shown).toEqual([])
+
+    await h.wait(25_999)
+    expect(h.shown).toEqual([])
+    await h.wait(1)
+    expect(h.shown).toEqual(['remote-s1'])
+  })
+
+  it('stays quiet when a pending item is resolved before the remote peer disconnects', async () => {
+    const h = new QueueHarness()
+    h.idle = 0
+    h.ignoredSessions.add('remote-s1')
+    h.addLive('remote-s1', { kind: 'agent-waiting' })
+    await h.settled()
+
+    h.finish('remote-s1')
+    await h.settled()
+    h.ignoredSessions.delete('remote-s1')
+    h.queue.refresh()
+    await h.settled()
+
+    expect(h.queue.snapshot().items).toEqual([])
+    expect(h.shown).toEqual([])
+  })
+
+  it('drops a held endsByPersonOnly item without jumping back to origin when a remote peer attaches to its session', async () => {
+    const h = new QueueHarness()
+    h.idle = 0
+    h.addLive('one', { kind: 'commit-review', endsByPersonOnly: true })
+    await h.settled()
+    expect(h.shown).toEqual(['one'])
+    expect(h.front).toBe('one')
+
+    h.ignoredSessions.add('one')
+    h.queue.refresh()
+    await h.settled()
+
+    expect(h.queue.snapshot().items).toEqual([])
+    expect(h.focusedPanels).toEqual([])
+    expect(h.front).toBe('one')
+    expect(h.queue.debugStatus().log.some((entry) => entry.event === 'ignored')).toBe(true)
+  })
+
+  it('clears the revisit cooldown when a remote peer takes over a session so disconnecting with ! remaining makes it eligible after normal quiet time', async () => {
+    const h = new QueueHarness()
+    h.type(1_000)
+    h.addLive('one', { kind: 'agent-waiting' })
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['one'])
+
+    // Person leaves unfinished -> 10 min revisit cooldown starts.
+    h.front = 'original'
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().timing.reason).toBe('cooldown')
+
+    // Remote peer attaches, works for 10 s, then disconnects while ! is still pending.
+    h.clock += 5_000
+    h.ignoredSessions.add('one')
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().items).toEqual([])
+
+    h.clock += 10_000
+    h.type(h.clock)
+    h.ignoredSessions.delete('one')
+    h.queue.refresh()
+    await h.settled()
+    expect(h.queue.snapshot().timing.reason).toBe('quiet')
+
+    await h.wait(30_000)
+    expect(h.shown).toEqual(['one', 'one'])
+  })
+
+  it('never ignores an outbound projected remote item even if its sessionId matches a local ignored session', async () => {
+    const h = new QueueHarness()
+    h.idle = 0
+    h.ignoredSessions.add('shared-id')
+    h.addLive('shared-id', { kind: 'commit-review', endsByPersonOnly: true, remote: true })
+    await h.settled()
+    expect(h.queue.snapshot().items.map((item) => item.key)).toEqual(['shared-id'])
+    expect(h.shown).toEqual(['shared-id'])
   })
 })

@@ -1,7 +1,8 @@
 import { WorktreeLifecycle } from '../../worktrees/worktreeLifecycle'
+import { WorktreeAgentTasks } from '../../worktrees/worktreeAgentTasks'
 import type { RuntimeListResult, RuntimeSessionInfo } from '../../../app-host/app/wire/hostWire.js'
 import type { SessionExitReason, SessionRecord } from '../records/sessionRecord.types'
-import { ScriptRunOutcome } from '../scripts/scriptRunOutcome'
+import { ScriptRunOutcome, type AgentTaskRunState } from '../scripts/scriptRunOutcome'
 import { ScriptRunPlanning, type ScriptRunChange } from '../scripts/scriptRunPlanning'
 import { SessionScriptDefinitions, type SessionScriptGate } from '../scripts/sessionScriptDefinitions'
 import { LaunchBackoff } from './launchBackoff'
@@ -79,12 +80,15 @@ export class Reconciler {
     held: ReadonlySet<string> = new Set(),
     /** Parents inside a restart, whose services stay running until reopen settles. */
     heldParents: ReadonlySet<string> = new Set(),
+    /** The agent tasks as data: a pointer no record holds names a task, judged by its state (D8). */
+    tasks: readonly AgentTaskRunState[] = [],
   ): ReconcileChange[] {
     // Unreachable is NOT lost. Without an answer the records keep saying what they last knew, and
     // nothing is relabelled: a client that cannot see the Host has learnt nothing about a session.
     if (listing === null)
       return []
     const live = new Map(listing.sessions.map((session) => [session.runtimeSessionId, session]))
+    const taskRuns = new Map(tasks.map((task) => [task.taskId, task]))
     const changes: ReconcileChange[] = []
     // FIRST, and over every record rather than only the live ones: a session whose merge is being
     // resolved is `ended` almost by definition - it was stopped before the merge could start - so
@@ -93,7 +97,7 @@ export class Reconciler {
       for (const { gate, runId, words } of SessionScriptDefinitions.gatesOf(record)) {
         // A parent whose OWN runtime the Host has is left to the general rules: see the live loop.
         if (!SessionScriptDefinitions.judging(gate, record) || (gate === 'before' && live.has(record.sessionId))) continue
-        const judged = ScriptRunOutcome.judge(runId, records, live, words)
+        const judged = ScriptRunOutcome.judge(runId, records, live, words, 'exit-code', taskRuns)
         if (judged.kind === 'running') continue
         else if (judged.kind === 'succeeded')
           changes.push({ kind: 'script-succeeded', sessionId: record.sessionId, gate })
@@ -103,7 +107,7 @@ export class Reconciler {
         else
           throw new Error(`Unknown run judgement: ${JSON.stringify(judged satisfies never)}`)
       }
-    changes.push(...WorktreeLifecycle.due(records, now, clientStartedAt, held))
+    changes.push(...WorktreeLifecycle.due(records, now, clientStartedAt, held, WorktreeAgentTasks.readerOf(taskRuns)))
     for (const record of records) {
       if (record.life !== 'live' && record.life !== 'starting') continue
       const found = live.get(record.sessionId)

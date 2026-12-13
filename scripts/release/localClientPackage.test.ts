@@ -1,10 +1,9 @@
-import assert from 'node:assert/strict'
 import {
   existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { test } from 'node:test'
+import { expect, test } from 'vitest'
 import { setTimeout } from 'node:timers/promises'
 
 import { LocalClientPackage } from './localClientPackage.js'
@@ -22,7 +21,7 @@ class FixturePackage extends LocalClientPackage {
   protected override async packageSnapshot(snapshot: string, release: string): Promise<void> {
     this.builds++
     await this.onBuild(snapshot, release)
-    for (const path of ['Jamat.exe', 'resources/app.asar', 'resources/host/start.cjs', 'resources/codex/start.cjs', 'resources/gateway/start.cjs',
+    for (const path of ['Jamat.exe', 'resources/app.asar', 'resources/host/start.cjs', 'resources/codex/start.cjs', 'resources/mcp/start.cjs', 'resources/gateway/start.cjs',
       'resources/remarkable-sidecar/manifest.json', 'resources/cli/jamat-v3.cjs',
       ...['start', 'fileDiffWorker', 'tokenUsageWorker', 'svnAssemblyWorker', 'sessionUncommittedWorker'].map(name => 'resources/orchestrator/' + name + '.cjs'),
       ...['claude', 'codex', 'antigravity'].flatMap(agent => ['appjamat-v3', 'mdext-renderer', 'session-automation-groups']
@@ -50,6 +49,7 @@ function fixture(): string {
     'app-client-ui/tsconfig.web.json', 'app-host/start.ts', 'app-host/pnpm-lock.yaml',
     'app-launcher/start.ts', 'app-launcher/app/app.ts', 'app-launcher/package.json',
     'app-launcher/README.md', 'app-codex/start.ts', 'app-codex/app/app.ts', 'app-codex/package.json',
+    'app-mcp/start.ts', 'app-mcp/app/app.ts', 'app-mcp/package.json',
     'app-gateway/start.ts', 'app-orchestrator/app/appHub.ts', 'app-orchestrator/package.json',
     'app-orchestrator/pnpm-lock.yaml', 'app-client-ui/scripts/gatewayBuildPlugin.ts',
     'app-client-ui/scripts/restartPredecessor.ts', 'app-client-ui/scripts/devRestartQuiet.ts',
@@ -80,26 +80,26 @@ test('content hashes detect backdated edits, additions, deletions and dependency
     const input = join(root, 'app-client-ui', 'app', 'app.ts')
     writeFileSync(input, 'edited source')
     utimesSync(input, 1, 1)
-    assert.notEqual(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).not.toBe(initial)
     writeFileSync(input, 'app-client-ui/app/app.ts')
-    assert.equal(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).toBe(initial)
     const added = join(root, 'lib-orchestrator', 'added.ts')
     write(added, 'new module')
     const withAdded = LocalPackageInputs.read(root).hash
-    assert.notEqual(withAdded, initial)
+    expect(withAdded).not.toBe(initial)
     rmSync(added)
-    assert.equal(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).toBe(initial)
     for (const path of ['pnpm-lock.yaml', 'app-client-ui/pnpm-lock.yaml',
       'app-host/pnpm-lock.yaml', 'app-orchestrator/pnpm-lock.yaml', 'lib-orchestrator/pnpm-lock.yaml',
       'configs/remarkable-sidecar/package-lock.json']) {
       write(join(root, path), 'changed lock')
-      assert.notEqual(LocalPackageInputs.read(root).hash, initial, path)
+      expect(LocalPackageInputs.read(root).hash, path).not.toBe(initial)
       write(join(root, path), path)
     }
     write(join(root, 'app-client-ui/app/app.test.ts'), 'test only')
     write(join(root, 'app-host/out/generated.js'), 'generated')
     write(join(root, 'app-client-ui/dist/local-releases/old/Jamat.exe'), 'older artifact')
-    assert.equal(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).toBe(initial)
   } finally { dispose(root) }
 })
 
@@ -112,12 +112,12 @@ test('launcher source, runtime recipe, setup and documentation invalidate captur
       'scripts/release/prepare-launcher.ts', 'scripts/release/start-packaged-client.ts',
       'configs/remarkable-sidecar/manifest.json', 'scripts/setup/remarkable-sidecar-bootstrap.ts']) {
       write(join(root, path), 'changed launcher input')
-      assert.notEqual(LocalPackageInputs.read(root).hash, initial, path)
+      expect(LocalPackageInputs.read(root).hash, path).not.toBe(initial)
       write(join(root, path), path)
-      assert.equal(LocalPackageInputs.read(root).hash, initial, path)
+      expect(LocalPackageInputs.read(root).hash, path).toBe(initial)
     }
     write(join(root, 'app-launcher/app/app.test.ts'), 'test only')
-    assert.equal(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).toBe(initial)
   } finally { dispose(root) }
 })
 
@@ -127,12 +127,12 @@ test('in-process orchestration source and dependencies participate in the client
     const initial = LocalPackageInputs.read(root).hash
     for (const path of ['app-orchestrator/app/appHub.ts', 'app-orchestrator/package.json', 'app-orchestrator/pnpm-lock.yaml']) {
       write(join(root, path), 'changed orchestration input')
-      assert.notEqual(LocalPackageInputs.read(root).hash, initial, path)
+      expect(LocalPackageInputs.read(root).hash, path).not.toBe(initial)
       write(join(root, path), path)
-      assert.equal(LocalPackageInputs.read(root).hash, initial, path)
+      expect(LocalPackageInputs.read(root).hash, path).toBe(initial)
     }
     write(join(root, 'app-orchestrator/app/appHub.test.ts'), 'test only')
-    assert.equal(LocalPackageInputs.read(root).hash, initial)
+    expect(LocalPackageInputs.read(root).hash).toBe(initial)
   } finally { dispose(root) }
 })
 
@@ -141,31 +141,27 @@ test('builds from captured bytes and keeps live output and successful releases u
   try {
     const builder = new FixturePackage(root)
     builder.onBuild = async (snapshot) => {
-      assert.equal(readFileSync(join(snapshot, 'app-client-ui/app/app.ts'), 'utf8'),
-        readFileSync(join(root, 'app-client-ui/app/app.ts'), 'utf8'))
-      assert.equal(readFileSync(join(snapshot, 'scripts/setup/install-launcher.ps1'), 'utf8'),
-        readFileSync(join(root, 'scripts/setup/install-launcher.ps1'), 'utf8'))
-      assert.equal(readFileSync(join(snapshot, 'app-launcher/start.ts'), 'utf8'),
-        readFileSync(join(root, 'app-launcher/start.ts'), 'utf8'))
-      assert.equal(readFileSync(join(snapshot, 'app-orchestrator/app/appHub.ts'), 'utf8'),
-        readFileSync(join(root, 'app-orchestrator/app/appHub.ts'), 'utf8'))
-      assert.equal(readFileSync(join(snapshot, 'app-orchestrator/node_modules/sentinel'), 'utf8'), 'installed dependency')
+      expect(readFileSync(join(snapshot, 'app-client-ui/app/app.ts'), 'utf8')).toBe(readFileSync(join(root, 'app-client-ui/app/app.ts'), 'utf8'))
+      expect(readFileSync(join(snapshot, 'scripts/setup/install-launcher.ps1'), 'utf8')).toBe(readFileSync(join(root, 'scripts/setup/install-launcher.ps1'), 'utf8'))
+      expect(readFileSync(join(snapshot, 'app-launcher/start.ts'), 'utf8')).toBe(readFileSync(join(root, 'app-launcher/start.ts'), 'utf8'))
+      expect(readFileSync(join(snapshot, 'app-orchestrator/app/appHub.ts'), 'utf8')).toBe(readFileSync(join(root, 'app-orchestrator/app/appHub.ts'), 'utf8'))
+      expect(readFileSync(join(snapshot, 'app-orchestrator/node_modules/sentinel'), 'utf8')).toBe('installed dependency')
       write(join(snapshot, 'app-client-ui/out/main/start.js'), 'new client')
       write(join(snapshot, 'out/host-bundle/current/start.cjs'), 'new host')
     }
     const first = await builder.ensure()
-    assert.deepEqual(await builder.ensure(), first)
-    assert.equal(builder.builds, 1)
+    expect(await builder.ensure()).toStrictEqual(first)
+    expect(builder.builds).toBe(1)
     write(join(root, 'app-client-ui/app/app.ts'), 'new source')
     const second = await builder.ensure()
-    assert.notEqual(second.executablePath, first.executablePath)
-    assert.equal(readFileSync(first.executablePath, 'utf8'), 'build-1')
-    assert.equal(readFileSync(second.executablePath, 'utf8'), 'build-2')
-    assert.equal(readFileSync(join(root, 'app-client-ui/out/main/start.js'), 'utf8'), 'live client')
-    assert.equal(readFileSync(join(root, 'out/host-bundle/current/start.cjs'), 'utf8'), 'live host')
+    expect(second.executablePath).not.toBe(first.executablePath)
+    expect(readFileSync(first.executablePath, 'utf8')).toBe('build-1')
+    expect(readFileSync(second.executablePath, 'utf8')).toBe('build-2')
+    expect(readFileSync(join(root, 'app-client-ui/out/main/start.js'), 'utf8')).toBe('live client')
+    expect(readFileSync(join(root, 'out/host-bundle/current/start.cjs'), 'utf8')).toBe('live host')
     for (const directory of ['', 'app-client-ui', 'app-host', 'app-orchestrator', 'lib-orchestrator'])
-      assert.equal(readFileSync(join(root, directory, 'node_modules/sentinel'), 'utf8'), 'installed dependency')
-    assert.deepEqual(readdirSync(join(root, 'out')).filter((name) => name.startsWith('.pkg-')), [])
+      expect(readFileSync(join(root, directory, 'node_modules/sentinel'), 'utf8')).toBe('installed dependency')
+    expect(readdirSync(join(root, 'out')).filter((name) => name.startsWith('.pkg-'))).toStrictEqual([])
   } finally { dispose(root) }
 })
 
@@ -178,11 +174,11 @@ test('a failed build preserves the previous manifest and artifact and reports fa
     const current = readFileSync(currentFile, 'utf8')
     write(join(root, 'app-client-ui/start.ts'), 'changed')
     builder.onBuild = async () => { throw new Error('compiler failed') }
-    await assert.rejects(builder.ensure(), /compiler failed/)
-    assert.equal(readFileSync(currentFile, 'utf8'), current)
-    assert.equal(readFileSync(first.executablePath, 'utf8'), 'build-1')
-    assert.equal(existsSync(join(root, 'app-client-ui/dist/local-releases/build.lock')), false)
-    assert.deepEqual(readdirSync(join(root, 'out')).filter((name) => name.startsWith('.pkg-')), [])
+    await expect(builder.ensure()).rejects.toThrow(/compiler failed/)
+    expect(readFileSync(currentFile, 'utf8')).toBe(current)
+    expect(readFileSync(first.executablePath, 'utf8')).toBe('build-1')
+    expect(existsSync(join(root, 'app-client-ui/dist/local-releases/build.lock'))).toBe(false)
+    expect(readdirSync(join(root, 'out')).filter((name) => name.startsWith('.pkg-'))).toStrictEqual([])
   } finally { dispose(root) }
 })
 
@@ -194,13 +190,13 @@ test('an edit during a build cannot publish a stale snapshot as current', async 
     write(join(root, 'app-client-ui/start.ts'), 'before build')
     builder.onBuild = async (snapshot) => {
       write(join(root, 'app-client-ui/start.ts'), 'during build')
-      assert.equal(readFileSync(join(snapshot, 'app-client-ui/start.ts'), 'utf8'), 'before build')
+      expect(readFileSync(join(snapshot, 'app-client-ui/start.ts'), 'utf8')).toBe('before build')
     }
-    await assert.rejects(builder.ensure(), /inputs changed during the build/)
-    assert.deepEqual(JSON.parse(readFileSync(join(root, 'app-client-ui/dist/local-releases/current.json'), 'utf8')), first)
+    await expect(builder.ensure()).rejects.toThrow(/inputs changed during the build/)
+    expect(JSON.parse(readFileSync(join(root, 'app-client-ui/dist/local-releases/current.json'), 'utf8'))).toStrictEqual(first)
     builder.onBuild = async () => {}
     const current = await builder.ensure()
-    assert.equal(current.inputHash, LocalPackageInputs.read(root).hash)
+    expect(current.inputHash).toBe(LocalPackageInputs.read(root).hash)
   } finally { dispose(root) }
 })
 
@@ -211,9 +207,9 @@ test('concurrent callers share the filesystem lock and only build once', async (
     const second = new FixturePackage(root)
     first.onBuild = async () => { await setTimeout(350) }
     const [left, right] = await Promise.all([first.ensure(), second.ensure()])
-    assert.deepEqual(left, right)
-    assert.equal(first.builds + second.builds, 1)
-    assert.equal(existsSync(join(root, 'app-client-ui/dist/local-releases/build.lock')), false)
+    expect(left).toStrictEqual(right)
+    expect(first.builds + second.builds).toBe(1)
+    expect(existsSync(join(root, 'app-client-ui/dist/local-releases/build.lock'))).toBe(false)
   } finally { dispose(root) }
 })
 
@@ -224,16 +220,16 @@ test('missing packaged resources trigger a new immutable release', async () => {
     const first = await builder.ensure()
     rmSync(join(dirname(first.executablePath), 'resources/host/start.cjs'))
     const second = await builder.ensure()
-    assert.notEqual(second.executablePath, first.executablePath)
-    assert.equal(builder.builds, 2)
+    expect(second.executablePath).not.toBe(first.executablePath)
+    expect(builder.builds).toBe(2)
     rmSync(join(dirname(second.executablePath), 'resources/codex/start.cjs'))
     const third = await builder.ensure()
-    assert.notEqual(third.executablePath, second.executablePath)
-    assert.equal(builder.builds, 3)
+    expect(third.executablePath).not.toBe(second.executablePath)
+    expect(builder.builds).toBe(3)
     rmSync(join(dirname(third.executablePath), 'resources/gateway/start.cjs'))
     const fourth = await builder.ensure()
-    assert.notEqual(fourth.executablePath, third.executablePath)
-    assert.equal(builder.builds, 4)
+    expect(fourth.executablePath).not.toBe(third.executablePath)
+    expect(builder.builds).toBe(4)
   } finally { dispose(root) }
 })
 
@@ -246,11 +242,11 @@ test('every missing launcher resource forces a new immutable release', async () 
       'README.md', 'LICENSE', 'NODE-LICENSE.txt', 'WS-LICENSE.txt']) {
       rmSync(join(dirname(current.executablePath), 'resources/launcher', name))
       const next = await builder.ensure()
-      assert.notEqual(next.executablePath, current.executablePath, name)
-      assert.equal(existsSync(join(dirname(next.executablePath), 'resources/launcher', name)), true, name)
+      expect(next.executablePath, name).not.toBe(current.executablePath)
+      expect(existsSync(join(dirname(next.executablePath), 'resources/launcher', name)), name).toBe(true)
       current = next
     }
-    assert.equal(builder.builds, 9)
+    expect(builder.builds).toBe(9)
   } finally { dispose(root) }
 })
 
@@ -262,10 +258,10 @@ test('every orchestration utility and worker artifact is required for package re
     for (const name of ['start', 'fileDiffWorker', 'tokenUsageWorker', 'svnAssemblyWorker', 'sessionUncommittedWorker']) {
       rmSync(join(dirname(current.executablePath), 'resources/orchestrator', name + '.cjs'))
       const next = await builder.ensure()
-      assert.notEqual(next.executablePath, current.executablePath)
-      assert.equal(existsSync(join(dirname(next.executablePath), 'resources/orchestrator', name + '.cjs')), true)
+      expect(next.executablePath).not.toBe(current.executablePath)
+      expect(existsSync(join(dirname(next.executablePath), 'resources/orchestrator', name + '.cjs'))).toBe(true)
       current = next
     }
-    assert.equal(builder.builds, 6)
+    expect(builder.builds).toBe(6)
   } finally { dispose(root) }
 })

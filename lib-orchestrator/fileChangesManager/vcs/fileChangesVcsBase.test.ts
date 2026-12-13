@@ -50,58 +50,50 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsBase', () => {
     await mkdir(join(cwd, 'folder'))
     await writeFile(join(cwd, 'a.ts'), 'a')
 
-    expect(await Probe.kindOf(join(cwd, 'folder'))).to.equal('directory')
-    expect(await Probe.kindOf(join(cwd, 'a.ts'))).to.equal('file')
+    expect(await Probe.kindOf(join(cwd, 'folder'))).toBe('directory')
+    expect(await Probe.kindOf(join(cwd, 'a.ts'))).toBe('file')
     // Neither there nor readable: a file, because that is what every caller draws it as.
-    expect(await Probe.kindOf(join(cwd, 'gone.ts'))).to.equal('file')
+    expect(await Probe.kindOf(join(cwd, 'gone.ts'))).toBe('file')
   })
 
   it('spells a repository path with forward slashes and no leading dot', () => {
-    expect(Probe.pathOf('src\\a.ts')).to.equal('src/a.ts')
-    expect(Probe.pathOf('./src/a.ts')).to.equal('src/a.ts')
-    expect(Probe.pathOf('.\\src\\a.ts')).to.equal('src/a.ts')
-    expect(Probe.pathOf('src/a.ts')).to.equal('src/a.ts')
+    expect(Probe.pathOf('src\\a.ts')).toBe('src/a.ts')
+    expect(Probe.pathOf('./src/a.ts')).toBe('src/a.ts')
+    expect(Probe.pathOf('.\\src\\a.ts')).toBe('src/a.ts')
+    expect(Probe.pathOf('src/a.ts')).toBe('src/a.ts')
   })
 
   it('calls a command successful only when it both ran and exited zero', () => {
-    expect(Probe.worked(outcomeOf())).to.equal(true)
-    expect(Probe.worked(outcomeOf({ code: 1 }))).to.equal(false)
-    expect(Probe.worked(outcomeOf({ failure: 'timeout' }))).to.equal(false)
+    expect(Probe.worked(outcomeOf())).toBe(true)
+    expect(Probe.worked(outcomeOf({ code: 1 }))).toBe(false)
+    expect(Probe.worked(outcomeOf({ failure: 'timeout' }))).toBe(false)
     // The exit code says nothing while a failure is set, and neither answer is "it worked".
-    expect(Probe.worked(outcomeOf({ code: 0, failure: 'command-missing' }))).to.equal(false)
+    expect(Probe.worked(outcomeOf({ code: 0, failure: 'command-missing' }))).toBe(false)
   })
 
   describe('why a command did not work', () => {
     it('prefers what the tool said, and cuts it', () => {
       const probe = new Probe()
 
-      expect(probe.reason(outcomeOf({ code: 1, stderr: '  not a working copy  ' })))
-        .to.equal('not a working copy')
+      expect(probe.reason(outcomeOf({ code: 1, stderr: '  not a working copy  ' }))).toBe('not a working copy')
       // stdout only when stderr is empty: some tools report a refusal on the wrong stream.
-      expect(probe.reason(outcomeOf({ code: 1, stdout: 'nothing here' })))
-        .to.equal('nothing here')
-      expect(probe.reason(outcomeOf({ code: 1, stderr: 'x'.repeat(5_000 ) })).length)
-        .to.be.at.most(2_000)
+      expect(probe.reason(outcomeOf({ code: 1, stdout: 'nothing here' }))).toBe('nothing here')
+      expect(probe.reason(outcomeOf({ code: 1, stderr: 'x'.repeat(5_000 ) })).length).toBeLessThanOrEqual(2_000)
     })
 
     it('names the tool when it said nothing at all', () => {
       const probe = new Probe()
 
-      expect(probe.reason(outcomeOf({ failure: 'command-missing' })))
-        .to.equal('testvcs could not run (command-missing)')
-      expect(probe.reason(outcomeOf({ code: 128 })))
-        .to.equal('testvcs exited with 128')
+      expect(probe.reason(outcomeOf({ failure: 'command-missing' }))).toBe('testvcs could not run (command-missing)')
+      expect(probe.reason(outcomeOf({ code: 128 }))).toBe('testvcs exited with 128')
     })
 
     it('never reports the partial output of a child it stopped as the reason', () => {
       const probe = new Probe()
 
-      expect(probe.reason(outcomeOf({ code: -1, failure: 'timeout', stdout: '<?xml version="1.0"?><status>' })))
-        .to.equal('testvcs did not finish in time')
-      expect(probe.reason(outcomeOf({ code: -1, failure: 'output-limit', stdout: '<status>' })))
-        .to.equal('testvcs could not run (output-limit)')
-      expect(probe.reason(outcomeOf({ code: -1, failure: 'timeout', stderr: 'svn: E170013: Unable to connect' })))
-        .to.equal('svn: E170013: Unable to connect')
+      expect(probe.reason(outcomeOf({ code: -1, failure: 'timeout', stdout: '<?xml version="1.0"?><status>' }))).toBe('testvcs did not finish in time')
+      expect(probe.reason(outcomeOf({ code: -1, failure: 'output-limit', stdout: '<status>' }))).toBe('testvcs could not run (output-limit)')
+      expect(probe.reason(outcomeOf({ code: -1, failure: 'timeout', stderr: 'svn: E170013: Unable to connect' }))).toBe('svn: E170013: Unable to connect')
     })
   })
 })

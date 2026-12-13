@@ -1,4 +1,4 @@
-import type { SessionGroup } from './sessionManagerApi.types'
+import type { SessionGroup, SessionInfo } from './sessionManagerApi.types'
 
 export interface SessionGroupDefinition {
   id: SessionGroup
@@ -57,6 +57,18 @@ export class SessionGroups {
    * Pinned sit is what decides which sections are read above the person's own work and which below.
    */
   static readonly structuralConst: readonly SessionGroup[] = ['none', 'pinned']
+  /**
+   * The section ticket sessions fill on their own: a session whose record carries a ticket facet is
+   * drawn here unless a person put that session somewhere by hand. Not structural: a person hides it
+   * by removing it from the list, and adding a section titled Tickets brings it back.
+   */
+  static readonly ticketsConst: SessionGroup = 'tickets'
+  /**
+   * Where a timed session is put when its schedule names no group. An ordinary section otherwise: a
+   * person moves, renames or removes it, and with it removed those sessions sit under their projects.
+   * The id is its title's slug, so adding a section under that title brings it back.
+   */
+  static readonly scheduledConst: SessionGroup = 'scheduled-sessions'
   static readonly idMaxLengthConst = 64
   static readonly titleMaxLengthConst = 40
   /**
@@ -73,6 +85,15 @@ export class SessionGroups {
     return typeof value === 'string'
       && value.length <= SessionGroups.idMaxLengthConst
       && SessionGroups.idPatternConst.test(value)
+  }
+
+  /**
+   * The section a session falls into by itself, which outranks what its project and root hold but not
+   * what its own key holds (D15): Tickets for a session with a ticket facet, while the list has
+   * Tickets. A person who removed Tickets from the list gets those sessions back under their projects.
+   */
+  static derivedOf(info: Pick<SessionInfo, 'ticket' | 'source'>, ticketsShown: boolean): SessionGroup | null {
+    return ticketsShown && (info.ticket !== undefined || info.source !== undefined) ? SessionGroups.ticketsConst : null
   }
 
   static isStructural(id: SessionGroup): boolean {

@@ -29,9 +29,10 @@ export const MdExtRenderer = memo(function MdExtRenderer(
     [budget, interactive, props.interaction])
   const components = useMemo(() => MdExtComponents.create({
     resolveImage: props.resolveImage,
+    resolveText: props.resolveText,
     onLink: props.onLink,
     lineOffset: split.bodyLineOffset,
-  }), [props.onLink, props.resolveImage, split.bodyLineOffset])
+  }), [props.onLink, props.resolveImage, props.resolveText, split.bodyLineOffset])
   const className = ['mdext', props.className].filter(Boolean).join(' ')
   return (
     <div className={className}>

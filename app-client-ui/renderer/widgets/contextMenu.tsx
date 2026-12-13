@@ -65,9 +65,15 @@ export function ContextMenu(props: {
   className?: string
   items: readonly ContextMenuEntry[]
   onClose: () => void
+  /**
+   * The button that opened the menu, if one did. A press on it leaves the menu to that button, which
+   * closes it on its click; closing here first made the same click open the menu again.
+   */
+  anchor?: HTMLElement | null
 }): React.JSX.Element
 {
   const element = useRef<HTMLDivElement>(null)
+  const anchor = props.anchor ?? null
   const [placement, setPlacement] = useState(props.position)
   const [openKey, setOpenKey] = useState<string | null>(null)
   const onClose = props.onClose
@@ -100,6 +106,7 @@ export function ContextMenu(props: {
     const close = (): void => onClose()
     const onMouseDown = (event: MouseEvent): void =>
     {
+      if (event.target instanceof Node && anchor?.contains(event.target) === true) return
       if (!(event.target instanceof Node) || !element.current?.contains(event.target))
         onClose()
     }
@@ -119,7 +126,7 @@ export function ContextMenu(props: {
       window.removeEventListener("keydown", onKeyDown)
       window.removeEventListener("blur", close)
     }
-  }, [onClose])
+  }, [onClose, anchor])
 
   return createPortal(
     <div

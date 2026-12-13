@@ -1,10 +1,11 @@
-import type { FileViewerDocumentKind } from './fileViewerApi.types'
+import type { FileViewerDocument, FileViewerDocumentKind } from './fileViewerApi.types'
 
 export class FileViewerLimits {
   static readonly sampleBytes = 64 * 1024
   static readonly chunkBytes = 64 * 1024
   static readonly fullTextBytes = 2 * 1024 * 1024
   static readonly htmlBytes = 32 * 1024 * 1024
+  static readonly remoteSaveBytes = 900 * 1024
 
   static textBytes(kind: FileViewerDocumentKind): number {
     if (kind.kind === 'html') return FileViewerLimits.htmlBytes
@@ -12,6 +13,21 @@ export class FileViewerLimits {
       || kind.kind === 'svg' || kind.kind === 'image' || kind.kind === 'video'
       || kind.kind === 'hex' || kind.kind === 'missing') return FileViewerLimits.fullTextBytes
     else throw new Error(`Unknown file viewer document kind: ${JSON.stringify(kind satisfies never)}`)
+  }
+
+  static editable(document: Pick<FileViewerDocument, 'kind' | 'source' | 'size'>): boolean {
+    if (document.source.kind === 'scriptLog') return false
+    else if (document.source.kind === 'workspace' || document.source.kind === 'external'
+      || document.source.kind === 'filesystem' || document.source.kind === 'detected') {
+      if (document.kind.kind === 'image' || document.kind.kind === 'video'
+        || document.kind.kind === 'hex' || document.kind.kind === 'missing') return false
+      else if (document.kind.kind === 'markdown' || document.kind.kind === 'html'
+        || document.kind.kind === 'code' || document.kind.kind === 'text'
+        || document.kind.kind === 'svg')
+        return document.size !== null && document.size <= FileViewerLimits.textBytes(document.kind)
+      else throw new Error(`Unknown file viewer document kind: ${JSON.stringify(document.kind satisfies never)}`)
+    }
+    else throw new Error(`Unknown file viewer document source: ${JSON.stringify(document.source satisfies never)}`)
   }
   /**
    * How much source may be syntax-highlighted, which is a question about the DRAWING THREAD, not
@@ -70,7 +86,7 @@ export class FileViewerLimits {
    * draws as plain text and a diagram offers its source.
    */
   static readonly highlightedFencesMax = 60
-  static readonly diagramsMax = 30
+  static readonly diagramsMax = 100
 
   static readonly directoryEntries = 5_000
 

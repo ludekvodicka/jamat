@@ -10,7 +10,9 @@ import type {
   SessionGroupDefinition,
   SessionGroupsSaveResult,
 } from '../../../lib-orchestrator/clientApi/sessionsGroupsState'
+import { SessionsGroupsState } from '../../../lib-orchestrator/clientApi/sessionsGroupsState'
 import { AutomationStates } from '../../../lib-orchestrator/sessionManager/automationStates'
+import { SessionGroups } from '../../../lib-orchestrator/sessionManager/sessionGroups'
 import type { ShellSessionGroups } from '../../../lib-orchestrator/shared/shellPort.types'
 import { SessionGroupsSection } from './sessionGroupsSection'
 
@@ -55,6 +57,36 @@ export class SessionGroupsOperations {
     if (kept.length === current.length) return { ok: true, removed: 0 }
     const saved = await this.save(kept)
     return saved.ok ? { ok: true, removed: current.length - kept.length } : saved
+  }
+
+  /**
+   * Transition (dormant register): the list half of `DefaultSectionInsertion`. A stored list without
+   * the section gets it right above Pinned, every other section staying where the person put it. A list
+   * that has it, the defaults included, is not written; neither is a list already at the limit.
+   */
+  async insertDefault(id: SessionGroup): Promise<
+    { ok: true; outcome: 'inserted' | 'present' | 'full' } | Extract<SessionGroupsSaveResult, { ok: false }>
+  > {
+    const current = this.configStore.readSection(SessionGroupsSection.spec)
+    if (SessionsGroupsState.isGroup(id, current)) return { ok: true, outcome: 'present' }
+    if (current.length >= SessionGroups.maxGroupsConst) return { ok: true, outcome: 'full' }
+    const section = SessionsGroupsState.defaultsConst.find((group) => group.id === id)
+    if (section === undefined) throw new Error(`Session section ${JSON.stringify(id)} is not one of the defaults`)
+    const at = current.findIndex((group) => group.id === SessionGroups.pinnedConst)
+    const saved = await this.save([...current.slice(0, at), { ...section }, ...current.slice(at)])
+    return saved.ok ? { ok: true, outcome: 'inserted' } : saved
+  }
+
+  /** Renames the tickets section from exactly `from` to `to`; any other title and an absent section stay. */
+  async retitleTickets(from: string, to: string): Promise<
+    { ok: true; outcome: 'renamed' | 'kept' | 'absent' } | Extract<SessionGroupsSaveResult, { ok: false }>
+  > {
+    const current = this.configStore.readSection(SessionGroupsSection.spec)
+    const tickets = current.find((group) => group.id === SessionGroups.ticketsConst)
+    if (!tickets) return { ok: true, outcome: 'absent' }
+    if (tickets.title !== from) return { ok: true, outcome: 'kept' }
+    const saved = await this.save(current.map((group) => group.id === SessionGroups.ticketsConst ? { ...group, title: to } : group))
+    return saved.ok ? { ok: true, outcome: 'renamed' } : saved
   }
 
   sectionIds(): readonly SessionGroup[] {

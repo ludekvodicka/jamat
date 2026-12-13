@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { AgentComposerReader } from './agentComposerReader'
 import { AgentWorkInspectorAntigravity } from './agentWorkInspectorAntigravity'
 import { WorkFixtures } from './fixtures/workFixtures'
+import { ScreenTail } from './screenTail'
 
 describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorAntigravity', () => {
   const fixtures = WorkFixtures.of('antigravity')
@@ -158,6 +159,22 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorAntigravit
     })
     expect(inspection.hint).toBe('waiting')
     expect(inspection.evidence.map((item) => item.signal)).toContain('menuFooter')
+  })
+
+  it('classifies ask_question above trailing empty viewport rows as waiting with absent composer', () => {
+    const question = fixtures.find((fixture) => fixture.file === 'antigravity-live-question.json')!
+    const projection = {
+      raw: question.frame.rawTail,
+      screen: '',
+      cols: 126,
+      screenLines: [...question.frame.wideScreenTail.split('\n'), ...Array<string>(19).fill('')],
+      screenLinesStyled: true as const,
+    }
+    const inspection = AgentWorkInspectorAntigravity.inspect(ScreenTail.frameOf(projection))
+    expect(inspection.hint).toBe('waiting')
+    expect(inspection.evidence.map((item) => item.signal)).toContain('menuFooter')
+    expect(AgentComposerReader.read('antigravity', ScreenTail.composerFrameOf(projection)).composer)
+      .toEqual({ state: 'absent' })
   })
 
   it('does not misclassify quoted permission prompts above a live composer or echoed numbered messages', () => {

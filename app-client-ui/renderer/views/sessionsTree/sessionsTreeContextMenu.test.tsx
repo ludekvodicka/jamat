@@ -197,7 +197,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
     ])
   })
 
-  it("offers the other agent, whichever this one is, and omits fork for Antigravity", () =>
+  it("offers the other agent, whichever this one is, and gates fork on admits for Antigravity too", () =>
   {
     const codex = render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: "codex" }} />)
 
@@ -214,7 +214,26 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
     ])
     codex.unmount()
 
-    render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: "antigravity" }} />)
+    const antigravity = render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: "antigravity" }} />)
+    expect(MenuView.childrenOf("New session")).toEqual([
+      "Antigravity",
+      "Claude",
+      "Codex",
+      "---",
+      "New Antigravity reference session",
+      "New Claude reference session",
+      "New Codex reference session",
+      "---",
+      "Fork session (Antigravity)",
+    ])
+    antigravity.unmount()
+
+    render(
+      <MenuHost
+        commands={new CommandRegistry()}
+        facts={{ agentId: "antigravity", admits: ["newBeside", "restart", "compact"] }}
+      />,
+    )
     expect(MenuView.childrenOf("New session")).toEqual([
       "Antigravity",
       "Claude",

@@ -9,6 +9,7 @@ ENV NODE_OPTIONS=--use-openssl-ca \
 FROM ${NODE_RUNTIME_IMAGE} AS build
 WORKDIR /src/app-relay
 RUN npm install -g pnpm@12.8.1
+COPY configs/pnpm-patches/ /src/configs/pnpm-patches/
 COPY app-relay/package.json app-relay/pnpm-lock.yaml app-relay/pnpm-workspace.yaml ./
 RUN pnpm install --frozen-lockfile
 WORKDIR /src/lib-orchestrator

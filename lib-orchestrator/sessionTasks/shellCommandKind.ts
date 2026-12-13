@@ -1,32 +1,80 @@
 import type { SessionShellCommandKind } from './sessionTasksApi.types'
 
 /**
- * Classifies a background shell's full command by whether any command segment starts a coding agent,
- * matched against data lists of executables and driver scripts.
+ * Classifies a background shell's full command, matched against data lists: `agent` when any command
+ * segment starts a coding agent (executables and driver scripts), `server` when one starts a
+ * long-running dev instance (a package script such as `dev` or `start`, or a dev server tool), and
+ * `command` for everything else.
  */
 export class ShellCommandKind {
   static readonly executablesConst: readonly string[] = ['claude', 'codex', 'agy', 'gemini']
   static readonly scriptsConst: readonly string[] = ['claude-run.mjs', 'codex-run.mjs', 'agy-run.mjs']
+  static readonly packageManagersConst: readonly string[] = ['pnpm', 'npm', 'yarn', 'bun']
+  /** A package script that starts a dev instance: `dev`, `start`, `serve`, `watch`, `preview`, also `dev:web`. */
+  static readonly serverScriptConst = /^(?:dev|start|serve|watch|preview)(?::.*)?$/
+  /** A dev server tool and the subcommands that start one; an empty list accepts the bare tool. */
+  static readonly serverToolsConst: ReadonlyMap<string, readonly string[]> = new Map([
+    ['next', ['dev', 'start']],
+    ['vite', ['', 'dev', 'serve', 'preview']],
+    ['electron-vite', ['dev', 'preview']],
+  ])
+  /** Package manager flags that take the next word as their value. */
+  /** `>`, `>>`, `2>`, `<` with the target attached (group 1) or in the next word. */
+  private static readonly redirectConst = /^(?:\d|&)?(?:>>?|<)&?(.*)$/
+  private static readonly subcommandConst = /^[a-z][a-z-]*$/
+  private static readonly valueFlagsConst: readonly string[] = ['--filter', '-F', '-C', '--dir', '--prefix', '--cwd']
   private static readonly envAssignConst = /^[A-Za-z_][A-Za-z0-9_]*=/
   private static readonly extensionConst = /\.(?:exe|cmd|bat|ps1)$/
 
   static of(command: string): SessionShellCommandKind {
-    return ShellCommandKind.matches(command, true) ? 'agent' : 'command'
+    if (ShellCommandKind.matches(command, true, ShellCommandKind.startsAgent)) return 'agent'
+    return ShellCommandKind.matches(command, true, ShellCommandKind.startsServer) ? 'server' : 'command'
   }
 
-  private static matches(command: string, allowNested: boolean): boolean {
+  private static matches(command: string, allowNested: boolean, starts: (words: readonly string[]) => boolean): boolean {
     return ShellCommandKind.segmentsOf(command).some((segment) =>
-      ShellCommandKind.matchesSegment(segment, allowNested))
+      ShellCommandKind.matchesSegment(segment, allowNested, starts))
   }
 
-  private static matchesSegment(segment: string, allowNested: boolean): boolean {
+  private static matchesSegment(segment: string, allowNested: boolean, starts: (words: readonly string[]) => boolean): boolean {
     const words = ShellCommandKind.wordsOf(segment)
     const resolved = ShellCommandKind.unwrapped(words, allowNested)
-    if (resolved.kind === 'nested') return ShellCommandKind.matches(resolved.command, false)
+    if (resolved.kind === 'nested') return ShellCommandKind.matches(resolved.command, false, starts)
     else if (resolved.kind !== 'words') throw new Error(`Unknown unwrapped command: ${JSON.stringify(resolved satisfies never)}`)
-    const first = ShellCommandKind.baseOf(resolved.words[0])
-    if (first === 'node') return ShellCommandKind.scriptsConst.includes(ShellCommandKind.baseOf(resolved.words[1]))
+    return starts(resolved.words)
+  }
+
+  private static startsAgent(words: readonly string[]): boolean {
+    const first = ShellCommandKind.baseOf(words[0])
+    if (first === 'node') return ShellCommandKind.scriptsConst.includes(ShellCommandKind.baseOf(words[1]))
     return ShellCommandKind.executablesConst.includes(first)
+  }
+
+  private static startsServer(words: readonly string[]): boolean {
+    const first = ShellCommandKind.baseOf(words[0])
+    const rest = ShellCommandKind.withoutFlags(words.slice(1))
+    if (ShellCommandKind.packageManagersConst.includes(first)) {
+      // npm runs only `start` without `run`; the others run any script by its bare name.
+      const script = rest[0] === 'run' || rest[0] === 'run-script' ? rest[1] : first === 'npm' && rest[0] !== 'start' ? undefined : rest[0]
+      return script !== undefined && ShellCommandKind.serverScriptConst.test(script)
+    }
+    const subcommands = ShellCommandKind.serverToolsConst.get(first)
+    if (subcommands === undefined) return false
+    // A flag value (`--port 5173`) or a redirection is not a subcommand.
+    return subcommands.includes(rest.find((word) => ShellCommandKind.subcommandConst.test(word)) ?? '')
+  }
+
+  /** The words after the executable without flags, their values and redirections. */
+  private static withoutFlags(words: readonly string[]): string[] {
+    const kept: string[] = []
+    for (let index = 0; index < words.length; index += 1) {
+      const word = words[index]!
+      const redirect = ShellCommandKind.redirectConst.exec(word)
+      if (redirect !== null) { if (redirect[1] === '') index += 1; continue }
+      if (!word.startsWith('-')) { kept.push(word); continue }
+      if (ShellCommandKind.valueFlagsConst.includes(word)) index += 1
+    }
+    return kept
   }
 
   /** Drops leading env assignments and known wrappers (`env`, `npx`, `pnpm exec|dlx`, `cmd /c`, `bash|sh -c`, `pwsh|powershell -Command`). */

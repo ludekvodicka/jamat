@@ -13,7 +13,7 @@ const id = z.uuid()
 const phase = z.enum(['pending', 'working', 'waiting', 'blocked', 'review', 'completed', 'ended'])
 const attempt = z.object({
   attemptId: id, itemKey: z.string().min(1), title: z.string(), mode: z.enum(['wc', 'wt']),
-  projectDirectory: z.string().min(1), agentId: z.enum(['claude', 'codex']), phase, createdAt: time,
+  projectDirectory: z.string().min(1), agentId: z.enum(['claude', 'codex', 'antigravity']), phase, createdAt: time,
   sessionId: z.string().min(1).optional(), createUndecided: z.literal(true).optional(), startedAt: time.optional(),
   trail: z.string().optional(), readyObservedAt: time.optional(), goneObservedAt: time.optional(),
   outcome: z.object({ kind: z.enum(['closed', 'published', 'analysis', 'blocked', 'ready']),
@@ -24,6 +24,7 @@ const attempt = z.object({
   completion: z.object({ detail: z.string() }).optional(), resultsSettled: z.boolean().optional(),
   resultsCheckedAt: time.optional(), group: z.string(), leaseHeld: z.boolean(), leaseFrom: id.optional(),
   presentedPhase: phase.optional(), presentationRetryAt: time.optional(), evidenceCheckedAt: time.optional(),
+  items: z.object({ path: z.string().min(1), set: z.array(z.string()), delivered: z.array(z.string()), applied: z.array(z.string()) }).optional(),
 }).refine((value) => value.mode === 'wc' || !value.leaseHeld)
 const document = z.object({
   schemaVersion: z.literal(1), kind: z.string().min(1), paused: z.boolean(),

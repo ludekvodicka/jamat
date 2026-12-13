@@ -54,6 +54,7 @@ describe("app-client-ui/shared/commands", () =>
     expect(accelerators).toEqual([
       ["session.new", "Ctrl+T"],
       ["session.history", "Ctrl+H"],
+      ["session.favorites", "Ctrl+Shift+H"],
       ["session.newRemote", "Ctrl+N"],
       ["settings.open", "Ctrl+,"],
       ["app.quit", "Ctrl+Q"],
@@ -81,6 +82,7 @@ describe("app-client-ui/shared/commands", () =>
       ["session.commitSvn", null],
       ["tab.openProjectFolder", null],
       ["session.openInVsCode", null],
+      ["session.toggleFavorite", null],
       ["tab.copyProjectFolder", null],
       ["session.copyReference", null],
       ["project.openFolder", null],
@@ -108,6 +110,7 @@ describe("app-client-ui/shared/commands", () =>
       ["view.maximizeToggle", "F11"],
       ["app.toggleDevTools", "Ctrl+Shift+I"],
       ["tools.usage", null],
+      ["tools.timedSessions", null],
       ["tools.remarkable", null],
       ["tools.memory", null],
       ["app.checkForUpdates", null],
@@ -161,6 +164,7 @@ describe("app-client-ui/shared/commands", () =>
       else if (
         descriptor.id === "view.toggleLeftSidebar"
         || descriptor.id === "view.toggleRightSidebar"
+        || descriptor.id === "session.favorites"
       )
         expect(descriptor.windowScope, descriptor.id).toBe("main")
       else
@@ -250,6 +254,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.commitSvn",
         "tab.openProjectFolder",
         "session.openInVsCode",
+        "session.toggleFavorite",
         "tab.copyProjectFolder",
         "session.copyReference",
         "tab.keepOpen",
@@ -377,6 +382,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.commitSvn",
         "tab.openProjectFolder",
         "session.openInVsCode",
+        "session.toggleFavorite",
         "tab.copyProjectFolder",
         "session.copyReference",
       ])
@@ -486,7 +492,7 @@ describe("app-client-ui/shared/commands", () =>
       .toEqual(rendererIds)
     expect(AppCommands.rendererFor("holder").map((descriptor) => descriptor.id))
       .toEqual(rendererIds.filter((id) =>
-        id !== "view.toggleLeftSidebar" && id !== "view.toggleRightSidebar"))
+        id !== "view.toggleLeftSidebar" && id !== "view.toggleRightSidebar" && id !== "session.favorites"))
   })
 
   it("rejects an unknown renderer role", () =>

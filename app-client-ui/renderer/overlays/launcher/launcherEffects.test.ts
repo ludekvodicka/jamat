@@ -30,6 +30,19 @@ describe("app-client-ui/renderer/overlays/launcher/launcherEffects", () =>
     expect(create).toHaveBeenCalledWith({ input: "accountsLoaded", remoteEndpointId: null, accounts })
   })
 
+  it("adds the local quota routes after the accounts", async () =>
+  {
+    const accounts = [{ agentId: "claude", accountId: "main", label: "Main", isMain: true,
+      state: "active", identity: null, profileProblem: null }]
+    const routes = [{ ...accounts[0], accountId: "antigravity", label: "Antigravity", isMain: false,
+      route: { agentId: "antigravity", model: "claude-opus-5-5-high" } }]
+    installControl(new ControlBridgeFixture().on("accounts.list", { ok: true, value: accounts }).on("accounts.routes", { ok: true, value: routes }))
+    const create = vi.fn()
+    await LauncherEffects.runCreate({ effect: "fetchAccounts", remoteEndpointId: null },
+      CreateScreenModel.opened({ mode: "adHoc", path: "Q:/fixture" }).state, { create } as unknown as LauncherPorts)
+    expect(create).toHaveBeenCalledWith({ input: "accountsLoaded", remoteEndpointId: null, accounts: [...accounts, ...routes] })
+  })
+
   it.each([true, false])("reads the target account offer and handles an old peer, offered=%s", async offered =>
   {
     const accounts = [{ agentId: "claude", accountId: "second", label: "Second", isMain: false,
@@ -130,6 +143,82 @@ describe("app-client-ui/renderer/overlays/launcher/launcherEffects", () =>
           agentId: "codex",
           mode: "new",
           initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
+        }) as unknown,
+      }) as unknown,
+      expect.any(String) as unknown,
+    ]])
+  })
+
+  it("includes configured agentLanguage in local and remote reference creates and tolerates agentSettings.get failure", async () =>
+  {
+    const referenceText = "AppJamatV3 session\njamat session id: \"s-src\""
+    const control = new ControlBridgeFixture()
+      .on("sessions.reference", { ok: true, value: { text: referenceText } })
+      .on("sessions.allocateNumber", { ok: true, value: { token: "015" } })
+      .on("agentSettings.get", { ok: true, value: {
+        claude: { yolo: false }, codex: { yolo: false }, antigravity: { yolo: false }, agentLanguage: "Czech",
+      } })
+    installControl(control)
+    const createSession = vi.spyOn(AppControl, "createSession")
+      .mockResolvedValue({ ok: true, value: { ok: true, value: { sessionId: "s-new", tabTitle: "AppJamatV3 - wire" } } })
+    const ports = { openTerminal: vi.fn(() => Promise.resolve({ kind: "opened", panelId: "terminal:s-new" })), create: vi.fn(),
+      markHandedOff: vi.fn(), close: vi.fn() } as unknown as LauncherPorts
+    const localState = {
+      ...CreateScreenModel.opened(
+        { mode: "project", categoryId: "nodejs", projectName: "AppJamatV3", projectPath: "C:/Projects/AppJamatV3" },
+        { agentId: "claude", name: "wire", reference: { sessionId: "s-src", title: "014 - wire" } },
+      ).state,
+      token: "015",
+    }
+    await LauncherEffects.runCreate({ effect: "submit" }, localState, ports)
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({
+      agent: expect.objectContaining({
+        initialPrompt: CreateScreenModel.referencePromptOf(referenceText, "Czech"),
+      }) as unknown,
+    }))
+
+    // Failing agentSettings.get must never block local reference creation.
+    const failingControl = new ControlBridgeFixture()
+      .on("sessions.reference", { ok: true, value: { text: referenceText } })
+      .on("sessions.allocateNumber", { ok: true, value: { token: "016" } })
+      .failChannel("agentSettings.get", "unavailable")
+    installControl(failingControl)
+    createSession.mockClear()
+    await LauncherEffects.runCreate({ effect: "submit" }, localState, ports)
+    expect(createSession).toHaveBeenCalledWith(expect.objectContaining({
+      agent: expect.objectContaining({
+        initialPrompt: CreateScreenModel.referencePromptOf(referenceText),
+      }) as unknown,
+    }))
+
+    // Remote reference create reads local agentLanguage when control bridge is available.
+    const remoteCalls: unknown[][] = []
+    ;(window as unknown as { appClient: unknown }).appClient = {
+      control: control.bridge(),
+      remote: {
+        selectSession: () => Promise.resolve({ ok: true, value: { ok: true, value: undefined } }),
+        createSession: (...args: unknown[]) =>
+        {
+          remoteCalls.push(args)
+          return Promise.resolve({ ok: true, value: { ok: true, value: { session: { sessionId: "r-new", tabTitle: "Studio - wire" } } } })
+        },
+      },
+    }
+    const remoteState = CreateScreenModel.opened(
+      { mode: "project", categoryId: "nodejs", projectName: "AppJamatV3", projectPath: "C:/Projects/AppJamatV3" },
+      {
+        target: { kind: "remote", remoteEndpointId: "endpoint-a", displayName: "Studio" },
+        agentId: "codex",
+        name: "wire",
+        reference: { sessionId: "r-src", title: "014 - wire", referenceText },
+      },
+    ).state
+    await LauncherEffects.runCreate({ effect: "submit" }, remoteState, ports)
+    expect(remoteCalls).toEqual([[
+      "endpoint-a",
+      expect.objectContaining({
+        agent: expect.objectContaining({
+          initialPrompt: CreateScreenModel.referencePromptOf(referenceText, "Czech"),
         }) as unknown,
       }) as unknown,
       expect.any(String) as unknown,

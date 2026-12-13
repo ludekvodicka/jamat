@@ -19,6 +19,11 @@ export interface AccountView {
   quota?: AccountQuota
   /** Absent from older peers; read as weight 1 (`PlanWeight.of`). */
   capacity?: AccountCapacity
+  /**
+   * Set only on a quota route (`accounts.routes`, `QuotaRoutes`), never by `accounts.list`: a session
+   * started on it runs this agent on this model instead of the account's own agent.
+   */
+  route?: { agentId: AccountAgentId; model: string }
 }
 
 /** The plan the login names, and the weekly capacity weight Jamat gives it (Max 20x 10, Max 5x 5, otherwise 1). */

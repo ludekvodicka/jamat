@@ -167,6 +167,7 @@ export class TaskPaneStore
           answer = await this.ports.shellOutput({ sessionId, shellId: task.shellId, ...known })
           break
         case "script": return this.readScript(sessionId, task.runId)
+        case "agent-task": throw new Error("An agent task is shown by its own pane")
         default: throw new Error(`Unknown session task: ${JSON.stringify(task satisfies never)}`)
       }
     }

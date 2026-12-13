@@ -40,8 +40,10 @@ export class SessionUncommittedWorkerEntry {
 
   private static async answer(tracker: SessionUncommittedTracker, request: SessionUncommittedWorkerRequest): Promise<SessionUncommittedWorkerResponse> {
     switch (request.kind) {
-      case 'scan':
-        return { kind: 'result', requestId: request.requestId, sessions: await tracker.scan(request.sessions, request.roots) }
+      case 'scan': {
+        const scanned = await tracker.scan(request.sessions, request.roots)
+        return { kind: 'result', requestId: request.requestId, sessions: scanned.sessions, counts: scanned.counts }
+      }
       case 'observeStatus':
         tracker.observeStatus(request.root, request.entries)
         return { kind: 'done', requestId: request.requestId }

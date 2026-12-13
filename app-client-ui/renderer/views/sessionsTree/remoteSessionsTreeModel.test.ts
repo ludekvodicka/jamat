@@ -1,6 +1,7 @@
 import { SessionsFilterState } from "../../../shared/sessionsFilterState"
 import { describe, expect, it } from "vitest"
 
+import type { AgentTaskInfo } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type {
   RemoteConnectionsSnapshot,
   RemoteInboundConnectionDto,
@@ -385,6 +386,58 @@ describe("app-client-ui/renderer/views/sessionsTree/remoteSessionsTreeModel", ()
     expect(result.inbound).toHaveLength(1)
     expect(result.inbound[0]?.endpoints[0]?.tree.emptyState).toBe("noSessions")
   })
+
+  it("draws a peer's agent task rows only while the peer lists agentTasks.list, and the session row once a session holds the task id (U23)", () =>
+  {
+    const sessions = RemoteSessionsTreeFixtures.snapshot([RemoteSessionsTreeFixtures.session("parent", "Alpha")])
+    const task = (taskId: string): AgentTaskInfo => ({
+      taskId, kind: "svn-resolver", title: "Resolve update", parentSessionId: "parent", agentId: "claude", accountId: "main", model: null, effort: null,
+      cwd: "C:\\work", state: "waiting-person", nativeSessionId: "native-1", cliVersion: null, createdAt: 1, updatedAt: 2, endedAt: null,
+      pending: [{ kind: "permission", requestId: "p1", at: 2, tool: "Bash", summary: "svn status" }], decisions: [], outcome: null,
+      actions: ["permission", "cancel", "open-in-terminal"] })
+    const rowsOf = (operations: RemoteOutboundEndpointDto["optionalOperations"], snapshot: SessionsSnapshot, tasks: readonly AgentTaskInfo[]) =>
+    {
+      const endpoint = { ...RemoteSessionsTreeFixtures.outbound("profile", "computer", "endpoint-a", "Computer", snapshot), optionalOperations: operations,
+        selectedSessionIds: ["parent"] }
+      const result = RemoteSessionsTreeModel.build(RemoteSessionsTreeFixtures.remote([endpoint]), RemoteSessionsTreeFixtures.snapshot([]),
+        RemoteSessionsTreeFixtures.view(), new Set(), new Map(), new Map(), new Set(), {}, new Map([["endpoint-a", new Map([["parent", tasks]])]]))
+      const parent = RemoteSessionsTreeFixtures.flatten(result.outbound[0].endpoints[0].tree.nodes)
+        .find((node): node is Extract<TreeNode, { kind: "session" }> => node.kind === "session" && node.sessionId === "parent")
+      return parent?.processes?.rows ?? []
+    }
+
+    expect(rowsOf(["sessions.transcript", "agentTasks.list", "agentTasks.read"], sessions, [task("t-1")])).toEqual([{ kind: "agent-task",
+      row: { id: "task:parent:agent-task:t-1", sessionId: "parent", task: { kind: "agent-task", taskId: "t-1" }, agentId: "claude", title: "Resolve update", state: "waiting-person" } }])
+    expect(rowsOf(["sessions.transcript"], sessions, [task("t-1")])).toEqual([])
+    const handedOff = RemoteSessionsTreeFixtures.snapshot([RemoteSessionsTreeFixtures.session("parent", "Alpha"), RemoteSessionsTreeFixtures.session("t-1", "Resolve update")])
+    expect(rowsOf(["agentTasks.list"], handedOff, [task("t-1")])).toEqual([])
+  })
+
+  it("keeps a peer's interrupted agent task past 5 s until closed in closedAgentTasks", () =>
+  {
+    const sessions = RemoteSessionsTreeFixtures.snapshot([RemoteSessionsTreeFixtures.session("parent", "Alpha")])
+    const ended = RemoteSessionsTreeFixtures.nowConst - 20_000
+    const interrupted: AgentTaskInfo = {
+      taskId: "t-int", kind: "svn-resolver", title: "Resolve update", parentSessionId: "parent", agentId: "claude", accountId: "main", model: null, effort: null,
+      cwd: "C:\\work", state: "interrupted", nativeSessionId: "native-1", cliVersion: null, createdAt: ended - 1_000, updatedAt: ended, endedAt: ended,
+      pending: [], decisions: [], outcome: { kind: "interrupted" }, actions: ["open-in-terminal"] }
+    const endpoint = { ...RemoteSessionsTreeFixtures.outbound("profile", "computer", "endpoint-a", "Computer", sessions),
+      optionalOperations: ["agentTasks.list", "agentTasks.read"] as RemoteOutboundEndpointDto["optionalOperations"], selectedSessionIds: ["parent"] }
+    const build = (closedAgentTasks?: ReadonlyMap<string, number>) =>
+    {
+      const result = RemoteSessionsTreeModel.build(RemoteSessionsTreeFixtures.remote([endpoint]), RemoteSessionsTreeFixtures.snapshot([]),
+        { ...RemoteSessionsTreeFixtures.view(), ...(closedAgentTasks === undefined ? {} : { closedAgentTasks }) },
+        new Set(), new Map(), new Map(), new Set(), {}, new Map([["endpoint-a", new Map([["parent", [interrupted]]])]]))
+      const parent = RemoteSessionsTreeFixtures.flatten(result.outbound[0].endpoints[0].tree.nodes)
+        .find((node): node is Extract<TreeNode, { kind: "session" }> => node.kind === "session" && node.sessionId === "parent")
+      return parent?.processes?.rows ?? []
+    }
+
+    expect(build()).toEqual([{ kind: "agent-task",
+      row: { id: "task:parent:agent-task:t-int", sessionId: "parent", task: { kind: "agent-task", taskId: "t-int" }, agentId: "claude", title: "Resolve update", state: "interrupted", closeStamp: ended } }])
+    const key = SessionsTreeModel.taskKeyOf({ kind: "remote", remoteEndpointId: "endpoint-a", sessionId: "parent" }, { kind: "agent-task", taskId: "t-int" })
+    expect(build(new Map([[key, ended]]))).toEqual([])
+  })
 })
 
 class RemoteSessionsTreeFixtures
@@ -530,7 +583,7 @@ class RemoteSessionsTreeFixtures
       .map((node) => node.sessionId)
   }
 
-  private static flatten(nodes: readonly TreeNode[]): readonly TreeNode[]
+  static flatten(nodes: readonly TreeNode[]): readonly TreeNode[]
   {
     return nodes.flatMap((node) => [node, ...RemoteSessionsTreeFixtures.flatten(node.children)])
   }

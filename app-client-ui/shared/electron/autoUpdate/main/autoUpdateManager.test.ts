@@ -1,5 +1,4 @@
-import { afterEach, beforeEach, describe, it, vi } from "vitest";
-import { expect } from "chai";
+import { expect, afterEach, beforeEach, describe, it, vi } from "vitest";
 import type { UpdateCheckResult, UpdateInfo } from "electron-updater";
 import type { AutoUpdateMode, DtoAutoUpdateStatus } from "../common/autoUpdate.dto";
 import type { AutoUpdateLogHandler, AutoUpdateManagerOptions, AutoUpdateUpdater } from "./autoUpdate.types";
@@ -110,11 +109,11 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
   {
     const { manager, updater } = createManager("off");
     manager.start();
-    expect(manager.getStatus().state).to.deep.equal({ kind: "off", reason: "off reason" });
-    expect(vi.getTimerCount()).to.equal(0);
+    expect(manager.getStatus().state).toStrictEqual({ kind: "off", reason: "off reason" });
+    expect(vi.getTimerCount()).toBe(0);
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("off");
-    expect(updater.calls).to.deep.equal([]);
+    expect(manager.getStatus().state.kind).toBe("off");
+    expect(updater.calls).toStrictEqual([]);
     manager.stop();
   });
 
@@ -125,21 +124,21 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     updater.downloadResponse = () => new Promise(resolve => { finishDownload = resolve; });
     manager.start();
-    expect(updater.autoDownload).to.equal(false);
-    expect(updater.autoInstallOnAppQuit).to.equal(true);
+    expect(updater.autoDownload).toBe(false);
+    expect(updater.autoInstallOnAppQuit).toBe(true);
     await vi.advanceTimersByTimeAsync(44_999);
-    expect(updater.calls).to.deep.equal([]);
+    expect(updater.calls).toStrictEqual([]);
     await vi.advanceTimersByTimeAsync(1);
-    expect(updater.calls).to.deep.equal(["check", "download"]);
+    expect(updater.calls).toStrictEqual(["check", "download"]);
     updater.emit("download-progress", { percent: 40, transferred: 4, total: 10, bytesPerSecond: 2, delta: 1 });
     const downloading = manager.getStatus().state;
-    expect(downloading).to.include({ kind: "downloading", percent: 40, transferred: 4, total: 10, bytesPerSecond: 2 });
+    expect(downloading).toEqual(expect.objectContaining({ kind: "downloading", percent: 40, transferred: 4, total: 10, bytesPerSecond: 2 }));
     finishDownload([]);
     await vi.advanceTimersByTimeAsync(0);
     const ready = manager.getStatus().state;
-    expect(ready.kind).to.equal("ready");
-    expect(ready.kind === "ready" && ready.release).to.deep.equal({ version: "2.0.0", name: "v2.0.0", date: "2026-10-01", notes: "Notes" });
-    expect(statuses.map(status => status.state.kind)).to.deep.equal(["checking", "downloading", "downloading", "ready"]);
+    expect(ready.kind).toBe("ready");
+    expect(ready.kind === "ready" && ready.release).toStrictEqual({ version: "2.0.0", name: "v2.0.0", date: "2026-10-01", notes: "Notes" });
+    expect(statuses.map(status => status.state.kind)).toStrictEqual(["checking", "downloading", "downloading", "ready"]);
     manager.stop();
   });
 
@@ -148,10 +147,10 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     const { manager, updater } = createManager("notify");
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     manager.start();
-    expect(updater.autoInstallOnAppQuit).to.equal(false);
+    expect(updater.autoInstallOnAppQuit).toBe(false);
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("available");
-    expect(updater.calls).to.deep.equal(["check"]);
+    expect(manager.getStatus().state.kind).toBe("available");
+    expect(updater.calls).toStrictEqual(["check"]);
     manager.stop();
   });
 
@@ -161,10 +160,10 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     manager.start();
     await manager.check();
     const current = manager.getStatus().state;
-    expect(current.kind).to.equal("current");
+    expect(current.kind).toBe("current");
     updater.checkResponse = () => Promise.resolve(null);
     await manager.check();
-    expect(manager.getStatus().state).to.deep.equal({ kind: "off", reason: "The updater is inactive in this build." });
+    expect(manager.getStatus().state).toStrictEqual({ kind: "off", reason: "The updater is inactive in this build." });
     manager.stop();
   });
 
@@ -173,14 +172,14 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     const { manager, updater } = createManager("automatic");
     manager.start();
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(updater.calls).to.deep.equal(["check"]);
+    expect(updater.calls).toStrictEqual(["check"]);
     await vi.advanceTimersByTimeAsync(120 * 60_000);
-    expect(updater.calls).to.deep.equal(["check", "check"]);
+    expect(updater.calls).toStrictEqual(["check", "check"]);
     manager.stop();
 
     const quiet = createManager("automatic", { backgroundChecks: false });
     quiet.manager.start();
-    expect(vi.getTimerCount()).to.equal(0);
+    expect(vi.getTimerCount()).toBe(0);
     quiet.manager.stop();
   });
 
@@ -189,13 +188,13 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     const { manager, updater, log } = createManager("automatic");
     manager.start();
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("current");
+    expect(manager.getStatus().state.kind).toBe("current");
     updater.checkResponse = () => Promise.reject(new Error("offline"));
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(manager.getStatus().state.kind).to.equal("current");
-    expect(log.lines).to.deep.equal(["info Updater error event: offline", "warn Background update check failed: offline"]);
+    expect(manager.getStatus().state.kind).toBe("current");
+    expect(log.lines).toStrictEqual(["info Updater error event: offline", "warn Background update check failed: offline"]);
     await manager.check();
-    expect(manager.getStatus().state).to.deep.equal({ kind: "failed", message: "offline", release: null });
+    expect(manager.getStatus().state).toStrictEqual({ kind: "failed", message: "offline", release: null });
     manager.stop();
   });
 
@@ -205,10 +204,10 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     updater.checkResponse = () => Promise.reject(missingFeedError());
     manager.start();
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(manager.getStatus().state).to.deep.equal({ kind: "off", reason: "This build has no update feed." });
-    expect(vi.getTimerCount()).to.equal(0);
+    expect(manager.getStatus().state).toStrictEqual({ kind: "off", reason: "This build has no update feed." });
+    expect(vi.getTimerCount()).toBe(0);
     await manager.check();
-    expect(updater.calls).to.deep.equal(["check"]);
+    expect(updater.calls).toStrictEqual(["check"]);
     manager.stop();
   });
 
@@ -220,16 +219,16 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     manager.start();
     const first = manager.check();
     await manager.check();
-    expect(updater.calls).to.deep.equal(["check"]);
+    expect(updater.calls).toStrictEqual(["check"]);
     finishCheck(FakeUpdater.result(false));
     await first;
     updater.checkResponse = () => Promise.reject(new Error("down"));
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("failed");
+    expect(manager.getStatus().state.kind).toBe("failed");
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(false));
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("current");
-    expect(updater.calls).to.deep.equal(["check", "check", "check"]);
+    expect(manager.getStatus().state.kind).toBe("current");
+    expect(updater.calls).toStrictEqual(["check", "check", "check"]);
     manager.stop();
   });
 
@@ -239,9 +238,9 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     manager.start();
     await manager.check();
-    expect(manager.getStatus().state.kind).to.equal("ready");
+    expect(manager.getStatus().state.kind).toBe("ready");
     await manager.check();
-    expect(updater.calls).to.deep.equal(["check", "download"]);
+    expect(updater.calls).toStrictEqual(["check", "download"]);
     manager.stop();
   });
 
@@ -253,9 +252,9 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     manager.start();
     await manager.check();
     const state = manager.getStatus().state;
-    expect(state.kind).to.equal("failed");
-    expect(state.kind === "failed" && state.message).to.equal("disk full");
-    expect(state.kind === "failed" && state.release?.version).to.equal("2.0.0");
+    expect(state.kind).toBe("failed");
+    expect(state.kind === "failed" && state.message).toBe("disk full");
+    expect(state.kind === "failed" && state.release?.version).toBe("2.0.0");
     manager.stop();
   });
 
@@ -264,16 +263,16 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     const { manager, updater } = createManager("automatic", { backgroundChecks: false });
     manager.start();
     manager.install();
-    expect(manager.getStatus().state.kind).to.equal("idle");
+    expect(manager.getStatus().state.kind).toBe("idle");
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     await manager.check();
     manager.install();
-    expect(manager.getStatus().state.kind).to.equal("installing");
+    expect(manager.getStatus().state.kind).toBe("installing");
     manager.install();
     await vi.advanceTimersByTimeAsync(249);
-    expect(updater.calls).to.not.include("quitAndInstall:false:true");
+    expect(updater.calls).not.toContain("quitAndInstall:false:true");
     await vi.advanceTimersByTimeAsync(1);
-    expect(updater.calls.filter(call => call.startsWith("quitAndInstall"))).to.deep.equal(["quitAndInstall:false:true"]);
+    expect(updater.calls.filter(call => call.startsWith("quitAndInstall"))).toStrictEqual(["quitAndInstall:false:true"]);
     manager.stop();
   });
 
@@ -287,12 +286,12 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     manager.install();
     await vi.advanceTimersByTimeAsync(250);
     const state = manager.getStatus().state;
-    expect(state.kind).to.equal("failed");
-    expect(state.kind === "failed" && state.message).to.equal("pkexec cancelled");
-    expect(state.kind === "failed" && state.release?.version).to.equal("2.0.0");
-    expect(log.lines).to.deep.equal(["error Install failed: pkexec cancelled"]);
+    expect(state.kind).toBe("failed");
+    expect(state.kind === "failed" && state.message).toBe("pkexec cancelled");
+    expect(state.kind === "failed" && state.release?.version).toBe("2.0.0");
+    expect(log.lines).toStrictEqual(["error Install failed: pkexec cancelled"]);
     await manager.check();
-    expect(updater.calls.filter(call => call === "check")).to.have.length(2);
+    expect(updater.calls.filter(call => call === "check")).toHaveLength(2);
     manager.stop();
   });
 
@@ -305,7 +304,7 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     await manager.check();
     manager.install();
     await vi.advanceTimersByTimeAsync(250);
-    expect(manager.getStatus().state).to.include({ kind: "failed", message: "installer missing" });
+    expect(manager.getStatus().state).toEqual(expect.objectContaining({ kind: "failed", message: "installer missing" }));
     manager.stop();
   });
 
@@ -316,18 +315,18 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     updater.checkResponse = () => new Promise((_resolve, reject) => { failCheck = reject; });
     manager.start();
     await vi.advanceTimersByTimeAsync(45_000);
-    expect(manager.getStatus().state.kind).to.equal("checking");
+    expect(manager.getStatus().state.kind).toBe("checking");
     await manager.check();
     failCheck(new Error("offline"));
     await vi.advanceTimersByTimeAsync(0);
-    expect(manager.getStatus().state).to.deep.equal({ kind: "failed", message: "offline", release: null });
+    expect(manager.getStatus().state).toStrictEqual({ kind: "failed", message: "offline", release: null });
     manager.stop();
   });
 
   it("starts in the off state before start() when the mode is off", () =>
   {
     const { manager } = createManager("off");
-    expect(manager.getStatus().state).to.deep.equal({ kind: "off", reason: "off reason" });
+    expect(manager.getStatus().state).toStrictEqual({ kind: "off", reason: "off reason" });
   });
 
   it("clears timers and listeners on stop and only notes an error event outside an install", () =>
@@ -335,12 +334,12 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     const { manager, updater, log } = createManager("automatic");
     manager.start();
     updater.emit("error", new Error("boom"));
-    expect(log.lines).to.deep.equal(["info Updater error event: boom"]);
-    expect(manager.getStatus().state.kind).to.equal("idle");
+    expect(log.lines).toStrictEqual(["info Updater error event: boom"]);
+    expect(manager.getStatus().state.kind).toBe("idle");
     manager.stop();
-    expect(vi.getTimerCount()).to.equal(0);
-    expect(updater.handlers.get("download-progress")).to.deep.equal([]);
-    expect(updater.handlers.get("error")).to.deep.equal([]);
+    expect(vi.getTimerCount()).toBe(0);
+    expect(updater.handlers.get("download-progress")).toStrictEqual([]);
+    expect(updater.handlers.get("error")).toStrictEqual([]);
   });
 
   it("stops notifying after unsubscribe", async () =>
@@ -352,7 +351,7 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
     await manager.check();
     unsubscribe();
     await manager.check();
-    expect(seen).to.deep.equal(["checking", "current"]);
+    expect(seen).toStrictEqual(["checking", "current"]);
     manager.stop();
   });
 
@@ -360,12 +359,12 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
   {
     const { manager, updater } = createManager("automatic", { backgroundChecks: false });
     manager.start();
-    expect(manager.releasePageUrl()).to.equal("https://github.com/owner/repo/releases");
+    expect(manager.releasePageUrl()).toBe("https://github.com/owner/repo/releases");
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     await manager.check();
-    expect(manager.releasePageUrl()).to.equal("https://github.com/owner/repo/releases/tag/v2.0.0");
-    expect(manager.getStatus().releasePage).to.equal(true);
-    expect(createManager("automatic", { releasePageUrl: null }).manager.releasePageUrl()).to.equal(null);
+    expect(manager.releasePageUrl()).toBe("https://github.com/owner/repo/releases/tag/v2.0.0");
+    expect(manager.getStatus().releasePage).toBe(true);
+    expect(createManager("automatic", { releasePageUrl: null }).manager.releasePageUrl()).toBe(null);
     manager.stop();
   });
 });

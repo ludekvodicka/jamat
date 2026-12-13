@@ -425,6 +425,32 @@ describe("app-client-ui/app/clientState/clientStateStore", () =>
     finally { write.mockRestore() }
   })
 
+  it("stores favorite sessions one mark at a time, notifies listeners, and coerces invalid stored values", () =>
+  {
+    const { store, stateFile, snapshotsDirectory } = fixture()
+    const changed = vi.fn()
+    store.onSessionFavoritesChanged(changed)
+    expect(store.loadSessionFavorites()).toEqual([])
+    expect(store.setSessionFavorite("session:one", true)).toBe(true)
+    expect(store.setSessionFavorite("session:one", true)).toBe(true)
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(store.loadSessionFavorites()).toEqual(["session:one"])
+    expect(store.setSessionFavorite("session:two", true)).toBe(true)
+    expect(store.setSessionFavorite("session:one", false)).toBe(true)
+    expect(store.loadSessionFavorites()).toEqual(["session:two"])
+    expect(changed).toHaveBeenCalledTimes(3)
+    expect(() => store.setSessionFavorite("category:nodejs", true)).toThrow(/favorite/i)
+
+    const reloaded = new ClientStateStore(stateFile, snapshotsDirectory, () => {})
+    expect(reloaded.loadSessionFavorites()).toEqual(["session:two"])
+
+    const reports: string[] = []
+    writeFileSync(stateFile, JSON.stringify({ schemaVersion: 2, sessionFavorites: ["not-a-session"] }))
+    const invalid = new ClientStateStore(stateFile, snapshotsDirectory, (message) => reports.push(message))
+    expect(invalid.loadSessionFavorites()).toEqual([])
+    expect(reports.some((line) => line.includes("favorite"))).toBe(true)
+  })
+
   it("prunes the oldest snapshots, never the newest", () =>
   {
     const { store, snapshotsDirectory } = fixture()

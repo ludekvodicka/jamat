@@ -15,7 +15,7 @@ import { QuotaWindow, Segmented, Swatch, Tile } from "./usageParts"
 export function QuotaCard({ pool, accounts, now, visible = true }: { pool: UsagePool; accounts: readonly UsageAccount[]; now: number; visible?: boolean }): React.JSX.Element
 {
   const agentId = pool.agentId
-  const [burnWindow, setBurnWindow] = useState<PoolBurnWindow>("3h")
+  const [burnWindow, setBurnWindow] = useState<PoolBurnWindow>("28d")
   const [preset, setPreset] = useState<PoolRangePreset>("forecast")
   const [custom, setCustom] = useState(() => ({ from: UsageModel.localInput(Date.now() - 86_400_000), to: UsageModel.localInput(Date.now() + 7 * 86_400_000) }))
   const cycleStart = UsageModel.cycleStart(accounts, now)

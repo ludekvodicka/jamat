@@ -23,8 +23,8 @@ export class SnapinsPorts {
   }
 
   static of(input: {
-    sessions: Pick<SessionManager, 'snapshot' | 'createSession' | 'worktreeResults' | 'acknowledgeWorktreeResult'>
-    svn: Pick<SvnWorktreeManager, 'urlOf' | 'listAtHead' | 'changedNames'>
+    sessions: Pick<SessionManager, 'snapshot' | 'createSession' | 'worktreeResults' | 'acknowledgeWorktreeResult' | 'seedCommitActions'>
+    svn: Pick<SvnWorktreeManager, 'urlOf' | 'listAtHead' | 'changedNames' | 'externals'>
     projects: Pick<ProjectManager, 'listCategories' | 'listProjects'>
     tabs: Pick<TabControlBroker, 'openTab'>
     versioningMode(): VersioningMode
@@ -36,6 +36,7 @@ export class SnapinsPorts {
         createSession: (spec, origin) => input.sessions.createSession(spec, origin),
         worktreeResults: (filter) => input.sessions.worktreeResults({ ...filter, includeLandingProof: false }),
         acknowledgeWorktreeResult: (id) => input.sessions.acknowledgeWorktreeResult(id),
+        seedCommitActions: (id, actions) => input.sessions.seedCommitActions(id, actions),
         openTerminal: async (id) => {
           const session = input.sessions.snapshot().sessions.find((item) => item.sessionId === id)
           if (!session) return 'missing-session'
@@ -46,7 +47,7 @@ export class SnapinsPorts {
         },
       },
       svn: { urlOf: (dir) => input.svn.urlOf(dir), listAtHead: (url) => input.svn.listAtHead(url),
-        changedNames: (dir) => input.svn.changedNames(dir) },
+        changedNames: (dir) => input.svn.changedNames(dir), externals: (dir) => input.svn.externals(dir) },
       projects: { projects: async () => {
         const projects: Awaited<ReturnType<SnapinProjectsPort['projects']>> = []
         for (const category of await input.projects.listCategories()) {

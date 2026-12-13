@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react"
 import type { CatalogCategoryDto } from "../../../../../../lib-orchestrator/projectManager/projectManagerApi.types"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { SettingsPage, SettingsPageHeader, SettingsSaveBar } from "../../settingsPrimitives"
 import "./projectsSettings.css"
 import { ProjectsSettingsEffects, type ProjectsSettingsPorts } from "./projectsSettingsEffects"
 import {
@@ -38,8 +39,6 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
         const step = ProjectsSettingsModel.transition(stateRef.current, input)
         stateRef.current = step.state
         setState(step.state)
-        // The one fact the window is told, and only when it changes: it draws a mark and it asks
-        // before leaving, and both are about whether anything would be lost.
         const modified = ProjectsSettingsModel.isModified(step.state)
         if (modified !== reportedDirty.current)
         {
@@ -60,12 +59,88 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
   }, [start, ports])
 
   const categories = ProjectsSettingsModel.categoriesOf(state)
+  const modified = ProjectsSettingsModel.isModified(state)
+  const savable = ProjectsSettingsModel.isSavable(state)
+
   return (
-    <div className="jamat-configuration-projects">
+    <SettingsPage
+      className="jamat-configuration-projects"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Workspace"
+          title="Projects"
+          description="Root directories scanned by the launcher, with optional virtual folders and nested subfolders."
+          action={(
+            <button
+              className="jamat-configuration__button jamat-configuration__button--primary"
+              disabled={state.buffer === null}
+              type="button"
+              onClick={() => ports.dispatch({ input: "add-requested" })}
+            >
+              Add root…
+            </button>
+          )}
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={modified}
+          saving={state.saving !== null}
+          canSave={modified && savable}
+          validationMessage={!savable && state.buffer !== null
+            ? "Complete or remove unfinished folder rows to save"
+            : null}
+          extraLeft={(
+            <button
+              className="jamat-configuration__button"
+              disabled={state.saving !== null || state.reloading}
+              type="button"
+              onClick={() => ports.dispatch({ input: "reload-requested" })}
+            >
+              Reload
+            </button>
+          )}
+          onSave={() => ports.dispatch({ input: "save" })}
+        />
+      )}
+      overlay={state.asking !== null
+        ? (
+          <div
+            className="jamat-configuration-projects__ask"
+            role="alertdialog"
+            aria-label={ProjectsSettingsAsk.titleOf(state.asking)}
+          >
+            <div className="jamat-configuration-projects__ask-card">
+              <p className="jamat-configuration-projects__ask-text">
+                {ProjectsSettingsAsk.textOf(state.asking, categories)}
+              </p>
+              <div className="jamat-configuration-projects__ask-buttons">
+                <button
+                  className="jamat-configuration__button"
+                  type="button"
+                  onClick={() => ports.dispatch({ input: "answered", yes: false })}
+                >
+                  Keep editing
+                </button>
+                <button
+                  className="jamat-configuration__button jamat-configuration__button--danger"
+                  type="button"
+                  onClick={() => ports.dispatch({ input: "answered", yes: true })}
+                >
+                  {ProjectsSettingsAsk.confirmOf(state.asking)}
+                </button>
+              </div>
+            </div>
+          </div>
+        )
+        : undefined}
+    >
       {state.staleOnDisk && (
         <p className="jamat-configuration-projects__banner" role="status">
-          config.json changed on disk while you were editing. Saving replaces every root it holds;
-          nothing here merges the two.
+          <span>
+            config.json changed on disk while you were editing. Saving replaces every root it holds;
+            nothing here merges the two.
+          </span>
           <button
             className="jamat-configuration__button"
             type="button"
@@ -78,93 +153,36 @@ export function ProjectsSettingsTab(props: ConfigurationTabProps): React.JSX.Ele
       {state.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{state.problem}</p>
       )}
-      <ConfigurationSection title="Project roots">
+      <ConfigurationSection
+        title="Project roots"
+        description="Order drives launcher tabs and 1-9 shortcuts."
+      >
         {state.buffer === null
           ? <p className="jamat-configuration-projects__note">Reading config.json…</p>
-          : (
-              <>
-                {categories.length === 0 && (
-                  <p className="jamat-configuration-projects__note">
-                    No roots yet. The launcher lists what is here, so until a root is added it has
-                    nothing to show.
-                  </p>
-                )}
-                <ul className="jamat-configuration-projects__rows">
-                  {categories.map((category, index) => (
-                    <ProjectsSettingsRow
-                      category={category}
-                      expanded={state.expanded.has(category.id)}
-                      subfoldersExpanded={state.subfoldersExpanded.has(category.id)}
-                      first={index === 0}
-                      key={category.id}
-                      last={index === categories.length - 1}
-                      ports={ports}
-                    />
-                  ))}
-                </ul>
-              </>
+          : categories.length === 0
+            ? (
+              <p className="jamat-configuration-projects__note">
+                No roots yet. The launcher lists what is here, so until a root is added it has
+                nothing to show.
+              </p>
+            )
+            : (
+              <ul className="jamat-configuration-projects__rows">
+                {categories.map((category, index) => (
+                  <ProjectsSettingsRow
+                    category={category}
+                    expanded={state.expanded.has(category.id)}
+                    subfoldersExpanded={state.subfoldersExpanded.has(category.id)}
+                    first={index === 0}
+                    key={category.id}
+                    last={index === categories.length - 1}
+                    ports={ports}
+                  />
+                ))}
+              </ul>
             )}
       </ConfigurationSection>
-      <div className="jamat-configuration__actions">
-        {/* With no document there is nothing to add a root to, and the picked path would vanish. */}
-        <button
-          className="jamat-configuration__button"
-          disabled={state.buffer === null}
-          type="button"
-          onClick={() => ports.dispatch({ input: "add-requested" })}
-        >
-          Add root…
-        </button>
-        {/* Enabled with nothing loaded on purpose: after a read that failed, this is the retry. */}
-        <button
-          className="jamat-configuration__button"
-          disabled={state.saving !== null || state.reloading}
-          type="button"
-          onClick={() => ports.dispatch({ input: "reload-requested" })}
-        >
-          Reload
-        </button>
-        {/* Disabled on an unsavable folder as well: the store refuses one without both halves, and
-            a Save that can only come back as invalid-config is a button that lies. */}
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          disabled={!ProjectsSettingsModel.isModified(state)
-            || state.saving !== null
-            || !ProjectsSettingsModel.isSavable(state)}
-          type="button"
-          onClick={() => ports.dispatch({ input: "save" })}
-        >
-          {state.saving !== null ? "Saving…" : "Save"}
-        </button>
-      </div>
-      {state.asking !== null && (
-        <div
-          className="jamat-configuration-projects__ask"
-          role="alertdialog"
-          aria-label={ProjectsSettingsAsk.titleOf(state.asking)}
-        >
-          <p className="jamat-configuration-projects__ask-text">
-            {ProjectsSettingsAsk.textOf(state.asking, categories)}
-          </p>
-          <div className="jamat-configuration-projects__ask-buttons">
-            <button
-              className="jamat-configuration__button"
-              type="button"
-              onClick={() => ports.dispatch({ input: "answered", yes: false })}
-            >
-              Keep editing
-            </button>
-            <button
-              className="jamat-configuration__button jamat-configuration__button--danger"
-              type="button"
-              onClick={() => ports.dispatch({ input: "answered", yes: true })}
-            >
-              {ProjectsSettingsAsk.confirmOf(state.asking)}
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
+    </SettingsPage>
   )
 }
 
@@ -232,7 +250,7 @@ function ProjectsSettingsRow(props: {
           {category.path}
         </span>
         <button
-          className="jamat-configuration__button"
+          className="jamat-configuration__button jamat-configuration-projects__move"
           disabled={props.first}
           type="button"
           aria-label={`Move ${category.label} up`}
@@ -241,7 +259,7 @@ function ProjectsSettingsRow(props: {
           ↑
         </button>
         <button
-          className="jamat-configuration__button"
+          className="jamat-configuration__button jamat-configuration-projects__move"
           disabled={props.last}
           type="button"
           aria-label={`Move ${category.label} down`}
@@ -250,7 +268,7 @@ function ProjectsSettingsRow(props: {
           ↓
         </button>
         <button
-          className="jamat-configuration__button"
+          className="jamat-configuration__button jamat-configuration__button--danger"
           type="button"
           aria-label={`Remove ${category.label}`}
           onClick={() => ports.dispatch({ input: "remove", id: category.id })}
@@ -258,25 +276,24 @@ function ProjectsSettingsRow(props: {
           Remove
         </button>
       </div>
-      <ProjectsSettingsFolders
-        category={category}
-        expanded={props.expanded}
-        ports={ports}
-      />
-      <ProjectsSettingsSubfolders
-        category={category}
-        expanded={props.subfoldersExpanded}
-        ports={ports}
-      />
+      <div className="jamat-configuration-projects__blocks">
+        <ProjectsSettingsFolders
+          category={category}
+          expanded={props.expanded}
+          ports={ports}
+        />
+        <ProjectsSettingsSubfolders
+          category={category}
+          expanded={props.subfoldersExpanded}
+          ports={ports}
+        />
+      </div>
     </li>
   )
 }
 
 /**
  * The virtual folders of one root: a display grouping by name prefix, with no directory behind it.
- *
- * Collapsed by default and counted on the summary line, because most roots have none and the ones
- * that do are read far more often than they are edited.
  */
 function ProjectsSettingsFolders(props: {
   category: CatalogCategoryDto
@@ -298,7 +315,7 @@ function ProjectsSettingsFolders(props: {
         {`${props.expanded ? "▾" : "▸"} Virtual folders (${folders.length})`}
       </button>
       {props.expanded && (
-        <>
+        <div className="jamat-configuration-projects__block-body">
           {folders.length === 0 && (
             <p className="jamat-configuration-projects__note">
               A folder groups the projects of this root whose name starts with its prefix.
@@ -341,12 +358,6 @@ function ProjectsSettingsFolders(props: {
                   value: event.target.value,
                 })}
               />
-              {/* A folder has nothing stable to key a row by - both of its fields are typed into
-                  here, so a key built from either would remount the row on every character and
-                  take the caret with it. The rows therefore stay keyed by position, and the row
-                  that goes takes the focus off this button first: without it the same DOM node
-                  survives the removal pointing at the NEXT folder, and the following Enter would
-                  remove a folder nobody chose. */}
               <button
                 className="jamat-configuration__button"
                 type="button"
@@ -367,13 +378,13 @@ function ProjectsSettingsFolders(props: {
             </div>
           ))}
           <button
-            className="jamat-configuration__button"
+            className="jamat-configuration__button jamat-configuration-projects__block-add"
             type="button"
             onClick={() => ports.dispatch({ input: "folder-added", id: category.id })}
           >
             {`Add folder to ${category.label}`}
           </button>
-        </>
+        </div>
       )}
     </div>
   )
@@ -381,8 +392,7 @@ function ProjectsSettingsFolders(props: {
 
 /**
  * The subfolders of one root: real directories directly below it that the launcher opens like a
- * folder, listing each directory inside as its own project. Every other directory, a product group
- * holding `.appgroup` included, is one project. Stored as `flattenFolders`.
+ * folder, listing each directory inside as its own project. Stored as `flattenFolders`.
  */
 function ProjectsSettingsSubfolders(props: {
   category: CatalogCategoryDto
@@ -404,7 +414,7 @@ function ProjectsSettingsSubfolders(props: {
         {`${props.expanded ? "▾" : "▸"} Subfolders (${subfolders.length})`}
       </button>
       {props.expanded && (
-        <>
+        <div className="jamat-configuration-projects__block-body">
           {subfolders.length === 0 && (
             <p className="jamat-configuration-projects__note">
               A subfolder is a directory directly below this root that holds several projects. The
@@ -426,8 +436,6 @@ function ProjectsSettingsSubfolders(props: {
                   value: event.target.value,
                 })}
               />
-              {/* Keyed by position and blurred before it goes, for the reason the folder rows
-                  above give. */}
               <button
                 className="jamat-configuration__button"
                 type="button"
@@ -448,13 +456,13 @@ function ProjectsSettingsSubfolders(props: {
             </div>
           ))}
           <button
-            className="jamat-configuration__button"
+            className="jamat-configuration__button jamat-configuration-projects__block-add"
             type="button"
             onClick={() => ports.dispatch({ input: "subfolder-added", id: category.id })}
           >
             {`Add subfolder to ${category.label}`}
           </button>
-        </>
+        </div>
       )}
     </div>
   )

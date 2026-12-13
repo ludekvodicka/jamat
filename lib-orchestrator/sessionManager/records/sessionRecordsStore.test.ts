@@ -697,6 +697,23 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
     expect(reloaded.get('b')?.automationState).toBe('completed')
   })
 
+  it('loads a record whose ticket facet is malformed without the facet, keeping the record and a valid facet', async () => {
+    const facet = { tickets: [{ tracker: 'svntea-1', project: 'applications/Jamat', ticket: '114' }], stage: 'implement', group: 'tickets:0123456789abcdef', plan: { path: 'p.md', ticket: 'T1' } }
+    const context = harness({
+      schemaVersion: 1,
+      savedAt: 5,
+      records: [
+        record('a', { ticket: { ...facet, stage: 'review' } } as unknown as Partial<SessionRecord>),
+        record('b', { life: 'ended', ticket: facet } as unknown as Partial<SessionRecord>),
+      ],
+    })
+    const store = await context.load()
+    expect(store.list().map((entry) => entry.sessionId)).toEqual(['a', 'b'])
+    expect(store.get('a')).not.toHaveProperty('ticket')
+    expect(store.get('b')?.ticket).toEqual(facet)
+    expect(context.reports).toEqual([expect.stringContaining('loses its unreadable ticket facet')])
+  })
+
   describe('the fields a merge and a resolver persist', () => {
     /*
      * The one unchecked value in this file that had a throw waiting for it:

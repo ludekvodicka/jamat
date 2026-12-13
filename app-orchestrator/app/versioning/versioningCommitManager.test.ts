@@ -16,6 +16,7 @@ import { RemoteContentAccess } from '../remoteControl/remoteContentAccess'
 import { ReviewInteractionAccess } from './reviewInteractionAccess'
 import { VersioningReviewStore } from './versioningReviewStore'
 import { VersioningCommitMessageStore } from './versioningCommitMessageStore'
+import { CommitActionsRunner } from './commitActionsRunner'
 
 describe('app-client-ui/app/versioning/versioningCommitManager', () => {
   it('routes managed SVN split commits to Finish while allowing its review-only editor', async () => {
@@ -2663,5 +2664,171 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     }
     // Status contract reconstructs committedPaths from dto.published.
     expect(manager.status(draftId)).toMatchObject({ state: 'committed', revision: '99', committedPaths: [f.path] })
+  })
+  describe('commit actions on the proposal', () => {
+    const action = (id: string, extra: Record<string, unknown> = {}) => ({ id, kind: 'test.kind', title: `Act ${id}`, payload: { target: id, ...extra } })
+    async function withActions() {
+      const f = await fixture()
+      const run = vi.fn(async (payload: Record<string, unknown>, _committed: { root: string; revisions: readonly string[] }) =>
+        payload.fail === true ? { ok: false as const, detail: 'tracker down' } : { ok: true as const })
+      const runner = new CommitActionsRunner(join(f.root, 'state', 'commit-actions.json'), { report: f.report })
+      runner.register({ kind: 'test.kind', validate: (payload) => typeof payload === 'object' && payload !== null && 'target' in payload ? null : 'needs a target', run })
+      f.deps.actions = runner
+      return { ...f, runner, run, messages: f.deps.messages as VersioningCommitMessageStore }
+    }
+
+    it('stores a valid action checked, keeps it through a person edit and a restart, and refuses unknown, too many or too big', async () => {
+      const f = await withActions()
+      expect(await f.manager.propose('worker', f.root, '[App] Fix', [action('a')])).toMatchObject({ ok: true })
+      expect(f.messages.actionsOf('worker', f.root)).toEqual([{ action: action('a'), checked: true }])
+      f.messages.save({ sessionId: 'worker', vcs: 'svn', scopeRoot: f.root, message: '[App] Fixed by hand', editedByPerson: true, proposedByAgent: false })
+      expect(new VersioningCommitMessageStore(f.messageFile, f.report).actionsOf('worker', f.root)).toEqual([{ action: action('a'), checked: true }])
+      expect(await f.manager.propose('other', f.root, '[App] Fix', [{ ...action('b'), kind: 'nobody.kind' }]))
+        .toEqual({ ok: false, code: 'invalid-actions', detail: 'unknown commit action kind nobody.kind' })
+      expect(await f.manager.propose('other', f.root, '[App] Fix', Array.from({ length: 21 }, (_, index) => action(`x${index}`))))
+        .toMatchObject({ ok: false, code: 'invalid-actions' })
+      expect(await f.manager.propose('other', f.root, '[App] Fix', [action('c', { comment: 'x'.repeat(17 * 1024) })]))
+        .toMatchObject({ ok: false, code: 'invalid-actions' })
+      expect(await f.manager.propose('other', f.root, '[App] Fix', [{ id: 'd', kind: 'test.kind', title: 'D', payload: {} }]))
+        .toEqual({ ok: false, code: 'invalid-actions', detail: 'D: needs a target' })
+      expect(f.manager.proposalOf('other', f.root)).toBeNull()
+    })
+
+    it('keeps the actions of a proposal refused because a person already wrote the message, and keeps the person text', async () => {
+      const f = await withActions()
+      f.messages.save({ sessionId: 'worker', vcs: 'svn', scopeRoot: f.root, message: '[App] Written by hand', editedByPerson: true, proposedByAgent: false })
+      expect(await f.manager.propose('worker', f.root, '[App] Fix', [action('a')])).toMatchObject({ ok: false, code: 'message-edited',
+        detail: expect.stringContaining('its commit actions were kept') })
+      expect(f.messages.actionsOf('worker', f.root)).toEqual([{ action: action('a'), checked: true }])
+      expect(f.messages.read({ sessionId: 'worker', vcs: 'svn', scopeRoot: f.root })?.message).toBe('[App] Written by hand')
+    })
+
+    it('runs the checked actions once with the WC revision, removes the message and keeps the run record', async () => {
+      const f = await withActions()
+      expect(await f.manager.propose('session', f.root, '[App] Fix', [action('a'), action('b')])).toMatchObject({ ok: true })
+      f.messages.setChecked('session', f.root, 'b', false)
+      expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledOnce()
+      expect(f.run).toHaveBeenCalledWith({ target: 'a' }, { root: f.root, revisions: ['42'] }, expect.any(AbortSignal))
+      expect(f.runner.runs('session', f.root)).toEqual([expect.objectContaining({ revisions: ['42'], actions: [{ id: 'a', kind: 'test.kind', title: 'Act a', state: 'done' }] })])
+      expect(f.manager.proposalOf('session', f.root)).toBeNull()
+      expect(f.messages.actionsOf('session', f.root)).toEqual([])
+    })
+
+    it('lists the proposal in a review opened with paths and clears it there, so a later commit runs nothing again', async () => {
+      const f = await withActions()
+      expect(await f.manager.propose('session', f.root, '[App] Fix', [action('a')])).toMatchObject({ ok: true })
+      f.manager.revokeOwner('window')
+      const opened = await f.manager.prepare('session', 'svn', null, null, [f.path])
+      if (!opened.ok) throw new Error(opened.detail)
+      f.manager.attach(opened.value.draftId, 'window')
+      const draft = f.manager.read('window', opened.value.draftId)!
+      expect(draft.paths).toBeDefined()
+      expect(f.messages.actionsOf('session', draft.scopeRoot)).toEqual([{ action: action('a'), checked: true }])
+      expect(await f.manager.run('window', { ...f.request, draftId: opened.value.draftId })).toMatchObject({ ok: true })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledOnce()
+      expect(f.messages.actionsOf('session', f.root)).toEqual([])
+    })
+
+    it('seeds a session with checked actions before any message, runs them once with the commit, and refuses an unknown kind', async () => {
+      const f = await withActions()
+      expect(f.manager.seed('session', f.root, [{ ...action('s'), kind: 'nobody.kind' }]))
+        .toEqual({ ok: false, code: 'invalid-actions', detail: 'unknown commit action kind nobody.kind' })
+      expect(f.manager.seed('session', f.root, [action('s')])).toEqual({ ok: true, seeded: 1 })
+      expect(f.messages.actionsOf('session', f.root)).toEqual([{ action: action('s'), checked: true }])
+      expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledExactlyOnceWith({ target: 's' }, { root: f.root, revisions: ['42'] }, expect.any(AbortSignal))
+      expect(f.messages.actionsOf('session', f.root)).toEqual([])
+    })
+
+    it('runs a seeded action with the revisions of the whole Finish when its own root received none', async () => {
+      const f = await withActions()
+      expect(await f.manager.propose('session', f.root, '[App] Fix')).toMatchObject({ ok: true })
+      expect(f.manager.seed('session', f.root, [action('seed')])).toMatchObject({ ok: true })
+      f.manager.forgetProposal('session', f.root, { revisions: [], finishRevisions: ['900'] })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledExactlyOnceWith({ target: 'seed' }, { root: f.root, revisions: ['900'] }, expect.any(AbortSignal))
+      expect(f.runner.runs('session', f.root).map((run) => [run.revisions, run.actions.map((entry) => [entry.id, entry.state])]))
+        .toEqual([[['900'], [['seed', 'done']]]])
+      expect(f.messages.actionsOf('session', f.root)).toEqual([])
+    })
+
+    it('keeps a failed action failed with the commit made, and Retry runs that action only', async () => {
+      const f = await withActions()
+      await f.manager.propose('session', f.root, '[App] Fix', [action('a'), action('b', { fail: true })])
+      expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
+      await f.runner.settled()
+      const [record] = f.runner.runs('session', f.root)
+      expect(record.actions.map((entry) => [entry.id, entry.state, entry.detail])).toEqual([['a', 'done', undefined], ['b', 'failed', 'tracker down']])
+      expect(f.runner.retry(record.runId, 'a')).toEqual({ ok: false, detail: 'The commit action is done' })
+      expect(f.runner.retry(record.runId, 'b')).toEqual({ ok: true })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledTimes(3)
+      expect(f.run.mock.calls[2][0]).toEqual({ target: 'b', fail: true })
+    })
+
+    it('skips the actions of a Tortoise commit as not proven, with Run', async () => {
+      const f = await withActions()
+      await f.manager.propose('session', f.root, '[App] Fix', [action('a')])
+      f.deps.tortoise.open = vi.fn(async () => ({ ok: true as const, closed: Promise.resolve() }))
+      expect(await f.manager.openTortoise('window', f.draftId, '[App] Fix')).toEqual({ ok: true })
+      const [record] = f.runner.runs('session', f.root)
+      expect(record).toMatchObject({ revisions: [], actions: [{ id: 'a', state: 'skipped', detail: 'commit not proven' }] })
+      expect(f.run).not.toHaveBeenCalled()
+      expect(f.runner.retry(record.runId, 'a')).toEqual({ ok: true })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledWith({ target: 'a' }, { root: f.root, revisions: [] }, expect.any(AbortSignal))
+    })
+
+    it('runs a Finish proposal once with its revisions however often the step replays, and skips a partial one', async () => {
+      const f = await withActions()
+      await f.manager.propose('worker', f.root, '[App] Fix', [action('a')])
+      f.manager.forgetProposal('worker', f.root, { revisions: ['1235'] })
+      f.manager.forgetProposal('worker', f.root, { revisions: ['1235'] })
+      await f.runner.settled()
+      expect(f.run).toHaveBeenCalledOnce()
+      expect(f.run).toHaveBeenCalledWith({ target: 'a' }, { root: f.root, revisions: ['1235'] }, expect.any(AbortSignal))
+      await f.manager.propose('other', f.root, '[App] Other', [action('b')])
+      f.manager.proposalUnproven('other', f.root)
+      expect(f.runner.runs('other', f.root)).toEqual([expect.objectContaining({ actions: [expect.objectContaining({ id: 'b', state: 'skipped' })] })])
+      expect(f.manager.proposalOf('other', f.root)).toBe('[App] Other')
+      expect(f.run).toHaveBeenCalledOnce()
+    })
+
+    it('defers ticket.close on a continue Finish and runs it immediately on a remove Finish', async () => {
+      const f = await withActions()
+      const closeRun = vi.fn(async () => ({ ok: true as const }))
+      f.runner.register({ kind: 'ticket.close', validate: () => null, run: closeRun })
+      const closeAction = { id: 'ticket-close', kind: 'ticket.close', title: 'Close #42', payload: { tickets: [{ tracker: 't1', project: 'p', ticket: '42' }], comment: 'Done.' } }
+
+      expect(f.manager.seed('cont', f.root, [closeAction])).toEqual({ ok: true, seeded: 1 })
+      f.manager.forgetProposal('cont', f.root, { revisions: ['42'], finishRevisions: ['42'], ending: 'continue' })
+      await f.runner.settled()
+      expect(closeRun).not.toHaveBeenCalled()
+      const [deferredRun] = f.runner.runs('cont', f.root)
+      expect(deferredRun).toMatchObject({
+        revisions: ['42'],
+        actions: [{ id: 'ticket-close', kind: 'ticket.close', title: 'Close #42', state: 'skipped', detail: 'waiting for test confirmation' }],
+      })
+      expect(f.runner.retry(deferredRun.runId, 'ticket-close')).toEqual({ ok: true })
+      await f.runner.settled()
+      expect(closeRun).toHaveBeenCalledExactlyOnceWith(closeAction.payload, { root: f.root, revisions: ['42'] }, expect.any(AbortSignal))
+
+      expect(f.manager.seed('rem', f.root, [closeAction])).toEqual({ ok: true, seeded: 1 })
+      f.manager.forgetProposal('rem', f.root, { revisions: ['43'], finishRevisions: ['43'], ending: 'remove' })
+      await f.runner.settled()
+      expect(closeRun).toHaveBeenCalledTimes(2)
+      expect(f.runner.runs('rem', f.root)[0].actions[0].state).toBe('done')
+    })
+
+    it('leaves a proposal without actions as it was', async () => {
+      const f = await withActions()
+      expect(await f.manager.propose('session', f.root, '[App] Fix')).toMatchObject({ ok: true })
+      expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
+      expect(f.runner.runs('session')).toEqual([])
+    })
   })
 })

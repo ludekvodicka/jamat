@@ -310,7 +310,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
     expect(MenuView.all()).not.toContain(titleOf("tab.resetLayout"))
   })
 
-  it("offers the other agent, whichever this one is, and omits fork for Antigravity", () =>
+  it("offers the other agent, whichever this one is, and gates fork on admits for Antigravity too", () =>
   {
     const codex = render(
       <MenuHost
@@ -335,12 +335,33 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
     ])
     codex.unmount()
 
-    render(
+    const antigravity = render(
       <MenuHost
         commands={new CommandRegistry()}
         panelKey="terminal"
         params={{ sessionId: "s2" }}
         facts={factsOf({ agentId: "antigravity" })}
+      />,
+    )
+    expect(MenuView.childrenOf("New session")).toEqual([
+      "Antigravity",
+      "Claude",
+      "Codex",
+      "---",
+      "New Antigravity reference session",
+      "New Claude reference session",
+      "New Codex reference session",
+      "---",
+      "Fork session (Antigravity)",
+    ])
+    antigravity.unmount()
+
+    render(
+      <MenuHost
+        commands={new CommandRegistry()}
+        panelKey="terminal"
+        params={{ sessionId: "s3" }}
+        facts={factsOf({ agentId: "antigravity", admits: ["newBeside", "restart", "compact"] })}
       />,
     )
     expect(MenuView.childrenOf("New session")).toEqual([

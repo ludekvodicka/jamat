@@ -12,7 +12,8 @@ import { sessionOpenPageSchema } from "../../../shared/sessionViewItems"
 import { RemoteContentRead } from "../../../shared/remoteContentRead"
 import { RemoteRequestError } from "../../../shared/remoteRequestError"
 import type { TerminalDetectResult, TerminalMenuCapture, TerminalDirectoryOpenResult } from "../../../../lib-orchestrator/terminalDetector/terminalDetectorApi.types"
-import type { FileViewerOpenResult } from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import type { FileViewerDocumentSource, FileViewerOpenResult, FileViewerSaveRequest, FileViewerSaveResult } from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
+import { FileViewerLimits } from "../../../../lib-orchestrator/fileViewer/fileViewerLimits"
 import { RemoteFileChangesPorts } from "../../fileViewer/remoteFileChangesPorts"
 import { RemoteFileViewerPorts } from "../../fileViewer/remoteFileViewerPorts"
 import { FinalizeAgreements, FinalizeWorking } from "../../overlays/finalize/finalizeModel"
@@ -25,6 +26,7 @@ import { SnapshotStore } from "../../ipc/snapshotStore"
 import type { FileViewerDocument } from "../../../../lib-orchestrator/fileViewer/fileViewerApi.types"
 import type { SessionFilePorts, SessionTarget } from "../../../shared/sessionWorkspace"
 import type { TaskPanePorts } from "../../taskView/taskPaneStore"
+import { AgentTaskPaneStore, type AgentTaskPanePorts } from "../../agentTasks/agentTaskPaneStore"
 import type { WorkflowPorts } from "../../workflow/workflowPane"
 import { WorkflowPortsOf } from "../../workflow/workflowPorts"
 import { CommitPaneBridge, type CommitPanePorts } from "../../versioning/commitPanePorts"
@@ -56,6 +58,8 @@ export interface SessionWorkspacePorts {
   files: SessionFilePorts | null
   reviews: CommitPanePorts | null
   tasks: TaskPanePorts | null
+  /** The agent tasks of the computer that runs the session: this window's own, or a peer's when it lists `agentTasks.read`. */
+  agentTasks: AgentTaskPanePorts | null
   actions: (report: (sentence: string | null) => void, openFile: (document: FileViewerDocument) => string | null) => WorkflowPorts
 }
 
@@ -93,7 +97,9 @@ export class SessionWorkspaceProviders
           transcript: (request) => AppControl.call("sessionTasks.transcript", request),
           shellOutput: (request) => AppControl.call("sessionTasks.shellOutput", request),
         },
-        actions: (report, openFile) => WorkflowPortsOf.of(target.sessionId, report, openFile, reviews),
+        agentTasks: AgentTaskPaneStore.windowPorts(),
+        actions: (report, openFile) => ({ ...WorkflowPortsOf.of(target.sessionId, report, openFile, reviews),
+          ticketLog: { read: (sessionId) => AppControl.value("tickets.log", { sessionId }) } }),
       }
     }
     else if (target.kind === "remote")
@@ -114,11 +120,19 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
   private content: RemoteFileViewerPorts
   private changesContent: RemoteFileChangesPorts
   private changesPorts: AppClientUiBridge["fileChanges"]
-  private filePorts: SessionFilePorts
+  private editableFilePorts: SessionFilePorts
+  private readOnlyFilePorts: SessionFilePorts
+  /** Survives reconnect resets so a dirty editor can re-restore its grant on the fresh view (V22). */
+  private readonly documentSources = new Map<string, FileViewerDocumentSource>()
+  private readonly reboundDocuments = new Map<string, string>()
   get files(): SessionFilePorts | null
   {
     const endpoint = this.endpoint()
-    return endpoint?.workspaceCapabilities?.includes("session-workspace.files") && endpoint.workspaceCapabilities.includes("session-workspace.views") ? this.filePorts : null
+    if (!endpoint?.workspaceCapabilities?.includes("session-workspace.files") || !endpoint.workspaceCapabilities.includes("session-workspace.views"))
+      return null
+    return endpoint.workspaceCapabilities.includes("session-workspace.edit")
+      ? this.editableFilePorts
+      : this.readOnlyFilePorts
   }
   get changes(): AppClientUiBridge["fileChanges"] | null
   {
@@ -203,6 +217,17 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
     return capabilities?.includes("session-workspace.tasks") && capabilities.includes("session-workspace.views") ? this.taskPorts : null
   }
   listTasks(): Promise<IpcResult<RemoteControlStepResult<RemoteTaskListing>>> { return this.readTask({ kind: "list" }) }
+  private agentTaskPorts: { operations: string; ports: AgentTaskPanePorts } | null = null
+  /** Kept while the peer lists the same operations, so an open pane keeps its store. */
+  get agentTasks(): AgentTaskPanePorts | null
+  {
+    const operations = this.endpoint()?.optionalOperations ?? []
+    if (!operations.includes("agentTasks.read")) return null
+    const key = JSON.stringify(operations)
+    if (this.agentTaskPorts?.operations !== key)
+      this.agentTaskPorts = { operations: key, ports: AgentTaskPaneStore.peerPorts(this.target.remoteEndpointId, operations, (changed) => this.remote.subscribe(changed)) }
+    return this.agentTaskPorts.ports
+  }
   private createTaskPorts(): TaskPanePorts
   {
     const generation = this.generation
@@ -259,10 +284,13 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
     this.taskPorts = this.createTaskPorts()
     this.remote = remote
     this.epoch = this.connectedEpoch()
-    this.content = new RemoteFileViewerPorts(target, () => this.open(), window.appClient.remote, (url) => window.appClient.fileViewer.openExternal(url))
+    this.content = new RemoteFileViewerPorts(target, () => this.open(), window.appClient.remote,
+      (url) => window.appClient.fileViewer.openExternal(url), (document) => this.rememberDocumentSource(document.documentId, document.source))
     this.changesContent = new RemoteFileChangesPorts(target, () => this.open(), window.appClient.remote, (document) => this.content.adoptDocument(document))
     this.changesPorts = this.changesContent.changes
-    this.filePorts = { viewer: this.content.viewer, directories: this.content.directories, changes: this.changesPorts }
+    const built = this.buildFilePorts()
+    this.editableFilePorts = built.editable
+    this.readOnlyFilePorts = built.readOnly
     this.reviewContent = this.createReviewPorts()
     this.sessions = new SnapshotStore("Remote session actions", {
       read: () => this.read(), subscribe: (changed) => remote.subscribe(changed), reportError: (message) => AppClientUiReport.error(message),
@@ -312,21 +340,99 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
 
   contentRevision(): number { return this.generation }
 
-  dispose(): void { this.reset() }
+  dispose(): void
+  {
+    this.documentSources.clear()
+    this.reset()
+  }
+
+  private buildFilePorts(): { editable: SessionFilePorts; readOnly: SessionFilePorts }
+  {
+    const readOnlyViewer: SessionFilePorts["viewer"] = {
+      ...this.content.viewer,
+      saveLimitBytes: FileViewerLimits.remoteSaveBytes,
+      saveDisabledReason: "The source PC does not support editing",
+    }
+    delete readOnlyViewer.save
+    return {
+      editable: {
+        viewer: { ...this.content.viewer, save: (request) => this.saveRemote(request), saveLimitBytes: FileViewerLimits.remoteSaveBytes },
+        directories: this.content.directories,
+        changes: this.changesPorts,
+      },
+      readOnly: {
+        viewer: readOnlyViewer,
+        directories: this.content.directories,
+        changes: this.changesPorts,
+      },
+    }
+  }
+
+  private rememberDocumentSource(documentId: string, source: FileViewerDocumentSource): void
+  {
+    if (this.documentSources.size >= 256)
+    {
+      const oldest = this.documentSources.keys().next().value
+      if (oldest !== undefined) this.documentSources.delete(oldest)
+    }
+    this.documentSources.set(documentId, source)
+  }
+
+  private async saveRemote(request: FileViewerSaveRequest): Promise<IpcResult<FileViewerSaveResult>>
+  {
+    if (RemoteFileViewerPorts.saveTooLarge(request.text))
+      return { ok: true, value: { ok: false, code: "too-large", detail: `The document exceeds the ${Math.round(FileViewerLimits.remoteSaveBytes / 1024)} KiB remote save limit` } }
+    const endpoint = this.endpoint()
+    if (!endpoint || endpoint.status !== "connected")
+      return { ok: false, error: "Remote session is offline. Save again after reconnecting." }
+    if (!endpoint.workspaceCapabilities?.includes("session-workspace.edit"))
+      return { ok: false, error: "The source PC does not support editing" }
+    const activeDocumentId = this.reboundDocuments.get(request.documentId) ?? request.documentId
+    if (this.content.hasDocument(activeDocumentId))
+    {
+      const direct = await this.content.save({ ...request, documentId: activeDocumentId })
+      if (!direct.ok || direct.value.ok
+        || (direct.value.code !== "document-expired" && direct.value.code !== "wrong-owner"))
+        return direct
+    }
+    const source = this.documentSources.get(request.documentId)
+    if (source === undefined)
+      return this.content.save({ ...request, documentId: activeDocumentId })
+    const restored = await this.content.viewer.restore(source, true)
+    if (!restored.ok) return restored
+    if (!restored.value.ok)
+    {
+      if (restored.value.code === "not-found")
+        return { ok: true, value: { ok: false, code: "not-found", detail: restored.value.detail } }
+      return { ok: false, error: restored.value.detail }
+    }
+    const freshDocumentId = restored.value.value.documentId
+    this.reboundDocuments.set(request.documentId, freshDocumentId)
+    this.rememberDocumentSource(freshDocumentId, restored.value.value.source)
+    return this.content.save({
+      documentId: freshDocumentId,
+      baseVersion: request.baseVersion,
+      text: request.text,
+    })
+  }
 
   private reset(): void
   {
     this.generation++
+    this.reboundDocuments.clear()
     this.sidebar.close()
     this.sidebar = new RemoteSidebarPorts(this.target.remoteEndpointId, this.target.sessionId, () => this.open(), window.appClient.remote)
     this.taskPorts = this.createTaskPorts()
     this.content.clear()
     this.changesContent.clear()
     this.reviewContent.clear()
-    this.content = new RemoteFileViewerPorts(this.target, () => this.open(), window.appClient.remote, (url) => window.appClient.fileViewer.openExternal(url))
+    this.content = new RemoteFileViewerPorts(this.target, () => this.open(), window.appClient.remote,
+      (url) => window.appClient.fileViewer.openExternal(url), (document) => this.rememberDocumentSource(document.documentId, document.source))
     this.changesContent = new RemoteFileChangesPorts(this.target, () => this.open(), window.appClient.remote, (document) => this.content.adoptDocument(document))
     this.changesPorts = this.changesContent.changes
-    this.filePorts = { viewer: this.content.viewer, directories: this.content.directories, changes: this.changesPorts }
+    const built = this.buildFilePorts()
+    this.editableFilePorts = built.editable
+    this.readOnlyFilePorts = built.readOnly
     this.reviewContent = this.createReviewPorts()
     const held = this.view
     this.view = null
@@ -354,16 +460,11 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
       {
         if (target.kind === "run")
           void window.appClient.tabs.openSessionTask(this.target, { kind: "script", runId: target.runId }, title).then((answer) => report(answer.ok ? null : answer.error))
-        else if (target.kind === "agent" || target.kind === "commit") void this.openRelated(target.runId).then(report)
+        else if (target.kind === "agent") void this.openAgentRun(target.runId, title).then(report)
+        else if (target.kind === "commit") void this.openRelated(target.runId).then(report)
         else if (target.kind !== "none" && target.kind !== "conflicts") throw new Error(`Unknown workflow target: ${JSON.stringify(target satisfies never)}`)
       },
-      conflicts: {
-        resolve: (path, option, confirm, kind) => this.command({ kind: "resolve-conflict", revision: this.detail?.revision ?? -1, path,
-          ...(kind === undefined ? {} : { conflictKind: kind }), option, ...(confirm ? { confirm: true } : {}) }),
-        openFile: (path) => openConflict({ kind: "conflict", path }), openBrief: () => openConflict({ kind: "merge-brief" }),
-        editorUnavailable: "TortoiseSVN runs on the source computer. Use its local window to open the native editor.",
-        openConflictEditor: () => Promise.resolve("TortoiseSVN runs on the source computer. Open this conflict there."),
-      },
+      conflicts: { openFile: (path) => openConflict({ kind: "conflict", path }), openBrief: () => openConflict({ kind: "merge-brief" }) },
       press: async (action, agreement, commit) =>
       {
         const reason = this.status()
@@ -376,7 +477,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
         {
           if (action.id === "open-merger" && action.runId)
           {
-            const sentence = await this.openRelated(action.runId)
+            const sentence = await this.openAgentRun(action.runId, "Merger")
             return sentence ? { kind: "refused", sentence } : { kind: "done" }
           }
           if (commit?.reviewed)
@@ -406,6 +507,18 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
         catch (error) { return { kind: "refused", sentence: String(error) } }
       },
     }
+  }
+
+  /**
+   * An agent run is a session of the peer (a terminal, or a task handed to one) or one of its agent
+   * tasks, whose pane opens in this split when the peer lists `agentTasks.read`.
+   */
+  private async openAgentRun(runId: string, title: string): Promise<string | null>
+  {
+    const endpoint = this.endpoint()
+    if (endpoint?.sessions?.sessions.some((session) => session.sessionId === runId) || !this.agentTasks) return this.openRelated(runId)
+    const opened = await window.appClient.tabs.openSessionTask(this.target, { kind: "agent-task", taskId: runId }, title)
+    return opened.ok ? null : opened.error
   }
 
   private async openRelated(sessionId: string): Promise<string | null>

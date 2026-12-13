@@ -14,13 +14,12 @@ import { ErrnoCode } from '../../shared/errnoCode'
 import type {
   SessionMergePhase,
   SessionRecord,
-  SessionRecordScriptLink,
 } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
-import { AgentPresets } from '../../sessionManager/worktreeSessionRuntime'
 import { SessionScriptDefinitions } from '../../sessionManager/worktreeSessionScripts'
+import type { AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
+import { WorktreeAgentTasks, type WorktreeAgentTaskDraft, type WorktreeTaskRuns } from '../worktreeAgentTasks'
 import type {
-  SessionCreateSpec,
   SessionFinishChoice,
   SessionFinishPress,
   SessionsOpErrorCode,
@@ -33,19 +32,13 @@ import type { WorktreeEnded, WorktreeFinisher } from '../finish/worktreeFinish.t
 export type SessionMergePort = Pick<GitMergeManager, 'currentBranch' | 'mergeStatus' | 'commitAll'
   | 'revision' | 'mergeIntoWorktree' | 'isMerged' | 'contains' | 'markedFiles' | 'mergeToMain' | 'removeWorktreeForced' | 'deleteBranch'>
 
-/** What launching a resolve session takes, kept narrow so the flow never sees the whole lifecycle. */
-export type ResolveLauncher = (
-  spec: SessionCreateSpec,
-  marks: { sessionId: string; oneShot: true; scriptOf: SessionRecordScriptLink },
-) => Promise<SessionsOpResult<{ sessionId: string }>>
-
 export interface WorktreeMergeFlowDeps {
   records: SessionRecordsStore
   merge: SessionMergePort
   /** The legacy worktrees cut from the checkpoint store: never landed, only discarded. */
   storeCut: Pick<StoreCutWorktrees, 'recognize' | 'discard'>
-  /** Absent in the tests that only cover the manual path; then every conflict takes it. */
-  launchResolve?: ResolveLauncher
+  /** The resolver runs as an agent task (D8); absent in the tests that only cover the manual path, then every conflict takes it. */
+  tasks?: WorktreeTaskRuns
   /** Where a fact the user has to know but cannot act on through the result goes. */
   report: (message: string) => void
   /** After a landed teardown or a Discard, once the record no longer names the worktree. */
@@ -93,7 +86,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
   private readonly records: SessionRecordsStore
   private readonly merge: SessionMergePort
   private readonly storeCut: Pick<StoreCutWorktrees, 'recognize' | 'discard'>
-  private readonly launchResolve: ResolveLauncher | null
+  private readonly tasks: WorktreeTaskRuns | null
   private readonly report: (message: string) => void
   private readonly ended: WorktreeEnded
   private readonly newId: () => string
@@ -107,7 +100,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     this.records = deps.records
     this.merge = deps.merge
     this.storeCut = deps.storeCut
-    this.launchResolve = deps.launchResolve ?? null
+    this.tasks = deps.tasks ?? null
     this.report = deps.report
     this.ended = deps.ended
     this.newId = deps.newId ?? randomUUID
@@ -118,7 +111,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     return this.underRepositoryLock(sessionId, (record) => this.run(record))
   }
 
-  async prepare(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ ready: boolean }>> {
+  async prepare(sessionId: string, press: SessionFinishPress, options?: { deferAccept?: boolean }): Promise<SessionsOpResult<{ ready: boolean; accept?: () => Promise<SessionsOpResult> }>> {
     if (this.records.latched) return WorktreeMergeFlow.latched()
     const record = this.records.get(sessionId)
     if (!record?.worktree) return { ok: false, code: 'invalid-spec', detail: 'This session has no worktree' }
@@ -127,17 +120,23 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
       return { ok: false, code: 'merge-pending', detail: 'A merge is already running in this repository' }
     const legacy = await this.legacyRefusal(record.worktree)
     if (legacy && !legacy.ok) return legacy
+    const finalize = async (accept: () => Promise<SessionsOpResult>): Promise<SessionsOpResult<{ ready: boolean; accept?: () => Promise<SessionsOpResult> }>> => {
+      if (options?.deferAccept === true) return { ok: true, value: { ready: true, accept } }
+      const accepted = await accept()
+      return accepted.ok ? { ok: true, value: { ready: true } } : accepted
+    }
     if (press.requestedBy === 'window' && press.selection !== undefined) {
       if (press.selection.length === 0) {
         const status = await this.merge.mergeStatus(root)
         if (!status.ok) return WorktreeMergeFlow.gitRefusal(status)
-        if (!status.value.dirty) {
-          if (!await this.records.update(sessionId, (current) => ({ ...current,
-            worktreeMerge: { ...this.finishStateOf(current), phase: 'base-merging',
-              changes: undefined, approval: undefined, endedAt: undefined, failure: undefined } }))) return WorktreeMergeFlow.latched()
-          this.changed()
-          return { ok: true, value: { ready: true } }
-        }
+        if (!status.value.dirty)
+          return finalize(async () => {
+            if (!await this.records.update(sessionId, (current) => ({ ...current,
+              worktreeMerge: { ...this.finishStateOf(current), phase: 'base-merging',
+                changes: undefined, approval: undefined, endedAt: undefined, failure: undefined } }))) return WorktreeMergeFlow.latched()
+            this.changed()
+            return { ok: true, value: undefined }
+          })
       }
       if (press.selection.length === 0 || !press.message?.trim() || press.message.includes('\0')
         || press.selection.some((path) => !PathCompare.isInside(root, path) || relative(root, path) === '' || /[\0\r\n]/.test(path)))
@@ -154,12 +153,16 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
             return { ok: false, code: 'review-unavailable', detail: `${changed} changed after review; review the selected files again` }
         } catch (error) { return { ok: false, code: 'review-unavailable', detail: ErrorText.of(error) } }
       }
-      const written = await this.records.update(sessionId, (current) => ({ ...current,
-        worktreeMerge: { ...this.finishStateOf(current), phase: 'base-merging',
-          changes: undefined, failure: undefined, endedAt: undefined,
-          approval: { selection: [...press.selection!], message: press.message!, hashes } } }))
-      this.changed()
-      return written ? { ok: true, value: { ready: true } } : WorktreeMergeFlow.latched()
+      const selection = [...press.selection]
+      const message = press.message!
+      return finalize(async () => {
+        const written = await this.records.update(sessionId, (current) => ({ ...current,
+          worktreeMerge: { ...this.finishStateOf(current), phase: 'base-merging',
+            changes: undefined, failure: undefined, endedAt: undefined,
+            approval: { selection, message, hashes } } }))
+        this.changed()
+        return written ? { ok: true, value: undefined } : WorktreeMergeFlow.latched()
+      })
     }
     if (press.requestedBy === 'window') {
       if (!await this.waitForChanges(record)) return WorktreeMergeFlow.latched()
@@ -171,10 +174,13 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
       if (!await this.waitForChanges(record)) return WorktreeMergeFlow.latched()
       return { ok: false, code: 'review-unavailable', detail: 'Review the changes in Session actions and press Commit & merge.' }
     }
-    if (record.worktreeMerge?.discard === true && !await this.phase(record, 'base-merging')) return WorktreeMergeFlow.latched()
-    await this.records.update(sessionId, (current) => current.worktreeMerge === undefined ? null
-      : { ...current, worktreeMerge: { ...current.worktreeMerge, approval: undefined, changes: undefined } })
-    return { ok: true, value: { ready: true } }
+    return finalize(async () => {
+      const latest = this.records.get(sessionId) ?? record
+      if (latest.worktreeMerge?.discard === true && !await this.phase(latest, 'base-merging')) return WorktreeMergeFlow.latched()
+      await this.records.update(sessionId, (current) => current.worktreeMerge === undefined ? null
+        : { ...current, worktreeMerge: { ...current.worktreeMerge, approval: undefined, changes: undefined } })
+      return { ok: true, value: undefined }
+    })
   }
 
   async finish(sessionId: string, press: SessionFinishPress = { choice: 'merge', requestedBy: 'cli' }): Promise<SessionsOpResult<{ actionId: string | null }>> {
@@ -232,8 +238,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
       return { ok: false, code: 'merge-pending', detail: 'The Finish checks are still running' }
     // Keep drops the resolver's pointer, and the next Merge would then start a second resolver beside the first.
     const resolver = record?.worktreeMerge?.resolveSessionId
-    const resolving = resolver === undefined ? null : this.records.get(resolver)
-    if (resolving?.life === 'live' || resolving?.life === 'starting')
+    if (resolver !== undefined && this.resolverRuns(resolver))
       return { ok: false, code: 'live-refused', detail: `Session ${resolver} is resolving the conflicts in this worktree; stop it first` }
     if (record?.worktree && this.repositories.has(record.worktree.repositoryRoot))
       return { ok: false, code: 'merge-pending', detail: 'A merge is already running in this repository' }
@@ -556,9 +561,9 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     const where = record.worktree?.worktreePath ?? 'the worktree'
     if (!spent) {
       const launched = await this.launchResolver(record, baseBranch)
-      if (launched !== null) return launched
-      const detail = `${baseBranch} conflicts with this session's work. Resolve it in ${where}, commit, and press Try again.`
-      // Without a failure the step read "The session's agent resolves the conflicts", running, with no button (a shell or Codex session).
+      if (launched.kind === 'started') return launched.result
+      const detail = `${baseBranch} conflicts with this session's work.${launched.reasons} Resolve it in ${where}, commit, and press Try again.`
+      // Without a failure the step read "The session's agent resolves the conflicts", running, with no button (a shell session, or no task could take it).
       await this.noteFailure(record, detail)
       return { ok: false, code: 'merge-conflict', detail }
     }
@@ -581,115 +586,91 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
   }
 
   /**
-   * The conflict is handed back to the conversation that caused it: a one-shot fork of this
-   * session's own transcript, run inside the worktree. It has the context nobody else has, and
-   * because print mode exits on its own the reconciler can judge it by its exit code exactly as it
-   * judges an install.
+   * The conflict is handed back to the session's agent as an agent task inside the worktree (D8,
+   * D15): a fork of the session's own conversation where its driver takes the spec, else a new task,
+   * else a new Claude task. The reconciler judges the task by its state as it judges any run of the
+   * merge gate, and the merge that resumes after it reads the disk: the task's result is a claim.
    *
-   * Null means there is nothing to launch and the caller should word the manual path. That covers a
-   * shell session, a session whose conversation was never named, and an agent with no print mode -
-   * the manual path is never taken away by any of them. Whether a resolver has already had its turn
-   * is the caller's question, not this one's, because the answer changes what the caller says.
+   * `manual` means nothing was started and the caller words the manual path, with the reasons the
+   * proposal or the start was refused. A shell session proposes nothing, so the manual path is never
+   * taken away. Whether a resolver has already had its turn is the caller's question, not this one's,
+   * because the answer changes what the caller says.
    */
   private async launchResolver(
     record: SessionRecord,
     baseBranch: string,
-  ): Promise<SessionsOpResult | null> {
-    const agent = record.agent
+  ): Promise<{ kind: 'started'; result: SessionsOpResult } | { kind: 'manual'; reasons: string }> {
     const worktree = record.worktree
-    if (!this.launchResolve || !worktree || !agent) return null
-    if (AgentPresets.headlessUnsupported(agent.agentId)) return null
-    if (agent.agentId === 'claude' && !agent.nativeSessionId) return null
+    if (this.tasks === null || !worktree) return { kind: 'manual', reasons: '' }
+    const choice = await this.tasks.choice()
+    const draft: WorktreeAgentTaskDraft = {
+      kind: 'git-merge-resolver',
+      title: `Resolve merge ${worktree.branch}`,
+      cwd: worktree.worktreePath,
+      readableDirs: [],
+      prompt: WorktreeMergeFlow.promptOf(baseBranch, worktree.branch),
+      questions: true,
+      tools: [],
+      policy: { shell: 'allow', writes: 'any', approvals: 'ask' },
+      result: { kind: WorktreeAgentTasks.gitMergeResolutionKindConst },
+      input: 'trusted',
+      link: { parentSessionId: record.sessionId,
+        terminal: { scriptOf: SessionScriptDefinitions.linkOf(record.sessionId, 'after', 'merge-resolve', 'resolver') } },
+    }
+    const proposal = await WorktreeAgentTasks.propose(record, draft, choice)
+    if (!proposal.ok) return { kind: 'manual', reasons: WorktreeAgentTasks.reasonsOf(proposal) }
+    const spec: AgentTaskSpec = { ...draft, ...proposal.value,
+      policy: { ...draft.policy, approvals: choice.yoloFor(proposal.value.agent.agentId) ? 'allow-all' : 'ask' } }
 
-    // The id is minted HERE and the pointer written BEFORE the launch, the same ordering
-    // `createWithSetup` uses: a crash in between leaves a record naming a session that does not
+    // The id is minted HERE and the pointer written BEFORE the start, the same ordering
+    // `createWithSetup` uses: a crash in between leaves a record naming a task that does not
     // exist, which the judgement reads as gone and turns into a failure with the manual path open.
     const resolveSessionId = this.newId()
     const current = this.records.get(record.sessionId)
-    if (!current?.worktreeMerge) return null
+    if (!current?.worktreeMerge) return { kind: 'manual', reasons: '' }
     if (!await this.records.put({
       ...current,
       worktreeMerge: { ...current.worktreeMerge, resolveSessionId },
     }))
-      return WorktreeMergeFlow.latched()
+      return { kind: 'started', result: WorktreeMergeFlow.latched() }
 
-    // Claude forks the session's own conversation for full context; Antigravity CLI has no fork
-    // flag, so its headless resolver runs a fresh one-shot print turn inside the worktree.
-    const resolverAgent = agent.agentId === 'antigravity'
-      ? {
-        agentId: 'antigravity' as const,
-        mode: 'new' as const,
-        initialPrompt: WorktreeMergeFlow.promptOf(baseBranch, worktree.branch),
-      }
-      : {
-        agentId: agent.agentId,
-        mode: 'fork' as const,
-        forkParentId: agent.nativeSessionId,
-        initialPrompt: WorktreeMergeFlow.promptOf(baseBranch, worktree.branch),
-      }
-
-    const created = await this.launchResolve(
-      {
-        kind: 'agent',
-        directory: { mode: 'adHoc', path: worktree.worktreePath },
-        agent: resolverAgent,
-        title: `Resolve merge ${worktree.branch}`,
-      },
-      {
-        sessionId: resolveSessionId,
-        oneShot: true,
-        scriptOf: SessionScriptDefinitions.linkOf(record.sessionId, 'after', 'merge-resolve', 'resolver'),
-      },
-    )
+    const created = await this.tasks.startRun(spec, resolveSessionId)
     if (!created.ok) {
-      /*
-       * A refused launch is not always a launch that did not happen. `create` writes the
-       * resolver's record as `starting` under its pending pair BEFORE the wire call, and every
-       * UNDECIDED failure - an unreachable Host, no lease, a 409/429/401/5xx - leaves that record
-       * on disk for the reconciler to replay under the same operation id.
-       *
-       * So the store is asked rather than the result: is there still a resolver that will run?
-       * Taking the pointer back while one is pending would leave an agent running in the worktree
-       * that no record names, and the next Merge would mint a SECOND resolver into the same
-       * conflict, both of them committing.
-       */
-      const resolver = this.records.get(resolveSessionId)
-      const pending = resolver?.life === 'starting'
-        && resolver.pendingOperationId !== undefined
-        && resolver.pendingOperationKind !== undefined
-      if (pending)
-        // Not the manual wording: nothing here is waiting on the person yet. Running Merge again
-        // stays open and is what the message everywhere else in this flow already asks for.
-        return {
-          ok: false,
-          code: 'merge-conflict',
-          detail: `${baseBranch} conflicts with this session's work; the resolver could not be `
-            + `started yet (${created.detail}) and is being retried. Merge continues on its own `
-            + 'if it finishes cleanly.',
-        }
-      // Decided by the Host, so there is no resolver and never will be: the pointer would name
-      // nothing, and taking it back is what leaves the merge where the manual path expects it.
+      // A refused start stores no task, so nothing will ever run under the pointer: taking it back
+      // leaves the merge where the manual path expects it, and the refusal joins its words.
       const latest = this.records.get(record.sessionId)
       if (latest?.worktreeMerge)
         await this.records.put({
           ...latest,
           worktreeMerge: { ...latest.worktreeMerge, resolveSessionId: undefined },
         })
-      return null
+      return { kind: 'manual', reasons: ` The resolver task could not start: ${created.detail}.` }
     }
+    this.changed()
     return {
-      ok: false,
-      code: 'merge-conflict',
-      detail: `${baseBranch} conflicts with this session's work; it is being resolved in `
-        + `${worktree.worktreePath}. Merge continues on its own if that finishes cleanly.`,
+      kind: 'started',
+      result: {
+        ok: false,
+        code: 'merge-conflict',
+        detail: `${baseBranch} conflicts with this session's work; a ${spec.agent.agentId} task is resolving it in `
+          + `${worktree.worktreePath}. Merge continues on its own if that finishes cleanly.`,
+      },
     }
   }
 
-  /** Short on purpose: it travels as a command-line argument. */
+  /** Whether the resolver still stands in the worktree: its record first, its agent task second (D8). */
+  private resolverRuns(runId: string): boolean {
+    const run = this.records.get(runId)
+    const life = WorktreeAgentTasks.lifeOf(run, run === null ? this.tasks?.runOf(runId) ?? null : null)
+    return life === 'live' || life === 'starting'
+  }
+
+  /** The resolver task's prompt; its result kind asks for a summary and the paths it resolved. */
   private static promptOf(baseBranch: string, branch: string): string {
     return `Merging ${baseBranch} into ${branch} stopped on conflicts in this worktree. `
       + 'Resolve every conflict, keeping both sides where both are wanted, then stage the files and '
-      + 'commit. Do not merge anything else and do not push.'
+      + 'commit. Do not merge anything else and do not push. When you are done, report a short summary '
+      + 'and the paths you resolved.'
   }
 
   /** What every refusal before the first git call has in common. */
@@ -716,8 +697,7 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     // The primary record's own life says nothing about it: a conflicted merge is ended by then, and
     // the agent resolving it is very much not.
     const resolver = record.worktreeMerge?.resolveSessionId
-    const resolving = resolver === undefined ? undefined : this.records.get(resolver)
-    if (resolving?.life === 'live' || resolving?.life === 'starting')
+    if (resolver !== undefined && this.resolverRuns(resolver))
       return {
         ok: false,
         code: 'live-refused',
@@ -780,7 +760,8 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
     if (refusal.ok || refusal.code !== 'live-refused') return refusal
     const record = this.records.get(sessionId)
     const merge = record?.worktreeMerge
-    if (record && merge?.phase === 'resolving' && merge.failure === undefined)
+    if (record && (record.life === 'live' || record.life === 'starting')
+      && merge !== undefined && merge.endedAt === undefined && merge.changes !== true && merge.failure === undefined)
       await this.noteFailure(record, refusal.detail)
     return refusal
   }
@@ -811,12 +792,11 @@ export class WorktreeMergeFlow implements WorktreeFinisher {
    * only on a git failure.
    */
   private async noteFailure(record: SessionRecord, failure: string): Promise<void> {
-    const current = this.records.get(record.sessionId)
-    if (current?.worktreeMerge)
-      await this.records.put({
-        ...current,
-        worktreeMerge: { ...current.worktreeMerge, failure },
-      })
+    const written = await this.records.update(record.sessionId, (current) => current.worktreeMerge === undefined ? null : {
+      ...current,
+      worktreeMerge: { ...current.worktreeMerge, failure },
+    })
+    if (written) this.changed()
   }
 
   /**

@@ -1,14 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react"
 import { describe, expect, it, vi } from "vitest"
 
-import type { AttentionItemView } from "../../shared/attention"
+import type { AttentionItemView, AttentionTiming } from "../../shared/attention"
 import { AppShellItems } from "./appShellItems"
-import { AttentionStatusItem, type AttentionStatusPorts } from "./attentionStatusItem"
+import { AttentionStatusItem, AttentionStatusText, type AttentionStatusPorts } from "./attentionStatusItem"
 
 function portsOf(next: AttentionStatusPorts["next"]): AttentionStatusPorts
 {
-  return { read: () => Promise.resolve({ ok: true, value: { revision: 0, items: [] } }), subscribe: () => () => {}, reportError: vi.fn(), next }
+  return { read: () => Promise.resolve({ ok: true, value: { revision: 0, items: [], timing: quietConst } }), subscribe: () => () => {}, reportError: vi.fn(), next }
 }
+
+const quietConst: AttentionTiming = { lastInputAt: 0, switchAt: null, reason: "nothing-waiting" }
 
 const reviewConst: AttentionItemView = { key: "commit:draft", kind: "commit-review", sessionId: "s1", title: "App - 001" }
 const agentConst: AttentionItemView = { key: "agent-waiting:s2", kind: "agent-waiting", sessionId: "s2", title: "App - 002" }
@@ -43,12 +45,24 @@ describe("app-client-ui/renderer/statusBar/attentionStatusItem", () =>
       sessionModel: null,
       compact: {} as Parameters<typeof AppShellItems.right>[3]["compact"],
       rate: {} as Parameters<typeof AppShellItems.right>[3]["rate"],
-      attention: { snapshot: { revision: 1, items }, ports: portsOf(vi.fn()) },
+      attention: { snapshot: { revision: 1, items, timing: quietConst }, ports: portsOf(vi.fn()) },
     })
     const appInfo = { appVersion: "3.24.0", platform: "win32" as NodeJS.Platform, configDir: "C:/cfg", configIdentity: "id", runtimeChannel: "development" as const }
     const window = { windowId: "main", role: "main" as const, name: "Main", color: null }
     const focus = { sessionId: "s1", agentId: "claude" as const, life: "live" as const }
-    expect(AppShellItems.right(appInfo, window, focus, widgets([])).map((item) => item.key)).toEqual(["window", "rate", "channel"])
-    expect(AppShellItems.right(appInfo, window, focus, widgets([reviewConst])).map((item) => item.key)).toEqual(["window", "rate", "channel", "attention"])
+    expect(AppShellItems.right(appInfo, window, focus, widgets([])).map((item) => item.key)).toEqual(["window", "rate", "channel", "attention-timing"])
+    expect(AppShellItems.right(appInfo, window, focus, widgets([reviewConst])).map((item) => item.key)).toEqual(["window", "rate", "channel", "attention-timing", "attention"])
+  })
+
+  it("shows the seconds without input and counts down to the next automatic switch", () =>
+  {
+    const now = 1_000_000
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 12_000, switchAt: now + 18_000, reason: "quiet" }, now)).toBe("idle 12s · ! in 18s")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 185_000, switchAt: now + 600_000, reason: "cooldown" }, now)).toBe("idle 3m05s · ! in 10m00s")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 40_000, switchAt: now - 2_000, reason: "quiet" }, now)).toBe("idle 40s · ! in 0s")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 5_000, switchAt: null, reason: "holding" }, now)).toBe("idle 5s · held")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 5_000, switchAt: null, reason: "unfocused" }, now)).toBe("idle 5s · unfocused")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 5_000, switchAt: null, reason: "off" }, now)).toBe("idle 5s · auto off")
+    expect(AttentionStatusText.timingOf({ lastInputAt: now - 7_200_000, switchAt: null, reason: "nothing-waiting" }, now)).toBe("idle 2h00m")
   })
 })

@@ -208,4 +208,55 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionTaskRows", () =>
     expect(remoteMore.getAttribute("role")).toBeNull()
     expect(remoteMore.querySelector(".jamat-sessions__task-more-link")).toBeNull()
   })
+
+  it("shows Close only on ended sticky agent task rows and closes without opening the pane", () =>
+  {
+    const onOpenAgentTask = vi.fn()
+    const onCloseAgentTask = vi.fn()
+    const rows: ProcessRowNode[] = [
+      { kind: "agent-task", row: { id: "task:s-1:agent-task:t-live", sessionId: "s-1", task: { kind: "agent-task", taskId: "t-live" }, agentId: "claude", title: "Live task", state: "running" } },
+      { kind: "agent-task", row: { id: "task:s-1:agent-task:t-int", sessionId: "s-1", task: { kind: "agent-task", taskId: "t-int" }, agentId: "codex", title: "Interrupted task", state: "interrupted", closeStamp: 42 } },
+    ]
+    const { container } = render(
+      <SessionTaskRows
+        processes={{ placement: "nested", numberPrefix: null, rows, more: null }}
+        onOpen={onOpen}
+        onOpenAgentTask={onOpenAgentTask}
+        onCloseAgentTask={onCloseAgentTask}
+      />,
+    )
+
+    expect(screen.queryByRole("button", { name: "Close Live task" })).toBeNull()
+    const closeButton = screen.getByRole("button", { name: "Close Interrupted task" })
+    fireEvent.click(closeButton)
+    expect(onCloseAgentTask).toHaveBeenCalledTimes(1)
+    expect(onCloseAgentTask).toHaveBeenCalledWith(expect.objectContaining({ task: { kind: "agent-task", taskId: "t-int" }, closeStamp: 42 }))
+    expect(onOpenAgentTask).not.toHaveBeenCalled()
+
+    fireEvent.click(container.querySelector<HTMLElement>("[data-task=\"task:s-1:agent-task:t-int\"]")!)
+    expect(onOpenAgentTask).toHaveBeenCalledTimes(1)
+  })
+
+  it("names the agent on each agent task row for Claude, Codex and Antigravity", () =>
+  {
+    const rows: ProcessRowNode[] = [
+      { kind: "agent-task", row: { id: "task:s-1:agent-task:t-c", sessionId: "s-1", task: { kind: "agent-task", taskId: "t-c" }, agentId: "claude", title: "Resolve A", state: "running" } },
+      { kind: "agent-task", row: { id: "task:s-1:agent-task:t-x", sessionId: "s-1", task: { kind: "agent-task", taskId: "t-x" }, agentId: "codex", title: "Resolve B", state: "waiting-person" } },
+      { kind: "agent-task", row: { id: "task:s-1:agent-task:t-a", sessionId: "s-1", task: { kind: "agent-task", taskId: "t-a" }, agentId: "antigravity", title: "Resolve C", state: "completed" } },
+    ]
+    const { container } = render(
+      <SessionTaskRows processes={{ placement: "nested", numberPrefix: null, rows, more: null }} onOpen={onOpen} />,
+    )
+
+    for (const [id, label] of [
+      ["task:s-1:agent-task:t-c", "Claude"],
+      ["task:s-1:agent-task:t-x", "Codex"],
+      ["task:s-1:agent-task:t-a", "Antigravity"],
+    ])
+    {
+      const type = container.querySelector<HTMLElement>(`[data-task="${id}"] .jamat-sessions__task-type`)
+      expect(type?.textContent).toBe(label)
+      expect(type?.getAttribute("title")).toBe(`${label} agent task`)
+    }
+  })
 })

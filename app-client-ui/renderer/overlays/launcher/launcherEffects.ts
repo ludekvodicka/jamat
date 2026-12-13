@@ -23,6 +23,7 @@ import type {
 import type {
   RemoteConnectionsSnapshot,
 } from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import { AgentSettings } from "../../../shared/agentSettings"
 import type { IpcResult } from "../../../shared/appClientUiIpc"
 import { AppClientUiReport } from "../../../shared/appClientUiReport"
 import { ErrorText } from "../../../shared/errorText"
@@ -223,8 +224,10 @@ export class LauncherEffects
     {
       if (effect.remoteEndpointId === null)
       {
-        const answer = await AppControl.value("accounts.list", {})
-        ports.create({ input: "accountsLoaded", remoteEndpointId: null, accounts: answer.ok ? answer.value : [] })
+        // Quota routes are local: a paired computer lists only its own accounts.
+        const [answer, routes] = await Promise.all([AppControl.value("accounts.list", {}), AppControl.value("accounts.routes", {})])
+        ports.create({ input: "accountsLoaded", remoteEndpointId: null,
+          accounts: [...answer.ok ? answer.value : [], ...answer.ok && routes.ok ? routes.value : []] })
       }
       else
       {
@@ -310,15 +313,18 @@ export class LauncherEffects
     let initialPrompt: string | undefined
     if (state.reference !== null && CreateScreenModel.typeOf(state).kind === "raw")
     {
-      const reference = await SessionOperations.sessionReferenceText(
-        state.reference.sessionId,
-        null,
-        "Reading session reference",
-      )
+      const [reference, agentLanguage] = await Promise.all([
+        SessionOperations.sessionReferenceText(
+          state.reference.sessionId,
+          null,
+          "Reading session reference",
+        ),
+        LauncherEffects.readAgentLanguage(),
+      ])
       if (reference.kind === "refused")
         return ports.create({ input: "submitFailed", code: "reference", detail: reference.detail })
       else if (reference.kind === "text")
-        initialPrompt = CreateScreenModel.referencePromptOf(reference.text)
+        initialPrompt = CreateScreenModel.referencePromptOf(reference.text, agentLanguage)
       else
         throw new Error(`Unknown session reference answer: ${JSON.stringify(reference)}`)
     }
@@ -359,7 +365,8 @@ export class LauncherEffects
             code: "reference",
             detail: "The referenced session metadata is unavailable for this remote session.",
           })
-        initialPrompt = CreateScreenModel.referencePromptOf(state.reference.referenceText)
+        const agentLanguage = await LauncherEffects.readAgentLanguage()
+        initialPrompt = CreateScreenModel.referencePromptOf(state.reference.referenceText, agentLanguage)
       }
       const spec = CreateScreenModel.specOf(state, null, initialPrompt)
       pending = { operationId: crypto.randomUUID(), spec: { ...spec, ...(spec.worktree === undefined ? {} : { deferSetupAgreement: true as const }) } }
@@ -570,6 +577,20 @@ export class LauncherEffects
     else if (effect.effect === "back") return ports.showCreate(state.options)
     else
       throw new Error(`Unknown flow screen effect: ${JSON.stringify(effect)}`)
+  }
+
+  private static async readAgentLanguage(): Promise<string | undefined>
+  {
+    if (!window.appClient?.control?.call) return undefined
+    try
+    {
+      const answer = await AppControl.value("agentSettings.get", {})
+      return answer.ok ? AgentSettings.agentLanguageOf(answer.value) : undefined
+    }
+    catch
+    {
+      return undefined
+    }
   }
 
   private static async allocateNumber(state: CreateScreenState): Promise<string | null>

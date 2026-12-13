@@ -7,6 +7,7 @@ import type {
 import { RemarkableSettings } from "../../../../../shared/remarkableSettings"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { SettingsPage, SettingsPageHeader, SettingsSaveBar } from "../../settingsPrimitives"
 import "./remarkableSettings.css"
 import {
   RemarkableSettingsEffects,
@@ -22,10 +23,6 @@ import {
   type RemarkableSetupStepId,
 } from "./remarkableSettingsModel"
 
-/**
- * The single line under a row title. A step has one thing to say at a time: what it is doing, what
- * it is waiting for, or how it ended. Three stacked lines is what made this card tall.
- */
 interface RemarkableRowNote {
   text: string
   tone: "hint" | "attention" | "ok" | "bad"
@@ -103,7 +100,39 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
   )
 
   return (
-    <div className="jamat-configuration-remarkable">
+    <SettingsPage
+      className="jamat-configuration-remarkable"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Devices & Network › reMarkable"
+          title="Connection"
+          description="Five-step SSH setup for importing pages directly from your reMarkable tablet."
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={dirty}
+          saving={saving}
+          canSave={dirty && !busy}
+          resetLabel="Reset to defaults"
+          resetDisabled={buffer === null || saving || busy}
+          onReset={() => ports.dispatch({ input: "reset" })}
+          onDiscard={state.persisted.loaded !== null && !busy
+            ? () =>
+            {
+              const loaded = state.persisted.loaded
+              if (loaded === null) return
+              ports.dispatch({
+                input: "loaded",
+                value: loaded,
+                passwordConfigured: state.passwordConfiguredForHost === loaded.host,
+              })
+            }
+            : undefined}
+          onSave={() => ports.dispatch({ input: "save" })}
+        />
+      )}
+    >
       {state.persisted.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">
           {state.persisted.problem}
@@ -124,7 +153,9 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
           title="Dependencies"
           note={dependency.note}
           step={step("dependencies")}
-        >{dependency.action}</RemarkableSettingsRow>
+        >
+          {dependency.action}
+        </RemarkableSettingsRow>
       </ConfigurationSection>
 
       <ConfigurationSection title="Tablet">
@@ -136,10 +167,11 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
         >
           <input
             id={hostId}
-            className="jamat-configuration-remarkable__input"
+            className="jamat-settings-input jamat-settings-input--mono jamat-configuration-remarkable__input"
             type="text"
             autoComplete="off"
             spellCheck={false}
+            placeholder="10.11.99.1 or LAN IP"
             disabled={controlsDisabled}
             value={buffer?.host ?? ""}
             onChange={(event) => ports.dispatch({
@@ -154,21 +186,24 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
           note={{ text: "Milliseconds allowed for one tablet command.", tone: "hint" }}
           htmlFor={timeoutId}
         >
-          <input
-            id={timeoutId}
-            className="jamat-configuration-remarkable__timeout"
-            type="number"
-            min={RemarkableSettings.timeoutMillisecondsMinConst}
-            max={RemarkableSettings.timeoutMillisecondsMaxConst}
-            step={1}
-            disabled={controlsDisabled}
-            value={buffer?.timeoutMilliseconds
-              ?? RemarkableSettings.timeoutMillisecondsDefaultConst}
-            onChange={(event) => ports.dispatch({
-              input: "timeout",
-              value: Number(event.currentTarget.value),
-            })}
-          />
+          <span className="jamat-settings-number">
+            <input
+              id={timeoutId}
+              className="jamat-settings-input jamat-configuration-remarkable__timeout"
+              type="number"
+              min={RemarkableSettings.timeoutMillisecondsMinConst}
+              max={RemarkableSettings.timeoutMillisecondsMaxConst}
+              step={1}
+              disabled={controlsDisabled}
+              value={buffer?.timeoutMilliseconds
+                ?? RemarkableSettings.timeoutMillisecondsDefaultConst}
+              onChange={(event) => ports.dispatch({
+                input: "timeout",
+                value: Number(event.currentTarget.value),
+              })}
+            />
+            <span className="jamat-settings-number__unit">ms</span>
+          </span>
         </RemarkableSettingsRow>
       </ConfigurationSection>
 
@@ -181,10 +216,11 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
         >
           <input
             id={passwordId}
-            className="jamat-configuration-remarkable__input"
+            className="jamat-settings-input jamat-configuration-remarkable__input"
             type="password"
             autoComplete="new-password"
             spellCheck={false}
+            placeholder="Tablet SSH password"
             disabled={buffer === null || busy || saving}
             value={state.passwordDraft}
             onChange={(event) => ports.dispatch({
@@ -200,13 +236,17 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
               || busy
               || saving}
             onClick={() => ports.dispatch({ input: "set-password" })}
-          >Set or replace password</button>
+          >
+            Set or replace password
+          </button>
           <button
-            className="jamat-configuration__button"
+            className="jamat-configuration__button jamat-configuration__button--danger"
             type="button"
             disabled={!passwordConfigured || busy}
             onClick={() => ports.dispatch({ input: "clear-password" })}
-          >Clear password</button>
+          >
+            Clear password
+          </button>
         </RemarkableSettingsRow>
 
         <RemarkableSettingsRow
@@ -217,9 +257,10 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
         >
           <input
             id={fingerprintId}
-            className="jamat-configuration-remarkable__input jamat-configuration-remarkable__fingerprint"
+            className="jamat-settings-input jamat-configuration-remarkable__fingerprint"
             type="text"
             readOnly
+            placeholder="Not pinned yet"
             value={buffer?.fingerprint ?? ""}
           />
           <button
@@ -227,7 +268,9 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
             type="button"
             disabled={fingerprintStep.blockedBy !== null || busy || saving}
             onClick={() => ports.dispatch({ input: "detect-fingerprint" })}
-          >Detect fingerprint</button>
+          >
+            Detect fingerprint
+          </button>
         </RemarkableSettingsRow>
 
         {state.fingerprintCandidate !== null && (
@@ -241,7 +284,9 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
               type="button"
               disabled={busy || saving || buffer?.host !== state.fingerprintCandidate.host}
               onClick={() => ports.dispatch({ input: "confirm-fingerprint" })}
-            >Use and save this fingerprint</button>
+            >
+              Use and save this fingerprint
+            </button>
           </div>
         )}
       </ConfigurationSection>
@@ -253,11 +298,13 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
           step={connectionStep}
         >
           <button
-            className="jamat-configuration__button"
+            className="jamat-configuration__button jamat-configuration__button--primary"
             type="button"
             disabled={connectionStep.blockedBy !== null || busy || saving}
             onClick={() => ports.dispatch({ input: "test-connection" })}
-          >Test connection</button>
+          >
+            Test connection
+          </button>
         </RemarkableSettingsRow>
 
         <p className="jamat-configuration-remarkable__footnote">
@@ -265,30 +312,10 @@ export function RemarkableSettingsTab(props: ConfigurationTabProps): React.JSX.E
           button. Save and Reset below carry the host and the timeout only.
         </p>
       </ConfigurationSection>
-
-      <div className="jamat-configuration__actions">
-        <button
-          className="jamat-configuration__button"
-          type="button"
-          disabled={buffer === null || saving || busy}
-          onClick={() => ports.dispatch({ input: "reset" })}
-        >Reset to defaults</button>
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          type="button"
-          disabled={!dirty || saving || busy}
-          onClick={() => ports.dispatch({ input: "save" })}
-        >{saving ? "Saving…" : "Save"}</button>
-      </div>
-    </div>
+    </SettingsPage>
   )
 }
 
-/**
- * Title, one note line, controls on the right: the shape the other configuration tabs already use.
- * A numbered step also carries its own state, so the whole setup is readable without leaving the
- * card.
- */
 function RemarkableSettingsRow(props: {
   title: string
   note: RemarkableRowNote
@@ -298,12 +325,17 @@ function RemarkableSettingsRow(props: {
 }): React.JSX.Element
 {
   const step = props.step
+  const numberClass = step?.done
+    ? "jamat-configuration-remarkable__number jamat-configuration-remarkable__number--done"
+    : step !== undefined && step.blockedBy === null
+      ? "jamat-configuration-remarkable__number jamat-configuration-remarkable__number--active"
+      : "jamat-configuration-remarkable__number"
   return (
     <div className="jamat-configuration-remarkable__row">
       <div className="jamat-configuration-remarkable__heading">
         <span className="jamat-configuration-remarkable__title">
           {step !== undefined && (
-            <span className="jamat-configuration-remarkable__number" aria-hidden="true">
+            <span className={numberClass} aria-hidden="true">
               {step.position}
             </span>
           )}
@@ -314,7 +346,9 @@ function RemarkableSettingsRow(props: {
         <span
           className={`jamat-configuration-remarkable__note jamat-configuration-remarkable__note--${props.note.tone}`}
           role={props.note.tone === "bad" ? "alert" : "status"}
-        >{props.note.text}</span>
+        >
+          {props.note.text}
+        </span>
       </div>
       <div className="jamat-configuration-remarkable__control">{props.children}</div>
       {step === undefined
@@ -325,13 +359,14 @@ function RemarkableSettingsRow(props: {
             role="img"
             aria-label={RemarkableStepText.status(step)}
             title={RemarkableStepText.status(step)}
-          >{step.done ? "✓" : "!"}</span>
+          >
+            {step.done ? "✓" : "!"}
+          </span>
         )}
     </div>
   )
 }
 
-/** One row says one thing: running beats blocked, blocked beats the result of an older run. */
 class RemarkableSettingsNote
 {
   static host(dirty: boolean): RemarkableRowNote
@@ -399,7 +434,6 @@ class RemarkableSettingsNote
 
 class RemarkableStepText
 {
-  /** What the mark on the right of the row says on hover: it is done, or what to do about it. */
   static status(step: RemarkableSetupStep): string
   {
     if (step.done) return RemarkableStepText.done(step.id)
@@ -463,8 +497,6 @@ class RemarkableSettingsDependencyView
   {
     if (status === null)
       return { note: { text: "Checking dependencies…", tone: "hint" }, action: null }
-    // A ready bundle has nothing to repair, so its button forces the install again rather than
-    // naming a step still to do. Sharing the repair label made a finished row read as unfinished.
     if (status.kind === "ready")
       return RemarkableSettingsDependencyView.installable(
         `Ready. Node ${status.nodeVersion}, remarkable-cli ${status.cliVersion},`
@@ -503,7 +535,6 @@ class RemarkableSettingsDependencyView
         note: { text: `Unsupported platform. ${status.detail}`, tone: "bad" },
         action: null,
       }
-    // Two members carry three kinds each, so TypeScript cannot narrow the rest to never here.
     else throw new Error(`Unknown reMarkable dependency status: ${String(status.kind)}`)
   }
 
@@ -527,7 +558,9 @@ class RemarkableSettingsDependencyView
           type="button"
           disabled={running !== null}
           onClick={install}
-        >{installing ? busyLabel : label}</button>
+        >
+          {installing ? busyLabel : label}
+        </button>
       ),
     }
   }

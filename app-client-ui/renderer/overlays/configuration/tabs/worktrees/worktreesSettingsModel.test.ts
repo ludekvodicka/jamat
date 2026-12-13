@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 
-import type { WorktreeSettingsValue } from "../../../../../shared/worktreeSettings"
+import { WorktreeSettings, type WorktreeSettingsValue } from "../../../../../shared/worktreeSettings"
 import {
   WorktreesSettingsModel,
   type WorktreesSettingsModelState,
@@ -9,7 +9,7 @@ import {
 
 describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktreesSettingsModel", () =>
 {
-  const offConst: WorktreeSettingsValue = { node: { pnpm: { globalVirtualStore: false } } }
+  const offConst: WorktreeSettingsValue = WorktreeSettings.defaultValue()
 
   function loaded(value: WorktreeSettingsValue = offConst): WorktreesSettingsModelState
   {
@@ -38,12 +38,13 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
   /* An option a newer build wrote beside this one must survive the edit, not just the read. */
   it("keeps every key it does not own when the switch moves", () =>
   {
-    const state = loaded({ future: 1, node: { deno: 2, pnpm: { strict: 3, globalVirtualStore: false } } } as WorktreeSettingsValue)
+    const state = loaded({ ...offConst, future: 1, node: { deno: 2, pnpm: { strict: 3, globalVirtualStore: false } } } as WorktreeSettingsValue)
     const moved = WorktreesSettingsModel.transition(
       state,
       { input: "pnpm-global-virtual-store", value: true },
     ).state
     expect(moved.buffer).toEqual({
+      ...offConst,
       future: 1,
       node: { deno: 2, pnpm: { strict: 3, globalVirtualStore: true } },
     })
@@ -142,6 +143,29 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
       expect(WorktreesSettingsModel.transition(loaded(), { input: "project-loaded", setup: [] }).state.project)
         .toBeNull()
     })
+  })
+
+  it("tracks changes to finishEnding and continuePrompt, and restores the default when cleared", () =>
+  {
+    const state = loaded({ ...offConst, continuePrompt: "Custom {revisions} at {path}" })
+    const changedEnding = WorktreesSettingsModel.transition(
+      state,
+      { input: "finish-ending", value: "continue" },
+    ).state
+    expect(WorktreesSettingsModel.machineModified(changedEnding)).toBe(true)
+
+    const cleared = WorktreesSettingsModel.transition(
+      state,
+      { input: "continue-prompt", value: "   " },
+    ).state
+    expect(WorktreesSettingsModel.machineModified(cleared)).toBe(true)
+    const blurred = WorktreesSettingsModel.transition(cleared, { input: "continue-prompt-blur" }).state
+    expect(blurred.buffer?.continuePrompt).toBe(WorktreeSettings.defaultContinuePromptConst)
+
+    const saved = WorktreesSettingsModel.transition(cleared, { input: "save" })
+    expect(saved.effects).toEqual([
+      { effect: "save", value: { ...offConst, continuePrompt: WorktreeSettings.defaultContinuePromptConst } },
+    ])
   })
 
   it("throws on an input nobody handles", () =>

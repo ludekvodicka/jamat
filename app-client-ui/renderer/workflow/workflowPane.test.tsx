@@ -46,7 +46,7 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
   }
 
   const conflictPorts = () => ({
-    resolve: vi.fn(() => Promise.resolve(null)), openFile: vi.fn(() => Promise.resolve(null)), openConflictEditor: vi.fn(() => Promise.resolve(null)), openBrief: vi.fn(() => Promise.resolve(null)),
+    openFile: vi.fn(() => Promise.resolve(null)), openBrief: vi.fn(() => Promise.resolve(null)),
   })
   const portsOf = (): WorkflowPorts => ({ openStep: vi.fn(), press: vi.fn(() => Promise.resolve({ kind: "done" as const })), conflicts: conflictPorts() })
 
@@ -142,6 +142,7 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     const control = new ControlBridgeFixture()
       .on("sessionTasks.open", { ok: true, value: { panelId: "terminal:s1" } })
       .on("tabs.open", { ok: true, value: { kind: "opened", panelId: "terminal:r1", windowId: "main" } })
+      .on("agentTasks.openRun", { ok: true, value: { panelId: "agent-task:cl" } })
     ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
     const report = vi.fn()
     WorkflowPortsOf.openStep("s1", { kind: "run", runId: "u1" }, "svn update", report)
@@ -153,7 +154,7 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     await waitFor(() => expect(report).toHaveBeenCalledTimes(3))
     expect(control.calls).toEqual([
       { operation: "sessionTasks.open", body: { sessionId: "s1", task: { kind: "script", runId: "u1" }, title: "svn update" } },
-      { operation: "tabs.open", body: { session: { kind: "sessionId", sessionId: "cl" } } },
+      { operation: "agentTasks.openRun", body: { taskId: "cl" } },
       { operation: "tabs.open", body: { session: { kind: "sessionId", sessionId: "r1" } } },
     ])
     expect(report.mock.calls.every(([sentence]) => sentence === null)).toBe(true)
@@ -192,7 +193,9 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
 
   it("sends Stop agent as a stop of the agent run it names, and offers it with Keep and Discard while the resolver works", async () =>
   {
+    // No agent task has the id, so the press stops the session that holds it.
     const control = new ControlBridgeFixture().on("sessions.finalize", { ok: true, value: { sessionId: "cl" } })
+      .on("agentTasks.cancel", { ok: false, error: { code: "not-found", detail: "No agent task cl", data: { sourceCode: "not-found" } } })
     ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
     const stopAgent = { id: "stop-agent" as const, label: "Stop agent", primary: false, runId: "cl" }
     expect(await sourcePress("s1", stopAgent, {})).toEqual({ kind: "done" })
@@ -208,16 +211,16 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     await waitFor(() => expect(ports.press).toHaveBeenCalledWith({ id: "keep", label: "Keep worktree", primary: false, command: { operation: "sessions.finishWorktree", body: { choice: "keep" } } }, {}))
   })
 
-  it("sends Resolve with agent as Commit with agent, and Open merger as a tab open of the merger run", async () =>
+  it("sends Resolve with agent as Commit with agent, and Open merger as agentTasks.openRun of the merger run", async () =>
   {
     const control = new ControlBridgeFixture()
       .on("sessions.finishWorktree", { ok: true, value: { sessionId: "s1", actionId: "a1" } })
-      .on("tabs.open", { ok: true, value: { windowId: "w", panelId: "p" } })
+      .on("agentTasks.openRun", { ok: true, value: { panelId: "p" } })
     ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
     expect(await sourcePress("s1", { id: "resolve-with-agent", label: "Resolve with agent", primary: false }, {})).toEqual({ kind: "done" })
     expect(control.bodiesOf("sessions.finishWorktree")).toEqual([{ session: { kind: "sessionId", sessionId: "s1" }, choice: "commit", agent: true }])
     expect(await sourcePress("s1", { id: "open-merger", label: "Open merger", primary: false, runId: "m1" }, {})).toEqual({ kind: "done" })
-    expect(control.bodiesOf("tabs.open")).toEqual([{ session: { kind: "sessionId", sessionId: "m1" } }])
+    expect(control.bodiesOf("agentTasks.openRun")).toEqual([{ taskId: "m1" }])
   })
 
   it("opens the worktree in VS Code from the footer through the menu channel that reads the root off the session", async () =>
@@ -231,34 +234,16 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     expect(await sourcePress("s1", open, {})).toEqual({ kind: "refused", sentence: "Open in VS Code failed: no session s1" })
   })
 
-  it("settles a path as a window press, with the confirmation only when the person gave it, and answers a refusal as its sentence", async () =>
-  {
-    const control = new ControlBridgeFixture()
-      .on("sessions.resolveConflict", { ok: true, value: { sessionId: "s1", path: ".aidocs/engines", state: "settled", left: 2 } })
-    ;(window as unknown as { appClient: unknown }).appClient = { control: control.bridge() }
-    const ports = WorkflowPortsOf.conflictsOf("s1", () => null)
-    expect(await ports.resolve(".aidocs/engines", "keep-both", false)).toBeNull()
-    expect(await ports.resolve("src/catalog.ts", "keep-mine", true)).toBeNull()
-    expect(control.bodiesOf("sessions.resolveConflict")).toEqual([
-      { session: { kind: "sessionId", sessionId: "s1" }, path: ".aidocs/engines", option: "keep-both" },
-      { session: { kind: "sessionId", sessionId: "s1" }, path: "src/catalog.ts", option: "keep-mine", confirm: true },
-    ])
-    control.on("sessions.resolveConflict", { ok: false, error: { code: "conflict", detail: "only you can choose it", data: { sourceCode: "person-only" } } })
-    expect(await ports.resolve("src/catalog.ts", "keep-mine", false)).toMatch(/^Settle failed: .*only you can choose it/)
-  })
-
-  it("opens a conflicted file beside the workflow and answers the refusals of both openers for the row", async () =>
+  it("opens a conflicted file beside the workflow and answers its refusal for the row", async () =>
   {
     const document = { documentKey: "k1", name: "catalog.ts", source: { kind: "workspace", sessionId: "s1", path: "W:/catalog.ts" } }
     const openConflictFile = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, value: document } }))
-    const openConflictEditor = vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: false as const, detail: "TortoiseSVN is missing" } }))
-    ;(window as unknown as { appClient: unknown }).appClient = { terminalMenu: { openConflictFile, openConflictEditor } }
+    ;(window as unknown as { appClient: unknown }).appClient = { terminalMenu: { openConflictFile } }
     const openInSplit = vi.fn(() => null)
     const ports = WorkflowPortsOf.conflictsOf("s1", openInSplit)
     expect(await ports.openFile("src/catalog.ts")).toBeNull()
     expect(openConflictFile).toHaveBeenCalledWith("s1", "src/catalog.ts")
     expect(openInSplit).toHaveBeenCalledWith(document)
-    expect(await ports.openConflictEditor(".aidocs/engines")).toBe("TortoiseSVN is missing")
     openConflictFile.mockResolvedValueOnce({ ok: true, value: { ok: false, code: "outside-root", detail: "../x is not inside the worktree" } } as never)
     expect(await ports.openFile("../x")).toBe("Open failed: ../x is not inside the worktree")
   })
@@ -287,14 +272,22 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     await waitFor(() => expect(screen.queryByText("after lint: pnpm lint")).toBeNull())
   })
 
-  it("shows a refused press under the footer", async () =>
+  it("shows a refused press under the footer and clears it when the workflow moves on", async () =>
   {
+    const resolving = workflowOf({ badge: "resolving", rounds: [{ title: "Finish", steps: [step("merge:resolving", "Resolve", "running")] }] })
+    const failed = workflowOf({ badge: "merge failed", rounds: [{ title: "Finish", steps: [step("merge:resolving", "Resolve", "failed")] }] })
     const ports: WorkflowPorts = { openStep: vi.fn(), press: vi.fn(() => Promise.resolve({ kind: "refused" as const, sentence: "Keep worktree failed: no" })),
       conflicts: conflictPorts() }
-    render(<WorkflowPane session={session(workflowOf())} sessions={storeOf([])} visible ports={ports} />)
+    const view = render(<WorkflowPane session={session(resolving)} sessions={storeOf([])} visible ports={ports} />)
     fireEvent.click(screen.getByRole("button", { name: "Keep worktree" }))
     await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Keep worktree failed: no"))
     expect(ports.press).toHaveBeenCalledWith({ id: "keep", label: "Keep worktree", primary: false, command: { operation: "sessions.finishWorktree", body: { choice: "keep" } } }, {})
+    // An unrelated refresh with the same workflow state keeps the refusal visible.
+    view.rerender(<WorkflowPane session={session({ ...resolving, summary: "Still resolving" })} sessions={storeOf([])} visible ports={ports} />)
+    expect(screen.getByRole("alert").textContent).toBe("Keep worktree failed: no")
+    // Leaving the resolving state clears the stale wait line.
+    view.rerender(<WorkflowPane session={session(failed)} sessions={storeOf([])} visible ports={ports} />)
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("draws the conflict list inside the Conflicts step, follows a new snapshot, and a click on the step brings the list into view", () =>

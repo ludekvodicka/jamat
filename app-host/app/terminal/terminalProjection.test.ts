@@ -21,7 +21,7 @@ describe('app-host/app/terminal/terminalProjection', () => {
     try {
       projection.append(`\u001b[?1049h\u001b[?1003h${sequence}`)
       const snapshot = await projection.snapshot(true, TerminalProjection.attachOptionsConst)
-      expect(await TerminalProjectionTest.mouseModes(snapshot.screen)).to.deep.equal([
+      expect(await TerminalProjectionTest.mouseModes(snapshot.screen)).toStrictEqual([
         `\u001b[?1006;${cells}$y`, `\u001b[?1016;${pixels}$y`,
       ])
     } finally {
@@ -36,14 +36,14 @@ describe('app-host/app/terminal/terminalProjection', () => {
       projection.append('06h')
       for (let attach = 0; attach < 2; attach += 1) {
         const snapshot = await projection.snapshot(true, TerminalProjection.attachOptionsConst)
-        expect(await TerminalProjectionTest.mouseModes(snapshot.screen)).to.deep.equal([
+        expect(await TerminalProjectionTest.mouseModes(snapshot.screen)).toStrictEqual([
           '\u001b[?1006;1$y', '\u001b[?1016;2$y',
         ])
       }
       projection.append('output')
       const pending = projection.snapshot(true, TerminalProjection.attachOptionsConst)
       projection.append('\u001b[?1006l\u001b[?1016h')
-      expect(await TerminalProjectionTest.mouseModes((await pending).screen)).to.deep.equal([
+      expect(await TerminalProjectionTest.mouseModes((await pending).screen)).toStrictEqual([
         '\u001b[?1006;2$y', '\u001b[?1016;1$y',
       ])
     } finally {
@@ -66,7 +66,7 @@ describe('app-host/app/terminal/terminalProjection', () => {
     // columns behind a two-cell emoji, five behind the one-cell one xterm ships by default.
     projection.append('ab✅\u001b[1;9HZ')
     const snapshot = await projection.snapshot(true, TerminalProjection.attachOptionsConst)
-    expect(snapshot.screen).to.include('ab✅\u001b[4CZ')
+    expect(snapshot.screen).toContain('ab✅\u001b[4CZ')
     projection.dispose()
   })
 
@@ -94,9 +94,8 @@ describe('app-host/app/terminal/terminalProjection', () => {
     settled.append('one\r\n\u001b[31mtwo')
     const caught = await settled.snapshot(true, TerminalProjection.attachOptionsConst)
 
-    expect(behind.outputSeq).to.equal(caught.outputSeq)
-    expect(await TerminalProjectionTest.drawn(behind.screen))
-      .to.equal(await TerminalProjectionTest.drawn(caught.screen))
+    expect(behind.outputSeq).toBe(caught.outputSeq)
+    expect(await TerminalProjectionTest.drawn(behind.screen)).toBe(await TerminalProjectionTest.drawn(caught.screen))
     busy.dispose()
     settled.dispose()
   })
@@ -117,23 +116,23 @@ describe('app-host/app/terminal/terminalProjection', () => {
     const viewed = await projection.snapshot(true, TerminalProjection.optionsOf(
       { rawTailChars: 20, screenScrollbackRows: 2 }))
 
-    expect(attached.raw).to.equal(undefined)
-    expect(attached.screen).to.include('row 39')
-    expect(attached.screen).to.include('row 0')
-    expect(attached.screenLines).to.equal(undefined)
-    expect(attached.screenLinesStyled).to.equal(undefined)
+    expect(attached.raw).toBe(undefined)
+    expect(attached.screen).toContain('row 39')
+    expect(attached.screen).toContain('row 0')
+    expect(attached.screenLines).toBe(undefined)
+    expect(attached.screenLinesStyled).toBe(undefined)
 
-    expect(whole.raw).to.equal(rows.join(''))
-    expect(whole.screenLines).to.equal(undefined)
-    expect(whole.screenLinesStyled).to.equal(undefined)
+    expect(whole.raw).toBe(rows.join(''))
+    expect(whole.screenLines).toBe(undefined)
+    expect(whole.screenLinesStyled).toBe(undefined)
 
-    expect(viewed.raw).to.have.length(20)
-    expect(viewed.raw).to.include('39')
-    expect(viewed.screen).to.include('row 39')
-    expect(viewed.screen).to.not.include('row 20')
-    expect(viewed.screen.length).to.be.lessThan(whole.screen.length)
-    expect(viewed.screenLines).to.deep.equal(['row 35', 'row 36', 'row 37', 'row 38', 'row 39', ''])
-    expect(viewed.screenLinesStyled).to.equal(true)
+    expect(viewed.raw).toHaveLength(20)
+    expect(viewed.raw).toContain('39')
+    expect(viewed.screen).toContain('row 39')
+    expect(viewed.screen).not.toContain('row 20')
+    expect(viewed.screen.length).toBeLessThan(whole.screen.length)
+    expect(viewed.screenLines).toStrictEqual(['row 35', 'row 36', 'row 37', 'row 38', 'row 39', ''])
+    expect(viewed.screenLinesStyled).toBe(true)
 
     projection.dispose()
   })
@@ -158,10 +157,9 @@ describe('app-host/app/terminal/terminalProjection', () => {
       await new Promise<void>((resolve) => reference.write(input, resolve))
       const snapshot = await projection.snapshot(true, TerminalProjection.optionsOf(
         { rawTailChars: 0, screenScrollbackRows: 0 }))
-      expect(snapshot.screenLines).to.deep.equal([expected])
-      expect(snapshot.screenLinesStyled).to.equal(true)
-      expect(expected.replace(/\x1b\[(?:2|22)m/g, ''))
-        .to.equal(reference.buffer.active.getLine(0)?.translateToString(false, 0, 40).trimEnd())
+      expect(snapshot.screenLines).toStrictEqual([expected])
+      expect(snapshot.screenLinesStyled).toBe(true)
+      expect(expected.replace(/\x1b\[(?:2|22)m/g, '')).toBe(reference.buffer.active.getLine(0)?.translateToString(false, 0, 40).trimEnd())
     } finally {
       projection.dispose()
       reference.dispose()
@@ -174,7 +172,7 @@ describe('app-host/app/terminal/terminalProjection', () => {
       projection.append('\x1b[2m12345678界next\r\n   \r\n   \x1b[2;5H')
       const snapshot = await projection.snapshot(true, TerminalProjection.optionsOf(
         { rawTailChars: 0, screenScrollbackRows: 0 }))
-      expect(snapshot.screenLines).to.deep.equal([
+      expect(snapshot.screenLines).toStrictEqual([
         '\x1b[2m12345678界\x1b[22m', '\x1b[2mnext\x1b[22m',
       ])
     } finally {
@@ -204,8 +202,8 @@ describe('app-host/app/terminal/terminalProjection', () => {
       const snapshot = await projection.snapshot(true, TerminalProjection.optionsOf(
         { rawTailChars: 0, screenScrollbackRows: 16 }))
 
-      expect(snapshot.screen).to.include('old hidden content')
-      expect(snapshot.screenLines).to.deep.equal(lines.map((line) => line.replace(
+      expect(snapshot.screen).toContain('old hidden content')
+      expect(snapshot.screenLines).toStrictEqual(lines.map((line) => line.replace(
         'Ask Codex to do anything', '\x1b[2mAsk Codex to do anything\x1b[22m')))
     } finally {
       projection.dispose()
@@ -218,7 +216,7 @@ describe('app-host/app/terminal/terminalProjection', () => {
       projection.append('\u001b[?1049h\u001b[H12345678✅next\r\n\r\n\u001b[6;1H')
       const snapshot = await projection.snapshot(true, TerminalProjection.optionsOf(
         { rawTailChars: 0, screenScrollbackRows: 0 }))
-      expect(snapshot.screenLines).to.deep.equal(['12345678✅', 'next', '', '', '', ''])
+      expect(snapshot.screenLines).toStrictEqual(['12345678✅', 'next', '', '', '', ''])
     } finally {
       projection.dispose()
     }
@@ -239,7 +237,7 @@ describe('app-host/app/terminal/terminalProjection', () => {
 
     const attached = await projection.snapshot(true, TerminalProjection.attachOptionsConst)
 
-    expect(attached.screen.length).to.be.greaterThan(256 * 1_024)
+    expect(attached.screen.length).toBeGreaterThan(256 * 1_024)
     projection.dispose()
   })
 
@@ -250,9 +248,9 @@ describe('app-host/app/terminal/terminalProjection', () => {
       for (let row = 0; row < totalRows; row += 1)
         projection.append(`line-${row}\r\n`)
       const attached = await projection.snapshot(true, TerminalProjection.attachOptionsConst)
-      expect(TerminalProjection.scrollbackRowsConst).to.be.greaterThanOrEqual(totalRows)
-      expect(attached.screen).to.include('line-0')
-      expect(attached.screen).to.include(`line-${totalRows - 1}`)
+      expect(TerminalProjection.scrollbackRowsConst).toBeGreaterThanOrEqual(totalRows)
+      expect(attached.screen).toContain('line-0')
+      expect(attached.screen).toContain(`line-${totalRows - 1}`)
     } finally {
       projection.dispose()
     }
@@ -268,8 +266,8 @@ class TerminalProjectionTest {
     try {
       await new Promise<void>((resolve) => terminal.write(
         `${screen}\u001b[?1006$p\u001b[?1016$p`, resolve))
-      expect(terminal.buffer.active.type).to.equal('alternate')
-      expect(terminal.modes.mouseTrackingMode).to.equal('any')
+      expect(terminal.buffer.active.type).toBe('alternate')
+      expect(terminal.modes.mouseTrackingMode).toBe('any')
       return replies
     } finally {
       terminal.dispose()

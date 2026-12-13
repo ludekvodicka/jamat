@@ -32,7 +32,10 @@ import type {
   FileViewerExportFormat,
   FileViewerExportResult,
   FileViewerOpenResult,
+  FileViewerRelativeTextResult,
   FileViewerResourceResult,
+  FileViewerSaveRequest,
+  FileViewerSaveResult,
   FileViewerTextResult,
   FileViewerVersionResult,
   FileViewerToggleTaskRequest,
@@ -142,6 +145,8 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
   'attention:get': () => import('./attention').AttentionSnapshot
   /** The status bar click: the first waiting item comes forward now. */
   'attention:next': () => void
+  /** Plain Enter in an agent's terminal: the person sent it something, so the next item may come forward soon. */
+  'attention:submitted': () => void
   /**
    * Every operation of the control API, by name: the window calls the same registry, schemas and
    * call log a script reaches over HTTP. The answer is the protocol envelope; `renderer/ipc/appControl`
@@ -192,6 +197,9 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
    */
   'state:load-shown-when-remote': () => readonly string[]
   'state:set-shown-when-remote': (key: string, shown: boolean) => boolean
+  /** Local session keys marked as favorites; any workspace window may toggle one key at a time. */
+  'state:load-session-favorites': () => readonly string[]
+  'state:set-session-favorite': (key: string, favorite: boolean) => boolean
   /** The session group sections folded in the sessions tree. */
   'state:load-collapsed-session-groups': () => readonly SessionGroup[]
   'state:save-collapsed-session-groups': (groups: readonly SessionGroup[]) => boolean
@@ -358,7 +366,6 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
    */
   'terminal:menu-open-conflict-file': (sessionId: string, path: string) => FileViewerOpenResult
   /** The same path, in TortoiseSVN's conflict editor; a refusal names the tool it expected. */
-  'terminal:menu-open-conflict-editor': (sessionId: string, path: string) => { ok: true } | { ok: false; detail: string }
   /**
    * The merger's brief of a session's SVN action, read off the session by main and granted to the
    * viewer; the renderer names only the session.
@@ -417,6 +424,7 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
   /** One `stat` over a document already granted: whether the file behind it is still that file. */
   'fileViewer:version': (documentId: string) => FileViewerVersionResult
   'fileViewer:toggle-task': (request: FileViewerToggleTaskRequest) => FileViewerToggleTaskResult
+  'fileViewer:save': (request: FileViewerSaveRequest) => FileViewerSaveResult
   'fileViewer:chunk': (documentId: string, offset: number) => FileViewerChunkResult
   'fileViewer:root-directory': (sessionId: string) => FileViewerDirectoryResult
   'fileViewer:project-directory': (sessionId: string) => FileViewerDirectoryResult
@@ -438,6 +446,8 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
     documentId: string,
     reference: string,
   ) => FileViewerResourceResult
+  /** The text of a relative `.svg` inside the document's grant, for a `:::diagram` directive. */
+  'fileViewer:relative-text': (documentId: string, reference: string) => FileViewerRelativeTextResult
   'fileViewer:copy-path': (documentId: string) => boolean
   /**
    * Writes `<document name>.html` or `.pdf` beside the granted document, replacing an earlier one, and
@@ -457,6 +467,8 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
    */
   'fileViewer:register-html-preview': (html: string) => string
   'fileViewer:release-html-preview': (previewId: string) => void
+  'fileViewer:unsaved-state': (dirty: boolean) => void
+  'fileViewer:unsaved-answer': (requestId: string, decision: 'proceed' | 'stay') => void
   'fileViewer:release': (documentId: string) => void
   'remarkable:settings-get': () => RemarkableSettingsSnapshot
   'remarkable:settings-save': (value: RemarkableSettingsValue) => RemarkableResult
@@ -516,6 +528,8 @@ export interface AppClientUiIpcEventMap {
    * would only find what it already holds.
    */
   'state:session-groups-changed': () => void
+  /** Parameter-less: any workspace window toggled a favorite; windows re-read through `state:load-session-favorites`. */
+  'state:session-favorites-changed': () => void
   'remote:changed': () => void
   'tabs:activate-panel': (
     panelId: string,
@@ -523,6 +537,7 @@ export interface AppClientUiIpcEventMap {
     title?: string,
   ) => void
   'tabs:close-panel': (panelId: string) => void
+  'fileViewer:unsaved-query': (requestId: string) => void
   /** A script run's tab given to the session the run was for, in its place and with its preview state. */
   'tabs:hand-off-panel': (panelId: string, params: Record<string, unknown>, title: string) => void
   'tabs:terminal-restarted': (targetKey: string) => void
@@ -571,6 +586,10 @@ export interface AppClientUiIpcEventMap {
   'directoryNotes:changed': (directory: string) => void
   /** One catalog project's todo list moved: a change of a window, or the file changed on disk. */
   'projectTodos:changed': (project: string) => void
+  /** Parameter-less: an agent task changed its state, requests, decisions or outcome; never per text event (D18). */
+  'agentTasks:changed': () => void
+  /** Parameter-less: timed session schedules, pause state, or run history moved; renderer reads `timedSessions.list`. */
+  'timedSessions:changed': () => void
 }
 
 export type IpcResult<T> = { ok: true; value: T } | { ok: false; error: string }
@@ -616,6 +635,7 @@ export const AppClientUiBridgeCallsConst = {
   attention: {
     get: 'attention:get',
     next: 'attention:next',
+    submitted: 'attention:submitted',
   },
   sessions: {
     uncommitted: 'sessions:uncommitted',
@@ -641,6 +661,8 @@ export const AppClientUiBridgeCallsConst = {
     assignSessionGroup: 'state:assign-session-group',
     loadShownWhenRemote: 'state:load-shown-when-remote',
     setShownWhenRemote: 'state:set-shown-when-remote',
+    loadSessionFavorites: 'state:load-session-favorites',
+    setSessionFavorite: 'state:set-session-favorite',
     loadCollapsedSessionGroups: 'state:load-collapsed-session-groups',
     saveCollapsedSessionGroups: 'state:save-collapsed-session-groups',
     loadSplitPins: 'state:load-split-pins',
@@ -668,6 +690,12 @@ export const AppClientUiBridgeCallsConst = {
     requestReviews: 'remote:reviews-request',
     readReviewPage: 'remote:reviews-page',
     sessionCommand: 'remote:session-command',
+    listAgentTasks: 'remote:agent-tasks-list',
+    readAgentTask: 'remote:agent-tasks-read',
+    answerAgentTask: 'remote:agent-tasks-answer',
+    permitAgentTask: 'remote:agent-tasks-permission',
+    cancelAgentTask: 'remote:agent-tasks-cancel',
+    openAgentTaskInTerminal: 'remote:agent-tasks-open-in-terminal',
     requestSidebar: 'remote:sidebar-request',
     readSidebarPage: 'remote:sidebar-page',
     requestTasks: 'remote:tasks-request',
@@ -747,7 +775,6 @@ export const AppClientUiBridgeCallsConst = {
     openVsCode: 'terminal:menu-open-vscode',
     openProjectVsCode: 'terminal:menu-open-project-vscode',
     openConflictFile: 'terminal:menu-open-conflict-file',
-    openConflictEditor: 'terminal:menu-open-conflict-editor',
     openMergeBrief: 'terminal:menu-open-merge-brief',
   },
   // One preload serves both document entries, so the bridge is the superset and each uses its part.
@@ -785,6 +812,7 @@ export const AppClientUiBridgeCallsConst = {
     text: 'fileViewer:text',
     version: 'fileViewer:version',
     toggleTask: 'fileViewer:toggle-task',
+    save: 'fileViewer:save',
     chunk: 'fileViewer:chunk',
     rootDirectory: 'fileViewer:root-directory',
     projectDirectory: 'fileViewer:project-directory',
@@ -795,6 +823,7 @@ export const AppClientUiBridgeCallsConst = {
     openEntry: 'fileViewer:open-entry',
     mediaResource: 'fileViewer:media-resource',
     relativeResource: 'fileViewer:relative-resource',
+    relativeText: 'fileViewer:relative-text',
     copyPath: 'fileViewer:copy-path',
     exportDocument: 'fileViewer:export',
     startImageDrag: 'fileViewer:start-image-drag',
@@ -802,6 +831,8 @@ export const AppClientUiBridgeCallsConst = {
     openExternal: 'fileViewer:open-external',
     registerHtmlPreview: 'fileViewer:register-html-preview',
     releaseHtmlPreview: 'fileViewer:release-html-preview',
+    reportUnsavedState: 'fileViewer:unsaved-state',
+    answerUnsavedQuery: 'fileViewer:unsaved-answer',
     release: 'fileViewer:release',
   },
   remarkable: {
@@ -839,9 +870,11 @@ export const AppClientUiBridgeEventsConst = {
   onSessionsChanged: 'sessions:changed',
   onSessionsUncommittedChanged: 'sessions:uncommitted-changed',
   onSessionGroupsChanged: 'state:session-groups-changed',
+  onSessionFavoritesChanged: 'state:session-favorites-changed',
   onRemoteChanged: 'remote:changed',
   onTabsActivatePanel: 'tabs:activate-panel',
   onTabsClosePanel: 'tabs:close-panel',
+  onFileViewerUnsavedQuery: 'fileViewer:unsaved-query',
   onTabsHandOffPanel: 'tabs:hand-off-panel',
   onTabsTerminalRestarted: 'tabs:terminal-restarted',
   onTabsVisibleTerminalTargets: 'tabs:visible-terminal-targets',
@@ -865,6 +898,8 @@ export const AppClientUiBridgeEventsConst = {
   onRemoteTerminalFrame: 'remote:terminal-frame',
   onDirectoryNotesChanged: 'directoryNotes:changed',
   onProjectTodosChanged: 'projectTodos:changed',
+  onAgentTasksChanged: 'agentTasks:changed',
+  onTimedSessionsChanged: 'timedSessions:changed',
 } as const satisfies Readonly<Record<string, keyof AppClientUiIpcEventMap>>
 
 /** A group of members, or the channel one member calls. Nesting is how the bridge reads, nothing more. */
@@ -946,6 +981,12 @@ export const GatewayChannelsConst = {
   'remote:accounts-list': true,
   'remote:projects-list': true,
   'remote:session-command': true,
+  'remote:agent-tasks-list': true,
+  'remote:agent-tasks-read': true,
+  'remote:agent-tasks-answer': true,
+  'remote:agent-tasks-permission': true,
+  'remote:agent-tasks-cancel': true,
+  'remote:agent-tasks-open-in-terminal': true,
   'remote:sessions-create': true,
   'remote:sessions-reopen': true,
   'remote:sessions-finalize': true,
@@ -1004,6 +1045,7 @@ export const OrchestratorChannelsConst = {
   'fileViewer:text': true,
   'fileViewer:version': true,
   'fileViewer:toggle-task': true,
+  'fileViewer:save': true,
   'fileViewer:chunk': true,
   'fileViewer:root-directory': true,
   'fileViewer:project-directory': true,
@@ -1014,6 +1056,7 @@ export const OrchestratorChannelsConst = {
   'fileViewer:open-entry': true,
   'fileViewer:media-resource': true,
   'fileViewer:relative-resource': true,
+  'fileViewer:relative-text': true,
   'fileViewer:release': true,
   'remarkable:settings-get': true,
   'remarkable:settings-save': true,
@@ -1040,6 +1083,7 @@ export const OrchestratorChannelsConst = {
   'agentCliUpdates:install': true,
   'attention:get': true,
   'attention:next': true,
+  'attention:submitted': true,
 } as const satisfies Partial<Record<keyof AppClientUiIpcInvokeMap, true>>
 
 export const AppClientUiChannelOwnersConst = {
@@ -1069,6 +1113,12 @@ export const AppClientUiChannelOwnersConst = {
   'remote:accounts-list': 'gateway',
   'remote:projects-list': 'gateway',
   'remote:session-command': 'gateway',
+  'remote:agent-tasks-list': 'gateway',
+  'remote:agent-tasks-read': 'gateway',
+  'remote:agent-tasks-answer': 'gateway',
+  'remote:agent-tasks-permission': 'gateway',
+  'remote:agent-tasks-cancel': 'gateway',
+  'remote:agent-tasks-open-in-terminal': 'gateway',
   'remote:sessions-create': 'gateway',
   'remote:sessions-reopen': 'gateway',
   'remote:sessions-finalize': 'gateway',
@@ -1085,6 +1135,7 @@ export const AppClientUiChannelOwnersConst = {
   'agentCliUpdates:install': 'orchestrator',
   'attention:get': 'orchestrator',
   'attention:next': 'orchestrator',
+  'attention:submitted': 'orchestrator',
   'control:call': 'orchestrator',
   'autolauncher:get': 'main',
   'autolauncher:enable': 'main',
@@ -1109,6 +1160,8 @@ export const AppClientUiChannelOwnersConst = {
   'state:assign-session-group': 'main',
   'state:load-shown-when-remote': 'main',
   'state:set-shown-when-remote': 'main',
+  'state:load-session-favorites': 'main',
+  'state:set-session-favorite': 'main',
   'state:load-collapsed-session-groups': 'main',
   'state:save-collapsed-session-groups': 'main',
   'state:load-split-pins': 'main',
@@ -1163,7 +1216,6 @@ export const AppClientUiChannelOwnersConst = {
   'terminal:menu-open-vscode': 'main',
   'terminal:menu-open-project-vscode': 'main',
   'terminal:menu-open-conflict-file': 'main',
-  'terminal:menu-open-conflict-editor': 'main',
   'terminal:menu-open-merge-brief': 'main',
   'debug:section-active': 'main',
   'debug:block-loop': 'main',
@@ -1193,6 +1245,7 @@ export const AppClientUiChannelOwnersConst = {
   'fileViewer:text': 'orchestrator',
   'fileViewer:version': 'orchestrator',
   'fileViewer:toggle-task': 'orchestrator',
+  'fileViewer:save': 'orchestrator',
   'fileViewer:chunk': 'orchestrator',
   'fileViewer:root-directory': 'orchestrator',
   'fileViewer:project-directory': 'orchestrator',
@@ -1203,6 +1256,7 @@ export const AppClientUiChannelOwnersConst = {
   'fileViewer:open-entry': 'orchestrator',
   'fileViewer:media-resource': 'orchestrator',
   'fileViewer:relative-resource': 'orchestrator',
+  'fileViewer:relative-text': 'orchestrator',
   'fileViewer:copy-path': 'main',
   'fileViewer:export': 'main',
   'fileViewer:start-image-drag': 'main',
@@ -1210,6 +1264,8 @@ export const AppClientUiChannelOwnersConst = {
   'fileViewer:open-external': 'main',
   'fileViewer:register-html-preview': 'main',
   'fileViewer:release-html-preview': 'main',
+  'fileViewer:unsaved-state': 'main',
+  'fileViewer:unsaved-answer': 'main',
   'fileViewer:release': 'orchestrator',
   'remarkable:settings-get': 'orchestrator',
   'remarkable:settings-save': 'orchestrator',
@@ -1242,9 +1298,11 @@ export const AppClientUiChannelOwnersConst = {
   'sessions:changed': 'orchestrator',
   'sessions:uncommitted-changed': 'orchestrator',
   'state:session-groups-changed': 'main',
+  'state:session-favorites-changed': 'main',
   'remote:changed': 'gateway',
   'tabs:activate-panel': 'main',
   'tabs:close-panel': 'main',
+  'fileViewer:unsaved-query': 'main',
   'tabs:hand-off-panel': 'main',
   'tabs:terminal-restarted': 'main',
   'tabs:visible-terminal-targets': 'main',
@@ -1264,4 +1322,6 @@ export const AppClientUiChannelOwnersConst = {
   'remote:terminal-frame': 'gateway',
   'directoryNotes:changed': 'orchestrator',
   'projectTodos:changed': 'orchestrator',
+  'agentTasks:changed': 'orchestrator',
+  'timedSessions:changed': 'orchestrator',
 } as const satisfies Record<keyof AppClientUiIpcInvokeMap | keyof AppClientUiIpcEventMap, ChannelOwner>

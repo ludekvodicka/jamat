@@ -103,9 +103,9 @@ describe("app-client-ui/renderer/widgets/contextMenu", () =>
     )
 
     // Two rows fitted below the click in a 200px window; six do not, so the grown box is lifted.
-    expect(placed).to.equal("100px")
-    expect(menu.style.top).to.not.equal(placed)
-    expect(Number.parseInt(menu.style.top, 10)).to.be.lessThan(100)
+    expect(placed).toBe("100px")
+    expect(menu.style.top).not.toBe(placed)
+    expect(Number.parseInt(menu.style.top, 10)).toBeLessThan(100)
   })
 
   it("draws a flat list of actions, which is what every caller before submenus passed", () =>
@@ -179,8 +179,8 @@ describe("app-client-ui/renderer/widgets/contextMenu", () =>
     )
 
     const submenu = screen.getByRole("menu", { name: "Session Appearance" })
-    expect(submenu.style.left).to.equal("276px")
-    expect(submenu.style.top).to.equal("50px")
+    expect(submenu.style.left).toBe("276px")
+    expect(submenu.style.top).toBe("50px")
   })
 
   it("places a submenu to the left and lifts it above the viewport bottom", () =>
@@ -199,8 +199,8 @@ describe("app-client-ui/renderer/widgets/contextMenu", () =>
     )
 
     const submenu = screen.getByRole("menu", { name: "Session Appearance" })
-    expect(submenu.style.left).to.equal("140px")
-    expect(submenu.style.top).to.equal("100px")
+    expect(submenu.style.left).toBe("140px")
+    expect(submenu.style.top).toBe("100px")
   })
 
   // A parent is a way in, not an action: clicking it must not close the menu it just opened.

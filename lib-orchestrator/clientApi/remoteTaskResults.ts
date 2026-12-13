@@ -32,7 +32,7 @@ const script = z.strictObject({ state: scriptState, stateWord: text.optional(), 
 const listing = z.union([none, z.strictObject({ kind: z.literal('tasks'), olderFinished: count, catchingUp: z.boolean(), rows: z.array(z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('subagent'), subagentId: id, agentType: text, description: text, depth: z.union([z.literal(1), z.literal(2)]),
     parentSubagentId: id.nullable(), state: subagentState, startedAt: at, endedAt: at.nullable(), model: text.nullable(), step: text.nullable() }),
-  z.strictObject({ kind: z.literal('shell'), shellId: id, command: text, description: text.nullable(), state: shellState, startedAt: at, endedAt: at.nullable(), runs: z.enum(['agent', 'command']).optional() }),
+  z.strictObject({ kind: z.literal('shell'), shellId: id, command: text, description: text.nullable(), state: shellState, startedAt: at, endedAt: at.nullable(), runs: z.enum(['agent', 'server', 'command']).optional() }),
 ])).max(10000) })])
 const scripts = z.strictObject({ runs: z.array(z.strictObject({ runId: id, phase: z.enum(['before', 'after', 'inner']),
   scriptId: z.enum(['setup', 'declared', 'merge-resolve', 'requested', 'service', 'svn', 'checks', 'svn-resolve', 'svn-merge', 'review']),

@@ -62,6 +62,14 @@ export class MdExtDiagramEngine {
     },
   ]
 
+  /**
+   * The text of an `.svg` file as a ```svg fence's source. A drawing saved by an editor starts with an
+   * XML declaration, a doctype or a comment, and a fence must start at `<svg`.
+   */
+  static svgFile(text: string): string {
+    return text.replace(/^\uFEFF?(?:\s*(?:<\?xml[^>]*\?>|<!DOCTYPE[^>]*>|<!--[\s\S]*?-->))*\s*/i, '')
+  }
+
   static supports(language: string): boolean {
     return MdExtDiagramEngine.engines.some((engine) => engine.languages.includes(language))
   }

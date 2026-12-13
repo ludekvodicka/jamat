@@ -12,7 +12,6 @@ import type { OrchestratorNativeApi } from "../../../lib-orchestrator/clientApi/
 type NativeDetector = { detect: OrchestratorNativeApi["detect"]; pathOf: OrchestratorNativeApi["detectionPath"]; markOpened: OrchestratorNativeApi["markOpened"] }
 type NativeSessions = { workingContext: OrchestratorNativeApi["workingContext"]; snapshot: OrchestratorNativeApi["sessionsSnapshot"]; conflictRootOf: OrchestratorNativeApi["conflictRoot"] }
 import { PathCompare } from "../../../lib-orchestrator/shared/pathCompare"
-import { TortoiseConflictEditor } from "../../../lib-orchestrator/shared/tortoiseConflictEditor"
 import type {
   TerminalDetectionHit,
 } from "../../../lib-orchestrator/terminalDetector/terminalDetector"
@@ -47,8 +46,7 @@ import { VsCodeWorkspace } from "./vsCodeWorkspace"
  * The two conflict openers of the workflow name a session and a path relative to where its SVN
  * action works: the path is resolved inside the main copy of a main-copy UPDATE, else inside the
  * session's worktree root, as the library places it, and refused when it leaves it. `menu-open-conflict-file` grants the file to the viewer as a workspace file with a
- * Diff mode, whose BASE after the update holds the incoming side (also of an add/add file);
- * `menu-open-conflict-editor` hands it to TortoiseSVN's conflict editor. `menu-open-merge-brief`
+ * Diff mode, whose BASE after the update holds the incoming side (also of an add/add file). `menu-open-merge-brief`
  * grants the merger's brief the session's action names, outside the worktree.
  */
 export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
@@ -63,7 +61,6 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
     "terminal:menu-open-vscode": true,
     "terminal:menu-open-project-vscode": true,
     "terminal:menu-open-conflict-file": true,
-    "terminal:menu-open-conflict-editor": true,
     "terminal:menu-open-merge-brief": true,
   } as const
 
@@ -74,7 +71,6 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
   private readonly sessions: NativeSessions
   private readonly terminals: ServiceTerminalIpc
   private readonly ownerIdOf: (sender: WebContents) => string | null
-  private readonly conflictEditor: Pick<TortoiseConflictEditor, "open">
 
   constructor(
     detector: NativeDetector,
@@ -82,7 +78,6 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
     sessions: NativeSessions,
     terminals: ServiceTerminalIpc,
     ownerIdOf: (sender: WebContents) => string | null,
-    conflictEditor: Pick<TortoiseConflictEditor, "open"> = new TortoiseConflictEditor(),
   )
   {
     super()
@@ -92,7 +87,6 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
     this.sessions = sessions
     this.terminals = terminals
     this.ownerIdOf = ownerIdOf
-    this.conflictEditor = conflictEditor
   }
 
   initialize(): void
@@ -217,15 +211,6 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
       if (!place.ok) return { ok: false, code: "outside-root", detail: place.detail }
       this.requireCurrent(event)
       return this.granted(event, ownerId, this.viewer.openDetected(ownerId, sessionId, place.root, place.absolute, true))
-    })
-    this.register("terminal:menu-open-conflict-editor", async (event, sessionId, path) =>
-    {
-      this.ownerId(this.sender(event))
-      const place = await this.conflictPlaceOf(sessionId, path)
-      if (!place.ok) return place
-      this.requireCurrent(event)
-      const opened = await this.conflictEditor.open(place.absolute)
-      return opened.ok ? { ok: true } : { ok: false, detail: opened.detail }
     })
     this.register("terminal:menu-open-merge-brief", async (event, sessionId) =>
     {

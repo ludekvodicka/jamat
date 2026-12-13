@@ -8,6 +8,15 @@ export interface AttentionItem {
   /** Workspace panel currently displaying this item's session, or null when its tab is closed. */
   panelId: string | null
   title: string
+  /**
+   * The item ends only by the person's own click (a commit or cancel of a review, a Finish decision,
+   * a setup approval), never by a state that flickers, so when it ends in its own panel the next item
+   * or the return comes at once. An agent's question is answered by typing and Enter, after which
+   * `AttentionQueue.afterTurnStartMillisecondsConst` lets the person see what the Enter did.
+   */
+  endsByPersonOnly?: true
+  /** True for items belonging to an outbound remote session (projected from another computer). */
+  remote?: true
   /** Brings this item forward: returns the panel that shows it, or null when it could not be shown. */
   show(): Promise<string | null>
 }

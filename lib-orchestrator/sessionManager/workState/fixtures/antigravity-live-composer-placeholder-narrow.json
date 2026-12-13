@@ -1,0 +1,34 @@
+{
+  "agent": "antigravity",
+  "expected": {
+    "hint": "idle",
+    "composer": {
+      "state": "empty"
+    },
+    "queuedRow": false,
+    "echoHead": null,
+    "pastePlaceholders": 0,
+    "content": {
+      "kind": "empty"
+    }
+  },
+  "provenance": {
+    "origin": "AppJamatV3 live terminal.peek capture (Antigravity CLI 1.5.23)",
+    "case": "antigravity-live-composer-placeholder-narrow",
+    "capture": "finished turn in auto mode at 68 cols (terminal split beside Session actions); agy truncates the gray (SGR 90) mode hint with \"...\" before the end of \"(shift+tab to cycle)\"",
+    "ported": "2026-12-04",
+    "identical": "sanitized reply text only; ANSI sequences, 68-col rules, truncated mode hint, prompt marker, and ? for shortcuts footer preserved verbatim"
+  },
+  "recorded": {
+    "build": "agy CLI 1.5.23 (2026-12-04)",
+    "capturedAt": "2026-12-04T08:06:36.676Z",
+    "cols": 68,
+    "rows": 44
+  },
+  "frame": {
+    "rawTail": "\u001b[90m────────────────────────────────────────────────────────────────────\r\n\u001b[94m> \u001b[90mAuto mode: edits & safe commands auto-approved (shift+tab to c... \r\n────────────────────────────────────────────────────────────────────\r\n? for shortcuts                          \u001b[33mauto\u001b[39;2m · Gemini 4 Neon · high\u001b[2A\u001b[66D\u001b[?2004h\u001b[?1004h",
+    "screenTail": "  \u001b[1mNext:\n\n\u001b[0m  • \u001b[1mSession:\u001b[0m Ready for human review and \u001b[94m/commit-svn\u001b[0m.\n\n\u001b[90m────────────────────────────────────────────────────────────────────\n\u001b[94m> \u001b[90mAuto mode: edits & safe commands auto-approved (shift+tab to c... \n────────────────────────────────────────────────────────────────────\n? for shortcuts                          \u001b[33mauto\u001b[39;2m · Gemini 4 Neon · high\u001b[2A\u001b[66D\u001b[?2004h\u001b[?1004h",
+    "wideScreenTail": "  \u001b[1mTL;DR:\u001b[0m ✅ Done. All checks passed.\n\n  \u001b[1mNext:\n\n\u001b[0m  • \u001b[1mSession:\u001b[0m Ready for human review and \u001b[94m/commit-svn\u001b[0m.\n\n\u001b[90m────────────────────────────────────────────────────────────────────\n\u001b[94m> \u001b[90mAuto mode: edits & safe commands auto-approved (shift+tab to c... \n────────────────────────────────────────────────────────────────────\n? for shortcuts                          \u001b[33mauto\u001b[39;2m · Gemini 4 Neon · high\u001b[2A\u001b[66D\u001b[?2004h\u001b[?1004h",
+    "screenStyled": true
+  }
+}

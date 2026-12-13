@@ -1,8 +1,10 @@
+import { readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import { AtomicJsonFile } from '../shared/atomicJsonFile'
 import { ErrorText } from '../shared/errorText'
+import type { FinishEnding } from '../worktrees/worktreeExecution'
 
 export type WorktreeConfigRead =
   /** Null: nothing here declares a setup - no file at all, or a file carrying only other keys. */
@@ -16,7 +18,7 @@ export type WorktreeConfigWrite = { ok: true } | { ok: false; problem: string }
  * a new owner adds its key here and reads through `sectionOf`, never by opening the file.
  * `scripts`: the named before and after scripts of a worktree session, owned by the session manager.
  */
-export type WorktreeConfigSectionKey = 'scripts'
+export type WorktreeConfigSectionKey = 'scripts' | 'finishEnding'
 
 /**
  * One read of the file. Every value one decision takes from it comes from the same load, so what runs
@@ -55,6 +57,7 @@ export class WorktreeConfig {
   static readonly setupCommandsMaxConst = 32
   static readonly setupCommandCharactersMaxConst = 4_096
   private static readonly fileNameConst = '.worktree.json'
+  private static readonly finishEndingCache = new Map<string, { mtimeMs: number | null; value: FinishEnding | null }>()
 
   /** A broken file is a refusal, never a fallback: reading past it would run somebody else's install. */
   static async read(projectRoot: string): Promise<WorktreeConfigRead> {
@@ -75,6 +78,42 @@ export class WorktreeConfig {
     const problem = WorktreeConfig.setupProblem(setup, loaded.file)
     if (problem) return { ok: false, problem }
     return { ok: true, value: { setup: setup as string[] } }
+  }
+
+  /** What `finishEnding` says in one load: `'remove' | 'keep' | 'continue'`, or null when absent. */
+  static finishEndingOf(loaded: WorktreeConfigLoad): WorktreeConfigSectionRead<FinishEnding> {
+    return WorktreeConfig.sectionOf(loaded, 'finishEnding', (value, file) => {
+      if (value === 'remove' || value === 'keep' || value === 'continue') return { ok: true, value }
+      return { ok: false, problem: `${file}: "finishEnding" must be "remove", "keep" or "continue"` }
+    })
+  }
+
+  static async readFinishEnding(projectRoot: string): Promise<WorktreeConfigSectionRead<FinishEnding>> {
+    return WorktreeConfig.finishEndingOf(await WorktreeConfig.load(projectRoot))
+  }
+
+  /** Cached synchronous read of `finishEnding` for snapshot composition; returns null when absent or invalid. */
+  static finishEndingSync(projectRoot: string): FinishEnding | null {
+    const file = WorktreeConfig.fileOf(projectRoot)
+    let mtimeMs: number | null = null
+    try { mtimeMs = statSync(file).mtimeMs }
+    catch { mtimeMs = null }
+    const cached = WorktreeConfig.finishEndingCache.get(file)
+    if (cached !== undefined && cached.mtimeMs === mtimeMs) return cached.value
+    if (mtimeMs === null) {
+      WorktreeConfig.finishEndingCache.set(file, { mtimeMs: null, value: null })
+      return null
+    }
+    let value: FinishEnding | null = null
+    try {
+      const parsed = WorktreeConfig.parse(readFileSync(file, 'utf8'), file)
+      if (parsed.ok) {
+        const read = WorktreeConfig.finishEndingOf({ ok: true, file, document: parsed.document })
+        if (read.ok) value = read.value
+      }
+    } catch { value = null }
+    WorktreeConfig.finishEndingCache.set(file, { mtimeMs, value })
+    return value
   }
 
   /**

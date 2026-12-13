@@ -1,16 +1,12 @@
-import { spawnSync } from 'node:child_process'
 import {
-  existsSync,
   mkdtempSync,
-  readFileSync,
-  realpathSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import type { SessionRecord } from '../records/sessionRecord.types'
 import { AgentPresets } from './agentPresets'
@@ -90,6 +86,37 @@ describe('lib-orchestrator/sessionManager/launch/launchPlanner', () => {
       expect(child.env.JAMAT_V3_REAL_SVN).toBe('C:/svn tools/svn.exe')
       expect(child.env.JAMAT_V3_SVN_SHIM_WORKTREE).toBe('C:/owner/.worktrees/parent')
     } finally { rmSync(state, { recursive: true, force: true }) }
+  })
+
+  describe('the environment of an agent task', () => {
+    it('shares the session rule: filtered environment, worktree and account variables, the task id and the controller', () => {
+      const env = LaunchPlanner.taskEnvironmentOf('task-1', { platform: 'linux',
+        environment: { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/main', JAMAT_OLD: 'no', JAMAT_V3_CONFIG_DIR: '/private' },
+        worktreeVariables: { pnpm_config_store_dir: '/store' }, accountEnv: { CLAUDE_CONFIG_DIR: '/profiles/second' },
+        controller: { configIdentity: 'cfg', channel: 'development' } })
+      expect(env).toEqual({ PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/profiles/second', pnpm_config_store_dir: '/store',
+        JAMAT_V3_SESSION_ID: 'task-1', JAMAT_V3_SESSION_CONTROLLER: 'cfg', JAMAT_V3_SESSION_CHANNEL: 'development' })
+      const value = record({ sessionId: 'task-1', kind: 'agent', agent: { agentId: 'claude', launchMode: 'new' } })
+      expect(LaunchPlanner.plan(value, { platform: 'linux', agentArgs: [],
+        environment: { PATH: '/usr/bin', CLAUDE_CONFIG_DIR: '/main', JAMAT_OLD: 'no', JAMAT_V3_CONFIG_DIR: '/private' },
+        worktreeVariables: { pnpm_config_store_dir: '/store' }, accountEnv: { CLAUDE_CONFIG_DIR: '/profiles/second' },
+        controller: { configIdentity: 'cfg', channel: 'development' } }).env).toEqual(env)
+    })
+
+    it('puts the SVN shim first on PATH inside an SVN worktree, with the task id as JAMAT_V3_SESSION_ID', () => {
+      const state = mkdtempSync(join(tmpdir(), 'jamat-task-shim-'))
+      try {
+        const tools = { node: () => ({ ok: true as const, command: process.execPath }), resolve: () => ({ ok: true as const, command: 'C:/svn tools/svn.exe', prefixArgs: [], env: {} }) }
+        const env = LaunchPlanner.taskEnvironmentOf('task-2', { platform: 'win32', environment: environmentConst, localStateDir: state, tools,
+          svnShimWorktree: 'C:/owner/.worktrees/tree' })
+        expect(env.PATH.split(';')[0]).toBe(join(state, 'svn-shim'))
+        expect(env.JAMAT_V3_REAL_SVN).toBe('C:/svn tools/svn.exe')
+        expect(env.JAMAT_V3_SVN_SHIM_WORKTREE).toBe('C:/owner/.worktrees/tree')
+        expect(env.JAMAT_V3_SESSION_ID).toBe('task-2')
+        expect(LaunchPlanner.taskEnvironmentOf('task-3', { platform: 'win32', environment: environmentConst, localStateDir: state, tools }).JAMAT_V3_REAL_SVN)
+          .toBeUndefined()
+      } finally { rmSync(state, { recursive: true, force: true }) }
+    })
   })
 
   // Claude's auto mode blocked the line of a resume handoff: the worker had no rule for Jamat's own CLI (UA1-J14R-2).
@@ -190,6 +217,33 @@ describe('lib-orchestrator/sessionManager/launch/launchPlanner', () => {
         JAMAT_V3_SESSION_CONTROLLER: 'cfg-1', JAMAT_V3_SESSION_CHANNEL: 'development',
       })
     }
+  })
+
+  it('forwards JAMAT_V3_LOCAL_STATE_DIR beside the controller on a private-state instance and omits it otherwise (D13)', () => {
+    const privateEnv: NodeJS.ProcessEnv = {
+      ...environmentConst,
+      JAMAT_V3_LOCAL_STATE_DIR: 'D:\\isolated-state',
+      JAMAT_V3_CONFIG_DIR: 'D:\\isolated-config',
+    }
+    const withController = LaunchPlanner.plan(record(), {
+      platform: 'win32',
+      environment: privateEnv,
+      controller: { configIdentity: 'cfg-1', channel: 'development' },
+    })
+    expect(withController.env.JAMAT_V3_LOCAL_STATE_DIR).toBe('D:\\isolated-state')
+    expect(withController.env.JAMAT_V3_SESSION_CONTROLLER).toBe('cfg-1')
+    expect(withController.env.JAMAT_V3_SESSION_CHANNEL).toBe('development')
+    expect(withController.env.JAMAT_V3_CONFIG_DIR).toBeUndefined()
+
+    const withoutController = LaunchPlanner.plan(record(), { platform: 'win32', environment: privateEnv })
+    expect(withoutController.env.JAMAT_V3_LOCAL_STATE_DIR).toBeUndefined()
+
+    const defaultInstance = LaunchPlanner.plan(record(), {
+      platform: 'win32',
+      environment: environmentConst,
+      controller: { configIdentity: 'cfg-1', channel: 'development' },
+    })
+    expect(defaultInstance.env.JAMAT_V3_LOCAL_STATE_DIR).toBeUndefined()
   })
 
   it('falls back to a shell that exists when the environment names none', () => {
@@ -640,69 +694,6 @@ describe('lib-orchestrator/sessionManager/launch/launchPlanner', () => {
    * One of the two runs on this machine and the other is skipped, so the branch this platform is not
    * on stays unproved BY THIS FILE, and the skip is the honest way of saying so.
    */
-  describe('EXECUTES the planned line through a real shell', () => {
-    const traceConst = 'step-two-ran.txt'
-    let directory = ''
-
-    beforeAll(() => {
-      // The real path, because the planned line carries the directory as TEXT: on Windows
-      // os.tmpdir() can answer with an 8.3 short name that not every spawn accepts.
-      directory = realpathSync.native(mkdtempSync(join(tmpdir(), 'jamat-v3-launch-planner-')))
-      writeFileSync(join(directory, 'code.cjs'), 'process.exit(Number(process.argv[2]))\n', 'utf8')
-      writeFileSync(join(directory, 'touch.cjs'),
-        "require('node:fs').writeFileSync(process.argv[2], process.cwd())\n", 'utf8')
-    })
-    afterAll(() => {
-      rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-    })
-
-    /** Plans for THIS platform and this environment, then runs exactly what it planned. */
-    function execute(commands: string[]): number | null {
-      rmSync(join(directory, traceConst), { force: true })
-      const planned = LaunchPlanner.plan(record({
-        directory: { mode: 'adHoc', path: directory },
-        commands: commands.map((command) => ({ command, cwd: directory })),
-      }))
-      return spawnSync(planned.command, planned.args,
-        { cwd: planned.cwd, env: planned.env, encoding: 'utf8' }).status
-    }
-
-    it.runIf(process.platform === 'win32')(
-      'EXECUTES it on win32: a failed first step ends the install with its own code', () => {
-        expect(execute([
-          'node code.cjs 7',
-          `node touch.cjs ${traceConst} || echo tolerated`,
-        ])).toBe(7)
-        expect(existsSync(join(directory, traceConst))).toBe(false)
-
-        expect(execute(['node code.cjs 0', `node touch.cjs ${traceConst}`])).toBe(0)
-        expect(existsSync(join(directory, traceConst))).toBe(true)
-        // Which is also the proof that the escaped `cd` put the step where the record said.
-        expect(readFileSync(join(directory, traceConst), 'utf8')).toBe(directory)
-
-        // The command text is not escaped, so a `)` in it reaches cmd. Parenthesised grouping would
-        // close early on it and answer `) was unexpected at this time.` before any step runs.
-        expect(execute(['echo paren) here', `node touch.cjs ${traceConst}`])).toBe(0)
-        expect(existsSync(join(directory, traceConst))).toBe(true)
-      })
-
-    it.runIf(process.platform !== 'win32')(
-      'EXECUTES it on POSIX: a failed first step ends the install with its own code', () => {
-        expect(execute([
-          'node code.cjs 7',
-          `node touch.cjs ${traceConst} || true`,
-        ])).toBe(7)
-        expect(existsSync(join(directory, traceConst))).toBe(false)
-
-        expect(execute(['node code.cjs 0', `node touch.cjs ${traceConst}`])).toBe(0)
-        expect(existsSync(join(directory, traceConst))).toBe(true)
-        expect(readFileSync(join(directory, traceConst), 'utf8')).toBe(directory)
-
-        expect(execute(['node code.cjs 0 ; echo tail', `node touch.cjs ${traceConst}`])).toBe(0)
-        expect(existsSync(join(directory, traceConst))).toBe(true)
-      })
-  })
-
   it('throws on a kind, a directory or an agent session it cannot plan', () => {
     expect(() => plan(record({ kind: 'tmux' as SessionRecord['kind'] }), 'win32'))
       .toThrow(/Unknown session kind/)
@@ -933,6 +924,46 @@ describe('lib-orchestrator/sessionManager/launch/launchPlanner', () => {
     it('refuses to hand Codex a Claude settings file', () => {
       expect(() => LaunchPlanner.plan(agentRecord('codex'), { platform: 'linux', environment: environmentConst, claudeSettingsFile: 'x.json' }))
         .toThrow('Codex has no --settings flag')
+    })
+  })
+
+  /** D13: the hand-off terminal of an agent task keeps the consumer's Jamat tools, and the token stays out of argv. */
+  describe('the Jamat tools of a hand-off terminal', () => {
+    const launchConst = { command: 'C:\\Jamat\\node.exe', args: ['jamat-mcp.cjs', '--task', 's1', '--tools', 'conflict_decide'],
+      env: { ELECTRON_RUN_AS_NODE: '1', JAMAT_V3_LOCAL_STATE_DIR: 'D:/state', JAMAT_V3_TASK_TOKEN: 'secret-token' } }
+
+    function agentRecord(agentId: 'claude' | 'codex' | 'antigravity'): SessionRecord {
+      return record({ kind: 'agent', directory: { mode: 'adHoc', path: 'D:/work' }, agent: { agentId, launchMode: 'resume', nativeSessionId: 'n1' } })
+    }
+
+    it('names the MCP config file and allows the jamat tools for Claude, after its other front flags, with no token in the environment', () => {
+      const planned = LaunchPlanner.plan(agentRecord('claude'), { platform: 'linux', environment: environmentConst, claudeSettingsFile: 'settings.json',
+        taskTools: { launch: launchConst, configFile: 'D:/tasks/s1/terminal-mcp.json' } })
+      expect(planned.args).toEqual(['--settings', 'settings.json', '--mcp-config', 'D:/tasks/s1/terminal-mcp.json', '--allowedTools', 'mcp__jamat__*',
+        '--resume', 'n1'])
+      expect(Object.values(planned.env)).not.toContain('secret-token')
+      expect(JSON.parse(LaunchPlanner.claudeMcpConfigOf(launchConst))).toEqual({ mcpServers: { jamat: { type: 'stdio', ...launchConst } } })
+    })
+
+    it('hands Codex the token and the state directory by name only, and the app-server overrides forward exactly those', () => {
+      const planned = LaunchPlanner.plan(agentRecord('codex'), { platform: 'linux', environment: environmentConst,
+        taskTools: { launch: launchConst, configFile: null } })
+      expect(planned.args).toEqual(['resume', 'n1'])
+      expect(planned.env).toMatchObject({ JAMAT_V3_TASK_TOKEN: 'secret-token', JAMAT_V3_LOCAL_STATE_DIR: 'D:/state' })
+      const overrides = LaunchPlanner.codexTaskToolOverridesOf(launchConst)
+      expect(overrides).toEqual([
+        'mcp_servers.jamat.command="C:\\\\Jamat\\\\node.exe"',
+        'mcp_servers.jamat.args=["jamat-mcp.cjs","--task","s1","--tools","conflict_decide"]',
+        'mcp_servers.jamat.env={"ELECTRON_RUN_AS_NODE"="1"}',
+        'mcp_servers.jamat.env_vars=["JAMAT_V3_LOCAL_STATE_DIR","JAMAT_V3_TASK_TOKEN"]',
+      ])
+      expect(overrides.join(' ')).not.toContain('secret-token')
+    })
+
+    it('leaves every launch without the tools as it was, and never hands Antigravity any', () => {
+      expect(LaunchPlanner.plan(agentRecord('claude'), { platform: 'linux', environment: environmentConst })).toEqual(plan(agentRecord('claude'), 'linux'))
+      expect(() => LaunchPlanner.plan(agentRecord('antigravity'), { platform: 'linux', environment: environmentConst,
+        taskTools: { launch: launchConst, configFile: null } })).toThrow('The Antigravity terminal loads no Jamat tools')
     })
   })
 

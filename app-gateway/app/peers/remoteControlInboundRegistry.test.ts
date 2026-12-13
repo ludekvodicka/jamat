@@ -2,8 +2,7 @@ import type { PeerAuthority, PeerForwardPort } from '../../../lib-orchestrator/r
 import { RemoteControlAuditRows, type RemoteControlAuditEntry } from '../../../lib-orchestrator/remoteControl/remoteControlAuditRows'
 import { ProcessCalls } from '../../../lib-orchestrator/shared/processCalls'
 
-import assert from 'node:assert/strict'
-import { describe, it, mock } from 'node:test'
+import { describe, expect, it, vi } from 'vitest'
 
 import type {
   RemoteControlRequestUnion,
@@ -50,30 +49,30 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
         operation: 'terminal.input', attachId: 'a', data: 'independent' } })
       await h.waitUntil(() => peer.sent.some(message => message.type === 'socket-response' && message.response.type === 'response'
         && message.response.requestId === 'input' && message.response.ok))
-      assert.ok(peer.sent.some(message => message.type === 'control-response' && message.response.requestId === 'forbidden'
-        && !message.response.ok && message.response.error.code === 'forbidden'))
-      assert.equal(executed.length, 1)
+      expect(peer.sent.some(message => message.type === 'control-response' && message.response.requestId === 'forbidden'
+        && !message.response.ok && message.response.error.code === 'forbidden')).toBeTruthy()
+      expect(executed.length).toBe(1)
       h.denied.add('endpoint-a')
       await h.registry.closeEndpoint('computer-a', 'endpoint-a')
-      assert.equal(peer.isOpen(), false)
-      assert.equal(other.isOpen(), true)
+      expect(peer.isOpen()).toBe(false)
+      expect(other.isOpen()).toBe(true)
       const replacement = new RemoteControlInboundRegistryTestTransport('computer-a', 'endpoint-a')
       h.registry.add(replacement)
-      assert.equal(replacement.isOpen(), false)
+      expect(replacement.isOpen()).toBe(false)
       finish(); await pending; await new Promise(resolve => setTimeout(resolve, 0))
-      assert.equal(executed.length, 1)
-      assert.equal(peer.sent.some(message => message.type === 'socket-response' && message.response.type === 'response'
-        && message.response.requestId === 'queued-attach'), false)
+      expect(executed.length).toBe(1)
+      expect(peer.sent.some(message => message.type === 'socket-response' && message.response.type === 'response'
+        && message.response.requestId === 'queued-attach')).toBe(false)
     } finally { finish(); await h.registry.stop(); gateway.close(); main.close() }
   })
   it('keeps terminal and view closure responsive while bounding concurrent source work', async () => {
     let finish!: () => void
     const pending = new Promise<void>((resolve) => { finish = resolve })
-    const request = mock.fn<PeerForwardPort['view']>(async (_peer, body) => {
+    const request = vi.fn<PeerForwardPort['view']>(async (_peer, body) => {
       if (body.operation !== 'views.close') await pending
       return { ok: true as const, value: null }
     })
-    const releaseConnection = mock.fn()
+    const releaseConnection = vi.fn()
     const harness = new RemoteControlInboundRegistryTest(undefined, { view: request, releaseConnection })
     const peer = new RemoteControlInboundRegistryTestTransport('computer-a', 'endpoint-a')
     harness.registry.add(peer)
@@ -84,15 +83,15 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
     peer.emit({ type: 'session-view-request', request: { ...base, requestId: 'close', operation: 'views.close', body: {} } })
     peer.emit(RemoteControlInboundRegistryTest.attach('attach', 'attach', 'session'))
     await harness.waitUntil(() => peer.sent.some((message) => message.type === 'socket-response'))
-    assert.partialDeepStrictEqual(peer.sent.find(message => message.type === 'session-view-response' && message.response.requestId === 'close'), { type: 'session-view-response', response: { requestId: 'close', result: { ok: true, value: null } } })
-    assert.partialDeepStrictEqual(peer.sent.find(message => message.type === 'session-view-response' && message.response.requestId === 'read-16'), { type: 'session-view-response', response: { requestId: 'read-16', result: { ok: false } } })
-    assert.equal(request.mock.callCount(), 17)
+    expect(peer.sent.find(message => message.type === 'session-view-response' && message.response.requestId === 'close')).toMatchObject({ type: 'session-view-response', response: { requestId: 'close', result: { ok: true, value: null } } })
+    expect(peer.sent.find(message => message.type === 'session-view-response' && message.response.requestId === 'read-16')).toMatchObject({ type: 'session-view-response', response: { requestId: 'read-16', result: { ok: false } } })
+    expect(request).toHaveBeenCalledTimes(17)
     peer.close()
     const sentBeforeCompletion = peer.sent.length
     finish()
     await pending; await new Promise((resolve) => setTimeout(resolve, 0))
-    assert.equal((peer.sent).length, sentBeforeCompletion)
-    assert.deepEqual(releaseConnection.mock.calls.map(call => call.arguments), [[peer]])
+    expect((peer.sent).length).toBe(sentBeforeCompletion)
+    expect(releaseConnection.mock.calls).toStrictEqual([[peer]])
     await harness.registry.stop()
   })
 
@@ -102,26 +101,26 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
     const second = new RemoteControlInboundRegistryTestTransport('computer-b', 'endpoint-b')
     harness.registry.add(first)
     harness.registry.add(second)
-    assert.deepEqual(harness.registry.snapshot().map((entry) => entry.activeSessionIds), [[], []])
+    expect(harness.registry.snapshot().map((entry) => entry.activeSessionIds)).toStrictEqual([[], []])
     first.emit(RemoteControlInboundRegistryTest.attach('request-a', 'attach-a', 'session-shared'))
     second.emit(RemoteControlInboundRegistryTest.attach('request-b', 'attach-b', 'session-shared'))
     await harness.waitUntil(() => harness.registry.snapshot().every((entry) =>
       entry.activeSessionIds.length === 1))
     const snapshot = harness.registry.snapshot()
-    assert.equal((snapshot).length, 2)
-    assert.deepEqual(snapshot.map((entry) => entry.activeSessionIds), [
+    expect((snapshot).length).toBe(2)
+    expect(snapshot.map((entry) => entry.activeSessionIds)).toStrictEqual([
       ['session-shared'],
       ['session-shared'],
     ])
     const serialized = JSON.stringify(snapshot)
-    assert.equal((serialized)?.includes('signing'), false)
-    assert.equal((serialized)?.includes('publicKey'), false)
-    assert.equal((serialized)?.includes('privateKey'), false)
-    assert.equal((serialized)?.includes('token'), false)
+    expect((serialized)?.includes('signing')).toBe(false)
+    expect((serialized)?.includes('publicKey')).toBe(false)
+    expect((serialized)?.includes('privateKey')).toBe(false)
+    expect((serialized)?.includes('token')).toBe(false)
 
     first.close()
     await harness.waitUntil(() => harness.registry.snapshot().length === 1)
-    assert.equal((harness.terminal.detachedOwners).length, 1)
+    expect((harness.terminal.detachedOwners).length).toBe(1)
     await harness.registry.stop()
   })
 
@@ -139,12 +138,10 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
       },
     })
     await harness.waitUntil(() => peer.sent.some((message) => message.type === 'control-response'))
-    assert.deepEqual(harness.control.peers[0]?.remoteIdentity, peer.remoteIdentity)
-    assert.equal((harness.control.peers[0]?.capabilities)?.includes('control:tabs.open' as never), false)
-    assert.equal((harness.control.peers[0]?.capabilities)?.includes('control:tabs.openFile'), true)
-    assert.deepEqual(harness.control.peers[0]?.capabilities,
-      RemoteControlPeerConst.capabilities,
-    )
+    expect(harness.control.peers[0]?.remoteIdentity).toStrictEqual(peer.remoteIdentity)
+    expect((harness.control.peers[0]?.capabilities)?.includes('control:tabs.open' as never)).toBe(false)
+    expect((harness.control.peers[0]?.capabilities)?.includes('control:tabs.openFile')).toBe(true)
+    expect(harness.control.peers[0]?.capabilities).toStrictEqual(RemoteControlPeerConst.capabilities)
     await harness.registry.stop()
   })
 
@@ -165,14 +162,14 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
 
     await harness.registry.closeEndpoint('computer-a', 'endpoint-a')
 
-    assert.equal(revoked.isOpen(), false)
-    assert.equal(kept.isOpen(), true)
-    assert.deepEqual(harness.registry.snapshot().map((entry) => entry.identity.remoteEndpointId), ['endpoint-b'])
+    expect(revoked.isOpen()).toBe(false)
+    expect(kept.isOpen()).toBe(true)
+    expect(harness.registry.snapshot().map((entry) => entry.identity.remoteEndpointId)).toStrictEqual(['endpoint-b'])
     // The terminal it was holding goes with it; nothing keeps typing after the right is gone.
-    assert.equal((harness.terminal.detachedOwners).length, 1)
+    expect((harness.terminal.detachedOwners).length).toBe(1)
     // An identity with nothing open is the ordinary case, not a mistake.
     await harness.registry.closeEndpoint('computer-a', 'endpoint-a')
-    assert.equal((harness.registry.snapshot()).length, 1)
+    expect((harness.registry.snapshot()).length).toBe(1)
     await harness.registry.stop()
   })
 
@@ -203,7 +200,7 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
     })
     await harness.waitUntil(() => peer.sent.some((message) => message.type === 'control-response'))
 
-    assert.deepEqual(harness.control.peers[0]?.capabilities, ['control:sessions.list'])
+    expect(harness.control.peers[0]?.capabilities).toStrictEqual(['control:sessions.list'])
 
     // And the socket half: a capability it did not negotiate is refused rather than performed.
     peer.emit({
@@ -227,7 +224,7 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
     if (refusal?.type !== 'socket-response' || refusal.response.type !== 'response')
       throw new Error('no socket response arrived')
     if (refusal.response.ok) throw new Error('the ungranted operation was performed')
-    assert.equal(refusal.response.error.code, 'forbidden')
+    expect(refusal.response.error.code).toBe('forbidden')
     await harness.registry.stop()
   })
 
@@ -254,7 +251,7 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
       message.type === 'socket-response'
       && message.response.type === 'response'
       && message.response.requestId === 'subscribe')
-    assert.partialDeepStrictEqual(subscribe, {
+    expect(subscribe).toMatchObject({
       type: 'socket-response',
       response: { ok: true, value: { throughRevision: 2, truncated: true } },
     })
@@ -279,9 +276,9 @@ describe('app-gateway/app/peers/remoteControlInboundRegistry', () => {
     // The gateway emits only redacted rows; the main-owned writer persists them after drain.
     await harness.registry.stop()
     const audit = harness.auditRows.map(row => JSON.stringify(row)).join("\n")
-    assert.equal((audit)?.includes('peer-socket'), true)
-    assert.equal((audit)?.includes('"characterCount":20'), true)
-    assert.equal((audit)?.includes('SECRET-TERMINAL-TEXT'), false)
+    expect((audit)?.includes('peer-socket')).toBe(true)
+    expect((audit)?.includes('"characterCount":20')).toBe(true)
+    expect((audit)?.includes('SECRET-TERMINAL-TEXT')).toBe(false)
   })
 })
 

@@ -143,6 +143,20 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeGroupMenu", () =
     expect(SessionsTreeGroupItems.any({ ...projectRowConst, place: null })).toBe(true)
   })
 
+  it("offers a plan or task start on a row that carries one and hands its target over", () =>
+  {
+    const target = { path: "", owner: "C:/Projects/NodeJs/AppJamatV3", title: "" }
+    const facts: GroupRowFacts = { ...projectRowConst, start: { label: "Start plan or task session…", target } }
+    expect(SessionsTreeGroupItems.any({ place: null, folder: null, start: facts.start })).toBe(true)
+    const started = vi.fn()
+    render(<SessionsTreeGroupMenu position={{ x: 10, y: 20 }} commands={new CommandRegistry()} facts={facts} onStartSource={started} onClose={() => {}} />)
+    fireEvent.click(MenuView.itemTitled("Start plan or task session…"))
+    expect(started).toHaveBeenCalledWith(target)
+    cleanup()
+    render(<MenuHost commands={new CommandRegistry()} facts={projectRowConst} />)
+    expect(MenuView.titles()).not.toContain("Start plan or task session…")
+  })
+
   it("sends the project as the place of a new session, and closes", () =>
   {
     const commands = new CommandRegistry()

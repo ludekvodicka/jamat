@@ -8,19 +8,19 @@ function bytesOf(text: string): number {
 
 describe('lib-orchestrator/sessionManager/terminals/terminalInputChunks', () => {
   it('leaves a keystroke as the one chunk it already is', () => {
-    expect(TerminalInputChunks.of('a', 4_096)).to.deep.equal(['a'])
+    expect(TerminalInputChunks.of('a', 4_096)).toStrictEqual(['a'])
   })
 
   it('leaves a string that fits alone', () => {
     const text = 'x'.repeat(4_096)
-    expect(TerminalInputChunks.of(text, 4_096)).to.deep.equal([text])
+    expect(TerminalInputChunks.of(text, 4_096)).toStrictEqual([text])
   })
 
   it('splits the first string that does not', () => {
     const chunks = TerminalInputChunks.of('x'.repeat(4_097), 4_096)
-    expect(chunks.length).to.equal(2)
-    expect(chunks[0]).to.equal('x'.repeat(4_096))
-    expect(chunks[1]).to.equal('x')
+    expect(chunks.length).toBe(2)
+    expect(chunks[0]).toBe('x'.repeat(4_096))
+    expect(chunks[1]).toBe('x')
   })
 
   /**
@@ -31,21 +31,21 @@ describe('lib-orchestrator/sessionManager/terminals/terminalInputChunks', () => 
     // 3 bytes each, so a limit of 10 takes three of them and leaves one byte over.
     const text = '┌'.repeat(8)
     const chunks = TerminalInputChunks.of(text, 10)
-    expect(chunks.join('')).to.equal(text)
-    for (const chunk of chunks) expect(bytesOf(chunk)).to.be.at.most(10)
-    expect(chunks).to.deep.equal(['┌┌┌', '┌┌┌', '┌┌'])
+    expect(chunks.join('')).toBe(text)
+    for (const chunk of chunks) expect(bytesOf(chunk)).toBeLessThanOrEqual(10)
+    expect(chunks).toStrictEqual(['┌┌┌', '┌┌┌', '┌┌'])
   })
 
   it('counts a surrogate pair as the four bytes it weighs, not as two characters', () => {
     // Four 4-byte emoji: a limit of 8 takes exactly two per chunk.
     const chunks = TerminalInputChunks.of('😀😀😀😀', 8)
-    expect(chunks).to.deep.equal(['😀😀', '😀😀'])
-    for (const chunk of chunks) expect(bytesOf(chunk)).to.equal(8)
+    expect(chunks).toStrictEqual(['😀😀', '😀😀'])
+    for (const chunk of chunks) expect(bytesOf(chunk)).toBe(8)
   })
 
   /** Dropping it or looping on it are the two ways this goes wrong; emitting it is neither. */
   it('emits a character wider than the whole limit rather than dropping it', () => {
-    expect(TerminalInputChunks.of('😀', 2)).to.deep.equal(['😀'])
+    expect(TerminalInputChunks.of('😀', 2)).toStrictEqual(['😀'])
   })
 
   /**
@@ -55,14 +55,14 @@ describe('lib-orchestrator/sessionManager/terminals/terminalInputChunks', () => 
   it('keeps the bracketed paste markers at the two ends', () => {
     const paste = `\x1b[200~${'y'.repeat(9_000)}\x1b[201~`
     const chunks = TerminalInputChunks.of(paste, 4_096)
-    expect(chunks.join('')).to.equal(paste)
-    expect(chunks[0].startsWith('\x1b[200~')).to.equal(true)
-    expect(chunks[chunks.length - 1].endsWith('\x1b[201~')).to.equal(true)
-    for (const chunk of chunks) expect(bytesOf(chunk)).to.be.at.most(4_096)
+    expect(chunks.join('')).toBe(paste)
+    expect(chunks[0].startsWith('\x1b[200~')).toBe(true)
+    expect(chunks[chunks.length - 1].endsWith('\x1b[201~')).toBe(true)
+    for (const chunk of chunks) expect(bytesOf(chunk)).toBeLessThanOrEqual(4_096)
   })
 
   it('joins back into the input it was given', () => {
     const text = 'Řádek s háčky, box ┌──┐ a emoji 😀\r\n'.repeat(200)
-    expect(TerminalInputChunks.of(text, 4_096).join('')).to.equal(text)
+    expect(TerminalInputChunks.of(text, 4_096).join('')).toBe(text)
   })
 })

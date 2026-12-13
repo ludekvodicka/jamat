@@ -1,82 +1,184 @@
-.jamat-configuration-autolauncher {
+.jamat-configuration-autolauncher__summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.jamat-configuration-autolauncher__stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border-hairline);
+  border-radius: var(--radius-control);
+}
+
+.jamat-configuration-autolauncher__stat-label {
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-autolauncher__details-box {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+.jamat-configuration-autolauncher__details-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 10px var(--space-4);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--color-text-2);
+  list-style: none;
+  cursor: pointer;
+}
+
+.jamat-configuration-autolauncher__details-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.jamat-configuration-autolauncher__details-trigger::before {
+  content: "▸ ";
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-autolauncher__details-box[open] > .jamat-configuration-autolauncher__details-trigger::before {
+  content: "▾ ";
+}
+
+.jamat-configuration-autolauncher__details-trigger:hover {
+  color: var(--color-text-1);
+  background: var(--color-surface-control);
+}
+
+.jamat-configuration-autolauncher__details-meta {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  font-weight: 400;
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-autolauncher__details-body {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border-hairline);
 }
-.jamat-configuration-autolauncher__note {
-  margin: 0;
-  font-size: var(--fs-secondary);
-  color: var(--color-text-4);
-}
+
 .jamat-configuration-autolauncher__details {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
-  gap: var(--space-1) var(--space-3);
+  gap: 5px var(--space-3);
   margin: 0;
   font-size: var(--fs-secondary);
 }
+
 .jamat-configuration-autolauncher__details dt {
   color: var(--color-text-4);
 }
+
 .jamat-configuration-autolauncher__details dd {
   margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
   color: var(--color-text-1);
   overflow-wrap: anywhere;
 }
+
+.jamat-configuration-autolauncher__editor {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: 0;
+  margin: 0;
+  border: 0;
+}
+
+.jamat-configuration-autolauncher__field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: var(--fs-secondary);
+  font-weight: 500;
+  color: var(--color-text-1);
+}
+
+.jamat-configuration-autolauncher__field-input {
+  width: min(520px, 100%);
+}
+
+.jamat-configuration-autolauncher__checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-secondary);
+  color: var(--color-text-1);
+  cursor: pointer;
+}
+
+.jamat-configuration-autolauncher__checkbox input[type="checkbox"] {
+  width: 14px;
+  height: 14px;
+  margin: 0;
+  accent-color: var(--color-accent);
+  cursor: pointer;
+}
+
 .jamat-configuration-autolauncher__invitation {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
+  gap: 6px;
   font-size: var(--fs-secondary);
-  color: var(--color-text-2);
-}
-.jamat-configuration-autolauncher__invitation input {
-  min-width: 0;
-  padding: var(--space-2);
-  font: inherit;
+  font-weight: 500;
   color: var(--color-text-1);
-  background: var(--color-surface-control);
-  border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
 }
-.jamat-configuration-autolauncher__invitation input:focus {
-  outline: 1px solid var(--color-accent);
-}
-.jamat-configuration-autolauncher__warning {
-  padding: var(--space-2);
+
+.jamat-configuration-autolauncher__note {
   margin: 0;
   font-size: var(--fs-secondary);
-  color: var(--color-attention);
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-attention);
-  border-radius: var(--radius-control);
-  overflow-wrap: anywhere;
+  line-height: 1.45;
+  color: var(--color-text-4);
 }
-.jamat-configuration-autolauncher .jamat-configuration__actions {
-  flex-wrap: wrap;
+
+.jamat-configuration-autolauncher__status-line {
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--color-accent);
 }
-.jamat-configuration-autolauncher__editor {
-  border: 0;
-  padding: 0;
-  display: grid;
+
+.jamat-configuration-autolauncher__warning {
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
-  min-width: 0;
-}
-
-.jamat-configuration-autolauncher__editor label {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.jamat-configuration-autolauncher__editor input,
-.jamat-configuration-autolauncher__editor select,
-.jamat-configuration-autolauncher__editor textarea {
-  min-width: 0;
-  max-width: 100%;
-  font: inherit;
-  color: inherit;
-  background: var(--color-surface-control);
-  padding: var(--space-2);
-  border: 1px solid var(--color-border-frame);
+  padding: var(--space-2) var(--space-3);
+  margin: 0;
+  font-size: var(--fs-secondary);
+  line-height: 1.45;
+  color: var(--color-attention);
+  background: var(--color-attention-tint);
+  border: 1px solid var(--color-attention-border);
   border-radius: var(--radius-control);
+}
+
+.jamat-configuration-autolauncher__warning p {
+  margin: 0;
+}
+
+@media (max-width: 720px) {
+  .jamat-configuration-autolauncher__summary {
+    grid-template-columns: 1fr;
+  }
 }

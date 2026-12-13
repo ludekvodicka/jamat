@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,6 +10,7 @@ import type { SessionRecord, SessionRecordSvnAction, SvnActionConflictSet } from
 import { SvnConflictFlow, type SvnConflictFlowDeps } from './svnConflictFlow'
 import { SvnConflictWords } from './svnConflictWords'
 import { SvnTextResolution } from '../../svn/svnTextResolution'
+import { SvnConflictResolutions } from '../../svn/svnConflictResolutions'
 
 const text = (path: string): SvnConflictFact => ({
   path, kind: 'text', takesArgument: true, tree: null, sidecars: [`${path}.mine`], properties: [],
@@ -45,8 +46,6 @@ interface FlowHarness {
   lockedPaths?: string[]
   /** The merger briefs written, by `<parentId>/<actionId>`. */
   briefs: Map<string, string>
-  /** Why no merger runs here, or null. */
-  unavailable: string | null
   /** The changed paths `svn status` lists, and the content of each as its hash (`same` when not named). */
   changed: string[]
   contents: Map<string, string>
@@ -57,7 +56,7 @@ interface FlowHarness {
 }
 
 function flowOver(facts: SvnConflictFact[], deps: Partial<SvnConflictFlowDeps> = {}): FlowHarness {
-  const it_: FlowHarness = { flow: null as unknown as SvnConflictFlow, asked: [], applied: [], facts, markers: [], failure: null, diverged: [], rows: [], briefs: new Map(), unavailable: null,
+  const it_: FlowHarness = { flow: null as unknown as SvnConflictFlow, asked: [], applied: [], facts, markers: [], failure: null, diverged: [], rows: [], briefs: new Map(),
     changed: [], contents: new Map(), baseAbove: null, handovers: new Map() }
   it_.flow = new SvnConflictFlow({
     svn: {
@@ -91,8 +90,6 @@ function flowOver(facts: SvnConflictFact[], deps: Partial<SvnConflictFlowDeps> =
     } },
     savedDirectoryOf: (actionId) => `R:/results/${actionId}/saved`,
     withMarkers: async (_root, paths) => paths.filter((path) => it_.markers.includes(path)),
-    unavailable: () => it_.unavailable,
-    cli: () => ({ ok: true, command: 'node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs"' }),
     now: () => 7_000,
     ...deps,
   })
@@ -216,24 +213,18 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(briefed.ok && briefed.value.mergeBrief).toBe('L:/logs/p1/a1-merge.md')
       const text_ = it_.briefs.get('p1/a1') ?? ''
       expect(text_).toContain('# Merge the conflicts of 006 - trail')
-      expect(text_).toContain('--path src/catalog.ts --option merged')
+      expect(text_).toContain('conflict_decide {"path":"src/catalog.ts","option":"merged","reason":"<why>"}')
       expect(text_).toContain('  > Přidej stopu enginů')
     })
 
-    // The person's ~/.claude skill reached another Jamat instance from a lab merger (UA1-J14-9).
-    it("names this client's own CLI line, never the person's home skill", async () => {
+    // The merger runs with shell deny (U19, V12): its brief names the tool, never a CLI line.
+    it('names conflict_decide and no Jamat CLI line', async () => {
       const it_ = flowOver([])
       await it_.flow.brief(parent, { ...action, conflictSet: await setOf([text('src/catalog.ts')]) })
       const text_ = it_.briefs.get('p1/a1') ?? ''
-      expect(text_).toContain('node "C:/Jamat/skills/claude/appjamat-v3/scripts/jamat-v3.mjs" sessions resolve-conflict --self')
-      expect(text_).not.toContain('.claude/skills')
-    })
-
-    it('answers a brief that cannot name the CLI', async () => {
-      const it_ = flowOver([], { cli: () => ({ ok: false, detail: 'The Jamat CLI wrapper is missing: X' }) })
-      expect(await it_.flow.brief(parent, { ...action, conflictSet: await setOf([text('a.txt')]) }))
-        .toEqual({ ok: false, code: 'svn-failed', detail: "the merger's brief could not name the Jamat CLI (The Jamat CLI wrapper is missing: X)" })
-      expect(it_.briefs.size).toBe(0)
+      expect(text_).toContain('conflict_decide')
+      expect(text_).not.toContain('resolve-conflict')
+      expect(text_).not.toContain('jamat-v3')
     })
 
     it('writes none for an UPDATE, or for a set with no path an agent may settle', async () => {
@@ -322,28 +313,22 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(step.action.conflictSet?.entries.map((entry) => entry.state)).toEqual(['person', 'person'])
     })
 
-    it('never touches a local add with history, gives it to the merger with the rest, and to the person when no merger runs here', async () => {
+    it('never touches a local add with history and gives it to the merger with the rest', async () => {
       const history: SvnConflictFact = { ...incident, path: 'docs', tree: { ...incident.tree!, reason: 'added', localHistory: true } }
       const set = await fresh([history, text('src/catalog.ts')])
       expect(set.entries.map((entry) => [entry.shape, entry.state, entry.rule])).toEqual([['added-both', 'agent', undefined], ['text-overlap', 'agent', undefined]])
       const it_ = flowOver([history, text('src/catalog.ts')])
       expect((await it_.flow.fix({ ...action, conflictSet: set }, () => undefined, noJournal)).kind).toBe('merge')
       expect(it_.applied).toEqual([])
-
-      it_.unavailable = 'claude was not found on PATH'
-      const step = await it_.flow.fix({ ...action, conflictSet: set }, () => undefined, noJournal)
-      expect(step.kind).toBe('needs')
-      expect(step.kind === 'needs' && step.reason)
-        .toBe('2 conflicts need you: docs (tree), src/catalog.ts; settle them, then press Check again (no merger runs here: claude was not found on PATH)')
     })
 
-    it('gives a person-only path to the person and the rest to the merger', async () => {
+    it('gives every path the merger can run an option on to the merger, a kind mismatch too (2026-12-04)', async () => {
       const mismatch: SvnConflictFact = { ...incident, path: 'lib', tree: { ...incident.tree!, reason: 'unversioned', localKind: 'file', incomingKind: 'dir' },
         content: { binary: false, unreadable: false, equal: null } }
       const set = await fresh([mismatch, text('src/catalog.ts')])
       const step = await flowOver([mismatch, text('src/catalog.ts')]).flow.fix({ ...action, conflictSet: set }, () => undefined, noJournal)
       expect(step.kind).toBe('merge')
-      expect(step.action.conflictSet?.entries.map((entry) => `${entry.shape} ${entry.state}`)).toEqual(['kind-mismatch person', 'text-overlap agent'])
+      expect(step.action.conflictSet?.entries.map((entry) => `${entry.shape} ${entry.state}`)).toEqual(['kind-mismatch agent', 'text-overlap agent'])
     })
   })
 
@@ -789,7 +774,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
         apply: async () => ({ ok: false, code: 'refused', detail: 'src/multi.txt still holds conflict markers; merge it, then settle it again' }) } })
       const set = await setOf([binary, text('src/multi.txt')])
       const current = { ...action, stage: 'updating' as const, needs: { kind: 'conflict' as const, reason: '2 conflicts need you', at: 5 }, conflictSet: set }
-      expect(await it_.flow.resolve(current, { path: 'assets/pic2.bin', option: 'take-incoming', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal))
+      // A person outside the window keeps to the lossless options; an agent may choose any.
+      expect(await it_.flow.resolve(current, { path: 'assets/pic2.bin', option: 'take-incoming', confirm: false, requestedBy: 'cli', by: 'person' }, noJournal))
         .toEqual({ ok: false, code: 'person-only', detail: 'take-incoming on assets/pic2.bin requires the person to inspect and resolve this binary file conflict' })
       expect(await it_.flow.resolve(current, { path: 'src/multi.txt', option: 'merged', confirm: false, requestedBy: 'window', by: 'person' }, noJournal))
         .toEqual({ ok: false, code: 'invalid-spec', detail: 'src/multi.txt was not settled: src/multi.txt still holds conflict markers; merge it, then settle it again' })
@@ -814,7 +800,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
     expect(step.action.conflictSet?.entries.map((entry) => entry.state)).toEqual(['settled', 'person'])
   })
 
-  it('permits an agent to settle a person-only moved-away tree conflict with keep-mine once agentAuthorized is set, and marks confirmedLoss', async () => {
+  it('lets an agent settle a moved-away tree conflict with keep-mine without a delegation, and marks confirmedLoss (2026-12-04)', async () => {
     const moved: SvnConflictFact = {
       path: 'AppWorkerAgentUi/renderer/flows', kind: 'tree', takesArgument: true, sidecars: [], properties: [], content: null,
       tree: { reason: 'moved-away', action: 'edited', localKind: 'dir', incomingKind: 'dir', incomingRevision: 425, localHistory: false, movedTo: 'AppWorkerAgentUi/renderer/job' },
@@ -823,12 +809,85 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
     const baseAction = { ...action, stage: 'fixing' as const, conflictSet: set }
     const it_ = flowOver([])
     it_.rows = [{ path: 'AppWorkerAgentUi/renderer/flows', item: 'deleted', conflict: false, base: 425 }]
-    expect(await it_.flow.resolve(baseAction, { path: moved.path, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal, 'worker-resolving'))
-      .toMatchObject({ ok: false, code: 'person-only' })
-    const delegated = { ...baseAction, conflictSet: { ...set, entries: set.entries.map((entry) => ({ ...entry, agentAuthorized: true as const })) } }
-    const resolved = await it_.flow.resolve(delegated, { path: moved.path, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal, 'worker-resolving')
+    const resolved = await it_.flow.resolve(baseAction, { path: moved.path, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' }, noJournal, 'worker-resolving')
     expect(resolved).toMatchObject({ ok: true, value: { state: 'settled', left: 0 } })
     if (!resolved.ok) throw new Error(resolved.detail)
     expect(resolved.value.action.conflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'agent', settledWith: 'keep-mine', confirmedLoss: true })
+  })
+
+  it('overrides a diverged file the merger settled with either saved side, and refuses a property or a path the person settled (U20)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'jamat-conflict-override-'))
+    try {
+      const root = join(directory, 'tree')
+      const saved = join(directory, 'saved')
+      const it_ = flowOver([], { savedDirectoryOf: () => saved })
+      const occurrence = '6f1c2a40-7d3e-4b8a-9c11-2e5f0a7b9d01'
+      const resolutions = join(saved, 'resolutions', occurrence)
+      await mkdir(join(root, 'docs'), { recursive: true })
+      await mkdir(join(resolutions, 'docs'), { recursive: true })
+      await writeFile(join(root, 'docs', 'brief.md'), 'merged\n')
+      await writeFile(join(resolutions, 'docs', 'brief.md'), 'the session\n')
+      await writeFile(SvnConflictResolutions.divergedIncomingOf(resolutions, 'docs/brief.md'), 'the other commit\n')
+      const entry = { path: 'docs/brief.md', occurrenceId: occurrence, kind: 'diverged' as const, shape: 'diverged' as const, state: 'settled' as const,
+        by: 'merger' as const, settledWith: 'merged' as const, options: ['merged' as const], facts: {} }
+      const current = { ...action, root }
+      expect(await it_.flow.override(current, entry, 'mine')).toEqual({ ok: true, value: { path: 'docs/brief.md' } })
+      expect(await readFile(join(root, 'docs', 'brief.md'), 'utf8')).toBe('the session\n')
+      expect(await it_.flow.override(current, entry, 'incoming')).toEqual({ ok: true, value: { path: 'docs/brief.md' } })
+      expect(await readFile(join(root, 'docs', 'brief.md'), 'utf8')).toBe('the other commit\n')
+      expect(await it_.flow.override(current, { ...entry, kind: 'property', shape: 'property-value' }, 'mine'))
+        .toEqual({ ok: false, code: 'invalid-spec', detail: 'property conflicts keep no file side; change docs/brief.md in the terminal' })
+      expect(await it_.flow.override(current, { ...entry, by: 'person' }, 'mine'))
+        .toEqual({ ok: false, code: 'invalid-spec', detail: 'docs/brief.md was not settled by the merger' })
+      // A text conflict settled before its sides were named has no side to put back.
+      expect(await it_.flow.override(current, { ...entry, kind: 'text', shape: 'text-overlap' }, 'mine')).toMatchObject({ ok: false, code: 'invalid-spec' })
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  it('refuses linked targets or junctions escaping the worktree and replaces regular files atomically without leaving temp files', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'jamat-conflict-override-safe-'))
+    try {
+      const root = join(directory, 'tree')
+      const outside = join(directory, 'outside')
+      const saved = join(directory, 'saved')
+      const it_ = flowOver([], { savedDirectoryOf: () => saved })
+      const occurrence = '8f2c2a40-7d3e-4b8a-9c11-2e5f0a7b9d02'
+      const resolutions = join(saved, 'resolutions', occurrence)
+      await mkdir(join(root, '.svn'), { recursive: true })
+      await writeFile(join(root, '.svn', 'wc.db'), '')
+      await mkdir(outside, { recursive: true })
+      await writeFile(join(outside, 'brief.md'), 'outside\n')
+      await mkdir(join(resolutions, 'docs'), { recursive: true })
+      await writeFile(join(resolutions, 'docs', 'brief.md'), 'the session\n')
+      await symlink(outside, join(root, 'docs'), 'junction')
+      const entry = { path: 'docs/brief.md', occurrenceId: occurrence, kind: 'diverged' as const, shape: 'diverged' as const, state: 'settled' as const,
+        by: 'merger' as const, settledWith: 'merged' as const, options: ['merged' as const], facts: {} }
+      const current = { ...action, root }
+
+      // Ancestor junction pointing outside root is rejected without modifying the outside file.
+      expect(await it_.flow.override(current, entry, 'mine'))
+        .toEqual({ ok: false, code: 'invalid-spec', detail: 'Resolve the linked file docs/brief.md in an SVN client' })
+      expect(await readFile(join(outside, 'brief.md'), 'utf8')).toBe('outside\n')
+
+      // Direct symlink/junction target is rejected by lstat.
+      await writeFile(join(resolutions, 'linked'), 'the session\n')
+      await symlink(outside, join(root, 'linked'), 'junction')
+      expect(await it_.flow.override(current, { ...entry, path: 'linked' }, 'mine'))
+        .toEqual({ ok: false, code: 'invalid-spec', detail: 'Resolve the linked file linked in an SVN client' })
+
+      // Regular file inside an SVN working copy stages through .svn/tmp and cleans up on both success and failure.
+      await rm(join(root, 'docs'), { recursive: true, force: true })
+      await mkdir(join(root, 'docs'), { recursive: true })
+      await writeFile(join(root, 'docs', 'brief.md'), 'merged\n')
+      expect(await it_.flow.override(current, entry, 'mine')).toEqual({ ok: true, value: { path: 'docs/brief.md' } })
+      expect(await readFile(join(root, 'docs', 'brief.md'), 'utf8')).toBe('the session\n')
+      expect(await readdir(join(root, '.svn', 'tmp'))).toEqual([])
+      expect(await readdir(join(root, 'docs'))).toEqual(['brief.md'])
+
+      // A missing saved side refuses without truncating the worktree file or leaving temp files.
+      expect(await it_.flow.override(current, entry, 'incoming')).toMatchObject({ ok: false, code: 'invalid-spec' })
+      expect(await readFile(join(root, 'docs', 'brief.md'), 'utf8')).toBe('the session\n')
+      expect(await readdir(join(root, '.svn', 'tmp'))).toEqual([])
+    } finally { await rm(directory, { recursive: true, force: true }) }
   })
 })

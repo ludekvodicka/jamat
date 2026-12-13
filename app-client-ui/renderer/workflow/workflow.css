@@ -29,10 +29,10 @@
 .workflow__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); }
 .workflow__footer { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-2); border-top: 1px solid var(--color-border-hairline); }
 .workflow__step-actions > .workflow__summary, .workflow__footer > .workflow__summary { flex-basis: 100%; }
-.workflow__action, .workflow__conflict-option, .workflow__conflict-action { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 24px; padding: 2px 10px; white-space: nowrap; font: inherit; font-size: var(--fs-secondary); line-height: 1.4; color: var(--color-text-2); background: var(--color-surface-control); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); cursor: pointer; }
-.workflow__action:hover:not(:disabled), .workflow__conflict-option:hover:not(:disabled), .workflow__conflict-action:hover:not(:disabled) { background: var(--color-surface-control-hover); color: var(--color-text-1); }
-.workflow__action:focus-visible, .workflow__conflict-option:focus-visible, .workflow__conflict-action:focus-visible { outline: 1px solid var(--color-accent); outline-offset: 1px; }
-.workflow__action:disabled, .workflow__conflict-option:disabled, .workflow__conflict-action:disabled { color: var(--color-text-5); cursor: default; }
+.workflow__action, .workflow__conflict-action { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; min-height: 24px; padding: 2px 10px; white-space: nowrap; font: inherit; font-size: var(--fs-secondary); line-height: 1.4; color: var(--color-text-2); background: var(--color-surface-control); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); cursor: pointer; }
+.workflow__action:hover:not(:disabled), .workflow__conflict-action:hover:not(:disabled) { background: var(--color-surface-control-hover); color: var(--color-text-1); }
+.workflow__action:focus-visible, .workflow__conflict-action:focus-visible { outline: 1px solid var(--color-accent); outline-offset: 1px; }
+.workflow__action:disabled, .workflow__conflict-action:disabled { color: var(--color-text-5); cursor: default; }
 .workflow__action--primary { border-color: var(--color-accent); color: var(--color-text-1); }
 .workflow__action-notes { flex-basis: 100%; margin: 2px 0 0; padding: 0; list-style: none; font-size: var(--fs-secondary); color: var(--color-text-4); }
 .workflow__refusal { flex-basis: 100%; margin: 0; color: var(--color-danger); font-size: var(--fs-secondary); overflow-wrap: anywhere; }
@@ -49,15 +49,10 @@
 .workflow__conflict-group[data-group="fixed"] .workflow__conflict-group-title { color: var(--color-ok); }
 .workflow__conflict-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .workflow__conflict { display: flex; flex-direction: column; min-width: 0; }
-.workflow__conflict-path { font-family: var(--font-mono); font-size: var(--fs-secondary); color: var(--color-text-1); overflow-wrap: anywhere; }
+.workflow__conflict-path { font-family: var(--font-mono); font-size: var(--fs-secondary); color: var(--color-text-1); overflow-wrap: anywhere; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.workflow__conflict-path:hover { text-decoration: underline; }
 .workflow__conflict-description, .workflow__conflict-note { color: var(--color-text-3); font-size: var(--fs-secondary); overflow-wrap: anywhere; }
 .workflow__conflict-note code, .workflow__conflicts-more code { font-family: var(--font-mono); }
 .workflow__conflicts-more { margin: 0; color: var(--color-text-4); font-size: var(--fs-secondary); }
 /* The options settle the path, the actions only open it: one row, the two groups apart. */
-.workflow__conflict-buttons { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); row-gap: var(--space-1); margin-top: var(--space-1); }
-.workflow__conflict-options, .workflow__conflict-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); }
 .workflow__conflict-refusal { color: var(--color-danger); font-size: var(--fs-secondary); overflow-wrap: anywhere; }
-.workflow__conflict-option[data-loses="incoming"] { color: var(--color-warn); }
-.workflow__conflict-option--agent { border-color: var(--color-accent); color: var(--color-text-1); }
-.workflow__conflict-option--armed { border-color: var(--color-danger); color: var(--color-danger); }
-.workflow__conflict-warning { color: var(--color-danger); font-size: var(--fs-secondary); overflow-wrap: anywhere; }

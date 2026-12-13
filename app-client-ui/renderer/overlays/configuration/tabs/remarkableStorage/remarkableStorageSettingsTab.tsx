@@ -6,6 +6,7 @@ import {
 } from "../../../../../shared/remarkableStorageSettings"
 import { ConfigurationSection } from "../../configurationSection"
 import type { ConfigurationTabProps } from "../../configurationTab.types"
+import { SettingsPage, SettingsPageHeader, SettingsSaveBar } from "../../settingsPrimitives"
 import "./remarkableStorageSettings.css"
 import {
   RemarkableStorageSettingsEffects,
@@ -28,11 +29,13 @@ export function RemarkableStorageSettingsTab(props: ConfigurationTabProps): Reac
   const scopeName = useId()
   const directoryId = useId()
   const problemId = useId()
+
   useEffect(() =>
   {
     mounted.current = true
     return () => { mounted.current = false }
   }, [])
+
   const [ports] = useState<RemarkableStorageSettingsPorts>(() =>
   {
     const self: RemarkableStorageSettingsPorts = {
@@ -65,73 +68,107 @@ export function RemarkableStorageSettingsTab(props: ConfigurationTabProps): Reac
   const disabled = state.buffer === null || saving
   const scope = state.buffer?.scope ?? RemarkableStorageSettings.defaultScopeConst
   const problem = RemarkableStorageSettingsModel.problemOf(state)
+  const modified = RemarkableStorageSettingsModel.isModified(state)
+  const canSave = RemarkableStorageSettingsModel.canSave(state)
+
   return (
-    <div className="jamat-configuration-remarkable-storage">
+    <SettingsPage
+      className="jamat-configuration-remarkable-storage"
+      header={(
+        <SettingsPageHeader
+          breadcrumb="Devices & Network › reMarkable"
+          title="Storage"
+          description="Choose where imported tablet pages are saved and how paths are pasted into terminals."
+        />
+      )}
+      footer={(
+        <SettingsSaveBar
+          dirty={modified}
+          saving={saving}
+          canSave={canSave}
+          validationMessage={problem !== null ? "Fix folder path" : null}
+          resetLabel="Reset to default"
+          resetDisabled={disabled}
+          onReset={() => ports.dispatch({ input: "reset" })}
+          onDiscard={state.loaded !== null
+            ? () => ports.dispatch({ input: "loaded", value: state.loaded! })
+            : undefined}
+          onSave={() => ports.dispatch({ input: "save" })}
+        />
+      )}
+    >
       {state.problem !== null && (
         <p className="jamat-configuration__problem" role="alert">{state.problem}</p>
       )}
       {state.buffer === null && (
         <p className="jamat-configuration-remarkable-storage__note">Reading config.json…</p>
       )}
-      <ConfigurationSection title="Location">
-        <fieldset className="jamat-configuration-remarkable-storage__scope">
-          <legend>Where imported pages are kept</legend>
-          {RemarkableStorageScopeText.optionsConst.map((option) => (
-            <label key={option.value}>
-              <input
-                type="radio"
-                name={scopeName}
-                value={option.value}
-                disabled={disabled}
-                checked={scope === option.value}
-                onChange={() => ports.dispatch({ input: "scope", value: option.value })}
-              />
-              <span className="jamat-configuration-remarkable-storage__label">{option.title}</span>
-              <span className="jamat-configuration-remarkable-storage__hint">{option.hint}</span>
-            </label>
-          ))}
-        </fieldset>
-      </ConfigurationSection>
-      <ConfigurationSection title="Project folder">
-        <div className="jamat-configuration-remarkable-storage__row">
-          <div className="jamat-configuration-remarkable-storage__heading">
-            <label htmlFor={directoryId}>Folder inside the project</label>
-            <span>Relative to the directory the terminal runs in. Created on the first import.</span>
-          </div>
-          <input
-            id={directoryId}
-            type="text"
-            spellCheck={false}
-            disabled={disabled || scope !== "project"}
-            aria-invalid={problem !== null}
-            aria-describedby={problem === null ? undefined : problemId}
-            value={state.buffer?.projectDirectory ?? ""}
-            placeholder={RemarkableStorageSettings.defaultProjectDirectoryConst}
-            onChange={(event) => ports.dispatch({
-              input: "project-directory",
-              value: event.currentTarget.value,
-            })}
-          />
+      <ConfigurationSection
+        title="Location"
+        description="Where imported pages are kept."
+      >
+        <div className="jamat-configuration-remarkable-storage__cards" role="radiogroup" aria-label="Where imported pages are kept">
+          {RemarkableStorageScopeText.optionsConst.map((option) =>
+          {
+            const selected = scope === option.value
+            return (
+              <div
+                key={option.value}
+                className={selected
+                  ? "jamat-configuration-remarkable-storage__card jamat-configuration-remarkable-storage__card--selected"
+                  : "jamat-configuration-remarkable-storage__card"}
+              >
+                <label className="jamat-configuration-remarkable-storage__choice">
+                  <input
+                    type="radio"
+                    name={scopeName}
+                    value={option.value}
+                    disabled={disabled}
+                    checked={selected}
+                    onChange={() => ports.dispatch({ input: "scope", value: option.value })}
+                  />
+                  <span className="jamat-configuration-remarkable-storage__label">{option.title}</span>
+                  <span className="jamat-configuration-remarkable-storage__hint">{option.hint}</span>
+                </label>
+
+                {option.value === "project" && (
+                  <div className="jamat-configuration-remarkable-storage__nested">
+                    <div className="jamat-configuration-remarkable-storage__row">
+                      <div className="jamat-configuration-remarkable-storage__heading">
+                        <label htmlFor={directoryId}>Folder inside the project</label>
+                        <span>Relative to the directory the terminal runs in. Created on first import.</span>
+                      </div>
+                      <input
+                        id={directoryId}
+                        className={problem !== null
+                          ? "jamat-settings-input jamat-settings-input--mono jamat-settings-input--invalid jamat-configuration-remarkable-storage__input"
+                          : "jamat-settings-input jamat-settings-input--mono jamat-configuration-remarkable-storage__input"}
+                        type="text"
+                        spellCheck={false}
+                        disabled={disabled || scope !== "project"}
+                        aria-invalid={problem !== null}
+                        aria-describedby={problem === null ? undefined : problemId}
+                        value={state.buffer?.projectDirectory ?? ""}
+                        placeholder={RemarkableStorageSettings.defaultProjectDirectoryConst}
+                        onChange={(event) => ports.dispatch({
+                          input: "project-directory",
+                          value: event.currentTarget.value,
+                        })}
+                      />
+                    </div>
+                    {problem !== null && (
+                      <p className="jamat-configuration-remarkable-storage__bad" id={problemId}>
+                        {problem}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )
+          })}
         </div>
-        {problem !== null && (
-          <p className="jamat-configuration-remarkable-storage__bad" id={problemId}>{problem}</p>
-        )}
       </ConfigurationSection>
-      <div className="jamat-configuration__actions">
-        <button
-          className="jamat-configuration__button"
-          type="button"
-          disabled={disabled}
-          onClick={() => ports.dispatch({ input: "reset" })}
-        >Reset to default</button>
-        <button
-          className="jamat-configuration__button jamat-configuration__button--primary"
-          type="button"
-          disabled={!RemarkableStorageSettingsModel.canSave(state)}
-          onClick={() => ports.dispatch({ input: "save" })}
-        >{saving ? "Saving…" : "Save"}</button>
-      </div>
-    </div>
+    </SettingsPage>
   )
 }
 

@@ -47,5 +47,44 @@ describe('AccountBrokerAnswers', () => {
     expect(AccountBrokerAnswers.main('chosen')).toMatchObject({ fallback: false, reason: 'chosen', reuseSeconds: 300 })
     expect(AccountBrokerAnswers.main('jamat-unavailable')).toMatchObject({ fallback: true, reuseSeconds: 60,
       account: { id: 'main', label: 'Main', identityKey: null, tier: null } })
+    expect(AccountBrokerAnswers.main('chosen')).not.toHaveProperty('providers')
+  })
+
+  it('builds provider-specific Main environments and echoes providers only when given', () => {
+    expect(AccountBrokerAnswers.mainEnv('C:/ignored', 'antigravity')).toEqual({
+      set: {},
+      unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'],
+    })
+    expect(AccountBrokerAnswers.mainEnv(null, 'codex')).toEqual({
+      set: {},
+      unset: ['CODEX_HOME', 'CODEX_SQLITE_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN',
+        'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_FEDERATION_RULE_ID', 'OPENAI_WORKLOAD_IDENTITY_CONTEXT'],
+    })
+    expect(AccountBrokerAnswers.mainEnv('C:/home/codex', 'codex')).toEqual({
+      set: { CODEX_HOME: 'C:/home/codex' },
+      unset: ['CODEX_SQLITE_HOME', 'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_ACCESS_TOKEN',
+        'OPENAI_IDENTITY_TOKEN_FILE', 'OPENAI_FEDERATION_RULE_ID', 'OPENAI_WORKLOAD_IDENTITY_CONTEXT'],
+    })
+    expect(() => AccountBrokerAnswers.mainEnv(null, 'bogus' as 'claude')).toThrow('Unknown broker provider')
+
+    const agy = AccountBrokerAnswers.main('chosen', { configDir: null, identityKey: 'person@example.test', tier: 'Pro' },
+      'antigravity', ['claude', 'antigravity'])
+    expect(agy).toEqual({
+      brokerVersion: 1,
+      provider: 'antigravity',
+      providers: ['claude', 'antigravity'],
+      account: { id: 'main', label: 'Main', identityKey: 'person@example.test', tier: 'Pro' },
+      env: { set: {}, unset: ['GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_API_KEY', 'GOOGLE_APPLICATION_CREDENTIALS'] },
+      fallback: false,
+      reason: 'chosen',
+      reuseSeconds: 300,
+    })
+    expect(AccountBrokerAnswers.is(agy)).toBe(true)
+    expect(AccountBrokerAnswers.is({ ...agy, provider: 'codex' })).toBe(true)
+    expect(AccountBrokerAnswers.is({ ...agy, provider: 'bogus' })).toBe(false)
+    expect(AccountBrokerAnswers.is({ ...agy, providers: [] })).toBe(false)
+    expect(AccountBrokerAnswers.is({ ...agy, providers: ['claude', 'bogus'] })).toBe(false)
+    expect(AccountBrokerAnswers.is({ ...agy, providers: ['claude', 'claude'] })).toBe(false)
+    expect(AccountBrokerAnswers.is({ ...agy, providers: 'claude' })).toBe(false)
   })
 })

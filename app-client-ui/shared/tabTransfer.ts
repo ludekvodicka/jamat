@@ -18,6 +18,7 @@ export class PanelKeysConst
   static readonly probe = "probe"
   static readonly snapin = "snapin"
   static readonly usage = "usage"
+  static readonly timedSessions = "timedSessions"
   static readonly debug = "debug"
 }
 

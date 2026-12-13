@@ -1,5 +1,4 @@
-import { describe, it } from "vitest";
-import { expect } from "chai";
+import { expect, describe, it } from "vitest";
 import type { DtoAutoUpdateStatus } from "../common/autoUpdate.dto";
 import { AutoUpdateConst } from "../common/autoUpdateApi";
 import { AutoUpdateBridge } from "./autoUpdateBridge";
@@ -28,7 +27,7 @@ describe("electron/autoUpdate/preload/AutoUpdateBridge", () =>
     await api.check();
     await api.install();
     await api.openReleasePage();
-    expect(invoked).to.deep.equal([AutoUpdateConst.channelStatus, AutoUpdateConst.channelCheck,
+    expect(invoked).toStrictEqual([AutoUpdateConst.channelStatus, AutoUpdateConst.channelCheck,
       AutoUpdateConst.channelInstall, AutoUpdateConst.channelOpenReleasePage]);
   });
 
@@ -41,8 +40,8 @@ describe("electron/autoUpdate/preload/AutoUpdateBridge", () =>
     const status: DtoAutoUpdateStatus = { running: "1.0.0", mode: "off", releasePage: false, state: { kind: "idle" } };
     for (const handler of handlers.get(AutoUpdateConst.channelChanged) ?? [])
       handler({}, status);
-    expect(received).to.deep.equal([status]);
+    expect(received).toStrictEqual([status]);
     unsubscribe();
-    expect(handlers.get(AutoUpdateConst.channelChanged)).to.deep.equal([]);
+    expect(handlers.get(AutoUpdateConst.channelChanged)).toStrictEqual([]);
   });
 });

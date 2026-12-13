@@ -124,4 +124,16 @@ describe('source semantic item catalog', () => {
       expect(reloaded.page('session', { after: 0 }).items).toEqual([])
     } finally { await rm(root, { recursive: true, force: true }) }
   })
+
+  it('never records an agent task item, so no peer page carries one', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'jamat-items-'))
+    try {
+      const store = new SessionViewItemsStore(join(root, 'catalog.json'), vi.fn())
+      const agentTask = { openId: 'agent-task', sessionId: 'session', key: 'task:session:agent-task:t1', title: 'Resolve merge feature',
+        item: { kind: 'task', task: { kind: 'agent-task', taskId: 't1' } } } as unknown as Omit<SessionOpen, 'sequence'>
+      await expect(store.record(agentTask)).rejects.toThrow()
+      await store.record(file('intent'))
+      expect(store.page('session', { after: 0 }).items.map((open) => open.item.kind)).toEqual(['file'])
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
 })

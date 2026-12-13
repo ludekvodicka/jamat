@@ -374,4 +374,88 @@ describe('app-client-ui/shared/agentSettings', () => {
     expect('processPriority' in AgentSettings.resetAgents(value)).toBe(false)
   })
 
+  it('validates, reads, writes and resets agentLanguage while preserving unknown keys', () => {
+    const base = AgentSettings.defaultValue()
+    expect(AgentSettings.agentLanguageOf(base)).toBeUndefined()
+
+    const maxValid = 'a'.repeat(AgentSettings.agentLanguageMaxLengthConst)
+    for (const language of ['Czech', 'Čeština', 'German (formal)', 'cs-CZ', maxValid]) {
+      expect(AgentSettings.isAgentLanguage(language), language).toBe(true)
+      const withLang = AgentSettings.withAgentLanguage(base, language)
+      expect(AgentSettings.agentLanguageOf(withLang)).toBe(language)
+      expect(AgentSettings.isValid(withLang)).toBe(true)
+      expect(AgentSettings.isDamaged(withLang)).toBe(false)
+      const reports: string[] = []
+      expect(AgentSettings.coerce({ ...withLang, note: 'keep' }, (m) => reports.push(m)))
+        .toEqual({ ...withLang, note: 'keep' })
+      expect(reports).toHaveLength(0)
+    }
+
+    const cleared = AgentSettings.withAgentLanguage(AgentSettings.withAgentLanguage(base, 'Czech'), undefined)
+    expect('agentLanguage' in cleared).toBe(false)
+
+    const reset = AgentSettings.resetAgents({
+      ...AgentSettings.withAgentLanguage(base, 'Czech'),
+      future: 'keep',
+    } as unknown as AgentSettingsValue)
+    expect('agentLanguage' in reset).toBe(false)
+    expect((reset as unknown as Record<string, unknown>)['future']).toBe('keep')
+  })
+
+  it('rejects unusable agentLanguage values, reports on coerce and latches as damaged', () => {
+    const invalidValues: unknown[] = [
+      '',
+      ' ',
+      ' Czech',
+      'Czech ',
+      'a'.repeat(AgentSettings.agentLanguageMaxLengthConst + 1),
+      'Czech\nEnglish',
+      'Czech\rEnglish',
+      'Czech\tEnglish',
+      'Czech\x00',
+      'Czech\x7f',
+      'Czech"x',
+      "Czech'x",
+      'Czech<x',
+      'Czech>x',
+      'Czech|x',
+      'Czech&x',
+      'Czech^x',
+      'Czech%x',
+      7,
+      null,
+      true,
+      ['Czech'],
+    ]
+    for (const invalid of invalidValues) {
+      expect(AgentSettings.isAgentLanguage(invalid), JSON.stringify(invalid)).toBe(false)
+      const raw = { ...AgentSettings.defaultValue(), agentLanguage: invalid }
+      expect(AgentSettings.isValid(raw), JSON.stringify(invalid)).toBe(false)
+      expect(AgentSettings.isDamaged(raw), JSON.stringify(invalid)).toBe(true)
+      const reports: string[] = []
+      const coerced = AgentSettings.coerce(raw, (m) => reports.push(m))
+      expect('agentLanguage' in coerced, JSON.stringify(invalid)).toBe(false)
+      expect(reports).toHaveLength(1)
+      expect(reports[0]).toContain('agentLanguage')
+    }
+  })
+
+  it('composes the fixed language sentence and appends it at most once', () => {
+    const expected = "Write to the person in Czech; code, commits, tickets and documents follow the project's language rules."
+    expect(AgentSettings.languageSentenceOf(undefined)).toBeNull()
+    expect(AgentSettings.languageSentenceOf('')).toBeNull()
+    expect(AgentSettings.languageSentenceOf('   ')).toBeNull()
+    expect(AgentSettings.languageSentenceOf('  Czech  ')).toBe(expected)
+
+    expect(AgentSettings.appendLanguage('Do work.', undefined)).toBe('Do work.')
+    expect(AgentSettings.appendLanguage('Do work.', '   ')).toBe('Do work.')
+    expect(AgentSettings.appendLanguage('   ', 'Czech')).toBe('   ')
+    expect(AgentSettings.appendLanguage('Do work.  ', 'Czech')).toBe(`Do work. ${expected}`)
+    expect(AgentSettings.appendLanguage('Do work.\n\n', 'Czech', '\n\n')).toBe(`Do work.\n\n${expected}`)
+
+    const once = AgentSettings.appendLanguage('Do work.', 'Czech', ' ')
+    expect(AgentSettings.appendLanguage(once, 'Czech', ' ')).toBe(once)
+    expect(AgentSettings.appendLanguage(once, 'Czech', '\n\n')).toBe(once)
+  })
+
 })

@@ -31,6 +31,7 @@ export type TerminalDetection =
     path: string
     name: string
     line: number | null
+    endLine?: number
     column: number | null
     via: TerminalDetectionOrigin
     /**

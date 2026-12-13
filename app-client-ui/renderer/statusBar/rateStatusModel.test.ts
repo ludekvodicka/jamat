@@ -291,4 +291,34 @@ describe("app-client-ui/renderer/statusBar/rateStatusModel", () =>
     expect(scopedLetters).toEqual(["S", "W", "G", "3pS", "3pW"])
   })
 
+  it("draws an Antigravity session on a routed model with the route pool only, and any other one without it", () =>
+  {
+    const agy = Rates.ok([
+      { durationMinutes: 300, usedPercent: 10, resetsAt: null },
+      { durationMinutes: 10_080, usedPercent: 5, resetsAt: null },
+      { durationMinutes: 300, usedPercent: 40, resetsAt: null, model: "3p" },
+      { durationMinutes: 10_080, usedPercent: 20, resetsAt: null, model: "3p" },
+    ])
+    const snapshot: RateMonitorSnapshot = {
+      revision: 9,
+      providers: { claude: Rates.ok(), codex: { kind: "never-read" }, antigravity: agy },
+      accounts: [
+        { key: { agentId: "antigravity", accountId: "main" }, label: "Main", state: agy, estimated: null, source: "statusline" },
+        { key: { agentId: "claude", accountId: "antigravity" }, label: "Antigravity", estimated: null, source: "statusline",
+          state: Rates.ok([{ durationMinutes: 300, usedPercent: 40, resetsAt: null }, { durationMinutes: 10_080, usedPercent: 20, resetsAt: null }]) },
+      ],
+      routes: [{ key: { agentId: "claude", accountId: "antigravity" }, source: { agentId: "antigravity", accountId: "main", model: "3p" }, modelPrefix: "claude-" }],
+    }
+    const routed = RateStatusModel.readingOf(snapshot, "antigravity", Rates.nowConst, "main", "claude-opus-5-5-high")
+    expect(routed.text).toBe("S: 40% [████░░░░░░], W: 20% [██░░░░░░░░]")
+    expect(routed.name).toBe("Claude via Antigravity")
+    expect(routed.usageUrl).toBeNull()
+    const gemini = RateStatusModel.readingOf(snapshot, "antigravity", Rates.nowConst, "main", "gemini-4-neon-high")
+    expect(gemini.text).toBe("S: 10% [█░░░░░░░░░], W:  5% [█░░░░░░░░░]")
+    expect(gemini.name).toBe("Antigravity")
+    expect(RateStatusModel.readingOf(snapshot, "antigravity", Rates.nowConst).text).toBe(gemini.text)
+    expect(RateStatusModel.readingOf(snapshot, "claude", Rates.nowConst, "main", "claude-opus-5-5").text)
+      .toBe(RateStatusModel.readingOf(Rates.snapshot(Rates.ok()), "claude", Rates.nowConst).text)
+  })
+
 })

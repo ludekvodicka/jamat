@@ -37,21 +37,42 @@ export interface WorkspaceWindowsDeps {
    * behind it throws transfer tokens away and a cancelled close restores the window and not those.
    */
   explicitlyClosing: (windowId: string) => void
-  /** A key pressed in a workspace window, or one taking the focus: the person is at work in Jamat. */
   onFocusChanged?: () => void
+  /**
+   * A key, a mouse click, a scroll or a touch in a workspace window, or one taking the focus: the
+   * person is at work in Jamat. Pointer input arrives at most once per `pointerActivityMillisecondsConst`.
+   */
   onPersonActive: () => void
   report: (message: string) => void
+  /** Bounded wait for a dirty renderer to answer `fileViewer:unsaved-query`; tests may shorten it. */
+  unsavedQueryTimeoutMilliseconds?: number
+}
+
+interface PendingUnsavedQuery {
+  windowId: string
+  promise: Promise<boolean>
+  resolve: (decision: "proceed" | "stay") => void
+  timer: ReturnType<typeof setTimeout>
 }
 
 /** Registry, renderer identity and readiness for every workspace window in this process. */
 export class WorkspaceWindows
 {
+  private static readonly defaultUnsavedQueryTimeoutMillisecondsConst = 60_000
+  /** A wheel sends dozens of events a second; the attention queue counts idle time in seconds. */
+  static readonly pointerActivityMillisecondsConst = 500
+  private static readonly pointerActivityConst: ReadonlySet<string> = new Set(["mouseDown", "mouseWheel", "gestureScrollBegin", "touchStart"])
   private readonly windows = new Map<string, WorkspaceWindow>()
   private readonly senders = new Map<WebContents, string>()
   private readonly readyByWindow = new Map<string, ReadinessSignal>()
   private readonly lifecycle = new Map<string, WorkspaceWindowLifecycle>()
+  private readonly dirtyWindows = new Set<string>()
+  private readonly pendingUnsaved = new Map<string, PendingUnsavedQuery>()
+  private readonly holderClosePromptInFlight = new Set<string>()
+  private mainClosePromptInFlight = false
   private quitting = false
   private lastFocusedWindowId: string | null = null
+  private lastPointerActiveAt = Number.NEGATIVE_INFINITY
 
     private readonly context: AppContext
   private readonly store: ClientStateStore
@@ -330,8 +351,105 @@ constructor(
   beginQuit(): void
   {
     this.quitting = true
+    this.dirtyWindows.clear()
+    this.holderClosePromptInFlight.clear()
+    this.mainClosePromptInFlight = false
+    for (const [requestId, pending] of [...this.pendingUnsaved])
+    {
+      this.pendingUnsaved.delete(requestId)
+      clearTimeout(pending.timer)
+      pending.resolve("proceed")
+    }
     for (const signal of this.readyByWindow.values())
       signal.release()
+  }
+
+  setUnsavedDirty(windowId: string, dirty: boolean): void
+  {
+    if (dirty)
+      this.dirtyWindows.add(windowId)
+    else
+      this.dirtyWindows.delete(windowId)
+  }
+
+  hasUnsavedDirty(windowId?: string): boolean
+  {
+    return windowId === undefined ? this.dirtyWindows.size > 0 : this.dirtyWindows.has(windowId)
+  }
+
+  answerUnsavedQuery(windowId: string, requestId: string, decision: "proceed" | "stay"): void
+  {
+    const pending = this.pendingUnsaved.get(requestId)
+    if (!pending || pending.windowId !== windowId)
+      return
+    this.pendingUnsaved.delete(requestId)
+    clearTimeout(pending.timer)
+    if (decision === "proceed")
+      this.dirtyWindows.delete(windowId)
+    pending.resolve(decision)
+  }
+
+  async confirmUnsavedForWindow(windowId: string): Promise<boolean>
+  {
+    if (!this.dirtyWindows.has(windowId))
+      return true
+    for (const pending of this.pendingUnsaved.values())
+      if (pending.windowId === windowId)
+        return pending.promise
+    const window = this.windows.get(windowId)
+    const state = this.lifecycle.get(windowId)
+    if (!window || window.windowHandle() === null || state === "closed" || state === "loading" || state === undefined)
+    {
+      this.dirtyWindows.delete(windowId)
+      return true
+    }
+    window.focus()
+    const requestId = randomUUID()
+    let finish = (_decision: "proceed" | "stay"): void => undefined
+    const promise = new Promise<boolean>((resolve) =>
+    {
+      finish = (decision) => resolve(decision === "proceed")
+    })
+    const timeoutMs = this.deps.unsavedQueryTimeoutMilliseconds
+      ?? WorkspaceWindows.defaultUnsavedQueryTimeoutMillisecondsConst
+    const timer = setTimeout(() =>
+    {
+      if (!this.pendingUnsaved.delete(requestId))
+        return
+      this.dirtyWindows.delete(windowId)
+      this.deps.report(`Unsaved-edits check timed out for window ${windowId}; continuing`)
+      finish("proceed")
+    }, timeoutMs)
+    this.pendingUnsaved.set(requestId, { windowId, promise, resolve: finish, timer })
+    try
+    {
+      this.publishTo(windowId, "fileViewer:unsaved-query", requestId)
+    }
+    catch
+    {
+      if (this.pendingUnsaved.delete(requestId))
+      {
+        clearTimeout(timer)
+        this.dirtyWindows.delete(windowId)
+        finish("proceed")
+      }
+    }
+    return promise
+  }
+
+  async confirmUnsavedAll(): Promise<boolean>
+  {
+    const targets = [...this.dirtyWindows]
+    if (targets.length === 0)
+      return true
+    for (const windowId of targets)
+    {
+      if (!this.dirtyWindows.has(windowId))
+        continue
+      if (!await this.confirmUnsavedForWindow(windowId))
+        return false
+    }
+    return true
   }
 
   holderCount(): number
@@ -373,6 +491,8 @@ constructor(
           {
             if (input.type === "keyDown") this.deps.onPersonActive()
           })
+          // Clicks and scrolls never reach before-input-event; a mouse move is not activity.
+          window.webContents.on("input-event", (_event, input) => this.pointerInput(input.type))
           this.windowCreated(windowId, window.webContents)
         },
         onCloseRequested: (event) => this.windowCloseRequested(windowId, event),
@@ -384,6 +504,15 @@ constructor(
     workspaceWindow.create()
     this.deps.onCreated(windowId)
     return workspaceWindow
+  }
+
+  private pointerInput(type: string): void
+  {
+    if (!WorkspaceWindows.pointerActivityConst.has(type)) return
+    const now = Date.now()
+    if (now - this.lastPointerActiveAt < WorkspaceWindows.pointerActivityMillisecondsConst) return
+    this.lastPointerActiveAt = now
+    this.deps.onPersonActive()
   }
 
   private windowCreated(windowId: string, sender: WebContents): void
@@ -424,6 +553,40 @@ constructor(
     if (this.quitting)
       return
     event.preventDefault()
+    if (this.mainClosePromptInFlight)
+      return
+    if (this.hasUnsavedDirty())
+    {
+      this.mainClosePromptInFlight = true
+      void this.finishMainCloseAfterUnsaved()
+      return
+    }
+    this.continueMainClose()
+  }
+
+  private async finishMainCloseAfterUnsaved(): Promise<void>
+  {
+    let proceed = false
+    try
+    {
+      proceed = await this.confirmUnsavedAll()
+    }
+    catch (error: unknown)
+    {
+      this.deps.report(ErrorText.of(error))
+      return
+    }
+    finally
+    {
+      this.mainClosePromptInFlight = false
+    }
+    if (!proceed || this.quitting)
+      return
+    this.continueMainClose()
+  }
+
+  private continueMainClose(): void
+  {
     if (!this.beginClosing("main"))
       return
     const holderCount = this.holderCount()
@@ -455,15 +618,24 @@ constructor(
    * A holder's close is TAKEN here, and that is where its transfers are given up: the announcement
    * clears every transfer token whose source or target is this window.
    *
-   * Nothing waits between the X and the close any more. It used to: the close was prevented, the
-   * plain sessions of the window were discarded, and only then was it closed again - which is why
-   * `cancelClosing` had to be able to put the window back. Preventing a close nothing is waiting
-   * for and closing again saves the window's bounds twice, once per close event.
+   * Nothing waits between the X and the close any more when the window has no unsaved edits.
+   * Preventing a close nothing is waiting for and closing again saves the window's bounds twice,
+   * once per close event. Only a dirty holder prevents the close to ask Save / Discard / Stay while
+   * staying `ready` so a Save can complete, then re-triggers close once clean.
    */
   private holderCloseRequested(windowId: string, event: ElectronEvent): void
   {
     if (this.quitting)
       return
+    if (this.dirtyWindows.has(windowId))
+    {
+      event.preventDefault()
+      if (this.holderClosePromptInFlight.has(windowId))
+        return
+      this.holderClosePromptInFlight.add(windowId)
+      void this.finishHolderCloseAfterUnsaved(windowId)
+      return
+    }
     if (!this.beginClosing(windowId))
     {
       event.preventDefault()
@@ -472,8 +644,43 @@ constructor(
     this.deps.explicitlyClosing(windowId)
   }
 
+  private async finishHolderCloseAfterUnsaved(windowId: string): Promise<void>
+  {
+    let proceed = false
+    try
+    {
+      proceed = await this.confirmUnsavedForWindow(windowId)
+    }
+    catch (error: unknown)
+    {
+      this.deps.report(ErrorText.of(error))
+      return
+    }
+    finally
+    {
+      this.holderClosePromptInFlight.delete(windowId)
+    }
+    if (!proceed || this.quitting)
+      return
+    this.dirtyWindows.delete(windowId)
+    this.windows.get(windowId)?.windowHandle()?.close()
+  }
+
+  private resolvePendingUnsavedFor(windowId: string, decision: "proceed" | "stay"): void
+  {
+    for (const [requestId, pending] of [...this.pendingUnsaved])
+      if (pending.windowId === windowId)
+      {
+        this.pendingUnsaved.delete(requestId)
+        clearTimeout(pending.timer)
+        pending.resolve(decision)
+      }
+  }
+
   private rendererNavigated(windowId: string): void
   {
+    this.dirtyWindows.delete(windowId)
+    this.resolvePendingUnsavedFor(windowId, "proceed")
     this.deps.onRendererGone(windowId)
     const state = this.lifecycle.get(windowId)
     if (state === "loading" || state === "ready")
@@ -520,6 +727,9 @@ constructor(
 
   private windowClosed(windowId: string): void
   {
+    this.dirtyWindows.delete(windowId)
+    this.holderClosePromptInFlight.delete(windowId)
+    this.resolvePendingUnsavedFor(windowId, "proceed")
     for (const [sender, registeredWindowId] of this.senders)
       if (registeredWindowId === windowId)
         this.senders.delete(sender)

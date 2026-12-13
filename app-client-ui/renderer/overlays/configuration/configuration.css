@@ -6,18 +6,20 @@
   /* The same layer as the launcher: the shell never opens both, so they never race. */
   z-index: 1000;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: center;
-  padding-top: 10vh;
+  padding: clamp(16px, 3vh, 32px) clamp(16px, 3vw, 32px);
   background: var(--color-scrim);
 }
 .jamat-configuration__card {
   position: relative;
   display: flex;
   flex-direction: column;
-  width: min(860px, 92vw);
-  height: 76vh;
-  background: var(--color-surface-raised);
+  width: min(1280px, 94vw);
+  height: min(1000px, 92vh);
+  max-width: 100%;
+  max-height: 100%;
+  background: var(--color-background);
   border: 1px solid var(--color-border-frame);
   border-radius: var(--radius-surface);
   box-shadow: var(--shadow-overlay);
@@ -31,47 +33,127 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  background: var(--color-surface-control);
+  padding: 10px var(--space-4);
+  background: var(--color-surface-raised);
   border-bottom: 1px solid var(--color-border-hairline);
 }
 .jamat-configuration__title {
   flex: 1;
+  font-size: var(--fs-base);
   font-weight: 600;
   color: var(--color-text-1);
 }
 .jamat-configuration__close {
-  padding: 0 var(--space-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   font-size: var(--fs-title);
   line-height: 1;
   color: var(--color-text-4);
   background: none;
   border: none;
+  border-radius: var(--radius-control);
   cursor: pointer;
 }
 .jamat-configuration__close:hover {
   color: var(--color-text-1);
+  background: var(--color-surface-control);
 }
 .jamat-configuration__body {
   display: flex;
   flex: 1;
   min-height: 0;
 }
-.jamat-configuration__groups {
+.jamat-configuration__sidebar {
   display: flex;
+  flex: none;
   flex-direction: column;
-  gap: 2px;
-  width: 200px;
-  padding: var(--space-2);
-  overflow: auto;
+  width: 224px;
+  min-height: 0;
   background: var(--color-surface-sunken);
   border-right: 1px solid var(--color-border-hairline);
 }
-.jamat-configuration__group {
+.jamat-configuration__search {
+  position: relative;
   display: flex;
   align-items: center;
+  padding: 10px 10px 6px;
+}
+.jamat-configuration__search-input {
+  width: 100%;
+  padding: 5px 38px 5px 10px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--color-text-1);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+}
+.jamat-configuration__search-input::placeholder {
+  color: var(--color-text-4);
+}
+.jamat-configuration__search-input:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 1px var(--color-accent-border);
+}
+.jamat-configuration__search-hint {
+  position: absolute;
+  right: 16px;
+  padding: 1px 5px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  color: var(--color-text-4);
+  background: var(--color-surface-control);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.jamat-configuration__search-clear {
+  position: absolute;
+  right: 15px;
+  padding: 0 4px;
+  font: inherit;
+  font-size: var(--fs-secondary);
+  color: var(--color-text-4);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+.jamat-configuration__search-clear:hover {
+  color: var(--color-text-1);
+}
+.jamat-configuration__groups {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-height: 0;
+  padding: 4px 10px 14px;
+  overflow: auto;
+}
+.jamat-configuration__category {
+  margin: 12px 0 4px;
+  padding: 0 8px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--color-text-4);
+}
+.jamat-configuration__category:first-child {
+  margin-top: 4px;
+}
+.jamat-configuration__group {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-1);
-  padding: 5px var(--space-2);
+  padding: 5px 8px;
   font: inherit;
   font-size: var(--fs-secondary);
   color: var(--color-text-3);
@@ -81,20 +163,49 @@
   border-radius: var(--radius-control);
   cursor: pointer;
 }
-.jamat-configuration__group--active {
+.jamat-configuration__group:hover {
   color: var(--color-text-1);
-  background: var(--color-surface-control-hover);
-  border-color: var(--color-border-frame);
+  background: var(--color-surface-raised);
+}
+.jamat-configuration__group--parent {
+  font-weight: 600;
+  color: var(--color-text-2);
+}
+.jamat-configuration__group--active {
+  font-weight: 600;
+  color: var(--color-text-1);
+  background: var(--color-accent-tint);
+}
+.jamat-configuration__group--active::before {
+  content: "";
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: 3px;
+  background: var(--color-accent);
+  border-radius: 2px;
 }
 .jamat-configuration__dirty {
+  flex: none;
   font-size: var(--fs-chip);
   color: var(--color-attention);
 }
+.jamat-configuration__empty-search {
+  padding: var(--space-3) var(--space-2);
+  margin: 0;
+  font-size: var(--fs-secondary);
+  color: var(--color-text-4);
+}
 .jamat-configuration__pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 1;
   min-width: 0;
-  padding: var(--space-3);
-  overflow: auto;
+  min-height: 0;
+  background: var(--color-background);
+  overflow: hidden;
 }
 
 /* Inside the card, not over the whole window: a question about one tab's work is part of that
@@ -102,6 +213,7 @@
 .jamat-configuration__ask {
   position: absolute;
   inset: 0;
+  z-index: 20;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -110,9 +222,22 @@
   padding: var(--space-4);
   background: var(--color-scrim);
 }
+.jamat-configuration__ask-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 440px;
+  padding: 20px 24px;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-overlay);
+}
 .jamat-configuration__ask-text {
   margin: 0;
   font-size: var(--fs-base);
+  line-height: 1.45;
   color: var(--color-text-1);
   text-align: center;
 }
@@ -120,82 +245,151 @@
   display: flex;
   gap: var(--space-2);
 }
-/*
- * The frame's own controls, and every card's. The four cards each drew their own Save and Reset -
- * two with a padding of their own, two with none at all, so one button was a different height on
- * every other tab of one dialog. A card styles what is ITS OWN and takes the chrome from here.
- */
+
+/* Shared button chrome used across the frame and every tab. */
 .jamat-configuration__button {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 5px 12px;
   font: inherit;
   font-size: var(--fs-secondary);
+  font-weight: 500;
+  line-height: 1.3;
   color: var(--color-text-2);
-  background: var(--color-surface-control-hover);
+  background: var(--color-surface-control);
   border: 1px solid var(--color-border-frame);
   border-radius: var(--radius-control);
   cursor: pointer;
+  white-space: nowrap;
+}
+.jamat-configuration__button:hover:not(:disabled) {
+  color: var(--color-text-1);
+  background: var(--color-surface-control-hover);
+}
+.jamat-configuration__button:focus-visible {
+  outline: 1px solid var(--color-accent);
+  outline-offset: 2px;
 }
 .jamat-configuration__button:disabled {
   color: var(--color-text-5);
+  background: var(--color-surface-control);
+  border-color: var(--color-border-hairline);
   cursor: default;
 }
 .jamat-configuration__button--primary {
+  font-weight: 600;
   color: var(--color-text-1);
+  background: var(--color-accent-strong);
+  border-color: var(--color-accent-border);
+}
+.jamat-configuration__button--primary:hover:not(:disabled) {
+  background: var(--color-accent-strong);
   border-color: var(--color-accent);
 }
+.jamat-configuration__button--primary:disabled {
+  color: var(--color-text-5);
+  background: var(--color-surface-control);
+  border-color: var(--color-border-hairline);
+}
 .jamat-configuration__button--danger {
+  font-weight: 600;
   color: var(--color-danger);
+  background: var(--color-danger-tint);
+  border-color: var(--color-danger-border);
+}
+.jamat-configuration__button--danger:hover:not(:disabled) {
   border-color: var(--color-danger);
 }
-/*
- * One titled block of a screen. The rule belongs to the section that FOLLOWS another, so a screen
- * is a list of sections with nothing between them, and the first one needs no special case beyond
- * not drawing a rule above the top of the pane.
- */
+.jamat-configuration__button--ghost {
+  color: var(--color-accent);
+  background: transparent;
+  border-color: transparent;
+  padding: 3px 6px;
+}
+.jamat-configuration__button--ghost:hover:not(:disabled) {
+  background: var(--color-accent-tint);
+}
+
+/* One titled card block of a screen. */
 .jamat-configuration__section {
   display: flex;
   flex-direction: column;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
 }
-/* Frame rather than hairline: on the raised surface of this card a hairline is a rule nobody sees,
-   and being seen is the whole job of this one. */
-.jamat-configuration__section + .jamat-configuration__section {
-  padding-top: var(--space-3);
-  margin-top: var(--space-2);
-  border-top: 1px solid var(--color-border-frame);
+.jamat-configuration__section--accent {
+  border-color: var(--color-accent-border);
+  box-shadow: inset 3px 0 0 var(--color-accent);
 }
-/*
- * Brighter and heavier than anything under it, and deliberately NOT upper case: one of these
- * titles carries a project name, and a heading that rewrites the data in it is a heading that
- * lies about what the project is called.
- */
+.jamat-configuration__section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--color-border-hairline);
+}
+.jamat-configuration__section-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
 .jamat-configuration__section-title {
   margin: 0;
   font-size: var(--fs-secondary);
   font-weight: 700;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.04em;
   color: var(--color-text-1);
 }
+.jamat-configuration__section-description {
+  margin: 0;
+  font-size: var(--fs-status);
+  line-height: 1.4;
+  color: var(--color-text-4);
+}
+.jamat-configuration__section-action {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /** The row a card ends with: Reset, then Save. */
 .jamat-configuration__actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   margin-top: var(--space-2);
 }
 /** What a card says when a read or a save failed, in the one place it is said. */
 .jamat-configuration__problem {
-  padding: var(--space-2);
+  padding: var(--space-2) var(--space-3);
   margin: 0;
   font-size: var(--fs-secondary);
+  line-height: 1.45;
   color: var(--color-danger);
-  background: var(--color-surface-sunken);
-  border: 1px solid var(--color-danger);
+  background: var(--color-danger-tint);
+  border: 1px solid var(--color-danger-border);
   border-radius: var(--radius-control);
 }
-/* The children of one group, indented by the row's own inline padding rather than by a margin here:
-   the depth is a property of the node, and the frame draws any level the catalog holds. */
 .jamat-configuration__branch {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 1px;
+  margin-left: 10px;
+  padding-left: 6px;
+  border-left: 1px solid var(--color-border-hairline);
+}
+
+@media (max-width: 900px) {
+  .jamat-configuration__sidebar {
+    width: 188px;
+  }
 }

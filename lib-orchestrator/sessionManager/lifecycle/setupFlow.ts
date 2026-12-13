@@ -774,7 +774,7 @@ export class SetupFlow {
    */
   static setupProjectOf(directory: SessionDirectoryRef, worktree: SessionRecordWorktree): string | null {
     const kind = worktree.kind ?? 'git'
-    if (kind === 'git') return directory.mode === 'project' ? directory.projectPath : null
+    if (kind === 'git') return directory.mode === 'project' ? directory.cwd ?? directory.projectPath : null
     else if (kind === 'svn') return worktree.repositoryRoot
     else throw new Error(`Unknown worktree kind: ${JSON.stringify(kind satisfies never)}`)
   }

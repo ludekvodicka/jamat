@@ -69,9 +69,9 @@ describe("app-client-ui/renderer/fileViewer/fileHtmlView", () =>
       if (found === null) throw new Error("the frame is not drawn yet")
       return found
     })
-    expect(frame.getAttribute("sandbox")).to.equal("")
-    expect(frame.getAttribute("class")).to.equal("file-viewer-html")
-    expect(frame.getAttribute("srcdoc")).to.contain("<h1>Report</h1>")
+    expect(frame.getAttribute("sandbox")).toBe("")
+    expect(frame.getAttribute("class")).toBe("file-viewer-html")
+    expect(frame.getAttribute("srcdoc")).toContain("<h1>Report</h1>")
   })
 
   it("answers with a whole document the page cannot re-root or run", async () =>
@@ -82,10 +82,10 @@ describe("app-client-ui/renderer/fileViewer/fileHtmlView", () =>
       "document-1", window.appClient.fileViewer,
     )
 
-    expect(page.startsWith("<!doctype html><html")).to.equal(true)
-    expect(page).to.contain("Body")
-    expect(page).to.contain(".card{color:red}")
-    expect(page).to.not.match(/script|<base/i)
+    expect(page.startsWith("<!doctype html><html")).toBe(true)
+    expect(page).toContain("Body")
+    expect(page).toContain(".card{color:red}")
+    expect(page).not.toMatch(/script|<base/i)
   })
 
   /**
@@ -100,8 +100,8 @@ describe("app-client-ui/renderer/fileViewer/fileHtmlView", () =>
     )
 
     const base = page.indexOf(FileHtmlPage.baseStyleConst)
-    expect(base).to.be.greaterThan(-1)
-    expect(base).to.be.lessThan(page.indexOf("html{background:teal}"))
+    expect(base).toBeGreaterThan(-1)
+    expect(base).toBeLessThan(page.indexOf("html{background:teal}"))
   })
 
   /**
@@ -119,12 +119,12 @@ describe("app-client-ui/renderer/fileViewer/fileHtmlView", () =>
         "document-1", window.appClient.fileViewer,
       )
 
-      expect(asked).to.deep.equal(["document-1:pictures/plot.png", "document-1:a.png"])
-      expect(page).to.contain("src=\"jamat-v3-file://resource/resource-1\"")
-      expect(page).to.contain("src=\"data:image/png;base64,AAAA\"")
-      expect(page).to.not.contain("example.test")
-      expect(page).to.not.contain("srcset")
-      expect(page).to.not.contain("clip.mp4")
+      expect(asked).toStrictEqual(["document-1:pictures/plot.png", "document-1:a.png"])
+      expect(page).toContain("src=\"jamat-v3-file://resource/resource-1\"")
+      expect(page).toContain("src=\"data:image/png;base64,AAAA\"")
+      expect(page).not.toContain("example.test")
+      expect(page).not.toContain("srcset")
+      expect(page).not.toContain("clip.mp4")
     })
 
   it("drops the picture a refused grant left behind rather than drawing a broken one", async () =>
@@ -134,8 +134,8 @@ describe("app-client-ui/renderer/fileViewer/fileHtmlView", () =>
     const page = await FileHtmlPage.of("<body><img src=\"pictures/plot.png\" alt=\"Plot\"></body>",
       "document-1", window.appClient.fileViewer)
 
-    expect(page).to.not.contain("pictures/plot.png")
-    expect(page).to.contain("alt=\"Plot\"")
+    expect(page).not.toContain("pictures/plot.png")
+    expect(page).toContain("alt=\"Plot\"")
   })
 
   it("detects inline scripts and event handlers without mistaking static markup for scripts", () =>

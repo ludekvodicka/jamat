@@ -65,14 +65,37 @@ describe('admission', () => {
   })
   it('holds foreign sessions by title until Start anyway', () => {
     const k = kind(); k.queue = [queued(item('a'))]
-    const value = { ...input(k), foreign: [{ title: 'Manual work', directory: 'Q:/Projects' }] }
+    const value = { ...input(k), foreign: [{ sessionId: 'm1', title: 'Manual work', directory: 'Q:/Projects' }] }
     expect(admit(value).holds[0]?.hold).toBe('session Manual work works here')
     k.queue[0]!.entry.startAnyway = true
     expect(admit(value).grants).toHaveLength(1)
+  })
+  it('skips the one session a WC item excludes, and no other', () => {
+    const k = kind(); k.queue = [queued({ ...item('a'), excludeSession: 'caller' })]
+    expect(admit({ ...input(k), foreign: [{ sessionId: 'caller', title: 'Planner', directory: 'Q:/Projects' }] }).grants).toHaveLength(1)
+    expect(admit({ ...input(k), foreign: [{ sessionId: 'caller', title: 'Planner', directory: 'Q:/Projects' },
+      { sessionId: 'other', title: 'Other', directory: 'Q:/Projects' }] }).holds[0]?.hold).toBe('session Other works here')
   })
   it('balances counted attempts after every grant with configured-order ties', () => {
     const k = kind(); k.attempts = [attempt('old1', 'working'), attempt('old2', 'working')]
     k.queue = ['a', 'b', 'c'].map((key) => queued(item(key)))
     expect(admit({ ...input(k), limit: 5, agents: ['claude', 'codex'] }).grants.map((g) => g.agentId)).toEqual(['codex', 'codex', 'claude'])
+  })
+  it('holds an item with after predecessors until each predecessor has a completed attempt', () => {
+    const k = kind()
+    const dep = item('k1')
+    const next: SnapinItem = { ...item('k2'), after: ['k1'] }
+    k.queue = [queued(next)]
+    k.attempts = [attempt('k1', 'ended', 'ended')]
+    expect(admit(input(k))).toMatchObject({ grants: [], holds: [{ itemKey: 'k2', hold: 'waits for k1' }] })
+    k.attempts = [attempt('k1', 'working', 'live')]
+    expect(admit(input(k))).toMatchObject({ grants: [], holds: [{ itemKey: 'k2', hold: 'waits for k1' }] })
+    k.attempts = [attempt('k1', 'completed', 'ended')]
+    expect(admit(input(k))).toMatchObject({ grants: [{ item: { key: 'k2' } }], holds: [] })
+    // Unattempted queued predecessor uses its queued item title.
+    const titled: SnapinItem = { ...dep, title: 'Group 1' }
+    k.attempts = []
+    k.queue = [queued(titled), queued(next)]
+    expect(admit(input(k))).toMatchObject({ grants: [{ item: { key: 'k1' } }], holds: [{ itemKey: 'k2', hold: 'waits for Group 1' }] })
   })
 })

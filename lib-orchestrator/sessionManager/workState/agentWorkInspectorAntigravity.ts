@@ -12,8 +12,8 @@ import { ScreenTail } from './screenTail'
  * Follows the work-state inspector discipline: every matched pattern names the recorded live fixture
  * that admits it (`antigravity-live-working.json`, `antigravity-live-background-tasks.json`,
  * `antigravity-live-background-subagents.json`, `antigravity-live-permission-prompt.json`,
- * `antigravity-live-trust-dialog.json`, `antigravity-live-idle.json`), and only the rendered screen
- * is read for active work (never the raw ring).
+ * `antigravity-live-question.json`, `antigravity-live-trust-dialog.json`, `antigravity-live-idle.json`),
+ * and only the rendered screen is read for active work (never the raw ring).
  */
 export class AgentWorkInspectorAntigravity {
   /**

@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, fstatSync, openSync, readSync, realpathSync, statSync, writeSync } from 'node:fs'
+import { closeSync, fstatSync, ftruncateSync, openSync, readSync, realpathSync, statSync, writeSync } from 'node:fs'
 import { realpath, stat } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, parse, relative, resolve } from 'node:path'
 
@@ -12,6 +12,7 @@ import {
 } from './access/fileViewerGrantStore'
 import { FileContentNotAFileError, FileContentReader } from './content/fileContentReader'
 import { FileFormatRegistry } from './content/fileFormatRegistry'
+import { FileViewerTextEncoding } from './content/fileViewerTextEncoding'
 import { FileViewerLimits } from './fileViewerLimits'
 import { MarkdownTaskLines } from './markdownTaskLines'
 import { FileDirectoryReader } from './directory/fileDirectoryReader'
@@ -24,8 +25,11 @@ import type {
   FileViewerGrantedFile,
   FileViewerOpenResult,
   FileViewerPathResult,
+  FileViewerRelativeTextResult,
   FileViewerResource,
   FileViewerResourceResult,
+  FileViewerSaveRequest,
+  FileViewerSaveResult,
   FileViewerTextResult,
   FileViewerToggleTaskRequest,
   FileViewerToggleTaskResult,
@@ -369,6 +373,114 @@ export class FileViewer {
     }
   }
 
+  async save(ownerId: string, request: FileViewerSaveRequest): Promise<FileViewerSaveResult> {
+    const found = this.grants.document(request.documentId, ownerId)
+    if (!found.ok) return found
+    const { document, rootPath } = found.value
+    const limit = FileViewerLimits.textBytes(document.kind)
+    if (!FileViewerLimits.editable(document)) {
+      if (document.source.kind !== 'scriptLog'
+        && (document.kind.kind === 'markdown' || document.kind.kind === 'html'
+          || document.kind.kind === 'code' || document.kind.kind === 'text'
+          || document.kind.kind === 'svg')
+        && document.size !== null && document.size > limit)
+        return { ok: false, code: 'too-large', detail: `The file is ${document.size} bytes; editing is limited to ${limit} bytes` }
+      return { ok: false, code: 'not-editable', detail: 'The document is not editable' }
+    }
+    if (typeof request.baseVersion !== 'string' || typeof request.text !== 'string')
+      return { ok: false, code: 'invalid-document', detail: 'Save requires a base version and text' }
+    try {
+      const opened = await FileViewer.openContainedForWrite(rootPath, document.path)
+      if (!opened.ok) return opened
+      const handle = opened.handle
+      try {
+        const info = fstatSync(handle)
+        if (!info.isFile())
+          return { ok: false, code: 'not-editable', detail: 'The document is not a regular file' }
+        if (info.size > limit)
+          return { ok: false, code: 'too-large', detail: `The file is ${info.size} bytes; editing is limited to ${limit} bytes` }
+        const version = FileContentReader.versionOf(info.size, info.mtimeMs, info)
+        const bytes = Buffer.alloc(info.size)
+        let read = 0
+        while (read < bytes.length) {
+          const count = readSync(handle, bytes, read, bytes.length - read, read)
+          if (count === 0) {
+            const current = fstatSync(handle)
+            return {
+              ok: false,
+              code: 'conflict',
+              currentVersion: FileContentReader.versionOf(current.size, current.mtimeMs, current),
+              detail: 'The file changed while reading',
+            }
+          }
+          read += count
+        }
+        if (bytes.includes(0))
+          return { ok: false, code: 'not-editable', detail: 'The file contains NUL bytes' }
+        try { new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
+        catch { return { ok: false, code: 'not-editable', detail: 'The file is not valid UTF-8 text' } }
+        const next = FileViewerTextEncoding.apply(bytes, request.text)
+        if (next.length > limit)
+          return { ok: false, code: 'too-large', detail: `The edited text is ${next.length} bytes; editing is limited to ${limit} bytes` }
+        const afterRead = fstatSync(handle)
+        const current = statSync(document.path)
+        const afterReadVersion = FileContentReader.versionOf(afterRead.size, afterRead.mtimeMs, afterRead)
+        const pathVersion = FileContentReader.versionOf(current.size, current.mtimeMs, current)
+        if (afterReadVersion !== version || pathVersion !== version)
+          return { ok: false, code: 'conflict', currentVersion: pathVersion, detail: 'The file changed while reading' }
+        if (version !== request.baseVersion) {
+          if (next.equals(bytes)) {
+            this.grants.refreshVersion(request.documentId, ownerId, version, bytes.length)
+            return { ok: true, value: { contentVersion: version, size: bytes.length } }
+          }
+          return { ok: false, code: 'conflict', currentVersion: version, detail: 'The file changed on disk' }
+        }
+        let written = 0
+        while (written < next.length) {
+          const count = writeSync(handle, next, written, next.length - written, written)
+          if (count === 0) return { ok: false, code: 'io-error', detail: 'The file could not be written' }
+          written += count
+        }
+        ftruncateSync(handle, next.length)
+        const after = fstatSync(handle)
+        const contentVersion = FileContentReader.versionOf(after.size, after.mtimeMs, after)
+        this.grants.refreshVersion(request.documentId, ownerId, contentVersion, after.size)
+        return { ok: true, value: { contentVersion, size: after.size } }
+      }
+      finally { closeSync(handle) }
+    }
+    catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'ENOENT' || code === 'ENOTDIR')
+        return { ok: false, code: 'not-found', detail: ErrorText.of(error) }
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS')
+        return { ok: false, code: 'read-only', detail: ErrorText.of(error) }
+      return { ok: false, code: 'io-error', detail: ErrorText.of(error) }
+    }
+  }
+
+  private static async openContainedForWrite(
+    rootPath: string,
+    path: string,
+  ): Promise<{ ok: true; handle: number } | { ok: false; code: 'invalid-document'; detail: string }> {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const resolved = realpathSync(path)
+      if (!PathCompare.isInside(rootPath, resolved)
+        || PathCompare.comparable(resolved) !== PathCompare.comparable(path))
+        return { ok: false, code: 'invalid-document', detail: 'The document moved outside its grant' }
+      try { return { ok: true, handle: openSync(path, 'r+') } }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (attempt === 0 && (code === 'EBUSY' || code === 'EPERM')) {
+          await new Promise((resolveDelay) => setTimeout(resolveDelay, 50))
+          continue
+        }
+        throw error
+      }
+    }
+    throw new Error('Unreachable write-open retry exit')
+  }
+
   /**
    * Whether the granted document still matches its file, without reading a byte of it.
    *
@@ -659,6 +771,42 @@ export class FileViewer {
       }
     }
     catch (error) { return FileViewer.resourceFailure(error) }
+  }
+
+  /**
+   * The text of an SVG file the document names relatively, for a `:::diagram{src=…}` directive.
+   *
+   * The same proof as `relativeResource`, and one kind only: `svg`. The ceiling is the one a ```svg
+   * fence has, in characters, because the renderer draws this text through that same path. The byte
+   * read is bounded first at three bytes per character, the most UTF-8 spends on one UTF-16 unit.
+   */
+  async relativeText(ownerId: string, documentId: string, reference: string): Promise<FileViewerRelativeTextResult> {
+    const found = this.grants.document(documentId, ownerId)
+    if (!found.ok) return found
+    const relativePath = FileViewer.relativeReference(reference)
+    if (relativePath === null)
+      return { ok: false, code: 'invalid-reference', detail: 'Only relative local files are allowed' }
+    try {
+      const path = await realpath(resolve(dirname(found.value.document.path), relativePath))
+      if (!PathCompare.isInside(found.value.rootPath, path))
+        return { ok: false, code: 'outside-root', detail: 'The file is outside the document grant' }
+      const inspection = await this.content.inspect(path, false)
+      if (inspection.kind.kind !== 'svg')
+        return { ok: false, code: 'not-file', detail: 'The file is not an SVG drawing' }
+      const limit = FileViewerLimits.svgSourceCharacters
+      const read = await this.content.text(path, inspection.contentVersion, limit * 3)
+      if (read.kind === 'text')
+        return read.text.length > limit
+          ? { ok: false, code: 'too-large', detail: `The drawing has ${read.text.length} characters; the limit is ${limit}` }
+          : { ok: true, value: { text: read.text } }
+      else if (read.kind === 'too-large')
+        return { ok: false, code: 'too-large', detail: `The drawing is ${read.size} bytes; the limit is ${limit} characters` }
+      else if (read.kind === 'binary') return { ok: false, code: 'not-text', detail: read.detail }
+      else if (read.kind === 'missing') return { ok: false, code: 'not-found', detail: 'The file does not exist' }
+      else if (read.kind === 'changed') return { ok: false, code: 'not-file', detail: 'The file changed while it was read' }
+      else throw new Error(`Unknown file text read: ${JSON.stringify(read satisfies never)}`)
+    }
+    catch (error) { return FileViewer.failure(error, 'file', 'not-file') }
   }
 
   path(ownerId: string, documentId: string): FileViewerPathResult {

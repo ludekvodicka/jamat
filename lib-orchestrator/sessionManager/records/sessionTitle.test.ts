@@ -171,6 +171,41 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
       expect(SessionTitle.isSelectorNumber(value)).toBe(false)
   })
 
+  it('takes a dated plan, part or task id as the reference, before the legacy shapes', () => {
+    expect(SessionTitle.partsOf('281-p261208-003e.T2 - Jamat sources'))
+      .toEqual({ number: '281-p261208-003e.T2', sessionNumber: '281', reference: 'p261208-003e.T2', name: 'Jamat sources' })
+    expect(SessionTitle.partsOf('282-t261208-002e - Task'))
+      .toEqual({ number: '282-t261208-002e', sessionNumber: '282', reference: 't261208-002e', name: 'Task' })
+    expect(SessionTitle.matchesSelector(SessionTitle.partsOf('281-p261208-003e.T2 - Jamat sources'), 'p261208-003e.T2')).toBe(true)
+    expect(SessionTitle.matchesSelector(SessionTitle.partsOf('281-p261208-003e.T2 - Jamat sources'), '281')).toBe(true)
+    expect(SessionTitle.partsOf('283-p261209-001e.H1 - CVE handoff'))
+      .toEqual({ number: '283-p261209-001e.H1', sessionNumber: '283', reference: 'p261209-001e.H1', name: 'CVE handoff' })
+    expect(SessionTitle.matchesSelector(SessionTitle.partsOf('283-p261209-001e.H1 - CVE handoff'), 'p261209-001e.H1')).toBe(true)
+    for (const id of ['p261208-003e', 'p261208-003e.T2', 'p261209-001e.H2', 't261208-002e', 'p261208-1002e.T9999', 'p261208-1002e.H9999'])
+      expect([id, SessionTitle.isCustomNumber(id), SessionTitle.isSelectorNumber(`999999-999999-${id}`)]).toEqual([id, true, true])
+    expect(`999999-999999-p261208-9999e.T9999`.length).toBe(SessionTitle.numberCharactersConst)
+    expect(SessionTitle.partsOf('p261208-003 - legacy fork'))
+      .toEqual({ number: 'p261208-003', sessionNumber: '003', reference: 'p261208', name: 'legacy fork' })
+    for (const id of ['p261208-003e.T12345', 'p261208-003e.H12345', 'x261208-003e', 'p26128-003e', 'p261208-003e.U2'])
+      expect([id, SessionTitle.isCustomNumber(id)]).toEqual([id, false])
+  })
+
+  it('draws a dual-id reference behind the name and leaves every other prefix in front', () => {
+    const display = (title: string) => SessionTitle.displayOf(SessionTitle.partsOf(title))
+    expect(display('332-t261210-001e - Member directory'))
+      .toEqual({ lead: '332 - Member directory', reference: 't261210-001e' })
+    expect(display('281-p261208-003e.H2 - System articles')).toEqual({ lead: '281 - System articles', reference: 'p261208-003e.H2' })
+    expect(display('218-219-i8 - fork')).toEqual({ lead: '218-219 - fork', reference: 'i8' })
+    expect(display('218-i34')).toEqual({ lead: '218', reference: 'i34' })
+    for (const title of ['014 - plain', '014-015 - fork', 'i34 - standalone', 'i34-015 - reference fork', 'p261208-003 - legacy fork', 'no number'])
+      expect([title, display(title)]).toEqual([title, { lead: title, reference: null }])
+  })
+
+  it('reparses the prefix of an older peer that omits sessionNumber and reference', () => {
+    expect(SessionTitle.displayOf({ number: '148-F1-9', name: 'wave' })).toEqual({ lead: '148 - wave', reference: 'F1-9' })
+    expect(SessionTitle.displayOf({ number: null, name: 'untitled' })).toEqual({ lead: 'untitled', reference: null })
+  })
+
   it('collapses newlines to spaces and trims when normalizing a name', () => {
     expect(SessionTitle.normalizeName(' first\r\nsecond\n\nthird ')).toBe('first second third')
   })

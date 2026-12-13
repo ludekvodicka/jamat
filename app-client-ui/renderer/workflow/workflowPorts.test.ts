@@ -32,67 +32,45 @@ it("resumes the worker as the Resume session of the row does, and names a refuse
   expect(publishTerminalRestarted).not.toHaveBeenCalled()
 })
 
-it("settles targets per kind through sessions.resolveConflicts, forwards confirm only when asked, and prefixes later refusals and throws (D16, V4)", async () =>
+
+// D8: an agent step and Open merger name a run that is an agent task or a session; `agentTasks.openRun` opens either.
+it("opens an agent step and the merger through agentTasks.openRun, and a review run as its session tab", async () =>
 {
-  const call = vi.fn((_operation: string, _body: unknown) => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { sessionId: "w1", settled: [], left: 0 } } }))
+  const call = vi.fn((_operation: string, _body: unknown) => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { panelId: "p1" } } }))
   Object.defineProperty(window, "appClient", { configurable: true, value: { control: { call } } })
-  const ports = WorkflowPortsOf.conflictsOf("w1", () => null)
-
-  expect(await ports.resolveAll!([
-    { path: "src/a.ts", kind: "text" },
-    { path: "src/p.ts", kind: "property" },
-    { path: "src/b.ts", kind: "text" },
-  ], "take-incoming", false)).toBeNull()
-  expect(call.mock.calls).toEqual([
-    ["sessions.resolveConflicts", { session: { kind: "sessionId", sessionId: "w1" }, paths: ["src/a.ts", "src/b.ts"], kind: "text", option: "take-incoming" }],
-    ["sessions.resolveConflicts", { session: { kind: "sessionId", sessionId: "w1" }, paths: ["src/p.ts"], kind: "property", option: "take-incoming" }],
-  ])
-
-  call.mockClear()
-  call.mockResolvedValueOnce({ ok: true as const, value: { ok: true as const, value: { sessionId: "w1", settled: [], left: 1 } } })
-    .mockResolvedValueOnce({ ok: true as const, value: { ok: false as const, error: { code: "conflict", detail: "file locked", data: { sourceCode: "locked" } } } } as never)
-  expect(await ports.resolveAll!([
-    { path: "src/a.ts", kind: "text" },
-    { path: "src/b.ts", kind: "text" },
-    { path: "src/p.ts", kind: "property" },
-    { path: "docs", kind: "tree" },
-  ], "keep-mine", true)).toBe("2 settled before this. Settle failed: file locked")
-  expect(call.mock.calls).toEqual([
-    ["sessions.resolveConflicts", { session: { kind: "sessionId", sessionId: "w1" }, paths: ["src/a.ts", "src/b.ts"], kind: "text", option: "keep-mine", confirm: true }],
-    ["sessions.resolveConflicts", { session: { kind: "sessionId", sessionId: "w1" }, paths: ["src/p.ts"], kind: "property", option: "keep-mine", confirm: true }],
-  ])
-
-  call.mockClear()
-  call.mockResolvedValueOnce({ ok: true as const, value: { ok: true as const, value: { sessionId: "w1", settled: [], left: 1 } } })
-    .mockRejectedValueOnce(new Error("IPC down"))
-  expect(await ports.resolveAll!([
-    { path: "src/a.ts", kind: "text" },
-    { path: "src/p.ts", kind: "property" },
-  ], "take-incoming", false)).toBe("1 settled before this. Settle failed: IPC down")
-
-  call.mockClear()
-  call.mockRejectedValueOnce(new Error("IPC down"))
-  expect(await ports.resolveAll!([
-    { path: "src/a.ts", kind: "text" },
-  ], "take-incoming", false)).toBe("Settle failed: IPC down")
+  const reports: (string | null)[] = []
+  WorkflowPortsOf.openStep("w1", { kind: "agent", runId: "task-1" }, "Resolve the conflicts", (sentence) => reports.push(sentence))
+  WorkflowPortsOf.openStep("w1", { kind: "commit", runId: "review-1" }, "Review", (sentence) => reports.push(sentence))
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  expect(call).toHaveBeenNthCalledWith(1, "agentTasks.openRun", { taskId: "task-1" })
+  expect(call).toHaveBeenNthCalledWith(2, "tabs.open", { session: { kind: "sessionId", sessionId: "review-1" } })
+  expect(reports).toEqual([null, null])
+  const merger = { id: "open-merger" as const, label: "Open merger", primary: false, runId: "merger-1" }
+  expect(await WorkflowPortsOf.press("w1", merger, {})).toEqual({ kind: "done" })
+  expect(call).toHaveBeenLastCalledWith("agentTasks.openRun", { taskId: "merger-1" })
 })
 
-it("delegates one conflict through sessions.delegateConflict and formats refusals and errors", async () =>
+// V27: Stop agent of a resolver task cancels the task; a run no task has is stopped as the session it is.
+it("cancels an agent task on Stop agent, and stops the session when no live task has the id", async () =>
 {
-  const call = vi.fn((_operation: string, _body: unknown) => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { sessionId: "w1", path: "flows", delegatedTo: "worker" } } }))
+  const refusal = (code: string) => ({ ok: true as const, value: { ok: false as const, error: { code: code === "not-live" ? "conflict" : code, detail: `refused ${code}`,
+    data: { sourceCode: code } } } })
+  const call = vi.fn((_operation: string, _body: unknown) => Promise.resolve({ ok: true as const, value: { ok: true as const, value: { state: "cancelled" } } }) as Promise<unknown>)
   Object.defineProperty(window, "appClient", { configurable: true, value: { control: { call } } })
-  const ports = WorkflowPortsOf.conflictsOf("w1", () => null)
-
-  expect(await ports.delegateToAgent!("AppWorkerAgentUi/renderer/flows")).toBeNull()
-  expect(call).toHaveBeenLastCalledWith("sessions.delegateConflict", {
-    session: { kind: "sessionId", sessionId: "w1" }, path: "AppWorkerAgentUi/renderer/flows",
-  })
-
-  expect(await ports.delegateToAgent!("src/both.txt", "property")).toBeNull()
-  expect(call).toHaveBeenLastCalledWith("sessions.delegateConflict", {
-    session: { kind: "sessionId", sessionId: "w1" }, path: "src/both.txt", kind: "property",
-  })
-
-  call.mockRejectedValueOnce(new Error("IPC down"))
-  expect(await ports.delegateToAgent!("flows")).toBe("Let agent decide failed: IPC down")
+  const stop = { id: "stop-agent" as const, label: "Stop agent", primary: false, runId: "resolve-1",
+    command: { operation: "sessions.finalize" as const, sessionId: "resolve-1", body: { expect: "stop" as const } } }
+  expect(await WorkflowPortsOf.press("w1", stop, {})).toEqual({ kind: "done" })
+  expect(call.mock.calls).toEqual([["agentTasks.cancel", { taskId: "resolve-1" }]])
+  for (const code of ["not-found", "not-live"])
+  {
+    call.mockClear()
+    call.mockImplementationOnce(() => Promise.resolve(refusal(code)))
+    expect(await WorkflowPortsOf.press("w1", stop, {})).toEqual({ kind: "done" })
+    expect(call.mock.calls.map((entry) => entry[0])).toEqual(["agentTasks.cancel", "sessions.finalize"])
+    expect(call).toHaveBeenLastCalledWith("sessions.finalize", { session: { kind: "sessionId", sessionId: "resolve-1" }, expect: "stop" })
+  }
+  call.mockClear()
+  call.mockImplementationOnce(() => Promise.resolve(refusal("unsupported")))
+  expect(await WorkflowPortsOf.press("w1", stop, {})).toEqual({ kind: "refused", sentence: "Stop agent failed: refused unsupported" })
+  expect(call).toHaveBeenCalledTimes(1)
 })

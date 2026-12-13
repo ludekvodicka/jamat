@@ -90,7 +90,15 @@ describe('AccountsOperations', () => {
       { purpose: 'interactive' },
     ]) expect(await bench.call('accounts.pick', body)).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
     expect(await bench.call('accounts.pick', { caller: 'x'.repeat(64), purpose: 'interactive' })).toMatchObject({ ok: true })
-    expect(picks).toHaveLength(2)
+    expect(await bench.call('accounts.pick', { caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] }))
+      .toEqual({ ok: true, value: answer })
+    expect(picks[2]).toEqual({ caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'antigravity'] })
+    for (const body of [
+      { caller: 'ExampleApp', purpose: 'background', providers: [] },
+      { caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'bogus'] },
+      { caller: 'ExampleApp', purpose: 'background', providers: ['claude', 'claude'] },
+    ]) expect(await bench.call('accounts.pick', body)).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
+    expect(picks).toHaveLength(3)
     expect(bench.errors).toEqual([])
   })
 
@@ -103,10 +111,13 @@ describe('AccountsOperations', () => {
     const counts = { input: 3, output: 40, cacheRead: 600, cacheWrite: 9_000 }
     const valid = { caller: 'indexer', purpose: 'background', accountId: 'mhc-claude-1fbcc96f', models: { 'claude-opus-5-5': counts } }
     expect(await bench.call('accounts.report', valid)).toEqual({ ok: true, value: { recorded: true } })
-    expect(reports).toEqual([valid])
+    expect(await bench.call('accounts.report', { ...valid, caller: 'ExampleApp', accountId: 'main', provider: 'antigravity' }))
+      .toEqual({ ok: true, value: { recorded: true } })
+    expect(reports).toEqual([valid, { ...valid, caller: 'ExampleApp', accountId: 'main', provider: 'antigravity' }])
     for (const body of [
       { ...valid, accountId: 'a b' },
       { ...valid, purpose: 'nightly' },
+      { ...valid, provider: 'bogus' },
       { ...valid, models: {} },
       { ...valid, models: { 'claude opus': counts } },
       { ...valid, models: { m: { ...counts, input: -1 } } },
@@ -115,14 +126,15 @@ describe('AccountsOperations', () => {
       { ...valid, models: Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`m${index}`, counts])) },
       { ...valid, extra: 1 },
     ]) expect(await bench.call('accounts.report', body)).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
-    expect(reports).toHaveLength(1)
+    expect(reports).toHaveLength(2)
     expect(bench.errors).toEqual([])
   })
 
-  it('keeps accounts.pick, accounts.report and accounts.antigravity.* off the paired-computer allowlist', () => {
+  it('keeps accounts.pick, accounts.report, accounts.routes and accounts.antigravity.* off the paired-computer allowlist', () => {
     for (const op of [
       'accounts.pick',
       'accounts.report',
+      'accounts.routes',
       'accounts.antigravity.list',
       'accounts.antigravity.store',
       'accounts.antigravity.update',

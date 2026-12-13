@@ -2,6 +2,8 @@ import { appendFileSync } from 'node:fs'
 import { appendFile, link, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { QuotaRoutes } from '../agentAccounts/quotaRoutes'
+import { AntigravityUsageParser } from './antigravityUsageParser'
 import { ClaudeUsageParser } from './claudeUsageParser'
 import { CodexUsageParser } from './codexUsageParser'
 import { TokenUsageScanner } from './tokenUsageScanner'
@@ -176,5 +178,18 @@ describe('TokenUsageScanner', () => {
     const attributed = new TokenUsageScanner({ sources: [ClaudeUsageParser.source(root)], cacheFile: join(root, 'attributed.json'),
       resolveAccount: (_agent, ...args) => claude(...args), resolveProject: cwd => cwd })
     expect((await attributed.scan()).map(bucket => [bucket.accountId, bucket.input])).toEqual([['work', 7], ['main', 3]])
+  })
+  it('moves Antigravity records of a routed model to the served agent and route account, buckets and sessions alike', async () => {
+    const brain = join(root, 'brain/conversation/.system_generated/logs')
+    await mkdir(brain, { recursive: true })
+    const step = (index: number, model: string, input: number) => JSON.stringify({ type: 'PLANNER_RESPONSE', step_index: index,
+      created_at: new Date(at).toISOString(), model, input_tokens: input }) + '\n'
+    await writeFile(join(brain, 'transcript.jsonl'), step(1, 'gemini-4-neon-high', 5) + step(2, 'claude-opus-5-5-high', 7))
+    const routed = new TokenUsageScanner({ sources: [AntigravityUsageParser.source(root)], cacheFile: join(root, 'routed.json'),
+      resolveAccount: () => 'main', resolveProject: cwd => cwd, attribute: QuotaRoutes.tokenAttributionOf })
+    expect((await routed.scan()).map(bucket => [bucket.agentId, bucket.accountId, bucket.input]).sort())
+      .toEqual([['antigravity', 'main', 5], ['claude', 'antigravity', 7]])
+    expect([...routed.sessions()].map(bucket => [bucket.agentId, bucket.nativeId, bucket.input]).sort())
+      .toEqual([['antigravity', 'conversation', 5], ['claude', 'conversation', 7]])
   })
 })

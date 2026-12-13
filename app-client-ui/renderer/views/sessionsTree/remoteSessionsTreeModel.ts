@@ -1,3 +1,4 @@
+import type { AgentTaskInfo } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type { RemoteTaskListing } from "../../../../lib-orchestrator/remoteControl/remoteTaskApi.types"
 import { SessionsGroupsState } from "../../../shared/sessionsGroupsState"
 import { TerminalTargetCodec } from "../../../shared/terminalTarget"
@@ -48,6 +49,8 @@ export class RemoteSessionsTreeModel
     commitOpen: ReadonlySet<string> = new Set(),
     /** Local session ids and remote target keys with uncommitted files, as `UncommittedStore.withRemote` merges them. */
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>> = {},
+    /** Each peer's agent tasks by parent session id, as `RemoteSessionTasksStore.agentTasks` reads them. */
+    agentTasks: ReadonlyMap<string, ReadonlyMap<string, readonly AgentTaskInfo[]>> = new Map(),
   ): RemoteSessionsSections
   {
     const next = new Map<string, TreeResult>()
@@ -60,6 +63,7 @@ export class RemoteSessionsTreeModel
       tasks,
       commitOpen,
       uncommitted,
+      agentTasks,
     )
     const inbound = RemoteSessionsTreeModel.inbound(
       remote.inbound,
@@ -83,6 +87,7 @@ export class RemoteSessionsTreeModel
     tasks: ReadonlyMap<string, RemoteTaskListing>,
     commitOpen: ReadonlySet<string>,
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>>,
+    agentTasks: ReadonlyMap<string, ReadonlyMap<string, readonly AgentTaskInfo[]>>,
   ): readonly RemoteSessionsComputerTree[]
   {
     const computers = new Map<string, RemoteSessionsComputerTree>()
@@ -123,6 +128,7 @@ export class RemoteSessionsTreeModel
         commitOpen,
         listings,
         uncommitted,
+        RemoteSessionsTreeModel.agentTasksOf(entry, agentTasks),
       )
       next.set(key, tree)
       if (tree.nodes.length === 0) continue
@@ -248,6 +254,20 @@ export class RemoteSessionsTreeModel
       }))
       .sort((left, right) => left.label.localeCompare(right.label)
         || left.remoteComputerId.localeCompare(right.remoteComputerId))
+  }
+
+  /**
+   * A task row needs the peer's grant (D17): a held reading of a peer that no longer lists it draws
+   * nothing. A task handed to a terminal is that session of the peer from then on, whether or not
+   * this window selected it, so its row goes once `sessions.list` names the id.
+   */
+  private static agentTasksOf(entry: RemoteOutboundEndpointDto, agentTasks: ReadonlyMap<string, ReadonlyMap<string, readonly AgentTaskInfo[]>>)
+    : ReadonlyMap<string, readonly AgentTaskInfo[]> | undefined
+  {
+    const held = agentTasks.get(entry.remoteEndpointId)
+    if (held === undefined || !entry.optionalOperations?.includes("agentTasks.list")) return undefined
+    const sessions = new Set(entry.sessions?.sessions.map((session) => session.sessionId) ?? [])
+    return new Map([...held].map(([parentId, tasks]) => [parentId, tasks.filter((task) => !sessions.has(task.taskId))]))
   }
 
   private static endpointLabel(entry: RemoteOutboundEndpointDto): string

@@ -1,8 +1,13 @@
-import { waitFor } from "@testing-library/react"
+import { act, cleanup, render, waitFor } from "@testing-library/react"
+import { createElement, useEffect } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { RemoteConnectionsSnapshot } from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import type { RemoteFileRequest } from "../../../../lib-orchestrator/remoteControl/remoteContentApi.types"
+import { FileViewerLimits } from "../../../../lib-orchestrator/fileViewer/fileViewerLimits"
 import type { SessionInfo, SessionWorkflowAction, SessionsSnapshot } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { UnsavedEditsContext, UnsavedEditsRegistry } from "../../fileViewer/unsavedEditsRegistry"
 import { SnapshotStore } from "../../ipc/snapshotStore"
+import { SessionContentPanel } from "./sessionContentPanel"
 import { SessionWorkspaceProviders } from "./sessionWorkspaceProviders"
 
 const target = { kind: "remote", remoteEndpointId: "peer", sessionId: "session" } as const
@@ -17,20 +22,32 @@ function fixture()
   let session = info("First")
   let legacy = false
   let status = "connected"
+  let optionalOperations: string[] | undefined
+  let peerSessions: Array<{ sessionId: string }> = [{ sessionId: "session" }]
   const readView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { revision: 1, session: structuredClone(session) } } }))
   const pressAction = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
   const closeView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
   const openView = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: { viewId: epoch, epoch, viewerId: epoch, sessionId: "session" } } }))
-  vi.stubGlobal("appClient", { remote: { readView, pressAction, closeView, openView } })
+  const selectSession = vi.fn(() => Promise.resolve({ ok: true, value: { ok: true, value: null } }))
+  const openSessionTask = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
+  const openSessionActions = vi.fn(() => Promise.resolve({ ok: true, value: undefined }))
+  vi.stubGlobal("appClient", {
+    remote: { readView, pressAction, closeView, openView, selectSession },
+    tabs: { openSessionTask, openSessionActions },
+  })
   const remote = new SnapshotStore<RemoteConnectionsSnapshot>("fixture", {
     read: () => Promise.resolve({ ok: true, value: { revision: serial, inbound: [], outbound: [{ remoteEndpointId: "peer", status, connectionId: epoch,
       workspaceCapabilities: legacy ? [] : ["session-workspace.read", "session-workspace.views", "session-workspace.actions", "session-workspace.files", "session-workspace.tasks"],
-      sessions: { revision: 1, sessions: [{ sessionId: "session" }] } as SessionsSnapshot,
+      ...(optionalOperations === undefined ? {} : { optionalOperations }),
+      sessions: { revision: 1, sessions: peerSessions } as SessionsSnapshot,
     }] } as unknown as RemoteConnectionsSnapshot }), subscribe: () => () => {}, reportError: vi.fn(),
   })
-  return { remote, readView, pressAction, closeView, openView,
+  return { remote, readView, pressAction, closeView, openView, selectSession, openSessionTask, openSessionActions,
     change: () => { epoch = "two"; serial++; session = info("Second"); remote.refresh() },
     legacy: () => { legacy = true; serial++; remote.refresh() },
+    setOptionalOperations: (operations: string[] | undefined) => { optionalOperations = operations; serial++; remote.refresh() },
+    setPeerSessions: (sessions: Array<{ sessionId: string }>) => { peerSessions = sessions; serial++; remote.refresh() },
+    setSession: (next: SessionInfo) => { session = next },
     /** The order the gateway reports a redial in: the new connection id first, `connected` after it. */
     redial: (next: "connecting" | "connected") => { epoch = "two"; status = next; serial++; remote.refresh() },
   }
@@ -38,7 +55,7 @@ function fixture()
 
 describe("remote workspace composition", () =>
 {
-  afterEach(() => vi.unstubAllGlobals())
+  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
   it.each(["timeout", "unavailable", "forbidden"] as const)("retains %s when opening a review view fails", async (code) =>
   {
     const f = fixture(), stop = f.remote.start()
@@ -168,6 +185,95 @@ describe("remote workspace composition", () =>
     stopRemote()
   })
 
+  it("gates agentTasks on agentTasks.read, keeps the same ports across equal operations, and rebuilds on change", async () =>
+  {
+    const f = fixture(), stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
+    try
+    {
+      expect(workspace.agentTasks).toBeNull()
+
+      f.setOptionalOperations(["agentTasks.read"])
+      await waitFor(() => expect(f.remote.current().snapshot!.revision).toBe(2))
+      const first = workspace.agentTasks
+      expect(first).not.toBeNull()
+      expect(first!.cancel).toBeUndefined()
+
+      f.setOptionalOperations(["agentTasks.read"])
+      await waitFor(() => expect(f.remote.current().snapshot!.revision).toBe(3))
+      expect(workspace.agentTasks).toBe(first)
+
+      f.setOptionalOperations(["agentTasks.read", "agentTasks.cancel"])
+      await waitFor(() => expect(f.remote.current().snapshot!.revision).toBe(4))
+      const rebuilt = workspace.agentTasks
+      expect(rebuilt).not.toBeNull()
+      expect(rebuilt).not.toBe(first)
+      expect(rebuilt!.cancel).toBeDefined()
+
+      f.setOptionalOperations([])
+      await waitFor(() => expect(f.remote.current().snapshot!.revision).toBe(5))
+      expect(workspace.agentTasks).toBeNull()
+    }
+    finally { workspace.dispose(); stopRemote() }
+  })
+
+  it("routes remote agent steps and open-merger to openSessionTask unless runId is a peer session or agentTasks is null", async () =>
+  {
+    const f = fixture()
+    const mergerTaskAction = { id: "open-merger", runId: "task-1" } as SessionWorkflowAction
+    const mergerSessionAction = { id: "open-merger", runId: "peer-session" } as SessionWorkflowAction
+    f.setSession({ sessionId: "session", actions: { sections: [{ workflowId: "workflow", summary: "Merging", actions: [mergerTaskAction, mergerSessionAction] }] } } as SessionInfo)
+    f.setPeerSessions([{ sessionId: "session" }, { sessionId: "peer-session" }])
+    f.setOptionalOperations(["agentTasks.read"])
+    const stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
+    const stopWorkspace = workspace.start()
+    const stopSessions = workspace.sessions!.start()
+    await waitFor(() => expect(workspace.sessions!.current().snapshot?.sessions[0]?.actions?.sections[0].actions).toHaveLength(2))
+    const actions = workspace.sessions!.current().snapshot!.sessions[0].actions!.sections[0].actions
+    const report = vi.fn()
+    const ports = workspace.actions(report, () => null)
+    try
+    {
+      // Agent task id not in peer sessions routes to openSessionTask.
+      ports.openStep({ kind: "agent", runId: "task-1" }, "Conflict merger")
+      await waitFor(() => expect(report).toHaveBeenCalledWith(null))
+      expect(f.openSessionTask).toHaveBeenCalledWith(target, { kind: "agent-task", taskId: "task-1" }, "Conflict merger")
+      expect(await ports.press(actions[0], {})).toEqual({ kind: "done" })
+      expect(f.openSessionTask).toHaveBeenLastCalledWith(target, { kind: "agent-task", taskId: "task-1" }, "Merger")
+      expect(f.selectSession).not.toHaveBeenCalled()
+      expect(f.openSessionActions).not.toHaveBeenCalled()
+
+      // A runId already present in peer sessions falls back to selectSession + openSessionActions.
+      f.openSessionTask.mockClear()
+      report.mockClear()
+      ports.openStep({ kind: "agent", runId: "peer-session" }, "Conflict merger")
+      await waitFor(() => expect(report).toHaveBeenCalledWith(null))
+      expect(f.selectSession).toHaveBeenCalledWith("peer", "peer-session")
+      expect(f.openSessionActions).toHaveBeenCalledWith({ ...target, sessionId: "peer-session" })
+      expect(await ports.press(actions[1], {})).toEqual({ kind: "done" })
+      expect(f.openSessionTask).not.toHaveBeenCalled()
+
+      // Without agentTasks.read, task ids also fall back to selectSession + openSessionActions.
+      f.selectSession.mockClear()
+      f.openSessionActions.mockClear()
+      report.mockClear()
+      f.setOptionalOperations([])
+      await waitFor(() => expect(workspace.agentTasks).toBeNull())
+      ports.openStep({ kind: "agent", runId: "task-1" }, "Conflict merger")
+      await waitFor(() => expect(report).toHaveBeenCalledWith(null))
+      expect(f.selectSession).toHaveBeenCalledWith("peer", "task-1")
+      expect(f.openSessionActions).toHaveBeenCalledWith({ ...target, sessionId: "task-1" })
+      expect(await ports.press(actions[0], {})).toEqual({ kind: "done" })
+      expect(f.selectSession).toHaveBeenCalledTimes(2)
+      expect(f.openSessionActions).toHaveBeenCalledTimes(2)
+      expect(f.openSessionTask).not.toHaveBeenCalled()
+    }
+    finally { stopSessions(); stopWorkspace(); stopRemote() }
+  })
+
 })
 
 
@@ -190,4 +296,177 @@ it("opens a shared source review from the remote sidebar without the local commi
   expect(requestReviews).toHaveBeenCalledWith("peer", "one", { kind: "create", vcs: "svn", openId: expect.any(String) as unknown })
   expect(local).not.toHaveBeenCalled()
   workspace.dispose(); stop()
+})
+
+describe("remote file editing capability and reconnect survival (U7, V11, V22)", () =>
+{
+  afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+
+  function paged(value: unknown)
+  {
+    const bytes = Buffer.from(JSON.stringify(value))
+    return Promise.resolve({ ok: true, value: { ok: true, value: { transferId: "t", version: "p", offset: 0, totalBytes: bytes.length, base64: bytes.toString("base64") } } })
+  }
+
+  it("gates viewer.save dynamically on session-workspace.edit and provides the disabled reason without it", async () =>
+  {
+    const f = fixture(), stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
+    try
+    {
+      // Default fixture lacks session-workspace.edit.
+      expect(workspace.files).not.toBeNull()
+      expect(workspace.files!.viewer.save).toBeUndefined()
+      expect(workspace.files!.viewer.saveDisabledReason).toBe("The source PC does not support editing")
+      expect(workspace.files!.viewer.saveLimitBytes).toBe(FileViewerLimits.remoteSaveBytes)
+
+      // Adding session-workspace.edit exposes save dynamically and clears saveDisabledReason.
+      f.remote.current().snapshot!.outbound[0].workspaceCapabilities = [
+        ...f.remote.current().snapshot!.outbound[0].workspaceCapabilities!,
+        "session-workspace.edit",
+      ]
+      expect(workspace.files!.viewer.save).toBeTypeOf("function")
+      expect(workspace.files!.viewer.saveDisabledReason).toBeUndefined()
+      expect(workspace.files!.viewer.saveLimitBytes).toBe(FileViewerLimits.remoteSaveBytes)
+    }
+    finally { workspace.dispose(); stopRemote() }
+  })
+
+  it("re-restores the document source on the fresh view after reconnect while sending the original baseVersion (V22)", async () =>
+  {
+    const f = fixture(), stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const capabilities = [
+      ...f.remote.current().snapshot!.outbound[0].workspaceCapabilities!,
+      "session-workspace.edit",
+    ] as NonNullable<RemoteConnectionsSnapshot["outbound"][number]["workspaceCapabilities"]>
+    f.remote.current().snapshot!.outbound[0].workspaceCapabilities = capabilities
+    const source = { kind: "workspace" as const, sessionId: "session", path: "C:/repo/note.md" }
+    let restoredCount = 0
+    const requestFiles = vi.fn((_endpoint: string, viewId: string, request: RemoteFileRequest) =>
+    {
+      if (request.kind === "restore")
+      {
+        restoredCount += 1
+        return paged({
+          ok: true,
+          value: {
+            documentId: `doc-${viewId}-${restoredCount}`,
+            documentKey: "k-note",
+            source,
+            path: source.path,
+            name: "note.md",
+            size: 12,
+            contentVersion: viewId === "one" ? "v1" : "v2-disk",
+            kind: { kind: "markdown", flavor: "markdown" },
+            modes: ["rendered", "raw"],
+          },
+        })
+      }
+      if (request.kind === "save")
+      {
+        if (request.baseVersion === "v1")
+          return paged({ ok: false, code: "conflict", currentVersion: "v2-disk", detail: "The file changed on disk" })
+        return paged({ ok: true, value: { contentVersion: "v3", size: request.text.length } })
+      }
+      return paged(null)
+    })
+    Object.assign(window.appClient.remote, { requestFiles, readFilePage: vi.fn() })
+    const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
+    const stopWorkspace = workspace.start()
+    try
+    {
+      const heldFiles = workspace.files!
+      const opened = await heldFiles.viewer.restore(source, true)
+      expect(opened.ok && opened.value.ok).toBe(true)
+      const originalDocId = opened.ok && opened.value.ok ? opened.value.value.documentId : ""
+
+      // Disconnect: held save returns offline error without losing state.
+      f.redial("connecting")
+      await waitFor(() => expect(f.remote.current().snapshot!.outbound[0].status).toBe("connecting"))
+      f.remote.current().snapshot!.outbound[0].workspaceCapabilities = capabilities
+      const offline = await heldFiles.viewer.save!({ documentId: originalDocId, baseVersion: "v1", text: "edited offline" })
+      expect(offline.ok).toBe(false)
+      if (!offline.ok) expect(offline.error).toContain("offline")
+
+      // Reconnect on epoch "two": held save re-restores on view "two" and sends original baseVersion "v1" (D5 conflict!).
+      f.redial("connected")
+      await waitFor(() => expect(f.remote.current().snapshot!.outbound[0].status).toBe("connected"))
+      f.remote.current().snapshot!.outbound[0].workspaceCapabilities = capabilities
+      const afterReconnect = await heldFiles.viewer.save!({ documentId: originalDocId, baseVersion: "v1", text: "edited offline" })
+      expect(afterReconnect).toEqual({ ok: true, value: { ok: false, code: "conflict", currentVersion: "v2-disk", detail: "The file changed on disk" } })
+      expect(requestFiles).toHaveBeenCalledWith("peer", "two", { kind: "restore", source, supportsDiff: true })
+      expect(requestFiles).toHaveBeenCalledWith("peer", "two", {
+        kind: "save",
+        documentId: "doc-two-2",
+        baseVersion: "v1",
+        text: "edited offline",
+      })
+
+      // Overwrite sends currentVersion "v2-disk" reusing the rebound documentId without another restore.
+      const callsBeforeOverwrite = requestFiles.mock.calls.length
+      const overwritten = await heldFiles.viewer.save!({ documentId: originalDocId, baseVersion: "v2-disk", text: "edited offline" })
+      expect(overwritten).toEqual({ ok: true, value: { ok: true, value: { contentVersion: "v3", size: "edited offline".length } } })
+      expect(requestFiles).toHaveBeenCalledTimes(callsBeforeOverwrite + 1)
+      expect(requestFiles).toHaveBeenLastCalledWith("peer", "two", {
+        kind: "save",
+        documentId: "doc-two-2",
+        baseVersion: "v2-disk",
+        text: "edited offline",
+      })
+    }
+    finally { stopWorkspace(); stopRemote() }
+  })
+
+  it("suppresses SessionContentPanel remount while dirty across disconnect/reconnect and catches up when clean (V22)", async () =>
+  {
+    const f = fixture(), stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const registry = new UnsavedEditsRegistry()
+    let mounts = 0
+    function Probe()
+    {
+      useEffect(() => { mounts += 1 }, [])
+      return createElement("span", null, "editor")
+    }
+    const view = render(
+      createElement(
+        UnsavedEditsContext.Provider,
+        { value: registry },
+        createElement(SessionContentPanel, {
+          panelId: "panel-1",
+          params: { sessionId: "session", target },
+          remote: f.remote,
+          children: () => createElement(Probe),
+        }),
+      ),
+    )
+    try
+    {
+      await waitFor(() => expect(mounts).toBe(1))
+      let unregister!: () => void
+      act(() =>
+      {
+        unregister = registry.register("panel-1:doc", {
+          panelId: "panel-1",
+          documentKey: "doc",
+          title: "note.md",
+          save: () => Promise.resolve(true),
+        })
+      })
+
+      // Disconnect and reconnect while dirty: child stays mounted with mount count = 1.
+      f.redial("connecting")
+      await waitFor(() => expect(f.remote.current().snapshot!.outbound[0].status).toBe("connecting"))
+      f.redial("connected")
+      await waitFor(() => expect(f.remote.current().snapshot!.outbound[0].status).toBe("connected"))
+      expect(mounts).toBe(1)
+
+      // Once clean, SessionContentPanel catches up to the fresh revision and remounts cleanly.
+      act(() => { unregister() })
+      await waitFor(() => expect(mounts).toBe(2))
+    }
+    finally { view.unmount(); stopRemote() }
+  })
 })

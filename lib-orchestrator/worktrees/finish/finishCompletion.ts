@@ -12,10 +12,11 @@ import type { SessionRecord } from '../../sessionManager/worktreeSessionRecords'
 import { SessionWorkingDirectory } from '../../sessionManager/sessionWorkingDirectory'
 import { PathCompare } from '../../shared/pathCompare'
 import { WorktreePublication } from '../worktreePublication'
+import type { FinishEnding } from '../worktreeExecution'
 import type { WorktreeLifecycle } from '../worktreeState'
 
 export class FinishCompletion {
-  private readonly deps: Pick<FinishDriverDeps, 'changed' | 'ended' | 'landedDue' | 'now' | 'proposalsSpent' | 'records' | 'removal' | 'results' | 'steps' | 'stop' | 'stopRun' | 'awaitExit' | 'svn'>
+  private readonly deps: Pick<FinishDriverDeps, 'changed' | 'ended' | 'landedDue' | 'now' | 'proposalsSpent' | 'records' | 'removal' | 'results' | 'steps' | 'stop' | 'stopRun' | 'awaitExit' | 'svn' | 'helperTasksOf'>
   private readonly state: Pick<FinishState, 'write' | 'wait'>
   private readonly endings = new Map<string, SvnFinishWorktreeResult>()
   private readonly stopHelper: (record: SessionRecord) => Promise<void>
@@ -55,9 +56,9 @@ export class FinishCompletion {
   }
 
   /**
-   * Solve with agent opens a helper agent of the worker in the worktree. It is the Finish's own and
-   * holds the worktree as the worker does, so it stops with the worker; a removal that waited for it
-   * stops it on Try again (worker-agent 031).
+   * Solve with agent starts a helper task of the worker in the worktree, and its Open in terminal a
+   * helper session. Each is the Finish's own and holds the worktree as the worker does, so it stops
+   * with the worker; a removal that waited for it stops it on Try again (worker-agent 031).
    */
   private async stopHelpers(sessionId: string): Promise<boolean> {
     const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
@@ -74,6 +75,11 @@ export class FinishCompletion {
         await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The helper session ${helper.title} (${helper.sessionId}) has not exited yet.`)
         return false
       }
+    }
+    for (const task of this.deps.helperTasksOf?.(sessionId) ?? []) {
+      if (await this.deps.stopRun(task.taskId)) continue
+      await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The helper task ${task.title} (${task.taskId}) did not stop.`)
+      return false
     }
     return true
   }
@@ -131,16 +137,70 @@ export class FinishCompletion {
       main: latest.worktreeOutcome?.main ?? 'none', worktree: removal, lines, at: this.deps.now(), labelled: evidence } }))
     if (published) this.deps.landedDue(main)
     if (waiting || explicit === 'kept') return
+    const ending: FinishEnding = action.ending ?? 'remove'
+    const continuing = ending === 'continue' && (result === 'committed' || result === 'partial') && main !== ''
     await this.deps.records.update(sessionId, (latest) => {
-      const next = { ...latest, svnAction: latest.svnAction?.kind === 'update-main' ? latest.svnAction : undefined,
+      const next: SessionRecord = { ...latest, svnAction: latest.svnAction?.kind === 'update-main' ? latest.svnAction : undefined,
         worktreeLifecycle: { ...latest.worktreeLifecycle!, version: latest.worktreeLifecycle!.version + 1,
-          phase: state.purpose === 'discard' ? 'removed' as const : 'landed' as const, step: undefined, wait: undefined } }
+          phase: state.purpose === 'discard' ? 'removed' as const : 'landed' as const, step: undefined, wait: undefined },
+        ...continuing ? {
+          continuation: {
+            actionId: state.actionId!,
+            revisions: [...new Set(evidence.map((entry) => entry.revision))],
+            worktreePath: action.root,
+            ownerDir: main,
+            mainDir: FinishCompletion.mainDirOf(latest, main),
+            step: 'awaiting-update' as const,
+          },
+        } : {} }
       return latest.retiredWorktree === undefined || evidence.length === 0 ? next : LandedRows.retiredOf(next, main, evidence)
     })
     this.endings.set(sessionId, removal)
     this.endings.set(state.actionId!, removal)
-    if (result === 'committed') this.deps.proposalsSpent(sessionId, [action.root, ...action.roots?.map((root) => root.path) ?? []])
-    if (!published) this.deps.ended(sessionId)
+    if (result === 'committed' || result === 'partial')
+      this.deps.proposalsSpent(sessionId, { roots: FinishCompletion.spentOf(action, evidence), proven: result === 'committed', ...continuing ? { ending } : {} })
+    if (!published && !continuing) this.deps.ended(sessionId)
+  }
+
+  private static mainDirOf(record: SessionRecord, ownerDir: string): string {
+    switch (record.directory.mode) {
+      case 'project': {
+        const start = record.directory.cwd ?? record.directory.projectPath
+        return PathCompare.isInside(ownerDir, start) ? start : ownerDir
+      }
+      case 'adHoc': return PathCompare.isInside(ownerDir, record.directory.path) ? record.directory.path : ownerDir
+      case 'default': return ownerDir
+      default: throw new Error(`Unknown session directory mode: ${JSON.stringify(record.directory satisfies never)}`)
+    }
+  }
+
+  /**
+   * The result of a publication approved with the worktree kept: what stays in the worktree is read
+   * now, as a removal would read it. Its proposal is spent, so the next Finish asks for a new message.
+   */
+  async recordKept(sessionId: string): Promise<void> {
+    await this.observeRemaining(sessionId)
+    await this.recordResult(sessionId, 'kept')
+    const action = this.deps.records.get(sessionId)?.worktreeLifecycle?.execution
+    if (action !== undefined && action.evidence.length > 0)
+      this.deps.proposalsSpent(sessionId, { roots: FinishCompletion.spentOf(action, action.evidence), proven: true })
+  }
+
+  /**
+   * Each reviewed root once, with the revisions its repository received; without roots the worktree
+   * root has every revision. Only revisions pass through: what a proposal does with them is the client's.
+   */
+  static spentOf(action: { root: string; roots?: readonly { path: string; bounds?: { repository: string } }[] },
+    evidence: readonly SvnLabelledRevision[]): { scopeRoot: string; revisions: string[] }[] {
+    const revisionsOf = (rows: readonly SvnLabelledRevision[]): string[] => [...new Set(rows.map((row) => String(row.revision)))]
+    if (action.roots === undefined || action.roots.length === 0) return [{ scopeRoot: action.root, revisions: revisionsOf(evidence) }]
+    const spent: { scopeRoot: string; revisions: string[] }[] = []
+    for (const root of [...action.roots, { path: action.root }]) {
+      if (spent.some((entry) => PathCompare.comparable(entry.scopeRoot) === PathCompare.comparable(root.path))) continue
+      const repository = 'bounds' in root ? root.bounds?.repository : undefined
+      spent.push({ scopeRoot: root.path, revisions: repository === undefined ? [] : revisionsOf(evidence.filter((row) => row.repository === repository)) })
+    }
+    return spent
   }
 
   endingOf(id: string): SvnFinishWorktreeResult | null { return this.endings.get(id) ?? null }

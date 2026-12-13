@@ -87,11 +87,12 @@ export class SvnUpdateTargets {
     for (let path = target.path; dirname(path) !== path; path = dirname(path))
       if ((await lstat(path)).isSymbolicLink()) throw new Error(`Update target crosses a link: ${path}`)
     const info = await this.localInfo(target)
-    if (info.url !== target.url || info.repository !== target.repository || info.kind !== target.kind || revision && info.revision !== target.revision)
+    const reached = target.pinned ? info.revision === target.revision : info.revision >= target.revision
+    if (info.url !== target.url || info.repository !== target.repository || info.kind !== target.kind || revision && !reached)
       throw new Error(`Update did not reach the expected URL and r${target.revision}: ${target.path}`)
     if (revision && target.kind === 'dir') {
       const status = await this.run(target.path, ['status', '-v', '--xml', '--ignore-externals', '--', '.'])
-      const skipped = SvnWorktreeEvidence.updateProblems(status, target.path, target.revision)
+      const skipped = SvnWorktreeEvidence.updateProblems(status, target.path, target.revision, target.pinned)
         .filter((path) => !older.some((conflicted) => PathCompare.isInside(conflicted, resolve(target.path, path))))
       if (skipped.length > 0) throw new Error(`Update left skipped or switched paths in ${target.path}: ${skipped.join(', ')}`)
     }

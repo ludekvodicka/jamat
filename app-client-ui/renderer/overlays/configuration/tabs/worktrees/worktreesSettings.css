@@ -1,97 +1,149 @@
-.jamat-configuration-worktrees {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
+.jamat-configuration-worktrees__select {
+  width: min(260px, 100%);
 }
+
+.jamat-configuration-worktrees__prompt {
+  font-family: var(--font-ui);
+}
+
+.jamat-configuration-worktrees__setup {
+  font-family: var(--font-mono);
+}
+
 .jamat-configuration-worktrees__note {
   margin: 0;
   font-size: var(--fs-secondary);
+  line-height: 1.45;
   color: var(--color-text-4);
 }
+
+.jamat-configuration-worktrees__note code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  color: var(--color-text-2);
+  background: var(--color-surface-sunken);
+  border-radius: 3px;
+}
+
+.jamat-configuration-worktrees__details {
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-surface);
+  overflow: hidden;
+}
+
+.jamat-configuration-worktrees__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 10px var(--space-4);
+  font-size: var(--fs-secondary);
+  font-weight: 600;
+  color: var(--color-text-2);
+  list-style: none;
+  cursor: pointer;
+}
+
+.jamat-configuration-worktrees__summary::-webkit-details-marker {
+  display: none;
+}
+
+.jamat-configuration-worktrees__summary::before {
+  content: "▸ ";
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-worktrees__details[open] > .jamat-configuration-worktrees__summary::before {
+  content: "▾ ";
+}
+
+.jamat-configuration-worktrees__summary:hover {
+  color: var(--color-text-1);
+  background: var(--color-surface-control);
+}
+
+.jamat-configuration-worktrees__summary-meta {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  font-weight: 400;
+  color: var(--color-text-4);
+}
+
+.jamat-configuration-worktrees__reference {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--color-border-hairline);
+}
+
 .jamat-configuration-worktrees__tiers {
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: 0;
+  gap: 6px;
+  padding-left: 20px;
   margin: 0;
-  list-style: none;
-  counter-reset: tier;
-}
-.jamat-configuration-worktrees__tiers li {
-  display: flex;
-  gap: var(--space-2);
-  color: var(--color-text-2);
-}
-.jamat-configuration-worktrees__tiers li::before {
-  color: var(--color-text-5);
-  content: counter(tier);
-  counter-increment: tier;
-}
-.jamat-configuration-worktrees__tiers span {
   font-size: var(--fs-secondary);
+  color: var(--color-text-1);
+}
+
+.jamat-configuration-worktrees__tiers li span {
+  margin-left: var(--space-2);
   color: var(--color-text-4);
 }
-/* Wide content scrolls inside its own box rather than widening the settings pane. */
+
+.jamat-configuration-worktrees__tiers code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
+  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  border-radius: 3px;
+}
+
 .jamat-configuration-worktrees__families {
   overflow-x: auto;
 }
+
 .jamat-configuration-worktrees__families table {
   width: 100%;
   border-collapse: collapse;
+  font-size: var(--fs-secondary);
 }
-.jamat-configuration-worktrees__families th,
-.jamat-configuration-worktrees__families td {
-  padding: 2px var(--space-2) 2px 0;
+
+.jamat-configuration-worktrees__families th {
+  padding: 6px var(--space-3) 6px 0;
+  font-family: var(--font-mono);
+  font-size: var(--fs-chip);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   text-align: left;
+  color: var(--color-text-4);
+  border-bottom: 1px solid var(--color-border-frame);
+}
+
+.jamat-configuration-worktrees__families td {
+  padding: 6px var(--space-3) 6px 0;
+  color: var(--color-text-2);
+  border-bottom: 1px solid var(--color-border-hairline);
   white-space: nowrap;
 }
-.jamat-configuration-worktrees__families th {
-  font-size: var(--fs-secondary);
-  font-weight: 500;
-  color: var(--color-text-5);
+
+.jamat-configuration-worktrees__families td:first-child {
+  font-weight: 600;
+  color: var(--color-text-1);
+  text-transform: capitalize;
 }
-.jamat-configuration-worktrees__families td {
-  color: var(--color-text-2);
-}
+
 .jamat-configuration-worktrees__families code {
+  padding: 1px 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-status);
   color: var(--color-text-1);
-}
-.jamat-configuration-worktrees__row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--space-2);
-}
-.jamat-configuration-worktrees__row label {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  color: var(--color-text-1);
-}
-.jamat-configuration-worktrees__row label span {
-  font-size: var(--fs-secondary);
-  color: var(--color-text-4);
-}
-.jamat-configuration-worktrees button {
-  padding: 3px 10px;
-  font: inherit;
-  color: var(--color-text-2);
-  cursor: pointer;
-  background: var(--color-surface-control-hover);
-  border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
-}
-.jamat-configuration-worktrees button:disabled {
-  color: var(--color-text-5);
-  cursor: default;
-}
-.jamat-configuration-worktrees__setup {
-  width: 100%;
-  padding: var(--space-2);
-  font: inherit;
-  font-family: var(--font-mono, monospace);
-  color: var(--color-text-1);
-  resize: vertical;
   background: var(--color-surface-sunken);
-  border: 1px solid var(--color-border-frame);
-  border-radius: var(--radius-control);
+  border-radius: 3px;
 }

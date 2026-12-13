@@ -255,6 +255,7 @@ export class MainHub
       ClientStatePaths.snapshotsDirectory(configIdentity, channel),
       (message) => this.report(message),
     )
+    this.store.onSessionFavoritesChanged(() => this.broadcast("state:session-favorites-changed"))
     this.panelIndex = new WorkspacePanelIndex()
     this.workspaceWindows = new WorkspaceWindows(context, this.store, {
       onCreated: (windowId) => this.workspaceWindowCreated(windowId),
@@ -333,8 +334,17 @@ export class MainHub
       this.workspaceWindows.acceptsRenderer(sender)
         ? this.workspaceWindows.windowIdOf(sender)
         : null
-    this.fileViewerShellIpc = new ServiceFileViewerShellIpc({ path: (...args) => this.orchestrator.viewerPath(...args), imageDragPath: (...args) => this.orchestrator.viewerImageDragPath(...args) }, workspaceOwnerIdOf,
-      new DocumentExport(new DocumentPdfPrinter()), this.mediaDrag, this.htmlPreviews)
+    this.fileViewerShellIpc = new ServiceFileViewerShellIpc(
+      { path: (...args) => this.orchestrator.viewerPath(...args), imageDragPath: (...args) => this.orchestrator.viewerImageDragPath(...args) },
+      workspaceOwnerIdOf,
+      new DocumentExport(new DocumentPdfPrinter()),
+      this.mediaDrag,
+      this.htmlPreviews,
+      {
+        setDirty: (windowId, dirty) => this.workspaceWindows.setUnsavedDirty(windowId, dirty),
+        answer: (windowId, requestId, decision) => this.workspaceWindows.answerUnsavedQuery(windowId, requestId, decision),
+      },
+    )
     this.tabsIpc = new ServiceTabsIpc(
       this.workspaceWindows,
       this.panelIndex,
@@ -367,6 +377,7 @@ export class MainHub
       report: (message) => this.report(message),
       relaunch: () => app.relaunch(),
       quit: () => app.quit(),
+      beforeRestart: () => this.confirmUnsavedQuit(),
     })
     this.autoUpdate = new AutoUpdateMain({
       releasePageUrl: (version) => version
@@ -537,6 +548,17 @@ export class MainHub
     {
       AppClientUiReport.error(`${subject} did not stop cleanly: ${ErrorText.of(error)}`)
     }
+  }
+
+  hasUnsavedEdits(): boolean
+  {
+    return !this.quitting && this.workspaceWindows.hasUnsavedDirty()
+  }
+
+  confirmUnsavedQuit(): Promise<boolean>
+  {
+    if (this.quitting) return Promise.resolve(true)
+    return this.workspaceWindows.confirmUnsavedAll()
   }
 
   restart(): Promise<boolean> { return this.shell.restart("requested") }
@@ -849,7 +871,14 @@ export class MainHub
   private reloadFocused(): void
   {
     const target = this.workspaceWindows.focusedWorkspace() ?? this.workspaceWindows.main()
-    target.reload()
+    if (!this.workspaceWindows.hasUnsavedDirty(target.windowId))
+    {
+      target.reload()
+      return
+    }
+    void this.workspaceWindows.confirmUnsavedForWindow(target.windowId)
+      .then((ok) => { if (ok) target.reload() })
+      .catch((error: unknown) => this.report(ErrorText.of(error)))
   }
 
   private publishRendererCommand(id: CommandId): void

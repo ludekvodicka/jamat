@@ -1,7 +1,11 @@
 import type { CategoryInfo, ProjectEntry, ProviderSessionSummary } from '../projectManager/projectManagerApi.types'
-import type { SessionAgentId } from '../sessionManager/sessionManagerApi.types'
+import type { SessionAgentId, SessionFavoriteRecord } from '../sessionManager/sessionManagerApi.types'
+
+export type { SessionFavoriteRecord }
 
 export interface HistoricSession extends Omit<ProviderSessionSummary, 'agentId' | 'lastActivity'> {
+  /** The Jamat session record behind this row, when AppJamat ran it; absent for external transcripts. */
+  sessionId?: string
   agentId: SessionAgentId
   lastActivity: number | null
   /**

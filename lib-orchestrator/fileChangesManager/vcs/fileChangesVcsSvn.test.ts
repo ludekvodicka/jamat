@@ -14,9 +14,8 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsSvn', () => {
   it('names its own default and history baselines', () => {
     const adapter = new FileChangesVcsSvn()
 
-    expect(adapter.defaultBaselineRef).to.deep.equal({ kind: 'svn-base', revision: 'BASE' })
-    expect(adapter.historyBaselineRef('42'))
-      .to.deep.equal({ kind: 'svn-revision', revision: '42' })
+    expect(adapter.defaultBaselineRef).toStrictEqual({ kind: 'svn-base', revision: 'BASE' })
+    expect(adapter.historyBaselineRef('42')).toStrictEqual({ kind: 'svn-revision', revision: '42' })
   })
 
   const created: string[] = []

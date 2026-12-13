@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { RuntimeListResult, RuntimeSessionInfo } from '../../../app-host/app/wire/hostWire.js'
 import type { SessionRecord, SessionRecordScriptStep } from '../records/sessionRecord.types'
+import type { AgentTaskRunState } from '../scripts/scriptRunOutcome'
 import { Reconciler, type ReconcileChange } from './reconciler'
 
 describe('lib-orchestrator/sessionManager/lifecycle/reconciler', () => {
@@ -828,6 +829,69 @@ describe('lib-orchestrator/sessionManager/lifecycle/reconciler', () => {
         })
         expect(mergeChanges(Reconciler.plan([other], listing([])))).toEqual([])
       }
+    })
+
+    describe('a resolver that is an agent task (D8)', () => {
+      function task(overrides: Partial<AgentTaskRunState>): AgentTaskRunState {
+        return { taskId: 'r', state: 'running', outcome: null, createdAt: 1, endedAt: null, nativeSessionId: 'native-r', ...overrides }
+      }
+
+      function planned(tasks: AgentTaskRunState[], records: SessionRecord[] = [merging()], now = 2): ReconcileChange[] {
+        return Reconciler.plan(records, listing([]), now, 0, new Set(), new Set(), tasks)
+      }
+
+      it('waits while the task runs or waits for the person', () => {
+        for (const state of ['starting', 'running', 'waiting-person'] as const)
+          expect(mergeChanges(planned([task({ state })]))).toEqual([])
+      })
+
+      it('resumes the merge on completed and fails it with the task words otherwise', () => {
+        expect(planned([task({ state: 'completed', outcome: { kind: 'completed', result: { summary: 'ok', resolvedPaths: ['a.ts'] } } })]))
+          .toContainEqual({ kind: 'script-succeeded', sessionId: 'm', gate: 'merge' })
+        expect(planned([task({ state: 'cancelled', outcome: { kind: 'cancelled', by: 'person' } })]))
+          .toContainEqual({ kind: 'script-failed', sessionId: 'm', gate: 'merge', reason: 'its resolver was stopped', stopped: true })
+        expect(planned([task({ state: 'interrupted', outcome: { kind: 'interrupted' } })]))
+          .toContainEqual({ kind: 'script-failed', sessionId: 'm', gate: 'merge', reason: 'its resolver was interrupted when Jamat stopped' })
+        expect(planned([task({ state: 'result-invalid', outcome: { kind: 'result-invalid', detail: 'no structured result came back', raw: 'done' } })]))
+          .toContainEqual({ kind: 'script-failed', sessionId: 'm', gate: 'merge', reason: 'the resolver failed: no structured result came back' })
+      })
+
+      /** A hand-off terminal takes the task id: its record is the run from then on. */
+      it('judges a handed-off task by the record of its terminal', () => {
+        const handed = task({ state: 'handed-off', outcome: { kind: 'handed-off', sessionId: 'r' } })
+        expect(mergeChanges(planned([handed], [merging(), resolver({ life: 'live', pendingOperationId: undefined, pendingOperationKind: undefined,
+          binding: { hostInstanceId: 'host-1', generation: 1 } })]))).toEqual([{ kind: 'script-failed', sessionId: 'm', gate: 'merge',
+          reason: 'its resolve session is not on the Host any more' }])
+        expect(mergeChanges(planned([handed], [merging(), resolver({ life: 'ended', exitCode: 0, pendingOperationId: undefined, pendingOperationKind: undefined })])))
+          .toEqual([{ kind: 'script-succeeded', sessionId: 'm', gate: 'merge' }])
+      })
+
+      /** U17: the interruption was judged and written, so a continued task that completes later changes no gate. */
+      it('changes no gate when a continued task completes after its interruption was written', () => {
+        const judged = merging({ worktreeMerge: { phase: 'resolving', resolveSessionId: 'r', startedAt: 1,
+          failure: 'its resolver was interrupted when Jamat stopped' } })
+        expect(mergeChanges(planned([task({ state: 'completed', outcome: { kind: 'completed', result: { summary: 'ok', resolvedPaths: [] } } })], [judged])))
+          .toEqual([])
+      })
+
+      /** V27: the 20-minute limit of a Git merge resolver stops a task through the same change. */
+      it('stops a resolver task still running after 20 minutes, and only then', () => {
+        const limit = 20 * 60_000
+        const stops = (changes: ReconcileChange[]) => changes.filter((change) => change.kind === 'stop-script-run')
+        expect(stops(planned([task({ createdAt: 1 })], [merging()], limit))).toEqual([])
+        expect(stops(planned([task({ createdAt: 1 })], [merging()], limit + 1))).toEqual([{ kind: 'stop-script-run', runId: 'r' }])
+        expect(stops(planned([task({ createdAt: 1, state: 'completed', outcome: { kind: 'completed', result: null } })], [merging()], limit + 1))).toEqual([])
+        expect(stops(planned([], [merging()], limit + 1))).toEqual([])
+      })
+
+      /** D13: the hand-off terminal of a resolver task is steered by the person, so the resolver's limit does not stop it. */
+      it('never stops the hand-off terminal of a resolver task by the 20-minute limit', () => {
+        const limit = 20 * 60_000
+        const handed = task({ createdAt: 1, state: 'handed-off', outcome: { kind: 'handed-off', sessionId: 'r' } })
+        const terminal = resolver({ life: 'live', createdAt: 1, pendingOperationId: undefined, pendingOperationKind: undefined,
+          binding: { hostInstanceId: 'host-1', generation: 1 } })
+        expect(planned([handed], [merging(), terminal], limit + 1).filter((change) => change.kind === 'stop-script-run')).toEqual([])
+      })
     })
   })
 

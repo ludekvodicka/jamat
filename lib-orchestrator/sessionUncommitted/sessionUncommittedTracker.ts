@@ -18,7 +18,11 @@ import { SvnWcStamp } from '../svn/svnWcStamp'
 import { ClaimCache, type ClaimCacheContent, type ClaimCacheSession } from './claims/claimCache'
 import { SessionClaims, type PathClaim } from './claims/sessionClaims'
 import { TranscriptCursor } from './claims/transcriptCursor'
-import type { SessionUncommittedEntry } from './sessionUncommitted.types'
+import type {
+  SessionUncommittedCounts,
+  SessionUncommittedEntry,
+  SessionUncommittedScanResult,
+} from './sessionUncommitted.types'
 
 export interface SessionUncommittedTrackerOptions {
   transcripts: Pick<ProviderTranscriptView, 'resolve' | 'subagentFiles'>
@@ -40,6 +44,8 @@ interface TrackedSession {
   cursors: Map<string, TranscriptCursor>
   /** The sub-agent files of each conversation, listed again only after the parent transcript grew. */
   subagents: Map<string, readonly ProviderSubagentFileRef[]>
+  /** Set when a session continued from a worktree: ignores transcript mutations older than this time. */
+  claimsSince?: number
   seenAt: number
 }
 
@@ -64,6 +70,7 @@ export class SessionUncommittedTracker {
   /** Sessions of the cache no scan has named yet; written back unchanged until one does or they expire. */
   private readonly restorable: Map<string, ClaimCacheSession>
   private readonly entries = new Map<string, SessionUncommittedEntry>()
+  private readonly counts = new Map<string, SessionUncommittedCounts>()
   private readonly roots = new Map<string, string | null>()
   /** Agent, transcript directory and conversation id to the transcript file found for them. */
   private readonly files = new Map<string, string>()
@@ -78,16 +85,19 @@ export class SessionUncommittedTracker {
   }
 
   /**
-   * The entries of all `candidates` that have uncommitted claims; a session without one is absent.
+   * The mark entries of all `candidates` that have uncommitted claims (`sessions`), plus decided
+   * counts (`counts`) for every evaluated SVN session including clean ones (`files: 0, outsideAidocs: 0`).
+   * A session outside SVN or undecided without a prior dirty entry is absent from `counts`.
    * With `roots`, only the sessions of those working copies are read and decided again; every other
-   * candidate keeps the entry its last evaluation gave it.
+   * candidate keeps the entry and count its last evaluation gave it.
    */
-  async scan(candidates: readonly SessionUncommittedCandidate[], roots?: readonly string[]): Promise<Record<string, SessionUncommittedEntry>> {
+  async scan(candidates: readonly SessionUncommittedCandidate[], roots?: readonly string[]): Promise<SessionUncommittedScanResult> {
     const now = this.now()
     const limited = roots === undefined ? null : new Set(roots.map((root) => PathCompare.comparable(root)))
     let changed = false
     const tracked: { candidate: SessionUncommittedCandidate; session: TrackedSession }[] = []
     const kept: Record<string, SessionUncommittedEntry> = {}
+    const keptCounts: Record<string, SessionUncommittedCounts> = {}
     const current = new Set<string>()
     for (const candidate of candidates) {
       const root = await this.rootOf(candidate.cwd)
@@ -98,6 +108,8 @@ export class SessionUncommittedTracker {
         if (known !== undefined) known.seenAt = now
         const entry = this.entries.get(candidate.sessionId)
         if (entry !== undefined) kept[candidate.sessionId] = entry
+        const count = this.counts.get(candidate.sessionId)
+        if (count !== undefined) keptCounts[candidate.sessionId] = count
         continue
       }
       const session = this.tracked(candidate, root, now)
@@ -113,6 +125,7 @@ export class SessionUncommittedTracker {
     }
     const facts = await this.factsOf(tracked.map(({ session }) => session))
     const result: Record<string, SessionUncommittedEntry> = kept
+    const countsResult: Record<string, SessionUncommittedCounts> = keptCounts
     for (const { candidate, session } of tracked) {
       current.add(candidate.sessionId)
       const open = session.claims.open().length
@@ -120,21 +133,32 @@ export class SessionUncommittedTracker {
       if (session.claims.open().length !== open) changed = true
       const undecided = session.claims.open().some((claim) => facts.get(claim.path)?.state.kind === 'unknown')
       const entry = undecided ? this.entries.get(candidate.sessionId) ?? null : SessionUncommittedTracker.entryOf(dirty, session.cwd)
+      // When undecided, keep a prior dirty count (D16) but never report a prior clean count while an open claim is unknown.
+      const count = undecided
+        ? (entry === null ? null : this.counts.get(candidate.sessionId) ?? null)
+        : SessionUncommittedTracker.countsOf(dirty, session.root)
       if (entry === null) this.entries.delete(candidate.sessionId)
       else {
         this.entries.set(candidate.sessionId, entry)
         result[candidate.sessionId] = entry
       }
+      if (count === null) this.counts.delete(candidate.sessionId)
+      else {
+        this.counts.set(candidate.sessionId, count)
+        countsResult[candidate.sessionId] = count
+      }
     }
     for (const sessionId of [...this.entries.keys()])
       if (!current.has(sessionId)) this.entries.delete(sessionId)
+    for (const sessionId of [...this.counts.keys()])
+      if (!current.has(sessionId)) this.counts.delete(sessionId)
     for (const [sessionId, session] of this.sessions)
       if (!current.has(sessionId) && ClaimCache.expired(session.seenAt, now)) {
         this.sessions.delete(sessionId)
         changed = true
       }
     if (changed || this.cache.needsWrite()) this.cache.scheduleWrite(() => this.content())
-    return result
+    return { sessions: result, counts: countsResult }
   }
 
   /**
@@ -180,15 +204,24 @@ export class SessionUncommittedTracker {
 
   private tracked(candidate: SessionUncommittedCandidate, root: string, now: number): TrackedSession {
     const found = this.sessions.get(candidate.sessionId) ?? this.restored(candidate, root)
-    if (found !== undefined && PathCompare.comparable(found.cwd) === PathCompare.comparable(candidate.cwd)) return found
+    const sameCwd = found !== undefined && PathCompare.comparable(found.cwd) === PathCompare.comparable(candidate.cwd)
+    const sameSince = found !== undefined && found.claimsSince === candidate.claimsSince
+    if (sameCwd && sameSince) return found
+    const reset = candidate.claimsSince !== undefined && (!sameSince || !sameCwd)
     const session: TrackedSession = {
       candidate,
       cwd: candidate.cwd,
       root,
       nativeIds: found?.nativeIds ?? [],
-      claims: new SessionClaims({ cwd: candidate.cwd, root, claims: found?.claims.all(), shellRuns: found?.claims.shellRuns() }),
-      cursors: found?.cursors ?? new Map(),
-      subagents: found?.subagents ?? new Map(),
+      claims: new SessionClaims({
+        cwd: candidate.cwd,
+        root,
+        claims: reset ? undefined : found?.claims.all(),
+        shellRuns: reset ? undefined : found?.claims.shellRuns(),
+      }),
+      cursors: reset ? new Map() : found?.cursors ?? new Map(),
+      subagents: reset ? new Map() : found?.subagents ?? new Map(),
+      claimsSince: candidate.claimsSince,
       seenAt: now,
     }
     this.sessions.set(candidate.sessionId, session)
@@ -267,8 +300,11 @@ export class SessionUncommittedTracker {
     catch { return false }
     session.cursors.set(file, cursor)
     if (batch === 'unchanged') return false
-    session.claims.addMutations(batch.mutations)
-    session.claims.addShellRuns(batch.shellRuns)
+    const since = session.claimsSince
+    const mutations = since === undefined ? batch.mutations : batch.mutations.filter((mutation) => mutation.createdAt >= since)
+    const shellRuns = since === undefined ? batch.shellRuns : batch.shellRuns.filter((run) => run.endedAt >= since)
+    session.claims.addMutations(mutations)
+    session.claims.addShellRuns(shellRuns)
     return true
   }
 
@@ -339,6 +375,21 @@ export class SessionUncommittedTracker {
       .slice(0, SessionUncommittedTracker.sampleSizeConst)
       .map((claim) => relative(cwd, claim.path).split(sep).join('/'))
     return { files: dirty.length, sample }
+  }
+
+  private static countsOf(dirty: readonly PathClaim[], root: string): SessionUncommittedCounts {
+    let outsideAidocs = 0
+    for (const claim of dirty)
+      if (!SessionUncommittedTracker.isUnderAidocs(root, claim.path)) outsideAidocs += 1
+    return { files: dirty.length, outsideAidocs }
+  }
+
+  private static isUnderAidocs(root: string, path: string): boolean {
+    if (!PathCompare.isInside(root, path)) return false
+    const rootPath = PathCompare.comparable(root)
+    const candidatePath = PathCompare.comparable(path)
+    if (candidatePath === rootPath) return false
+    return candidatePath.slice(rootPath.length + 1).split('/').includes('.aidocs')
   }
 
   private static modifiedAt(path: string): number | null {

@@ -41,7 +41,7 @@ export class AccountUsageLog {
       labels[projectKey] = `${entry.caller} (3rd party)`
       const day = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
       for (const [model, counts] of Object.entries(entry.models))
-        buckets.push({ day, hour: date.getHours(), projectKey, agentId: 'claude', accountId: entry.accountId, model, ...counts })
+        buckets.push({ day, hour: date.getHours(), projectKey, agentId: entry.provider ?? 'claude', accountId: entry.accountId, model, ...counts })
     }
     return { buckets, labels }
   }
@@ -64,6 +64,7 @@ export class AccountUsageLog {
     const models = JsonShape.record(row?.models)
     if (!row || !models || typeof row.at !== 'number' || !Number.isFinite(row.at) || typeof row.caller !== 'string'
       || typeof row.purpose !== 'string' || !purposes.includes(row.purpose) || typeof row.accountId !== 'string') return null
+    if (row.provider !== undefined && !AccountBrokerAnswers.isProvider(row.provider)) return null
     const counts: Record<string, AccountUsageCounts> = {}
     for (const [model, item] of Object.entries(models)) {
       const usage = JsonShape.record(item)
@@ -71,6 +72,13 @@ export class AccountUsageLog {
       counts[model] = { input: usage.input as number, output: usage.output as number,
         cacheRead: usage.cacheRead as number, cacheWrite: usage.cacheWrite as number }
     }
-    return { at: row.at, caller: row.caller, purpose: row.purpose as AccountBrokerPurpose, accountId: row.accountId, models: counts }
+    return {
+      at: row.at,
+      caller: row.caller,
+      purpose: row.purpose as AccountBrokerPurpose,
+      accountId: row.accountId,
+      ...(row.provider === undefined ? {} : { provider: row.provider }),
+      models: counts,
+    }
   }
 }

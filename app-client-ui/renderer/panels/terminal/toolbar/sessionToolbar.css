@@ -1,0 +1,131 @@
+/* Quiet on purpose: the terminal background, one hairline below and small muted text, so the row
+   reads as part of the panel frame rather than as content. */
+.jamat-session-toolbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-width: 0;
+  height: 24px;
+  padding: 0 var(--space-1);
+  border-bottom: 1px solid var(--color-border-hairline);
+  background: var(--terminal-background);
+  color: var(--color-text-3);
+  font-family: var(--font-ui);
+  font-size: var(--fs-status);
+  overflow: hidden;
+}
+
+.jamat-session-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.jamat-session-toolbar__group--end {
+  flex: none;
+}
+
+.jamat-session-toolbar__split {
+  display: inline-flex;
+  align-items: center;
+}
+
+.jamat-session-toolbar__button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: 20px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.jamat-session-toolbar__button:hover:not(:disabled) {
+  background: var(--color-surface-control-hover);
+  color: var(--color-text-1);
+}
+
+.jamat-session-toolbar__button:focus-visible {
+  outline: 1px solid var(--color-accent-strong);
+  outline-offset: -1px;
+}
+
+.jamat-session-toolbar__button[aria-pressed="true"] {
+  border-color: var(--color-border-frame);
+  background: var(--color-surface-control);
+  color: var(--color-text-1);
+}
+
+.jamat-session-toolbar__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.jamat-session-toolbar__button--attention {
+  color: var(--color-attention);
+}
+
+.jamat-session-toolbar__button--icon {
+  padding: 0 var(--space-1);
+}
+
+.jamat-session-toolbar__favorite {
+  color: var(--color-text-4);
+}
+.jamat-session-toolbar__favorite[aria-pressed="true"] {
+  color: var(--color-text-1);
+}
+
+.jamat-session-toolbar__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-attention);
+}
+
+.jamat-session-toolbar__count {
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-4);
+}
+
+.jamat-session-toolbar__chip {
+  flex: none;
+  padding: 0 var(--space-1);
+  border: 1px solid var(--color-border-frame);
+  border-radius: var(--radius-control);
+  color: var(--color-text-4);
+  font-size: var(--fs-chip);
+  white-space: nowrap;
+}
+
+.jamat-session-toolbar__separator {
+  flex: none;
+  width: 1px;
+  height: 12px;
+  margin: 0 var(--space-1);
+  background: var(--color-border-frame);
+}
+
+/* The panel's own column: the toolbar on top, the terminal and its split below it. */
+.jamat-session-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.jamat-session-panel__body {
+  flex: 1;
+  min-height: 0;
+}

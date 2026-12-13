@@ -84,12 +84,10 @@ describe('lib-orchestrator/sessionManager/launch/agentPresets', () => {
   })
 
   /**
-   * Codex has no print mode this build can judge, so nothing ever asks it for one. The throw is the
-   * backstop for the day somebody wires it up without changing `headlessUnsupported` with it.
+   * Codex has no print mode this build can judge, so nothing ever asks it for one: its headless work
+   * runs as an agent task. The throw is the backstop for a stored record that asks anyway.
    */
-  it('knows which agent can be left to exit on its own', () => {
-    expect(AgentPresets.headlessUnsupported('claude')).toBe(false)
-    expect(AgentPresets.headlessUnsupported('codex')).toBe(true)
+  it('refuses print mode for Codex', () => {
     expect(() => AgentPresets.createArgs(
       { agentId: 'codex', mode: 'new', oneShot: true },
       undefined,
@@ -322,7 +320,6 @@ describe('lib-orchestrator/sessionManager/launch/agentPresets', () => {
     expect(AgentPresets.createArgs({ agentId: 'antigravity', mode: 'new', initialPrompt: 'hello' }, undefined))
       .toEqual(['-i', 'hello'])
     expect(AgentPresets.commandLine('/compact', 'antigravity')).toEqual({ text: '/compact', input: 'typed' })
-    expect(AgentPresets.headlessUnsupported('antigravity')).toBe(false)
     expect(AgentPresets.createArgs({ agentId: 'antigravity', mode: 'new', oneShot: true, initialPrompt: 'resolve conflicts' }, undefined))
       .toEqual(['-p', 'resolve conflicts'])
     expect(AgentPresets.createArgs({ agentId: 'antigravity', mode: 'resume', nativeSessionId: mintedConst, oneShot: true, initialPrompt: 'continue' }, undefined))
@@ -335,6 +332,10 @@ describe('lib-orchestrator/sessionManager/launch/agentPresets', () => {
     expect(AgentPresets.reopenProblem({ agentId: 'antigravity', launchMode: 'resume', nativeSessionId: mintedConst })).toBeNull()
     expect(AgentPresets.reopenArgs({ agentId: 'antigravity', launchMode: 'resume', nativeSessionId: mintedConst }))
       .toEqual(['--conversation', mintedConst])
+    expect(AgentPresets.forksInCli('claude')).toBe(true)
+    expect(AgentPresets.forksInCli('codex')).toBe(true)
+    expect(AgentPresets.forksInCli('antigravity')).toBe(false)
+    expect(() => AgentPresets.forksInCli('gemini' as SessionAgentSpec['agentId'])).toThrow(/Unknown agent/)
     expect(() => AgentPresets.createArgs({ agentId: 'antigravity', mode: 'fork', forkParentId: parentConst }, undefined))
       .toThrow(/does not support forking/)
   })
@@ -359,5 +360,14 @@ describe('lib-orchestrator/sessionManager/launch/agentPresets', () => {
     expect(AgentPresets.commandLine('/commit-svn', 'claude')).toEqual({ text: '/commit-svn', input: 'typed' })
     expect(AgentPresets.commandLine('/commit-svn', 'codex')).toEqual({ text: '$commit-svn', input: 'paste' })
     expect(AgentPresets.commandLine("Commit this session's changes to SVN.", 'codex')).toEqual({ text: "Commit this session's changes to SVN.", input: 'typed' })
+  })
+
+  it('adds -C <cwd> to codex resume args when a new cwd is passed', () => {
+    expect(AgentPresets.reopenArgs({
+      agentId: 'codex', launchMode: 'new', nativeSessionId: mintedConst,
+    }, undefined, 'Q:/work/main')).toEqual(['resume', mintedConst, '-C', 'Q:/work/main'])
+    expect(AgentPresets.reopenArgs({
+      agentId: 'codex', launchMode: 'new', nativeSessionId: mintedConst,
+    })).toEqual(['resume', mintedConst])
   })
 })

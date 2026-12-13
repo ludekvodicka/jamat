@@ -100,8 +100,6 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
   let markedOpen: { path: string; kind: string }[]
   let attachSession: string | null
   let attachOwner: FakeSender
-  let editorOpens: string[]
-  let editorRefusal: string | null
   let viewer: FileViewer
   let sessions: SessionManager
 
@@ -125,8 +123,6 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
     markedOpen = []
     attachSession = "session-1"
     attachOwner = owner
-    editorOpens = []
-    editorRefusal = null
     workspace = await root("jamat-menu-workspace-")
     elsewhere = await root("jamat-menu-elsewhere-")
     const detector = {
@@ -175,11 +171,6 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
       { workingContext: (...args) => sessions.workingContext(...args), conflictRootOf: (...args) => sessions.conflictRootOf(...args), snapshot: () => Promise.resolve(sessions.snapshot()) },
       terminals,
       (sender) => sender === owner.asSender() ? "window-1" : null,
-      { open: (path: string) =>
-      {
-        editorOpens.push(path)
-        return Promise.resolve(editorRefusal === null ? { ok: true as const, closed: Promise.resolve() } : { ok: false as const, detail: editorRefusal })
-      } },
     )).initialize()
   })
 
@@ -264,16 +255,12 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
     expect(markedOpen).toEqual([])
   })
 
-  it("does not open a project or conflict editor after its caller reloads during context reads", async () =>
+  it("does not open a project after its caller reloads during context reads", async () =>
   {
     const project = invoke("terminal:menu-open-project-vscode", owner, "session-1")
     owner.fire("did-start-navigation", {}, "", false, true)
     expect(await project).toEqual({ ok: false, error: "The renderer is no longer available" })
-    const conflict = invoke("terminal:menu-open-conflict-editor", owner, "session-update", "notes.md")
-    owner.fire("did-start-navigation", {}, "", false, true)
-    expect(await conflict).toEqual({ ok: false, error: "The renderer is no longer available" })
     expect(launcherMock.opens).toEqual([])
-    expect(editorOpens).toEqual([])
   })
 
   it("checks the caller again when asynchronous workspace selection reaches the launcher", async () =>
@@ -582,25 +569,17 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
     expect(launcherMock.opens).toEqual([{ path: elsewhere, line: null }])
   })
 
-  it("opens a conflicted path of a worktree session in the conflict editor, and refuses one outside its worktree or an unknown session", async () =>
+  it("refuses a conflict path outside its worktree, of an unknown session or of a session without a worktree, and a caller of an unknown workspace", async () =>
   {
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-worktree", ".aidocs/engines"))
-      .toEqual({ ok: true, value: { ok: true } })
-    expect(editorOpens).toEqual([join(elsewhere, ".aidocs", "engines")])
-
-    editorRefusal = "the conflict editor is unavailable: C:/TortoiseProc.exe"
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-worktree", "src/catalog.ts"))
-      .toEqual({ ok: true, value: { ok: false, detail: "the conflict editor is unavailable: C:/TortoiseProc.exe" } })
     for (const path of ["../outside.txt", join(workspace, "notes.md"), ""])
-      expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-worktree", path))
-        .toEqual({ ok: true, value: { ok: false, detail: `${path} is not inside the worktree ${elsewhere}` } })
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-gone", "a.txt"))
-      .toEqual({ ok: true, value: { ok: false, detail: "no such session" } })
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-1", "a.txt"))
-      .toEqual({ ok: true, value: { ok: false, detail: "Session session-1 has no worktree" } })
-    expect(await invoke("terminal:menu-open-conflict-editor", other, "session-worktree", "a.txt"))
+      expect(await invoke("terminal:menu-open-conflict-file", owner, "session-worktree", path))
+        .toEqual({ ok: true, value: { ok: false, code: "outside-root", detail: `${path} is not inside the worktree ${elsewhere}` } })
+    expect(await invoke("terminal:menu-open-conflict-file", owner, "session-gone", "a.txt"))
+      .toEqual({ ok: true, value: { ok: false, code: "outside-root", detail: "no such session" } })
+    expect(await invoke("terminal:menu-open-conflict-file", owner, "session-1", "a.txt"))
+      .toEqual({ ok: true, value: { ok: false, code: "outside-root", detail: "Session session-1 has no worktree" } })
+    expect(await invoke("terminal:menu-open-conflict-file", other, "session-worktree", "a.txt"))
       .toEqual({ ok: false, error: "Terminal menu request came from an unknown workspace" })
-    expect(editorOpens).toHaveLength(2)
   })
 
   it("opens a conflicted path of a main-copy UPDATE in the main copy, and refuses one outside it (UA1-J08-2)", async () =>
@@ -609,11 +588,8 @@ describe("app-client-ui/app/terminals/serviceTerminalMenuIpc", () =>
     await writeFile(join(workspace, "src", "limit.txt"), ["<<<<<<< .mine", "25", "=======", "20", ">>>>>>> .r4", ""].join("\n"))
     const opened = await invoke("terminal:menu-open-conflict-file", owner, "session-update", "src/limit.txt") as { ok: true; value: { ok: boolean; value?: { name: string } } }
     expect(opened.value).toMatchObject({ ok: true, value: { name: "limit.txt" } })
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-update", "src/limit.txt"))
-      .toEqual({ ok: true, value: { ok: true } })
-    expect(editorOpens).toEqual([join(workspace, "src", "limit.txt")])
-    expect(await invoke("terminal:menu-open-conflict-editor", owner, "session-update", "../outside.txt"))
-      .toEqual({ ok: true, value: { ok: false, detail: `../outside.txt is not inside the main copy ${workspace}` } })
+    expect(await invoke("terminal:menu-open-conflict-file", owner, "session-update", "../outside.txt"))
+      .toEqual({ ok: true, value: { ok: false, code: "outside-root", detail: `../outside.txt is not inside the main copy ${workspace}` } })
   })
 
   it("grants the merger brief the session names to the viewer, and refuses a session without one", async () =>

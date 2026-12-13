@@ -1,4 +1,6 @@
 import type { RemoteSessionTasksStore } from "../../sessions/remoteSessionTasksStore"
+import type { AgentTasksStore } from "../../agentTasks/agentTasksStore"
+import type { AgentTaskInfo } from "../../../../lib-orchestrator/agentTasks/agentTasksApi.types"
 import type { RemoteTaskListing } from "../../../../lib-orchestrator/remoteControl/remoteTaskApi.types"
 import type { TabControlTaskRef } from "../../../shared/tabControl"
 import {
@@ -30,7 +32,8 @@ import type {
 import type {
   RemoteConnectionsSnapshot,
 } from "../../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
-import type { AutomationState } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { AutomationState, SessionTicketStage } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { SessionGroups } from "../../../../lib-orchestrator/sessionManager/sessionGroups"
 import type {
   RemoteControlResponse,
 } from "../../../../lib-orchestrator/remoteControl/remoteControlApi.types"
@@ -63,6 +66,12 @@ import type { SplitPrimaryActionRegistry, SplitPrimaryActionView } from "../../s
 import { AgentGlyph } from "../../sessions/agentGlyph"
 import { SessionDrag } from "../../sessions/sessionDrag"
 import type { SessionFinishRequests } from "../../sessions/sessionFinishRequests"
+import {
+  type FavoritesSheetController,
+  type SessionFavoritesStore,
+  useFavoritesSheetOpen,
+  useSessionFavorites,
+} from "../../sessions/sessionFavoritesStore"
 import type { SessionsMarksStore } from "../../sessions/sessionsMarksStore"
 import type { SessionTasksStore } from "../../sessions/sessionTasksStore"
 import type { ContextMenuSubmenu, ContextMenuEntry, ContextMenuPosition } from "../../widgets/contextMenu"
@@ -80,7 +89,6 @@ import { FinalizeAwait, type FinalizeAwaited } from "./finalizeAwait"
 import { type QuestionRevealTree, SessionsQuestionReveal } from "./sessionsQuestionReveal"
 import { SessionRowTooltip, useSessionRowTooltip } from "./sessionRowTooltip"
 import { SessionStepRow } from "./sessionStepRow"
-import { ElapsedText } from "./elapsedText"
 import { SessionTaskRows } from "./sessionTaskRows"
 import { SessionsTreeActionButton } from "./sessionsTreeActionButton"
 import { SessionsTreeGroupLabel } from "./sessionsTreeGroupLabel"
@@ -96,6 +104,7 @@ import {
 import "./sessionsTree.css"
 import { SessionsTreeContextMenu, SessionsTreeMenuItems } from "./sessionsTreeContextMenu"
 import { SwitchAccountDialog } from "./switchAccountDialog"
+import { StartSourceDialog, type StartSourceTarget } from "./startSourceDialog"
 import type { AccountView } from "../../../../lib-orchestrator/agentAccounts/agentAccountsApi.types"
 import {
   type GroupRowFacts,
@@ -103,6 +112,8 @@ import {
   SessionsTreeGroupMenu,
 } from "./sessionsTreeGroupMenu"
 import {
+  type AgentTaskRowNode,
+  ClosedAgentTasks,
   type ScriptRunNode,
   type ScriptRunOpen,
   type ScriptsBadgeNode,
@@ -123,6 +134,7 @@ import { SessionsFilterMenu } from "./sessionsFilterMenu"
 import { SessionsSavedFilters } from "./sessionsSavedFilters"
 import { useSavedSessionsFilters, type SavedSessionsFiltersPorts } from "./useSavedSessionsFilters"
 import { SessionsTreeCursors } from "./sessionsTreeCursors"
+import { SessionsFavoritesSheet } from "./sessionsFavoritesSheet"
 import { useSessionsGroups, type SessionsGroupsPorts } from "./useSessionsGroups"
 
 /** Everything the tree changes in the main process, apart from the shared snapshot document. */
@@ -191,9 +203,13 @@ export interface SessionsTreeViewProps extends SidebarViewProps {
   commitOpen: CommitOpenStore
   /** The grey `*` of local sessions; the shell starts its reader. */
   uncommitted: UncommittedStore
+  favorites?: SessionFavoritesStore
+  favoritesSheet?: FavoritesSheetController
   /** The shell owns polling; the tree reports the local sessions it draws. */
   tasks: SessionTasksStore
-  remoteTasks?: Pick<RemoteSessionTasksStore, "current" | "subscribe" | "setDrawn">
+  remoteTasks?: Pick<RemoteSessionTasksStore, "current" | "agentTasks" | "subscribe" | "setDrawn">
+  /** This computer's agent tasks by parent session; the shell starts its reader. */
+  agentTasks?: Pick<AgentTasksStore, "current" | "subscribe">
   onOpenTask: (target: TerminalTarget, task: TabControlTaskRef, title: string) => void
   openTasks: {
     read: () => ReadonlySet<string>
@@ -347,6 +363,7 @@ interface SessionsTreeChrome {
   /** `hiddenWhenRemote` is given for a local session row only, the one row that offers the mark. */
   groupItem: (key: string, group: SessionGroup, hiddenWhenRemote?: boolean) => ContextMenuSubmenu
   shownWhenRemote: ReadonlySet<string>
+  favoriteIds: ReadonlySet<string>
   pending: PendingConfirm | null
   collapsed: ReadonlySet<string>
   /** The one target THIS workspace window has in front. */
@@ -366,6 +383,7 @@ interface SessionsTreeChrome {
   requestSplitPrimary: (node: SessionTreeNode) => void
   launch: (intent: LauncherIntent) => void
   openTask: (target: TerminalTarget, task: TabControlTaskRef, title: string) => void
+  closeAgentTask: (target: TerminalTarget, row: AgentTaskRowNode) => void
   openProcesses: (sessionId: string) => void
   openActions: (node: SessionTreeNode) => void
   supportsActions: (target: TerminalTarget) => boolean
@@ -387,6 +405,8 @@ interface SessionsTreeChrome {
  * waiting for its second click, and which failures are worth a line of text.
  */
 const emptyRemoteTasks: ReadonlyMap<string, RemoteTaskListing> = new Map()
+const emptyAgentTasks: ReadonlyMap<string, readonly AgentTaskInfo[]> = new Map()
+const emptyRemoteAgentTasks: ReadonlyMap<string, ReadonlyMap<string, readonly AgentTaskInfo[]>> = new Map()
 const emptyWorkflows: ReadonlySet<string> = new Set()
 const emptySplitPrimaryActions: ReadonlyMap<string, SplitPrimaryActionView> = new Map()
 
@@ -425,6 +445,8 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   }, [localCommitOpen, remoteSnapshot])
   const localUncommitted = useUncommittedSessions(props.uncommitted)
   const uncommitted = useMemo(() => UncommittedStore.withRemote(localUncommitted, remoteSnapshot), [localUncommitted, remoteSnapshot])
+  const favoriteIds = useSessionFavorites(props.favorites)
+  const favoritesOpen = useFavoritesSheetOpen(props.favoritesSheet)
   const taskListings = useSyncExternalStore(
     useCallback((listener) => props.tasks.subscribe(listener), [props.tasks]),
     useCallback(() => props.tasks.current(), [props.tasks]),
@@ -432,7 +454,11 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   )
   const remoteTaskListings = useSyncExternalStore(useCallback((changed) => props.remoteTasks?.subscribe(changed) ?? (() => {}), [props.remoteTasks]),
     useCallback(() => props.remoteTasks?.current() ?? emptyRemoteTasks, [props.remoteTasks]))
+  const remoteAgentTasks = useSyncExternalStore(useCallback((changed) => props.remoteTasks?.subscribe(changed) ?? (() => {}), [props.remoteTasks]),
+    useCallback(() => props.remoteTasks?.agentTasks() ?? emptyRemoteAgentTasks, [props.remoteTasks]))
   useEffect(() => () => props.remoteTasks?.setDrawn([]), [props.remoteTasks])
+  const agentTasks = useSyncExternalStore(useCallback((changed) => props.agentTasks?.subscribe(changed) ?? (() => {}), [props.agentTasks]),
+    useCallback(() => props.agentTasks?.current() ?? emptyAgentTasks, [props.agentTasks]))
   useEffect(() => () => props.tasks.setDrawn(new Set()), [props.tasks])
   const [openTaskKeys, setOpenTaskKeys] = useState(() => props.openTasks.read())
   useEffect(() =>
@@ -474,6 +500,22 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     useCallback(() => props.splitPrimaryActions?.current() ?? emptySplitPrimaryActions, [props.splitPrimaryActions]),
   )
   const [expiryRevision, expireTasks] = useReducer((value: number) => value + 1, 0)
+  const [closedAgentTasks, setClosedAgentTasks] = useState<ReadonlyMap<string, number>>(() => ClosedAgentTasks.read())
+  useEffect(() =>
+  {
+    const onStorage = (event: StorageEvent): void =>
+    {
+      if (event.key === null || event.key === ClosedAgentTasks.storageKeyConst) setClosedAgentTasks(ClosedAgentTasks.read())
+    }
+    window.addEventListener("storage", onStorage)
+    return () => window.removeEventListener("storage", onStorage)
+  }, [])
+  const closeAgentTask = useCallback((target: TerminalTarget, row: AgentTaskRowNode): void =>
+  {
+    if (row.closeStamp === undefined) return
+    const key = SessionsTreeModel.taskKeyOf(target, row.task)
+    setClosedAgentTasks((current) => ClosedAgentTasks.close(current, key, row.closeStamp!))
+  }, [])
   const visibleTargetKeys = marksView.activeTargetKeys
   // Every session with a tab open in any workspace window, not only the one in front. The tree keeps
   // such a row whatever the state filter says; see `TreeViewState.tabbed`.
@@ -491,6 +533,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const groupState = useSessionsGroups(ports)
   const assignments = groupState.groups
   const sections = groupState.definitions
+  const ticketsSection = sections.some((section) => section.id === SessionGroups.ticketsConst)
   const [namingFilter, setNamingFilter] = useState(false)
   const [filterMenu, setFilterMenu] = useState<{ position: ContextMenuPosition; savedId: string | null } | null>(null)
   const [groupingMenu, setGroupingMenu] = useState<ContextMenuPosition | null>(null)
@@ -510,6 +553,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
   const [pending, setPending] = useState<PendingConfirm | null>(null)
   const [menu, setMenu] = useState<TreeMenuState | null>(null)
   const [switchAccount, setSwitchAccount] = useState<{ sessionId: string; accounts: readonly AccountView[] } | null>(null)
+  const [startSource, setStartSource] = useState<StartSourceTarget | null>(null)
   const [orphansOpen, setOrphansOpen] = useState(false)
   /**
    * The failure of ONE operation, named by the `sessionId:action` it belongs to. Keyed rather than
@@ -561,21 +605,22 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     const build = (stateGroup?: TreeStateGroup, group: SessionGroup = "none"): TreeResult => SessionsTreeModel.build(
       local,
       { filters, filterText, now, inFront: visibleTargetKeys, tabbed: tabbedTargetKeys, stateGroup,
-        assignments, group, nesting, showHelperProcesses, openTaskKeys, openWorkflows: openWorkflowSessionIds, splitPrimaryActions: splitPrimaryMap },
+        assignments, group, ticketsSection, nesting, showHelperProcesses, openTaskKeys, closedAgentTasks, openWorkflows: openWorkflowSessionIds, splitPrimaryActions: splitPrimaryMap },
       marks,
       cursors.current.localOf(cursorOf(stateGroup, group)),
       undefined,
       commitOpen,
       taskListings,
       uncommitted,
+      agentTasks,
     )
     const remote = (stateGroup?: TreeStateGroup, group: SessionGroup = "none"): RemoteSessionsSections | null => remoteSnapshot === null
       ? null
       : RemoteSessionsTreeModel.build(
           remoteSnapshot, snapshot,
           { filters, filterText, now, inFront: visibleTargetKeys, tabbed: tabbedTargetKeys, stateGroup,
-            assignments, group, nesting, showHelperProcesses, openTaskKeys, splitPrimaryActions: splitPrimaryMap },
-          marks, cursors.current.remoteOf(cursorOf(stateGroup, group)), remoteTaskListings, commitOpen, uncommitted,
+            assignments, group, ticketsSection, nesting, showHelperProcesses, openTaskKeys, closedAgentTasks, splitPrimaryActions: splitPrimaryMap },
+          marks, cursors.current.remoteOf(cursorOf(stateGroup, group)), remoteTaskListings, commitOpen, uncommitted, remoteAgentTasks,
         )
     /*
      * A section nothing is assigned to is not built. Every revision used to build all four of them
@@ -585,6 +630,10 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
      * names it, so a section no key names can hold nothing.
      */
     const chosen = new Set(assignments.values())
+    // Tickets is filled by the sessions' own facets rather than by a key that names it.
+    if (ticketsSection && [...local.sessions, ...remoteSnapshot?.outbound.flatMap((entry) => entry.sessions?.sessions ?? []) ?? []]
+      .some((session) => session.ticket !== undefined || session.source !== undefined))
+      chosen.add(SessionGroups.ticketsConst)
     const assigned = sections.filter((section) => section.id !== "none")
       .map(({ id, title }) => chosen.has(id)
         ? { key: id, title, tree: build(undefined, id), remote: remote(undefined, id) }
@@ -597,7 +646,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       })) }
     else
       throw new Error(`Unknown sessions view: ${JSON.stringify(view)}`)
-  }, [snapshot, remoteSnapshot, filters, filterText, marks, view, visibleTargetKeys, tabbedTargetKeys, commitOpen, uncommitted, assignments, groupState.shownWhenRemote, sections, taskListings, remoteTaskListings, nesting, showHelperProcesses, openTaskKeys, openWorkflowSessionIds, splitPrimaryMap, expiryRevision])
+  }, [snapshot, remoteSnapshot, filters, filterText, marks, view, visibleTargetKeys, tabbedTargetKeys, commitOpen, uncommitted, assignments, groupState.shownWhenRemote, sections, ticketsSection, taskListings, remoteTaskListings, remoteAgentTasks, agentTasks, nesting, showHelperProcesses, openTaskKeys, closedAgentTasks, openWorkflowSessionIds, splitPrimaryMap, expiryRevision])
 
   useEffect(() =>
   {
@@ -1405,6 +1454,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
       ],
     }),
     shownWhenRemote: groupState.shownWhenRemote,
+    favoriteIds,
     pending,
     collapsed,
     inFront: activeTargetKey,
@@ -1416,6 +1466,7 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     requestSplitPrimary,
     launch: onLaunch,
     openTask: props.onOpenTask,
+    closeAgentTask,
     openProcesses: (sessionId) => SessionCommandRun.at(props.commands, "session.showProcesses", sessionId),
     openActions: (node) =>
     {
@@ -1461,9 +1512,9 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
     },
   }), [
     pending, collapsed, activeTargetKey, inFlight, awaitingAsk,
-    toggle, request, requestWorkflow, requestSplitPrimary, onLaunch, onOpenTerminal, props.onOpenTask, props.commands, props.onOpenSessionActions, openMenu, openGroupMenu, openRemoteMenu,
+    toggle, request, requestWorkflow, requestSplitPrimary, onLaunch, onOpenTerminal, props.onOpenTask, closeAgentTask, props.commands, props.onOpenSessionActions, openMenu, openGroupMenu, openRemoteMenu,
     onOpenSettings, remotePorts, remoteSnapshot, onCloseTerminal,
-    groupState.ready, groupState.saving, groupState.assign, groupState.showWhenRemote, groupState.shownWhenRemote, sections,
+    groupState.ready, groupState.saving, groupState.assign, groupState.showWhenRemote, groupState.shownWhenRemote, sections, favoriteIds,
   ])
 
   const resetFilters = (): void =>
@@ -1669,10 +1720,23 @@ export function SessionsTreeView(props: SessionsTreeViewProps): React.JSX.Elemen
           commands={props.commands}
           chrome={chrome}
           onSwitchAccount={(sessionId, accounts) => setSwitchAccount({ sessionId, accounts })}
+          onStartSource={setStartSource}
           onClose={() => setMenu(null)}
         />
       )}
       {switchAccount !== null && <SwitchAccountDialog key={switchAccount.sessionId} {...switchAccount} onClose={() => setSwitchAccount(null)} />}
+      {startSource !== null && <StartSourceDialog target={startSource} onClose={() => setStartSource(null)} />}
+      {props.favorites !== undefined && props.favoritesSheet !== undefined && (
+        <SessionsFavoritesSheet
+          open={favoritesOpen}
+          snapshot={snapshot}
+          favorites={props.favorites}
+          marks={marks}
+          onOpenTerminal={onOpenTerminal}
+          onClose={() => props.favoritesSheet?.setOpen(false)}
+          onFocusTerminal={props.onFocusTerminal}
+        />
+      )}
     </section>
   )
 }
@@ -1683,6 +1747,7 @@ function TreeMenu(props: {
   commands: CommandRegistry
   chrome: SessionsTreeChrome
   onSwitchAccount: (sessionId: string, accounts: readonly AccountView[]) => void
+  onStartSource: (target: StartSourceTarget) => void
   onClose: () => void
 }): React.JSX.Element
 {
@@ -1701,6 +1766,7 @@ function TreeMenu(props: {
           : props.chrome.groupItem(SessionsTreeModel.groupKeyOf(menu.node), menu.node.group,
             !props.chrome.shownWhenRemote.has(SessionsTreeModel.groupKeyOf(menu.node)))}
         // A Finish picked from the menu acts at once, as the tab menu's Finish does; Prune still arms.
+        timedSession={menu.node.timedSession ?? null}
         onAction={(action) => props.chrome.request(menu.node, action, action === "finalize")}
         onSwitchAccount={accounts => props.onSwitchAccount(menu.node.sessionId, accounts)}
         onClose={onClose}
@@ -1713,6 +1779,7 @@ function TreeMenu(props: {
         commands={commands}
         facts={menu.facts}
         groupItem={menu.facts.groupKey === undefined ? undefined : props.chrome.groupItem(menu.facts.groupKey, menu.facts.group ?? "none")}
+        onStartSource={(target) => { onClose(); props.onStartSource(target) }}
         onClose={onClose}
       />
     )
@@ -1740,16 +1807,83 @@ function TreeMenu(props: {
     throw new Error(`Unknown tree menu: ${JSON.stringify(menu)}`)
 }
 
+interface SectionStats {
+  count: number
+  attentionCount: number
+  waitingCount: number
+}
+
+function addNodeStats(nodes: readonly TreeNode[], stats: SectionStats): void
+{
+  for (const node of nodes)
+  {
+    if (node.kind === "session")
+    {
+      if (!node.innerRun)
+      {
+        stats.count += 1
+        if (node.glyph === "waiting")
+        {
+          stats.waitingCount += 1
+          stats.attentionCount += 1
+        }
+        else if (node.badges.attention)
+          stats.attentionCount += 1
+      }
+      addNodeStats(node.children, stats)
+    }
+    else if (node.kind === "category" || node.kind === "project")
+      addNodeStats(node.children, stats)
+    else
+      throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
+  }
+}
+
+function addRemoteStats(remote: RemoteSessionsSections | null, stats: SectionStats): void
+{
+  if (remote === null) return
+  for (const computer of [...remote.outbound, ...remote.inbound])
+    for (const endpoint of computer.endpoints)
+      addNodeStats(endpoint.tree.nodes, stats)
+}
+
+function sectionStatsOf(nodes: readonly TreeNode[], remote: RemoteSessionsSections | null): SectionStats
+{
+  const stats: SectionStats = { count: 0, attentionCount: 0, waitingCount: 0 }
+  addNodeStats(nodes, stats)
+  addRemoteStats(remote, stats)
+  return stats
+}
+
+function defaultSectionStatsOf(trees: SessionsTrees): SectionStats
+{
+  if (trees.view === "together") return sectionStatsOf(trees.both.nodes, null)
+  else if (trees.view === "states")
+  {
+    const stats: SectionStats = { count: 0, attentionCount: 0, waitingCount: 0 }
+    for (const group of trees.groups)
+    {
+      addNodeStats(group.tree.nodes, stats)
+      addRemoteStats(group.remote, stats)
+    }
+    return stats
+  }
+  else
+    throw new Error(`Unknown sessions view: ${JSON.stringify(trees satisfies never)}`)
+}
+
 function SectionHeading(props: {
   title: string
   open: boolean
+  stats: SectionStats
   onToggle: () => void
 }): React.JSX.Element
 {
+  const foldedAttention = !props.open && props.stats.attentionCount > 0
   return (
     <h3 className="jamat-sessions__section-heading">
       <button
-        className="jamat-sessions__section-toggle"
+        className={`jamat-sessions__section-toggle${foldedAttention ? " jamat-sessions__section-toggle--attention" : ""}`}
         type="button"
         aria-expanded={props.open}
         aria-label={`${props.open ? "Collapse" : "Expand"} ${props.title}`}
@@ -1759,6 +1893,23 @@ function SectionHeading(props: {
           {props.open ? "▾" : "▸"}
         </span>
         <span className="jamat-sessions__section">{props.title}</span>
+        {props.stats.count > 0 && (
+          <span className="jamat-sessions__section-count" aria-hidden="true">
+            {props.stats.count}
+          </span>
+        )}
+        {foldedAttention && (
+          <span
+            className={`jamat-sessions__section-attention${props.stats.waitingCount > 0 ? " jamat-sessions__section-attention--waiting" : ""}`}
+            title={props.stats.waitingCount > 0
+              ? `${props.stats.attentionCount} needing attention (${props.stats.waitingCount} waiting)`
+              : `${props.stats.attentionCount} unread`}
+            aria-label={`${props.stats.attentionCount} needing attention`}
+          >
+            <span className="jamat-sessions__section-attention-mark" aria-hidden="true" />
+            {props.stats.attentionCount}
+          </span>
+        )}
       </button>
     </h3>
   )
@@ -1771,12 +1922,13 @@ function AssignedGroupBody({ group, chrome }: { group: AssignedGroupTree; chrome
     return null
   const collapseId = SessionsTreeChoices.sectionCollapseIdOf(group.key)
   const open = !chrome.collapsed.has(collapseId)
+  const stats = sectionStatsOf(group.tree.nodes, group.remote)
   return (
     <section
       className={`jamat-sessions__assigned-group${open ? "" : " jamat-sessions__assigned-group--collapsed"}`}
       aria-label={group.title}
     >
-      <SectionHeading title={group.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
+      <SectionHeading title={group.title} open={open} stats={stats} onToggle={() => chrome.toggle(collapseId)} />
       {open && (
         <>
           {group.tree.nodes.length > 0 && <TreeBody result={group.tree} chrome={chrome} />}
@@ -1805,7 +1957,7 @@ function TreeBodies(props: {
           className={`jamat-sessions__default-group${open ? "" : " jamat-sessions__default-group--collapsed"}`}
           aria-label={section.title}
         >
-          <SectionHeading title={section.title} open={open} onToggle={() => chrome.toggle(collapseId)} />
+          <SectionHeading title={section.title} open={open} stats={defaultSectionStatsOf(trees)} onToggle={() => chrome.toggle(collapseId)} />
           {open && <DefaultTreeBody trees={trees} chrome={chrome} />}
         </section>
       }
@@ -2059,6 +2211,9 @@ const TreeRow = memo(function TreeRow(
 {
   const { node, chrome } = props
   if (node.kind === "category")
+  {
+    if (node.children.length === 1 && node.children[0].kind === "project")
+      return <CompactCategoryProjectRow category={node} project={node.children[0]} chrome={chrome} />
     return (
       <GroupRow
         node={node}
@@ -2068,6 +2223,7 @@ const TreeRow = memo(function TreeRow(
         chrome={chrome}
       />
     )
+  }
   else if (node.kind === "project")
     return (
       <GroupRow
@@ -2091,7 +2247,7 @@ const TreeRow = memo(function TreeRow(
   else if (node.kind === "session")
     return <SessionRow node={node} chrome={chrome} />
   else
-    throw new Error(`Unknown tree node: ${JSON.stringify(node)}`)
+    throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
 })
 
 /**
@@ -2142,6 +2298,74 @@ function GroupRow(props: {
 }
 
 /**
+ * A category holding a single visible project rendered as `Category › Project` on one row: the
+ * twisty folds the project, while right-clicking the category part opens the category menu and
+ * right-clicking the project part or row opens the project menu.
+ */
+function CompactCategoryProjectRow(props: {
+  category: Extract<TreeNode, { kind: "category" }>
+  project: Extract<TreeNode, { kind: "project" }>
+  chrome: SessionsTreeChrome
+}): React.JSX.Element
+{
+  const { category, project, chrome } = props
+  const open = !chrome.collapsed.has(project.id)
+  const launch: LauncherIntent | null = project.launch === null
+    ? null
+    : {
+        prefill: {
+          binding: {
+            mode: "project",
+            categoryId: project.launch.categoryId,
+            projectName: project.launch.projectName,
+            projectPath: project.launch.projectPath,
+          },
+        },
+      }
+  return (
+    <div>
+      <div
+        className="jamat-sessions__group-row jamat-sessions__group-row--compact"
+        onContextMenu={(event) =>
+        {
+          event.preventDefault()
+          chrome.openGroupMenu(GroupRowMenu.factsOf(project), { x: event.clientX, y: event.clientY })
+        }}
+      >
+        <TreeTwisty open={open} label={project.label} onToggle={() => chrome.toggle(project.id)} />
+        <span className="jamat-sessions__group jamat-sessions__group--compact" title={project.path}>
+          <span
+            className="jamat-sessions__label jamat-sessions__compact-category"
+            onContextMenu={(event) =>
+            {
+              event.preventDefault()
+              event.stopPropagation()
+              chrome.openGroupMenu(GroupRowMenu.factsOf(category), { x: event.clientX, y: event.clientY })
+            }}
+          >
+            {category.label}
+          </span>
+          <span className="jamat-sessions__compact-sep" aria-hidden="true">›</span>
+          <span className="jamat-sessions__label jamat-sessions__compact-project">
+            {project.label}
+          </span>
+        </span>
+        {launch !== null && (
+          <span className="jamat-sessions__group-actions">
+            <LaunchButton intent={launch} label={project.label} chrome={chrome} />
+          </span>
+        )}
+      </div>
+      {open && (
+        <div className="jamat-sessions__children">
+          {project.children.map((child) => <TreeRow key={child.id} node={child} chrome={chrome} />)}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/**
  * What a group row hands its menu: the place a new session would be started in, and the folder the
  * row holds. A category has the first and never the second; a project holds a folder whether or not
  * the catalog names it, which is why the two are read apart rather than as one "is this a project".
@@ -2163,9 +2387,11 @@ class GroupRowMenu
         folder: node.folderSessionId === null
           ? null
           : { path: node.path, sessionId: node.folderSessionId },
+        ...(node.launch === null ? {} : { start: { label: "Start plan or task session…",
+          target: { path: "", owner: node.launch.projectPath, title: "" } } }),
       }
     else
-      throw new Error(`Unknown group node: ${JSON.stringify(node)}`)
+      throw new Error(`Unknown group node: ${JSON.stringify(node satisfies never)}`)
   }
 }
 
@@ -2293,7 +2519,8 @@ function SessionRow(props: {
           onClick={() => ScriptRunOpens.openRow(node, chrome, "preview")}
           onDoubleClick={() => ScriptRunOpens.openRow(node, chrome, "permanent")}
         >
-          {node.title}
+          {node.display.lead}
+          {node.display.reference !== null && <span className="jamat-sessions__title-reference"> {node.display.reference}</span>}
         </button>
         {tooltip.open && (
           <SessionRowTooltip
@@ -2304,9 +2531,9 @@ function SessionRow(props: {
             worktree={node.worktreeLine}
             landing={node.badges.landing?.title ?? null}
             account={node.badges.accountLabel}
+            timedSchedule={node.timedSession?.scheduleName ?? null}
           />
         )}
-        {node.service !== null && <ElapsedText startedAt={node.service.startedAt} />}
         <Badges badges={node.badges} />
         <Pills glyph={node.glyph} badges={node.badges} />
         {node.glyph === "ended" && (
@@ -2355,8 +2582,17 @@ function SessionRow(props: {
         {node.badges.mainUpdate !== null && node.actionsMark === undefined && <MainUpdateMark update={node.badges.mainUpdate} />}
         {node.badges.landing !== null && node.badges.mainUpdate === null && node.actionsMark === undefined && <LandingMark landing={node.badges.landing}
           onOpen={node.target.kind === "local" ? () => chrome.request(node, "updateMain") : null} />}
+        {node.badges.ticket !== null && <TicketChip ticket={node.badges.ticket} />}
         {node.badges.automationState !== null && <AutomationChip state={node.badges.automationState} note={node.note} />}
         {node.badges.worktree !== null && <WorktreeMark worktree={node.badges.worktree} />}
+        {node.badges.worktree === null && node.badges.ticket?.isolation === "wc" && (
+          <span className="jamat-sessions__worktree" data-ticket-copy title="Works in the project copy" aria-label="Works in the project copy">
+            <span className="jamat-sessions__worktree-mark">WC</span>
+          </span>
+        )}
+        {node.target.kind === "local" && chrome.favoriteIds.has(node.sessionId) && (
+          <span className="jamat-sessions__favorite" title="Favorite session" aria-label="Favorite session">★</span>
+        )}
         {node.badges.agentId !== null && (
           <AgentMark
             agentId={node.badges.agentId}
@@ -2395,6 +2631,8 @@ function SessionRow(props: {
               renderRun={renderRun}
               renderHistory={renderHistory}
               onOpen={(row, title) => chrome.openTask(node.target, row.task, title)}
+              onOpenAgentTask={(row, title) => chrome.openTask(node.target, row.task, title)}
+              onCloseAgentTask={(row) => chrome.closeAgentTask(node.target, row)}
               onOpenProcesses={() => chrome.openProcesses(node.sessionId)}
             />
           )}
@@ -2410,6 +2648,8 @@ function SessionRow(props: {
           renderRun={renderRun}
           renderHistory={renderHistory}
           onOpen={(row, title) => chrome.openTask(node.target, row.task, title)}
+          onOpenAgentTask={(row, title) => chrome.openTask(node.target, row.task, title)}
+          onCloseAgentTask={(row) => chrome.closeAgentTask(node.target, row)}
           onOpenProcesses={() => chrome.openProcesses(node.sessionId)}
         />
       )}
@@ -2541,6 +2781,17 @@ function AutomationChip(props: { state: AutomationState; note: string | null }):
       data-automation={props.state}
       title={props.note ?? text}
     >
+      {text}
+    </span>
+  )
+}
+
+/** The work stage of a ticket session, before its bot chip (D16). */
+function TicketChip(props: { ticket: { stage: SessionTicketStage; isolation: "wt" | "wc" } }): React.JSX.Element
+{
+  const text = SessionsTreeGlyphs.ticketStageTextOf(props.ticket.stage)
+  return (
+    <span className="jamat-sessions__ticket" data-ticket-stage={props.ticket.stage} title={`Ticket stage: ${text}`}>
       {text}
     </span>
   )
@@ -3406,6 +3657,15 @@ class SessionsTreeGlyphs
     else if (state === "completed") return "done"
     else
       throw new Error(`Unknown automation state: ${JSON.stringify(state satisfies never)}`)
+  }
+
+  static ticketStageTextOf(stage: SessionTicketStage): string
+  {
+    if (stage === "implement") return "implement"
+    else if (stage === "plan") return "plan"
+    else if (stage === "plan-coop") return "plan coop"
+    else
+      throw new Error(`Unknown ticket stage: ${JSON.stringify(stage satisfies never)}`)
   }
 
   static launchTextOf(launch: SessionLaunchBadge): string

@@ -3,6 +3,7 @@ import type { RemoteControlRegistry } from '../../../lib-orchestrator/remoteCont
 import { tokenUsageRows, tokenUsageSessionRows } from '../../../lib-orchestrator/tokenUsage/tokenUsageQuery'
 import type { AgentAccounts } from '../../../lib-orchestrator/agentAccounts/agentAccounts'
 import type { AccountUsageLog } from '../../../lib-orchestrator/agentAccounts/accountCallerLogView'
+import { QuotaRoutes } from '../../../lib-orchestrator/agentAccounts/quotaRoutes'
 import type { TokenOrigin } from '../../../lib-orchestrator/tokenUsage/tokenUsageApi.types'
 import type { AppOperationMap } from '../../../lib-orchestrator/clientApi/appOperationMap'
 import type { TokenUsageWorker } from './tokenUsageWorker'
@@ -38,7 +39,9 @@ export class TokenUsageOperations {
         }
         const buckets = [...counted('jamat') ? snapshot.buckets : [], ...counted('thirdParty') ? reported.buckets : []]
         const rows = tokenUsageRows(buckets, { ...query, groupBy: query.groupBy }, { projects: { ...snapshot.labels, ...reported.labels },
-          accounts: { ...snapshot.accountLabels, ...Object.fromEntries(accounts.map(account => [`${account.agentId}/${account.accountId}`, account.label])) } })
+          accounts: { ...snapshot.accountLabels,
+            ...Object.fromEntries(QuotaRoutes.allConst.map(route => [`${route.agentId}/${route.accountId}`, route.label])),
+            ...Object.fromEntries(accounts.map(account => [`${account.agentId}/${account.accountId}`, account.label])) } })
         return { ok: true, value: { rows, progress: snapshot.progress } }
       },
     })

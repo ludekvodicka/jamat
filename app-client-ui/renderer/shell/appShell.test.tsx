@@ -165,7 +165,8 @@ class AppClientStub
   /** A set, not one slot: the bridge pushes to every listener, and a document each brings one. */
   private readonly sessionsChanged = new Set<() => void>()
   private readonly attentionChanged = new Set<() => void>()
-  attentionSnapshot: AttentionSnapshot = { revision: 0, items: [] }
+  // An input stamped in the future reads as "idle 0s" for the whole test, so the bar text stays fixed.
+  attentionSnapshot: AttentionSnapshot = { revision: 0, items: [], timing: { lastInputAt: 8.64e15, switchAt: null, reason: "nothing-waiting" } }
   private tabsActivatePanel: ((panelId: string) => void) | null = null
   private tabsClosePanel: ((panelId: string) => void) | null = null
   private tabsSessionRestarted: ((sessionId: string) => void) | null = null
@@ -271,6 +272,8 @@ constructor(
         assignSessionGroup: () => Promise.resolve({ ok: true as const, value: true }),
         loadShownWhenRemote: () => Promise.resolve({ ok: true as const, value: [] }),
         setShownWhenRemote: () => Promise.resolve({ ok: true as const, value: true }),
+        loadSessionFavorites: () => Promise.resolve({ ok: true as const, value: [] }),
+        setSessionFavorite: () => Promise.resolve({ ok: true as const, value: true }),
         loadCollapsedSessionGroups: () => Promise.resolve({ ok: true as const, value: [] }),
         saveCollapsedSessionGroups: () => Promise.resolve({ ok: true as const, value: true }),
         loadSplitPins: () => Promise.resolve({ ok: true as const, value: [] }),
@@ -427,6 +430,7 @@ constructor(
         text: () => { throw new Error("No test of the shell reads file text") },
         version: () => { throw new Error("No test of the shell polls a file version") },
         toggleTask: () => { throw new Error("No test of the shell toggles a task") },
+        save: () => { throw new Error("No test of the shell saves a file") },
         chunk: () => { throw new Error("No test of the shell reads file bytes") },
         rootDirectory: (sessionId) =>
         {
@@ -490,6 +494,7 @@ constructor(
         openEntry: () => { throw new Error("No test of the shell opens a directory file") },
         mediaResource: () => { throw new Error("No test of the shell opens media") },
         relativeResource: () => { throw new Error("No test of the shell opens Markdown media") },
+        relativeText: () => { throw new Error("No test of the shell opens a diagram file") },
         copyPath: () => { throw new Error("No test of the shell copies a file path") },
         exportDocument: () => { throw new Error("No test of the shell exports a document") },
         startImageDrag: () => { throw new Error("No test of the shell drags an image") },
@@ -497,6 +502,8 @@ constructor(
         openExternal: () => { throw new Error("No test of the shell opens an external URL") },
         registerHtmlPreview: () => { throw new Error("No test of the shell registers an HTML preview") },
         releaseHtmlPreview: () => { throw new Error("No test of the shell releases an HTML preview") },
+        reportUnsavedState: () => Promise.resolve({ ok: true as const, value: undefined }),
+        answerUnsavedQuery: () => Promise.resolve({ ok: true as const, value: undefined }),
         release: () => { throw new Error("No test of the shell releases a file") },
       },
       contextCompaction: {
@@ -537,6 +544,12 @@ constructor(
         listProjects: () => { throw new Error("No test of the shell lists remote projects") },
         createSession: () => { throw new Error("No test of the shell creates a remote session") },
         sessionCommand: () => { throw new Error("No test of the shell sends a remote session command") },
+        listAgentTasks: () => { throw new Error("No test of the shell lists remote agent tasks") },
+        readAgentTask: () => { throw new Error("No test of the shell reads a remote agent task") },
+        answerAgentTask: () => { throw new Error("No test of the shell answers a remote agent task") },
+        permitAgentTask: () => { throw new Error("No test of the shell answers a remote agent task permission") },
+        cancelAgentTask: () => { throw new Error("No test of the shell cancels a remote agent task") },
+        openAgentTaskInTerminal: () => { throw new Error("No test of the shell opens a remote agent task in a terminal") },
         reopenSession: () => { throw new Error("No test of the shell reopens a remote session") },
         finalizeSession: () => { throw new Error("No test of the shell finalizes a remote session") },
         sessionReference: (endpointId: string, sessionId: string) =>
@@ -595,6 +608,7 @@ constructor(
         }
       },
       onSessionGroupsChanged: () => () => undefined,
+      onSessionFavoritesChanged: () => () => undefined,
       onRemoteChanged: () => () => undefined,
       onTabsActivatePanel: (callback: (panelId: string) => void) =>
       {
@@ -606,6 +620,7 @@ constructor(
         this.tabsClosePanel = callback
         return () => { this.tabsClosePanel = null }
       },
+      onFileViewerUnsavedQuery: () => () => undefined,
       onTabsHandOffPanel: () => () => undefined,
       onTabsTerminalRestarted: (callback: (targetKey: string) => void) =>
       {
@@ -637,6 +652,7 @@ constructor(
       },
       onDirectoryNotesChanged: () => () => undefined,
       onProjectTodosChanged: () => () => undefined,
+      onAgentTasksChanged: () => () => undefined,
       onUiSettingsChanged: () => () => undefined,
       onCommitChanged: () => () => undefined,
       onSessionsUncommittedChanged: () => () => undefined,
@@ -695,7 +711,6 @@ constructor(
         openVsCode: () => { throw new Error("No test of the shell opens VS Code") },
         openProjectVsCode: () => { throw new Error("No test of the shell opens a project in VS Code") },
         openConflictFile: () => { throw new Error("No test of the shell opens a conflicted file") },
-        openConflictEditor: () => { throw new Error("No test of the shell opens the conflict editor") },
         openMergeBrief: () => { throw new Error("No test of the shell opens a merger brief") },
       },
       remarkable: AppClientStub.remarkable(),
@@ -735,12 +750,14 @@ constructor(
         attention: {
           get: () => Promise.resolve({ ok: true as const, value: this.attentionSnapshot }),
           next: () => Promise.resolve({ ok: true as const, value: undefined }),
+          submitted: () => Promise.resolve({ ok: true as const, value: undefined }),
         },
         onAttentionChanged: (listener: () => void) =>
         {
           this.attentionChanged.add(listener)
           return () => { this.attentionChanged.delete(listener) }
         },
+        onTimedSessionsChanged: () => () => undefined,
     } satisfies Window["appClient"]
     ;(window as unknown as { appClient: Window["appClient"] }).appClient = bridge
   }
@@ -928,6 +945,7 @@ constructor(
     const session = (body: Body): string => (body.session as { sessionId: string }).sessionId
     return ControlBridgeFixture.routes({
       "sessions.list": { value: () => sessions.snapshot() },
+      "agentTasks.list": { value: async () => ({ ok: true, value: { tasks: [] } }) },
       "sessions.create": { library: (body: Body) => sessions.create(body.spec) },
       "sessions.historyReferences": { library: (body: Body) => sessions.historyReferences(body.directory) },
       "sessions.openHistory": { library: (body: Body) => sessions.openHistory(body.spec) },
@@ -1301,7 +1319,8 @@ describe("app-client-ui/renderer/shell/appShell", () =>
     await waitFor(() => expect(restoredViewer).toHaveFocus())
     expect(fireEvent.keyDown(restoredViewer.ownerDocument.activeElement!, { key: "Escape" })).toBe(false)
     await waitFor(() => expect(restored.queryByLabelText("Split file")).toBeNull())
-    expect(within(restored.getByRole("region", { name: `${vcs.toUpperCase()} commit dialog` })).getByRole("button", { name: "Commit files" })).toBeVisible()
+    // The commit pane reads its files again once it is in front, so its button comes after the file closes.
+    expect(await within(restored.getByRole("region", { name: `${vcs.toUpperCase()} commit dialog` })).findByRole("button", { name: "Commit files" })).toBeVisible()
     expect(restored.getByRole("textbox", { name: "Commit message" })).toHaveValue("Review this change")
     expect(restored.getByLabelText("Terminal for session s-working")).toBe(terminal)
     expect(run).not.toHaveBeenCalled()
@@ -1972,10 +1991,10 @@ describe("app-client-ui/renderer/shell/appShell", () =>
   it("opens the launcher from the sessions sidebar title line", async () =>
   {
     const { view } = await mount({ sidebars: null, failed: false })
-    const action = Sidebars.of(view.container, "Sessions")
-      .querySelector(".jamat-sidebar__action")
+    const actions = [...Sidebars.of(view.container, "Sessions").querySelectorAll(".jamat-sidebar__action")]
+    const action = actions.find((node) => node.textContent === "New session")
     if (!(action instanceof HTMLElement))
-      throw new Error("The sessions sidebar draws no header action")
+      throw new Error("The sessions sidebar draws no New session header action")
     expect(action.textContent).toBe("New session")
     // Read off the catalog rather than written here twice: the tooltip is where somebody learns the
     // key, so it has to be the key the catalog registers.
@@ -2657,6 +2676,7 @@ describe("app-client-ui/renderer/shell/appShell", () =>
       "Host v2026.08.04.09.30 · 4 live",
       "|",
       "development",
+      "idle 0s",
     ]))
     expect(Sidebars.of(view.container, "Sessions").textContent).not.toContain("Host")
   })
@@ -2710,6 +2730,7 @@ describe("app-client-ui/renderer/shell/appShell", () =>
       "Sonnet 4.5 · high · 90k / 1M · 9%Compact",
       "S: 42% [████░░░░░░], W: 12% [█░░░░░░░░░]↗",
       "development",
+      "idle 0s",
     ]))
     expect(client.sessionModelReads).toEqual(["s-working"])
   })
@@ -2740,6 +2761,7 @@ describe("app-client-ui/renderer/shell/appShell", () =>
       "|",
       "-",
       "development",
+      "idle 0s",
     ]))
   })
 
@@ -3320,6 +3342,7 @@ describe("app-client-ui/renderer/shell/appShell", () =>
         sessionId: "s-working",
         title: "Alpha worktree",
       }],
+      timing: { lastInputAt: Date.now(), switchAt: null, reason: "holding" },
     })
     await waitFor(() => expect(bar.textContent).toContain("! 1"))
     expect(sidebarRenderSpy).not.toHaveBeenCalled()

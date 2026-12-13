@@ -23,6 +23,7 @@ export type AgentSettingsInput =
   | { input: "autoCompactPercent"; agentId: AgentSettingsAgentId; value: number }
   | { input: "autoCompactEnabled"; agentId: AgentSettingsAgentId; value: boolean }
   | { input: "processPriority"; value: SessionProcessPriorityLevel }
+  | { input: "agentLanguage"; value: string }
 
 export type AgentSettingsEffect = SettingsCardEffect<AgentSettingsValue>
 
@@ -63,7 +64,8 @@ export class AgentSettingsModel
       && loaded.claude.autoCompactEnabled === buffer.claude.autoCompactEnabled
       && loaded.codex.autoCompactEnabled === buffer.codex.autoCompactEnabled
       && loaded.antigravity.autoCompactEnabled === buffer.antigravity.autoCompactEnabled
-      && AgentSettings.processPriorityOf(loaded) === AgentSettings.processPriorityOf(buffer))
+      && AgentSettings.processPriorityOf(loaded) === AgentSettings.processPriorityOf(buffer)
+      && AgentSettings.agentLanguageOf(loaded) === AgentSettings.agentLanguageOf(buffer))
   }
 
   static transition(
@@ -71,8 +73,17 @@ export class AgentSettingsModel
     input: AgentSettingsInput,
   ): AgentSettingsStep
   {
+    const effective = input.input === "save" && state.buffer !== null && state.saving === null
+      ? {
+          ...state,
+          buffer: AgentSettings.withAgentLanguage(
+            state.buffer,
+            state.buffer.agentLanguage?.trim() || undefined,
+          ),
+        }
+      : state
     const shared = SettingsCard.transition<AgentSettingsValue, AgentSettingsEffect>(
-      state,
+      effective,
       input,
       (buffer) => AgentSettings.resetAgents(buffer),
     )
@@ -110,6 +121,11 @@ export class AgentSettingsModel
     else if (input.input === "processPriority")
       return AgentSettingsModel.edited(state, (buffer) =>
         AgentSettings.withProcessPriority(buffer, input.value))
+    else if (input.input === "agentLanguage")
+      return AgentSettingsModel.edited(state, (buffer) => AgentSettings.withAgentLanguage(
+        buffer,
+        input.value.trim() === "" ? undefined : input.value,
+      ))
     else
       throw new Error(`Unknown agent settings input: ${JSON.stringify(input)}`)
   }

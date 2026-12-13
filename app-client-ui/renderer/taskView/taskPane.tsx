@@ -51,6 +51,7 @@ class TaskPaneRead
       case "subagent": return "Reading the sub-agent…"
       case "shell": return "Reading the shell output…"
       case "script": return "Reading the script output…"
+      case "agent-task": throw new Error("An agent task is shown by its own pane")
       default: throw new Error(`Unknown session task: ${JSON.stringify(task satisfies never)}`)
     }
   }

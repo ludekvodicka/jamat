@@ -5,8 +5,8 @@
 # Jamat
 
 **Just Another Multi-Agent Terminal.** An open-source desktop control center for running many
-[Claude Code](https://www.anthropic.com/claude-code) and Codex sessions at once, on this computer
-and on the other computers you own.
+[Claude Code](https://www.anthropic.com/claude-code), Codex and Antigravity sessions at once, on
+this computer and on the other computers you own.
 
 The sessions do not live in the window. They run in a separate host process, so closing the client,
 restarting it, or crashing it leaves every agent exactly where it was.
@@ -33,9 +33,10 @@ A ready-to-run installer, no clone and no build step. Or [build it from source](
 | **Linux** *(beta)* | `Jamat-<version>.AppImage` | `chmod +x` and run. Some distributions need `libfuse2`. |
 | **macOS** *(beta, Apple Silicon)* | `Jamat-<version>-arm64.dmg` | Gatekeeper: right-click and **Open** the first time, or `xattr -cr /Applications/Jamat.app`. |
 
-**You need at least one agent CLI** on your `PATH`: [Claude Code](https://www.anthropic.com/claude-code)
-or Codex. The application carries its own runtime, so there is no separate Node.js install to do.
-(You only need [Node](https://nodejs.org) if the agent CLI itself is installed through npm.)
+**You need at least one agent CLI** on your `PATH`: [Claude Code](https://www.anthropic.com/claude-code),
+Codex or Antigravity (`agy`). The application carries its own runtime, so there is no separate
+Node.js install to do. (You only need [Node](https://nodejs.org) if the agent CLI itself is
+installed through npm.)
 
 Installed Windows and Linux copies update themselves from GitHub Releases: a new version downloads
 in the background, the status bar says when it is ready, and it installs when you click "Restart and
@@ -79,7 +80,14 @@ things in your life that are not software.
   middle, splits, extra named and colored windows, and a layout that comes back the way you left it.
 
 - **Working, waiting, or done, per session.** Each session's state is read live from what the agent
-  is actually doing, so the tree tells you where you are needed without opening anything.
+  is actually doing, so the tree tells you where you are needed without opening anything. Turn on
+  auto-switch and Jamat brings each waiting session forward in turn, then returns you to where you
+  were after the last one.
+
+- **A toolbar on every session.** Above the terminal: the plan the session works on with its
+  progress, its ticket, a **Documents** menu with the plans and documents the session wrote or read,
+  the worktree state, Session actions and Finish. Mark a session as a favorite and find it again in
+  **Favorites** (`Ctrl+Shift+H`), also after it has ended.
 
 - **Sections you file work into.** Every session sits in one: Pinned, Priority, the ordinary
   Sessions list, or a section you add. Choose it per session, or per project so new ones land there
@@ -97,7 +105,10 @@ things in your life that are not software.
 
 - **A worktree per session, if you want one.** Turn on isolation in the launcher and the session
   gets its own git worktree and branch, with the project's own setup commands run in it first, and
-  a merge back when you finish. The main copy stays clean.
+  a merge back when you finish. The main copy stays clean. An SVN Finish can remove the worktree,
+  keep it for more work, or **continue in the main copy**: the same agent conversation goes on in
+  the project folder after the publish. Conflicts are settled by an agent, and you review the result
+  before anything is committed.
 
 - **See what a worktree Finish is doing.** While a Finish, a Discard or an update runs, the session
   shows the step it is on as a row under it: the svn command, the live last line of a running
@@ -107,9 +118,25 @@ things in your life that are not software.
   list them, start one, watch it live, type into it. Off until you turn it on, and explicit in both
   directions. [More below](#remote-computers).
 
-- **Documents that render.** The file viewer draws an enriched Markdown with tables, highlighted
-  code, callouts, and inline Mermaid, Graphviz and Vega-Lite diagrams. A shipped skill teaches the
-  agent to write in it, so a plan or a report comes back as a document instead of a wall of text.
+- **Tickets and plans, each in its own session.** Tools > Tickets lists the open tickets of each
+  project from a connected tracker (SvnTea is the first adapter). Pick tickets and Jamat starts one
+  worker session for them; a plan or task file opens in its own session the same way. They gather in
+  the **Tickets & Plans** section, and after the commit Jamat closes the tickets with a comment that
+  names the revision.
+
+- **Scheduled sessions.** Start an agent session daily, weekly, monthly, at an interval, once, or on
+  a cron expression, with a prompt and a title template. The Timed sessions tab shows a preview of
+  the next runs and the run history; the `timed` command of the CLI does the same from a script.
+
+- **Background agent tasks.** Merges, conflict resolution and ticket triage run as headless tasks on
+  Claude, Codex or Antigravity, on your subscription login. A task shows as a row under its session,
+  can ask you a question while it runs, and opens in a terminal when you want to take over.
+
+- **Documents that render, and that you can edit.** The file viewer draws an enriched Markdown with
+  tables, highlighted code, callouts, and inline Mermaid, Graphviz and Vega-Lite diagrams. A shipped
+  skill teaches the agent to write in it, so a plan or a report comes back as a document instead of a
+  wall of text. **Edit** turns a text file into an editor with syntax highlighting and `Ctrl+S`,
+  also on a paired computer, and warns you when the file changed on disk.
 
   ![A document rendered in the file viewer, with a diagram and highlighted code](docs/images/04-mdext.png)
 
@@ -122,9 +149,9 @@ things in your life that are not software.
 - **Jump out of the output.** Right-click a file path an agent printed to open it in a tab or in VS
   Code, or open the directory around it.
 
-- **An agent can drive Jamat.** The repository ships a Claude and a Codex skill over a small JSON
-  command line client, so an agent can list sessions, start one, look at a terminal and type into
-  it, on this machine or on a computer you have paired. Handing work to the machine that has the
+- **An agent can drive Jamat.** The repository ships a Claude, a Codex and an Antigravity skill over
+  a small JSON command line client, so an agent can list sessions, start one, schedule one, look at
+  a terminal and type into it, on this machine or on a computer you have paired. Handing work to the machine that has the
   right code on it is a thing an agent can do by itself.
 
 - **Read a page off a reMarkable.** Take the page currently on the tablet, or one page of the open
@@ -155,7 +182,9 @@ previews, changes, tasks, Session actions and shared commit review stay tied to 
 A person can review and finish SVN or Git work from either computer; the source records the result
 and preserves unfinished work. While a session stays selected, a lost connection is redialled every
 5 to 10 seconds until the source answers again. Machine settings, native
-editor windows and pairing administration stay on their owning computer. See the
+editor windows and pairing administration stay on their owning computer. To copy files from a
+remote session's folder to this computer, `jamat-v3 files pull` reads them over the same
+connection, checks each one by its SHA-256 and never overwrites a file unless you ask. See the
 [workspace contract](docs/architecture/remote-session-workspace.md) for capabilities and recovery limits.
 
 **It is off until you enable it.** The listener is disabled by default, and even switched on it
@@ -184,8 +213,13 @@ outlives whoever called it.
 | --- | --- |
 | `app-host` | The process that owns the terminals, and the reason a session survives the client. Create, inspect, attach, input, resize, stop and remove, over a token-guarded loopback HTTP and WebSocket API. It is agent-agnostic: it spawns exactly the command, environment and terminal size it is handed, and knows nothing about Claude or Codex. No import of its own leaves the package. |
 | `lib-orchestrator` | The library both clients link, and the entire seam between a client and the host. Projects and their catalog, provider session history, durable session records, launching and reconciliation, work state, file changes and diffs, file viewing, the rate, model and transcript readers, git worktrees and merges, project setup, host control, and the transport-independent remote-control contract. It owns no process, and it is where the meaning of a session lives. |
-| `app-client-ui` | The Electron client. Workspace windows, native menu, status bar, sessions tree, launcher, settings, dockview tabs, live terminal panels, Debug and Usage tabs, and native capabilities. It composes app-orchestrator in-process and reaches the Host through Gateway/library contracts. |
-| `app-orchestrator` | Domain composition, authenticated loopback control, pairing, audit, remote source views, versioning, tab requests, reMarkable and file access. It runs in main until the utility-process extraction. |
+| `app-client-ui` | The Electron client. Workspace windows, native menu, status bar, sessions tree, launcher, settings, dockview tabs, live terminal panels, Debug and Usage tabs, and native capabilities. It starts the gateway and the orchestrator as Electron utility processes and reaches the Host through them. |
+| `app-gateway` | An Electron utility process that holds the Host connection, the terminal attachments, the authenticated LAN listener and the connections to paired computers. |
+| `app-orchestrator` | An Electron utility process for the domain: authenticated loopback control, pairing, audit, remote source views, versioning, snap-ins (tickets, plans, review todos), scheduled sessions, agent tasks, tab requests, reMarkable and file access. |
+| `app-mcp` | `jamat-mcp`, the stdio MCP server that gives a background agent task its Jamat tools (ask the person, decide a conflict, submit the result), bound to that one task by a token. |
+| `app-codex` | A small process inside a Codex terminal that connects the native Codex TUI to its app-server and confirms the session's identity. |
+| `app-launcher` | The optional Windows launcher that starts one configured Jamat profile on request from the LAN, independently of the desktop. |
+| `app-relay` | An optional, separately deployed mobile web relay with its own login, for reaching paired computers from a phone. |
 | `app-client-cli` | A short-lived JSON client for that control endpoint, and through it for paired computers. It owns no durable state, and no peer credential ever passes through it. |
 | `mdext-renderer` | The renderer for the enriched Markdown the file viewer draws. Sources only; the client compiles it. |
 
@@ -204,7 +238,7 @@ what has to be green before a change lands.
 or to run the command line client.
 
 **Prerequisites:** Node.js 22.19 or newer, [pnpm](https://pnpm.io) (`corepack enable` picks up the
-pinned version), and Claude Code or Codex on your `PATH`.
+pinned version), and Claude Code, Codex or Antigravity on your `PATH`.
 
 ```bash
 git clone https://github.com/ludekvodicka/jamat && cd jamat
@@ -256,7 +290,7 @@ Honest "soon", no dates:
 - Code signing on Windows and macOS.
 - Proving the macOS and Linux builds on real hardware. They are built by CI on every release and
   they are not daily-driven by anyone yet.
-- More agent CLIs beside Claude Code and Codex.
+- More agent CLIs beside Claude Code, Codex and Antigravity.
 
 ## FAQ
 
@@ -264,9 +298,11 @@ Honest "soon", no dates:
 your account. The only traffic is the agent's own calls to its provider, plus the connection between
 your own computers if you switch that on.
 
-**Subscription or API key?** Either. Jamat drives Claude Code and Codex directly, so each one uses
-whatever credentials its own CLI is already configured with. Jamat reads the stored token only to
-show you your rate limits, and never writes it.
+**Subscription or API key?** For your sessions, either. Jamat drives Claude Code, Codex and
+Antigravity directly, so each one uses whatever credentials its own CLI is already configured with.
+Jamat reads the stored token only to show you your rate limits, and never writes it. Background
+agent tasks are the exception: they run on a subscription login only, and a task whose runtime
+reports an API key fails.
 
 **Why does the version jump from 0.2.6 to 3.0.0?** The number now tracks the generation of the
 codebase, and this is the third. The first two generations were never released publicly. The old
@@ -280,8 +316,8 @@ from or remove. The release notes name them.
 have not been run on real hardware by the maintainer. The code is largely platform-neutral, so they
 should work, and "should" is exactly the right amount of confidence. Bug reports very welcome.
 
-**What can I run in a session?** Claude Code, Codex, and a plain shell. Nothing else has an adapter
-yet.
+**What can I run in a session?** Claude Code, Codex, Antigravity, and a plain shell. Nothing else
+has an adapter yet.
 
 **Do I need Node.js?** Not for the application, which carries its own runtime. Only if the agent
 CLI you use is installed through npm.
@@ -308,6 +344,6 @@ welcome in a [Discussion](https://github.com/ludekvodicka/jamat/discussions) or 
 
 ---
 
-*Not affiliated with Anthropic or OpenAI. Claude and Claude Code are products of Anthropic; Codex is
-a product of OpenAI. Jamat is an independent tool that runs them as your own local subprocesses, on
-your own keys.*
+*Not affiliated with Anthropic, OpenAI or Google. Claude and Claude Code are products of Anthropic;
+Codex is a product of OpenAI; Antigravity is a product of Google. Jamat is an independent tool that
+runs them as your own local subprocesses, on your own keys.*

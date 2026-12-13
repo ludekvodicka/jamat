@@ -51,6 +51,9 @@ export class AccountsOperations {
     op('accounts.remove', { kind: 'write', description: 'Remove an idle added profile without following its links.',
       input: z.strictObject({ accountId: RemoteControlZod.text() }),
       run: body => this.perform(async () => { await this.accounts.remove(body.accountId); return {} }) })
+    op('accounts.routes', { kind: 'read', description: 'Quota routes: another agent\'s login that serves an agent\'s models, with its quota and the recommendation.',
+      input: z.strictObject({}),
+      run: () => this.perform(() => this.accounts.routes()) })
     const slotId = z.string().min(1).max(64).regex(AccountsOperations.slotIdPatternConst, { error: 'must be a lowercase slug id' })
     op('accounts.antigravity.list', { kind: 'read', description: 'Read the active and saved Antigravity logins from Windows Credential Manager.',
       input: z.strictObject({}),
@@ -75,12 +78,16 @@ export class AccountsOperations {
       input: z.strictObject({ slotId }),
       run: body => this.perform(async () => { await this.requireAntigravity().remove(body.slotId); return {} }) })
     const id = z.string().regex(AccountBrokerAnswers.callerPatternConst, { error: 'must be 1 to 64 characters of A-Z a-z 0-9 . _ -' })
-    op('accounts.pick', { kind: 'write', description: 'Choose the Claude account a local caller runs on; Main when the choice fails.',
-      input: z.strictObject({ caller: id, purpose: z.enum(AccountBrokerAnswers.purposesConst) }),
+    const provider = z.enum(AccountBrokerAnswers.providersConst)
+    const providers = z.array(provider).min(1).max(AccountBrokerAnswers.providersConst.length)
+      .refine(list => new Set(list).size === list.length, { error: 'must not repeat a provider' })
+    op('accounts.pick', { kind: 'write', description: 'Choose the account a local caller runs on; Main when the choice fails.',
+      input: z.strictObject({ caller: id, purpose: z.enum(AccountBrokerAnswers.purposesConst), providers: providers.optional() }),
       run: async body => ({ ok: true, value: await this.broker.pick(body) }) })
     const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
     op('accounts.report', { kind: 'write', description: 'Record the token usage of one finished run of a local broker caller.',
       input: z.strictObject({ caller: id, purpose: z.enum(AccountBrokerAnswers.purposesConst), accountId: id,
+        provider: provider.optional(),
         models: z.record(z.string().regex(AccountBrokerAnswers.modelPatternConst),
           z.strictObject({ input: count, output: count, cacheRead: count, cacheWrite: count }))
           .refine(models => { const size = Object.keys(models).length; return size > 0 && size <= AccountBrokerAnswers.maxModelsConst },

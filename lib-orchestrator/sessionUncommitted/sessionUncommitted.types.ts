@@ -6,6 +6,20 @@ export interface SessionUncommittedEntry {
   sample: readonly string[]
 }
 
+/** Per-session uncommitted claim counts exposed on `sessions.list` rows. Browser-safe: no imports. */
+export interface SessionUncommittedCounts {
+  /** Claimed paths currently dirty (the grey `*` count). */
+  files: number
+  /** Of those, claimed paths not under a `.aidocs/` directory of the session's working copy. */
+  outsideAidocs: number
+}
+
+/** Result of one tracker scan: UI mark entries (dirty only) and decided counts (clean and dirty). */
+export interface SessionUncommittedScanResult {
+  sessions: Record<string, SessionUncommittedEntry>
+  counts: Record<string, SessionUncommittedCounts>
+}
+
 export interface SessionUncommittedSnapshot {
   /** Bumped only when an entry changes. */
   revision: number

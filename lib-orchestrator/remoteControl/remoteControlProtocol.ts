@@ -95,6 +95,17 @@ export class RemoteControlConst {
     'sessions.solveWithAgent',
     'sessions.backToWork',
     'sessions.finishMain',
+    'sessions.retryContinuation',
+    'sessions.startLinkedContinuation',
+    'agentTasks.tool',
+    'agentTasks.list',
+    'agentTasks.read',
+    'agentTasks.answer',
+    'agentTasks.permission',
+    'agentTasks.cancel',
+    'agentTasks.openInTerminal',
+    'files.list',
+    'files.read',
   ] as const
   static readonly operations = RemoteControlConst.descriptorOperations
   static readonly mutatingOperations = [
@@ -148,6 +159,13 @@ export class RemoteControlConst {
     'sessions.solveWithAgent',
     'sessions.backToWork',
     'sessions.finishMain',
+    'sessions.retryContinuation',
+    'sessions.startLinkedContinuation',
+    'agentTasks.tool',
+    'agentTasks.answer',
+    'agentTasks.permission',
+    'agentTasks.cancel',
+    'agentTasks.openInTerminal',
   ] as const
   static readonly socketOperations = [
     'events.subscribe',
@@ -212,6 +230,19 @@ export class RemoteControlPasteFileConst {
   static readonly chunkBase64LengthMaxConst = Math.ceil(RemoteControlPasteFileConst.chunkBytesConst / 3) * 4
   static readonly fileNameLengthConst = 255
   static readonly uploadIdLengthConst = 64
+}
+
+/**
+ * The bounds of `files pull`. One listing names at most `filesMaxConst` files of at most
+ * `callBytesMaxConst` together; a file over `fileBytesMaxConst` is listed as skipped and never read.
+ * Each read carries one chunk, sized like a `terminal.pasteFile` chunk so it fits a sealed peer frame.
+ */
+export class RemoteControlFilesConst {
+  static readonly filesMaxConst = 200
+  static readonly fileBytesMaxConst = 64 * 1_024 * 1_024
+  static readonly callBytesMaxConst = 256 * 1_024 * 1_024
+  static readonly chunkBytesConst = 512 * 1_024
+  static readonly chunkBase64LengthMaxConst = Math.ceil(RemoteControlFilesConst.chunkBytesConst / 3) * 4
 }
 
 export class RemoteControlCapabilities {

@@ -189,7 +189,7 @@ it('retains ended standalone reviews and keeps workflow action revision separate
   if (!detail.ok || detail.value.kind !== 'detail') throw new Error('No detail')
   const execute = vi.fn(async () => ({ ok: true as const, value: {} }))
   state.sessions[0].workflow = { workflowId: 'workflow', actions: [{ id: 'keep', command: { operation: 'sessions.finishWorktree', body: { choice: 'keep' } } }] } as never
-  const actions = new RemoteSessionActions(() => state, { execute: execute as never })
+  const actions = new RemoteSessionActions(() => state, { execute: execute as never }, () => false)
   expect(await actions.press({ peerId: 'peer', viewId: 'view', viewerId: 'viewer', epoch: 'epoch', sessionId: 'pending' },
     { revision: detail.value.sourceRevision!, workflowId: 'workflow', actionId: 'keep', agreement: {} }, 'operation')).toEqual({ ok: true, value: null })
   expect(execute).toHaveBeenCalledTimes(1)

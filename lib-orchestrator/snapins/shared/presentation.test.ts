@@ -4,7 +4,7 @@ import type { AttemptRecord } from './snapinContract'
 import type { WorktreeResultDto } from '../../sessionManager/sessionManagerApi.types'
 import { PassInbox } from './passInbox'
 import { Presentation } from './presentation'
-import { SnapinTestRig } from './snapinTestFixtures'
+import { SnapinGate, SnapinTestRig } from './snapinTestFixtures'
 
 describe('phase presentation', () => {
   let rig: SnapinTestRig
@@ -136,17 +136,18 @@ describe('phase presentation', () => {
   })
   it.each(['stop', 'expired-tick'] as const)('does not write a note after %s during a state write', async reason => {
     let stopped = false, open = true
-    let finish!: (value: 'ok') => void
-    const setState = vi.fn(() => new Promise<'ok'>(resolve => { finish = resolve }))
+    const gate = new SnapinGate()
+    const setState = vi.fn(async () => { await gate.hold(); return 'ok' as const })
     const note = vi.fn(async () => 'ok' as const), write = vi.fn()
     const presentation = new Presentation({ setState, setNote: note }, () => 0, () => stopped)
     const pending = presentation.apply('kind', { phase: 'working', sessionId: 'worker' } as AttemptRecord,
       { open: () => open, write } as unknown as TickGuard)
-    await vi.waitFor(() => expect(setState).toHaveBeenCalledTimes(1))
+    await gate.reached
+    expect(setState).toHaveBeenCalledTimes(1)
     if (reason === 'stop') stopped = true
     else if (reason === 'expired-tick') open = false
     else throw new Error(`Unknown stop reason: ${reason satisfies never}`)
-    finish('ok')
+    gate.release()
     await pending
     expect(note).not.toHaveBeenCalled()
     expect(write).not.toHaveBeenCalled()

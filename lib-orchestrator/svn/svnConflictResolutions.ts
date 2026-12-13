@@ -285,8 +285,11 @@ export class SvnConflictResolutions {
     const diverged: string[] = []
     for (const path of saved) {
       if (unversioned.some((top) => path === top || path.startsWith(`${top}/`))) toAdd.push(path)
-      else if (!await SvnConflictResolutions.sameBytes(SvnConflictResolutions.absolute(input.root, path), SvnConflictResolutions.absolute(input.savedDir, path)))
+      else if (!await SvnConflictResolutions.sameBytes(SvnConflictResolutions.absolute(input.root, path), SvnConflictResolutions.absolute(input.savedDir, path))) {
+        // The incoming side is kept before a merger's option writes over it, so the person can choose it later (D16, V20).
+        await SvnConflictResolutions.save(SvnConflictResolutions.absolute(input.root, path), SvnConflictResolutions.divergedIncomingOf(input.savedDir, path))
         diverged.push(path)
+      }
     }
     for (let start = 0; start < toAdd.length; start += SvnConflictResolutions.addBatchConst) {
       const batch = toAdd.slice(start, start + SvnConflictResolutions.addBatchConst).map((path) => `${path}@`)
@@ -320,7 +323,18 @@ export class SvnConflictResolutions {
     const files = (await stat(working).catch(() => null))?.isFile() === true ? [input.path, ...sidecars] : sidecars
     for (const path of files)
       await SvnConflictResolutions.save(SvnConflictResolutions.absolute(input.root, path), SvnConflictResolutions.absolute(input.savedDir, path))
+    // Every text option names both saved sides, a merged one too, so the person can choose either later (D16, V20).
+    // A binary conflict has no .mine: svn leaves the local side as the working file, saved above.
+    if (input.kind === 'text' && entry?.text === true && entry.sidecars.theirs !== null)
+      await SvnTextResolution.keepSides(input.savedDir, input.path, {
+        mine: entry.sidecars.mine === null ? input.path : SvnWorktreeEvidence.relativeTo(input.root, entry.sidecars.mine),
+        theirs: SvnWorktreeEvidence.relativeTo(input.root, entry.sidecars.theirs) })
     return SvnConflictResolutions.nothingDiverged()
+  }
+
+  /** Where the incoming side of a diverged file is kept below the saved folder; its name cannot meet a saved path. */
+  static divergedIncomingOf(savedDir: string, path: string): string {
+    return join(savedDir, `diverged-incoming-${createHash('sha256').update(path).digest('hex')}`)
   }
 
   /** Merged means edited to the merged text: a text file with a marker line is not merged yet. */

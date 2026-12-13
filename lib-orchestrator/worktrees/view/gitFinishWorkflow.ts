@@ -6,6 +6,7 @@ import type {
   SessionRecordScriptRun,
 } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionWorkflowInfo, SessionWorkflowStep, SessionWorkflowStepState } from '../../sessionManager/sessionManagerApi.types'
+import { WorktreeAgentTasks, type AgentTaskRunReader } from '../worktreeAgentTasks'
 
 type RunsOf = (runId: string) => SessionRecord | null
 
@@ -14,12 +15,13 @@ export class GitFinishWorkflow {
   /** The merge phases in their order; the resolver shows only once the merge met a conflict. */
   private static readonly phasesConst: readonly SessionMergePhase[] = ['base-merging', 'resolving', 'main-merging', 'tearing-down']
 
-  static of(record: SessionRecord, runs: RunsOf): SessionWorkflowInfo | null {
+  static of(record: SessionRecord, runs: RunsOf, tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks): SessionWorkflowInfo | null {
     if (record.worktreeMerge === undefined && record.finishChecks?.result?.kind === 'passed') return null
-    return GitFinishWorkflow.sectionOf(record, runs)
+    return GitFinishWorkflow.sectionOf(record, runs, tasks)
   }
 
-  static sectionOf(record: SessionRecord, runs: RunsOf): SessionWorkflowInfo | null {
+  /** `tasks` reads a resolver that is an agent task; its record, when one holds the id, is read first (D8). */
+  static sectionOf(record: SessionRecord, runs: RunsOf, tasks: AgentTaskRunReader = WorktreeAgentTasks.noTasks): SessionWorkflowInfo | null {
     if (record.worktree?.kind === 'svn') return null
     const checks = record.finishChecks
     const merge = record.worktreeMerge
@@ -47,8 +49,10 @@ export class GitFinishWorkflow {
         partial: { label: 'Commit selected', note: 'Unchecked files stay in the worktree. Jamat merges after a commit leaves no change.' } },
     }] : []
     const failure = checks?.result?.kind === 'failed' ? checks.result.reason : merge?.failure
-    const resolver = merge?.phase === 'resolving' && failure === undefined && merge.resolveSessionId !== undefined ? runs(merge.resolveSessionId) : null
-    const resolving = resolver?.life === 'live' || resolver?.life === 'starting'
+    const resolverId = merge?.phase === 'resolving' && failure === undefined ? merge.resolveSessionId : undefined
+    const resolver = resolverId === undefined ? null : runs(resolverId)
+    const resolverLife = resolverId === undefined ? undefined : WorktreeAgentTasks.lifeOf(resolver, resolver === null ? tasks(resolverId) : null)
+    const resolving = resolverLife === 'live' || resolverLife === 'starting'
     return {
       kind: merge?.discard === true ? 'discard' : 'git-finish',
       ...(merge?.revisions ? { revisions: [...merge.revisions, ...merge.mergedRevision ? [merge.mergedRevision] : []] } : {}),

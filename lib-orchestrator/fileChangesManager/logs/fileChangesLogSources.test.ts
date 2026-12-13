@@ -84,9 +84,9 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
       [],
     )
 
-    expect(groups.map((group) => group.message)).to.deep.equal(['Change files', 'And again'])
-    expect(groups[1].mutations).to.have.length(1)
-    expect(groups[1].mutations[0].path.replace(/\\/g, '/')).to.contain('src/kept.ts')
+    expect(groups.map((group) => group.message)).toStrictEqual(['Change files', 'And again'])
+    expect(groups[1].mutations).toHaveLength(1)
+    expect(groups[1].mutations[0].path.replace(/\\/g, '/')).toContain('src/kept.ts')
   })
 
   /**
@@ -101,11 +101,11 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
       [],
     )
 
-    expect(groups).to.have.length(2)
+    expect(groups).toHaveLength(2)
     // Its own record carried no time, so it inherited the one before it - a real moment seconds after
     // the first group, rather than the position `3` that used to land it in 1970.
-    expect(groups[1].createdAt).to.be.greaterThanOrEqual(groups[0].createdAt)
-    expect(groups[1].createdAt - groups[0].createdAt).to.be.lessThan(60_000)
+    expect(groups[1].createdAt).toBeGreaterThanOrEqual(groups[0].createdAt)
+    expect(groups[1].createdAt - groups[0].createdAt).toBeLessThan(60_000)
   })
 
   describe('sub-agents', () => {
@@ -153,20 +153,20 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
       ]
 
       // The Read is no shell command, and the Bash call with no result yet has no end.
-      expect(runs).to.deep.equal([...own, ...own])
+      expect(runs).toStrictEqual([...own, ...own])
     })
 
     it('reads a finished Codex command, its start being its end less its duration', async () => {
       const runs = await new FileChangesLogSourceCodex().shellRuns(ref('codex', 'codex-shell-runs.jsonl'), [])
 
-      expect(runs).to.deep.equal([{ command: 'pwsh.exe -Command Set-Content src/a.ts x',
+      expect(runs).toStrictEqual([{ command: 'pwsh.exe -Command Set-Content src/a.ts x',
         startedAt: Date.parse('2026-11-18T08:00:07.500Z'), endedAt: Date.parse('2026-11-18T08:00:10.000Z') }])
     })
 
     it('files a confirmed sub-agent Edit under the message that called Agent, and not its failed Write', async () => {
       const groups = await new FileChangesLogSourceClaude().load(claudeParent(), 'Q:/Project', [agentA()])
 
-      expect(summary(groups)).to.deep.equal([
+      expect(summary(groups)).toStrictEqual([
         { groupId: 'message-one', mutations: ['own-edit own.ts'] },
         { groupId: 'message-two', mutations: ['a:edit-a a.ts'] },
       ])
@@ -185,12 +185,12 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
         [agentB(), agentA()],
       )
 
-      expect(summary(groups)).to.deep.equal([
+      expect(summary(groups)).toStrictEqual([
         { groupId: 'message-one', mutations: ['own-edit own.ts'] },
         { groupId: 'message-two', mutations: ['a:edit-a a.ts'] },
         { groupId: 'message-three', mutations: ['b:edit-a b.txt'] },
       ])
-      expect(groups[2].mutations[0].location).to.equal('external')
+      expect(groups[2].mutations[0].location).toBe('external')
     })
 
     it('files a sub-agent whose spawn is not found under the message active at its first record', async () => {
@@ -200,7 +200,7 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
           subagent('claude', 'claude-subagent-edits/agent-orphan.jsonl', 'orphan', spawnKey),
         ])
 
-        expect(summary(groups)).to.deep.equal([
+        expect(summary(groups)).toStrictEqual([
           { groupId: 'message-one', mutations: ['own-edit own.ts', 'orphan:edit-orphan orphan.ts'] },
         ])
       }
@@ -212,8 +212,8 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
       const second = await source.load(claudeParent(), 'Q:/Project', [agentA(), agentB()])
       const alone = await source.load(claudeParent(), 'Q:/Project', [])
 
-      expect(second).to.deep.equal(first)
-      expect(summary(alone)).to.deep.equal([{ groupId: 'message-one', mutations: ['own-edit own.ts'] }])
+      expect(second).toStrictEqual(first)
+      expect(summary(alone)).toStrictEqual([{ groupId: 'message-one', mutations: ['own-edit own.ts'] }])
     })
 
     it('files a Codex child\'s applied patches under the message that spawned it', async () => {
@@ -228,15 +228,15 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesLogSources', () =>
 
       const groups = await source.load(parent, 'Q:/Project', [child])
 
-      expect(groups.map((group) => group.message)).to.deep.equal(['Spawn a helper', 'Next'])
-      expect(summary(groups).map((group) => group.mutations)).to.deep.equal([
+      expect(groups.map((group) => group.message)).toStrictEqual(['Spawn a helper', 'Next'])
+      expect(summary(groups).map((group) => group.mutations)).toStrictEqual([
         [
           '0198a000-0000-7000-8000-000000000002:exec-child-0 child.ts',
           '0198a000-0000-7000-8000-000000000002:patch-legacy-0 legacy.ts',
         ],
         ['exec-own-0 own.ts'],
       ])
-      expect(source.subagentsSince(parent)).to.equal(Date.parse('2026-08-14T10:00:00'))
+      expect(source.subagentsSince(parent)).toBe(Date.parse('2026-08-14T10:00:00'))
     })
   })
 })

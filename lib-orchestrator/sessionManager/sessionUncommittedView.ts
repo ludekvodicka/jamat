@@ -12,6 +12,8 @@ export interface SessionUncommittedCandidate {
   /** The directory the agent's transcripts are filed under. */
   transcriptCwd: string
   life: 'live' | 'ended'
+  /** Set on a session continued from a worktree: ignores transcript edits before the switch. */
+  claimsSince?: number
 }
 
 /**
@@ -34,6 +36,7 @@ export class SessionUncommittedCandidates {
       const life = SessionUncommittedCandidates.lifeOf(info.life)
       if (life === null) return []
       const cwd = SessionWorkingDirectory.ofRecord(record)
+      const claimsSince = record.continuation?.convertedAt
       return [{
         sessionId: info.sessionId,
         agentId: record.agent.agentId,
@@ -41,6 +44,7 @@ export class SessionUncommittedCandidates {
         cwd,
         transcriptCwd: record.transcriptCwd ?? cwd,
         life,
+        ...claimsSince === undefined ? {} : { claimsSince },
       }]
     })
   }

@@ -251,10 +251,11 @@ export class SyncStep {
         facts: { ...state.facts, syncedAt: headMovedBy === undefined ? state.facts.syncedAt : { revision: result.revision, at: Date.now(), headMovedBy },
           worker: { ...state.facts.worker, ready: undefined } } }
     })
-    if (handoff) await this.deps.handoffs?.conflicts(sessionId)
+    const life = this.deps.records.get(sessionId)?.life
+    if (handoff && (life === 'live' || life === 'starting')) await this.deps.handoffs?.conflicts(sessionId)
   }
 
-  async resolve(sessionId: string, request: import('../../sessionManager/sessionManagerApi.types').SvnConflictResolveRequest & { by?: SvnConflictActor })
+  async resolve(sessionId: string, request: import('../../sessionManager/sessionManagerApi.types').SvnConflictResolveRequest & { by?: SvnConflictActor; mergerRunId?: string })
     : Promise<SessionsOpResult<import('../../sessionManager/sessionManagerApi.types').SessionConflictResolved>> {
     const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
     if (root === undefined || this.deps.conflicts.resolve === undefined)
@@ -262,6 +263,11 @@ export class SyncStep {
     return this.deps.commands.lease.within(root, 'resolve', async () => {
       const record = this.deps.records.get(sessionId)
       const state = record?.worktreeLifecycle
+      if (request.mergerRunId !== undefined) {
+        const merger = state?.execution?.merger
+        if (merger === undefined || merger.endedAt !== undefined || merger.runId !== request.mergerRunId)
+          return { ok: false, code: 'invalid-spec', detail: `Task ${request.mergerRunId} is not the live merger of session ${sessionId}` }
+      }
       if (state?.step !== 'worker-resolving' || state.syncConflictSet === undefined || state.actionId === null)
         return { ok: false, code: 'merge-pending', detail: 'The worker is not resolving conflicts' }
       await this.deps.commands.verify(root)
@@ -278,7 +284,12 @@ export class SyncStep {
       if (checked !== null && !checked.ok) return { ok: false as const, code: 'svn-failed' as const, detail: checked.detail }
       const memory = checked?.ok ? checked.value.memory : state.conflictMemory
       const set = result.value.action.conflictSet!
-      const entries = [...new Map([...set.entries, ...(checked?.ok ? checked.value.set.entries : [])].map((entry) => [SvnConflictIdentity.keyOf(entry), entry])).values()]
+      // Remembered checks return open entries as `person`; keep `agent` on entries the live merger still owns (D6, D16).
+      const priorState = new Map(set.entries.map((entry) => [SvnConflictIdentity.keyOf(entry), entry.state]))
+      const rememberedEntries = (checked?.ok ? checked.value.set.entries : []).map((entry) =>
+        priorState.get(SvnConflictIdentity.keyOf(entry)) === 'agent' && SvnMergerLauncher.forAgent(entry)
+          ? { ...entry, state: 'agent' as const } : entry)
+      const entries = [...new Map([...set.entries, ...rememberedEntries].map((entry) => [SvnConflictIdentity.keyOf(entry), entry])).values()]
       const left = entries.filter((entry) => entry.state !== 'settled').length + set.more
       const merged = { ...set, entries }
       // The person's wait says what is left and names the press drawn for the step it moves to.
@@ -286,9 +297,10 @@ export class SyncStep {
         : SvnConflictWords.reasonOf(merged, `press ${SvnConflictWords.checkAgainConst}`)
       const step = left === 0 ? this.updates.reached(sessionId, action.actionId) ? 'checking' : 'syncing' : 'worker-resolving'
       const anyForAgent = left > 0 && (merged.more > 0 || merged.entries.some(SvnMergerLauncher.forAgent))
-      // The worker settled the conflicts Jamat handed it and still ends that turn: the sync waits for it
-      // without a wait for the person, who had pressed Finish again in 2 of 4 such Finishes (worker-agent 031, 032).
-      // When only person-only conflicts remain and no live merger runs, switch straight to conflict-person wait.
+      // A live worker that settled the conflicts still ends that turn, so Update 2 waits for it to be idle;
+      // an ended worker has no turn to wait on (D6). When only person-only conflicts remain and no live
+      // merger runs, switch straight to conflict-person wait.
+      const workerLive = this.deps.records.get(sessionId)?.life === 'live'
       await this.write(sessionId, (latest) => {
         const liveMerger = latest.execution?.merger !== undefined && latest.execution.merger.endedAt === undefined
         const needsPerson = left > 0 && !liveMerger && !anyForAgent
@@ -296,7 +308,8 @@ export class SyncStep {
           ? { kind: 'conflict-person' as const, at: latest.wait?.kind === 'conflict-person' ? latest.wait.at : Date.now(), reason }
           : latest.wait?.kind === 'conflict-person' ? { ...latest.wait, reason } : latest.wait
         return { ...latest, phase: wait === undefined ? latest.phase : 'waiting', step, wait, conflictMemory: memory, syncConflictSet: merged,
-          ...step === 'syncing' ? { awaitingIdleAt: Date.now(), awaitingIdleReason: undefined } : {} }
+          ...step === 'syncing'
+            ? { awaitingIdleAt: workerLive ? Date.now() : undefined, awaitingIdleReason: undefined } : {} }
       })
       if (memory !== undefined) await this.saveConflicts(sessionId, memory, { ...set, entries })
       this.deps.changed()

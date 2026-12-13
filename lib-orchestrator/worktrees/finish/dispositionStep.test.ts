@@ -27,7 +27,7 @@ describe('DispositionStep', () => {
 
   it('keep-worktree ends dispositions without reverting or stopping the worker', async () => {
     const h = await fixture()
-    expect(await h.step.run('worker', '/saved', true)).toBeNull()
+    expect(await h.step.run('worker', '/saved', 'keep')).toBeNull()
     expect(h.svn.revertSetup).not.toHaveBeenCalled()
     expect(h.records.get('worker')?.worktreeLifecycle?.phase).toBe('kept')
   })

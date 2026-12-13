@@ -3,6 +3,7 @@ import type { AccountView } from "../../../../lib-orchestrator/agentAccounts/age
 import { AppControl } from "../../ipc/appControl"
 import type {
   SessionOperation,
+  SessionTimedFacet,
 } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { AppCommands, type CommandDescriptor, type CommandId } from "../../../shared/commands"
 import type { CommandRegistry } from "../../commands/commandRegistry"
@@ -31,6 +32,7 @@ export function SessionsTreeContextMenu(props: {
   facts: TabSessionFacts
   actions: readonly SessionAction[]
   groupItem?: ContextMenuEntry
+  timedSession?: SessionTimedFacet | null
   onAction: (action: SessionAction) => void
   onSwitchAccount: (accounts: readonly AccountView[]) => void
   onClose: () => void
@@ -52,6 +54,17 @@ export function SessionsTreeContextMenu(props: {
   }, [agentId, currentAccount, props.facts.admits])
   const switchItems: ContextMenuEntry[] = accounts.length > 0 ? [{ key: "switch-account", label: "Continue on another account…",
     onSelect: () => props.onSwitchAccount(accounts) }] : []
+  const timedItems: ContextMenuEntry[] = props.timedSession
+    ? [{
+        key: "open-timed-schedule",
+        label: "Open schedule…",
+        title: `Open timed schedule "${props.timedSession.scheduleName}"`,
+        onSelect: () => {
+          if (props.timedSession)
+            props.commands.execute("tools.timedSessions", { scheduleId: props.timedSession.scheduleId })
+        },
+      }]
+    : []
   return (
     <ContextMenu
       position={props.position}
@@ -66,7 +79,8 @@ export function SessionsTreeContextMenu(props: {
       ).flatMap((item) => item.key === "session.setColor" && props.groupItem !== undefined ? [item, props.groupItem]
         // Another account continues the conversation, so it stands with Restart and Resume.
         : item.key === "session.restart" || item.key === "session.resume" ? [item, ...switchItems]
-          : [item])}
+          : item.key === "session.details" && timedItems.length > 0 ? [item, ...timedItems]
+            : [item])}
       onClose={props.onClose}
     />
   )
@@ -84,7 +98,7 @@ export class SessionsTreeMenuItems
    * remote row draws its own Session actions and copy items, gated on what the peer offers.
    */
   private static readonly localOnlyConst: ReadonlySet<CommandId> = new Set<CommandId>([
-    "session.openInVsCode", "session.showTodos", "session.showProcesses", "session.showActions", "session.copyReference",
+    "session.toggleFavorite", "session.openInVsCode", "session.showTodos", "session.showProcesses", "session.showActions", "session.copyReference",
   ])
 
   static forNode(
@@ -101,7 +115,7 @@ export class SessionsTreeMenuItems
       facts.color,
       {
         run: (id) => SessionCommandRun.at(commands, id, sessionId, remoteEndpointId),
-        labelOf: SessionMenuLabels.of(facts.agentId),
+        labelOf: SessionMenuLabels.of(facts.agentId, facts.isFavorite === true),
         setColor: (color) => commands.execute("session.setColor", { color, sessionId, ...(remoteEndpointId ? { remoteEndpointId } : {}) }),
       },
     )
@@ -223,13 +237,14 @@ export class SessionsTreeMenuItems
       .filter((descriptor) => descriptor.id !== "session.newReferenceInAntigravity"
         || placed && admits("newBeside") && facts.agentId !== null && facts.agentId !== "antigravity")
       .filter((descriptor) => descriptor.id !== "session.fork"
-        || placed && admits("fork") && facts.agentId !== "antigravity")
+        || placed && admits("fork"))
       // Resume uses the selected record directly; only creation commands need a launcher binding.
       .filter((descriptor) => descriptor.id !== "session.resume"
         || admits("restart") && facts.ended)
       .filter((descriptor) => descriptor.id !== "session.restart"
         || admits("restart") && !facts.ended)
       .filter((descriptor) => descriptor.id !== "session.compact" || admits("compact"))
+      .filter((descriptor) => descriptor.id !== "session.toggleFavorite" || facts.canFavorite === true)
       .filter((descriptor) => descriptor.id !== "session.clearAutomationState" || facts.hasAutomationState)
       .filter((descriptor) => (descriptor.id !== "session.commitSvn" && descriptor.id !== "session.commitGit") || facts.live)
       .filter((descriptor) => (descriptor.id !== "tab.copyProjectFolder" && descriptor.id !== "session.openInVsCode")

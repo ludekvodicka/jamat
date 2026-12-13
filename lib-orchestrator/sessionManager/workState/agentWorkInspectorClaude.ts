@@ -97,6 +97,17 @@ export class AgentWorkInspectorClaude {
     /ctrl\+gtoedit/,
   ] as const
   /**
+   * The review screen Claude shows after the last AskUserQuestion answer, recorded in
+   * `claude-live-question-review.json` (Claude Code 2.1.334). It draws no footer, and on a tall
+   * transcript its heading `Review your answers` scrolls out of both screen windows, so the bare
+   * selected row was all the shallow window held and the screen read idle. The option pair is the
+   * screen's own wording; the chevron may sit on either option.
+   */
+  private static readonly questionReviewConst = [
+    /\d+\.submitanswers[>❯]?\d+\.cancel/,
+    /reviewyouranswers/,
+  ] as const
+  /**
    * The selected option row. It is the collision-prone signal and it never decides alone: a reply
    * quoting a menu normalizes to the same `>1.text`, and so does Claude's echo of a user message
    * that opens with a numbered list, which is drawn `> 1. opraveno.` and normalizes to `>1.`. See
@@ -172,13 +183,22 @@ export class AgentWorkInspectorClaude {
         }
     }
 
-    // Before tool-use and busy: the green families differ only in how they age, and a quiet tool
-    // line or a dead busy marker beside a live footer must not be what decides the row.
+    const busy: AgentWorkEvidence[] = []
+    AgentWorkInspectorClaude.addBusy(busy, 'screen', frame.screenTail)
+    const wide = ScreenTail.normalizeTty(frame.wideScreenTail)
+    for (const item of AgentWorkInspectorClaude.busyWideConst)
+      AgentWorkInspectorClaude.addEvidence(busy, 'wide-screen', item.signal, wide, item.pattern)
+
+    // Before tool-use: a quiet tool line beside a live footer must not be what decides the row.
+    // A footer beside a live spinner is `working` (`claude-live-working-background-shell.json`,
+    // 2026-12-09): the monitor reads a bare footer over shells left running as idle, and that
+    // turned every session working beside a dev server blue. The spinner ages by output there.
     const background: AgentWorkEvidence[] = []
     const shallow = ScreenTail.normalizeTty(frame.screenTail)
     for (const pattern of AgentWorkInspectorClaude.backgroundTasksConst)
       AgentWorkInspectorClaude.addEvidence(
         background, 'screen', 'backgroundTasks', shallow, pattern)
+    if (background.length && busy.length) return { hint: 'working', evidence: [...busy, ...background] }
     if (background.length) return { hint: 'background', evidence: background }
 
     const tool: AgentWorkEvidence[] = []
@@ -186,12 +206,6 @@ export class AgentWorkInspectorClaude {
       AgentWorkInspectorClaude.addEvidence(
         tool, source, 'toolUse', text, AgentWorkInspectorClaude.toolUseConst)
     if (tool.length) return { hint: 'tool-use', evidence: tool }
-
-    const busy: AgentWorkEvidence[] = []
-    AgentWorkInspectorClaude.addBusy(busy, 'screen', frame.screenTail)
-    const wide = ScreenTail.normalizeTty(frame.wideScreenTail)
-    for (const item of AgentWorkInspectorClaude.busyWideConst)
-      AgentWorkInspectorClaude.addEvidence(busy, 'wide-screen', item.signal, wide, item.pattern)
 
     if (busy.length) return { hint: 'working', evidence: busy }
     return { hint: 'idle', evidence: [] }
@@ -243,6 +257,8 @@ export class AgentWorkInspectorClaude {
         blocked, source, 'selectedYes', text, AgentWorkInspectorClaude.selectedYesConst)
       for (const pattern of AgentWorkInspectorClaude.menuFooterConst)
         AgentWorkInspectorClaude.addEvidence(waiting, source, 'menuFooter', text, pattern)
+      for (const pattern of AgentWorkInspectorClaude.questionReviewConst)
+        AgentWorkInspectorClaude.addEvidence(waiting, source, 'questionReview', text, pattern)
       AgentWorkInspectorClaude.addEvidence(
         waiting, source, 'selectedRow', text, AgentWorkInspectorClaude.selectedRowConst)
     }

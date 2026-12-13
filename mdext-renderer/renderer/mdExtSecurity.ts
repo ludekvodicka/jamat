@@ -16,8 +16,9 @@ export class MdExtSecurity {
         ...(defaultSchema.attributes?.div ?? []),
         ['className',
           'mdext-callout', ...MdExtNames.calloutClassesConst,
-          'mdext-callout-title', 'mdext-status'],
+          'mdext-callout-title', 'mdext-status', 'mdext-diagram-directive'],
         ['role', 'note'],
+        'dataDiagramSrc', 'dataDiagramKind',
       ],
       span: [
         ...(defaultSchema.attributes?.span ?? []),
@@ -38,7 +39,8 @@ export class MdExtSecurity {
     return /^https?:/i.test(trimmed) ? trimmed : null
   }
 
-  static relativeImage(value: string | undefined): string | null {
+  /** A reference to a file beside the document: no scheme, no protocol-relative host. */
+  static relativeReference(value: string | undefined): string | null {
     if (!value) return null
     const trimmed = value.trim()
     if (!trimmed || trimmed.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(trimmed))

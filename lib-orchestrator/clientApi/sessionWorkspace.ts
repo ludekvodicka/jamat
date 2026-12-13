@@ -15,8 +15,11 @@ export class SessionWorkspaceTargets {
 export interface RoutedDocument { target: SessionTarget; source: FileViewerDocumentSource }
 export interface SessionFilePorts {
   directories?: SessionDirectoryPorts
-  viewer: Pick<AppClientUiBridge['fileViewer'], 'restore' | 'release' | 'text' | 'chunk' | 'version' | 'relativeResource' | 'mediaResource' | 'openExternal' | 'startImageDrag'> & {
+  viewer: Pick<AppClientUiBridge['fileViewer'], 'restore' | 'release' | 'text' | 'chunk' | 'version' | 'relativeResource' | 'relativeText' | 'mediaResource' | 'openExternal' | 'startImageDrag'> & {
     toggleTask?: AppClientUiBridge['fileViewer']['toggleTask']
+    save?: AppClientUiBridge['fileViewer']['save']
+    saveLimitBytes?: number
+    saveDisabledReason?: string
     exportFile?(documentId: string, name: string): Promise<import('./appClientUiIpc').IpcResult<boolean>>
   }
   changes: Pick<AppClientUiBridge['fileChanges'], 'scopedWorkingTree' | 'diff'>

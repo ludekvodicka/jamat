@@ -17,23 +17,27 @@ export class SessionTitle {
    * **The bounds are what keeps an ordinary name out of this slot** and keeps compound sub-units
    * unambiguous with legacy standalone forks (`i34-015`, `F1-9-015`): a sub-unit carries at most
    * two digits, so a three-digit tail is always an allocated fork segment.
+   *
+   * A dated source id comes first: `p<YYMMDD>-<NNN>e` for a plan, with `.H<n>` for one handoff of it (`.T<n>` in a legacy plan), and
+   * `t<YYMMDD>-<NNN>e` for a task brief, after the file prefix those documents carry. The `e` and the
+   * dot keep it apart from a legacy fork such as `p261208-003`.
    */
-  static readonly customNumberConst = /^[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?$/
+  static readonly customNumberConst = /^(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)$/
   /**
    * `014 - feature name`, `218-i34 - ticket work`, `148-F1-9 - wave work`, the fork forms
    * `014-015`, `218-219-i34`, `148-149-F1-9`, standalone ad-hoc/legacy `i34` / `F1-9` and their
    * forks `i34-015` / `F1-9-015`, and any of those tokens alone when there is no name.
    */
   static readonly titlePrefixConst =
-    /^((?:(\d{3,}(?:-\d{3,})?)(?:-([A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?))?|([A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)(?:-(\d{3,}))?))(?:\s|$)/
+    /^((?:(\d{3,}(?:-\d{3,})?)(?:-([pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?))?|([pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)(?:-(\d{3,}))?))(?:\s|$)/
   /**
    * What a caller may name a session by. The exact same shapes the prefix holds, anchored whole, so
    * the selector and the title cannot drift apart.
    */
   static readonly selectorConst =
-    /^(?:\d{3,}(?:-\d{3,})?(?:-[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?(?:-\d{3,})?)$/
-  /** Bounds every wire that carries one: `999999-999999-iii123456-99aa` is 28 characters. */
-  static readonly numberCharactersConst = 28
+    /^(?:\d{3,}(?:-\d{3,})?(?:-(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?))?|(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)(?:-\d{3,})?)$/
+  /** Bounds every wire that carries one: `999999-999999-p261208-9999e.T9999` is 33 characters. */
+  static readonly numberCharactersConst = 33
   /** What sits between the number and the name: spaces, at most one dash. */
   private static readonly separatorConst = /^\s*-?\s*/
 
@@ -78,6 +82,25 @@ export class SessionTitle {
       ? SessionTitle.partsOf(parts.number)
       : parts
     return parsed.sessionNumber === selector || parsed.reference === selector
+  }
+
+  /**
+   * How a surface draws a title. A dual-id prefix (`332-t261210-001e`) moves its reference behind the
+   * name, so a narrow row shows `332 - name` and cuts the reference first; every other prefix stays in
+   * front. The stored title keeps its canonical spelling. Older peers omit `sessionNumber` and
+   * `reference`, so `number` is reparsed then.
+   */
+  static displayOf(parts: Pick<SessionTitleParts, 'number' | 'sessionNumber' | 'reference' | 'name'>)
+    : { lead: string; reference: string | null } {
+    if (parts.number === null) return { lead: parts.name, reference: null }
+    const parsed = parts.sessionNumber === undefined && parts.reference === undefined
+      ? SessionTitle.partsOf(parts.number)
+      : parts
+    const sessionNumber = parsed.sessionNumber ?? null
+    const reference = parsed.reference ?? null
+    if (sessionNumber === null || reference === null || parts.number !== `${sessionNumber}-${reference}`)
+      return { lead: SessionTitle.compose(parts.number, parts.name), reference: null }
+    return { lead: SessionTitle.compose(sessionNumber, parts.name), reference }
   }
 
   /** The inverse of `partsOf`, always in the canonical `${number} - ${name}` spelling. */

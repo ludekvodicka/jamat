@@ -120,12 +120,31 @@ export class AppClientUi
     {
       void childExited(kind).catch(error => { AppClientUiReport.error(String(error)); app.exit() })
     })
+    let quitCheckInFlight = false
     app.on("before-quit", event =>
     {
       if (drainDone) return
       event.preventDefault()
       if (drainStarted) { app.exit(); return }
-      void drain().catch(error => AppClientUiReport.error(String(error))).finally(() => app.quit())
+      if (quitCheckInFlight) return
+      if (!hub.hasUnsavedEdits())
+      {
+        void drain().catch(error => AppClientUiReport.error(String(error))).finally(() => app.quit())
+        return
+      }
+      quitCheckInFlight = true
+      void hub.confirmUnsavedQuit()
+        .then(proceed =>
+        {
+          quitCheckInFlight = false
+          if (!proceed) return
+          void drain().catch(error => AppClientUiReport.error(String(error))).finally(() => app.quit())
+        })
+        .catch(error =>
+        {
+          quitCheckInFlight = false
+          AppClientUiReport.error(String(error))
+        })
     })
     try { await hub.initialize() }
     catch (error)

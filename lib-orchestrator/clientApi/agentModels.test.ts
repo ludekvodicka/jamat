@@ -20,6 +20,19 @@ describe('app-client-ui/shared/agentModels', () => {
     expect(() => AgentModels.optionsFor('gemini' as 'claude')).toThrow(/Unknown agent/)
   })
 
+  it('pins a launch default for every agent, and only to an offered model', () => {
+    const claudePinned = AgentModels.launchDefaultOf('claude')
+    expect(claudePinned).toBe('opus')
+    expect(AgentModels.optionOf('claude', claudePinned)).toBeDefined()
+    const codexPinned = AgentModels.launchDefaultOf('codex')
+    expect(codexPinned).toBe('gpt-6.2-astra')
+    expect(AgentModels.optionOf('codex', codexPinned)).toBeDefined()
+    const antigravityPinned = AgentModels.launchDefaultOf('antigravity')
+    expect(antigravityPinned).toBe('gemini-4-neon-high')
+    expect(AgentModels.optionOf('antigravity', antigravityPinned)).toBeDefined()
+    expect(() => AgentModels.launchDefaultOf('gemini' as 'claude')).toThrow(/Unknown agent/)
+  })
+
   it('offers only ids the settings value would accept', () => {
     // The picker and the validator are two rules over one string, so a list holding a value that
     // `AgentSettings` refuses would offer a choice whose save is then rejected.

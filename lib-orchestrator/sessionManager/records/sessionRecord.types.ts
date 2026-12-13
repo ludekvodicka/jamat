@@ -10,6 +10,9 @@ import type {
   AutomationState,
   SessionColorName,
   SessionParentKind,
+  SessionTicketFacet,
+  SessionSourceFacet,
+  SessionTimedFacet,
   SessionScriptId,
   SessionScriptPhase,
   SessionSetupAgreement,
@@ -38,7 +41,7 @@ export type SessionLife = 'starting' | 'live' | 'ended' | 'lost'
 export type SessionExitReason = 'process-exit' | 'stopped' | 'host-lost' | 'spawn-failed'
 
 export type SessionDirectoryRef =
-  | { mode: 'project'; categoryId: string; projectPath: string }
+  | { mode: 'project'; categoryId: string; projectPath: string; cwd?: string }
   | { mode: 'adHoc'; path: string }
   | { mode: 'default' }
 
@@ -397,6 +400,27 @@ export interface SessionRecordActionHistory {
   ending?: 'checks-stopped' | 'back-to-work'
 }
 
+export type ContinuationStep = 'awaiting-update' | 'converting' | 'moving' | 'resuming' | 'delivering'
+
+export interface SessionRecordContinuation {
+  /** The Finish action that landed the worktree changes. */
+  actionId: string
+  /** Every revision the Finish published. */
+  revisions: number[]
+  /** The removed worktree path, kept for provider conversation movers and deferred ticket handoff. */
+  worktreePath?: string
+  /** The owner's main-copy root: ancestor floor for `mainDir` and target of the automatic UPDATE. */
+  ownerDir?: string
+  /** Target cwd in the main copy: owner dir + cwdSubpath, or its nearest existing ancestor. */
+  mainDir: string
+  /** When `converting` completed; restarts the uncommitted-mark claim window at the switch. */
+  convertedAt?: number
+  step: ContinuationStep
+  /** Stamped after the transcript proof, so a restart never delivers the prompt twice. */
+  delivered?: true
+  failed?: { step: ContinuationStep; reason: string; fallback?: 'linked-session' }
+}
+
 export interface SessionRecord {
   account?: SessionAccountRef
   accountSegments?: AccountSegment[]
@@ -434,6 +458,12 @@ export interface SessionRecord {
    * record until cleared; a fork and a new child start without one. An unknown value is dropped on read.
    */
   automationState?: AutomationState
+  /** Set at create, never changed; a fork and a new child start without one. A malformed facet is dropped on read. */
+  ticket?: SessionTicketFacet
+  /** Set at create, never changed, like the ticket facet. A malformed facet is dropped on read. */
+  source?: SessionSourceFacet
+  /** Set at create for sessions launched by Timed sessions. A malformed facet is dropped on read. */
+  timedSession?: SessionTimedFacet
   worktree?: SessionRecordWorktree
   /** Present only while this session's worktree is being merged back. Cleared by the teardown. */
   worktreeMerge?: SessionRecordMerge
@@ -452,6 +482,8 @@ export interface SessionRecord {
   clearedWorkflowIds?: string[]
   /** Set once the worktree was removed, together with `worktree` going. */
   retiredWorktree?: SessionRecordRetiredWorktree
+  /** Present when Finish ended with `continue`: drives the persisted switch into the main copy. */
+  continuation?: SessionRecordContinuation
   /** SVN only: the worktree goes once the process ended; the removal clears it with `worktree`. */
   worktreeCleanup?: SessionRecordWorktreeCleanup
   /** On a script run only: the session it runs for, and which script it is. */

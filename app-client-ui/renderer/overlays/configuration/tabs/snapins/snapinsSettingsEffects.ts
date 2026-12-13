@@ -1,4 +1,4 @@
-import type { SnapinsSettingsView } from "../../../../../../lib-orchestrator/snapins/snapinsApi.types"
+import type { SnapinsSettingsView, SnapinsSettingsScope } from "../../../../../../lib-orchestrator/snapins/snapinsApi.types"
 import { AppControl } from "../../../../ipc/appControl"
 import { ErrorText } from "../../../../../shared/errorText"
 import { SettingsCardEffects, type SettingsCardEffect, type SettingsCardInput, type SettingsCardPorts } from "../../settingsCard"
@@ -8,7 +8,7 @@ export type SnapinsSettingsEffect = SettingsCardEffect<SnapinsSettingsView>
 
 export class SnapinsSettingsEffects
 {
-  static async run(effect: SnapinsSettingsEffect, ports: SettingsCardPorts<SnapinsSettingsInput>): Promise<void>
+  static async run(effect: SnapinsSettingsEffect, ports: SettingsCardPorts<SnapinsSettingsInput>, scope: SnapinsSettingsScope): Promise<void>
   {
     try
     {
@@ -18,7 +18,7 @@ export class SnapinsSettingsEffects
           loaded: (value) => ({ input: "loaded" as const, value }), failed: (detail) => ({ input: "failed" as const, detail }),
         })
         case "save": return await SettingsCardEffects.save(effect.value,
-          (value) => AppControl.library("snapins.settings.save", { settings: value.settings }), ports, {
+          (value) => AppControl.library("snapins.settings.save", { settings: value.settings, scope }), ports, {
             saved: (ok, detail) => ({ input: "saved" as const, ok, detail }), failed: (detail) => ({ input: "failed" as const, detail }),
           })
         default: throw new Error(`Unknown snap-ins settings effect ${JSON.stringify(effect satisfies never)}`)

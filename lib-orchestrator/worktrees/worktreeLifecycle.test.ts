@@ -25,9 +25,9 @@ function harness(current: SessionRecord) {
   const deps: WorktreeLifecycleDeps = {
     records: () => ({ get: () => current, list: () => [current] }),
     finishers: new Map([['git', { session: { setupPaths: async () => ({ ok: true as const, value: [] }), removeWithSession: async () => ({ ok: true as const, value: undefined }) }, load: async () => finisher, choices: finisher.choicesOf }], ['svn', { session: { setupPaths: async () => ({ ok: true as const, value: [] }), removeWithSession: async () => ({ ok: true as const, value: undefined }) }, load: async () => finisher, choices: finisher.choicesOf }]]),
-    actions: async () => ({ resolveConflict: unavailable, helperOf: unavailable, backToWork: unavailable, startUpdate: unavailable, noteVerdict: async () => true }),
+    actions: async () => ({ resolveConflict: unavailable, solveWithAgent: unavailable, backToWork: unavailable, startUpdate: unavailable, noteVerdict: async () => true }),
     provision: { place: unavailable, create: unavailable, purgeReserved: unavailable },
-    changed: vi.fn(), create: unavailable, stop: vi.fn(async () => ({ ok: true as const, value: undefined })),
+    changed: vi.fn(), stop: vi.fn(async () => ({ ok: true as const, value: undefined })),
     awaitExit: async () => true, refresh: async () => {}, activityOf: () => null,
     checks: vi.fn(async () => ({ ok: true as const, value: { kind: 'none' as const } })),
     whileFinishing: (_id, work) => work(), requestCleanup: unavailable, remove: unavailable,
@@ -38,6 +38,70 @@ function harness(current: SessionRecord) {
 }
 
 describe('WorktreeLifecycle', () => {
+  /** U19 (D16): conflict_decide settles by the merger only for the parent's live merger run, its hand-off terminal included. */
+  it('settles a conflict_decide of the live merger task by the merger and names its override sides, and refuses another task', async () => {
+    const entry = { path: 'src/a.ts', kind: 'text' as const, shape: 'text-overlap' as const, state: 'agent' as const, options: ['merged' as const], facts: {} }
+    const current = record({ worktreeLifecycle: { version: 1, actionId: 'finish', phase: 'finishing', step: 'worker-resolving', outOfDate: 0, journal: [],
+      syncConflictSet: { readAt: 1, revision: 2, baseRevision: 1, more: 0, entries: [entry] },
+      execution: { root: 'C:/tree', requestedBy: 'window', startedAt: 1, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], runId: 'm1',
+        merger: { runId: 'm1', setAt: 1, startedAt: 1 } },
+      facts: { worker: { liveness: 'alive', resumeFailures: 0 } } } })
+    const h = harness(current)
+    const actions = await h.deps.actions()
+    const resolveConflict = vi.fn<typeof actions.resolveConflict>(async (_id, request) => {
+      current.worktreeLifecycle!.syncConflictSet!.entries = [{ ...entry, state: 'settled', by: request.by, settledWith: request.option }]
+      return { ok: true, value: { sessionId: 'worker', path: request.path, state: 'settled', left: 0 } }
+    })
+    h.deps.actions = async () => ({ ...actions, resolveConflict })
+    const facade = new WorktreeLifecycle(h.deps)
+
+    expect(await facade.resolveConflictAsRun('other', 'worker', { path: 'src/a.ts', option: 'merged' }))
+      .toEqual({ ok: false, code: 'invalid-spec', detail: 'Task other is not the live merger of session worker' })
+    expect(resolveConflict).not.toHaveBeenCalled()
+    expect(await facade.resolveConflictAsRun('m1', 'worker', { path: 'src/a.ts', option: 'merged' })).toEqual({ ok: true, value: {
+      sessionId: 'worker', path: 'src/a.ts', state: 'settled', left: 0,
+      sides: [{ option: 'mine', label: 'Keep mine' }, { option: 'incoming', label: 'Take incoming' }] } })
+    expect(resolveConflict).toHaveBeenCalledWith('worker', { path: 'src/a.ts', option: 'merged', confirm: false, requestedBy: 'cli', by: 'merger', mergerRunId: 'm1' })
+
+    // An ended merger decides nothing more.
+    current.worktreeLifecycle!.execution!.merger!.endedAt = 5
+    expect(await facade.resolveConflictAsRun('m1', 'worker', { path: 'src/a.ts', option: 'merged' })).toMatchObject({ ok: false, code: 'invalid-spec' })
+  })
+
+  /** U21 (D19): the task id answers where a session id stood, so `sessions.solveWithAgent` keeps its response shape. */
+  it('answers the Solve with agent task by id and title, passes a refusal naming each agent on, and refuses an unreadable Finish', async () => {
+    const h = harness(record())
+    const actions = await h.deps.actions()
+    const solveWithAgent = vi.fn<typeof actions.solveWithAgent>(async () => ({ ok: true, value: { taskId: 'task-1', title: 'Solve tree' } }))
+    h.deps.actions = async () => ({ ...actions, solveWithAgent })
+    const facade = new WorktreeLifecycle(h.deps)
+    expect(await facade.solveWithAgent('worker')).toEqual({ ok: true, value: { sessionId: 'task-1', tabTitle: 'Solve tree' } })
+    expect(solveWithAgent).toHaveBeenCalledWith('worker')
+    const refusal = { ok: false as const, code: 'invalid-spec' as const, detail: 'No agent can solve this wait: no claude driver runs agent tasks' }
+    solveWithAgent.mockResolvedValueOnce(refusal)
+    expect(await facade.solveWithAgent('worker')).toEqual(refusal)
+    const unreadable = harness(record({ worktreeLifecycle: { version: 1, actionId: null, phase: 'active', outOfDate: 0, journal: [],
+      facts: { worker: { liveness: 'alive', resumeFailures: 0 } }, unreadable: 'The Finish state cannot be read' } }))
+    unreadable.deps.actions = async () => ({ ...actions, solveWithAgent })
+    expect(await new WorktreeLifecycle(unreadable.deps).solveWithAgent('worker')).toEqual({ ok: false, code: 'invalid-spec', detail: 'The Finish state cannot be read' })
+    expect(solveWithAgent).toHaveBeenCalledTimes(2)
+  })
+
+  it('names no side of a property or tree decision, and passes an override only with a side a file has (U20)', async () => {
+    expect(SvnConflictFlow.overrideSidesOf({ kind: 'property' })).toEqual([])
+    expect(SvnConflictFlow.overrideSidesOf({ kind: 'tree' })).toEqual([])
+    expect(SvnConflictFlow.overrideSidesOf({ kind: 'diverged' }).map((side) => side.option)).toEqual(['mine', 'incoming'])
+    const h = harness(record())
+    const actions = await h.deps.actions()
+    const overrideConflict = vi.fn(async (_id: string, request: { path: string }) => ({ ok: true as const, value: { path: request.path } }))
+    h.deps.actions = async () => ({ ...actions, overrideConflict })
+    const facade = new WorktreeLifecycle(h.deps)
+    expect(await facade.overrideConflict('worker', { runId: 'm1', path: 'src/a.ts', side: 'theirs' }))
+      .toEqual({ ok: false, code: 'invalid-spec', detail: 'theirs is no side of a conflicted file' })
+    expect(await facade.overrideConflict('worker', { runId: 'm1', path: 'src/a.ts', side: 'mine' })).toEqual({ ok: true, value: { path: 'src/a.ts' } })
+    expect(overrideConflict).toHaveBeenCalledWith('worker', { runId: 'm1', path: 'src/a.ts', side: 'mine' })
+  })
+
   it('prefers lifecycle Finish conflicts, then a later UPDATE over retained Finish evidence', async () => {
     const set = (path: string): SvnActionConflictSet => ({ readAt: 1, revision: 2, baseRevision: 1, more: 0,
       entries: [{ path, kind: 'text', shape: 'text-overlap', state: 'person', options: ['merged'], facts: {} }] })
@@ -75,6 +139,23 @@ describe('WorktreeLifecycle', () => {
     current.scriptOf = { sessionId: 'parent', phase: 'after', scriptId: 'svn-merge', name: 'merger' }
     await facade.resolveConflict('helper', { path: 'a', option: 'merged', confirm: false, requestedBy })
     expect(resolveConflict).toHaveBeenLastCalledWith('parent', expect.objectContaining({ by: 'merger' }))
+  })
+
+  it('forwards mergerRunId from resolveConflictAsRun so the driver re-checks ownership inside the lease', async () => {
+    const current = record({ worktreeLifecycle: { version: 1, actionId: 'finish', phase: 'finishing', step: 'worker-resolving', outOfDate: 0, journal: [],
+      execution: { root: 'C:/tree', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1,
+        runId: 'merger-1', merger: { runId: 'merger-1', setAt: 1, startedAt: 1 } },
+      syncConflictSet: { readAt: 1, revision: 2, baseRevision: 1, more: 0,
+        entries: [{ path: 'a.txt', kind: 'text', shape: 'text-overlap', state: 'agent', options: ['merged'], facts: {} }] },
+      facts: { worker: { liveness: 'alive', resumeFailures: 0 } } } })
+    const h = harness(current)
+    const actions = await h.deps.actions()
+    const resolveConflict = vi.fn<typeof actions.resolveConflict>(async () => ({ ok: false, code: 'invalid-spec', detail: 'Task merger-1 is not the live merger of session worker' }))
+    h.deps.actions = async () => ({ ...actions, resolveConflict })
+    const facade = new WorktreeLifecycle(h.deps)
+    expect(await facade.resolveConflictAsRun('merger-1', 'worker', { path: 'a.txt', option: 'merged' }))
+      .toEqual({ ok: false, code: 'invalid-spec', detail: 'Task merger-1 is not the live merger of session worker' })
+    expect(resolveConflict).toHaveBeenCalledWith('worker', { path: 'a.txt', option: 'merged', confirm: false, requestedBy: 'cli', by: 'merger', mergerRunId: 'merger-1' })
   })
 
   it('settles several paths with one option after checking them all, and stops at the first refusal naming what it settled (F13)', async () => {
@@ -115,7 +196,7 @@ describe('WorktreeLifecycle', () => {
     expect(resolveConflict.mock.calls.map(([, request]) => request.path)).toEqual(['a', 'c'])
   })
 
-  it('forwards confirm to each resolveConflict and lets window Keep mine settle through SvnConflictFlow while refusing CLI (D15)', async () => {
+  it('forwards confirm to each resolveConflict, and Keep mine settles through SvnConflictFlow from the window and from the CLI of an agent (D15, 2026-12-04)', async () => {
     const conflictEntry = (path: string) => ({ path, kind: 'text' as const, shape: 'text-overlap' as const, state: 'person' as const,
       options: ['merged', 'take-incoming', 'keep-mine'] as ('merged' | 'take-incoming' | 'keep-mine')[], facts: {} })
     const makeCurrent = () => record({
@@ -157,8 +238,6 @@ describe('WorktreeLifecycle', () => {
       },
       savedDirectoryOf: (actionId) => `R:/results/${actionId}/saved`,
       withMarkers: async () => [],
-      unavailable: () => null,
-      cli: () => ({ ok: true, command: 'jamat-v3' }),
       now: () => 10,
     })
     const wireFlow = (current: SessionRecord): WorktreeLifecycle => {
@@ -178,8 +257,8 @@ describe('WorktreeLifecycle', () => {
     }
 
     const cliFacade = wireFlow(makeCurrent())
-    expect(await cliFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', confirm: true, requestedBy: 'cli' }))
-      .toMatchObject({ ok: false, code: 'person-only' })
+    expect(await cliFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', requestedBy: 'cli' }))
+      .toMatchObject({ ok: true, value: { left: 0 } })
 
     const windowFacade = wireFlow(makeCurrent())
     expect(await windowFacade.resolveConflicts('worker', { paths: ['a.ts', 'b.ts'], kind: 'text', option: 'keep-mine', confirm: true, requestedBy: 'window' }))
@@ -265,5 +344,51 @@ describe('WorktreeLifecycle', () => {
     const h = harness(current)
     const result = await h.facade.infoOf('worker')
     expect(result).toMatchObject({ ok: true as const, value: { worktreeView: { summary: 'finishing/committing v12', version: 12 }, sessionId: 'worker', worktree: { kind: 'svn', url: 'url', baseRevision: 1 }, action: null, cleanup: null, workflow: null } })
+  })
+
+  it('defers Git prepare acceptance across live-session stop and checks refusals so Changes stays open until finish can proceed (D15)', async () => {
+    const current = record({ life: 'live', worktreeMerge: { phase: 'base-merging', startedAt: 1, changes: true } })
+    current.worktree!.kind = 'git'
+    const h = harness(current)
+    let activity: 'working' | 'idle' = 'working'
+    let exited = false
+    let refreshEnds = false
+    let checkGate: { kind: 'none' } | { kind: 'refused'; result: { ok: false; code: 'setup-not-acknowledged'; detail: string } } = { kind: 'none' }
+    const accept = vi.fn(async () => ({ ok: true as const, value: undefined }))
+    h.finisher.prepare = vi.fn(async () => ({ ok: true as const, value: { ready: true, accept } }))
+    h.deps.activityOf = () => activity
+    h.deps.awaitExit = async () => exited
+    h.deps.refresh = async () => { if (refreshEnds) current.life = 'ended' }
+    h.deps.checks = vi.fn(async () => ({ ok: true as const, value: checkGate }))
+    const facade = new WorktreeLifecycle(h.deps)
+    const press = { choice: 'commit' as const, requestedBy: 'window' as const, selection: [] as string[], message: '' }
+
+    // 1. Working session refuses without clearing Changes.
+    expect(await facade.finish(current, undefined, press)).toMatchObject({ ok: false, code: 'session-working' })
+    expect(h.finisher.prepare).toHaveBeenLastCalledWith('worker', press, { deferAccept: true })
+    expect(accept).not.toHaveBeenCalled()
+    expect(h.finish).not.toHaveBeenCalled()
+
+    // 2. Stop timeout refuses without clearing Changes.
+    activity = 'idle'
+    expect(await facade.finish(current, undefined, press)).toMatchObject({ ok: false, code: 'live-refused', detail: expect.stringContaining('still stopping') })
+    expect(accept).not.toHaveBeenCalled()
+
+    // 3. Session still live after refresh refuses without clearing Changes.
+    exited = true
+    expect(await facade.finish(current, undefined, press)).toEqual({ ok: false, code: 'live-refused', detail: 'This session is still running; stop it first' })
+    expect(accept).not.toHaveBeenCalled()
+
+    // 4. Checks refusal (e.g. setup-not-acknowledged) refuses without clearing Changes.
+    refreshEnds = true
+    checkGate = { kind: 'refused', result: { ok: false, code: 'setup-not-acknowledged', detail: 'Agree first' } }
+    expect(await facade.finish(current, undefined, press)).toEqual({ ok: false, code: 'setup-not-acknowledged', detail: 'Agree first' })
+    expect(accept).not.toHaveBeenCalled()
+
+    // 5. Once ended and checks pass, accept() runs before finisher.finish().
+    checkGate = { kind: 'none' }
+    expect(await facade.finish(current, undefined, press)).toEqual({ ok: true, value: undefined })
+    expect(accept).toHaveBeenCalledOnce()
+    expect(h.finish).toHaveBeenCalledWith('worker', press)
   })
 })

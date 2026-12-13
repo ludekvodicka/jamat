@@ -3,6 +3,7 @@ import { AppClientCliError } from './appClientCliError'
 interface CliCommandSpec {
   options: readonly string[]
   flags: readonly string[]
+  repeatable?: readonly string[]
   mutation: boolean
 }
 
@@ -39,13 +40,13 @@ export class CliArguments {
     'commit status': { options: ['--commit-session-id', '--timeout-ms'], flags: ['--wait'], mutation: false },
     'commit cancel': { options: ['--commit-session-id'], flags: [], mutation: true },
     /* A worker's message for its worktree's review; nothing opens and nothing is committed. */
-    'commit propose': { options: ['--message', '--message-file', '--directory'], flags: ['--self'], mutation: true },
+    'commit propose': { options: ['--message', '--message-file', '--directory', '--actions-file', '--ending'], flags: ['--self'], mutation: true },
     'status': { options: [CliArguments.remoteComputerOptionConst], flags: [], mutation: false },
     'accounts list': { options: [CliArguments.remoteComputerOptionConst], flags: [], mutation: false },
-    /* The account broker's frozen v1 arguments (`docs/architecture/account-broker.md`); local only, so no --computer. */
-    'accounts pick': { options: ['--caller', '--purpose'], flags: [], mutation: false },
-    /* Records one finished run's token usage; Claude's result JSON on stdin (`docs/architecture/account-broker.md`). */
-    'accounts report': { options: ['--caller', '--purpose', '--account'], flags: [], mutation: false },
+    /* The account broker's v1 arguments plus optional --providers (`docs/architecture/account-broker.md`); local only, so no --computer. */
+    'accounts pick': { options: ['--caller', '--purpose', '--providers'], flags: [], mutation: false },
+    /* Records one finished run's token usage; result JSON on stdin (`docs/architecture/account-broker.md`). */
+    'accounts report': { options: ['--caller', '--purpose', '--account', '--provider'], flags: [], mutation: false },
     'projects list': {
       options: ['--category-id', '--sort', CliArguments.remoteComputerOptionConst],
       flags: [],
@@ -151,7 +152,7 @@ export class CliArguments {
       mutation: true,
     },
     'sessions finish-worktree': {
-      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory', '--choice', '--acknowledge-setup', '--reason'],
+      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory', '--choice', '--ending', '--acknowledge-setup', '--reason'],
       flags: ['--self', '--confirm-working', '--agent', '--refresh-preparation'],
       mutation: true,
     },
@@ -236,6 +237,10 @@ export class CliArguments {
      * it READS the note, `--note` writes it and `--clear` takes it away. It is declared a mutation
      * so `--operation-id` is accepted; the read form sends none, the way every other read does.
      */
+    /* The item ids of the snap-in attempt a session works for (plan units, a task's `done`); `--set` replaces them. */
+    'sessions items': { options: ['--session-id', '--items', '--path'], flags: ['--self', '--set'], mutation: true },
+    /* The ids the session reports delivered, a subset of its items; an empty --items withdraws them all. */
+    'sessions deliver': { options: ['--session-id', '--items'], flags: ['--self'], mutation: true },
     'sessions note': {
       options: [
         '--session-id',
@@ -246,6 +251,12 @@ export class CliArguments {
       ],
       flags: ['--clear', '--self'],
       mutation: true,
+    },
+    /* Copies files of a paired computer into a local directory; the source is always another computer. */
+    'files pull': {
+      options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory', '--path', '--to'],
+      flags: ['--overwrite'],
+      mutation: false,
     },
     'tabs list': { options: [], flags: [], mutation: false },
     'tabs open': {
@@ -306,6 +317,16 @@ export class CliArguments {
     'operations get': { options: ['--operation'], flags: [], mutation: false },
     'call': { options: ['--operation', '--body', '--body-file'], flags: [], mutation: true },
     'calls list': { options: [], flags: [], mutation: false },
+    /* Debug → Restart App: a dev client builds the current code in a new pipeline; every PTY survives. */
+    'app restart': { options: [], flags: [], mutation: true },
+    /* The `tickets.open` operation: a ticket session by its ticket URL; --mode is the isolation, wt or wc. */
+    'tickets open': { options: ['--url', '--stage', '--mode', '--agent', '--model', '--effort'], flags: [], mutation: true },
+    /* The `tickets.close` operation: run a continued ticket session's pending close after test confirmation. */
+    'tickets close': { options: ['--session-id', '--number'], flags: ['--self'], mutation: true },
+    'plans open': { options: ['--path', '--kind', '--owner', '--items', '--label', '--number', '--title', '--mode', '--agent', '--model', '--effort', '--ticket'],
+      flags: ['--exclude-self'], repeatable: ['--ticket'], mutation: true },
+    'plans attempts': { options: ['--path'], flags: [], mutation: false },
+    'plans watch': { options: ['--path', '--notify-session', '--notify-text'], flags: ['--clear'], mutation: true },
     /*
      * The project todo list (`projectTodos.*`). A list is named by a session (its catalog project,
      * the main copy for a worktree) or by --project, any directory inside a catalog project.
@@ -318,6 +339,89 @@ export class CliArguments {
     'todos reopen': { options: ['--session-id', '--number', '--project', '--id'], flags: ['--self'], mutation: true },
     'todos remove': { options: ['--session-id', '--number', '--project', '--id'], flags: ['--self'], mutation: true },
     'todos open': { options: ['--session-id', '--number'], flags: ['--self', '--sidebar'], mutation: true },
+    /* Timed sessions scheduler (`timedSessions.*`, local only). */
+    'timed-sessions list': { options: [], flags: [], mutation: false },
+    'timed-sessions get': { options: ['--id', '--upcoming'], flags: [], mutation: false },
+    'timed-sessions preview': {
+      options: ['--weekly', '--monthly', '--interval', '--anchor-at', '--once', '--cron', '--at', '--timezone', '--count'],
+      flags: ['--daily'],
+      mutation: false,
+    },
+    'timed-sessions create': {
+      options: [
+        '--id',
+        '--name',
+        '--category-id',
+        '--project-path',
+        '--cwd',
+        '--directory',
+        '--weekly',
+        '--monthly',
+        '--interval',
+        '--anchor-at',
+        '--once',
+        '--cron',
+        '--at',
+        '--timezone',
+        '--worktree',
+        '--agent',
+        '--model',
+        '--effort',
+        '--account',
+        '--prompt',
+        '--prompt-file',
+        '--title',
+        '--color',
+        '--group',
+        '--automation-state',
+        '--on-overlap',
+        '--missed-policy',
+        '--missed-window-hours',
+      ],
+      flags: ['--from-self', '--daily', '--open-tab', '--disabled'],
+      mutation: true,
+    },
+    'timed-sessions update': {
+      options: [
+        '--id',
+        '--name',
+        '--category-id',
+        '--project-path',
+        '--cwd',
+        '--directory',
+        '--weekly',
+        '--monthly',
+        '--interval',
+        '--anchor-at',
+        '--once',
+        '--cron',
+        '--at',
+        '--timezone',
+        '--worktree',
+        '--agent',
+        '--model',
+        '--effort',
+        '--account',
+        '--prompt',
+        '--prompt-file',
+        '--title',
+        '--color',
+        '--group',
+        '--automation-state',
+        '--on-overlap',
+        '--missed-policy',
+        '--missed-window-hours',
+      ],
+      flags: ['--daily', '--open-tab', '--disabled'],
+      mutation: true,
+    },
+    'timed-sessions delete': { options: ['--id'], flags: [], mutation: true },
+    'timed-sessions enable': { options: ['--id'], flags: [], mutation: true },
+    'timed-sessions disable': { options: ['--id'], flags: [], mutation: true },
+    'timed-sessions pause-all': { options: [], flags: [], mutation: true },
+    'timed-sessions resume-all': { options: [], flags: [], mutation: true },
+    'timed-sessions run': { options: ['--id'], flags: [], mutation: true },
+    'timed-sessions history': { options: ['--id', '--limit'], flags: [], mutation: false },
     'events poll': { options: ['--after', '--wait-ms'], flags: [], mutation: false },
     'remote computers list': { options: [], flags: [], mutation: false },
     'remote pairing export': { options: [], flags: [], mutation: false },
@@ -334,14 +438,14 @@ export class CliArguments {
 
   private constructor(
     readonly command: CliCommand,
-    private readonly options: ReadonlyMap<string, string>,
+    private readonly options: ReadonlyMap<string, readonly string[]>,
     private readonly flags: ReadonlySet<string>,
     readonly mutation: boolean,
   ) {}
 
   static parse(args: readonly string[]): CliArguments {
     const positionals: string[] = []
-    const options = new Map<string, string>()
+    const options = new Map<string, string[]>()
     const flags = new Set<string>()
     for (let index = 0; index < args.length; index += 1) {
       const token = args[index] ?? ''
@@ -358,11 +462,12 @@ export class CliArguments {
       }
       if (!CliArguments.knownOptions.has(token))
         throw CliArguments.usage(`Unknown argument ${token}`)
-      if (options.has(token)) throw CliArguments.usage(`Argument ${token} was provided twice`)
       const value = args[index + 1]
       if (value === undefined || value.startsWith('--'))
         throw CliArguments.usage(`Argument ${token} requires a value`)
-      options.set(token, value)
+      const list = options.get(token) ?? []
+      list.push(value)
+      options.set(token, list)
       index += 1
     }
 
@@ -379,10 +484,13 @@ export class CliArguments {
     const spec: CliCommandSpec = CliArguments.commandSpecsConst[command]
     if (command.startsWith('snapins pass ') && CliArguments.globalOptionsConst.some((option) => options.has(option)))
       throw CliArguments.usage('Pass commands derive their controller only from --pass')
-    for (const option of options.keys())
+    for (const [option, list] of options) {
       if (!(CliArguments.globalOptionsConst as readonly string[]).includes(option)
         && !spec.options.includes(option))
         throw CliArguments.usage(`Argument ${option} is not valid for ${command}`)
+      if (list.length > 1 && !(spec.repeatable?.includes(option) ?? false))
+        throw CliArguments.usage(`Argument ${option} was provided twice`)
+    }
     for (const flag of flags)
       if (!spec.flags.includes(flag))
         throw CliArguments.usage(`Argument ${flag} is not valid for ${command}`)
@@ -424,7 +532,7 @@ export class CliArguments {
    * agents write `tabs open-file <id> --path x` from the command table. Any other selector beside it
    * would leave two sessions named, so that is refused instead of choosing one.
    */
-  private static takeBareSessionId(positionals: string[], options: Map<string, string>, flags: ReadonlySet<string>): void {
+  private static takeBareSessionId(positionals: string[], options: Map<string, string[]>, flags: ReadonlySet<string>): void {
     const last = positionals.at(-1)
     if (positionals.length < 2 || last === undefined || !CliArguments.sessionIdPatternConst.test(last)) return
     const command = positionals.slice(0, -1).join(' ')
@@ -433,7 +541,7 @@ export class CliArguments {
     if (!spec.options.includes('--session-id')) return
     if (options.has('--session-id') || options.has('--number') || flags.has('--self'))
       throw CliArguments.usage(`${last} names a second session for ${command}; give only one of a bare session id, --session-id, --number or --self`)
-    options.set('--session-id', last)
+    options.set('--session-id', [last])
     positionals.pop()
   }
 
@@ -442,7 +550,11 @@ export class CliArguments {
   }
 
   option(name: string): string | null {
-    return this.options.get(name) ?? null
+    return this.options.get(name)?.[0] ?? null
+  }
+
+  values(name: string): readonly string[] {
+    return this.options.get(name) ?? []
   }
 
   has(name: string): boolean {
