@@ -196,7 +196,7 @@ jobs:
             cat artifacts/SHA256SUMS.txt
             echo '```'
             echo
-            echo 'Verify: `sha256sum -c SHA256SUMS.txt` (macOS `shasum -a 256 -c`, Windows `Get-FileHash <file> -Algorithm SHA256`).'
+            echo 'Verify: `sha256sum -c --ignore-missing SHA256SUMS.txt` (macOS `shasum -a 256 <file>`, Windows `Get-FileHash <file> -Algorithm SHA256`, then compare with its line).'
           } > release-notes.md
           cat release-notes.md
 

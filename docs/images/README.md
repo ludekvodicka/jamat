@@ -31,23 +31,23 @@ same sources, and a change to the brand has to be carried into both places by ha
 
 ## Screenshots
 
-Twelve shots, in the order the README uses them. Capture them from a running client and put them
-here under exactly these names.
+The README uses ten shots, in this order. Capture them from a running client and put them here
+under exactly these names. 02 and 09 are not used.
 
-| # | File | Shows |
-| --- | --- | --- |
-| 01 | `01-workspace.png` | The main window: the sessions tree on the left, dockview tabs across the middle, a live agent session running in a terminal panel |
-| 02 | `02-launcher.png` | The launcher overlay open over a project: the projects screen, then the new-session card with agent, model and isolation |
-| 03 | `03-file-changes.png` | The File Changes view with a diff open, showing which baseline it is diffed against |
-| 04 | `04-mdext.png` | A document rendered by the file viewer: a diagram, a table and highlighted code on one page |
-| 05 | `05-remote.png` | A paired computer's sessions in the sessions tree, under the Remote section |
-| 06 | `06-status-bar.png` | The status bar in detail: Host, the model and context readout, and the rate meters |
-| 07 | `07-groups.png` | The sessions tree with all six group sections filled, and the Groups submenu open on a session row |
-| 08 | `08-timed-sessions.png` | The Timed sessions tab: the schedule list, one schedule selected with its next runs and a recorded run |
-| 09 | `09-favorites.png` | The Favorites list open over an agent session, with one ended favorite, and the session toolbar |
-| 10 | `10-tickets-plans.png` | A plan session in the Tickets & Plans section, its plan opened from the toolbar's plan button in a split beside the working agent |
-| 11 | `11-documents.png` | The session toolbar's Documents menu open, with the current plan and the documents the session wrote |
-| 12 | `12-file-edit.png` | A Markdown file in the file viewer's Edit mode, with wrap on and an unsaved change |
+| # | File | Shows | README width |
+| --- | --- | --- | --- |
+| 01 | `01-workspace.png` | The main window: the sessions tree on the left, dockview tabs across the middle, a live agent session running in a terminal panel | 900 |
+| 07 | `07-groups.png` | Crop of the sessions tree in its groups, with the Groups submenu open on a session row | 660 |
+| 06 | `06-status-bar.png` | 2× crop of the status bar's session row: model, effort, context, Compact and the rate meter | 428 |
+| 03 | `03-file-changes.png` | The File Changes view with a diff open, showing which baseline it is diffed against | 900 |
+| 04 | `04-mdext.png` | A document rendered by the file viewer: a diagram, a table and highlighted code on one page | 900 |
+| 12 | `12-file-edit.png` | A Markdown file in the file viewer's Edit mode, with wrap on and an unsaved change (in a collapsed block) | 900 |
+| 10 | `10-tickets-plans.png` | A plan session in the Tickets & Plans section, its plan opened from the toolbar's plan button in a split beside the working agent | 900 |
+| 08 | `08-timed-sessions.png` | The Timed sessions tab: the schedule list, one schedule selected with its next runs and a recorded run | 900 |
+| 11 | `11-documents.png` | Crop of the session toolbar with its Documents menu open: the current plan and the documents the session wrote | 662 |
+| 05 | `05-remote.png` | A paired computer's sessions in the sessions tree, under the Remote section, with a live terminal | 900 |
+| 02 | `02-launcher.png` | Not used. The launcher overlay, old UI | - |
+| 09 | `09-favorites.png` | Not used. The Favorites list open over an agent session | - |
 
 ### Capture notes
 
@@ -67,5 +67,11 @@ here under exactly these names.
 - **One window, real size.** Capture the window rather than the whole desktop, at a normal window
   size, with the light or dark theme the README's other shots use. Do not scale afterwards: the
   README sets its own display width.
+- **Capture from the packaged build.** A development run shows the Electron version, `Updates off`
+  and `development` in the status bar.
+- **Keep the demo neutral.** Run the agents in their default permission mode, and set schedules to
+  `UTC`.
+- **Frame every shot.** Add a 1 px `#30363d` border at export, so the edges do not merge into the
+  GitHub dark page. GitHub strips `style`, so the PNG is the only place for it.
 - **Keep them small.** A PNG of a single window should be well under 500 KB. These files live in
   the repository forever.

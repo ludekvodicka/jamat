@@ -62,8 +62,7 @@ Revocation expires views and media reads; already accepted source work may finis
 receipt. Crash uncertainty prevents automatic publication replay.
 
 Arbitrary target tabs, pairing administration and forwarding into another Remote tree are excluded.
-Accepted operations are audit-logged without tokens, request bodies or terminal text. Details and
-limits are in [Remote session workspace](docs/architecture/remote-session-workspace.md).
+Accepted operations are audit-logged without tokens, request bodies or terminal text.
 
 ## Especially interested in
 

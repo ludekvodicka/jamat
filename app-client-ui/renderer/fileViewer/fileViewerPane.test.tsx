@@ -85,6 +85,8 @@ class FileViewerPaneHarness
         value: { ok: true as const, kind: "text" as const, text, contentVersion: "10:1" },
       })),
       release: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+      // The freshness poll asks on a timer; a test that runs past one interval reaches it.
+      version: vi.fn(() => Promise.resolve({ ok: true as const, value: { ok: true as const, kind: "unchanged" as const } })),
       relativeResource: vi.fn(),
       openExternal: vi.fn(),
       copyPath: vi.fn(),
@@ -751,6 +753,9 @@ describe("app-client-ui/renderer/fileViewer/fileViewerPane", () =>
     cmContent.textContent = "edited"
     fireEvent.input(cmContent)
     await waitFor(() => expect(screen.getByText("Unsaved changes")).toBeInTheDocument())
+    // The editor registers in a passive effect after the render that shows the label; a slow runner
+    // can still be before it, and Back would then leave without asking.
+    await waitFor(() => expect(registry.hasDirty({ panelId: "panel-1" })).toBe(true))
 
     // Back -> Stay keeps editor open with text
     fireEvent.click(screen.getByRole("button", { name: "Back to previous document" }))
