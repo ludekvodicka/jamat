@@ -1766,6 +1766,9 @@ describe("app-client-ui/renderer/versioning/commitPane", () =>
     expect(screen.queryByRole("button", { name: "Select none" })).toBeNull()
     expect(screen.queryByLabelText(/^Include all in /)).toBeNull()
     expect(screen.queryByRole("button", { name: "Commit separately" })).toBeNull()
+    // onDraftState runs in a passive effect; a slow runner can show the rows while latestState still
+    // holds a review() from before the snapshot loaded, which answers null.
+    await waitFor(() => expect(latestState?.ready).toBe(true))
     const proof = await latestState!.review!()
     expect(proof).toMatchObject({ fileIds: ["a.txt", "shared/external.txt"] })
 
