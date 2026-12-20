@@ -285,7 +285,7 @@ export const resTests: readonly WtScenarioTest[] = [
           ticketId: 'owner/repo#42',
           number: 42,
           title: 'Ticket 42',
-          url: 'https://svntea.dockerserver.sbs/owner/repo/issues/42',
+          url: 'https://tracker.example/owner/repo/issues/42',
         } as unknown as NonNullable<ReturnType<WtScenarioHarness['record']>>['ticket'],
       })
       const cont = new WtContinuationHarness(harness, { now: () => clock.now() })

@@ -7,7 +7,7 @@ describe('SvnFailures', () => {
     ['out-of-date', ['E155011', 'E160028', 'E170004', 'E160024', 'E160042', 'out of date']],
     ['locked-by-user', ['E160035', 'E160039', 'E195022', "File 'a.txt' is locked in another working copy", "User 'alice' does not own lock on path '/a.txt' (currently locked by 'other')"]],
     ['locked', ['E155004', 'E155037', 'is locked']],
-    ['forbidden', ['E175013', 'E220004', '403 Forbidden', "Access to '/svn/applications/x' forbidden", 'Access denied', 'svn: E170001: Authorization failed']],
+    ['forbidden', ['E175013', 'E220004', '403 Forbidden', "Access to '/svn/repo/x' forbidden", 'Access denied', 'svn: E170001: Authorization failed']],
     ['auth', ['E170001', 'E215004', 'E230001', 'Authentication failed']],
     ['network', ['E170013', 'E175012', 'E731001', 'E730061']],
     ['conflict', ['E155015']],
@@ -17,17 +17,17 @@ describe('SvnFailures', () => {
   })
 
   it('classifies captured LAN HTTP, svnserve and svn 1.14 catalog error texts (D19, V23)', () => {
-    // Captured 2026-12-16 from http://192.168.0.111:3344/svn/applications with --username nobody --password wrong:
+    // Captured 2026-12-16 from a LAN HTTP repository (host replaced) with --username nobody --password wrong:
     const lanWrongPassword = [
-      "svn: E170013: Unable to connect to a repository at URL 'http://192.168.0.111:3344/svn/applications'",
+      "svn: E170013: Unable to connect to a repository at URL 'http://svn.example.test:3344/svn/repo'",
       'svn: E215004: No more credentials or we tried too many times.',
       'Authentication failed',
     ].join('\n')
     expect(SvnFailures.classify(lanWrongPassword, 1)).toBe('auth')
 
-    // Captured 2026-12-16 from http://192.168.0.111:3345/svn/applications (wrong port):
+    // Captured 2026-12-16 from the same LAN repository on a wrong port (host replaced):
     const lanWrongPort = [
-      "svn: E170013: Unable to connect to a repository at URL 'http://192.168.0.111:3345/svn/applications'",
+      "svn: E170013: Unable to connect to a repository at URL 'http://svn.example.test:3345/svn/repo'",
       'svn: E730061: Error running context: No connection could be made because the target machine actively refused it.',
     ].join('\n')
     expect(SvnFailures.classify(lanWrongPort, 1)).toBe('network')
@@ -35,7 +35,7 @@ describe('SvnFailures', () => {
 
     // Sourced from svn 1.14 ra_serf message catalog (HTTP timeout):
     const httpTimeout = [
-      "svn: E170013: Unable to connect to a repository at URL 'http://192.168.0.111:3344/svn/applications'",
+      "svn: E170013: Unable to connect to a repository at URL 'http://svn.example.test:3344/svn/repo'",
       'svn: E175012: Connection timed out',
     ].join('\n')
     expect(SvnFailures.classify(httpTimeout, 1)).toBe('network')
@@ -44,7 +44,7 @@ describe('SvnFailures', () => {
     // Sourced from svn 1.14 ra_serf message catalog (HTTP 403 forbidden write):
     const httpForbiddenWrite = [
       'svn: E175013: Commit failed (details follow):',
-      "svn: E175013: Access to '/svn/applications/!svn/me' forbidden",
+      "svn: E175013: Access to '/svn/repo/!svn/me' forbidden",
     ].join('\n')
     expect(SvnFailures.classify(httpForbiddenWrite, 1)).toBe('forbidden')
 

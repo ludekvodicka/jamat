@@ -10,7 +10,7 @@ import type { CommandInvocation, CommandOutcome } from '../../shared/commandInvo
 import { type WindowsProcessRow, WorktreeFileHolders } from './worktreeFileHolders'
 
 describe('lib-orchestrator/worktrees/removal/worktreeFileHolders', () => {
-  const worktreeConst = 'Q:\\Applications\\ProductivityTools\\Jamat\\.worktrees\\366-demo'
+  const worktreeConst = 'Q:\\Work\\Jamat\\.worktrees\\366-demo'
   const created: string[] = []
 
   afterEach(() => {
@@ -40,7 +40,7 @@ describe('lib-orchestrator/worktrees/removal/worktreeFileHolders', () => {
       {
         pid: 1002, parent: 100, name: 'node.exe',
         executablePath: 'C:\\Program Files\\nodejs\\node.exe',
-        commandLine: 'node "q:/applications/productivitytools/jamat/.worktrees/366-demo/app-host/start.ts"',
+        commandLine: 'node "q:/work/jamat/.worktrees/366-demo/app-host/start.ts"',
         startedAt: 1_765_739_113_000,
       },
       {
@@ -74,7 +74,7 @@ describe('lib-orchestrator/worktrees/removal/worktreeFileHolders', () => {
   })
 
   it('excludes Jamat own processes and the person own Jamat instance, while keeping a demo Jamat inside the worktree', () => {
-    const mainJamatExe = 'Q:\\Applications\\ProductivityTools\\Jamat\\app-client-ui\\node_modules\\electron\\dist\\electron.exe'
+    const mainJamatExe = 'Q:\\Work\\Jamat\\app-client-ui\\node_modules\\electron\\dist\\electron.exe'
     const prodJamatExe = 'C:\\Users\\user\\AppData\\Local\\Programs\\Jamat\\Jamat.exe'
     const demoJamatExe = `${worktreeConst}\\app-client-ui\\node_modules\\electron\\dist\\electron.exe`
     const rows: WindowsProcessRow[] = [
