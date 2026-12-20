@@ -45,9 +45,12 @@
     "dev:capture-workstate": "bun scripts/dev/capture-workstate.ts",
     "dev:conflict-testbed": "bun scripts/dev/make-conflict-testbed.ts",
     "dev:demo": "bun scripts/dev/make-demo-profile.ts",
+    "dev:demo-finish-wait": "tsx scripts/dev/demo-finish-wait.ts",
     "dev:models": "bun scripts/dev/models.ts",
     "dev:probe-agent": "tsx scripts/dev/probe-agent.ts",
+    "dev:probe-worktree-agents": "tsx scripts/dev/probe-worktree-agents.ts",
     "dev:testbed": "bun scripts/dev/make-file-viewer-testbed.ts",
+    "dev:wt-scenarios": "tsx scripts/dev/wt-scenarios.ts",
     "dev": "pnpm -C app-client-ui dev"
   },
   "engines": {

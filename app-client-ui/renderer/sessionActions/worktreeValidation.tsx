@@ -58,7 +58,9 @@ export function WorktreeValidation({ value, ports }: { value: NonNullable<Sessio
   const runs = value.runs ?? []
   return <div className="worktree-validation" aria-label="Worktree validation">
     {checks !== null && <p>{checks}</p>}
-    {value.environmentInputs && <p>Refresh dependencies for: {value.environmentInputs.join(", ")}. Confirm with “Environment is ready” when it matches them.</p>}
+    {value.environmentInputs && <p>{value.environmentInputs.length === 0 ? "The setup commands changed. Bring the worktree environment up to date"
+      : `Refresh dependencies for: ${value.environmentInputs.join(", ")}`}. Confirm with “Environment is ready” when it matches them.</p>}
+    {!value.environmentInputs && value.unverifiedEnvironmentInputs && value.unverifiedEnvironmentInputs.length > 0 && <p>Dependency inputs changed: {value.unverifiedEnvironmentInputs.join(", ")}. No install or check runs here, so nothing re-verified them.</p>}
     {runs.length > 0 && <ul aria-label="Running in this worktree">{runs.map((run) => <li key={run.runId}>
       {run.title} is running{" "}
       <button type="button" className="workflow__action" aria-label={`Stop ${run.title}`} disabled={stopping !== null} onClick={() =>

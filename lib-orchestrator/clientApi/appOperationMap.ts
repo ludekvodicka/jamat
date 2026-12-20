@@ -1,13 +1,19 @@
 import type { RateMonitorDebugStatus, RateMonitorSnapshot } from '../rateMonitor/rateMonitorApi.types'
 import type { AccountBrokerAnswer, AccountBrokerRequest, AccountCallersView, AccountUsageReport } from '../agentAccounts/accountBrokerApi.types'
 import type { AntigravityLoginsView, AntigravitySwitchResult } from '../agentAccounts/antigravityLoginsApi.types'
-import type { AttemptItems, PlanAttemptsAnswer, PlanWatchAnswer, PlanWatchRequest, SnapinKindState, SnapinPressed, SnapinPressValue, SnapinsSettings, SnapinsSettingsScope, SnapinsSettingsView, SnapinView } from '../snapins/snapinsApi.types'
+import type { AttemptItems, PlanAttemptsAnswer, PlanWatchAnswer, PlanWatchRequest, SnapinKindState, SnapinPressed, SnapinPressValue, SnapinsSettings, SnapinsSettingsScope, SnapinsSettingsView, SnapinView, TicketAttemptsAnswer } from '../snapins/snapinsApi.types'
 import type { FileViewerDocumentSource } from '../fileViewer/fileViewerApi.types'
 import type { PlansSettings, SourceOpened, SourceOpenRequest, TicketLogRow, TicketOpened, TicketOpenRequest, TicketPlanProgress, TicketRef, TicketsStageSettings } from '../snapins/builtInSnapinsView'
 import type { CommitActionsView } from '../versioning/commitActions'
 import type { RemoteControlOperationMap } from '../remoteControl/remoteControlApi.types'
 import type { AgentTaskState } from '../agentTasks/agentTasksApi.types'
-import type { SessionErasure, SessionScriptOutput } from '../sessionManager/sessionManagerApi.types'
+import type {
+  SessionErasure,
+  SessionScriptOutput,
+  SessionWaitCreateRequest,
+  SessionWaitInfo,
+  SessionWaitRegisterResult,
+} from '../sessionManager/sessionManagerApi.types'
 import type { AgentMemoryListing, AgentMemoryLocation, AgentMemoryText } from '../agentMemory/agentMemoryApi.types'
 import type { SessionModelReading } from '../sessionModelReader/sessionModelReaderApi.types'
 import type { SessionDocumentOpened, SessionDocumentsReading } from '../sessionDocuments/sessionDocumentsApi.types'
@@ -23,6 +29,8 @@ import type {
 } from './directoryNotes'
 import type {
   TimedSchedulePreview,
+  TimedSessionCloseRequest,
+  TimedSessionCloseResult,
   TimedSessionCreateRequest,
   TimedSessionDeleteRequest,
   TimedSessionGetRequest,
@@ -112,6 +120,8 @@ export interface AppOperationMap {
   'tickets.settings.save': { request: { settings: TicketsStageSettings }; response: { saved: true } }
   /** Opens a ticket session at once, or answers the live one of the same stage. */
   'tickets.open': { request: TicketOpenRequest; response: TicketOpened }
+  /** Local only: every attempt of the ticket named by `url`, oldest first, plus its active wake watch. */
+  'tickets.attempts': { request: { url: string }; response: TicketAttemptsAnswer }
   /** Runs a continued ticket session's pending ticket close after the person confirms the test (D11). */
   'tickets.close': { request: { session: RemoteControlSessionSelector }; response: { sessionId: string; closed: true; revisions: string[] } }
   'tickets.log': { request: { sessionId: string }; response: { rows: TicketLogRow[] } }
@@ -187,6 +197,16 @@ export interface AppOperationMap {
   'app.restart': { request: Record<string, never>; response: Done }
   /** Local only: the owning computer runs the recovery; never in `RemoteControlPeerConst.controlOperations`. */
   'sessions.limitRecovery': { request: { sessionId: string; action: import('../limitRecovery/limitRecoveryApi.types').LimitRecoveryAction }; response: Done }
+  /** Local only: act on a surfaced blocked wake-up line; never in `RemoteControlPeerConst.controlOperations`. */
+  'sessions.notifyAction': {
+    request: { sessionId: string; id: string; action: 'read-draft' | 'send-now' | 'dismiss'; clearDraft?: string }
+    response: { ok: true; draft?: string | null; outcome?: 'delivered' | 'typed' | 'deferred' | 'gone' | 'dismissed' }
+  }
+  /** Local only: register, list, cancel, or trigger persistent session waits; never in `RemoteControlPeerConst.controlOperations`. */
+  'sessions.wait': { request: SessionWaitCreateRequest; response: SessionWaitRegisterResult }
+  'sessions.waits': { request: { sessionId?: string }; response: { waits: readonly SessionWaitInfo[] } }
+  'sessions.unwait': { request: { sessionId: string; id?: string; all?: true }; response: { removed: number } }
+  'sessions.waitCheckNow': { request: { sessionId: string; id: string }; response: { triggered: boolean; detail?: string } }
   'sessions.scriptOutput': { request: { sessionId: string; runId: string }; response: SessionScriptOutput }
   /** Local only: never in `RemoteControlPeerConst.controlOperations`. */
   'sessions.scriptLastLines': { request: { sessionId: string }; response: readonly { runId: string; line: string | null }[] }
@@ -264,6 +284,7 @@ export interface AppOperationMap {
   'timedSessions.delete': { request: TimedSessionDeleteRequest; response: { scheduleId: string; deleted: true } }
   'timedSessions.setEnabled': { request: TimedSessionSetEnabledRequest; response: TimedSessionsListView }
   'timedSessions.runNow': { request: TimedSessionRunNowRequest; response: TimedSessionRunNowResult }
+  'timedSessions.close': { request: TimedSessionCloseRequest; response: TimedSessionCloseResult }
   'timedSessions.history': { request: TimedSessionHistoryRequest; response: TimedSessionHistoryResult }
 }
 

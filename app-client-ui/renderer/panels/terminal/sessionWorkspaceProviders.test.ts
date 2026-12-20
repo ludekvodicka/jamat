@@ -469,4 +469,50 @@ describe("remote file editing capability and reconnect survival (U7, V11, V22)",
     }
     finally { view.unmount(); stopRemote() }
   })
+
+  it("matches pressed actions taken from section.card and preserves error.code on remote readView failure (V11)", async () =>
+  {
+    const f = fixture()
+    const cardPress = { id: "finish-again" as const, label: "Run checks again", primary: true }
+    f.setSession({
+      sessionId: "session",
+      actions: {
+        sections: [{
+          kind: "finish",
+          workflowId: "workflow",
+          title: "Finish",
+          badge: "Checks failed",
+          summary: "First",
+          open: true,
+          rounds: [],
+          actions: [],
+          card: {
+            state: "checks-failed",
+            who: "you",
+            title: "Checks failed",
+            happened: "lint failed",
+            why: "checks must pass",
+            primary: cardPress,
+            alternatives: [],
+            more: [],
+            chip: { who: "you", state: "checks failed", primary: "Run checks again" },
+          },
+        }],
+      },
+    } as unknown as SessionInfo)
+    const stopRemote = f.remote.start()
+    await waitFor(() => expect(f.remote.current().snapshot).not.toBeNull())
+    const workspace = SessionWorkspaceProviders.forTarget(target, f.remote)
+    const stopWorkspace = workspace.start()
+    const stop = workspace.sessions!.start()
+    await waitFor(() => expect(workspace.sessions!.current().snapshot?.sessions[0]?.actions?.sections[0]?.card?.state).toBe("checks-failed"))
+    const liveCardPress = workspace.sessions!.current().snapshot!.sessions[0].actions!.sections[0].card!.primary!
+    expect(await workspace.actions(vi.fn(), () => null).press(liveCardPress, {})).toEqual({ kind: "done" })
+    expect(f.pressAction).toHaveBeenCalledWith("peer", "one", expect.objectContaining({ workflowId: "workflow", actionId: "finish-again" }), expect.any(String))
+
+    f.readView.mockResolvedValue({ ok: true, value: { ok: false, error: { code: "forbidden", detail: "Access denied" } } } as never)
+    workspace.sessions!.refresh()
+    await waitFor(() => expect(workspace.sessions!.current().error).toContain("forbidden: Access denied"), { timeout: 6000 })
+    stop(); stopWorkspace(); stopRemote()
+  })
 })

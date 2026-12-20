@@ -30,6 +30,7 @@ export class SessionCommandRun
     "session.newReferenceInClaude",
     "session.newReferenceInCodex",
     "session.newReferenceInAntigravity",
+    "session.newLinkedBeside",
     "session.fork",
     "session.resume",
     "session.restart",
@@ -37,6 +38,7 @@ export class SessionCommandRun
     "session.showActions",
     "session.showTodos",
     "session.showProcesses",
+    "session.showDraft",
     "session.finish",
     "session.commitSvn",
     "session.commitGit",
@@ -66,6 +68,7 @@ export class SessionCommandRun
       case "session.newReferenceInClaude":
       case "session.newReferenceInCodex":
       case "session.newReferenceInAntigravity":
+      case "session.newLinkedBeside":
       case "session.fork":
       case "session.resume":
       case "session.restart":
@@ -73,6 +76,7 @@ export class SessionCommandRun
       case "session.showActions":
       case "session.showTodos":
       case "session.showProcesses":
+      case "session.showDraft":
       case "session.finish":
       case "session.commitSvn":
       case "session.commitGit":

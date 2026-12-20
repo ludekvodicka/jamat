@@ -83,18 +83,34 @@ export class SvnUpdateTargets {
   }
 
   /** `older`: absolute paths conflicted before the update; svn skips them and everything below them. */
-  async verify(target: SvnUpdateTarget, revision = true, older: readonly string[] = []): Promise<void> {
+  async verify(target: SvnUpdateTarget, revision = true, older: readonly string[] = [], scopePaths?: readonly string[]): Promise<void> {
     for (let path = target.path; dirname(path) !== path; path = dirname(path))
       if ((await lstat(path)).isSymbolicLink()) throw new Error(`Update target crosses a link: ${path}`)
     const info = await this.localInfo(target)
+    const scoped = scopePaths !== undefined && scopePaths.length > 0 && !scopePaths.includes('.')
     const reached = target.pinned ? info.revision === target.revision : info.revision >= target.revision
-    if (info.url !== target.url || info.repository !== target.repository || info.kind !== target.kind || revision && !reached)
+    if (info.url !== target.url || info.repository !== target.repository || info.kind !== target.kind || (revision && !scoped && !reached))
       throw new Error(`Update did not reach the expected URL and r${target.revision}: ${target.path}`)
     if (revision && target.kind === 'dir') {
-      const status = await this.run(target.path, ['status', '-v', '--xml', '--ignore-externals', '--', '.'])
-      const skipped = SvnWorktreeEvidence.updateProblems(status, target.path, target.revision, target.pinned)
-        .filter((path) => !older.some((conflicted) => PathCompare.isInside(conflicted, resolve(target.path, path))))
-      if (skipped.length > 0) throw new Error(`Update left skipped or switched paths in ${target.path}: ${skipped.join(', ')}`)
+      if (scoped) {
+        const present: string[] = []
+        for (const rel of new Set(scopePaths)) {
+          const disk = await lstat(resolve(target.path, rel)).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error })
+          if (disk !== null) present.push(`${rel}@`)
+        }
+        const skipped: string[] = []
+        for (const batch of SvnCommitManager.batches(present)) {
+          const status = await this.run(target.path, ['status', '-v', '--xml', '--ignore-externals', '--', ...batch])
+          skipped.push(...SvnWorktreeEvidence.updateProblems(status, target.path, target.revision, target.pinned)
+            .filter((path) => !older.some((conflicted) => PathCompare.isInside(conflicted, resolve(target.path, path)))))
+        }
+        if (skipped.length > 0) throw new Error(`Update left skipped or switched paths in ${target.path}: ${skipped.join(', ')}`)
+      } else {
+        const status = await this.run(target.path, ['status', '-v', '--xml', '--ignore-externals', '--', '.'])
+        const skipped = SvnWorktreeEvidence.updateProblems(status, target.path, target.revision, target.pinned)
+          .filter((path) => !older.some((conflicted) => PathCompare.isInside(conflicted, resolve(target.path, path))))
+        if (skipped.length > 0) throw new Error(`Update left skipped or switched paths in ${target.path}: ${skipped.join(', ')}`)
+      }
     }
     else if (target.kind === 'file') {
       const status = await this.run(dirname(target.path), ['status', '-v', '--xml', '--depth', 'empty', '--', `${relative(dirname(target.path), target.path)}@`])

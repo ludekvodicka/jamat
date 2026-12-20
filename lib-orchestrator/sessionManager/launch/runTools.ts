@@ -1,6 +1,6 @@
 import { accessSync, constants, existsSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { delimiter, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { SvnExecutable } from '../../svn/svnExecutable'
@@ -48,15 +48,17 @@ export class RunTools {
 
   private svn(): RunToolResolution {
     if (this.platform !== 'win32') {
-      for (const directory of (this.environment.PATH ?? '').split(delimiter)) {
-        if (!directory) continue
+      const pathKey = Object.keys(this.environment).find((key) => key.toLowerCase() === 'path')
+      const rawPath = pathKey === undefined ? '' : (this.environment[pathKey] ?? '')
+      for (const directory of rawPath.split(':')) {
+        if (!directory || SvnExecutable.isJamatShimDirectory(directory)) continue
         const command = resolve(directory, 'svn')
         try { accessSync(command, constants.X_OK); return { ok: true, command, prefixArgs: [], env: { LC_ALL: 'C', LANG: 'C' } } }
         catch { continue }
       }
       return { ok: false, detail: 'svn was not found on PATH; install the Subversion command-line client' }
     }
-    const image = WindowsCommand.imageOf('svn', this.environment)
+    const image = WindowsCommand.imageOf('svn', SvnExecutable.environmentWithoutJamatShim(this.environment, 'win32'))
     if (image === null)
       return { ok: false, detail: 'svn.exe was not found on PATH; install the Subversion command-line client' }
     const prepared = SvnExecutable.prepareWindows(image)

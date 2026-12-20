@@ -117,8 +117,22 @@ class CodexTaskSession {
         throw new CodexTaskFailure('subscription-violation', auth.authMethod === null
           ? 'Codex runs on no ChatGPT login (a provider without OpenAI sign-in)' : `Codex authenticates with ${auth.authMethod}, not the ChatGPT subscription login`)
       const spec = this.run.spec
-      const thread = CodexWire.parse(CodexWire.threadConst, await this.call(CodexTaskDriver.threadMethodOf(spec.conversation),
-        CodexTaskDriver.threadParamsOf(spec, this.run.mcp)), 'the thread')
+      let rawThread: unknown
+      try {
+        rawThread = await this.rpc.request(CodexTaskDriver.threadMethodOf(spec.conversation),
+          CodexTaskDriver.threadParamsOf(spec, this.run.mcp))
+      } catch (error) {
+        if (spec.conversation.mode === 'fork' && error instanceof JsonRpcError
+          && /not found|does not exist|no such|missing|unknown thread/i.test(error.message)) {
+          this.stopping = true
+          this.rpc.close()
+          void this.server.stop(0)
+          this.sink.forkMissing(ErrorText.of(error))
+          return
+        }
+        throw new CodexTaskFailure('driver-crashed', ErrorText.of(error))
+      }
+      const thread = CodexWire.parse(CodexWire.threadConst, rawThread, 'the thread')
       this.threadId = thread.thread.id
       if (this.run.mcp !== null) await this.jamatConnected()
       this.sink.nativeId(thread.thread.id, cliVersion)
@@ -258,7 +272,7 @@ class CodexTaskSession {
 
   private fileApproval(params: unknown): unknown {
     const request = CodexWire.parse(CodexWire.fileApprovalConst, params, 'a file change approval')
-    return CodexTaskPolicy.fileChange(this.context, this.patches.get(request.itemId) ?? null)
+    return CodexTaskPolicy.fileChange(this.context, this.patches.get(request.itemId) ?? null, this.sink)
   }
 
   private elicitation(params: unknown): Promise<unknown> {

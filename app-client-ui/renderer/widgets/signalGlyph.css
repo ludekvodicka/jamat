@@ -13,6 +13,26 @@
   background: currentColor;
 }
 
+.jamat-signal-linked {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: calc(6px * var(--ui-font-scale));
+  height: calc(6px * var(--ui-font-scale));
+  font-size: 0;
+  vertical-align: middle;
+}
+
+.jamat-signal-linked svg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(11px * var(--ui-font-scale));
+  height: 100%;
+  overflow: visible;
+  shape-rendering: crispEdges;
+}
+
 .jamat-signal-broom {
   display: inline-flex;
   flex: none;

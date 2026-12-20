@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -14,6 +14,7 @@ import type { SessionStepProgress } from '../../sessionManager/sessionManagerApi
 import { type SessionStepFacts, SessionStepWords } from '../../sessionManager/worktreeSessionRuntime'
 import { type SvnRemovalPort, SvnWorktreeRemoval } from './svnWorktreeRemoval'
 import type { WorktreeHolderLookup } from './worktreeFileHolders'
+import type { WorktreeProcessesStopResult } from './worktreeProcesses'
 
 describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
   const ownerConst = 'Q:\\Work\\App'
@@ -75,8 +76,14 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
       asked: [] as string[],
       below(path: string) { this.asked.push(path); return Promise.resolve(this.lookup) },
     }
+    const processes = {
+      result: { kind: 'stopped', stopped: [] } as WorktreeProcessesStopResult,
+      asked: [] as string[],
+      stopInside(path: string) { this.asked.push(path); return Promise.resolve(this.result) },
+    }
     const removal = new SvnWorktreeRemoval({
       holders,
+      processes,
       skillRoots: [join(root, 'skills')],
       records: store,
       svn,
@@ -88,7 +95,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
       steps: { at: (sessionId, facts, progress = null) => { steps.push({ sessionId, facts, progress }) } },
       now: () => 7_000,
     })
-    return { root, store, svn, removal, steps, holders, location: SvnWorktreeRemoval.locationOf(worktree) }
+    return { root, store, svn, removal, steps, holders, processes, location: SvnWorktreeRemoval.locationOf(worktree) }
   }
 
   /** A worktree on disk whose rename aside is real, as `SvnWorktreeManager.renameAside` makes it. */
@@ -112,7 +119,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
     const h = await harness()
     h.svn.rows = [{ path: 'setup.lock', kind: 'item', conflict: false, ignored: false }]
     expect(await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed }))
-      .toEqual({ state: 'kept', blocked: true, lines: ['KEPT: changed after the check: setup.lock'] })
+      .toEqual({ state: 'kept', blocked: true, lines: ['KEPT: changed after the check: setup.lock'], unpublished: { paths: ['setup.lock'], sessions: [] } })
     expect(h.svn.log.some((line) => line.startsWith('renameAside'))).toBe(false)
   })
 
@@ -170,17 +177,54 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
       .toMatchObject({ state: 'kept', blocked: true, lines: [expect.stringContaining('global skill links')] })
   })
 
-  it('names the held file and its program when the rename aside is refused (UA1-J11-5)', async () => {
+  it('names the held file and its program when the rename aside is refused and reports looking up holders as its step (UA1-J11-5)', async () => {
     const h = await harness()
     const detail = `EPERM: operation not permitted, rename '${worktreeConst}' -> '${worktreeConst}.deleting'`
     h.svn.renameAside = async () => ({ ok: true, value: { blocked: 'EPERM', path: worktreeConst, detail } })
-    h.holders.lookup = { kind: 'found', files: [{ path: join(worktreeConst, '.checkpoints', 'store.bundle.lock'), holders: [{ pid: 39524, name: 'Windows PowerShell' }] }] }
-    expect(await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({ state: 'in-use', lines: [
-      `REMOVAL BLOCKED (EPERM): ${worktreeConst}. ${detail}`,
-      `HELD: ${join('.checkpoints', 'store.bundle.lock')} by Windows PowerShell (PID 39524)`,
-      `The worktree stays whole at ${worktreeConst}; publication receipts are retained. Close the programs named above, then press Try again.`,
-    ] })
+    const holderProcess = { pid: 39524, name: 'powershell.exe', startedAt: 1_765_739_112_000, reasons: ['restart-manager' as const] }
+    h.holders.lookup = {
+      kind: 'found',
+      files: [{ path: join(worktreeConst, '.checkpoints', 'store.bundle.lock'), holders: [{ pid: 39524, name: 'Windows PowerShell', startedAt: 1_765_739_112_000 }] }],
+      processes: [holderProcess],
+    }
+    expect(await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({
+      state: 'in-use',
+      holders: [holderProcess],
+      lines: [
+        `REMOVAL BLOCKED (EPERM): ${worktreeConst}. ${detail}`,
+        `HELD: ${join('.checkpoints', 'store.bundle.lock')} by Windows PowerShell (PID 39524)`,
+        'PROCESS: powershell.exe (PID 39524, started 2025-12-14 19:05:12 UTC) - Restart Manager holder',
+        `The worktree stays whole at ${worktreeConst}; publication receipts are retained. Press Stop powershell.exe and remove, or close them yourself and press Try removal again.`,
+      ],
+    })
     expect(h.holders.asked).toEqual([worktreeConst])
+    expect(h.steps.map((step) => SessionStepWords.of(step.facts, step.progress))).toContainEqual({
+      text: 'Looking for the programs holding the worktree',
+      detail: worktreeConst,
+    })
+  })
+
+  it('lists Win32_Process matches even when Restart Manager timed out', async () => {
+    const h = await harness()
+    const detail = 'EBUSY: resource busy or locked'
+    h.svn.renameAside = async () => ({ ok: true, value: { blocked: 'EBUSY', path: worktreeConst, detail } })
+    const demo = { pid: 12345, name: 'electron.exe', startedAt: 1_765_739_112_000, reasons: ['executable' as const, 'command-line' as const] }
+    h.holders.lookup = {
+      kind: 'found',
+      files: [],
+      processes: [demo],
+      restartManagerError: 'the Restart Manager query failed: timeout',
+    }
+    expect(await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({
+      state: 'in-use',
+      holders: [demo],
+      lines: [
+        `REMOVAL BLOCKED (EBUSY): ${worktreeConst}. ${detail}`,
+        'PROCESS: electron.exe (PID 12345, started 2025-12-14 19:05:12 UTC) - executable inside, command line names the worktree',
+        'NOTE: the Restart Manager query failed: timeout.',
+        `The worktree stays whole at ${worktreeConst}; publication receipts are retained. Press Stop electron.exe and remove, or close them yourself and press Try removal again.`,
+      ],
+    })
   })
 
   it('says what may hold the worktree when Windows names no program, or why none could be named', async () => {
@@ -188,12 +232,12 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
     h.svn.renameAside = async () => ({ ok: true, value: { blocked: 'EBUSY', path: worktreeConst, detail: 'EBUSY: resource busy or locked' } })
     expect((await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).lines.slice(1)).toEqual([
       'Windows names no program with a file open in the worktree; a terminal, dev server or editor may have its working directory there. '
-        + `Close it, then press Try again. The worktree stays whole at ${worktreeConst}; publication receipts are retained.`,
+        + `Close it, then press Try removal again. The worktree stays whole at ${worktreeConst}; publication receipts are retained.`,
     ])
     h.holders.lookup = { kind: 'unavailable', reason: 'the Restart Manager query failed: timeout' }
     expect((await h.removal.remove('s1', h.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).lines.slice(1)).toEqual([
       'Jamat could not name the program (the Restart Manager query failed: timeout). Close dev servers, terminals or other programs using the worktree, '
-        + `then press Try again. The worktree stays whole at ${worktreeConst}; publication receipts are retained.`,
+        + `then press Try removal again. The worktree stays whole at ${worktreeConst}; publication receipts are retained.`,
     ])
   })
 
@@ -228,20 +272,29 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
     const held = join(disk.aside, 'src', 'blocks.txt')
     h.svn.held = { path: held, code: 'EBUSY', attempt: 3, attempts: 10, delayMilliseconds: 5_000 }
     h.svn.purge = 'undeleted'
-    h.holders.lookup = { kind: 'found', files: [{ path: held, holders: [{ pid: 85832, name: 'Windows PowerShell' }] }] }
+    h.holders.lookup = {
+      kind: 'found',
+      files: [{ path: held, holders: [{ pid: 85832, name: 'Windows PowerShell', startedAt: 1_765_739_112_000 }] }],
+      processes: [{ pid: 85832, name: 'powershell.exe', startedAt: 1_765_739_112_000, reasons: ['restart-manager'] }],
+    }
     const answer = await h.removal.remove('s1', disk.location, [], { kind: 'clean', provedAt: 1, allowed: [] })
     const words = h.steps.map((step) => SessionStepWords.of(step.facts, step.progress))
     expect(words).toContainEqual({ text: 'Waiting for a held file', detail: `${join('src', 'blocks.txt')} is held by another program (EBUSY); try 3 of 10, again every 5 s` })
     expect(words).toContainEqual({ text: 'Waiting for a held file', detail: `${join('src', 'blocks.txt')} is held by Windows PowerShell (PID 85832); try 3 of 10, again every 5 s` })
-    expect(answer).toEqual({ state: 'undeleted', lines: [
-      `ERROR: ${disk.aside} is left half deleted.`,
-      `HELD: ${join('src', 'blocks.txt')} by Windows PowerShell (PID 85832)`,
-      'Close the programs named above, then press Try again.',
-    ] })
+    expect(answer).toEqual({
+      state: 'undeleted',
+      holders: [{ pid: 85832, name: 'powershell.exe', startedAt: 1_765_739_112_000, reasons: ['restart-manager'] }],
+      lines: [
+        `ERROR: ${disk.aside} is left half deleted.`,
+        `HELD: ${join('src', 'blocks.txt')} by Windows PowerShell (PID 85832)`,
+        'PROCESS: powershell.exe (PID 85832, started 2025-12-14 19:05:12 UTC) - Restart Manager holder',
+        'Press Stop powershell.exe and remove, or close them yourself and press Try removal again.',
+      ],
+    })
     expect(h.holders.asked).toEqual([held])
   })
 
-  it('records an original path created again after the rename and leaves it in place (UA1-J11-9, R4-RM3)', async () => {
+  it('answers blocked with no tombstone when an original path is created again after the rename and leaves it in place (WS-RMV-12, #55, R4-RM3)', async () => {
     const h = await harness(), disk = onDisk(h)
     h.svn.purgeAside = async () => {
       rmSync(disk.aside, { recursive: true, force: true })
@@ -250,19 +303,131 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
       return { ok: true, value: 'removed' }
     }
     const answer = await h.removal.remove('s1', disk.location, [], { kind: 'clean', provedAt: 1, allowed: [] })
-    expect(answer).toEqual({ state: 'removed', lines: [
-      '   worktree removed',
+    expect(answer).toEqual({ state: 'in-use', blocked: true, lines: [
       `RECREATED: the original path was created again after removal: ${disk.root} (holds ${join('src', 'late-write.txt')}); Jamat left it in place. `
         + 'Find the program that writes there, then move or delete that folder yourself.',
     ] })
     expect(readFileSync(join(disk.root, 'src', 'late-write.txt'), 'utf8')).toBe('late')
-    expect(h.store.get('s1')?.retiredWorktree?.worktreePath).toBe(disk.root)
+    expect(h.store.get('s1')?.retiredWorktree).toBeUndefined()
+    expect(h.store.get('s1')?.worktree).toBeDefined()
   })
 
-  it('hands a durable result a recreated original path, nothing else', () => {
-    expect(SvnWorktreeRemoval.resultLinesOf(['   worktree removed', 'RECREATED: the original path was created again', 'KEPT: x']))
-      .toEqual(['RECREATED: the original path was created again'])
+  it('hands a durable result stopped worktree processes and a recreated original path, nothing else', () => {
+    expect(SvnWorktreeRemoval.resultLinesOf(['   worktree removed', 'STOPPED: electron.exe (PID 123)', 'RECREATED: the original path was created again', 'KEPT: x']))
+      .toEqual(['STOPPED: electron.exe (PID 123)', 'RECREATED: the original path was created again'])
   })
+
+  it('logs stopped worktree processes in removal lines and keeps the worktree whole when a stop is refused', async () => {
+    const ok = await harness()
+    ok.processes.result = { kind: 'stopped', stopped: [{ pid: 4100, name: 'electron.exe', executablePath: `${worktreeConst}\\electron.exe` }] }
+    expect(await ok.removal.remove('s1', ok.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({
+      state: 'removed',
+      lines: ['   worktree removed', 'STOPPED: electron.exe (PID 4100)'],
+    })
+    expect(ok.processes.asked).toEqual([worktreeConst])
+
+    const refused = await harness()
+    refused.processes.result = {
+      kind: 'refused',
+      stopped: [{ pid: 4101, name: 'node.exe', executablePath: 'C:\\Program Files\\nodejs\\node.exe' }],
+      refused: [{ pid: 4100, name: 'electron.exe', reason: 'Access is denied' }],
+    }
+    expect(await refused.removal.remove('s1', refused.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({
+      state: 'in-use',
+      lines: [
+        `REMOVAL BLOCKED (process-stop): ${worktreeConst}. Could not stop electron.exe (PID 4100): Access is denied`,
+        'STOPPED: node.exe (PID 4101)',
+        'REFUSED STOP: electron.exe (PID 4100): Access is denied',
+        `The worktree stays whole at ${worktreeConst}; publication receipts are retained. Close the programs named above, then press Try removal again.`,
+      ],
+    })
+    expect(refused.svn.log).toEqual([])
+    expect(refused.store.get('s1')?.worktree).toBeDefined()
+  })
+
+  it('never scans processes when another live session holds the worktree or when resuming an aside', async () => {
+    const live = await harness()
+    await live.store.put({
+      sessionId: 's2', kind: 'shell', title: 'other', createdAt: 1, life: 'live', binding: null,
+      directory: { mode: 'adHoc', path: join(worktreeConst, 'sub') },
+    })
+    expect(await live.removal.remove('s1', live.location, [], { kind: 'discard', by: 'person', at: 1 }))
+      .toMatchObject({ state: 'kept', blocked: true })
+    expect(live.processes.asked).toEqual([])
+
+    const aside = await harness()
+    aside.svn.removalSource = async () => ({ ok: true, value: { path: `${worktreeConst}.deleting`, aside: true, present: true } })
+    expect(await aside.removal.remove('s1', aside.location, [], { kind: 'clean', provedAt: 1, allowed: [] }))
+      .toMatchObject({ state: 'removed' })
+    expect(aside.processes.asked).toEqual([])
+  })
+
+  it.runIf(process.platform === 'win32')('stops a detached child running from a copied executable inside a disposable worktree so the rename passes (Jamat#149)', async () => {
+    const h = await harness(), disk = onDisk(h)
+    const binDir = join(disk.root, 'bin')
+    mkdirSync(binDir, { recursive: true })
+    const copiedExe = join(binDir, 'wt-child.exe')
+    copyFileSync(process.execPath, copiedExe)
+    const readyFile = join(h.root, 'inside-ready.txt')
+    const outsideReady = join(h.root, 'outside-ready.txt')
+
+    const insideChild = spawn(copiedExe, [
+      '-e',
+      `require('fs').writeFileSync(${JSON.stringify(readyFile)}, String(process.pid)); setTimeout(() => {}, 60_000)`,
+    ], { cwd: tmpdir(), detached: true, stdio: 'ignore', windowsHide: true })
+    insideChild.unref()
+
+    // An outside process that only mentions the worktree in its command line must stay untouched.
+    const outsideChild = spawn(process.execPath, [
+      '-e',
+      `require('fs').writeFileSync(${JSON.stringify(outsideReady)}, String(process.pid)); setTimeout(() => {}, 60_000)`,
+      '--', '--worktree', disk.root,
+    ], { cwd: tmpdir(), detached: true, stdio: 'ignore', windowsHide: true })
+    outsideChild.unref()
+
+    const alive = (pid: number | undefined): boolean => {
+      if (pid === undefined) return false
+      try { process.kill(pid, 0); return true }
+      catch { return false }
+    }
+    const waitReady = async (file: string): Promise<void> => {
+      const deadline = Date.now() + 15_000
+      while (!existsSync(file)) {
+        if (Date.now() > deadline) throw new Error(`child did not become ready: ${file}`)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      }
+    }
+
+    try {
+      await waitReady(readyFile)
+      await waitReady(outsideReady)
+      expect(alive(insideChild.pid)).toBe(true)
+      expect(alive(outsideChild.pid)).toBe(true)
+
+      h.svn.purgeAside = async () => { rmSync(disk.aside, { recursive: true, force: true }); return { ok: true, value: 'removed' } }
+      const real = new SvnWorktreeRemoval({
+        records: h.store,
+        svn: h.svn,
+        onQueue: (work) => work(),
+        changed: () => {},
+        steps: { at: () => {} },
+        skillRoots: [],
+      })
+      const answer = await real.remove('s1', disk.location, [], { kind: 'clean', provedAt: 1, allowed: [] })
+      expect(answer.state).toBe('removed')
+      expect(answer.lines).toContain(`STOPPED: wt-child.exe (PID ${insideChild.pid})`)
+      expect(existsSync(disk.root)).toBe(false)
+      expect(existsSync(disk.aside)).toBe(false)
+      expect(alive(insideChild.pid)).toBe(false)
+      expect(alive(outsideChild.pid)).toBe(true)
+    } finally {
+      for (const pid of [insideChild.pid, outsideChild.pid])
+        if (pid !== undefined) try { process.kill(pid) } catch {}
+      const deadline = Date.now() + 5_000
+      while ((alive(insideChild.pid) || alive(outsideChild.pid)) && Date.now() < deadline)
+        await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }, 60_000)
 
   it('releases its own handles, renames aside by identity, purges and leaves a tombstone with every revision', async () => {
     const it_ = await harness({
@@ -340,8 +505,19 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
       if (current?.life === 'ended') await store.put({ ...current, life: 'starting', pendingOperationId: 'op', pendingOperationKind: 'reopen' })
     })
 
-    expect(await it_.removal.remove('s1', it_.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({ state: 'kept', lines: [`KEPT: session s1 runs again, so ${worktreeConst} stays`] })
+    expect(await it_.removal.remove('s1', it_.location, [], { kind: 'clean', provedAt: 1, allowed: [] })).toEqual({ state: 'kept', lines: [`KEPT: session s1 is being reopened, so ${worktreeConst} stays`] })
     expect(it_.svn.log).toEqual([])
+  })
+
+  it('says why the session keeps the worktree: a record still running, starting or gone', async () => {
+    const permit = { kind: 'clean' as const, provedAt: 1, allowed: [] }
+    const live = await harness({ life: 'live' })
+    expect(await live.removal.remove('s1', live.location, [], permit)).toEqual({ state: 'kept', lines: [`KEPT: session s1 is still recorded as running, so ${worktreeConst} stays`] })
+    const starting = await harness({ life: 'starting', pendingOperationId: 'op', pendingOperationKind: 'create' })
+    expect(await starting.removal.remove('s1', starting.location, [], permit)).toEqual({ state: 'kept', lines: [`KEPT: session s1 is starting, so ${worktreeConst} stays`] })
+    const gone = await harness()
+    expect(await gone.removal.remove('missing', gone.location, [], permit)).toEqual({ state: 'kept', lines: [`KEPT: session missing has no record any more, so ${worktreeConst} stays`] })
+    expect([...live.svn.log, ...starting.svn.log, ...gone.svn.log]).toEqual([])
   })
 
   it('reports waiting, moving aside, counting, deleting and recording into the step, in order', async () => {
@@ -351,13 +527,14 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
 
     expect(it_.steps.every((step) => step.sessionId === 's1')).toBe(true)
     expect(it_.steps.map((step) => step.facts)).toEqual([
-      'queue', 'rename', 'count', 'count', 'delete', 'delete', 'tombstone',
+      'queue', 'processes', 'rename', 'count', 'count', 'delete', 'delete', 'tombstone',
     ].map((phase) => ({ kind: 'removal', phase, path: worktreeConst })))
     expect(it_.steps.map((step) => step.progress)).toEqual([
-      null, null, { done: 2, total: null }, { done: 3, total: null }, { done: 2, total: 3 }, { done: 3, total: 3 }, null,
+      null, null, null, { done: 2, total: null }, { done: 3, total: null }, { done: 2, total: 3 }, { done: 3, total: 3 }, null,
     ])
     expect(it_.steps.map((step) => SessionStepWords.of(step.facts, step.progress))).toEqual([
       { text: 'Waiting for other operations', detail: worktreeConst },
+      { text: 'Stopping processes running from the worktree', detail: worktreeConst },
       { text: 'Moving the worktree aside', detail: `${worktreeConst}.deleting` },
       { text: 'Counting the files to delete', detail: '2 files so far' },
       { text: 'Counting the files to delete', detail: '3 files so far' },
@@ -377,8 +554,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
     h.svn.purge = 'undeleted'
     const location = { ...h.location, worktreePath: root }, permit = { kind: 'clean' as const, provedAt: 1, allowed: [] }
     expect(await h.removal.remove('s1', location, [], permit)).toMatchObject({ state: 'undeleted' })
-    expect(h.steps.map((step) => SessionStepWords.of(step.facts, step.progress).text).slice(1, 3))
-      .toEqual(['Moving the worktree aside', 'Counting the files to delete'])
+    expect(h.steps.map((step) => SessionStepWords.of(step.facts, step.progress).text).slice(1, 4))
+      .toEqual(['Stopping processes running from the worktree', 'Moving the worktree aside', 'Counting the files to delete'])
     h.steps.splice(0)
     h.svn.purge = 'removed'
     expect(await h.removal.remove('s1', location, [], permit)).toMatchObject({ state: 'removed' })
@@ -405,7 +582,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
     const held = await harness()
     held.svn.rename = 'in-use'
     await held.removal.remove('s1', held.location, [], { kind: 'clean', provedAt: 1, allowed: [] })
-    expect(held.steps.map((step) => step.facts.kind === 'removal' ? step.facts.phase : step.facts.kind)).toEqual(['queue', 'rename'])
+    expect(held.steps.map((step) => step.facts.kind === 'removal' ? step.facts.phase : step.facts.kind)).toEqual(['queue', 'processes', 'rename'])
 
     const reopened = await harness({}, async (store) => {
       const current = store.get('s1')
@@ -417,5 +594,41 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeRemoval', () => {
 
   it('joins revision lists once each, by repository and number', () => {
     expect(SvnWorktreeRemoval.joined(['b:r2', 'a:r10'], ['a:r9', 'b:r2', 'hand-edited'])).toEqual(['a:r9', 'a:r10', 'b:r2', 'hand-edited'])
+  })
+
+  it('unpublishedOf collects modified, unversioned-not-ignored, unchecked and other-session files while skipping ignored, waste and backup-excluded paths (D18)', () => {
+    const result = SvnWorktreeRemoval.unpublishedOf(
+      [
+        { path: 'modified.txt', kind: 'item', conflict: false, ignored: false },
+        { path: 'late.txt', kind: 'item', conflict: false, ignored: false, unversioned: true },
+        { path: '.env-prod', kind: 'item', conflict: false, ignored: true, unversioned: true },
+        { path: 'node_modules/pkg/index.js', kind: 'item', conflict: false, ignored: false, unversioned: true },
+        { path: 'dist/bundle.js', kind: 'item', conflict: false, ignored: false, unversioned: true },
+        { path: 'clean.txt', kind: 'clean', conflict: false, ignored: false },
+      ],
+      ['unchecked.txt'],
+      (entry) => entry === 'dist' || entry.startsWith('dist/'),
+      [{ sessionId: 'other-session', paths: ['other.txt'] }],
+    )
+    expect(result).toEqual({
+      paths: ['late.txt', 'modified.txt', 'other.txt', 'unchecked.txt'],
+      sessions: ['other-session'],
+    })
+  })
+
+  it('refuses confirmed-unpublished removal when the live list differs from permit.paths, and removes when it matches (D18, V26)', async () => {
+    const h = await harness()
+    h.svn.rows = [
+      { path: 'b.txt', kind: 'item', conflict: false, ignored: false },
+      { path: 'late.txt', kind: 'item', conflict: false, ignored: false, unversioned: true },
+    ]
+    const refused = await h.removal.remove('s1', h.location, [], { kind: 'confirmed-unpublished', by: 'person', at: 1, paths: ['late.txt'] })
+    expect(refused).toMatchObject({
+      state: 'kept',
+      blocked: true,
+      unpublished: { paths: ['b.txt', 'late.txt'], sessions: [] },
+    })
+    const removed = await h.removal.remove('s1', h.location, [], { kind: 'confirmed-unpublished', by: 'person', at: 1, paths: ['late.txt', 'b.txt'] })
+    expect(removed).toMatchObject({ state: 'removed' })
   })
 })

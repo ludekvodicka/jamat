@@ -1,9 +1,9 @@
 import type { SessionRecord, SessionRecordAgent, SessionRecordProcess, SessionRecordScriptLink, SessionRecordScriptStep, SessionRecordWorktree } from '../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../sessionManager/worktreeSessionRecords'
-import type { SessionActivity, SessionFinishChoice, SessionFinishPress, SessionStepInfo, SessionWorktreeKind, SessionsOpErrorCode, SessionsOpResult, SessionWorkflowInfo, SessionActionsInfo } from '../sessionManager/sessionManagerApi.types'
+import type { SessionActivity, SessionFinishChoice, SessionFinishPress, SessionStepInfo, SessionWorktreeKind, SessionWorktreePreview, SessionsOpErrorCode, SessionsOpResult, SessionWorkflowInfo, SessionActionsInfo } from '../sessionManager/sessionManagerApi.types'
 import type { WorktreeChoicesInput, WorktreeFinisher } from './finish/worktreeFinish.types'
 import type { FinishChecksGate } from '../sessionManager/worktreeSessionRuntime'
-import type { SessionConflictDelegated, SessionConflictResolved, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictActor } from '../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionConflictResolved, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictActor, SvnWaitHelperReportRequest, SvnWaitHelperReportResult } from '../sessionManager/sessionManagerApi.types'
 import type { SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
 
 /**
@@ -61,6 +61,8 @@ export interface SessionWorktreePort {
   create(request: WorktreeRequest): Promise<WorktreeProvision>
   /** Empties the reserved folder of an SVN worktree whose checkout failed, by identity, before the checkout runs again. */
   purgeReserved(worktree: SessionRecordWorktree): Promise<SessionsOpResult>
+  /** Optional SVN-only start facts for `sessions.worktreePreview` (HEAD revision, uncommitted paths, checkout bytes). */
+  previewStart?(ownerDir: string): Promise<SessionWorktreePreview['start'] | undefined>
 }
 
 /**
@@ -73,6 +75,7 @@ export interface SessionInternalMarks {
   sessionId: string
   oneShot?: true
   permission?: SessionRecordAgent['permission']
+  writeRoot?: string
   scriptOf: SessionRecordScriptLink
 }
 
@@ -109,6 +112,9 @@ export interface WorktreeLifecycleDeps {
   stepOf(record: SessionRecord): SessionStepInfo | null
   workflowOf(record: SessionRecord): SessionWorkflowInfo | null
   actionsOf(record: SessionRecord): SessionActionsInfo
+  /** Appends one pattern to `worktrees.backupExcludes` for `Leave it out of backups` (D22). */
+  addBackupExclude?: (pattern: string) => { ok: true } | { ok: false; detail: string }
+  now?: () => number
 }
 
 export type WorktreeDueChange = { kind: 'clean-worktree' | 'svn-action-due' | 'retry-removal'; sessionId: string }
@@ -118,13 +124,18 @@ export type WorktreeDueChange = { kind: 'clean-worktree' | 'svn-action-due' | 'r
 export interface WorktreeActions {
   resolveConflict(sessionId: string, request: SvnConflictResolveRequest & { by: SvnConflictActor; mergerRunId?: string }): Promise<SessionsOpResult<SessionConflictResolved>>
   delegateConflict?(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>>
-  /** Solve with agent: the helper task it started beside the waiting action, by id and title. */
-  solveWithAgent(sessionId: string): Promise<SessionsOpResult<{ taskId: string; title: string }>>
+  /** Solve with agent: the visible helper terminal it started or reused beside the waiting action, by id and title. */
+  solveWithAgent(sessionId: string): Promise<SessionsOpResult<{ sessionId: string; title: string }>>
+  /** Records the Solve-with-agent helper's four answers and repeats the waiting step when safe. */
+  reportWaitHelper?(sessionId: string, request: SvnWaitHelperReportRequest): Promise<SessionsOpResult<SvnWaitHelperReportResult>>
   backToWork(sessionId: string, actor: 'person' | 'agent', confirmStoppedRunId?: string): Promise<SessionsOpResult<{ actionId: string | null }>>
-  startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait?: boolean): Promise<SessionsOpResult<{ actionId: string }>>
+  startUpdate(sessionId: string, mainCopy: string, requestedBy: SessionFinishPress['requestedBy'], wait?: boolean): Promise<SessionsOpResult<{ actionId: string; queuedBehind?: string }>>
+  keepWaitingUpdate?(sessionId: string): Promise<SessionsOpResult<{ actionId: string }>>
+  deferQueuedUpdate?(sessionId: string): Promise<SessionsOpResult<{ actionId: string }>>
+  restoreBackup?(sessionId: string, actionId?: string): Promise<SessionsOpResult<{ restored: string[]; skippedNewer: string[] }>>
   noteVerdict(sessionId: string, verdict: SvnActionVerdict): Promise<boolean>
   /** The person's override of one merger decision: a saved side of a settled `text` or `diverged` path (D16). */
-  overrideConflict?(sessionId: string, request: { runId: string; path: string; side: 'mine' | 'incoming' }): Promise<SessionsOpResult<{ path: string }>>
+  overrideConflict?(sessionId: string, request: { runId?: string; path: string; side: 'mine' | 'incoming' }): Promise<SessionsOpResult<{ path: string }>>
 }
 
 export interface LocalBeforeStep {

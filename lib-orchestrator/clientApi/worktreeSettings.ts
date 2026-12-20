@@ -19,6 +19,11 @@ import type { FinishEnding } from '../worktrees/worktreeExecution'
 export type WorktreeSettingsValue = PlatformSettingsValue & {
   finishEnding: FinishEnding
   continuePrompt: string
+  /**
+   * Glob patterns, relative to the working copy root, of content that the backup before a main copy
+   * UPDATE and the setup output hashes leave out. A match leaves out its whole subtree.
+   */
+  backupExcludes: string[]
 }
 
 export type WorktreeSettingsSaveResult =
@@ -35,11 +40,15 @@ export class WorktreeSettings {
     + 'Check for running servers before starting one, and edit only paths related to this work. '
     + 'If this session has a pending ticket close, run jamat-cli tickets close --self only after the person confirms the test.'
 
+  /** Disposable logs and outputs (`.aidocs/temp`) can be gigabytes, and `svn update` never deletes unversioned files. */
+  static readonly defaultBackupExcludesConst: readonly string[] = ['**/.aidocs/temp']
+
   static defaultValue(): WorktreeSettingsValue {
     return {
       ...SetupFamilies.defaultPlatformSettings(),
       finishEnding: 'remove',
       continuePrompt: WorktreeSettings.defaultContinuePromptConst,
+      backupExcludes: [...WorktreeSettings.defaultBackupExcludesConst],
     }
   }
 
@@ -60,6 +69,7 @@ export class WorktreeSettings {
       node: WorktreeSettings.coerceNode(value.node, report),
       finishEnding: WorktreeSettings.coerceFinishEnding(value.finishEnding, report),
       continuePrompt: WorktreeSettings.coerceContinuePrompt(value.continuePrompt, report),
+      backupExcludes: WorktreeSettings.coerceBackupExcludes(value.backupExcludes, report),
     }
   }
 
@@ -81,7 +91,13 @@ export class WorktreeSettings {
     const unknown = WorktreeSettings.unknownPlaceholders(value.continuePrompt)
     if (unknown.length > 0)
       return `Unknown placeholder ${unknown.map((name) => `{${name}}`).join(', ')} in worktrees.continuePrompt`
+    if (!WorktreeSettings.isPatternList(value.backupExcludes))
+      return 'worktrees.backupExcludes must be a list of non-empty patterns without surrounding spaces'
     return null
+  }
+
+  private static isPatternList(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((pattern) => typeof pattern === 'string' && pattern !== '' && pattern.trim() === pattern)
   }
 
   static isFinishEnding(value: unknown): value is FinishEnding {
@@ -112,6 +128,14 @@ export class WorktreeSettings {
       report(`${WorktreeSettings.sectionNameConst}.continuePrompt is not a string `
         + `(${JSON.stringify(value)}); using the default continue prompt`)
     return WorktreeSettings.defaultContinuePromptConst
+  }
+
+  private static coerceBackupExcludes(value: unknown, report: (message: string) => void): string[] {
+    if (WorktreeSettings.isPatternList(value)) return value
+    if (value !== undefined)
+      report(`${WorktreeSettings.sectionNameConst}.backupExcludes is not a list of patterns `
+        + `(${JSON.stringify(value)}); using the default ${JSON.stringify(WorktreeSettings.defaultBackupExcludesConst)}`)
+    return [...WorktreeSettings.defaultBackupExcludesConst]
   }
 
   private static coerceNode(

@@ -5,7 +5,7 @@ import type { AgentAccounts } from '../agentAccounts/agentAccounts'
 export interface SessionAccountRef { agentId: SessionAgentId; accountId: string }
 export interface AccountSegment { accountId: string; from: number; to: number | null }
 export type SessionAccountsPort = Pick<AgentAccounts, 'exists' | 'defaultAccount' | 'launchEnv'>
-  & Partial<Pick<AgentAccounts, 'labelOf' | 'usable'>>
+  & Partial<Pick<AgentAccounts, 'labelOf' | 'usable' | 'homeOf'>>
 
 export class SessionAccounts {
   static ref(record: SessionRecord): SessionAccountRef | null {

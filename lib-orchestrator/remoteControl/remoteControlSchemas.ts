@@ -191,13 +191,14 @@ const sessionSpec = z.strictObject({
   }).optional(),
   parent: z.strictObject({
     sessionId: RemoteControlZod.text(),
-    kind: z.enum(['worktree', 'ticket', 'worker'] satisfies SessionParentKind[], { error: 'parent kind must be worktree, ticket or worker' }),
+    kind: z.enum(['worktree', 'ticket', 'worker', 'subsession'] satisfies SessionParentKind[],
+      { error: 'parent kind must be worktree, ticket, worker or subsession' }),
   }).optional(),
   title: RemoteControlZod.string(512).optional(),
   // The shape alone, here and in the library both: this one is a wire contract and the library's is
   // the write, and neither may be the only place a malformed number is stopped.
   number: RemoteControlZod.text(SessionTitle.numberCharactersConst).refine(SessionTitle.isCustomNumber, {
-    error: 'number must be 1-3 letters + 1-6 digits, with an optional hyphenated sub-unit (1-2 digits and up to 2 letters), such as "i34" or "F1-9", or a dated source id such as "p261208-003e.T2"',
+    error: 'number must be 1-3 letters + 1-6 digits, with an optional hyphenated sub-unit (1-2 digits and up to 2 letters), such as "i34" or "F1-9", or a plan or task id such as "011e.H1"',
   }).optional(),
   color: RemoteControlZod.color().optional(),
   automationState: RemoteControlZod.automationState().optional(),
@@ -357,7 +358,7 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
   'sessions.cleanupWorktree': RemoteControlZod.sessionBody(),
   'sessions.finishWorktree': z.strictObject({
     session: RemoteControlZod.sessionSelector,
-    choice: z.enum(['commit', 'discard', 'keep'], { error: 'choice must be commit, discard or keep' }),
+    choice: z.enum(['commit', 'discard', 'keep', 'remove'], { error: 'choice must be commit, discard, keep or remove' }),
     acknowledgeSetup: RemoteControlZod.text().optional(),
     selection: z.array(z.string().min(1).max(32768)).max(10000).optional(),
     message: z.string().max(100000).optional(),
@@ -370,16 +371,45 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     refreshPreparation: z.literal(true).optional(),
     confirmEnvironment: z.literal(true).optional(),
     confirmWorking: z.literal(true, { error: 'confirmWorking must be true' }).optional(),
+    repairLock: z.literal(true, { error: 'repairLock must be true' }).optional(),
+    keepWaiting: z.literal(true, { error: 'keepWaiting must be true' }).optional(),
+    stopStep: z.enum(['sync-hold', 'check', 'install', 'commit', 'merger-start', 'merger', 'resolver', 'helper'],
+      { error: 'stopStep must be a known limited step role' }).optional(),
+    stopHolders: z.array(z.strictObject({
+      pid: RemoteControlZod.integer(1, Number.MAX_SAFE_INTEGER),
+      startedAt: RemoteControlZod.integer(0, Number.MAX_SAFE_INTEGER),
+    })).min(1, { error: 'stopHolders names at least one process' }).max(200, { error: 'stopHolders names at most 200 processes' }).optional(),
+    confirmUnpublished: z.array(RemoteControlZod.text(RemoteControlZod.pathLengthConst)).max(10_000, { error: 'confirmUnpublished names at most 10000 paths' }).optional(),
+    dropExternalEdits: RemoteControlZod.text(RemoteControlZod.pathLengthConst).optional(),
     ending: z.enum(['remove', 'keep', 'continue'], { error: 'ending must be remove, keep or continue' }).optional(),
     keepWorktree: z.literal(true, { error: 'keepWorktree must be true' }).optional(),
     agent: z.literal(true, { error: 'agent must be true' }).optional(),
     reason: RemoteControlZod.text(800).optional(),
   }).refine((body) => body.reason === undefined || body.choice === 'discard', { error: 'reason goes with choice discard' })
     .refine((body) => !(body.keepWorktree !== undefined && body.ending !== undefined), { error: 'keepWorktree and ending cannot both be set' })
-    .refine((body) => body.ending === undefined || body.choice === 'commit', { error: 'ending goes with choice commit' }),
+    .refine((body) => body.ending === undefined || body.choice === 'commit', { error: 'ending goes with choice commit' })
+    .refine((body) => body.stopHolders === undefined || body.choice === 'commit', { error: 'stopHolders goes with choice commit' })
+    .refine((body) => body.confirmUnpublished === undefined || body.choice === 'remove', { error: 'confirmUnpublished goes with choice remove' })
+    .refine((body) => body.repairLock === undefined || body.choice === 'commit', { error: 'repairLock goes with choice commit' })
+    .refine((body) => body.keepWaiting === undefined || body.choice === 'commit', { error: 'keepWaiting goes with choice commit' })
+    .refine((body) => body.stopStep === undefined || body.choice === 'commit', { error: 'stopStep goes with choice commit' })
+    .refine((body) => body.dropExternalEdits === undefined || body.choice === 'commit', { error: 'dropExternalEdits goes with choice commit' }),
   'sessions.updateMain': z.strictObject({
     session: RemoteControlZod.sessionSelector,
     confirmLive: z.array(RemoteControlZod.text(128)).max(200, { error: 'confirmLive names at most 200 sessions' }).optional(),
+    keepWaiting: z.literal(true, { error: 'keepWaiting must be true' }).optional(),
+    deferQueued: z.literal(true, { error: 'deferQueued must be true' }).optional(),
+    excludeFromBackups: RemoteControlZod.text(RemoteControlZod.pathLengthConst).optional(),
+  }),
+  'sessions.restoreBackup': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    actionId: RemoteControlZod.text(128).optional(),
+  }),
+  'sessions.acceptLanded': RemoteControlZod.sessionBody(),
+  'sessions.deleteLeftover': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    path: RemoteControlZod.text(RemoteControlZod.pathLengthConst),
+    confirm: z.array(RemoteControlZod.text(RemoteControlZod.pathLengthConst)).min(1, { error: 'confirm names at least one path' }).max(20, { error: 'confirm names at most 20 paths' }),
   }),
   'sessions.worktreeReview': RemoteControlZod.sessionBody(),
   'sessions.notifies': z.strictObject({ sessionId: RemoteControlZod.text().optional() }),
@@ -389,6 +419,7 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     session: RemoteControlZod.sessionSelector,
     path: RemoteControlZod.text(4096),
     kind: z.enum(['text', 'property', 'tree', 'diverged'], { error: 'kind must be text, property, tree or diverged' }).optional(),
+    occurrenceId: z.string().uuid({ error: 'occurrenceId must be a UUID' }).optional(),
     option: z.enum(['merged', 'take-incoming', 'keep-mine', 'keep-both', 'union'],
       { error: 'option must be merged, take-incoming, keep-mine, keep-both or union' }),
     confirm: z.literal(true, { error: 'confirm must be true' }).optional(),
@@ -410,6 +441,16 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
     kind: z.enum(['text', 'property', 'tree', 'diverged'], { error: 'kind must be text, property, tree or diverged' }).optional(),
   }),
   'sessions.solveWithAgent': RemoteControlZod.sessionBody(),
+  'sessions.reportWaitHelper': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    helperSessionId: RemoteControlZod.text(),
+    actionId: RemoteControlZod.text(),
+    waitAt: RemoteControlZod.integer(0, Number.MAX_SAFE_INTEGER),
+    cause: RemoteControlZod.text(4_000),
+    changed: RemoteControlZod.text(4_000),
+    nextPress: RemoteControlZod.text(4_000),
+    avoidance: RemoteControlZod.text(4_000),
+  }),
   'sessions.backToWork': z.strictObject({ session: RemoteControlZod.sessionSelector, confirmStoppedRunId: RemoteControlZod.text().optional() }),
   'sessions.finishMain': z.strictObject({
     session: RemoteControlZod.sessionSelector,
@@ -419,6 +460,14 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
   'sessions.retryContinuation': RemoteControlZod.sessionBody(),
   'sessions.startLinkedContinuation': RemoteControlZod.sessionBody(),
   'sessions.children': z.strictObject({ sessionId: RemoteControlZod.text() }),
+  'sessions.parent': z.strictObject({
+    session: RemoteControlZod.sessionSelector,
+    parent: z.strictObject({
+      sessionId: RemoteControlZod.text(),
+      kind: z.enum(['worktree', 'ticket', 'worker', 'subsession'] satisfies SessionParentKind[],
+        { error: 'parent kind must be worktree, ticket, worker or subsession' }),
+    }).nullable(),
+  }),
   'sessions.worktreeResults': z.strictObject({
     tag: worktreeTag.optional(),
     sessionId: RemoteControlZod.text().optional(),

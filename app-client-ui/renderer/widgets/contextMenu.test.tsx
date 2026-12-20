@@ -283,6 +283,20 @@ describe("app-client-ui/renderer/widgets/contextMenu", () =>
     expect(swatch).toHaveAttribute("aria-hidden", "true")
   })
 
+  it("draws a row's key after its label, and none where the row has no key", () =>
+  {
+    draw([
+      { key: "details", label: "Session properties…", shortcut: "F2", onSelect: vi.fn() },
+      { key: "fork", label: "Fork session", onSelect: vi.fn() },
+    ])
+
+    const details = screen.getByRole("menuitem", { name: "Session properties…" })
+    const key = details.querySelector(".jamat-context-menu__shortcut")
+    expect(key?.textContent).toBe("F2")
+    expect(key?.previousElementSibling?.textContent).toBe("Session properties…")
+    expect(screen.getByRole("menuitem", { name: "Fork session" }).querySelector(".jamat-context-menu__shortcut")).toBeNull()
+  })
+
   it("escapes and outside clicks still close a menu that has a submenu open", () =>
   {
     const onClose = vi.fn()

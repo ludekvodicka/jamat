@@ -63,6 +63,10 @@
 .commit-selection { font-size: var(--fs-secondary); flex-wrap: nowrap; min-width: 0; }
 .commit-selection > :not(.commit-scope) { flex: none; }
 .commit-selection-count { font-weight: 600; color: var(--color-text-1); }
+.commit-selection-locked { color: var(--color-text-3); font-size: var(--fs-status); }
+.commit-identity { margin: 0; flex-shrink: 0; color: var(--color-text-3); font-family: var(--font-mono); font-size: var(--fs-secondary); }
+.commit-stale-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--color-attention-border); border-radius: var(--radius-control); background: var(--color-attention-tint); color: var(--color-text-1); font-size: var(--fs-secondary); flex-shrink: 0; }
+.commit-stale-notice p { margin: 0; flex: 1 1 20ch; }
 .commit-actions { justify-content: space-between; flex-wrap: wrap; }
 .commit-actions-left, .commit-actions-right { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .commit-actions-right { margin-left: auto; }

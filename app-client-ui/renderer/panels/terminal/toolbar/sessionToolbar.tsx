@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react"
 import { ContextMenu, type ContextMenuEntry, type ContextMenuPosition } from "../../../widgets/contextMenu"
-import type { SessionToolbarPlan, SessionToolbarTicket } from "./sessionToolbarModel"
+import type { SessionToolbarPlan, SessionToolbarTicket, SessionToolbarWaits } from "./sessionToolbarModel"
 import "./sessionToolbar.css"
 
 /** A text menu of the toolbar; its entries are built when it opens, from the session as it is then. */
@@ -22,6 +22,11 @@ export interface SessionToolbarProps {
   /** The session's plan and documents; its entries follow the list while the menu is open. */
   documents: { onOpen: () => void; entries: () => readonly ContextMenuEntry[] } | null
   worktree: { title: string } | null
+  waits?: (SessionToolbarWaits & {
+    onCheckNow?: (id: string) => void
+    onCancel?: (id: string) => void
+    onCancelAll?: () => void
+  }) | null
   reviews: { count: number; entries: () => readonly ContextMenuEntry[] } | null
   menus: readonly SessionToolbarMenuButton[]
   favorite?: { active: boolean; onToggle: () => void } | null
@@ -33,6 +38,8 @@ export interface SessionToolbarProps {
     disabled: string | null
     onOpen: () => void
   }
+  /** The prompt draft in the split: pressed while the split holds it. */
+  draft?: { pressed: boolean; onToggle: () => void } | null
   finish: { label: string; onFinish: () => void } | null
   /** The full session menu at a position, the same one the tab draws; `anchor` is the button that toggles it. */
   more: ((position: ContextMenuPosition, onClose: () => void, anchor: HTMLElement | null) => React.ReactNode) | null
@@ -46,7 +53,7 @@ export interface SessionToolbarProps {
  */
 export function SessionToolbar(props: SessionToolbarProps): React.JSX.Element
 {
-  const { plan, ticket, documents, worktree, reviews, favorite = null, actions, finish, sidebar } = props
+  const { plan, ticket, documents, worktree, waits = null, reviews, favorite = null, actions, draft = null, finish, sidebar } = props
   return (
     <div className="jamat-session-toolbar" role="toolbar" aria-label="Session toolbar">
       <div className="jamat-session-toolbar__group">
@@ -82,11 +89,21 @@ export function SessionToolbar(props: SessionToolbarProps): React.JSX.Element
         )}
         {ticket !== null && <span className="jamat-session-toolbar__chip" data-ticket-stage title={`Ticket stage: ${ticket.stage}`}>{ticket.stage}</span>}
         {worktree !== null && <span className="jamat-session-toolbar__chip" title={worktree.title}>WT</span>}
+        {waits !== null && (
+          <ToolbarMenu
+            label={`Waiting (${waits.count}) ▾`}
+            ariaLabel="Session waits"
+            title={waits.degraded ? "One or more session waits are degraded" : `${waits.count} active session ${waits.count === 1 ? "wait" : "waits"}`}
+            className={`jamat-session-toolbar__button ${waits.degraded ? "jamat-session-toolbar__button--waiting-degraded" : "jamat-session-toolbar__button--waiting"}`}
+            entries={() => waitMenuEntries(waits)}
+            live
+          />
+        )}
         {reviews !== null && (
           <ToolbarMenu label={`${reviews.count} ${reviews.count === 1 ? "review" : "reviews"}`} ariaLabel="Pending commit reviews"
             className="jamat-session-toolbar__button jamat-session-toolbar__button--attention" entries={reviews.entries} />
         )}
-        {(plan !== null || ticket !== null || worktree !== null || reviews !== null) && (documents !== null || props.menus.length > 0)
+        {(plan !== null || ticket !== null || worktree !== null || waits !== null || reviews !== null) && (documents !== null || props.menus.length > 0)
           && <span className="jamat-session-toolbar__separator" aria-hidden="true" />}
         {documents !== null && (
           <ToolbarMenu label="Documents ▾" ariaLabel="Documents menu" title="The plan and documents of this session"
@@ -105,6 +122,17 @@ export function SessionToolbar(props: SessionToolbarProps): React.JSX.Element
             onClick={favorite.onToggle}
           >
             ★
+          </button>
+        )}
+        {draft !== null && (
+          <button
+            type="button"
+            className="jamat-session-toolbar__button"
+            aria-pressed={draft.pressed}
+            title="Write the next prompt in a large editor in the split; the text stays when the draft closes"
+            onClick={draft.onToggle}
+          >
+            <span className="jamat-session-toolbar__label">Draft</span>
           </button>
         )}
         <button
@@ -144,6 +172,67 @@ export function SessionToolbar(props: SessionToolbarProps): React.JSX.Element
 }
 
 /** Below the button, from its left edge: where a menu bar opens its menus. */
+function waitMenuEntries(waits: NonNullable<SessionToolbarProps["waits"]>): readonly ContextMenuEntry[]
+{
+  const entries: ContextMenuEntry[] = []
+  const interactive = waits.onCancel !== undefined || waits.onCheckNow !== undefined || waits.onCancelAll !== undefined
+  waits.items.forEach((item, index) =>
+  {
+    if (index > 0) entries.push({ kind: "separator", key: `wait-sep:${item.id}` })
+    entries.push({
+      key: `wait-info:${item.id}`,
+      label: item.detail.length > 0 ? `${item.label} · ${item.detail}` : item.label,
+      title: item.title,
+      disabled: true,
+      onSelect: () => {},
+    })
+    if (item.error !== null)
+      entries.push({
+        key: `wait-error:${item.id}`,
+        label: `Error: ${item.error}`,
+        title: item.error,
+        className: "jamat-session-toolbar__wait-error",
+        disabled: true,
+        onSelect: () => {},
+      })
+    if (item.isTimer && waits.onCheckNow !== undefined)
+      entries.push({
+        key: `wait-check:${item.id}`,
+        label: "Check now",
+        title: `Run an immediate check for ${item.label}`,
+        onSelect: () => waits.onCheckNow!(item.id),
+      })
+    if (waits.onCancel !== undefined)
+      entries.push({
+        key: `wait-cancel:${item.id}`,
+        label: "Cancel",
+        title: `Cancel ${item.label}`,
+        onSelect: () => waits.onCancel!(item.id),
+      })
+  })
+  if (interactive && waits.onCancelAll !== undefined && waits.items.length > 0)
+  {
+    entries.push({ kind: "separator", key: "wait-sep:all" })
+    entries.push({
+      key: "wait-cancel-all",
+      label: "Cancel all",
+      title: "Cancel every active wait on this session",
+      onSelect: () => waits.onCancelAll!(),
+    })
+  }
+  else if (!interactive)
+  {
+    entries.push({ kind: "separator", key: "wait-sep:readonly" })
+    entries.push({
+      key: "wait-readonly",
+      label: "Read-only on remote tab",
+      disabled: true,
+      onSelect: () => {},
+    })
+  }
+  return entries
+}
+
 function positionUnder(element: HTMLElement): ContextMenuPosition
 {
   const box = element.getBoundingClientRect()

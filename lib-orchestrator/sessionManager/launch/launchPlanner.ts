@@ -142,8 +142,9 @@ export class LaunchPlanner {
     const environment = options?.environment ?? process.env
     const common = {
       // A worktree session's children stop with it like a script run's: a child of the worker's
-      // shell tool that outlived the worker held the worktree its Finish removes (UA1-J14-7).
-      ...(record.scriptOf === undefined && record.worktree === undefined ? {} : { stopDescendants: true as const }),
+      // shell tool or helper terminal that outlived it held the worktree its Finish removes (UA1-J14-7).
+      ...(record.scriptOf === undefined && record.worktree === undefined && options?.svnShimWorktree === undefined
+        ? {} : { stopDescendants: true as const }),
       cwd: LaunchPlanner.cwdOf(record),
       env: LaunchPlanner.environmentOf(record.sessionId, environment, options),
       cols: options?.cols ?? LaunchPlanner.defaultColsConst,
@@ -152,8 +153,15 @@ export class LaunchPlanner {
     if (record.kind === 'shell') {
       if (record.process !== undefined)
         return LaunchPlanner.processLaunch(record.sessionId, record.process, options?.tools, common)
-      if (record.commands !== undefined && record.commands.length > 0)
-        return LaunchPlanner.scriptedShell(record.commands, platform, environment, common, options)
+      if (record.commands !== undefined && record.commands.length > 0) {
+        const nonInteractive = record.scriptOf?.phase === 'after' && record.scriptOf.scriptId === 'setup'
+        if (nonInteractive) {
+          if (common.env.CI === undefined) common.env.CI = 'true'
+          if (common.env.pnpm_config_confirm_modules_purging === undefined)
+            common.env.pnpm_config_confirm_modules_purging = 'false'
+        }
+        return LaunchPlanner.scriptedShell(record.commands, platform, environment, common, options, nonInteractive)
+      }
       return { command: LaunchPlanner.shellCommand(platform, environment), args: [], ...common }
     }
     else if (record.kind === 'agent') {
@@ -169,9 +177,13 @@ export class LaunchPlanner {
       // put it, last inside the mode args, so nothing here can be read as more prompt either.
       const front = [
         // Remote Codex resume/fork rejects terminal-side permission flags; its server owns them. A
-        // record with its own permission mode (the SVN resolver) never runs with YOLO.
+        // record with its own permission mode (the SVN resolver) never runs with YOLO. A Codex
+        // write-confined helper uses `--sandbox workspace-write` (AgentPresets) instead of bypassing sandbox.
         ...(options?.yolo && agent.permission === undefined && !(agent.agentId === 'codex' && options.codexBridge)
-          ? LaunchPlanner.yoloArgsOf(agent.agentId, common.cwd) : []),
+          ? (agent.agentId === 'codex' && agent.writeRoot !== undefined
+            ? ['-c', `projects={${JSON.stringify(common.cwd)}={trust_level="trusted"}}`]
+            : LaunchPlanner.yoloArgsOf(agent.agentId, common.cwd))
+          : []),
         ...(options?.model === undefined
           ? []
           : LaunchPlanner.modelArgsOf(agent.agentId, options.model)),
@@ -187,6 +199,8 @@ export class LaunchPlanner {
         // Last of the front: both Claude flags are variadic, and the mode args of a resume start with a flag.
         ...(options?.taskTools === undefined ? [] : LaunchPlanner.taskToolArgsOf(agent.agentId, options.taskTools)),
       ]
+      if (agent.agentId === 'claude' && agent.writeRoot !== undefined)
+        common.env.JAMAT_V3_WRITE_ROOT = agent.writeRoot
       if (options?.taskTools !== undefined && agent.agentId === 'codex')
         Object.assign(common.env, LaunchPlanner.taskToolEnvironmentOf(options.taskTools.launch))
       // A worker only: a merger or a resolver has rights of its own and never gains these.
@@ -625,15 +639,16 @@ export class LaunchPlanner {
     environment: NodeJS.ProcessEnv,
     common: Omit<RuntimeLaunchSpec, 'command' | 'args'>,
     options?: LaunchPlanOptions,
+    nonInteractive = false,
   ): RuntimeLaunchSpec {
     if (platform === 'win32') {
       if (commands.some((step) => step.command.includes('"'))) {
-        const scriptFile = LaunchPlanner.win32ScriptFile(commands, join(options?.localStateDir ?? OrchestratorPaths.machineRoot(), 'script-runs'))
+        const scriptFile = LaunchPlanner.win32ScriptFile(commands, join(options?.localStateDir ?? OrchestratorPaths.machineRoot(), 'script-runs'), nonInteractive)
         return { command: LaunchPlanner.shellCommand(platform, environment), args: ['/d', '/q', '/c', scriptFile], ...common }
       }
       const line = commands
         .map((step) => `cd /d ${LaunchPlanner.caretEscaped(step.cwd)} || exit /b`
-          + ` & ${step.command} || exit /b`)
+          + ` & ${nonInteractive ? '< NUL ' : ''}${step.command} || exit /b`)
         .join(' & ')
       return {
         command: LaunchPlanner.shellCommand(platform, environment),
@@ -645,7 +660,7 @@ export class LaunchPlanner {
       .map((step) => `cd ${LaunchPlanner.singleQuoted(step.cwd)} || exit $?`
         + `; ${step.command} || exit $?`)
       .join('; ')
-    return { command: LaunchPlanner.posixScriptedShellConst, args: ['-c', line], ...common }
+    return { command: LaunchPlanner.posixScriptedShellConst, args: ['-c', nonInteractive ? `exec </dev/null; ${line}` : line], ...common }
   }
 
   /**
@@ -653,7 +668,7 @@ export class LaunchPlanner {
    * turns inner quotes into `\"` (which cmd.exe leaves intact and splits quoted arguments at spaces).
    * Multi-step lists wrap each step in `cmd /d /q /c` so a `.cmd` shim in step 1 returns to step 2.
    */
-  private static win32ScriptFile(commands: readonly SessionRecordSetupCommand[], directory: string): string {
+  private static win32ScriptFile(commands: readonly SessionRecordSetupCommand[], directory: string, nonInteractive = false): string {
     const stepFiles = commands.map((step) => LaunchPlanner.writeWin32Script(directory, [
       '@echo off',
       `cd /d ${LaunchPlanner.caretEscaped(step.cwd)}`,
@@ -662,10 +677,11 @@ export class LaunchPlanner {
       'if not %errorlevel%==0 exit /b %errorlevel%',
       '',
     ].join('\r\n')))
-    if (stepFiles.length === 1) return stepFiles[0]
+    if (stepFiles.length === 1 && !nonInteractive) return stepFiles[0]
+    const redirect = nonInteractive ? ' < NUL' : ''
     return LaunchPlanner.writeWin32Script(directory, [
       '@echo off',
-      ...stepFiles.flatMap((file) => [`cmd /d /q /c "${file}"`, 'if not %errorlevel%==0 exit /b %errorlevel%']),
+      ...stepFiles.flatMap((file) => [`cmd /d /q /c "${file}"${redirect}`, 'if not %errorlevel%==0 exit /b %errorlevel%']),
       '',
     ].join('\r\n'))
   }

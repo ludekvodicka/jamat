@@ -134,6 +134,7 @@ function AgentTaskEventRow(props: { event: AgentTaskEvent }): React.JSX.Element 
   else if (kind === "question") return <div className="task-view__marker">{event.answer === undefined ? `Asks: ${event.text}` : `Answered by ${event.answer.by}: ${event.answer.text}`}</div>
   else if (kind === "usage") return <div className="task-view__cut">{`Tokens: ${event.inputTokens} in, ${event.outputTokens} out`}</div>
   else if (kind === "decision") return <div className="task-view__line"><span className="task-view__tool">{`${event.decision.subject}: ${event.decision.choice}`}</span><span className="task-view__summary">{event.decision.reason}</span></div>
+  else if (kind === "write-refused") return <div className="task-view__failed">{`Write refused outside allowed paths: ${event.path}`}</div>
   else if (kind === "state") return <div className="task-view__divider">{event.detail === undefined ? event.state : `${event.state}: ${event.detail}`}</div>
   else if (kind === "truncated") return <div className="task-view__cut">{`${event.dropped} earlier events were dropped`}</div>
   else throw new Error(`Unknown agent task event: ${JSON.stringify(kind satisfies never)}`)

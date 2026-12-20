@@ -42,6 +42,18 @@ function AccountQuota({ label, quota, now }: { label: string; quota: UsageAccoun
   )
 }
 
+function accountScope(account: AccountView): string
+{
+  return `account/${account.agentId}/${account.accountId}`
+}
+
+function antigravitySlotScope(slotId: string): string
+{
+  return `antigravity/${slotId}`
+}
+
+const antigravityScopeConst = "antigravity"
+
 function antigravityStatusText(view: AntigravityLoginsView): string
 {
   if (!view.currentPresent)
@@ -63,7 +75,8 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
   const [rename, setRename] = useState<{ accountId: string; label: string } | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [problem, setProblem] = useState<string | null>(null)
+  // A refusal shows beside the control that caused it: the page-level alert is out of view once the list scrolls.
+  const [problem, setProblem] = useState<{ text: string; scope: string | null } | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
   const [usage, setUsage] = useState<UsageSnapshot | null>(null)
   const [usageProblem, setUsageProblem] = useState<string | null>(null)
@@ -131,7 +144,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
     dirtyChange.current(dirty)
   }, [dirty])
 
-  async function run(action: AccountAction): Promise<void>
+  async function run(action: AccountAction, scope: string | null = null): Promise<void>
   {
     if (writing.current) return
     writing.current = true
@@ -141,7 +154,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
     {
       const failure = await AccountsTabModel.run(action)
       if (!mounted.current) return
-      setProblem(failure)
+      setProblem(failure === null ? null : { text: failure, scope })
       if (failure === null)
       {
         setLabel("")
@@ -152,7 +165,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
         setRemoving(null)
       }
     }
-    catch (error) { if (mounted.current) setProblem(ErrorText.of(error)) }
+    catch (error) { if (mounted.current) setProblem({ text: ErrorText.of(error), scope }) }
     finally
     {
       writing.current = false
@@ -165,13 +178,19 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
     }
   }
 
-  async function copyLink(accountId: string, link: string): Promise<void>
+  async function copyLink(account: AccountView, link: string): Promise<void>
   {
     setCopied(null)
     const written = await window.appClient.clipboard.writeText(link)
     if (!mounted.current) return
-    if (written.ok) setCopied(accountId)
-    else setProblem(`Copying the sign-in link failed: ${written.error}`)
+    if (written.ok) setCopied(account.accountId)
+    else setProblem({ text: `Copying the sign-in link failed: ${written.error}`, scope: accountScope(account) })
+  }
+
+  function scopedProblem(scope: string | null): React.JSX.Element | null
+  {
+    if (problem === null || problem.scope !== scope) return null
+    return <p className="jamat-configuration__problem" role="alert">{problem.text}</p>
   }
 
   return (
@@ -190,9 +209,8 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
         </SettingsStatusFooter>
       )}
     >
-      {(problem ?? readProblem) && (
-        <p className="jamat-configuration__problem" role="alert">{problem ?? readProblem}</p>
-      )}
+      {scopedProblem(null)}
+      {readProblem && <p className="jamat-configuration__problem" role="alert">{readProblem}</p>}
 
       <ConfigurationSection
         title="Add account"
@@ -266,7 +284,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
               <button
                 type="button"
                 className="jamat-configuration__button"
-                onClick={() => void copyLink(account.accountId, account.loginLink!)}
+                onClick={() => void copyLink(account, account.loginLink!)}
               >
                 Copy sign-in link
               </button>
@@ -284,7 +302,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                   type="button"
                   disabled={busy}
                   className="jamat-configuration__button jamat-configuration__button--primary"
-                  onClick={() => void run({ kind: "login", accountId: account.accountId })}
+                  onClick={() => void run({ kind: "login", accountId: account.accountId }, accountScope(account))}
                 >
                   Log in again
                 </button>
@@ -301,7 +319,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                 type="button"
                 disabled={busy}
                 className="jamat-configuration__button"
-                onClick={() => void run({ kind: "enable", accountId: account.accountId, enabled: account.state === "disabled" })}
+                onClick={() => void run({ kind: "enable", accountId: account.accountId, enabled: account.state === "disabled" }, accountScope(account))}
               >
                 {account.state === "disabled" ? "Enable" : "Disable"}
               </button>
@@ -318,7 +336,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
           {rename?.accountId === account.accountId && (
             <form
               className="jamat-accounts__form"
-              onSubmit={(event) => { event.preventDefault(); void run({ kind: "rename", ...rename }) }}
+              onSubmit={(event) => { event.preventDefault(); void run({ kind: "rename", ...rename }, accountScope(account)) }}
             >
               <label className="jamat-accounts__field">
                 New label
@@ -357,7 +375,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                   type="button"
                   disabled={busy}
                   className="jamat-configuration__button jamat-configuration__button--danger"
-                  onClick={() => void run({ kind: "remove", accountId: account.accountId })}
+                  onClick={() => void run({ kind: "remove", accountId: account.accountId }, accountScope(account))}
                 >
                   Confirm remove
                 </button>
@@ -372,6 +390,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
               </div>
             </div>
           )}
+          {scopedProblem(accountScope(account))}
         </ConfigurationSection>
       ))}
 
@@ -394,6 +413,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
         {antigravityReadProblem && (
           <p className="jamat-configuration__problem" role="alert">{antigravityReadProblem}</p>
         )}
+        {scopedProblem(antigravityScopeConst)}
         {antigravityLogins === null && !antigravityReadProblem && (
           <p className="jamat-accounts__note">Reading Antigravity logins…</p>
         )}
@@ -418,7 +438,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
             )}
             <form
               className="jamat-accounts__form"
-              onSubmit={(event) => { event.preventDefault(); void run({ kind: "antigravity-store", label: antigravityLabel }) }}
+              onSubmit={(event) => { event.preventDefault(); void run({ kind: "antigravity-store", label: antigravityLabel }, antigravityScopeConst) }}
             >
               <label className="jamat-accounts__field">
                 Store current login as
@@ -452,7 +472,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                 type="button"
                 className="jamat-configuration__button"
                 disabled={busy || antigravityLogins.currentPresent}
-                onClick={() => void run({ kind: "antigravity-login" })}
+                onClick={() => void run({ kind: "antigravity-login" }, antigravityScopeConst)}
               >
                 New login
               </button>
@@ -467,7 +487,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                     type="button"
                     disabled={busy}
                     className="jamat-configuration__button jamat-configuration__button--danger"
-                    onClick={() => void run({ kind: "antigravity-clear" })}
+                    onClick={() => void run({ kind: "antigravity-clear" }, antigravityScopeConst)}
                   >
                     Confirm clear
                   </button>
@@ -510,7 +530,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                           type="button"
                           disabled={busy || slot.active}
                           className="jamat-configuration__button jamat-configuration__button--primary"
-                          onClick={() => void run({ kind: "antigravity-switch", slotId: slot.id })}
+                          onClick={() => void run({ kind: "antigravity-switch", slotId: slot.id }, antigravitySlotScope(slot.id))}
                         >
                           Switch login
                         </button>
@@ -519,7 +539,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                             type="button"
                             disabled={busy || slot.active}
                             className="jamat-configuration__button"
-                            onClick={() => void run({ kind: "antigravity-switch", slotId: slot.id, reopenRunning: true })}
+                            onClick={() => void run({ kind: "antigravity-switch", slotId: slot.id, reopenRunning: true }, antigravitySlotScope(slot.id))}
                           >
                             {antigravityLogins.reopenableSessionCount === 1
                               ? "Switch & reopen"
@@ -530,7 +550,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                           type="button"
                           disabled={busy || !antigravityLogins.currentPresent}
                           className="jamat-configuration__button"
-                          onClick={() => void run({ kind: "antigravity-update", slotId: slot.id })}
+                          onClick={() => void run({ kind: "antigravity-update", slotId: slot.id }, antigravitySlotScope(slot.id))}
                         >
                           Update
                         </button>
@@ -553,7 +573,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                               type="button"
                               disabled={busy}
                               className="jamat-configuration__button jamat-configuration__button--danger"
-                              onClick={() => void run({ kind: "antigravity-remove", slotId: slot.id })}
+                              onClick={() => void run({ kind: "antigravity-remove", slotId: slot.id }, antigravitySlotScope(slot.id))}
                             >
                               Confirm remove
                             </button>
@@ -568,6 +588,7 @@ export function AccountsTab(props: ConfigurationTabProps): React.JSX.Element
                           </div>
                         </div>
                       )}
+                      {scopedProblem(antigravitySlotScope(slot.id))}
                     </li>
                   ))}
                 </ul>

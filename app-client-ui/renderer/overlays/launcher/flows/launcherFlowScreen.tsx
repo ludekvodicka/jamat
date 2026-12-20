@@ -119,6 +119,7 @@ class FlowScreenText
   private static isolationOf(state: FlowScreenState): string
   {
     const options = state.options
+    if (options.inSharedWorktree && options.sharedWorktree !== null) return `in ${options.sharedWorktree}`
     const suggested = FlowScreenText.suggestsWorktree(state)
     if (!options.worktree && !suggested) return "no worktree"
     const preview = CreateScreenModel.worktreePreviewOf(

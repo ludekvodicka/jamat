@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ConfigStore } from '../../../lib-orchestrator/configStore/configStore'
 import type { HostPresence, SessionCreateSpec, SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import { TimedSessionsSection } from '../../../lib-orchestrator/timedSessions/timedSessionsSection'
 import { TimedSessionsStore } from '../../../lib-orchestrator/timedSessions/timedSessionsStore'
 import type { TimedSessionDraft } from '../../../lib-orchestrator/timedSessions/timedSessionsApi.types'
 import { TimedSessionsManager, type DescribedAgentCatalog } from './timedSessionsManager'
@@ -146,6 +147,8 @@ describe('TimedSessionsManager', () => {
     })
 
     return {
+      root,
+      configStore,
       manager,
       store,
       liveSessions,
@@ -546,5 +549,307 @@ describe('TimedSessionsManager', () => {
     const hist = await env.manager.history({ scheduleId: 'fail-launch' })
     expect(hist.runs[0]?.status).toBe('failed')
     expect(hist.runs[0]?.reason).toBe('Project folder missing')
+  })
+
+  it('appends auto-close instructions only when autoClose is true, without storing them in the schedule or exceeding prompt limit', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'without-flag',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: false },
+      }),
+    })
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'with-flag',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+    const maxBody = 'X'.repeat(TimedSessionsSection.maxPromptCharactersConst)
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'with-max-prompt',
+        launch: { ...makeDraft().launch, prompt: maxBody },
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+
+    // Stored schedules omit autoClose when false/absent and never store the appended paragraph.
+    const withoutView = await env.manager.get({ scheduleId: 'without-flag' })
+    expect(withoutView.ok).toBe(true)
+    if (withoutView.ok) expect('autoClose' in withoutView.value.schedule.policies).toBe(false)
+
+    const withView = await env.manager.get({ scheduleId: 'with-flag' })
+    expect(withView.ok).toBe(true)
+    if (withView.ok) {
+      expect(withView.value.schedule.policies.autoClose).toBe(true)
+      expect(withView.value.schedule.launch.prompt).not.toContain('timed-sessions close --self')
+    }
+
+    await env.manager.runNow('without-flag')
+    await env.manager.runNow('with-flag')
+    await env.manager.runNow('with-max-prompt')
+
+    expect(env.createdSpecs[0]?.agent?.initialPrompt)
+      .toBe('Run report for SecurityAudits on 2026-12-14 (Mon) at 07:30.')
+    expect(env.createdSpecs[1]?.agent?.initialPrompt)
+      .toBe(`Run report for SecurityAudits on 2026-12-14 (Mon) at 07:30.\n\n${TimedSessionsManager.autoClosePromptConst}`)
+    expect(env.createdSpecs[1]?.agent?.initialPrompt).toContain('completed')
+    expect(env.createdSpecs[1]?.agent?.initialPrompt).toContain('timed-sessions close --self')
+    expect(env.createdSpecs[1]?.agent?.initialPrompt).toContain('appjamat-v3')
+
+    const maxLaunched = env.createdSpecs[2]?.agent?.initialPrompt ?? ''
+    expect(maxLaunched.length).toBeLessThanOrEqual(TimedSessionsSection.maxPromptCharactersConst)
+    expect(maxLaunched.endsWith(TimedSessionsManager.autoClosePromptConst)).toBe(true)
+  })
+
+  it('refuses requestClose for unknown, non-scheduled, deleted-schedule, flag-off, and non-completed sessions', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    // Unknown session
+    expect(env.manager.requestClose('no-such-session')).toMatchObject({ ok: false, code: 'not-found' })
+
+    // Manual session (no timedSession facet)
+    env.liveSessions.push({
+      sessionId: 'manual-1',
+      kind: 'agent',
+      title: '1 - manual',
+      titleParts: { number: '1', name: 'manual' },
+      tabTitle: '1 - manual',
+      project: { kind: 'none' },
+      life: 'live',
+      activity: 'idle',
+      automationState: 'completed',
+      admits: [],
+      createdAt: Date.now(),
+    } as unknown as SessionInfo)
+    expect(env.manager.requestClose('manual-1')).toMatchObject({ ok: false, code: 'not-allowed' })
+
+    // Schedule without autoClose
+    await env.manager.create({
+      schedule: makeDraft({ id: 'no-auto', policies: { onOverlap: 'skip', onMissed: { mode: 'skip' } } }),
+    })
+    await env.manager.runNow('no-auto')
+    const noAutoSession = env.liveSessions.find((s) => s.timedSession?.scheduleId === 'no-auto')!
+    noAutoSession.automationState = 'completed'
+    expect(env.manager.requestClose(noAutoSession.sessionId)).toMatchObject({ ok: false, code: 'not-allowed' })
+
+    // Schedule with autoClose, but bot state is not completed
+    await env.manager.create({
+      schedule: makeDraft({ id: 'with-auto', policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true } }),
+    })
+    await env.manager.runNow('with-auto')
+    const autoSession = env.liveSessions.find((s) => s.timedSession?.scheduleId === 'with-auto')!
+    expect(env.manager.requestClose(autoSession.sessionId)).toMatchObject({ ok: false, code: 'conflict' })
+    autoSession.automationState = 'waiting'
+    expect(env.manager.requestClose(autoSession.sessionId)).toMatchObject({ ok: false, code: 'conflict' })
+    autoSession.automationState = undefined
+    expect(env.manager.requestClose(autoSession.sessionId)).toMatchObject({ ok: false, code: 'conflict' })
+
+    // Deleted schedule
+    autoSession.automationState = 'completed'
+    await env.manager.delete('with-auto')
+    expect(env.manager.requestClose(autoSession.sessionId)).toMatchObject({ ok: false, code: 'not-found' })
+  })
+
+  it('closes only when requested, idle, completed and flag enabled; records trace in history without touching state.json', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    await env.manager.tick()
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'jenkins-tickets',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+    await env.manager.runNow('jenkins-tickets')
+    const session = env.liveSessions[0]!
+    session.automationState = 'completed'
+    session.activity = 'idle'
+    session.note = 'All Jenkins jobs green; nothing needs a person.'
+
+    // Never close a session that did not ask.
+    env.setNow('2026-12-14T07:31:00.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([])
+
+    // Ask while still working: stays open until idle.
+    session.activity = 'working'
+    const queued = env.manager.requestClose(session.sessionId)
+    expect(queued).toEqual({
+      ok: true,
+      value: {
+        sessionId: session.sessionId,
+        scheduleId: 'jenkins-tickets',
+        runId: session.timedSession!.runId,
+        queued: true,
+      },
+    })
+    env.setNow('2026-12-14T07:31:15.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([])
+
+    // Now becomes idle while still completed: closes and writes trace.
+    session.activity = 'idle'
+    env.setNow('2026-12-14T07:31:30.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([session.sessionId])
+
+    const history = await env.manager.history({ scheduleId: 'jenkins-tickets' })
+    expect(history.runs).toHaveLength(1)
+    expect(history.runs[0]?.autoClosed).toEqual({
+      at: '2026-12-14T07:31:30.000Z',
+      note: 'All Jenkins jobs green; nothing needs a person.',
+    })
+
+    // state.json must not carry autoClosed.
+    const diskState = JSON.parse(await readFile(join(env.root, 'timed', 'state.json'), 'utf8')) as {
+      schedules: Record<string, { lastRun: Record<string, unknown> }>
+    }
+    expect('autoClosed' in diskState.schedules['jenkins-tickets']!.lastRun).toBe(false)
+  })
+
+  it('drops the auto-close wish when bot state changes or autoClose flag is turned off meanwhile', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    await env.manager.tick()
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'drop-state',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+    await env.manager.runNow('drop-state')
+    const s1 = env.liveSessions[0]!
+    s1.automationState = 'completed'
+    s1.activity = 'working'
+    expect(env.manager.requestClose(s1.sessionId).ok).toBe(true)
+
+    // Bot state leaves completed before idle -> wish dropped.
+    s1.automationState = 'working'
+    env.setNow('2026-12-14T07:31:00.000Z')
+    await env.manager.tick()
+    // Returning to completed + idle later does NOT close without a fresh request.
+    s1.automationState = 'completed'
+    s1.activity = 'idle'
+    env.setNow('2026-12-14T07:31:15.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([])
+
+    // Now test turning off autoClose flag meanwhile.
+    s1.activity = 'working'
+    expect(env.manager.requestClose(s1.sessionId).ok).toBe(true)
+    await env.manager.update({
+      scheduleId: 'drop-state',
+      schedule: makeDraft({ policies: { onOverlap: 'skip', onMissed: { mode: 'skip' } } }),
+    })
+    s1.activity = 'idle'
+    env.setNow('2026-12-14T07:31:30.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([])
+
+    // Turning autoClose back on does NOT revive the dropped wish.
+    await env.manager.update({
+      scheduleId: 'drop-state',
+      schedule: makeDraft({ policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true } }),
+    })
+    env.setNow('2026-12-14T07:31:45.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([])
+  })
+
+  it('reports a refused auto-close once, leaves the session open, and does not retry forever', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    await env.manager.tick()
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'dirty-wt',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+    await env.manager.runNow('dirty-wt')
+    const session = env.liveSessions[0]!
+    session.automationState = 'completed'
+    session.activity = 'idle'
+    expect(env.manager.requestClose(session.sessionId).ok).toBe(true)
+
+    env.setCloseError('Worktree has uncommitted changes')
+    env.setNow('2026-12-14T07:31:00.000Z')
+    await env.manager.tick()
+    env.setNow('2026-12-14T07:31:15.000Z')
+    await env.manager.tick()
+
+    expect(env.closedSessionIds).toEqual([session.sessionId])
+    expect(env.liveSessions).toHaveLength(1)
+    expect(env.reports).toHaveLength(1)
+    expect(env.reports[0]).toContain('Worktree has uncommitted changes')
+    const history = await env.manager.history({ scheduleId: 'dirty-wt' })
+    expect(history.runs[0]?.autoClosed).toBeUndefined()
+  })
+
+  it('processes auto-close while pausedAll is on and on evaluateTick early returns, and drops wishes across restart', async () => {
+    const env = await setup('2026-12-14T07:30:00.000Z')
+    await env.manager.create({
+      schedule: makeDraft({
+        id: 'early-and-paused',
+        policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+      }),
+    })
+
+    // 1. Initial tick early return (lastEvaluatedAt === null)
+    await env.manager.runNow('early-and-paused')
+    const s1 = env.liveSessions[0]!
+    s1.automationState = 'completed'
+    s1.activity = 'idle'
+    expect(env.manager.requestClose(s1.sessionId).ok).toBe(true)
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([s1.sessionId])
+
+    // 2. Early return when nowMs <= lastEvalMs (same timestamp)
+    await env.manager.runNow('early-and-paused')
+    const s2 = env.liveSessions[0]!
+    s2.automationState = 'completed'
+    s2.activity = 'idle'
+    expect(env.manager.requestClose(s2.sessionId).ok).toBe(true)
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([s1.sessionId, s2.sessionId])
+
+    // 3. While pausedAll is on
+    await env.manager.setEnabled({ pausedAll: true })
+    await env.manager.runNow('early-and-paused')
+    const s3 = env.liveSessions[0]!
+    s3.automationState = 'completed'
+    s3.activity = 'idle'
+    expect(env.manager.requestClose(s3.sessionId).ok).toBe(true)
+    env.setNow('2026-12-14T07:31:00.000Z')
+    await env.manager.tick()
+    expect(env.closedSessionIds).toEqual([s1.sessionId, s2.sessionId, s3.sessionId])
+
+    // 4. Restart: a fresh manager instance has no in-memory wish, so the session stays open.
+    await env.manager.runNow('early-and-paused')
+    const s4 = env.liveSessions[0]!
+    s4.automationState = 'completed'
+    s4.activity = 'working'
+    expect(env.manager.requestClose(s4.sessionId).ok).toBe(true)
+
+    const restartedClosed: string[] = []
+    const restarted = new TimedSessionsManager({
+      configStore: env.configStore,
+      store: env.store,
+      sessions: {
+        snapshot: () => ({
+          revision: 1,
+          reconciled: true,
+          host: { presence: 'running', hostVersion: '1', hostInstanceId: 'h1', liveCount: 1, lastStartError: null },
+          categories: [],
+          sessions: [{ ...s4, activity: 'idle' }],
+          orphans: [],
+        }),
+        createSession: async () => ({ ok: false, code: 'invalid-spec', detail: 'unused' }),
+        closeSession: async (id) => { restartedClosed.push(id); return { ok: true, value: undefined } },
+      },
+      now: () => Date.parse('2026-12-14T07:32:00.000Z'),
+      onChanged: () => undefined,
+      report: () => undefined,
+    })
+    await restarted.tick()
+    expect(restartedClosed).toEqual([])
   })
 })

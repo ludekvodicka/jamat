@@ -6,7 +6,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ScriptLogStore } from '../scripts/scriptLogStore'
 import type { SessionInfo } from '../sessionManagerApi.types'
-import { SessionNotifier } from './sessionNotifier'
+import {
+  SessionNotifier,
+  type SessionNotifyComposerState,
+  type SessionNotifyDeliverResult,
+} from './sessionNotifier'
 import { SessionNotifyStore } from './sessionNotifyStore'
 import { type WorktreeResultRecord, WorktreeResultsStore } from '../../worktrees/worktreeResults'
 
@@ -19,9 +23,19 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     for (const directory of created.splice(0)) rmSync(directory, { recursive: true, force: true })
   })
 
-  type Answer = 'delivered' | 'typed' | 'retry' | 'gone'
+  type Answer = SessionNotifyDeliverResult
+  const retry: Answer = { kind: 'deferred', reason: 'transient' }
+  const idlePort = {
+    composerState: async (): Promise<SessionNotifyComposerState> => 'empty',
+    readDraft: async () => ({ ok: true as const, draft: null }),
+    clearDraft: async () => ({ ok: true as const }),
+  }
 
-  function harness(): {
+  function harness(options: {
+    composerState?: (sessionId: string) => Promise<SessionNotifyComposerState> | SessionNotifyComposerState
+    lastUserInputAt?: (sessionId: string) => number | null
+    onChanged?: () => void
+  } = {}): {
     store: WorktreeResultsStore
     notifier: SessionNotifier
     clock: { now: number }
@@ -31,6 +45,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     checked: { sessionId: string; text: string; since: number }[]
     holds: string[]
     reports: string[]
+    composerReads: string[]
     put: (actionId: string, notify?: { sessionId: string; text: string }) => Promise<void>
     stateOf: (actionId: string) => WorktreeResultRecord['notify']
     notifies: SessionNotifyStore
@@ -49,6 +64,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     const checked: { sessionId: string; text: string; since: number }[] = []
     const holds: string[] = []
     const reports: string[] = []
+    const composerReads: string[] = []
     const reloadNotifies = () => new SessionNotifyStore(join(root, 'notifies'), { now: () => clock.now, report: () => undefined })
     const notifies = reloadNotifies()
     const snapshot = { sessions: [] as SessionInfo[], groups: new Map<string, string | null>() }
@@ -67,12 +83,20 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
           return takes.shift() ?? false
         },
         holding: (sessionId, held) => { holds.push(`${held ? 'hold' : 'release'} ${sessionId}`) },
+        composerState: async (sessionId) => {
+          composerReads.push(sessionId)
+          return options.composerState ? await options.composerState(sessionId) : 'text'
+        },
+        readDraft: async () => ({ ok: true, draft: null }),
+        clearDraft: async () => ({ ok: true }),
+        lastUserInputAt: options.lastUserInputAt,
       },
       now: () => clock.now,
       report: (message) => { reports.push(message) },
+      onChanged: options.onChanged,
     })
     return {
-      store, notifier, clock, typed, answers, takes, checked, holds, reports, notifies, reloadNotifies, snapshot,
+      store, notifier, clock, typed, answers, takes, checked, holds, reports, composerReads, notifies, reloadNotifies, snapshot,
       put: async (actionId, notify = { sessionId: 'coordinator', text: 'wake' }) => {
         await store.put(WorktreeResultsStore.recordOf({
           actionId, action: 'finish', result: 'committed', sessionId: 'worker', title: 'worker', worktreePath: 'W', mainCopy: 'M',
@@ -97,7 +121,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
   it('types nothing over a draft and tries again at 1, 5, 15 and 30 minutes, then every 30', async () => {
     const it_ = harness()
     await it_.put('a1')
-    it_.answers.push('retry', 'retry', 'retry', 'retry', 'retry')
+    it_.answers.push(retry, retry, retry, retry, retry)
     const tries: number[] = []
     for (let minute = 0; minute <= 60; minute += 1) {
       it_.clock.now = 1_000 + minute * minuteConst
@@ -113,7 +137,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
   it('expires a line whose session does not run after 24 hours', async () => {
     const it_ = harness()
     await it_.put('a1')
-    it_.answers.push(...Array.from({ length: 60 }, () => 'retry' as const))
+    it_.answers.push(...Array.from({ length: 60 }, () => retry))
 
     for (let hour = 0; hour <= 24; hour += 1) {
       it_.clock.now = 1_000 + hour * 60 * minuteConst
@@ -153,7 +177,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
       watch: { watched: () => [], observe: async () => undefined },
       sessions: () => [],
       groups: () => new Map(),
-      port: { deliver: async (sessionId, text) => { it_.typed.push({ sessionId, text }); return 'delivered' }, taken: async () => true, holding: () => undefined },
+      port: { deliver: async (sessionId, text) => { it_.typed.push({ sessionId, text }); return 'delivered' }, taken: async () => true, holding: () => undefined, ...idlePort },
       now: () => it_.clock.now,
       report: () => undefined,
     })
@@ -236,7 +260,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
       watch: { watched: () => [], observe: async () => undefined },
       sessions: () => [],
       groups: () => new Map(),
-      port: { deliver: () => Promise.reject(new Error('socket closed')), taken: async () => true, holding: () => undefined },
+      port: { deliver: () => Promise.reject(new Error('socket closed')), taken: async () => true, holding: () => undefined, ...idlePort },
       now: () => it_.clock.now,
       report: () => undefined,
     })
@@ -283,7 +307,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     const it_ = harness()
     await it_.put('a1')
     await it_.notifies.watch('child', { sessionId: 'coordinator', text: 'wake', onGroups: [] })
-    it_.answers.push('retry', 'retry')
+    it_.answers.push(retry, retry)
     await it_.notifier.tick()
     it_.clock.now += minuteConst - 1
     await it_.notifier.tick()
@@ -304,7 +328,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
   it('delivers a group when any source item is due, keeping target and text separate', async () => {
     const it_ = harness()
     await it_.put('a1')
-    it_.answers.push('retry')
+    it_.answers.push(retry)
     await it_.notifier.tick()
     it_.clock.now += 1
     await it_.notifies.watch('child', { sessionId: 'coordinator', text: 'wake', onGroups: [] })
@@ -356,7 +380,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
       sources: [reloaded], watch: reloaded,
       sessions: () => life === 'missing' ? [] : [{ sessionId: 'child', life } as SessionInfo],
       groups: () => new Map(),
-      port: { deliver: async (sessionId, text) => { it_.typed.push({ sessionId, text }); return 'delivered' }, taken: async () => true, holding: () => undefined },
+      port: { deliver: async (sessionId, text) => { it_.typed.push({ sessionId, text }); return 'delivered' }, taken: async () => true, holding: () => undefined, ...idlePort },
       now: () => it_.clock.now, report: () => undefined,
     })
 
@@ -410,7 +434,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     const delivering = new Promise<void>((resolve) => { reached = resolve })
     const notifier = new SessionNotifier({
       sources: [it_.notifies], watch: it_.notifies, sessions: () => [], groups: () => new Map(),
-      port: { deliver: async () => { reached(); return delivered }, taken: async () => true, holding: () => undefined }, now: () => it_.clock.now, report: () => undefined,
+      port: { deliver: async () => { reached(); return delivered }, taken: async () => true, holding: () => undefined, ...idlePort }, now: () => it_.clock.now, report: () => undefined,
     })
     const first = notifier.tick()
     await delivering
@@ -427,7 +451,7 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     const snapshot = vi.fn(() => [])
     const notifier = new SessionNotifier({
       sources: [], watch: it_.notifies, sessions: snapshot, groups: () => new Map(),
-      port: { deliver: async () => 'delivered', taken: async () => true, holding: () => undefined }, now: () => it_.clock.now, report: () => undefined,
+      port: { deliver: async () => 'delivered', taken: async () => true, holding: () => undefined, ...idlePort }, now: () => it_.clock.now, report: () => undefined,
     })
     notifier.start()
     notifier.start()
@@ -441,5 +465,279 @@ describe('lib-orchestrator/sessionManager/notifies/sessionNotifier', () => {
     await vi.advanceTimersByTimeAsync(20_000)
     expect(snapshot).toHaveBeenCalledTimes(2)
     expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it('tracks surfaced foreign-draft deferrals and delivers on the 10 s pass once composer empties and user is quiet', async () => {
+    let composer: SessionNotifyComposerState = 'text'
+    let lastInput: number | null = 1_000
+    let changes = 0
+    const it_ = harness({
+      composerState: () => composer,
+      lastUserInputAt: () => lastInput,
+      onChanged: () => { changes += 1 },
+    })
+    await it_.put('a1')
+    it_.answers.push({ kind: 'deferred', reason: 'foreign-draft', draft: 'half typed', hasDraft: true, draftCopyable: true })
+    await it_.notifier.tick()
+
+    const blocked = it_.notifier.blockedOf('coordinator')
+    expect(blocked).toHaveLength(1)
+    expect(blocked[0]).toMatchObject({
+      id: SessionNotifier.idOf(SessionNotifier.keyOf('coordinator', 'wake')),
+      reason: 'foreign-draft',
+      text: 'wake',
+      since: 1_000,
+      deferredAt: 1_000,
+      hasDraft: true,
+    })
+    expect(changes).toBe(1)
+
+    // Still typing: stays deferred.
+    it_.clock.now += 10_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(1)
+
+    // Composer clears and user has not typed for >= 10 s: delivers immediately without waiting for 1/30 min backoff.
+    composer = 'empty'
+    lastInput = it_.clock.now - 10_000
+    it_.clock.now += 10_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(2)
+    expect(it_.stateOf('a1')?.state).toBe('delivered')
+    expect(it_.notifier.blockedOf('coordinator')).toEqual([])
+    expect(changes).toBe(2)
+  })
+
+  it('debounces fast-path delivery until two consecutive empty passes when user typed recently, and reads composer once per session per pass', async () => {
+    let composer: SessionNotifyComposerState = 'text'
+    let lastInput = 1_000
+    const it_ = harness({
+      composerState: () => composer,
+      lastUserInputAt: () => lastInput,
+    })
+    await it_.put('a1', { sessionId: 'coordinator', text: 'wake one' })
+    await it_.put('a2', { sessionId: 'coordinator', text: 'wake two' })
+    it_.answers.push(
+      { kind: 'deferred', reason: 'foreign-draft', draft: 'draft', hasDraft: true, draftCopyable: true },
+      { kind: 'deferred', reason: 'foreign-draft', draft: 'draft', hasDraft: true, draftCopyable: true },
+    )
+    await it_.notifier.tick()
+    expect(it_.notifier.blockedOf('coordinator')).toHaveLength(2)
+
+    // User just cleared composer 2 s ago -> first empty pass holds, composer read only once for both wakes.
+    composer = 'empty'
+    it_.clock.now += 10_000
+    lastInput = it_.clock.now - 2_000
+    await it_.notifier.tick()
+    expect(it_.composerReads).toEqual(['coordinator'])
+    expect(it_.typed).toHaveLength(2)
+    expect(it_.notifier.blockedOf('coordinator').every((entry) => entry.hasDraft === false)).toBe(true)
+
+    // User types again -> streak resets.
+    composer = 'text'
+    it_.clock.now += 10_000
+    lastInput = it_.clock.now - 1_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(2)
+
+    // First empty pass after typing again -> holds; second consecutive empty pass -> delivers even if input was recent.
+    composer = 'empty'
+    it_.clock.now += 10_000
+    lastInput = it_.clock.now - 2_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(2)
+
+    it_.clock.now += 10_000
+    lastInput = it_.clock.now - 2_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(4)
+    expect(it_.notifier.blockedOf('coordinator')).toEqual([])
+  })
+
+  it('delivers not-live deferred wakes on the 10 s fast path once the reopened session composer reads empty', async () => {
+    let composer: SessionNotifyComposerState = 'not-live'
+    const it_ = harness({
+      composerState: () => composer,
+      lastUserInputAt: () => null,
+    })
+    await it_.put('a1')
+    it_.answers.push({ kind: 'deferred', reason: 'not-live' })
+    await it_.notifier.tick()
+    expect(it_.notifier.blockedOf('coordinator')).toMatchObject([{ reason: 'not-live', hasDraft: false }])
+
+    composer = 'empty'
+    it_.clock.now += 10_000
+    await it_.notifier.tick()
+    expect(it_.typed).toHaveLength(2)
+    expect(it_.stateOf('a1')?.state).toBe('delivered')
+    expect(it_.notifier.blockedOf('coordinator')).toEqual([])
+  })
+
+  it('keeps surfaced deferrals alive up to 14 days while expiring transient failures at 24 hours', async () => {
+    const it_ = harness({ composerState: () => 'text' })
+    await it_.put('surfaced', { sessionId: 'coordinator', text: 'keep me' })
+    await it_.put('transient', { sessionId: 'coordinator', text: 'drop me' })
+    it_.answers.push(
+      { kind: 'deferred', reason: 'foreign-draft', draft: 'note', hasDraft: true, draftCopyable: true },
+      { kind: 'deferred', reason: 'transient' },
+    )
+    await it_.notifier.tick()
+
+    // Past 24 hours: transient expires, surfaced stays alive.
+    it_.clock.now = 1_000 + SessionNotifier.giveUpMillisecondsConst + 1
+    it_.answers.push({ kind: 'deferred', reason: 'foreign-draft', draft: 'note', hasDraft: true, draftCopyable: true })
+    await it_.notifier.tick()
+    expect(it_.stateOf('transient')?.state).toBe('expired')
+    expect(it_.stateOf('surfaced')?.state).toBe('pending')
+    expect(it_.notifier.blockedOf('coordinator')).toHaveLength(1)
+
+    // Past 14 days: surfaced expires too.
+    it_.clock.now = 1_000 + SessionNotifier.surfacedGiveUpMsConst + 1
+    await it_.notifier.tick()
+    expect(it_.stateOf('surfaced')?.state).toBe('expired')
+    expect(it_.notifier.blockedOf('coordinator')).toEqual([])
+  })
+
+  it('classifies persisted attempted wakes on first pass after restart so 14-day deferrals survive and transient ones expire', async () => {
+    const it_ = harness({ composerState: () => 'text' })
+    await it_.put('surfaced', { sessionId: 'coordinator', text: 'keep after restart' })
+    await it_.put('transient', { sessionId: 'coordinator', text: 'expire after restart' })
+    it_.answers.push(
+      { kind: 'deferred', reason: 'foreign-draft', draft: 'note', hasDraft: true, draftCopyable: true },
+      { kind: 'deferred', reason: 'transient' },
+    )
+    await it_.notifier.tick()
+
+    // Simulate restart 26 hours later with a fresh SessionNotifier sharing the persisted store.
+    it_.clock.now = 1_000 + 26 * 60 * minuteConst
+    const restartAnswers: Answer[] = [
+      { kind: 'deferred', reason: 'foreign-draft', draft: 'note', hasDraft: true, draftCopyable: true },
+      { kind: 'deferred', reason: 'transient' },
+    ]
+    const restarted = new SessionNotifier({
+      sources: [it_.store.notifySource()],
+      watch: { watched: () => [], observe: async () => undefined },
+      sessions: () => [],
+      groups: () => new Map(),
+      port: {
+        deliver: async () => restartAnswers.shift() ?? 'delivered',
+        taken: async () => true,
+        holding: () => undefined,
+        ...idlePort,
+      },
+      now: () => it_.clock.now,
+      report: () => undefined,
+    })
+
+    await restarted.tick()
+    expect(it_.stateOf('surfaced')?.state).toBe('pending')
+    expect(restarted.blockedOf('coordinator')).toMatchObject([{
+      id: SessionNotifier.idOf(SessionNotifier.keyOf('coordinator', 'keep after restart')),
+      reason: 'foreign-draft',
+    }])
+    expect(it_.stateOf('transient')?.state).toBe('expired')
+  })
+
+  it('dismisses every coalesced source item, clears blockedOf, and returns not-found for stale ids', async () => {
+    let changes = 0
+    const it_ = harness({ composerState: () => 'text', onChanged: () => { changes += 1 } })
+    await it_.put('a1')
+    await it_.notifies.watch('child', { sessionId: 'coordinator', text: 'wake', onGroups: [] })
+    await it_.notifies.observe('child', { life: 'gone', group: null, state: null }, it_.clock.now)
+    it_.answers.push({ kind: 'deferred', reason: 'foreign-draft', draft: 'draft', hasDraft: true, draftCopyable: true })
+    await it_.notifier.tick()
+
+    const id = it_.notifier.blockedOf('coordinator')[0].id
+    expect(await it_.notifier.dismiss('coordinator', id)).toBe('dismissed')
+    expect(it_.stateOf('a1')?.state).toBe('expired')
+    expect(it_.notifies.list({})[0].events[0].state).toBe('expired')
+    expect(it_.notifier.blockedOf('coordinator')).toEqual([])
+    expect(changes).toBe(2)
+    expect(await it_.notifier.dismiss('coordinator', id)).toBe('not-found')
+  })
+
+  it('serializes deliverNow with an in-flight tick so the same line is never typed twice', async () => {
+    const it_ = harness()
+    await it_.put('a1')
+    let releaseFirst!: (answer: Answer) => void
+    const firstDeliver = new Promise<Answer>((resolve) => { releaseFirst = resolve })
+    let reachedFirst!: () => void
+    const firstStarted = new Promise<void>((resolve) => { reachedFirst = resolve })
+    const calls: string[] = []
+    const notifier = new SessionNotifier({
+      sources: [it_.store.notifySource()],
+      watch: { watched: () => [], observe: async () => undefined },
+      sessions: () => [],
+      groups: () => new Map(),
+      port: {
+        deliver: async (_sessionId, text) => {
+          calls.push(text)
+          if (calls.length === 1) {
+            reachedFirst()
+            return firstDeliver
+          }
+          return 'delivered'
+        },
+        taken: async () => true,
+        holding: () => undefined,
+        ...idlePort,
+      },
+      now: () => it_.clock.now,
+      report: () => undefined,
+    })
+
+    const id = SessionNotifier.idOf(SessionNotifier.keyOf('coordinator', 'wake'))
+    const tickPromise = notifier.tick()
+    await firstStarted
+    const sendNowPromise = notifier.deliverNow('coordinator', id)
+
+    // Still only one deliver call while tick is in flight.
+    expect(calls).toHaveLength(1)
+    releaseFirst('delivered')
+    await tickPromise
+    expect(await sendNowPromise).toBe('not-found')
+    expect(calls).toHaveLength(1)
+    expect(it_.stateOf('a1')?.state).toBe('delivered')
+  })
+
+  it('invokes beforePass with sessions, reconciled flag, and timestamp before reading sources.pending()', async () => {
+    const order: string[] = []
+    const observed: { count: number; reconciled: boolean; now: number }[] = []
+    let clock = 50_000
+    const pendingItems: { id: string; sessionId: string; text: string; at: number; attempts: number }[] = []
+    const delivered: string[] = []
+    const notifier = new SessionNotifier({
+      sources: [{
+        pending: () => {
+          order.push('pending')
+          return pendingItems
+        },
+        note: async (ids, state) => {
+          if (state === 'delivered') delivered.push(...ids)
+        },
+      }],
+      watch: { watched: () => [], observe: async () => undefined },
+      sessions: () => [],
+      reconciled: () => false,
+      beforePass: (sessions, reconciled, now) => {
+        order.push('beforePass')
+        observed.push({ count: sessions.length, reconciled, now })
+        pendingItems.push({ id: 'w1', sessionId: 's1', text: 'wake from beforePass', at: now, attempts: 0 })
+      },
+      groups: () => new Map(),
+      port: {
+        deliver: async () => 'delivered',
+        taken: async () => true,
+        holding: () => undefined,
+        ...idlePort,
+      },
+      now: () => clock,
+      report: () => undefined,
+    })
+
+    await notifier.tick()
+    expect(order).toEqual(['beforePass', 'pending'])
+    expect(observed).toEqual([{ count: 0, reconciled: false, now: 50_000 }])
+    expect(delivered).toEqual(['w1'])
   })
 })

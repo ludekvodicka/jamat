@@ -10,9 +10,16 @@ export type SvnErrorCode =
   /** A disk operation outside svn failed. */
   | 'io-failed'
 
-export type SvnResult<T> =
+/** Structured refusal when saving local main-copy changes before UPDATE cannot proceed (D22, S12). */
+export type SvnBackupRefusal =
+  | { kind: 'over-limit'; path: string; bytes: number; limit: number }
+  | { kind: 'link'; path: string; target: string }
+  | { kind: 'metadata' | 'changing'; path: string }
+  | { kind: 'copy-failed'; path: string; code: string }
+
+export type SvnResult<T, R = never> =
   | { ok: true; value: T }
-  | { ok: false; code: SvnErrorCode; detail: string }
+  | { ok: false; code: SvnErrorCode; detail: string; refusal?: R }
 
 /** The `item` attribute of `<wc-status>`, every value svn 1.14 writes. */
 export type SvnWcItem =
@@ -97,12 +104,16 @@ export interface SvnLoggedRow {
   revision: number
   action: SvnLogAction
   path: string
+  /** Repository path from `@_copyfrom-path` when this entry was copied or moved (D21, V30). */
+  copyFromPath?: string
 }
 
 export interface SvnLandingPath extends SvnLoggedRow {
   repository: string
   repositoryPath: string
   root: string | null
+  /** Mapped copy/move source within the same mount (`path: null` when outside the mount, V30). */
+  copyFrom?: { repositoryPath: string; path: string | null }
 }
 
 export interface SvnLandingReceipt { repository: string; revision: number; paths?: readonly string[] }
@@ -110,11 +121,37 @@ export interface SvnLandingReceipt { repository: string; revision: number; paths
 /** A local state of a working-copy node that an update leaves as it is. */
 export type SvnLocalItem = Exclude<SvnWcItem, 'normal' | 'modified' | 'none' | 'missing' | 'incomplete'>
 
-/** The person's local state of a landed path in the main copy, by its path below the main copy. */
-export interface SvnLandingLocal { path: string; item: SvnLocalItem }
+/**
+ * The person's local state of a landed path in the main copy, by its path below the main copy.
+ * `blocker`: for an unversioned or ignored node, its first entry that no backup exclude covers (path below the main copy).
+ */
+export interface SvnLandingLocal { path: string; item: SvnLocalItem; blocker?: string }
+
+export interface SvnLandingPin {
+  mount: string
+  pinned: number
+  published: number
+}
+
+export interface SvnLandingLeftover {
+  path: string
+  removable: boolean
+}
 
 /** `local` is present when the person's own state of the first unproven path, not the distance to HEAD, keeps the landing unproven. */
-export interface SvnLandingProof { holds: boolean; reason?: string; local?: SvnLandingLocal }
+export interface SvnLandingProof {
+  holds: boolean
+  reason?: string
+  local?: SvnLandingLocal
+  /** A landed path the main copy holds at sparse depth or switched to another URL (D23, S13). */
+  sparse?: string
+  /** A landed external mount the main copy pins older than the published revision (D23, S13). */
+  pin?: SvnLandingPin
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: readonly string[]
+  /** An unversioned/ignored leftover of a deleted landed path (`removable`: only backup-excluded content or empty dirs). */
+  leftover?: SvnLandingLeftover
+}
 
 /** One commit as `svn log --xml` names it, for a brief that says what the other side did. */
 export interface SvnLogEntry {
@@ -140,10 +177,14 @@ export interface SvnInfoEntry {
   path: string
   kind: 'file' | 'dir'
   revision: number
+  /** `<commit revision="...">` (subtree last-changed revision), or null when `<commit>` is absent. */
+  lastChangedRevision: number | null
   url: string
   repository: string
   /** The repository path the entry checks out, decoded, without `^` and a trailing `/`. */
   base: string
+  /** Working-copy depth (`empty`, `files`, `immediates`, `infinity`, `exclude`) when reported by `svn info --xml`. */
+  depth?: string
 }
 
 /** The BASE proof of what a review committed when it gave no receipt. */
@@ -237,6 +278,8 @@ export interface SvnWorktreeStatus {
 /** A root to review: `pinned` an external whose definition names a revision, which no review may commit. */
 export interface SvnReviewRoot extends SvnRoot {
   pinned: boolean
+  /** Numeric pin revision from the carrier's `svn:externals` definition when pinned (D29, V37i). */
+  pinRevision?: number
 }
 
 /** How many revisions of its own repository changed one working-copy root after its revision. */

@@ -1,10 +1,11 @@
+import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { AgentTasks } from '../agentTasks/agentTasks'
 import type { AgentTaskDriverCapabilities } from '../agentTasks/agentTaskDriver.types'
 import type { AgentTaskResults } from '../agentTasks/agentTaskResults'
 import { AgentTaskSpecCheck } from '../agentTasks/agentTaskSpecCheck'
 import { AgentTaskStates } from '../agentTasks/agentTaskStates'
-import type { AgentTaskAgentId, AgentTaskInfo, AgentTaskSpec } from '../agentTasks/agentTasksApi.types'
+import type { AgentTaskAgentId, AgentTaskSpec } from '../agentTasks/agentTasksApi.types'
 import { PathCompare } from '../shared/pathCompare'
 import type { SessionsOpResult } from '../sessionManager/sessionManagerApi.types'
 import type { SessionLife, SessionRecord } from '../sessionManager/worktreeSessionRecords'
@@ -40,6 +41,8 @@ export interface WorktreeAgentTaskChoice {
   capabilitiesOf(agentId: AgentTaskAgentId): AgentTaskDriverCapabilities | null
   effortFor(agentId: AgentTaskAgentId): string | undefined
   yoloFor(agentId: AgentTaskAgentId): boolean
+  /** Whether the conversation to fork exists on disk; omitted in tests where every confirmed id exists. */
+  hasConversation?(input: { agentId: AgentTaskAgentId; accountId: string; cwd: string; nativeSessionId: string }): Promise<boolean>
   /**
    * The fresh tasks to try, in order, when the parent's own agent cannot take the task. Read only
    * then: the read asks the account broker, which logs every pick.
@@ -84,24 +87,11 @@ export class WorktreeAgentTasks {
   static readonly svnMergeSummaryKindConst = 'svn-merge-summary'
   static readonly svnMergeSummaryConst = z.object({ summary: z.string().min(1).max(4_000) })
 
-  /**
-   * Solve with agent (D19): the four answers the helper's brief asks for, in its order, which the
-   * task pane shows in the same order. Nothing judges them; the person presses the action's button.
-   */
-  static readonly solveWaitKindConst = 'solve-wait'
-  static readonly solveWaitConst = z.object({
-    cause: z.string().min(1).max(4_000),
-    changed: z.string().min(1).max(4_000),
-    nextPress: z.string().min(1).max(4_000),
-    avoidance: z.string().min(1).max(4_000),
-  })
-
   /** The composition registers these once, before the first start. */
   static registerResults(results: Pick<AgentTaskResults, 'register'>): void {
     results.register(WorktreeAgentTasks.gitMergeResolutionKindConst, WorktreeAgentTasks.gitMergeResolutionConst)
     results.register(WorktreeAgentTasks.svnResolutionKindConst, WorktreeAgentTasks.svnResolutionConst)
     results.register(WorktreeAgentTasks.svnMergeSummaryKindConst, WorktreeAgentTasks.svnMergeSummaryConst)
-    results.register(WorktreeAgentTasks.solveWaitKindConst, WorktreeAgentTasks.solveWaitConst)
   }
 
   static noTasks(): null {
@@ -157,6 +147,9 @@ export class WorktreeAgentTasks {
       else if (AgentPresets.mintsNativeSessionId({ agentId, mode: parent.launchMode }) && parent.nativeSessionIdSource === undefined)
         reasons.push(`the ${agentId} conversation was never confirmed, so it cannot be forked`)
       else if (!WorktreeAgentTasks.ranIn(record, draft.cwd)) reasons.push(`the session did not run in ${draft.cwd}, so its conversation is not forked`)
+      else if (choice.hasConversation !== undefined
+        && !await choice.hasConversation({ agentId, accountId: agent.accountId, cwd: draft.cwd, nativeSessionId: parent.nativeSessionId }))
+        reasons.push(`the ${agentId} conversation ${parent.nativeSessionId} has no transcript on disk, so it cannot be forked`)
       else {
         const fork = WorktreeAgentTasks.checked(draft, { agent, conversation: { mode: 'fork', nativeSessionId: parent.nativeSessionId } }, capabilities)
         if (fork.ok) return fork
@@ -204,12 +197,6 @@ export class WorktreeAgentTasks {
     return state !== undefined && !AgentTaskStates.live(state)
   }
 
-  /** The live Solve with agent tasks of a session: they work in its worktree as the worker does, so they stop with it. */
-  static helpersOf(tasks: Pick<WorktreeAgentTasksPort, 'list'> | null, parentId: string): AgentTaskInfo[] {
-    return (tasks?.list() ?? []).filter((task) => task.kind === WorktreeAgentTasks.solveWaitKindConst && task.parentSessionId === parentId
-      && AgentTaskStates.live(task.state))
-  }
-
   private static agentOf(agentId: AgentTaskAgentId, accountId: string, model: string | undefined, capabilities: AgentTaskDriverCapabilities,
     choice: WorktreeAgentTaskChoice): AgentTaskSpec['agent'] {
     const effort = choice.effortFor(agentId)
@@ -223,7 +210,20 @@ export class WorktreeAgentTasks {
     return problem === null ? { ok: true, value: whom } : { ok: false, reason: problem.detail }
   }
 
+  /**
+   * Write policy of each worktree agent role (D30, S22, WS-AGT-15): a merger or resolver may write
+   * only its conflicted files inside `root`; a helper may write only beneath `root`; everything else is denied.
+   */
+  static writePolicyOf(role: 'merger' | 'resolver' | 'helper', root: string, conflicted: readonly string[]): { allow: readonly string[]; deny: readonly string[] } {
+    switch (role) {
+      case 'merger': case 'resolver': return { allow: conflicted.map((path) => resolve(root, path)), deny: ['**'] }
+      case 'helper': return { allow: [`${root}/**`], deny: ['**'] }
+      default: throw new Error(`Unknown agent role: ${JSON.stringify(role satisfies never)}`)
+    }
+  }
+
   private static ranIn(record: SessionRecord, cwd: string): boolean {
-    return PathCompare.comparable(LaunchPlanner.cwdOf(record)) === PathCompare.comparable(cwd)
+    const recorded = record.transcriptCwd ?? LaunchPlanner.cwdOf(record)
+    return PathCompare.comparable(recorded) === PathCompare.comparable(cwd)
   }
 }

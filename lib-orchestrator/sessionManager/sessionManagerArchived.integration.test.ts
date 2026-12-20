@@ -963,7 +963,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
 
     expect(numbered.tabTitle).toBe('Alpha - 001')
     expect(sessionOf(client, numbered.sessionId)?.tabTitle).toBe('Alpha - 001')
-    expect(adHoc.tabTitle).toBe('elsewhere - scratch')
+    expect(adHoc.tabTitle).toBe('elsewhere - 001 - scratch')
     expect(home.tabTitle).toBe('Terminal - quick look')
     expect(client.errors).toEqual([])
   }, 20_000)
@@ -998,7 +998,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(custom.number).toBe('002-i76')
     expect(sessionOf(client, custom.sessionId)?.titleParts)
       .toEqual({ number: '002-i76', sessionNumber: '002', reference: 'i76', name: 'Ticket' })
-    expect([custom.tabTitle, sessionOf(client, custom.sessionId)?.tabTitle]).toEqual([`${projectName} - 002 - Ticket - i76`, `${projectName} - 002 - Ticket - i76`])
+    expect([custom.tabTitle, sessionOf(client, custom.sessionId)?.tabTitle]).toEqual([`${projectName} - 002 - i76 - Ticket`, `${projectName} - 002 - i76 - Ticket`])
 
     await client.stop()
     rmSync(OrchestratorPaths.sessionNumbersFile(context.configIdentity, 'development'))
@@ -1025,16 +1025,16 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(operations).toContain('sessions.reconcile')
   }, 20_000)
 
-  it('keeps directory creates below a project or outside the catalog in their requested directory', async () => {
+  it('keeps ad-hoc creates in their requested directory and counts only the directories outside the catalog', async () => {
     const context = await world()
     context.publishDescriptor()
     const client = clientOf(context)
     await client.start()
     await writable(client)
-    for (const path of [join(context.categoryRoot, 'Alpha', 'src'), context.categoryRoot, join(context.root, 'elsewhere')]) {
+    for (const [path, number] of [[join(context.categoryRoot, 'Alpha', 'src'), undefined], [context.categoryRoot, '001'], [join(context.root, 'elsewhere'), '001'], [context.categoryRoot, '002']] as const) {
       const directory = { mode: 'adHoc', path } as const
       const created = valueOf(await client.manager.createSession({ kind: 'shell', directory, title: 'Inspect' }))
-      expect(created.number).toBeUndefined()
+      expect(created.number).toBe(number)
       expect(storedRecord(context, created.sessionId)?.directory).toEqual(directory)
       expect(await client.manager.workingContext(created.sessionId)).toMatchObject({ ok: true, value: { cwd: path } })
     }
@@ -1777,8 +1777,8 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const second = valueOf(await client.manager.createSession({ kind: 'shell', directory: { mode: 'adHoc', path: join(owner, 'src') }, title: 'two' }))
     valueOf(await client.manager.createSession({ kind: 'shell', directory: { mode: 'adHoc', path: join(context.root, 'elsewhere') }, title: 'away' }))
     const live = [
-      { sessionId: first.sessionId, title: 'one', number: null },
-      { sessionId: second.sessionId, title: 'two', number: null },
+      { sessionId: first.sessionId, title: '001 - one', number: '001' },
+      { sessionId: second.sessionId, title: '001 - two', number: '001' },
     ]
     const wait = valueOf(await client.manager.updateMain('landed', undefined, 'window'))
     expect(storedRecord(context, 'landed')?.svnAction).toMatchObject({ actionId: wait.actionId, stage: 'main-update' })
@@ -1832,7 +1832,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const shell = valueOf(await client.manager.createSession({ kind: 'shell', directory: { mode: 'adHoc', path: owner }, title: 'shell' }))
     valueOf(await client.manager.updateMain('landed', undefined, 'window'))
     const update = () => sessionOf(client, 'landed')?.actions?.sections.at(-1)
-    expect(update()?.rounds.at(-1)?.steps.at(-1)?.body).toEqual({ kind: 'sessions', sessions: [{ sessionId: shell.sessionId, title: 'shell', number: null }] })
+    expect(update()?.rounds.at(-1)?.steps.at(-1)?.body).toEqual({ kind: 'sessions', sessions: [{ sessionId: shell.sessionId, title: '001 - shell', number: '001' }] })
 
     const file = HostDescriptorPaths.descriptorFile(context.configIdentity, 'development')
     context.host.handle('host.stop', () => {
@@ -1888,6 +1888,14 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     await update
     await commit
     expect(leases).toEqual([true, true, true])
+
+    // Project-root directory target (property change / deletion on `member` itself) leases `member`, not `zone` (WS-CON-05, #60).
+    const directLeases: { member: boolean; zone: boolean } = { member: false, zone: false }
+    await client.manager.withinSvnWrite(zone, [member], async () => {
+      directLeases.member = existsSync(WorktreeLease.fileOf(member))
+      directLeases.zone = existsSync(WorktreeLease.fileOf(zone))
+    })
+    expect(directLeases).toEqual({ member: true, zone: false })
   })
 
   /*

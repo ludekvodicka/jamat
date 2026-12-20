@@ -1,8 +1,13 @@
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
 
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import type { GitResult, WorktreeFacts } from '../../git/git.types'
+import { SvnWcDb } from '../../svn/svnWcDb'
+import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { SvnCheckout, SvnResult } from '../../svn/svn.types'
 import type { SessionWorktreePort, WorktreePlaceRequest, WorktreePlacement, WorktreePlacing, WorktreeRequest } from '../worktreeLifecycle.types'
 import type { WorktreeOwnerDeps } from './worktreeOwner'
@@ -194,6 +199,112 @@ describe('lib-orchestrator/sessionManager/lifecycle/worktreeProvisioners', () =>
       svn.purge = { ok: false, code: 'refused', detail: 'another directory' }
       expect(await provisioner.purgeReserved(worktree)).toEqual({ ok: false, code: 'invalid-spec', detail: 'another directory' })
       expect(svn.purged).toEqual([{ worktreePath: worktree.worktreePath, directoryId: '1:2:3' }, { worktreePath: worktree.worktreePath, directoryId: '1:2:3' }])
+    })
+
+    describe('start preview (WS-CRT-16, WS-CRT-17, V28)', () => {
+      const dirs: string[] = []
+      afterEach(() => {
+        for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
+      })
+
+      function seedWcDb(root: string, options: {
+        version?: number
+        locked?: boolean
+        files: { relpath: string; translatedSize: number; pristineSize?: number; opDepth?: number }[]
+        externals?: { relpath: string; kind: 'dir' | 'file' }[]
+      }): void {
+        mkdirSync(join(root, '.svn'), { recursive: true })
+        const db = new DatabaseSync(join(root, '.svn', 'wc.db'))
+        try {
+          db.exec(`PRAGMA user_version = ${options.version ?? SvnWcDb.formatConst}`)
+          db.exec(`
+            CREATE TABLE WCROOT (id INTEGER PRIMARY KEY, local_abspath TEXT);
+            CREATE TABLE WORK_QUEUE (id INTEGER PRIMARY KEY);
+            CREATE TABLE WC_LOCK (wc_id INTEGER, local_dir_relpath TEXT);
+            CREATE TABLE PRISTINE (checksum TEXT PRIMARY KEY, size INTEGER);
+            CREATE TABLE NODES (wc_id INTEGER, local_relpath TEXT, op_depth INTEGER, parent_relpath TEXT, presence TEXT, kind TEXT, moved_to TEXT, moved_here INTEGER, properties BLOB, checksum TEXT, translated_size INTEGER, last_mod_time INTEGER, changed_date INTEGER, inherited_props BLOB);
+            CREATE TABLE ACTUAL_NODE (wc_id INTEGER, local_relpath TEXT, properties BLOB, conflict_data BLOB);
+            CREATE TABLE EXTERNALS (wc_id INTEGER, local_relpath TEXT, kind TEXT);
+          `)
+          db.prepare('INSERT INTO WCROOT (id, local_abspath) VALUES (1, NULL)').run()
+          if (options.locked) db.prepare("INSERT INTO WC_LOCK (wc_id, local_dir_relpath) VALUES (1, '')").run()
+          const insPristine = db.prepare('INSERT OR REPLACE INTO PRISTINE (checksum, size) VALUES (?, ?)')
+          const insNode = db.prepare("INSERT INTO NODES (wc_id, local_relpath, op_depth, presence, kind, checksum, translated_size) VALUES (1, ?, ?, 'normal', 'file', ?, ?)")
+          for (const file of options.files) {
+            const checksum = file.pristineSize === undefined ? null : `sha1-${file.relpath}`
+            if (checksum !== null) insPristine.run(checksum, file.pristineSize!)
+            insNode.run(file.relpath, file.opDepth ?? 0, checksum, file.translatedSize)
+          }
+          const insExt = db.prepare('INSERT INTO EXTERNALS (wc_id, local_relpath, kind) VALUES (1, ?, ?)')
+          for (const ext of options.externals ?? []) insExt.run(ext.relpath, ext.kind)
+        } finally {
+          db.close()
+        }
+      }
+
+      it('names modified and unversioned owner files, returns empty list when clean, and sums BASE + external bytes', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'jamat-v3-preview-start-'))
+        dirs.push(root)
+        seedWcDb(root, {
+          files: [
+            { relpath: 'a.txt', translatedSize: 1_000 },
+            { relpath: 'b.txt', translatedSize: -1, pristineSize: 2_500 },
+            { relpath: 'added.txt', translatedSize: 999, opDepth: 1 },
+          ],
+          externals: [{ relpath: 'ext', kind: 'dir' }],
+        })
+        seedWcDb(join(root, 'ext'), {
+          files: [{ relpath: 'lib.bin', translatedSize: 5_000 }],
+        })
+
+        const infoXml = '<?xml version="1.0"?><info><entry kind="dir" path="." revision="42"><url>file:///repo/app</url><repository><root>file:///repo</root><uuid>u1</uuid></repository></entry></info>'
+        let statusXml = '<?xml version="1.0"?><status><target path=".">'
+          + '<entry path="a.txt"><wc-status item="modified" props="none"/></entry>'
+          + '<entry path="b.txt"><wc-status item="modified" props="none"/></entry>'
+          + '<entry path="plan.md"><wc-status item="unversioned" props="none"/></entry>'
+          + '</target></status>'
+        const manager = new SvnWorktreeManager({
+          run: async (_cwd, args) => ({
+            code: 0,
+            stdout: args.includes('status') ? statusXml : infoXml,
+            stderr: '',
+            failure: null,
+          }),
+        })
+        const provisioner = new SvnWorktreeProvisioner(manager, owners())
+
+        const dirty = await provisioner.previewStart(root)
+        expect(dirty).toEqual({
+          revision: 42,
+          uncommitted: ['a.txt', 'b.txt', 'plan.md'],
+          uncommittedMore: 0,
+          checkoutBytes: 8_500,
+        })
+
+        statusXml = '<?xml version="1.0"?><status><target path="."></target></status>'
+        const clean = await provisioner.previewStart(root)
+        expect(clean).toEqual({
+          revision: 42,
+          uncommitted: [],
+          uncommittedMore: 0,
+          checkoutBytes: 8_500,
+        })
+      })
+
+      it('returns checkoutBytes null on lock, unsupported wc.db format, or wall-clock cap expiry (V28)', async () => {
+        const lockedRoot = mkdtempSync(join(tmpdir(), 'jamat-v3-preview-lock-'))
+        const badFormatRoot = mkdtempSync(join(tmpdir(), 'jamat-v3-preview-fmt-'))
+        const okRoot = mkdtempSync(join(tmpdir(), 'jamat-v3-preview-cap-'))
+        dirs.push(lockedRoot, badFormatRoot, okRoot)
+        seedWcDb(lockedRoot, { locked: true, files: [{ relpath: 'a.txt', translatedSize: 100 }] })
+        seedWcDb(badFormatRoot, { version: 32, files: [{ relpath: 'a.txt', translatedSize: 100 }] })
+        seedWcDb(okRoot, { files: [{ relpath: 'a.txt', translatedSize: 100 }] })
+
+        expect(await SvnWcDb.checkoutBytes(lockedRoot)).toBeNull()
+        expect(await SvnWcDb.checkoutBytes(badFormatRoot)).toBeNull()
+        let tick = 0
+        expect(await SvnWcDb.checkoutBytes(okRoot, { budgetMs: 500, now: () => (tick += 600) })).toBeNull()
+      })
     })
   })
 

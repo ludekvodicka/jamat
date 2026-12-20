@@ -330,4 +330,23 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
     expect(await resolved(harness().manager, root, root))
       .toMatchObject({ kind: 'none', reason: expect.stringContaining('not valid JSON') })
   })
+
+  it('installs pnpm workspace roots with a frozen lockfile (WS-CRT-02)', async () => {
+    const root = repository({
+      'package.json': JSON.stringify({ name: 'ws', private: true }),
+      'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
+      'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+      'packages/a/package.json': '{}',
+      'packages/b/package.json': '{}',
+      'packages/c/package.json': '{}',
+    })
+    const resolution = await resolved(harness().manager, root, root)
+    expect(resolution).toEqual({
+      kind: 'setup',
+      origin: 'machine',
+      variables: {},
+      steps: [{ command: SetupFamilies.pnpmInstallCommandConst, cwd: '' }],
+    })
+    expect(SetupFamilies.pnpmInstallCommandConst).toContain('--frozen-lockfile')
+  })
 })

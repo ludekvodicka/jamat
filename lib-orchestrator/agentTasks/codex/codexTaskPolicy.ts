@@ -48,11 +48,19 @@ export class CodexTaskPolicy {
   }
 
   /** `paths` are the files the patch changes, from its item; null when Codex named none. */
-  static fileChange(context: CodexTaskPolicyContext, paths: readonly string[] | null): CodexApprovalDecision {
+  static fileChange(context: CodexTaskPolicyContext, paths: readonly string[] | null, sink?: Pick<AgentTaskSink, 'event'>): CodexApprovalDecision {
     const writes = context.policy.writes
     if (writes === 'any') return CodexTaskPolicy.decision(true)
-    if (writes === 'none' || paths === null || paths.length === 0) return CodexTaskPolicy.decision(false)
-    return CodexTaskPolicy.decision(paths.every((path) => writes.paths.some((root) => CodexTaskPolicy.inside(root, resolve(context.cwd, path)))))
+    if (writes === 'none') {
+      for (const path of paths ?? []) sink?.event({ kind: 'write-refused', path: resolve(context.cwd, path) })
+      return CodexTaskPolicy.decision(false)
+    }
+    if (paths === null || paths.length === 0) return CodexTaskPolicy.decision(false)
+    const refused = paths.map((path) => resolve(context.cwd, path))
+      .filter((resolved) => !writes.paths.some((root) => CodexTaskPolicy.inside(root, resolved)))
+    if (refused.length === 0) return CodexTaskPolicy.decision(true)
+    for (const path of refused) sink?.event({ kind: 'write-refused', path })
+    return CodexTaskPolicy.decision(false)
   }
 
   /** An elicitation: a tool call of the task's own Jamat tool is accepted, another MCP tool call is asked, any other form is declined. */

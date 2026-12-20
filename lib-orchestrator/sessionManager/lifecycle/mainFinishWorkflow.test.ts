@@ -54,6 +54,46 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishWorkflow', () => {
     expect(section.rounds[0]!.steps.map((step) => [step.key, step.state])).toEqual([['changes', 'done'], ['commit', 'done'], ['close', 'done']])
   })
 
+  it('offers Close without committing as the primary unconfirmed action when only uncertain files remain', () => {
+    const section = MainFinishWorkflow.of(record({
+      startedAt: 10,
+      phase: 'choosing',
+      vcs: 'svn',
+      paths: [],
+      more: 0,
+      uncertainPaths: ['.aidocs/plans/other.md'],
+      uncertainMore: 0,
+    }))!
+    expect(section.badge).toBe('possibly another session')
+    expect(section.summary).toBe("No direct edits of this session remain; 1 file possibly another session's (SVN). Close without committing, or commit through the session's agent.")
+    expect(section.rounds[0]!.steps[0]).toMatchObject({
+      detail: "1 file possibly another session's (SVN)",
+      body: { kind: 'files', paths: [], more: 0, uncertainPaths: ['.aidocs/plans/other.md'], uncertainMore: 0 },
+    })
+    expect(section.actions.map((action) => [action.id, action.label, action.primary, action.confirm ?? null])).toEqual([
+      ['close-session', 'Close without committing', true, null],
+      ['commit-close', 'Commit & close', false, null],
+      ['commit-continue', 'Commit & continue', false, null],
+      ['check-finish', 'Check again', false, null],
+      ['cancel-finish', 'Back to work', false, null],
+    ])
+  })
+
+  it('keeps Commit & close primary and Close session confirmed when confirmed edits remain alongside uncertain files', () => {
+    const section = MainFinishWorkflow.of(record({
+      ...choosing,
+      uncertainPaths: ['gen/out.ts'],
+      uncertainMore: 1,
+    }))!
+    expect(section.badge).toBe('changes to commit')
+    expect(section.rounds[0]!.steps[0]).toMatchObject({
+      detail: "3 changed files, 2 possibly another session's (SVN)",
+      body: { kind: 'files', paths: ['app/a.ts'], more: 2, uncertainPaths: ['gen/out.ts'], uncertainMore: 1 },
+    })
+    expect(section.actions[0]).toMatchObject({ id: 'commit-close', primary: true })
+    expect(section.actions.find((action) => action.id === 'close-session')?.confirm).toContain('History (Ctrl+H)')
+  })
+
   it('is the last section of Session actions and goes with Clear once closed', () => {
     const closed = record({ ...choosing, phase: 'closed', endedAt: 30, result: 'cancelled' })
     expect(SessionWorkflows.sectionsOf(closed, () => null).map((section) => section.workflowId)).toEqual(['main-finish:s1:10'])

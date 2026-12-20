@@ -53,6 +53,21 @@ describe("app-client-ui/renderer/panels/terminal/toolbar/sessionToolbar", () =>
     expect(screen.getByRole("menuitem", { name: "Session properties…" })).toBeTruthy()
   })
 
+  it("draws Draft only when offered, before Actions, pressed while the split holds it", () =>
+  {
+    const onToggle = vi.fn()
+    const { rerender } = render(<SessionToolbar {...propsOf()} />)
+    expect(screen.queryByRole("button", { name: "Draft" })).toBeNull()
+
+    rerender(<SessionToolbar {...propsOf({ draft: { pressed: true, onToggle } })} />)
+    const draft = screen.getByRole("button", { name: "Draft" })
+    const labels = screen.getAllByRole("button").map((button) => button.textContent)
+    expect(labels.indexOf("Draft")).toBe(labels.indexOf("Actions") - 1)
+    expect(draft.getAttribute("aria-pressed")).toBe("true")
+    fireEvent.click(draft)
+    expect(onToggle).toHaveBeenCalledTimes(1)
+  })
+
   it("puts Documents before Manage, tells the menu it opened, and shows rows that arrive while it is open", () =>
   {
     const onOpen = vi.fn()
@@ -81,5 +96,87 @@ describe("app-client-ui/renderer/panels/terminal/toolbar/sessionToolbar", () =>
     rerender(<SessionToolbar {...propsOf({ favorite: { active: true, onToggle } })} />)
     const remove = screen.getByRole("button", { name: "Remove from favorites" })
     expect(remove.getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("hides Waiting chip when waits is absent, shows Waiting (2) with Check now on timers and Cancel actions", () =>
+  {
+    const { rerender } = render(<SessionToolbar {...propsOf()} />)
+    expect(screen.queryByRole("button", { name: "Session waits" })).toBeNull()
+
+    const onCheckNow = vi.fn()
+    const onCancel = vi.fn()
+    const onCancelAll = vi.fn()
+    rerender(
+      <SessionToolbar
+        {...propsOf({
+          waits: {
+            count: 2,
+            degraded: false,
+            items: [
+              { id: "w-ticket", label: "Ticket: o/r#2", detail: "re-run", title: "Ticket: o/r#2", isTimer: false, degraded: false, error: null },
+              { id: "w-timer", label: "Timer: every 30m (1/30)", detail: "next in 14m", title: "Timer", isTimer: true, degraded: false, error: null },
+            ],
+            onCheckNow,
+            onCancel,
+            onCancelAll,
+          },
+        })}
+      />,
+    )
+
+    const chip = screen.getByRole("button", { name: "Session waits" })
+    expect(chip.textContent).toBe("Waiting (2) ▾")
+    expect(chip.className).toContain("jamat-session-toolbar__button--waiting")
+    expect(chip.className).not.toContain("jamat-session-toolbar__button--waiting-degraded")
+
+    press(chip)
+    const checkNowItems = screen.getAllByRole("menuitem", { name: "Check now" })
+    expect(checkNowItems).toHaveLength(1)
+    fireEvent.click(checkNowItems[0]!)
+    expect(onCheckNow).toHaveBeenCalledWith("w-timer")
+
+    press(chip)
+    const cancelItems = screen.getAllByRole("menuitem", { name: "Cancel" })
+    expect(cancelItems).toHaveLength(2)
+    fireEvent.click(cancelItems[0]!)
+    expect(onCancel).toHaveBeenCalledWith("w-ticket")
+
+    press(chip)
+    fireEvent.click(screen.getByRole("menuitem", { name: "Cancel all" }))
+    expect(onCancelAll).toHaveBeenCalledTimes(1)
+  })
+
+  it("renders degraded waits with warning styling and error row, and keeps remote tabs read-only", () =>
+  {
+    render(
+      <SessionToolbar
+        {...propsOf({
+          waits: {
+            count: 1,
+            degraded: true,
+            items: [
+              {
+                id: "w-bad",
+                label: "Ticket: o/r#42",
+                detail: "",
+                title: "Ticket: o/r#42",
+                isTimer: false,
+                degraded: true,
+                error: "Ticket not found (404)",
+              },
+            ],
+          },
+        })}
+      />,
+    )
+
+    const chip = screen.getByRole("button", { name: "Session waits" })
+    expect(chip.className).toContain("jamat-session-toolbar__button--waiting-degraded")
+    press(chip)
+    expect(screen.getByRole("menuitem", { name: "Error: Ticket not found (404)" })).toBeTruthy()
+    expect(screen.queryByRole("menuitem", { name: "Cancel" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Cancel all" })).toBeNull()
+    expect(screen.queryByRole("menuitem", { name: "Check now" })).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Read-only on remote tab" })).toBeTruthy()
   })
 })

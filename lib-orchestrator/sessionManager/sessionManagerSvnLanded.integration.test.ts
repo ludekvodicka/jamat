@@ -1,5 +1,5 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { CommandInvoker } from '../shared/commandInvoker'
@@ -14,7 +14,7 @@ import { createSessionManagerFixture } from './fixtures/sessionManagerFixture'
 describe('lib-orchestrator/sessionManager/sessionManager', () => {
   const { runtime, writable, reconciled, world, clientOf, valueOf, sessionOf, recordsFileOf, seedRecords, recordOf, storedRecord, handleStop } = createSessionManagerFixture()
 
-  it('removes a landed row on its own once its main copy holds the landed revision, whoever updated it', { timeout: 60_000 }, async (runner) => {
+  it('keeps a proven landed row until Close and spawns no svn while idle', { timeout: 60_000 }, async (runner) => {
     const context = await world()
     const repository = join(context.root, 'repository')
     const created = await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repository], cwd: context.root, env: process.env })
@@ -59,17 +59,214 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     await run(owner, ['update'])
     // The clock moves past the 10 s hold-off of the last `holds` read instead of the test waiting it out.
     const realNow = Date.now.bind(Date)
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + LandedRows.holdsRefreshMillisecondsConst)
+    let offset = LandedRows.holdsRefreshMillisecondsConst
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
     onTestFinished(() => clock.mockRestore())
-    await vi.waitFor(() => expect(sessionOf(client, 'landed')).toBeUndefined(), { timeout: 30_000, interval: 250 })
-    expect(removedItself).toEqual(['landed'])
-    expect(storedRecord(context, 'landed')).toBeUndefined()
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 30_000, interval: 250 })
+    expect(removedItself).toEqual([])
+    const provenRow = sessionOf(client, 'landed')
+    expect(provenRow?.actions?.sections.at(-1)?.card).toMatchObject({
+      state: 'landed-proven',
+      primary: { id: 'close-landed', label: 'Close' },
+      more: [expect.objectContaining({ id: 'open-review-readonly', label: 'Open review (read only)' })],
+    })
     for (const sessionId of ['waiting-landed', 'waiting-clean']) {
       expect(storedRecord(context, sessionId)?.svnAction?.stage).toBe('main-update')
       expect(sessionOf(client, sessionId)?.actions?.sections.at(-1)?.actions[0]).toMatchObject({ id: 'update-main', confirmLive: [] })
     }
+    expect(await client.manager.removeSession('waiting-landed')).toMatchObject({ ok: true })
     expect(await client.manager.removeSession('waiting-clean')).toMatchObject({ ok: true })
     expect(sessionOf(client, 'waiting-clean')).toBeUndefined()
+
+    // A retained proven row runs no svn process while idle (I14).
+    const spawns = vi.spyOn(SvnInvoker.prototype, 'run')
+    onTestFinished(() => spawns.mockRestore())
+    const idleBaseline = spawns.mock.calls.length
+    offset += LandedRows.holdsRefreshMillisecondsConst * 2
+    await new Promise((done) => setTimeout(done, 2_500))
+    expect(spawns.mock.calls.length - idleBaseline).toBe(0)
+
+    // The proven row stays until the person presses Close (`removeSession`).
+    expect(sessionOf(client, 'landed')).toBeDefined()
+    expect(await client.manager.removeSession('landed')).toMatchObject({ ok: true })
+    expect(sessionOf(client, 'landed')).toBeUndefined()
+    expect(storedRecord(context, 'landed')).toBeUndefined()
+  })
+
+  it('lands a deleted directory with an excluded-only ignored leftover while keeping an svn:ignore-only file blocked', { timeout: 60_000 }, async (runner) => {
+    const context = await world()
+    const repository = join(context.root, 'repository')
+    const created = await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repository], cwd: context.root, env: process.env })
+    if (created.failure !== null || created.code !== 0) return runner.skip()
+    const svn = new SvnInvoker()
+    const run = async (cwd: string, args: string[]): Promise<string> => {
+      const outcome = await svn.run(cwd, [args[0], '--non-interactive', ...args.slice(1)])
+      expect(outcome.code, outcome.stderr).toBe(0)
+      return outcome.stdout
+    }
+    const owner = join(context.root, 'owner')
+    const worktree = join(context.root, 'worktree')
+    const url = pathToFileURL(repository).href
+    await run(context.root, ['checkout', url, owner])
+    mkdirSync(join(owner, 'App', '.aidocs'), { recursive: true })
+    mkdirSync(join(owner, 'Other', '.aidocs'), { recursive: true })
+    writeFileSync(join(owner, 'App', '.aidocs', 'plan.md'), 'plan\n')
+    writeFileSync(join(owner, 'Other', '.aidocs', 'plan.md'), 'plan\n')
+    await run(owner, ['add', '--', 'App', 'Other'])
+    await run(owner, ['propset', 'svn:ignore', 'temp', '--', 'App/.aidocs'])
+    await run(owner, ['propset', 'svn:ignore', 'temp\nsecret.env', '--', 'Other/.aidocs'])
+    await run(owner, ['commit', '--username', 'fixture', '-m', 'seed', '--', '.'])
+
+    await run(context.root, ['checkout', url, worktree])
+    await run(worktree, ['delete', '--', 'App/.aidocs'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/.aidocs', '--', '.'])
+    await run(worktree, ['delete', '--', 'Other/.aidocs'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete Other/.aidocs', '--', '.'])
+
+    // Main copy holds ignored leftovers in both deleted directories: only App/.aidocs is fully backup-excluded.
+    mkdirSync(join(owner, 'App', '.aidocs', 'temp'), { recursive: true })
+    writeFileSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'), 'disposable\n')
+    mkdirSync(join(owner, 'Other', '.aidocs', 'temp'), { recursive: true })
+    writeFileSync(join(owner, 'Other', '.aidocs', 'temp', 'x.log'), 'disposable\n')
+    writeFileSync(join(owner, 'Other', '.aidocs', 'secret.env'), 'SECRET=1\n')
+    await run(owner, ['update'])
+
+    const root = (await run(owner, ['info', '--show-item', 'repos-root-url', '--', '.'])).trim()
+    seedRecords(context, [
+      recordOf(context, 'excluded-only', {
+        directory: { mode: 'adHoc', path: owner },
+        retiredWorktree: {
+          worktreePath: join(owner, '.worktrees', '014-excluded'), kind: 'svn', revisions: [`${root}:r2`], removedAt: 2_000,
+          ownerDir: owner, landed: [{ repository: root, revision: 2, label: 'receipt' }],
+        },
+      }),
+      recordOf(context, 'svn-ignore-only', {
+        directory: { mode: 'adHoc', path: owner },
+        retiredWorktree: {
+          worktreePath: join(owner, '.worktrees', '015-blocked'), kind: 'svn', revisions: [`${root}:r3`], removedAt: 2_000,
+          ownerDir: owner, landed: [{ repository: root, revision: 3, label: 'receipt' }],
+        },
+      }),
+    ])
+    context.publishDescriptor()
+    const removedItself: string[] = []
+    const client = clientOf(context, {
+      backupExcludesOf: () => ['**/.aidocs/temp'],
+      onRemovedItself: (sessionId) => removedItself.push(sessionId),
+    })
+    await client.start()
+    await writable(client)
+
+    await vi.waitFor(() => expect(sessionOf(client, 'excluded-only')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 20_000, interval: 250 })
+    expect(removedItself).toEqual([])
+    expect(sessionOf(client, 'excluded-only')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/.aidocs', removable: true })
+    expect(existsSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'))).toBe(true)
+
+    await vi.waitFor(() => expect(sessionOf(client, 'svn-ignore-only')?.retiredWorktree?.landing?.local).toMatchObject({
+      path: 'Other/.aidocs',
+      item: 'unversioned',
+      blocker: 'Other/.aidocs/secret.env',
+    }), { timeout: 15_000, interval: 250 })
+    expect(existsSync(join(owner, 'Other', '.aidocs', 'secret.env'))).toBe(true)
+  })
+
+  it('re-proves a blocked leftover once its blocking files are deleted by hand, while idle polls spawn no svn', { timeout: 90_000 }, async (runner) => {
+    const context = await world()
+    const repository = join(context.root, 'repository')
+    const created = await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repository], cwd: context.root, env: process.env })
+    if (created.failure !== null || created.code !== 0) return runner.skip()
+    const svn = new SvnInvoker()
+    const run = async (cwd: string, args: string[]): Promise<string> => {
+      const outcome = await svn.run(cwd, [args[0], '--non-interactive', ...args.slice(1)])
+      expect(outcome.code, outcome.stderr).toBe(0)
+      return outcome.stdout
+    }
+    const owner = join(context.root, 'owner')
+    const worktree = join(context.root, 'worktree')
+    const url = pathToFileURL(repository).href
+    await run(context.root, ['checkout', url, owner])
+    mkdirSync(join(owner, 'App', '.aidocs'), { recursive: true })
+    writeFileSync(join(owner, 'App', '.aidocs', 'plan.md'), 'plan\n')
+    await run(owner, ['add', '--', 'App'])
+    await run(owner, ['propset', 'svn:ignore', 'temp', '--', 'App/.aidocs'])
+    await run(owner, ['commit', '--username', 'fixture', '-m', 'seed', '--', '.'])
+
+    await run(context.root, ['checkout', url, worktree])
+    await run(worktree, ['delete', '--', 'App/.aidocs'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/.aidocs', '--', '.'])
+
+    mkdirSync(join(owner, 'App', '.aidocs', 'temp'), { recursive: true })
+    writeFileSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'), 'disposable\n')
+    writeFileSync(join(owner, 'App', '.aidocs', 'notes.md'), 'first blocker\n')
+    writeFileSync(join(owner, 'App', '.aidocs', 'other.md'), 'second blocker\n')
+    await run(owner, ['update'])
+
+    const root = (await run(owner, ['info', '--show-item', 'repos-root-url', '--', '.'])).trim()
+    const landed = [{ repository: root, revision: 2, label: 'receipt' as const }]
+    seedRecords(context, [
+      recordOf(context, 'landed', {
+        directory: { mode: 'adHoc', path: owner },
+        retiredWorktree: {
+          worktreePath: join(owner, '.worktrees', '014-leftover'), kind: 'svn', revisions: [`${root}:r2`], removedAt: 2_000,
+          ownerDir: owner, landed,
+        },
+      }),
+    ])
+    context.publishDescriptor()
+    const removedItself: string[] = []
+    const client = clientOf(context, {
+      backupExcludesOf: () => ['**/.aidocs/temp'],
+      onRemovedItself: (sessionId) => removedItself.push(sessionId),
+    })
+    const result: WorktreeResultRecord = {
+      actionId: 'leftover-result', action: 'finish', result: 'committed', sessionId: 'landed', title: 'leftover', tag: 'leftover',
+      worktreePath: join(owner, '.worktrees', '014-leftover'), mainCopy: owner, directoryId: null, removal: 'removed',
+      revisions: landed, lines: [], logs: [], notify: null, at: Date.now(), acknowledgedAt: null,
+    }
+    await client.manager.worktreeResultsStore().put(result)
+    const spawns = vi.spyOn(SvnInvoker.prototype, 'run')
+    onTestFinished(() => spawns.mockRestore())
+
+    await client.start()
+    await writable(client)
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/.aidocs/notes.md'), { timeout: 15_000, interval: 200 })
+
+    // Warm up until the negative proof is cached under a non-null stamp (two passes).
+    let warm = false
+    for (let read = 0; read < 10 && !warm; read++) {
+      const before = spawns.mock.calls.length
+      const rows = valueOf(await client.manager.worktreeResults({ tag: 'leftover' })).results
+      expect(rows.map((row) => row.holdsLanded)).toEqual([false])
+      warm = spawns.mock.calls.length === before
+    }
+    expect(warm).toBe(true)
+
+    // Idle worktreeResults polls on a blocked leftover spawn zero svn processes while leftoverBlocker stays disk-only.
+    const idleBaseline = spawns.mock.calls.length
+    for (let read = 0; read < 5; read++) {
+      const rows = valueOf(await client.manager.worktreeResults({ tag: 'leftover' })).results
+      expect(rows.map((row) => row.holdsLanded)).toEqual([false])
+    }
+    expect(spawns.mock.calls.length - idleBaseline).toBe(0)
+
+    // Deleting the first blocker updates the row to the second blocker without an svn write.
+    let offset = LandedRows.holdsRefreshMillisecondsConst
+    const realNow = Date.now.bind(Date)
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    onTestFinished(() => clock.mockRestore())
+    const emitsBefore = client.emits()
+    unlinkSync(join(owner, 'App', '.aidocs', 'notes.md'))
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/.aidocs/other.md'), { timeout: 15_000, interval: 200 })
+    expect(client.emits()).toBeGreaterThan(emitsBefore)
+
+    // Deleting the remaining blocker lets the row become proven and stay with Close while the excluded temp file stays.
+    unlinkSync(join(owner, 'App', '.aidocs', 'other.md'))
+    offset += LandedRows.holdsRefreshMillisecondsConst
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 20_000, interval: 250 })
+    expect(removedItself).toEqual([])
+    expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local).toBeUndefined()
+    expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/.aidocs', removable: true })
+    expect(existsSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'))).toBe(true)
   })
 
   /*

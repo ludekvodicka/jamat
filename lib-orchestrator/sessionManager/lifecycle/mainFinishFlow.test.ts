@@ -335,4 +335,55 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishFlow', () => {
     expect(world.finish).toMatchObject({ phase: 'closed', result: 'ended', note: 'The session ended before its commit was done.' })
     expect(world.calls).not.toContain('stop')
   })
+
+  it('opens choosing with uncertain files named and lets the person close without committing when only uncertain changes remain', async () => {
+    const world = new World()
+    world.reads = [{ ok: true, vcs: 'svn', paths: [], uncertain: ['.aidocs/plans/foreign.md'] }]
+    const flow = flowOf(world)
+    expect(await flow.press('s1')).toEqual({ ok: true, value: { outcome: 'choose' } })
+    expect(world.finish).toEqual({
+      startedAt: 1_000,
+      phase: 'choosing',
+      vcs: 'svn',
+      paths: [],
+      more: 0,
+      uncertainPaths: ['.aidocs/plans/foreign.md'],
+      uncertainMore: 0,
+    })
+    expect(await flow.press('s1', 'close')).toEqual({ ok: true, value: { outcome: 'stopped' } })
+    expect(world.finish).toMatchObject({ phase: 'closed', result: 'closed' })
+    expect(world.calls).toEqual(['read', 'stop', 'remove'])
+  })
+
+  it('returns to choosing with an uncertain-only note after Commit & close leaves only uncertain files, and clears them on Check again', async () => {
+    const world = new World()
+    world.reads = [{ ok: true, vcs: 'svn', paths: ['app/a.ts'], uncertain: ['script.ts'] }]
+    const flow = flowOf(world)
+    await flow.press('s1')
+    await flow.press('s1', 'commit-close')
+    world.reads = [{ ok: true, vcs: 'svn', paths: [], uncertain: ['script.ts'] }]
+    world.activity('working')
+    await flow.tick()
+    world.activity('idle')
+    await flow.tick()
+    world.at += MainFinishFlow.settleMillisecondsConst
+    await flow.tick()
+    expect(world.finish).toEqual({
+      startedAt: 1_000,
+      phase: 'choosing',
+      vcs: 'svn',
+      paths: [],
+      more: 0,
+      uncertainPaths: ['script.ts'],
+      uncertainMore: 0,
+      command: '/commit-svn',
+      sentAt: 1_000,
+      note: 'The commit turn ended. No direct edits of this session remain; 1 file may belong to another session. Close without committing, or commit again.',
+    })
+    // Refreshing into confirmed-only drops stale uncertainPaths cleanly.
+    world.reads = [{ ok: true, vcs: 'svn', paths: ['app/b.ts'], uncertain: [] }]
+    expect(await flow.press('s1', 'check')).toEqual({ ok: true, value: { outcome: 'choose' } })
+    expect(world.finish?.uncertainPaths).toBeUndefined()
+    expect(world.finish?.paths).toEqual(['app/b.ts'])
+  })
 })

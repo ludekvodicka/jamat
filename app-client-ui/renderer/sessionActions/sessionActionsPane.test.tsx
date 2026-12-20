@@ -94,12 +94,12 @@ describe("Session actions", () =>
     workflow.badge = "Ready for validation"
     const syncing = { ...session([section("Finish", true)]), worktreeView: { version: 3 } } as SessionInfo
     const view = render(<SessionActionsPane session={syncing} sessions={store} visible ports={ports} />)
-    expect(screen.queryByRole("region", { name: "Review changes" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Review and publish" })).toBeNull()
     const reviewing = { ...session([workflow]), worktreeView: { version: 4 } } as SessionInfo
     view.rerender(<SessionActionsPane session={reviewing} sessions={store} visible ports={ports} />)
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     expect(screen.queryByText(/This review is outdated/)).toBeNull()
-    expect(within(screen.getByRole("region", { name: "Review changes" })).getByText("Ready for validation")).toBeVisible()
+    expect(within(screen.getByRole("region", { name: "Review and publish" })).getByText("Ready for validation")).toBeVisible()
     view.rerender(<SessionActionsPane session={{ ...reviewing, worktreeView: { ...reviewing.worktreeView!, version: 5 } }} sessions={store} visible ports={ports} />)
     expect(screen.getByText(/This review is outdated/)).toBeTruthy()
     expect(screen.getByRole("button", { name: "Commit & merge" })).toBeDisabled()
@@ -387,7 +387,7 @@ describe("Session actions", () =>
     render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
     expect(await screen.findByText("No [Project] prefix")).toBeTruthy()
     expect(screen.getByText("Chat opening")).toBeTruthy()
-    expect(screen.getByText("Source: agent-proposal")).toBeTruthy()
+    expect(screen.getByText("Proposed by the worker")).toBeTruthy()
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     expect(screen.queryByRole("checkbox", { name: "I checked this message" })).toBeNull()
   })
@@ -456,7 +456,7 @@ describe("Session actions", () =>
     fireEvent.click(screen.getByLabelText("Include b.txt"))
     await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))))
     expect(ports.press).toHaveBeenCalledWith(workflow.actions[0], {}, { selection: ["Q:/work/a.txt"], message: "Fix selection", messageSource: "unknown", acknowledgedFindings: [] })
-    expect(screen.queryByRole("region", { name: "Review changes" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Review and publish" })).toBeNull()
     expect(bridge.versioning.runCommit).not.toHaveBeenCalled()
     vi.mocked(ports.press).mockClear()
     fireEvent.click(screen.getByRole("button", { name: "Discard" }))
@@ -474,9 +474,10 @@ describe("Session actions", () =>
     workflow.actions = [workflow.actions[0], keep, ...workflow.actions.slice(1)]
     const primary = vi.fn()
     render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} onPrimaryAction={primary} />)
-    await waitFor(() => expect(screen.getByRole("button", { name: "Publish, keep worktree" })).toBeEnabled())
+    await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     await waitFor(() => expect(primary).toHaveBeenLastCalledWith(expect.objectContaining({ label: "Commit & merge" })))
-    await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Publish, keep worktree" }))))
+    fireEvent.click(screen.getByRole("button", { name: "More publish options" }))
+    await act(() => Promise.resolve(fireEvent.click(screen.getByRole("menuitem", { name: /Publish, keep worktree/ }))))
     expect(ports.press).toHaveBeenCalledWith(expect.objectContaining(keep), { keepWorktree: true }, { selection: ["Q:/work/a.txt", "Q:/work/b.txt"], message: "Fix selection",
       messageSource: "unknown", acknowledgedFindings: [] })
   })
@@ -588,7 +589,7 @@ describe("Session actions", () =>
     expect(screen.getByRole("button", { name: "Setup" })).toBeTruthy()
     expect(screen.queryByRole("textbox")).toBeNull()
     expect(ports.press).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }))
     expect(screen.getByRole("textbox")).toBe(editor)
     expect(editor).toHaveValue("Only the reviewed file")
     expect(screen.getByLabelText("Include b.txt")).not.toBeChecked()
@@ -596,7 +597,7 @@ describe("Session actions", () =>
     expect(bridge.versioning.runCommit).not.toHaveBeenCalled()
     fireEvent.keyDown(editor, { key: "Escape" })
     expect(screen.queryByRole("textbox")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }))
     fireEvent.keyDown(screen.getByRole("region", { name: "Session actions" }), { key: "Escape" })
     expect(screen.queryByRole("textbox")).toBeNull()
     view.rerender(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
@@ -714,12 +715,12 @@ describe("Session actions", () =>
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))
     await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
-    const review = screen.getByRole("region", { name: "Review changes" })
+    const review = screen.getByRole("region", { name: "Review and publish" })
     expect(within(review).getByText("Commit & merge: sent, Jamat works on it")).toBeTruthy()
     expect(screen.getByRole("button", { name: "Commit & merge" })).toBeDisabled()
     expect(screen.getByRole("textbox")).toHaveValue("Fix selection")
     await act(() => Promise.resolve(settle({ kind: "refused", sentence: "The selected content changed. Review again." })))
-    expect(screen.getByRole("region", { name: "Review changes" })).toBeVisible()
+    expect(screen.getByRole("region", { name: "Review and publish" })).toBeVisible()
     expect(within(review).getByRole("alert")).toHaveTextContent("The selected content changed. Review again.")
     expect(screen.getByRole("textbox")).toHaveValue("Fix selection")
   })
@@ -731,7 +732,7 @@ describe("Session actions", () =>
     const view = render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Review changes" })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Review and publish" })).toBeNull())
     expect(screen.getByRole("group", { name: "Command agreement" })).toHaveTextContent("pnpm install")
 
     view.unmount()
@@ -740,7 +741,7 @@ describe("Session actions", () =>
     render(<SessionActionsPane session={session([second.workflow])} sessions={store} visible ports={{ ...ports, press: donePress }} />)
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))
-    await waitFor(() => expect(screen.queryByRole("region", { name: "Review changes" })).toBeNull())
+    await waitFor(() => expect(screen.queryByRole("region", { name: "Review and publish" })).toBeNull())
   })
 
   it("draws Review changes in one row with the presses of its step", async () =>
@@ -750,7 +751,7 @@ describe("Session actions", () =>
     render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
     fireEvent.click(await screen.findByRole("button", { name: "Back to Session actions" }))
     const group = screen.getByRole("group", { name: "Changes actions" })
-    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Review changes", "Discard", "Keep", "Recheck local changes"])
+    expect(within(group).getAllByRole("button").map((button) => button.textContent)).toEqual(["Review and publish", "Discard", "Keep", "Recheck local changes"])
   })
 
   // Worker-agent 033: after Publish the step still asked for validation with its warning glyph until the record moved.
@@ -764,12 +765,12 @@ describe("Session actions", () =>
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))
     await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
-    expect(screen.getByRole("region", { name: "Review changes" })).toBeVisible()
+    expect(screen.getByRole("region", { name: "Review and publish" })).toBeVisible()
     // The press answers only after the whole drive: a snapshot leaving the review step closes it immediately.
     const removing = { ...workflow, rounds: [{ ...workflow.rounds[0], steps: [{ ...workflow.rounds[0].steps[0], state: "done" as const, body: undefined },
       { key: "1:remove", title: "Remove the worktree", detail: "Counting the files to delete", state: "running" as const, startedAt: null, endedAt: null, target: { kind: "none" as const } }] }] }
     rerender(<SessionActionsPane session={session([removing])} sessions={store} visible ports={{ ...ports, press }} />)
-    expect(screen.queryByRole("region", { name: "Review changes" })).toBeNull()
+    expect(screen.queryByRole("region", { name: "Review and publish" })).toBeNull()
     const steps = container.querySelectorAll(".workflow__step")
     expect(steps[1]).toHaveTextContent("Counting the files to delete")
     expect(container.textContent).not.toContain("sent, Jamat works on it")
@@ -779,7 +780,7 @@ describe("Session actions", () =>
     expect(screen.getByRole("button", { name: "Recheck local changes" })).toBeEnabled()
 
     // Dismissing with Escape while a Publish press is still running draws the waiting step as running in history.
-    fireEvent.click(screen.getByRole("button", { name: "Review changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Review and publish" }))
     await waitFor(() => expect(screen.getByRole("button", { name: "Commit & merge" })).toBeEnabled())
     fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))
     await waitFor(() => expect(press).toHaveBeenCalledTimes(2))
@@ -788,7 +789,7 @@ describe("Session actions", () =>
     expect(step.getAttribute("data-state")).toBe("running")
     expect(step).toHaveTextContent("Commit & merge: sent, Jamat works on it")
     expect(screen.queryByRole("group", { name: "Changes actions" })).toBeNull()
-    expect(screen.getByRole("button", { name: "Review changes" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Review and publish" })).toBeDisabled()
     await act(() => Promise.resolve(settle({ kind: "done" })))
   })
 
@@ -807,7 +808,7 @@ describe("Session actions", () =>
     expect(screen.getByText("Changed during update. Review again: a.txt")).toBeTruthy()
     view.rerender(<SessionActionsPane session={session([{ ...next, open: false, actions: [] }])} sessions={store} visible ports={ports} />)
     expect(screen.queryByRole("textbox")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Review changes" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Review and publish" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Commit & merge" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Changes" })).toBeNull()
   })
@@ -824,6 +825,49 @@ describe("Session actions", () =>
   {
     expect(() => StepBody({ body: { kind: "unknown" } as unknown as SessionWorkflowBody, sessionId: "s1", title: "X", visible: true,
       ports, conflicts: ports.conflicts })).toThrow("Unknown step body")
+  })
+
+  it("renders possibly-another-session files in a main-copy Finish and lets Close without committing run directly", async () =>
+  {
+    const press = vi.fn<WorkflowPorts["press"]>(() => Promise.resolve({ kind: "done" }))
+    const workflow: SessionWorkflowInfo = {
+      kind: "main-finish",
+      workflowId: "main-finish:s1:10",
+      title: "Finish of 195",
+      badge: "possibly another session",
+      summary: "No direct edits of this session remain; 1 file possibly another session's (SVN). Close without committing, or commit through the session's agent.",
+      open: true,
+      startedAt: 10,
+      rounds: [{
+        title: "Finish",
+        steps: [{
+          key: "changes",
+          title: "Changes of this session",
+          detail: "1 file possibly another session's (SVN)",
+          state: "waits",
+          startedAt: 10,
+          endedAt: null,
+          target: { kind: "none" },
+          body: { kind: "files", paths: [], more: 0, uncertainPaths: [".aidocs/plans/other.md"], uncertainMore: 0 },
+        }],
+      }],
+      actions: [
+        { id: "close-session", label: "Close without committing", primary: true, place: "step",
+          command: { operation: "sessions.finishMain", body: { mainChoice: "close" } } },
+        { id: "commit-close", label: "Commit & close", primary: false, place: "step",
+          command: { operation: "sessions.finishMain", body: { mainChoice: "commit-close" } } },
+      ],
+    }
+    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={{ ...ports, press }} />)
+    expect(screen.queryByRole("list", { name: "Changed files" })).toBeNull()
+    expect(screen.getByText("Possibly another session's (matched by command or time)")).toBeTruthy()
+    expect(within(screen.getByRole("list", { name: "Possibly another session's files" })).getAllByRole("listitem").map((item) => item.textContent))
+      .toEqual([".aidocs/plans/other.md"])
+    const closeButton = screen.getByRole("button", { name: "Close without committing" })
+    expect(closeButton.className).toContain("workflow__action--primary")
+    expect(closeButton.className).not.toContain("session-actions__danger")
+    await act(() => Promise.resolve(fireEvent.click(closeButton)))
+    expect(press).toHaveBeenCalledWith(expect.objectContaining({ id: "close-session" }), {}, undefined)
   })
 
   it("keeps Later waiting, folds the presses into its line until Show brings them back, sends exactly the displayed live IDs, and redraws a changed list inline", async () =>
@@ -945,9 +989,9 @@ it("shows the findings and the source of an agent repository message as hints th
   const app = (await screen.findByLabelText("Commit message j12 (.)")).closest(".session-actions__repository") as HTMLElement
   await waitFor(() => expect(within(app).getByText("Chat opening")).toBeTruthy())
   expect(within(app).getByText("No [Project] prefix")).toBeTruthy()
-  expect(within(app).getByText("Source: agent-proposal")).toBeTruthy()
+  expect(within(app).getByText("Proposed by the worker")).toBeTruthy()
   const ea = screen.getByLabelText("Commit message j12 (lib/ea)").closest(".session-actions__repository") as HTMLElement
-  expect(within(ea).getByText("Source: person-local")).toBeTruthy()
+  expect(within(ea).getByText("Written by you")).toBeTruthy()
   expect(screen.queryByLabelText(/^I checked this/)).toBeNull()
   const button = screen.getByRole("button", { name: "Commit & merge" })
   await waitFor(() => expect(button).toBeEnabled())
@@ -1034,9 +1078,10 @@ it("places each repository message open inside its group above its files, allows
   expect(within(appGroup).queryByText("a.txt")).toBeNull()
   fireEvent.click(within(appGroup).getByRole("button", { name: "▸ Files (1)" }))
   expect(within(appGroup).getByText("a.txt")).toBeInTheDocument()
-  // Action notes live in button tooltips rather than an inline list in the review bar.
-  expect(screen.getByRole("button", { name: "Recheck local changes" })).toHaveAttribute("title", "Only after you edit files in the worktree")
-  expect(screen.getByRole("button", { name: "Update and prepare again" })).toHaveAttribute("title", "Only to take newer repository changes first")
+  // Secondary review tools move to More; their notes show in the menu rather than an inline list.
+  fireEvent.click(screen.getByRole("button", { name: "More ▾" }))
+  expect(screen.getByRole("menuitem", { name: /Recheck local changes/ })).toHaveAttribute("title", "Only after you edit files in the worktree")
+  expect(screen.getByRole("menuitem", { name: /Update and prepare again/ })).toHaveAttribute("title", "Only to take newer repository changes first")
   expect(view.container.querySelector(".session-actions__review .workflow__action-notes")).toBeNull()
 })
 
@@ -1083,7 +1128,8 @@ it("shows messageRequest on a single-repository empty review without locking the
   render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={ports} />)
 
   await waitFor(() => expect(screen.getByText(/Jamat asks the worker for the commit message when the worker is idle/)).toBeTruthy())
-  expect(screen.getByRole("textbox")).toBeEnabled()
+  // The field is disabled until the file list finishes loading; under load the request text can show first.
+  await waitFor(() => expect(screen.getByRole("textbox")).toBeEnabled())
   await act(() =>
   {
     f.changeDraft({ message: "[app] Ready proposal", messageSource: "agent-proposal", proposedByAgent: true, messageFindings: [] })
@@ -1143,7 +1189,7 @@ it("shows the conflict and refuses Publish when a queued repository edit is refu
   fireEvent.change(screen.getByLabelText("Commit message front (front)"), { target: { value: "[front] Local edit" } })
   expect(f.edit).not.toHaveBeenCalled()
   await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Commit & merge" }))))
-  expect(await within(screen.getByRole("region", { name: "Review changes" })).findByText("The shared review changed. Read the source selection and message again.")).toBeTruthy()
+  expect(await within(screen.getByRole("region", { name: "Review and publish" })).findByText("The shared review changed. Read the source selection and message again.")).toBeTruthy()
   expect(screen.getByText("Compare source message")).toBeTruthy()
   expect(press).not.toHaveBeenCalled()
 })
@@ -1256,10 +1302,11 @@ it("shows Back to work and Open in VS Code in the review tools row, presses them
   await waitFor(() => expect(screen.getByRole("button", { name: "Publish verified changes" })).toBeEnabled())
   const tools = view.container.querySelector(".session-actions__review-tools") as HTMLElement
   expect(within(tools).getByRole("button", { name: "Back to work" })).toBeEnabled()
-  expect(within(tools).getByRole("button", { name: "Open in VS Code" })).toBeEnabled()
-  await act(() => Promise.resolve(fireEvent.click(within(tools).getByRole("button", { name: "Open in VS Code" }))))
+  fireEvent.click(within(tools).getByRole("button", { name: "More ▾" }))
+  expect(within(tools).getByRole("menuitem", { name: "Open in VS Code" })).toBeEnabled()
+  await act(() => Promise.resolve(fireEvent.click(within(tools).getByRole("menuitem", { name: "Open in VS Code" }))))
   expect(press).toHaveBeenCalledWith(expect.objectContaining({ id: "open-in-vscode", label: "Open in VS Code" }), {}, undefined)
-  expect(within(screen.getByRole("region", { name: "Review changes" })).getByRole("alert"))
+  expect(within(screen.getByRole("region", { name: "Review and publish" })).getByRole("alert"))
     .toHaveTextContent("VS Code is not installed on this computer.")
   await act(() => Promise.resolve(fireEvent.click(within(tools).getByRole("button", { name: "Back to work" }))))
   expect(press).toHaveBeenCalledWith(expect.objectContaining({ id: "back-to-work", label: "Back to work",
@@ -1398,5 +1445,202 @@ describe("Session actions follow the end", () =>
     await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("a claude task is resolving it"))
     view.rerender(<SessionActionsPane session={session([failed])} sessions={store} visible ports={ports} />)
     expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("renders the four Solve-with-agent helper answers in Session actions while a Finish still waits (Proposal 5 A)", () =>
+  {
+    const workflow: SessionWorkflowInfo = {
+      ...section("Finish", true),
+      badge: "checks failed",
+      helperResult: {
+        taskId: "helper-1",
+        cause: "Lint failed on unused import",
+        changed: "Removed unused import in src/a.ts",
+        nextPress: "Press Try again",
+        avoidance: "Run lint in pre-commit",
+      },
+    }
+    render(<SessionActionsPane session={session([workflow])} sessions={store} visible ports={ports} />)
+    const findings = screen.getByRole("region", { name: "Helper findings" })
+    expect(findings).toHaveTextContent("Lint failed on unused import")
+    expect(findings).toHaveTextContent("Removed unused import in src/a.ts")
+    expect(findings).toHaveTextContent("Press Try again")
+    expect(findings).toHaveTextContent("Run lint in pre-commit")
+  })
+
+  it("shows detected worktree holders and dispatches Stop these programs and try again with the exact listed PIDs", async () =>
+  {
+    vi.mocked(ports.press).mockReset().mockResolvedValue({ kind: "done" })
+    const stopHolders = [{ pid: 4100, startedAt: 1_765_739_112_000 }]
+    const blocked: SessionWorkflowInfo = {
+      ...section("Finish", true),
+      kind: "finish",
+      badge: "Changes published; worktree removal is blocked",
+      summary: "Waits for you: REMOVAL BLOCKED (EBUSY)",
+      actions: [
+        { id: "stop-holders", label: "Stop these programs and try again", primary: true, place: "step", stopHolders },
+        { id: "finish-again", label: "Try again", primary: false, place: "step" },
+      ],
+      rounds: [{
+        title: "Finish",
+        steps: [{
+          key: "1:removing",
+          title: "Remove the worktree",
+          detail: "REMOVAL BLOCKED (EBUSY)",
+          state: "waits",
+          startedAt: 1,
+          endedAt: 2,
+          target: { kind: "none" },
+          body: {
+            kind: "holders",
+            processes: [{ pid: 4100, name: "electron.exe", startedAt: 1_765_739_112_000, reasons: ["executable", "command-line"] }],
+          },
+        }],
+      }],
+    }
+
+    render(<SessionActionsPane session={session([blocked])} sessions={store} visible ports={ports} />)
+    const list = screen.getByRole("list", { name: "Programs holding the worktree" })
+    expect(list.textContent).toContain("electron.exe")
+    expect(list.textContent).toContain("PID 4100")
+    expect(list.textContent).toContain("started 2025-12-14 19:05:12 UTC")
+    expect(list.textContent).toContain("executable inside, command line names the worktree")
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop these programs and try again" }))
+    await waitFor(() => expect(ports.press).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "stop-holders", stopHolders }),
+      {},
+      undefined,
+    ))
+  })
+
+  it("ignores a second quick press on Solve with agent while the helper terminal starts and shows progress", async () =>
+  {
+    let settle!: (answer: { kind: "done" }) => void
+    const press = vi.fn<WorkflowPorts["press"]>(() => new Promise((resolve) => { settle = resolve }))
+    const waiting: SessionWorkflowInfo = {
+      ...section("Finish", true),
+      badge: "checks failed",
+      actions: [
+        { id: "finish-again", label: "Retry checks", primary: true, place: "step" },
+        { id: "solve-with-agent", label: "Solve with agent", primary: false, place: "step" },
+      ],
+      rounds: [{
+        title: "Finish",
+        steps: [{ key: "1:check:tests", title: "tests", detail: "check failed", state: "waits", startedAt: 1, endedAt: 2, target: { kind: "none" } }],
+      }],
+    }
+    render(<SessionActionsPane session={session([waiting])} sessions={store} visible ports={{ ...ports, press }} />)
+    const button = screen.getByRole("button", { name: "Solve with agent" })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(press).toHaveBeenCalledTimes(1)
+    expect(button).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("Solve with agent: sent, Jamat works on it")
+    fireEvent.click(button)
+    expect(press).toHaveBeenCalledTimes(1)
+    await act(() => Promise.resolve(settle({ kind: "done" })))
+    expect(button).toBeEnabled()
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
+  it("draws StateCard when section.card is present, folds steps, and keeps button spinning until card state changes or refusal arrives (WS-UI-06)", async () =>
+  {
+    const press = vi.fn<WorkflowPorts["press"]>(async () => ({ kind: "done" }))
+    const cardSection: SessionWorkflowInfo = {
+      ...section("Finish", true),
+      badge: "checks failed",
+      rounds: [{
+        title: "Finish",
+        steps: [
+          { key: "1:update", title: "svn update", detail: "ok", state: "done", startedAt: 1, endedAt: 2, target: { kind: "none" } },
+          { key: "1:check", title: "lint", detail: "failed", state: "waits", startedAt: 2, endedAt: 3, target: { kind: "none" } },
+        ],
+      }],
+      actions: [],
+      card: {
+        state: "checks-failed",
+        who: "you",
+        title: "Checks failed",
+        happened: "Check lint failed.",
+        why: "Finish publishes only changes whose checks pass.",
+        primary: { id: "solve-with-agent", label: "Fix with helper", primary: true, localOnly: true },
+        alternatives: [{ id: "finish-again", label: "Run checks again", primary: false, place: "step" }],
+        more: [{ id: "keep", label: "Keep worktree", primary: false }],
+        chip: { who: "you", state: "checks failed", primary: "Fix with helper" },
+      },
+    }
+    const { container, rerender } = render(<SessionActionsPane session={session([cardSection])} sessions={store} visible ports={{ ...ports, press }} />)
+    expect(container.querySelector('[data-wt-card="checks-failed"]')).not.toBeNull()
+    expect(screen.getByRole("button", { name: "Show steps (2)" })).toBeTruthy()
+    expect(container.textContent).not.toContain("sent, Jamat works on it")
+
+    const retry = screen.getByRole("button", { name: "Run checks again" })
+    await act(async () => { fireEvent.click(retry) })
+    expect(press).toHaveBeenCalledTimes(1)
+    // Spinner stays active and sibling buttons disabled while card.state is still checks-failed.
+    expect(retry.getAttribute("aria-busy")).toBe("true")
+    expect(screen.getByRole("button", { name: "Fix with helper" })).toBeDisabled()
+
+    // Once card.state moves to checking, spinner clears and the new card renders.
+    const checkingSection: SessionWorkflowInfo = {
+      ...cardSection,
+      card: {
+        state: "checking",
+        who: "jamat",
+        title: "Running checks",
+        happened: "Running check lint (1 of 1).",
+        why: "Finish opens review once checks pass.",
+        primary: null,
+        alternatives: [],
+        more: [],
+        chip: { who: "jamat", state: "checking" },
+      },
+    }
+    rerender(<SessionActionsPane session={session([checkingSection])} sessions={store} visible ports={{ ...ports, press }} />)
+    expect(container.querySelector('[data-wt-card="checking"]')).not.toBeNull()
+    expect(container.querySelector(".state-card__spinner")).toBeNull()
+
+    // Refusal clears spinner immediately and renders inline alert.
+    const refusingPress = vi.fn<WorkflowPorts["press"]>(async () => ({ kind: "refused", sentence: "Worktree busy" }))
+    rerender(<SessionActionsPane session={session([cardSection])} sessions={store} visible ports={{ ...ports, press: refusingPress }} />)
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run checks again" })) })
+    expect(screen.getByRole("alert")).toHaveTextContent("Worktree busy")
+    expect(screen.getByRole("button", { name: "Run checks again" })).toBeEnabled()
+  })
+
+  it("renders publish split face, disabled unavailable ending with reason, stale Reload review, and Ctrl+Enter agreement (U14, V34c)", async () =>
+  {
+    const f = reviewFixture({
+      identity: { worktree: "312", attempt: "2", base: 2704, fingerprint: "fp", repositories: [] },
+      stale: true,
+    })
+    f.workflow.actions = [
+      { id: "finish-again", label: "Publish and remove worktree", primary: true, place: "step", requiresCommit: true, ending: "remove" },
+      { id: "finish-again", label: "Publish, continue in main copy", primary: false, place: "step", requiresCommit: true, ending: "continue",
+        disabledReason: "Main copy has local changes" },
+      { id: "finish-again", label: "Publish, keep worktree", primary: false, place: "step", requiresCommit: true, ending: "keep", keepWorktree: true },
+    ]
+    const press = vi.fn<WorkflowPorts["press"]>(() => Promise.resolve({ kind: "done" }))
+    render(<SessionActionsPane session={session([f.workflow])} sessions={store} visible ports={{ ...ports, press }} />)
+    await screen.findByText("Worktree 312, attempt 2, base r2704, 2 files")
+
+    // Stale draft disables the split button face and offers Reload review.
+    expect(screen.getByRole("button", { name: "Publish and remove worktree" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reload review" })).toBeEnabled()
+
+    // Open split menu: unavailable Continue in main copy is disabled with its reason.
+    fireEvent.click(screen.getByRole("button", { name: "More publish options" }))
+    const disabledContinue = screen.getByRole("menuitem", { name: /Publish, continue in main copy/ })
+    expect(disabledContinue).toBeDisabled()
+    expect(disabledContinue.textContent).toContain("Main copy has local changes")
+
+    // Reloading a fresh (non-stale) draft enables the face and Ctrl+Enter sends ending: 'remove' (V34c).
+    f.changeDraft({ stale: undefined })
+    fireEvent.click(screen.getByRole("button", { name: "Reload review" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Publish and remove worktree" })).toBeEnabled())
+    fireEvent.keyDown(screen.getByRole("region", { name: "Review and publish" }), { key: "Enter", ctrlKey: true })
+    await waitFor(() => expect(press).toHaveBeenCalledTimes(1))
+    expect(press).toHaveBeenCalledWith(expect.objectContaining({ ending: "remove" }), { ending: "remove" }, expect.anything())
   })
 })

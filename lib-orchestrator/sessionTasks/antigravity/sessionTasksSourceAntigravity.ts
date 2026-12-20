@@ -11,6 +11,7 @@ import type {
   SessionSubagentState,
   SessionTaskParentState,
 } from '../sessionTasksApi.types'
+import { AntigravitySubagentSettle } from './antigravitySubagentSettle'
 
 export interface AntigravitySubagentFacts {
   agentType: string
@@ -113,21 +114,17 @@ export class SessionTasksSourceAntigravity {
         || ref.mtimeMs
       let model: string | null = null
       let step: string | null = null
-      let settled: { state: 'done' | 'failed'; at: number } | null = null
+      const settle = new AntigravitySubagentSettle(ref.subagentId)
       for (const row of tailRecords) {
+        settle.apply(row, SessionTasksSourceAntigravity.timeOf(row['created_at']) ?? ref.mtimeMs)
         if (row['type'] !== 'PLANNER_RESPONSE') continue
         if (typeof row['model'] === 'string' && row['model'].length > 0) model = row['model']
-        const at = SessionTasksSourceAntigravity.timeOf(row['created_at']) ?? ref.mtimeMs
         const toolCalls = Array.isArray(row['tool_calls']) ? row['tool_calls'] : []
-        if (toolCalls.length > 0) {
-          const last = JsonShape.record(toolCalls.at(-1))
-          step = last ? SessionTasksSourceAntigravity.toolSummaryOf(last) : step
-          settled = null
-        }
-        else if (typeof row['content'] === 'string' && row['content'].trim().length > 0 && row['status'] === 'DONE') {
-          settled = { state: 'done', at }
-        }
+        const last = toolCalls.length > 0 ? JsonShape.record(toolCalls.at(-1)) : null
+        if (last) step = SessionTasksSourceAntigravity.toolSummaryOf(last)
       }
+      const settledAt = settle.settledAt()
+      const settled = settledAt === null ? null : { state: 'done' as const, at: settledAt }
       const facts: AntigravitySubagentFacts = {
         agentType: ref.thread?.nickname || 'subagent',
         description: SessionTasksSourceAntigravity.oneLine(prompt ?? ref.thread?.nickname ?? ref.subagentId),

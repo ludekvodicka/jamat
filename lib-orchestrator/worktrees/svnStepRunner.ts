@@ -69,7 +69,6 @@ export class SvnStepRunner {
         }
       }
       catch (error) { output(`svn ${kind} preparation failed: ${ErrorText.of(error)}\n`); throw error }
-      if (options.preface !== undefined) output(options.preface)
       // The command adapter owns the writer marker after its read-only preflight; this runner owns the journal and root lease.
       const outcome = await this.deps.svn.run(cwd, args, { trackClose: true, signal: options.signal, timeoutMs: options.timeoutMs,
         retain: { tailBytes: 1024 * 1024 }, onStdout: output, onStderr: output, onSpawn: () => { spawned = true } }).catch((error: unknown) => {
@@ -87,6 +86,7 @@ export class SvnStepRunner {
       if (!text) output(result.output)
       return result
     }, this.deps.changed, { phase: options.phase ?? (kind === 'checkout' ? 'before' : 'after'), scriptId: 'svn', durable: true,
+      preface: options.preface,
       commands: [`svn ${args.join(' ')}`], recordStart: (record, startedAt) => {
         const state = record.worktreeLifecycle ?? WorktreeLifecycleMigration.fromOld(record)
         if (state === null) throw new Error('An SVN step requires a worktree record')
@@ -173,7 +173,7 @@ export class SvnStepRunner {
   }
 
   private static diagnosis(entry: SvnStepJournalEntry): string {
-    const reason = entry.outcome === 'auth' ? 'svn sign-in needed' : `svn ${entry.outcome}`
+    const reason = entry.outcome === 'auth' || entry.outcome === 'forbidden' ? 'svn sign-in needed' : `svn ${entry.outcome}`
     return `Stopped after two identical failures: ${reason}. Log: ${entry.logPath ?? 'unavailable'}\n${entry.output ?? ''}`
   }
 }

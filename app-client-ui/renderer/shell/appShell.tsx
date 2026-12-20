@@ -60,6 +60,7 @@ import type { LauncherBinding } from "../overlays/launcher/launcherBinding"
 import {
   type LauncherIntent,
   LauncherIntentStore,
+  type LauncherPrefill,
 } from "../overlays/launcher/launcherIntentStore"
 import { LauncherOverlay } from "../overlays/launcher/launcherOverlay"
 import { RemarkableOverlay } from "../overlays/remarkable/remarkableOverlay"
@@ -78,6 +79,8 @@ import type { TerminalSplitPinsStore } from "../panels/terminal/split/useTermina
 import { WelcomePanel } from "../panels/welcomePanel"
 import { SessionOperations } from "./sessionOperations"
 import { WorkspacePanels } from "./workspacePanels"
+import { PromptDraftCaret } from "../panels/terminal/draft/promptDraftPane"
+import { ProjectTodosCaret } from "../projectTodos/projectTodosPanel"
 import { WorkspaceChannels } from "./workspaceChannels"
 import { SessionFinishRequests } from "../sessions/sessionFinishRequests"
 import {
@@ -508,7 +511,7 @@ function WorkspaceShell(props: WorkspaceShellProps): React.JSX.Element
           return
         if (event.target instanceof Element && event.target.closest("[role=\"menu\"], [role=\"dialog\"]"))
           return
-        if (!(event.target instanceof Element) || !event.target.closest(".file-viewer, .task-pane, .project-todos--pane"))
+        if (!(event.target instanceof Element) || !event.target.closest(".file-viewer, .task-pane, .project-todos--pane, .prompt-draft"))
           return
         // A search, an open task or a typed text in the pane takes this Escape for itself.
         if (event.target.closest("[data-file-search-open=\"true\"], [data-own-escape=\"true\"]"))
@@ -1135,6 +1138,10 @@ class AppShellComposition
       retrySetup: (sessionId, acknowledgeSetup) =>
         AppControl.sessionsDone("sessions.retrySetup", { session: AppControl.sessionOf(sessionId), ...(acknowledgeSetup === undefined ? {} : { acknowledgeSetup: acknowledgeSetup }) }),
       adoptOrphan: (runtimeSessionId) => AppControl.sessionsDone("sessions.adoptOrphan", { runtimeSessionId: runtimeSessionId }),
+      setSessionParent: (sessionId, parent) => AppControl.sessionsDone("sessions.parent", {
+        session: AppControl.sessionOf(sessionId),
+        parent,
+      }),
       updateMain: (sessionId, confirmLive) => AppControl.sessions("sessions.updateMain", {
         session: AppControl.sessionOf(sessionId), ...(confirmLive === undefined ? {} : { confirmLive: [...confirmLive] }),
       }),
@@ -1275,7 +1282,9 @@ class AppShellComposition
   /**
    * Creation commands collect the new session's settings. A fork pins the source conversation
    * as the selected row in Continue/Fork; a reference attaches the clicked session so the new
-   * session starts with an initial prompt pointing at it.
+   * session starts with an initial prompt pointing at it; a link names it as the new session's
+   * parent. Every card also opens holding the clicked session's account and, when that session runs
+   * in a worktree, that worktree as the place the new one starts.
    */
   private static launchBeside(
     sessions: SnapshotStore<SessionsSnapshot>,
@@ -1283,7 +1292,7 @@ class AppShellComposition
     intents: LauncherIntentStore,
     launcherCommands: LateBoundCommandPort<void>,
     arg: { sessionId?: string } | undefined,
-    options: { agentId: SessionAgentId | null; act: "fork" | "reference" | null },
+    options: { agentId: SessionAgentId | null; act: "fork" | "reference" | "link" | null },
   ): void
   {
     const info = SessionOperations.sessionInfoOf(
@@ -1294,33 +1303,52 @@ class AppShellComposition
     // to open somewhere: a session with none is one the control API founded without a directory.
     if (binding === null) return
     const agentId = options.agentId ?? info.agent?.agentId ?? null
+    // The account belongs to the session's own agent; another agent's card picks its own default.
+    const accountId = agentId !== null && agentId === info.agent?.agentId ? info.agent.accountId : undefined
+    // A worktree waiting to be removed is about to go, so nothing new is started in it.
+    const worktreePath = info.worktree !== undefined && info.worktree.cleanup?.phase !== "pending"
+      ? SessionFolder.ofWorktreeStart(info.worktree) : undefined
     AppShellComposition.launch(intents, launcherCommands, {
       prefill: {
         binding,
         name: info.titleParts.name,
         ...(agentId === null ? {} : { agentId }),
-        ...(options.act === "fork"
-          ? {
-              session: {
-                mode: "fork",
-                sessionId: info.sessionId,
-                agentId: info.agent?.agentId ?? null,
-                nativeSessionId: info.agent?.nativeSessionId ?? null,
-                number: info.titleParts.number,
-                title: info.title,
-                tabTitle: info.tabTitle,
-              },
-            }
-          : options.act === "reference"
-            ? {
-                reference: {
-                  sessionId: info.sessionId,
-                  title: info.title,
-                },
-              }
-            : {}),
+        ...(accountId === undefined ? {} : { accountId }),
+        ...(worktreePath === undefined ? {} : { worktreePath }),
+        ...AppShellComposition.actPrefillOf(info, options.act),
       },
     })
+  }
+
+  /** What the act adds to the card: the session acted on, referenced, or linked under. */
+  private static actPrefillOf(info: SessionInfo, act: "fork" | "reference" | "link" | null): Partial<LauncherPrefill>
+  {
+    if (act === null) return {}
+    else if (act === "fork")
+      return {
+        session: {
+          mode: "fork",
+          sessionId: info.sessionId,
+          agentId: info.agent?.agentId ?? null,
+          nativeSessionId: info.agent?.nativeSessionId ?? null,
+          number: info.titleParts.number,
+          title: info.title,
+          tabTitle: info.tabTitle,
+        },
+      }
+    else if (act === "reference") return { reference: { sessionId: info.sessionId, title: info.title } }
+    else if (act === "link") return { parent: { sessionId: info.sessionId, title: info.title } }
+    else throw new Error(`Unknown new-session act: ${JSON.stringify(act satisfies never)}`)
+  }
+
+  /**
+   * F3 and Shift+F3 run over every focused element, and the file editor answers both itself
+   * (CodeMirror's find next and previous). There the key stays the editor's.
+   */
+  private static editorHoldsFocus(): boolean
+  {
+    const active = document.activeElement
+    return active instanceof Element && active.closest(".cm-editor") !== null
   }
 
   /**
@@ -1341,8 +1369,8 @@ class AppShellComposition
     else if (project.kind === "adHoc") return { mode: "adHoc", path: project.path }
     else if (project.kind === "none")
     {
-      // The repository rather than the worktree: a worktree belongs to the one session it was cut
-      // for, so nothing new is started inside it.
+      // The repository rather than the worktree: the card offers the worktree itself as the
+      // Isolation choice `Same worktree`, so declining it still opens on the repository.
       const path = SessionFolder.ofDirectory(info.directory)
       return path === null ? null : { mode: "adHoc", path }
     }
@@ -1425,6 +1453,18 @@ class AppShellComposition
     const commands = new CommandRegistry((id, arg) => remoteCommands.dispatch(id, arg))
     commands.register("session.new", () =>
       AppShellComposition.launch(intents, launcherCommands, {}))
+    // The tab menu's "New session" aimed at the tab in front, which also covers a paired
+    // computer's tab: the dispatch above takes `session.newBeside` there.
+    commands.register("session.newInProject", () =>
+    {
+      if (!AppShellComposition.editorHoldsFocus()) commands.execute("session.newBeside")
+    })
+    // The tab menu's "New linked session" aimed at the tab in front; a paired computer's tab
+    // refuses it in the dispatch above, because a link is a local record field (`parent`).
+    commands.register("session.newLinked", () =>
+    {
+      if (!AppShellComposition.editorHoldsFocus()) commands.execute("session.newLinkedBeside")
+    })
     commands.register("session.history", () =>
       AppShellComposition.launch(intents, launcherCommands, { purpose: "history" }))
     // The same launcher, opened knowing as much as the row that asked for it did.
@@ -1553,6 +1593,9 @@ class AppShellComposition
     commands.register("session.newReferenceInAntigravity", (arg) =>
       AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
         { agentId: "antigravity", act: "reference" }))
+    commands.register("session.newLinkedBeside", (arg) =>
+      AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
+        { agentId: null, act: "link" }))
     commands.register("session.fork", (arg) =>
       AppShellComposition.launchBeside(session.snapshot, controller, intents, launcherCommands, arg,
         { agentId: null, act: "fork" }))
@@ -1588,6 +1631,14 @@ class AppShellComposition
       const target = WorkspacePanels.commandTargetOf(controller, arg)
       if (target !== null) ProcessesPorts.open(target.sessionId)
     })
+    commands.register("session.showDraft", (arg) =>
+    {
+      const info = SessionOperations.sessionInfoOf(session.snapshot, WorkspacePanels.commandTargetOf(controller, arg))
+      if (info !== null) void WorkspacePanels.showPromptDraft(controller, info.sessionId, info.tabTitle).then((refusal) =>
+      {
+        if (refusal !== null) AppClientUiReport.error(`The prompt draft could not open: ${refusal}`)
+      })
+    })
     // The row's own Finish, handed to the sessions tree that draws it.
     commands.register("session.finish", (arg) =>
     {
@@ -1620,9 +1671,18 @@ class AppShellComposition
     commands.register("view.maximizeToggle", () => controller.toggleMaximizeActiveGroup())
     commands.register("view.toggleTabSidebar", () => fileTools.toggle(controller.activePanelId()))
     commands.register("view.fileChanges", () => fileTools.openFileChanges(controller.activePanelId()))
+    // With the caret in the split's todo list the key hides it, as Ctrl+D does for the draft.
     commands.register("view.projectTodos", () =>
     {
+      if (ProjectTodosCaret.within(document.activeElement)) return WorkspacePanels.hideProjectTodos(controller)
       const refusal = WorkspacePanels.openProjectTodos(controller)
+      if (refusal !== null) AppClientUiReport.error(refusal)
+    })
+    // With the caret in the draft the key hides it; the text stays in its buffer.
+    commands.register("view.promptDraft", () =>
+    {
+      if (PromptDraftCaret.within(document.activeElement)) return WorkspacePanels.hidePromptDraft(controller)
+      const refusal = WorkspacePanels.openPromptDraft(controller)
       if (refusal !== null) AppClientUiReport.error(refusal)
     })
     commands.register("view.fileBack", () => panelHistory.step(controller.activePanelId(), "back"))

@@ -35,6 +35,7 @@ export interface TimedSessionsCliPlan {
     | 'timedSessions.delete'
     | 'timedSessions.setEnabled'
     | 'timedSessions.runNow'
+    | 'timedSessions.close'
     | 'timedSessions.history'
   mutation: boolean
   requestId: string
@@ -70,6 +71,7 @@ export interface TimedSessionUpdatePatch {
   onOverlap?: TimedSessionOverlapPolicy
   missedPolicy?: 'skip' | 'catch-up'
   missedWindowHours?: number
+  autoClose?: boolean
 }
 
 export interface TimedSessionsCliRuntimeDeps {
@@ -175,6 +177,9 @@ export class TimedSessionsCli {
         body: { scheduleId: args.required('--id') },
       }
 
+    if (args.command === 'timed-sessions close')
+      return TimedSessionsCli.planClose(args, deps, requestId, operationId)
+
     if (args.command === 'timed-sessions history') {
       const id = args.option('--id')
       const limit = args.integer('--limit', 1, 500)
@@ -278,6 +283,34 @@ export class TimedSessionsCli {
     } as unknown as RemoteControlRequestUnion)
   }
 
+  private static planClose(
+    args: CliArguments,
+    deps: TimedSessionsCliRuntimeDeps,
+    requestId: string,
+    operationId: string | null,
+  ): TimedSessionsCliPlan {
+    const explicit = args.option('--session-id')
+    if (args.has('--self') === (explicit !== null))
+      throw new AppClientCliError('invalid-request', 'timed-sessions close requires exactly one of --self and --session-id')
+    let sessionId: string
+    if (explicit !== null) {
+      sessionId = explicit
+    } else {
+      const self = SelfSession.of(deps.env)
+      if (self === null)
+        throw new AppClientCliError('invalid-request', '--self needs JAMAT_V3_SESSION_ID, which only a Jamat session terminal sets')
+      sessionId = self.sessionId
+    }
+    return {
+      kind: 'timed-sessions',
+      operation: 'timedSessions.close',
+      mutation: true,
+      requestId,
+      operationId,
+      body: { sessionId },
+    }
+  }
+
   private static planCreate(
     args: CliArguments,
     deps: TimedSessionsCliRuntimeDeps,
@@ -377,6 +410,7 @@ export class TimedSessionsCli {
     if (missedRaw !== null && missedRaw !== 'skip' && missedRaw !== 'catch-up')
       throw new AppClientCliError('invalid-request', '--missed-policy must be skip or catch-up')
     const missedHours = args.integer('--missed-window-hours', 1, 168)
+    const autoClose = TimedSessionsCli.parseAutoClose(args)
 
     const patch: TimedSessionUpdatePatch = {
       scheduleId,
@@ -400,6 +434,7 @@ export class TimedSessionsCli {
       ...(onOverlapRaw === undefined ? {} : { onOverlap: onOverlapRaw }),
       ...(missedRaw === null ? {} : { missedPolicy: missedRaw }),
       ...(missedHours === undefined ? {} : { missedWindowHours: missedHours }),
+      ...(autoClose === undefined ? {} : { autoClose }),
     }
 
     return {
@@ -444,6 +479,7 @@ export class TimedSessionsCli {
       policies: {
         onOverlap: patch.onOverlap ?? existing.policies.onOverlap,
         onMissed,
+        ...((patch.autoClose ?? existing.policies.autoClose) === true ? { autoClose: true } : {}),
       },
       ...(existing.origin === undefined ? {} : { origin: existing.origin }),
     }
@@ -592,15 +628,27 @@ export class TimedSessionsCli {
     throw new AppClientCliError('invalid-request', '--on-overlap must be skip, allow or replace-completed')
   }
 
+  private static parseAutoClose(args: CliArguments): boolean | undefined {
+    const enable = args.has('--auto-close')
+    const disable = args.has('--no-auto-close')
+    if (enable && disable)
+      throw new AppClientCliError('invalid-request', '--auto-close and --no-auto-close cannot be used together')
+    if (enable) return true
+    if (disable) return false
+    return undefined
+  }
+
   private static parsePolicies(args: CliArguments): TimedSessionPolicies {
     const onOverlap = TimedSessionsCli.parseOverlap(args.option('--on-overlap')) ?? 'skip'
     const missedPolicy = args.option('--missed-policy') ?? 'catch-up'
     if (missedPolicy !== 'skip' && missedPolicy !== 'catch-up')
       throw new AppClientCliError('invalid-request', '--missed-policy must be skip or catch-up')
     const hours = args.integer('--missed-window-hours', 1, 168) ?? 12
+    const autoClose = TimedSessionsCli.parseAutoClose(args)
     return {
       onOverlap,
       onMissed: missedPolicy === 'skip' ? { mode: 'skip' } : { mode: 'catch-up', maxWindowMinutes: hours * 60 },
+      ...(autoClose === true ? { autoClose: true } : {}),
     }
   }
 }

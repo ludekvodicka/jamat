@@ -65,4 +65,33 @@ describe("app-client-ui/renderer/statusBar/attentionStatusItem", () =>
     expect(AttentionStatusText.timingOf({ lastInputAt: now - 5_000, switchAt: null, reason: "off" }, now)).toBe("idle 5s · auto off")
     expect(AttentionStatusText.timingOf({ lastInputAt: now - 7_200_000, switchAt: null, reason: "nothing-waiting" }, now)).toBe("idle 2h00m")
   })
+
+  it("formats worktree wait items in the tooltip using card.chip (D12, V7)", () =>
+  {
+    const cardWait: AttentionItemView = {
+      key: "merge:s3:checks",
+      kind: "merge-wait",
+      sessionId: "s3",
+      title: "App - 014",
+      chip: { who: "you", state: "checks failed", primary: "Fix with helper" },
+    }
+    const legacyWait: AttentionItemView = {
+      key: "merge:s4:git",
+      kind: "merge-wait",
+      sessionId: "s4",
+      title: "App - 015",
+    }
+    expect(AttentionStatusText.tooltipOf([cardWait, legacyWait]))
+      .toBe("Click to cycle through waiting items:\nYOU · checks failed: App - 014\nMerge / Finish waits: App - 015")
+  })
+
+  it("formats wake-blocked attention items with non-urgent attention tone", () =>
+  {
+    expect(AttentionStatusText.kindOf("wake-blocked")).toBe("Wake blocked")
+    const wakeBlocked: AttentionItemView = { key: "wake-blocked:s5", kind: "wake-blocked", sessionId: "s5", title: "App - 016" }
+    render(<AttentionStatusItem items={[wakeBlocked]} ports={portsOf(vi.fn())} />)
+    const button = screen.getByRole("button", { name: "1 waiting for you, show the next one" })
+    expect(button).not.toHaveClass("jamat-attention--urgent")
+    expect(button).toHaveAttribute("title", "Click to cycle through waiting items:\nWake blocked: App - 016")
+  })
 })

@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { AgentTaskResults } from '../agentTasks/agentTaskResults'
 import { AgentTasks, AgentTaskStore } from '../agentTasks/agentTasks'
@@ -8,6 +8,8 @@ import type { AgentTaskDriverCapabilities } from '../agentTasks/agentTaskDriver.
 import type { AgentTaskAgentId } from '../agentTasks/agentTasksApi.types'
 import { FakeDriver } from '../agentTasks/fixtures/fakeDriver'
 import type { SessionRecord } from '../sessionManager/worktreeSessionRecords'
+import { SvnMergerLauncher } from './conflicts/svnMergerLauncher'
+import { SvnWaitHelper } from './conflicts/svnWaitHelper'
 import { WorktreeAgentTasks, type WorktreeAgentTaskChoice, type WorktreeAgentTaskDraft, type WorktreeAgentTaskFallback } from './worktreeAgentTasks'
 
 const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
@@ -80,6 +82,13 @@ describe('lib-orchestrator/worktrees/worktreeAgentTasks', () => {
         .toEqual({ ok: true, value: { agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'new' } } })
       const noFork = worker({ agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1', nativeSessionIdSource: 'claude-statusline' })
       expect(await WorktreeAgentTasks.propose(noFork, draft(), choice({ claude: { fork: false } })))
+        .toEqual({ ok: true, value: { agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'new' } } })
+    })
+
+    it('starts a new task when Claude statusline confirmed an id that has no transcript on disk (#109)', async () => {
+      const record = worker({ agentId: 'claude', launchMode: 'new', nativeSessionId: 'statusline-only-1', nativeSessionIdSource: 'claude-statusline' })
+      const machine: WorktreeAgentTaskChoice = { ...choice({ claude: {} }), hasConversation: async () => false }
+      expect(await WorktreeAgentTasks.propose(record, draft(), machine))
         .toEqual({ ok: true, value: { agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'new' } } })
     })
 
@@ -195,11 +204,60 @@ describe('lib-orchestrator/worktrees/worktreeAgentTasks', () => {
       expect(await WorktreeAgentTasks.cancelRun(tasks, 'r1', false)).toBe(true)
     })
 
-    it('registers the result kind of the Git merge resolver', () => {
+    it('registers all three worktree result kinds and refuses duplicate registration (WS-RMV-10, V14)', () => {
       const results = new AgentTaskResults()
       WorktreeAgentTasks.registerResults(results)
       expect(results.has(WorktreeAgentTasks.gitMergeResolutionKindConst)).toBe(true)
+      expect(results.has(WorktreeAgentTasks.svnResolutionKindConst)).toBe(true)
+      expect(results.has(WorktreeAgentTasks.svnMergeSummaryKindConst)).toBe(true)
       expect(() => WorktreeAgentTasks.registerResults(results)).toThrow(/registered twice/)
+    })
+
+    it('forks the worker conversation of a group worktree with cwdSubpath when its transcript exists (WS-AGT-08, V36e)', async () => {
+      const subCwd = join(worktreeConst, 'WebAdmin')
+      const groupRecord = worker(
+        { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-group', nativeSessionIdSource: 'claude-statusline' },
+        {
+          transcriptCwd: subCwd,
+          worktree: { worktreePath: worktreeConst, branch: 'jamat/015-wizard', baseCommit: 'abc', repositoryRoot: join(worktreeConst, '..', '..'), cwdSubpath: 'WebAdmin' },
+        },
+      )
+      const mergerDraft = SvnMergerLauncher.draftOf({
+        parentId: groupRecord.sessionId,
+        root: worktreeConst,
+        cwd: SvnWaitHelper.cwdOf(groupRecord, worktreeConst),
+        set: { readAt: 1, baseRevision: 1, revision: 2, more: 0, entries: [
+          { path: 'WebAdmin/src/a.ts', kind: 'text', shape: 'text-overlap', state: 'agent', options: ['merged'], facts: {} },
+        ] },
+        briefFile: join(worktreeConst, 'brief.md'),
+        savedDir: join(worktreeConst, 'saved'),
+      })
+      expect(mergerDraft.cwd).toBe(subCwd)
+      const seen: string[] = []
+      const proposed = await WorktreeAgentTasks.propose(groupRecord, mergerDraft, {
+        ...choice({ claude: {} }),
+        hasConversation: async (input) => { seen.push(input.cwd); return true },
+      })
+      expect(proposed).toEqual({
+        ok: true,
+        value: { agent: { agentId: 'claude', accountId: 'main' }, conversation: { mode: 'fork', nativeSessionId: 'native-group' } },
+      })
+      expect(seen).toEqual([subCwd])
+    })
+
+    it('derives write policies per role: conflicted files only for merger/resolver and worktree subtree for helper (WS-AGT-15)', () => {
+      expect(WorktreeAgentTasks.writePolicyOf('merger', worktreeConst, ['src/a.ts', 'src/b.ts'])).toEqual({
+        allow: [resolve(worktreeConst, 'src/a.ts'), resolve(worktreeConst, 'src/b.ts')],
+        deny: ['**'],
+      })
+      expect(WorktreeAgentTasks.writePolicyOf('resolver', worktreeConst, ['a.txt'])).toEqual({
+        allow: [resolve(worktreeConst, 'a.txt')],
+        deny: ['**'],
+      })
+      expect(WorktreeAgentTasks.writePolicyOf('helper', worktreeConst, [])).toEqual({
+        allow: [`${worktreeConst}/**`],
+        deny: ['**'],
+      })
     })
   })
 })

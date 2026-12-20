@@ -33,6 +33,8 @@ export interface PlanSource {
   isolation: 'wt' | 'wc'
   /** The session excluded from the WC busy check, which asked for this WC start; null for none. */
   caller: string | null
+  /** The calling session that started this open (wt or wc), recorded as the child's parent link when live. */
+  parentSessionId?: string
   agent: SessionAgentId | null
   model: string | null
   effort: string | null
@@ -51,7 +53,7 @@ const sourceSchema: z.ZodType<PlanSource> = z.object({
   target: z.object({ categoryId: z.string().min(1), projectPath: z.string().min(1) }),
   ownerDirectory: z.string().min(1).optional(), items: z.array(z.string()),
   label: z.string().nullable(), number: z.string().nullable(), title: z.string().min(1), isolation: z.enum(['wt', 'wc']),
-  caller: z.string().nullable(), agent: z.enum(['claude', 'codex', 'antigravity']).nullable(), model: z.string().nullable(),
+  caller: z.string().nullable(), parentSessionId: z.string().min(1).optional(), agent: z.enum(['claude', 'codex', 'antigravity']).nullable(), model: z.string().nullable(),
   effort: z.string().nullable(), tickets: z.array(ticketSchema).optional().default([]), createdAt: time,
 })
 const documentSchema: z.ZodType<PlanSourcesDocument> = z.object({ schemaVersion: z.literal(1), sources: z.array(sourceSchema) })

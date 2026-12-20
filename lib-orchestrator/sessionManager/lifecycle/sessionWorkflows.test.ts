@@ -111,8 +111,8 @@ describe('Session actions sections', () => {
         publication: { revisions: [{ repository: 'file:///repos/j07ea', revision: 4, label: 'receipt' }], verified: [], proofs: [], savedActions: [], remaining: ['src/config.json'] } },
       worktreeOutcome: { result: 'partial', revisions: ['file:///repos/j07ea:r4'], main: 'none', worktree: 'kept', lines: ['partial: Q:/app/.worktrees/002'], at: 10 } }
     const kept = SessionWorkflows.sectionsOf(record, () => null).find((section) => section.workflowId === 'ended:10')
-    expect(kept?.actions.map((action) => action.id)).toEqual(['prepare-worktree', 'discard'])
-    expect(kept?.actions[1].confirm).toBe('Already published: j07ea r4. 1 changed path is not published and will be discarded with this worktree. Discard it?')
+    expect(kept?.actions.map((action) => action.id)).toEqual(['prepare-worktree', 'remove-worktree'])
+    expect(kept?.actions[1].label).toBe('Remove worktree…')
     const removed: SessionRecord = { ...record, worktree: undefined, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'removed' },
       worktreeOutcome: { ...record.worktreeOutcome!, worktree: 'removed', at: 20 } }
     expect(SessionWorkflows.sectionsOf(removed, () => null).find((section) => section.workflowId === 'ended:20')?.actions).toEqual([])
@@ -152,7 +152,7 @@ describe('Session actions sections', () => {
     const choice = SessionWorkflows.sectionsOf(record, () => null).at(-1)
     expect(choice).toMatchObject({ kind: 'finish', workflowId: 'choose:s4', title: 'Finish of Work', open: false, rounds: [] })
     expect(choice?.actions.map((action) => [action.id, action.label, action.primary])).toEqual([
-      ['prepare-worktree', 'Commit & merge', true], ['discard', 'Discard', false]])
+      ['prepare-worktree', 'Finish', true], ['discard', 'Discard worktree…', false]])
     expect(choice?.actions[1].confirm).toContain('Discard')
     expect(SessionWorkflows.choiceOf({ ...record, life: 'ended' })).toBeNull()
     expect(SessionWorkflows.choiceOf({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'kept' } })).toBeNull()
@@ -172,6 +172,30 @@ describe('Session actions sections', () => {
       summary: 'The worker asks to discard this worktree: Landed in r9 from session 041' })
     expect(requested?.actions.map((action) => [action.id, action.primary])).toEqual([['discard', true], ['prepare-worktree', false], ['keep', false]])
     expect(requested?.actions[0].confirm).toContain('Discard')
+    expect(requested?.card?.state).toBe('discard-requested')
+    expect(choice?.card?.state).toBe('live')
+  })
+
+  it('attaches continue-running and continue-failed cards to continuation sections', () => {
+    const runningRecord: SessionRecord = {
+      sessionId: 's6', title: 'Work', kind: 'agent', directory: { mode: 'adHoc', path: 'Q:/app' },
+      life: 'ended', binding: null, createdAt: 0,
+      continuation: { actionId: 'a1', step: 'moving', revisions: [], mainDir: 'Q:/app' },
+    }
+    const running = SessionWorkflows.sectionsOf(runningRecord, () => null).find((s) => s.workflowId === 'continuation:s6:a1')
+    expect(running?.card).toMatchObject({ state: 'continue-running', who: 'jamat', primary: null })
+
+    const failedRecord: SessionRecord = {
+      ...runningRecord,
+      continuation: { actionId: 'a1', step: 'resuming', revisions: [], mainDir: 'Q:/app', failed: { step: 'resuming', reason: 'bad json', fallback: 'linked-session' } },
+    }
+    const failed = SessionWorkflows.sectionsOf(failedRecord, () => null).find((s) => s.workflowId === 'continuation:s6:a1')
+    expect(failed?.card).toMatchObject({
+      state: 'continue-failed',
+      who: 'you',
+      primary: { id: 'continue-main', label: 'Continue in main copy' },
+    })
+    expect(failed?.card?.alternatives[0]?.label).toBe('Start linked session')
   })
 
 })

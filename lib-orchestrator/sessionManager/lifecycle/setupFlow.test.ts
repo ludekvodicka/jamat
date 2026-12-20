@@ -310,4 +310,125 @@ describe('lib-orchestrator/sessionManager/lifecycle/setupFlow', () => {
     const loaded = await SessionRecordsStore.load(path, options)
     expect(loaded.get('scope')?.worktree?.setupScope).toBe('members')
   })
+
+  it('writes parent and initial Host setup run atomically so reconcile-between-writes collapses nothing (WS-CRT-06)', async () => {
+    const root = directory({})
+    const records = await SessionRecordsStore.load(join(root, 'records.json'), { snapshotsDirectory: join(root, 'snapshots'), report: () => {} })
+    const collapsed: string[] = []
+    const unreachable = async (): Promise<never> => { throw new Error('Host not called for unbound run') }
+    const scripts = new SessionScriptsManager({ records, logs: new ScriptLogStore(join(root, 'logs')), now: () => 5000, report: () => {},
+      onCollapsed: (event) => { collapsed.push(event.runId) }, host: { runtimeInspect: unreachable, runtimeStop: unreachable, runtimeRemove: unreachable } })
+    let writes = 0
+    for (const method of ['put', 'putMany', 'update', 'putWith'] as const) {
+      const original = (records as any)[method].bind(records)
+      ;(records as any)[method] = async (...args: unknown[]) => {
+        writes += 1
+        const landed = await original(...args)
+        for (const change of Reconciler.plan(records.list(), { sessions: [], throughRevision: 1, hostInstanceId: 'h' }, 5000)) {
+          if (change.kind === 'collapse-script-run') await scripts.collapse(change.runId)
+          if (change.kind === 'script-failed' && change.gate === 'before') await flow.applyBeforeFailed(change.sessionId, change.reason)
+        }
+        return landed
+      }
+    }
+    const launched: string[] = []
+    let id = 0
+    const flow = await flowOf(root, { records, scripts, newId: () => `crt06-init-${++id}`,
+      runs: { launch: async (run) => { launched.push(run.sessionId); return { ok: true, value: undefined } } } })
+    const worktree = { kind: 'git' as const, worktreePath: root, repositoryRoot: root, branch: 'jamat/t', baseCommit: 'abc' }
+    const steps = [{ key: 'setup', scriptId: 'setup' as const, name: 'setup', commands: [{ command: 'pnpm install', cwd: root }] }]
+    const parent: SessionRecord = { sessionId: 'parent', kind: 'shell', title: 'Initial', directory: { mode: 'default' }, binding: null,
+      life: 'starting', createdAt: 1, pendingOperationId: 'launch', pendingOperationKind: 'create', worktree }
+
+    const created = await flow.createWithSetup(parent, worktree, steps)
+
+    expect(created).toEqual({ ok: true, value: { sessionId: 'parent' } })
+    expect(writes).toBe(1)
+    const runId = records.get('parent')?.pendingSetup?.setupSessionId
+    expect(runId).toBeDefined()
+    expect(records.get(runId!)).toMatchObject({ life: 'starting', scriptOf: { sessionId: 'parent', scriptId: 'setup' } })
+    expect(records.get('parent')?.life).toBe('starting')
+    expect(collapsed).toEqual([])
+    expect(launched).toEqual([runId])
+  })
+
+  it('writes retry run and updated gate atomically and preserves a concurrent title edit (WS-CRT-06)', async () => {
+    const root = directory({ 'package.json': '{}', 'pnpm-lock.yaml': '' })
+    const records = await SessionRecordsStore.load(join(root, 'records.json'), { snapshotsDirectory: join(root, 'snapshots'), report: () => {} })
+    const collapsed: string[] = []
+    const unreachable = async (): Promise<never> => { throw new Error('Host not called') }
+    const scripts = new SessionScriptsManager({ records, logs: new ScriptLogStore(join(root, 'logs')), now: () => 5000, report: () => {},
+      onCollapsed: (event) => { collapsed.push(event.runId) }, host: { runtimeInspect: unreachable, runtimeStop: unreachable, runtimeRemove: unreachable } })
+    const step = { key: 'setup', scriptId: 'setup' as const, name: 'setup', commands: [{ command: SetupFamilies.pnpmInstallCommandConst, cwd: root }] }
+    await records.put({ sessionId: 'parent', kind: 'shell', title: 'Old Title', directory: { mode: 'project', categoryId: 'c', projectPath: root },
+      binding: null, life: 'ended', endedAt: 100, endedReason: 'setup failed', createdAt: 1,
+      pendingSetup: { setupSessionId: 'failed-run', steps: [step], cursor: 0 },
+      worktree: { kind: 'git', worktreePath: root, repositoryRoot: root, branch: 'jamat/t', baseCommit: 'abc' } })
+
+    let retryWrites = 0
+    for (const method of ['put', 'putMany', 'update', 'putWith'] as const) {
+      const original = (records as any)[method].bind(records)
+      ;(records as any)[method] = async (...args: unknown[]) => {
+        retryWrites += 1
+        const landed = await original(...args)
+        for (const change of Reconciler.plan(records.list(), { sessions: [], throughRevision: 1, hostInstanceId: 'h' }, 5000))
+          if (change.kind === 'collapse-script-run') await scripts.collapse(change.runId)
+        return landed
+      }
+    }
+    const agreement = new CommandAgreement({ trust: CommandTrustStore.load(join(root, 'trust.json'), () => undefined) })
+    const rawDeclared = agreement.declared.bind(agreement)
+    // Simulate a concurrent title rename landing while retrySetup awaits declared().
+    let renamed = false
+    agreement.declared = async (dir) => {
+      const read = await rawDeclared(dir)
+      if (!renamed) {
+        renamed = true
+        await records.update('parent', (current) => ({ ...current, title: 'Renamed Concurrently' }))
+      }
+      return read
+    }
+    const launched: string[] = []
+    let id = 0
+    const flow = await flowOf(root, { records, scripts, agreement, newId: () => `crt06-retry-${++id}`,
+      launch: { replayLaunch: () => unexpected('replayLaunch'), unrecordedWorktree: () => unexpected('unrecorded'), startRefusal: async () => null },
+      runs: { launch: async (run) => { launched.push(run.sessionId); return { ok: true, value: undefined } } } })
+
+    const retried = await flow.retrySetup('parent')
+
+    expect(retried).toEqual({ ok: true, value: undefined })
+    // 1 write for the concurrent rename + 1 atomic putWith write for retry run & parent pointer.
+    expect(retryWrites).toBe(2)
+    const nextRunId = records.get('parent')?.pendingSetup?.setupSessionId
+    expect(nextRunId).toBeDefined()
+    expect(nextRunId).not.toBe('failed-run')
+    expect(records.get('parent')?.title).toBe('Renamed Concurrently')
+    expect(records.get(nextRunId!)).toMatchObject({ life: 'starting' })
+    expect(collapsed).toEqual([])
+    expect(launched).toEqual([nextRunId])
+  })
+
+  it('omits a product-group member absent from the checkout with a diagnostic (WS-CRT-07)', async () => {
+    const state = directory({})
+    const main = directory({
+      '.appgroup': '{"kind":"product"}',
+      'Committed/package.json': '{}',
+      'Committed/pnpm-lock.yaml': '',
+      'AddedOnly/package.json': '{}',
+      'AddedOnly/package-lock.json': '{}',
+    })
+    const checkedOut = directory({
+      '.appgroup': '{"kind":"product"}',
+      'Committed/package.json': '{}',
+      'Committed/pnpm-lock.yaml': '',
+    })
+
+    const plan = await (await flowOf(state)).beforePlanFor(main, main, checkedOut, 'members', true)
+
+    expect(plan).toMatchObject({
+      kind: 'run',
+      steps: [{ scriptId: 'setup', commands: [{ command: SetupFamilies.pnpmInstallCommandConst, cwd: join(checkedOut, 'Committed') }] }],
+      diagnostics: ['Setup skips AddedOnly: not in the repository'],
+    })
+  })
 })

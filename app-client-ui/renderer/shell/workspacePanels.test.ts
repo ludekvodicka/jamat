@@ -127,7 +127,7 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
     expect([...WorkspacePanels.openWorkflowSessionIds(controller)]).toEqual(["s-active"])
   })
 
-  it("offers Escape only for a full file viewer or the active file, task or todo view in a terminal split", () =>
+  it("offers Escape only for a full file viewer or the active file, task, todo or draft view in a terminal split", () =>
   {
     const controller = new WorkspacePanelsTestController()
     const file = WorkspacePanelsTest.item("one")
@@ -148,6 +148,10 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
     expect(WorkspacePanels.hasActiveViewer(controller.asController())).toBe(false)
     controller.params = PanelSplitParams.merged(controller.params, {
       ...PanelSplitParams.of(controller.params), items: [file, commit, shell, PanelSplitParams.todosItemOf("session-one")], active: "todos:session-one",
+    })
+    expect(WorkspacePanels.hasActiveViewer(controller.asController())).toBe(true)
+    controller.params = PanelSplitParams.merged(controller.params, {
+      ...PanelSplitParams.of(controller.params), items: [file, PanelSplitParams.draftItemOf("session-one")], active: "draft:session-one",
     })
     expect(WorkspacePanels.hasActiveViewer(controller.asController())).toBe(true)
     controller.params = {}
@@ -265,6 +269,21 @@ describe("app-client-ui/renderer/shell/workspacePanels", () =>
     await WorkspacePanels.tabControlResult(c.asController(), { ...command, reviewId: "draft-1", scopeRoot: "Q:/app" })
     expect(PanelSplitParams.of(c.params).active).toBe("draft-1")
     expect(c.activated).toEqual([])
+  })
+  it("replaces a finished review in place when a fresh review opens for the same scope and selection", async () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    const command: Extract<TabControlCommand, { kind: "open-commit" }> = { kind: "open-commit", requestId: "open", panelId: c.panelId,
+      reviewId: "draft-1", vcs: "svn", scopeRoot: "Q:/app", paths: ["Q:/app/a.txt"], title: "Commit SVN", messageApplied: true, activate: false, splitFront: true }
+    await WorkspacePanels.tabControlResult(c.asController(), command)
+    const key = PanelSplitParams.commitKeyOf("svn", "Q:/app", ["Q:/app/a.txt"])
+    expect(PanelSplitParams.of(c.params).items).toEqual([expect.objectContaining({ kind: "commit", key, reviewId: "draft-1" })])
+
+    await WorkspacePanels.tabControlResult(c.asController(), { ...command, requestId: "open-2", reviewId: "draft-2" })
+    expect(PanelSplitParams.of(c.params)).toMatchObject({ active: key, items: [expect.objectContaining({ kind: "commit", key, reviewId: "draft-2" })] })
+
+    await WorkspacePanels.tabControlResult(c.asController(), { ...command, requestId: "open-3", reviewId: "draft-3", splitFront: undefined })
+    expect(PanelSplitParams.of(c.params)).toMatchObject({ active: key, items: [expect.objectContaining({ kind: "commit", key, reviewId: "draft-3" })] })
   })
   it("adds a permanent commit to the terminal split with no count limit", async () =>
   {
@@ -661,5 +680,85 @@ describe("Session actions panel routing", () =>
     expect(await WorkspacePanels.tabControlResult(controller, { ...command, target: { ...target, remoteEndpointId: "foreign" } }))
       .toEqual({ kind: "failed", detail: "The session terminal target has changed" })
     expect(activatePanel).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("Prompt draft", () =>
+{
+  async function frame(): Promise<void>
+  {
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+  }
+
+  it("opens the draft beside the local terminal in front with the caret in it, and brings a held draft forward", async () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    expect(WorkspacePanels.openPromptDraft(c.asController())).toBeNull()
+    expect(PanelSplitParams.of(c.params)).toMatchObject({ active: "draft:session-one", items: [PanelSplitParams.draftItemOf("session-one")] })
+    await frame()
+    expect(c.focused).toEqual([c.panelId])
+
+    const file = WorkspacePanelsTest.item("one")
+    c.params = PanelSplitParams.merged(c.params, { ...PanelSplitParams.of(c.params), items: [PanelSplitParams.draftItemOf("session-one"), file], active: file.key })
+    expect(WorkspacePanels.openPromptDraft(c.asController())).toBeNull()
+    expect(PanelSplitParams.of(c.params).active).toBe("draft:session-one")
+    expect(PanelSplitParams.of(c.params).items).toHaveLength(2)
+    await frame()
+    expect(c.focused).toEqual([c.panelId, c.panelId])
+  })
+
+  it("refuses without a local terminal in front", () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    c.key = null
+    expect(WorkspacePanels.openPromptDraft(c.asController())).toBe("The prompt draft opens beside a local terminal; activate one first.")
+    expect(c.writes).toBe(0)
+  })
+
+  it("opens the session's own tab and its draft from a menu, or says why it could not", async () =>
+  {
+    let params: Record<string, unknown> = { sessionId: "session" }
+    const focusPanelContent = vi.fn()
+    const opened = {
+      openPanel: () => Promise.resolve({ kind: "opened", panelId: "panel" }),
+      focusPanelContent,
+      applyPanelParameters: (_id: string, merge: (value: Record<string, unknown>) => Record<string, unknown>) => { params = merge(params); return true },
+    } as unknown as TabsController
+    expect(await WorkspacePanels.showPromptDraft(opened, "session", "Session")).toBeNull()
+    expect(PanelSplitParams.of(params).active).toBe("draft:session")
+    await frame()
+    expect(focusPanelContent).toHaveBeenCalledWith("panel")
+
+    const failed = { openPanel: () => Promise.resolve({ kind: "failed", detail: "no room" }) } as unknown as TabsController
+    expect(await WorkspacePanels.showPromptDraft(failed, "session", "Session")).toBe("no room")
+  })
+})
+
+describe("Hiding the prompt draft", () =>
+{
+  it("hides the todo list the same way, leaving the draft and the tab", () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    const draft = PanelSplitParams.draftItemOf("session-one")
+    c.params = PanelSplitParams.merged(c.params, { ...PanelSplitParams.default(), items: [draft, PanelSplitParams.todosItemOf("session-one")], active: "todos:session-one" })
+    WorkspacePanels.hideProjectTodos(c.asController())
+    WorkspacePanels.hideProjectTodos(c.asController())
+    expect(PanelSplitParams.of(c.params)).toMatchObject({ items: [draft], active: draft.key })
+    expect(c.hidden).toEqual([])
+  })
+
+  it("closes only the draft item, keeps the other items and the tab, and gives the caret to the terminal", async () =>
+  {
+    const c = new WorkspacePanelsTestController()
+    const file = WorkspacePanelsTest.item("one")
+    c.params = PanelSplitParams.merged(c.params, { ...PanelSplitParams.default(), items: [file, PanelSplitParams.draftItemOf("session-one")], active: "draft:session-one" })
+    WorkspacePanels.hidePromptDraft(c.asController())
+    expect(PanelSplitParams.of(c.params)).toMatchObject({ items: [file], active: file.key })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(c.focused).toEqual([`primary:${c.panelId}`])
+
+    WorkspacePanels.hidePromptDraft(c.asController())
+    expect(PanelSplitParams.of(c.params).items).toEqual([file])
+    expect(c.hidden).toEqual([])
   })
 })

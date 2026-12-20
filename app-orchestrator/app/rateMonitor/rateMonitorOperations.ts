@@ -38,9 +38,16 @@ export class RateMonitorOperations {
       },
     })
     op('usage.get', {
-      kind: 'read', description: 'Quota pools and account cards.', input: z.strictObject({}),
-      run: async () => ({ ok: true, value: usageSummary(QuotaRoutes.withRoutes(this.rateMonitor.snapshot()),
-        [...await this.accounts.list(), ...await this.accounts.routes()], Date.now()) }),
+      kind: 'read', description: 'Quota pools and account cards, with what each spent since local midnight.', input: z.strictObject({}),
+      run: async () => {
+        const now = Date.now()
+        const dayStart = new Date(now).setHours(0, 0, 0, 0)
+        // A week back finds the reading the day starts from, also after a weekend with the PC off.
+        const recorded = await this.rateMonitor.readHistory({ from: dayStart - 8 * 86_400_000, to: now })
+        const samples = [...recorded, ...QuotaRoutes.samplesOf(recorded)].sort((a, b) => a.at - b.at)
+        return { ok: true, value: usageSummary(QuotaRoutes.withRoutes(this.rateMonitor.snapshot()),
+          [...await this.accounts.list(), ...await this.accounts.routes()], now, { dayStart, samples }) }
+      },
     })
     op('rate.get', {
       kind: 'read',

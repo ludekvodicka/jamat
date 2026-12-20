@@ -513,6 +513,11 @@
 .jamat-sessions__row--in-front {
   border-left-color: transparent;
 }
+.jamat-sessions__row--drop-target {
+  outline: 1px dashed var(--color-accent-strong);
+  outline-offset: -1px;
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+}
 .jamat-sessions__row--in-front::before {
   content: '';
   position: absolute;
@@ -554,13 +559,15 @@
   }
 }
 /* A button, because clicking it opens the session's terminal. It keeps the look of the text it
-   replaced: a row of buttons drawn as buttons would read as a toolbar rather than as a list. */
-/* The floor is the whole name up to 8em: the marks' shrink weight alone still took a sub-pixel from
-   the title, and any overflow at all makes the ellipsis replace the name's last characters. */
+   replaced: a row of buttons drawn as buttons would read as a toolbar rather than as a list.
+   `min-width: min-content` delegates the floor to the inner grid, whose min-content contribution is
+   max(full id width, min(full title width, 8em)): the full session id stays whole at every row width,
+   short titles never lose a sub-pixel to shrinkable marks, and only the name truncates. */
 .jamat-sessions__title {
+  display: flex;
+  align-items: baseline;
   flex: 1 1 auto;
-  min-width: 0;
-  min-width: calc-size(max-content, min(size, 8em));
+  min-width: min-content;
   overflow: hidden;
   padding: 0;
   border: none;
@@ -568,9 +575,26 @@
   color: var(--color-text-1);
   font: inherit;
   text-align: left;
-  white-space: nowrap;
-  text-overflow: ellipsis;
   cursor: pointer;
+}
+.jamat-sessions__title-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  flex: 1 1 auto;
+  min-width: calc-size(max-content, min(size, 8em));
+}
+.jamat-sessions__title-inner:has(> .jamat-sessions__title-name:only-child) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.jamat-sessions__title-id {
+  white-space: nowrap;
+}
+.jamat-sessions__title-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
 }
 
 /* The name is what a row is read by, so every mark beside it gives way first: a waiting row once
@@ -586,15 +610,9 @@
 /* The actions and bot chips and the worktree and agent marks never give way: a long name once hid
    them, and the actions chip is one short word (`actions`, `ready`), so it never crowds them out.
    The title's 8em floor still keeps the name from vanishing beside them. */
-.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent) {
+.jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__ticket, .jamat-sessions__waiting-children, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent) {
   flex: none;
   overflow: visible;
-}
-
-/* The reference id of a dual-id title (`t261210-001e`) follows the name inside the same button, so
-   the ellipsis cuts it before any of the name. Dimmer, because the name is what the row is read by. */
-.jamat-sessions__title-reference {
-  color: var(--color-text-3);
 }
 
 /* Before the hover and disabled rules, so a pointed-at or inert name still reads as theirs. */
@@ -691,6 +709,16 @@
   font-size: var(--fs-chip);
   line-height: 1.3;
   border: 1px solid currentColor;
+  border-radius: var(--radius-control);
+}
+/* A parent waiting on one or more live child sessions: tinted accent chip so it stands apart from bot states. */
+.jamat-sessions__waiting-children {
+  padding: 0 var(--space-1);
+  font-size: var(--fs-chip);
+  line-height: 1.3;
+  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  border: 1px solid var(--color-accent);
   border-radius: var(--radius-control);
 }
 /* A ticket session's stage: filled and quiet, so it never reads as the outlined bot state beside it. */
@@ -886,7 +914,7 @@ button.jamat-sessions__script:hover {
 }
 /* The fixed chips and right-edge marks go too, or a narrow tree clips the last button ("Fini"). A
    waiting actions chip has Open actions among the buttons; a running one is the only way in, so it stays. */
-.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__favorite, .jamat-sessions__agent) {
+.jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > :is(.jamat-sessions__ticket, .jamat-sessions__waiting-children, .jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__favorite, .jamat-sessions__agent) {
   display: none;
 }
 .jamat-sessions__action {
@@ -899,10 +927,39 @@ button.jamat-sessions__script:hover {
   border-radius: var(--radius-control);
   cursor: pointer;
 }
+
+/* Worktree state-card tree chips (D12): narrow sidebar hides the primary button before the chip. */
+.jamat-sessions__actions-chip[data-wt-chip-who="you"] {
+  color: var(--color-attention);
+  border-color: var(--color-attention-border);
+}
+.jamat-sessions__actions-chip[data-wt-chip-who="jamat"] {
+  color: var(--color-accent);
+  border-color: var(--color-accent-border);
+}
+.jamat-sessions__actions-chip[data-wt-chip-who="agent"] {
+  color: var(--color-ok);
+  border-color: var(--color-ok-border);
+}
+.jamat-sessions__workflow-primary {
+  display: inline-flex;
+  flex: none;
+}
+@container (max-width: 260px) {
+  .jamat-sessions__workflow-primary {
+    display: none;
+  }
+}
 /* The armed step of a two-click action reads as the question it is, not as the same button again. */
 .jamat-sessions__action--armed {
   color: var(--color-danger);
   border-color: var(--color-danger);
+}
+/* A waiting child's button looks like the `⧗` chip it replaces under the pointer. */
+.jamat-sessions__action--accent {
+  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent);
 }
 
 /* A row, with the orphans on the left growing downward as they open and the toggle pinned to the

@@ -1,4 +1,5 @@
 import type { AgentAccounts } from '../agentAccounts/agentAccounts'
+import { WorktreeVocabulary } from '../worktrees/worktreeViews'
 import type { AgentTaskAnswerBy, AgentTaskCommand, AgentTaskEvent, AgentTaskInfo, AgentTaskOpResult, AgentTaskRefusalCode, AgentTaskState,
   AgentTaskToolAnswer, AgentTaskToolRequest } from '../agentTasks/agentTasksApi.types'
 import type {
@@ -30,6 +31,7 @@ import type {
   SessionHistoryOpenSpec,
   SessionHistoryReference,
   SessionInfo,
+  SessionParentKind,
   SessionScriptRequest,
   SessionScriptStart,
   SessionScriptsReading,
@@ -124,10 +126,16 @@ export interface RemoteControlSessionsPort {
   eraseSession?(sessionId: string): Promise<SessionsOpResult<SessionErasure>>
   discardWorktree(sessionId: string): Promise<SessionsOpResult>
   /** A press of the Finish dialog on an SVN worktree; Discard only on a Git one. */
-  finishWorktreeSession(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>>
+  finishWorktreeSession(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null; joined?: true }>>
   /** UPDATE of the main copy of a landed row, or of the session's own main copy. */
-  updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'])
-    : Promise<SessionsOpResult<{ sessionId: string; actionId: string }>>
+  updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'], keepWaiting?: true, options?: { deferQueued?: true; excludeFromBackups?: string })
+    : Promise<SessionsOpResult<{ sessionId: string; actionId: string; queuedBehind?: string }>>
+  /** Restores saved main-copy edits from a recorded UPDATE backup without overwriting newer edits (D22). */
+  restoreBackup?(sessionId: string, actionId?: string): Promise<SessionsOpResult<{ restored: string[]; skippedNewer: string[] }>>
+  /** Accepts an unproven landed row without proving it in the main copy (D23, S13). */
+  acceptLanded?(sessionId: string): Promise<SessionsOpResult<{ sessionId: string; landing: 'accepted' }>>
+  /** Deletes an excluded-only leftover of a deleted landed path after re-proving it removable (D23, S13). */
+  deleteLeftover?(sessionId: string, path: string, confirm: readonly string[]): Promise<SessionsOpResult<{ sessionId: string; deleted: string }>>
   /** Retired review endpoint retained for callers that predate Session actions. */
   worktreeResults(filter: WorktreeResultsFilter): Promise<SessionsOpResult<{ results: WorktreeResultDto[] }>>
   acknowledgeWorktreeResult(actionId: string): Promise<SessionsOpResult<{ actionId: string }>>
@@ -155,8 +163,10 @@ export interface RemoteControlSessionsPort {
   resolveConflicts?(sessionId: string, request: SvnConflictsResolveRequest): Promise<SessionsOpResult<SessionConflictsResolved>>
   /** Person delegates one conflict occurrence to the session agent (Let agent decide). */
   delegateConflict?(sessionId: string, request: SvnConflictDelegateRequest): Promise<SessionsOpResult<SessionConflictDelegated>>
-  /** An agent session in the worktree of a waiting SVN action, briefed on why it waits. */
+  /** A visible helper terminal in the worktree of a waiting SVN action, briefed on why it waits. */
   solveWithAgent(sessionId: string): Promise<SessionsOpResult<SessionCreated>>
+  /** Records the linked Solve-with-agent helper terminal's answers and repeats the waiting step when safe. */
+  reportWaitHelper?(sessionId: string, request: import('../sessionManager/sessionManagerApi.types').SvnWaitHelperReportRequest): Promise<SessionsOpResult<import('../sessionManager/sessionManagerApi.types').SvnWaitHelperReportResult>>
   /** The window's Finish of a main-copy agent session, or a press in its Session actions section. */
   finishMainSession?(sessionId: string, choice?: import('../sessionManager/sessionManagerApi.types').SessionMainFinishChoice)
     : Promise<SessionsOpResult<{ sessionId: string; outcome: import('../sessionManager/sessionManagerApi.types').SessionMainFinishOutcome }>>
@@ -178,6 +188,8 @@ export interface RemoteControlSessionsPort {
   setSessionColor(sessionId: string, color: SessionColorName | null): Promise<SessionsOpResult>
   /** A bot's state of the session; `null` clears it. `changed` is false for a repeated write. */
   setAutomationState(sessionId: string, state: AutomationState | null): Promise<SessionsOpResult<{ changed: boolean }>>
+  /** Set, change or clear a session's parent link after creation; `null` clears it. */
+  setSessionParent(sessionId: string, parent: { sessionId: string; kind: SessionParentKind } | null): Promise<SessionsOpResult<{ changed: boolean }>>
   /**
    * The details dialog's Save, of which this library asks for one field: the note. The whole method
    * rather than a note-only one, because it is the production contract the client already holds and
@@ -226,7 +238,7 @@ export interface RemoteControlTabsPort {
   commitStatus?(commitSessionId: string): RemoteControlStepResult<RemoteControlCommitStatusDto>
   cancelCommit?(commitSessionId: string): Promise<RemoteControlStepResult<RemoteControlCommitStatusDto>>
   openCommit(sessionId: string, tabTitle: string, vcs: 'svn' | 'git', scope: string | null,
-    proposal: string | null, options: { paths?: readonly RemoteControlCommitPath[]; intentId?: string; wakeOnClose?: true }): Promise<RemoteControlStepResult<RemoteControlTabOpenCommitDto>>
+    proposal: string | null, options: { paths?: readonly RemoteControlCommitPath[]; intentId?: string; fresh?: true; wakeOnClose?: true }): Promise<RemoteControlStepResult<RemoteControlTabOpenCommitDto>>
   list(): Promise<readonly RemoteControlTabDto[]>
   open(sessionId: string, tabTitle: string, requestedBy: RemoteControlTabRequester): Promise<RemoteControlStepResult<RemoteControlTabCommandDto>>
   openFile(
@@ -514,6 +526,7 @@ export class RemoteControl {
       const result = await this.deps.sessions.resolveConflict(session.sessionId, {
         path: body.path,
         ...body.kind === undefined ? {} : { kind: body.kind },
+        ...body.occurrenceId === undefined ? {} : { occurrenceId: body.occurrenceId },
         option: body.option,
         confirm: body.confirm === true,
         requestedBy: RemoteControl.requestedByOf(context),
@@ -547,12 +560,28 @@ export class RemoteControl {
       if (!result.ok) return RemoteControl.worktreeRefusal(result)
       return RemoteControl.success(result.value)
     })
-    bySession('sessions.solveWithAgent', 'Start an agent task in the worktree of a waiting SVN Finish or Discard, briefed on why it waits, and open its pane for a window caller.', async (session, _body, context) => {
-      if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', 'Solve with agent is local only')
+    bySession('sessions.solveWithAgent', 'Open a visible helper terminal in the worktree of a waiting SVN Finish, Discard or failed UPDATE resolver (or reopen the live helper terminal), briefed on why it waits.', async (session, _body, context) => {
+      if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', `${WorktreeVocabulary.fixWithHelperConst} is local only`)
       const created = await this.deps.sessions.solveWithAgent(session.sessionId)
       if (!created.ok) return RemoteControl.sessionError(created)
       const { sessionId, tabTitle } = created.value
       return RemoteControl.success({ sessionId, tabTitle, tabOpen: await this.solveOpen(sessionId, tabTitle, context) })
+    })
+    bySession('sessions.reportWaitHelper', 'Record the Solve-with-agent helper terminal answers and repeat the waiting Finish step when safe.', async (session, body, context) => {
+      if (context.callerKind === 'remote-peer') return RemoteControl.error('forbidden', `Reporting ${WorktreeVocabulary.fixWithHelperConst} completion is local only`)
+      if (this.deps.sessions.reportWaitHelper === undefined)
+        return RemoteControl.error('unavailable', `Reporting ${WorktreeVocabulary.fixWithHelperConst} completion is unavailable`)
+      const result = await this.deps.sessions.reportWaitHelper(session.sessionId, {
+        helperSessionId: body.helperSessionId,
+        actionId: body.actionId,
+        waitAt: body.waitAt,
+        cause: body.cause,
+        changed: body.changed,
+        nextPress: body.nextPress,
+        avoidance: body.avoidance,
+      })
+      if (!result.ok) return RemoteControl.worktreeRefusal(result)
+      return RemoteControl.success(result.value)
     })
     define('sessions.remove', 'Close an ended session row from the Sessions tree (archiving agent conversations into History), with its SVN worktree when nothing is left in it; changes keep both. erase: true permanently purges the agent conversation and Jamat files of the session on this computer.', async (body, context) => {
       const resolved = this.session(body.session)
@@ -587,7 +616,7 @@ export class RemoteControl {
     bySession('sessions.cleanupWorktree', 'Remove an SVN worktree once its session ended, judged at the next pass; changes keep it.', async (session) =>
       this.worktreeMutation(session.sessionId, () => this.deps.sessions.requestWorktreeCleanup(session.sessionId)))
     bySession('sessions.finishWorktree', 'Finish an SVN or Git worktree through Changes, or Keep or Discard it. Dirty nonwindow requests wait for review.', async (session, body, context) => {
-      if (context.callerKind === 'remote-peer' && (body.acknowledgeSetup !== undefined || body.selection !== undefined || body.message !== undefined || body.confirmWorking === true || body.keepWorktree === true || body.ending !== undefined || body.overrideChecks === true || body.reviewCorrection === true || body.confirmEnvironment === true))
+      if (context.callerKind === 'remote-peer' && (body.acknowledgeSetup !== undefined || body.selection !== undefined || body.message !== undefined || body.confirmWorking === true || body.stopHolders !== undefined || body.confirmUnpublished !== undefined || body.dropExternalEdits !== undefined || body.choice === 'remove' || body.keepWorktree === true || body.ending !== undefined || body.overrideChecks === true || body.reviewCorrection === true || body.confirmEnvironment === true))
         return RemoteControl.error('forbidden', 'Approve Finish through the source review in Session actions')
       const ending = body.ending ?? (body.keepWorktree === true ? 'keep' as const : undefined)
       const result = await this.deps.sessions.finishWorktreeSession(session.sessionId, {
@@ -599,11 +628,17 @@ export class RemoteControl {
         ...(body.acknowledgedFindings === undefined ? {} : { acknowledgedFindings: body.acknowledgedFindings }),
         ...(body.repositories === undefined ? {} : { repositories: body.repositories }),
         ...(body.confirmWorking === undefined ? {} : { confirmWorking: body.confirmWorking }),
+        ...(body.stopHolders === undefined ? {} : { stopHolders: body.stopHolders }),
+        ...(body.confirmUnpublished === undefined ? {} : { confirmUnpublished: body.confirmUnpublished }),
         ...(ending === undefined ? {} : { ending }),
         ...(body.reviewCorrection === undefined ? {} : { reviewCorrection: body.reviewCorrection }),
         ...(body.overrideChecks === undefined ? {} : { overrideChecks: body.overrideChecks }),
         ...(body.refreshPreparation === undefined ? {} : { refreshPreparation: body.refreshPreparation }),
         ...(body.confirmEnvironment === undefined ? {} : { confirmEnvironment: body.confirmEnvironment }),
+        ...(body.repairLock === undefined ? {} : { repairLock: body.repairLock }),
+        ...(body.keepWaiting === undefined ? {} : { keepWaiting: body.keepWaiting }),
+        ...(body.stopStep === undefined ? {} : { stopStep: body.stopStep }),
+        ...(body.dropExternalEdits === undefined ? {} : { dropExternalEdits: body.dropExternalEdits }),
         ...(body.agent === undefined ? {} : { agent: body.agent }),
         ...(body.reviewVersion === undefined ? {} : { reviewVersion: body.reviewVersion }),
         ...(body.reason === undefined ? {} : { reason: body.reason }),
@@ -647,7 +682,31 @@ export class RemoteControl {
     bySession('sessions.updateMain', 'UPDATE of the main copy a landed row was cut from, or a session works in, as visible runs of that session.', async (session, body, context) => {
       if (context.callerKind === 'remote-peer' && body.confirmLive !== undefined)
         return RemoteControl.error('forbidden', 'Confirm live sessions through the source Session actions view')
-      const result = await this.deps.sessions.updateMain(session.sessionId, body.confirmLive, RemoteControl.requestedByOf(context))
+      const updateOptions = body.deferQueued === undefined && body.excludeFromBackups === undefined
+        ? undefined
+        : {
+          ...body.deferQueued === undefined ? {} : { deferQueued: body.deferQueued },
+          ...body.excludeFromBackups === undefined ? {} : { excludeFromBackups: body.excludeFromBackups },
+        }
+      const result = await this.deps.sessions.updateMain(session.sessionId, body.confirmLive, RemoteControl.requestedByOf(context), body.keepWaiting, updateOptions)
+      if (!result.ok) return RemoteControl.worktreeRefusal(result)
+      return RemoteControl.success(result.value)
+    })
+    bySession('sessions.restoreBackup', 'Restore saved main-copy edits from an UPDATE backup without overwriting files modified since the update.', async (session, body) => {
+      if (this.deps.sessions.restoreBackup === undefined) return RemoteControl.error('unavailable', 'Restoring saved backups is unavailable')
+      const result = await this.deps.sessions.restoreBackup(session.sessionId, body.actionId)
+      if (!result.ok) return RemoteControl.worktreeRefusal(result)
+      return RemoteControl.success(result.value)
+    })
+    bySession('sessions.acceptLanded', 'Accept an unproven landed row as published without proving it in the main copy.', async (session) => {
+      if (this.deps.sessions.acceptLanded === undefined) return RemoteControl.error('unavailable', 'Accepting a landed row is unavailable')
+      const result = await this.deps.sessions.acceptLanded(session.sessionId)
+      if (!result.ok) return RemoteControl.worktreeRefusal(result)
+      return RemoteControl.success(result.value)
+    })
+    bySession('sessions.deleteLeftover', 'Delete a confirmed excluded-only leftover of a deleted landed path in the main copy.', async (session, request) => {
+      if (this.deps.sessions.deleteLeftover === undefined) return RemoteControl.error('unavailable', 'Deleting a leftover is unavailable')
+      const result = await this.deps.sessions.deleteLeftover(session.sessionId, request.path, request.confirm)
       if (!result.ok) return RemoteControl.worktreeRefusal(result)
       return RemoteControl.success(result.value)
     })
@@ -658,6 +717,15 @@ export class RemoteControl {
       RemoteControl.outcome(await this.deps.sessions.notifies(body)))
     define('sessions.children', 'Local sessions whose parent link names this session, with its kind and whether they share its project.', async (body) =>
       RemoteControl.outcome(await this.deps.sessions.children(body.sessionId)))
+    bySession('sessions.parent', "Set, change or clear a session's parent link after creation; null clears it.", async (session, body) => {
+      const result = await this.deps.sessions.setSessionParent(session.sessionId, body.parent)
+      if (!result.ok) return RemoteControl.sessionError(result)
+      const stored = this.session({ kind: 'sessionId', sessionId: session.sessionId })
+      return RemoteControl.success({
+        sessionId: session.sessionId,
+        parent: stored.ok ? stored.value.parent ?? null : null,
+      })
+    })
     define('sessions.worktreeResults', 'How SVN worktrees ended, also of removed sessions, by tag, session or not yet acknowledged.', async (body) =>
       RemoteControl.outcome(await this.deps.sessions.worktreeResults({
         ...(body.tag === undefined ? {} : { tag: body.tag }),
@@ -817,8 +885,9 @@ export class RemoteControl {
       return this.deps.tabs.openCommit(session.sessionId, session.tabTitle, body.vcs,
         body.scope ?? null, body.message ?? null,
         { ...(body.paths === undefined ? {} : { paths: body.paths }), intentId: JSON.stringify([context.callerId, context.operationId]),
-          // The CLI caller is an agent whose host may not wake when its waiter ends: the review's close line wakes it.
-          ...(context.callerKind === 'local-cli' ? { wakeOnClose: true as const } : {}) })
+          // The CLI caller is an agent waiting on a new review: an already ended draft still shown in a
+          // pane is replaced instead of answering its old outcome, and the review's close line wakes it.
+          ...(context.callerKind === 'local-cli' ? { fresh: true as const, wakeOnClose: true as const } : {}) })
     })
     define('tabs.commitStatus', 'The state of one commit review.', async (body) =>
       this.deps.tabs.commitStatus?.(body.commitSessionId)
@@ -1032,7 +1101,8 @@ export class RemoteControl {
     if (result.code === 'live-sessions')
       return RemoteControl.error('conflict', result.detail, { sourceCode: result.code, liveSessions: result.liveSessions ?? [] })
     if (result.code === 'live-refused' || result.code === 'merge-pending' || result.code === 'session-working'
-      || result.code === 'message-unchecked' || result.code === 'message-edited' || result.code === 'person-only')
+      || result.code === 'message-unchecked' || result.code === 'message-edited' || result.code === 'person-only'
+      || result.code === 'published')
       return RemoteControl.error('conflict', result.detail, { sourceCode: result.code })
     if (result.code === 'review-unavailable')
       return RemoteControl.error('unavailable', result.detail, { sourceCode: result.code })
@@ -1088,7 +1158,7 @@ export class RemoteControl {
    */
   private static remoteCodeOf(code: SessionsOpErrorCode): RemoteControlError['code'] {
     if (code === 'not-found') return 'not-found'
-    if (code === 'worktree-updated' || code === 'worktree-conflict' || code === 'worktree-removed') return 'conflict'
+    if (code === 'worktree-updated' || code === 'worktree-conflict' || code === 'worktree-removed' || code === 'published') return 'conflict'
     return 'operation-failed'
   }
 

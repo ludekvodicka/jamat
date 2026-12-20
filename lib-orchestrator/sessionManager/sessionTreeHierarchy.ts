@@ -31,6 +31,8 @@ export interface SessionTreeNesting {
   subagents: boolean
   worktrees: boolean
   tickets: boolean
+  /** Keep ticket and plan/task sessions in Tickets & Plans instead of nesting them under a parent outside it. */
+  separateTickets?: boolean
 }
 
 export interface SessionTreeParent<T> {
@@ -200,6 +202,21 @@ export class SessionTreeHierarchy {
     return `project:${rootId}/${/^[a-z]:/i.test(normalized) ? normalized.toLowerCase() : normalized}`
   }
 
+  static sameProject(a: ProjectBinding, b: ProjectBinding): boolean {
+    if (a.kind === 'project') {
+      if (b.kind !== 'project' || a.categoryId !== b.categoryId) return false
+      return SessionTreeHierarchy.projectKeyOf(`category:${a.categoryId}`, a.projectPath)
+        === SessionTreeHierarchy.projectKeyOf(`category:${b.categoryId}`, b.projectPath)
+    } else if (a.kind === 'adHoc') {
+      if (b.kind !== 'adHoc') return false
+      return SessionTreeHierarchy.projectKeyOf(SessionTreeHierarchy.adHocRootConst, a.path)
+        === SessionTreeHierarchy.projectKeyOf(SessionTreeHierarchy.adHocRootConst, b.path)
+    } else if (a.kind === 'none')
+      return false
+    else
+      throw new Error(`Unknown project binding: ${JSON.stringify(a satisfies never)}`)
+  }
+
   static projectTextOf(project: ProjectBinding): string {
     if (project.kind === 'project') return `${project.projectName} ${project.projectPath}`
     else if (project.kind === 'adHoc') return project.path
@@ -230,7 +247,15 @@ export class SessionTreeHierarchy {
     if (link === undefined || !link.sameProject || !SessionTreeHierarchy.nests(link.kind, nesting))
       return undefined
     const parent = byId.get(link.sessionId)
-    return parent === undefined || parent === entry || parent.info.script !== undefined ? undefined : parent
+    if (parent === undefined || parent === entry || parent.info.script !== undefined)
+      return undefined
+    if (nesting.separateTickets === true && SessionTreeHierarchy.inTickets(entry.info) && !SessionTreeHierarchy.inTickets(parent.info))
+      return undefined
+    return parent
+  }
+
+  private static inTickets(info: Pick<SessionInfo, 'ticket' | 'source'>): boolean {
+    return info.ticket !== undefined || info.source !== undefined
   }
 
   /**
@@ -255,8 +280,9 @@ export class SessionTreeHierarchy {
     switch (kind) {
       case 'worktree': return nesting.worktrees
       case 'ticket': return nesting.tickets
-      case 'worker': return nesting.subagents
-      default: throw new Error(`Unknown session parent kind: ${JSON.stringify(kind)}`)
+      case 'worker':
+      case 'subsession': return nesting.subagents
+      default: throw new Error(`Unknown session parent kind: ${JSON.stringify(kind satisfies never)}`)
     }
   }
 }

@@ -20,6 +20,7 @@ export class OrchestratorPaths {
   private static readonly scriptLogsNameConst = 'script-logs'
   private static readonly worktreeResultsNameConst = 'worktree-results'
   private static readonly sessionNotifiesNameConst = 'session-notifies'
+  private static readonly sessionWaitsFileNameConst = 'session-waits.json'
   private static readonly setupTrustFileNameConst = 'setup-trust.json'
   private static readonly codexRolloutCwdFileNameConst = 'codex-rollout-cwd.json'
   private static readonly rateMonitorCacheFileNameConst = 'rate-monitor-cache.json'
@@ -281,6 +282,11 @@ export class OrchestratorPaths {
 
   static sessionNotifiesDirectory(configIdentity: string, channel: RuntimeChannel): string {
     return join(OrchestratorPaths.directory(configIdentity, channel), OrchestratorPaths.sessionNotifiesNameConst)
+  }
+
+  /** Persistent wait subscriptions registered by or for local sessions, evaluated into wake-up lines. */
+  static sessionWaitsFile(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), OrchestratorPaths.sessionWaitsFileNameConst)
   }
 
   /** `<taskId>/task.json` and `events.jsonl` of every agent task, plus the driver register. */

@@ -151,6 +151,31 @@ describe('AgentTaskTools', () => {
     expect(second.decided).toEqual([decide])
   })
 
+  it('refuses conflict_decide while a task is cancelling or handing-off (WS-AGT-06, T-71)', async () => {
+    let releaseStop: (() => void) | null = null
+    const pausingDriver = new FakeDriver()
+    const origStart = pausingDriver.start.bind(pausingDriver)
+    pausingDriver.start = async (run, sink) => {
+      const handle = await origStart(run, sink)
+      return {
+        ...handle,
+        stop: async (grace) => {
+          await new Promise<void>((resolve) => { releaseStop = resolve })
+          return handle.stop(grace)
+        },
+      }
+    }
+    const { tasks, tools, decided } = setup(pausingDriver)
+    const token = await started(tasks, FakeDriver.spec({ tools: ['conflict_decide'] }))
+    const cancelling = tasks.command('t1', { kind: 'cancel' }, 'window')
+    expect(tasks.info('t1')?.state).toBe('cancelling')
+    expect(await tools.call({ taskId: 't1', token, tool: 'conflict_decide', input: decide })).toEqual({ ok: false, text: 'Refused' })
+    expect(decided).toEqual([])
+    releaseStop!()
+    await cancelling
+    expect(tasks.info('t1')?.state).toBe('cancelled')
+  })
+
   it('starts the driver with the jamat-mcp launch of exactly the allowed tools, and fails the task when it cannot be resolved', async () => {
     const { tasks, driver } = setup(new FakeDriver('claude', { result: 'tool' }))
     await started(tasks, FakeDriver.spec({ tools: ['conflict_decide'], result: { kind: 'git-merge-resolution' } }))

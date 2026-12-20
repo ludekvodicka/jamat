@@ -50,7 +50,13 @@ import { RemoteControl } from '../../lib-orchestrator/remoteControl/remoteContro
 import { RemoteControlFiles } from '../../lib-orchestrator/remoteControl/remoteControlFiles'
 import { RemoteControlInstanceRegistry } from '../../lib-orchestrator/remoteControl/remoteControlInstanceRegistry'
 import { RemoteControlTerminal } from '../../lib-orchestrator/remoteControl/remoteControlTerminal'
-import { SessionManager, SessionNotifier } from '../../lib-orchestrator/sessionManager/sessionManager'
+import {
+  SessionManager,
+  SessionNotifier,
+  SessionWaitsStore,
+  SvnRevWaitPoller,
+  TicketWaitPoller,
+} from '../../lib-orchestrator/sessionManager/sessionManager'
 import { SessionEraseView } from '../../lib-orchestrator/sessionManager/sessionEraseView'
 import { SessionModelReader } from '../../lib-orchestrator/sessionModelReader/sessionModelReader'
 import { SessionDocumentsReader } from '../../lib-orchestrator/sessionDocuments/sessionDocumentsReader'
@@ -171,6 +177,8 @@ import { ContinuationDelivery } from './continuation/continuationDelivery'
 import { LimitRecoveryDelivery } from './limitRecovery/limitRecoveryDelivery'
 import { LimitRecoveryOperations } from './limitRecovery/limitRecoveryOperations'
 import { SessionLimitReads } from './limitRecovery/sessionLimitReads'
+import { SessionNotifyOperations } from './sessions/sessionNotifyOperations'
+import { SessionWaitOperations } from './sessions/sessionWaitOperations'
 import { RemarkableManager } from './remarkable/remarkableManager'
 import { ServiceRemarkableIpc } from './remarkable/serviceRemarkableIpc'
 import { RemarkableSettingsSection } from './remarkable/settings/remarkableSettingsSection'
@@ -308,6 +316,9 @@ export class OrchestratorHub {
   private readonly cliUpdatesIpc: ServiceAgentCliUpdatesIpc
   private readonly tokenUsage: TokenUsageWorker
   private readonly sessionNotifier: SessionNotifier
+  private readonly sessionWaits: SessionWaitsStore
+  private readonly ticketWaitPoller: TicketWaitPoller
+  private readonly svnRevWaitPoller: SvnRevWaitPoller
   private readonly limitRecovery: LimitRecovery
   /** Read by the session manager's work-state monitor before it is assigned, hence the optional calls. */
   private readonly sessionTasks: SessionTasksOperations
@@ -521,6 +532,8 @@ export class OrchestratorHub {
       accounts,
       rates: () => this.rateMonitor.snapshot().accounts ?? [],
       limitRecovery: (sessionId) => this.limitRecovery?.infoOf(sessionId) ?? null,
+      blockedNotifies: (sessionId) => this.sessionNotifier?.blockedOf(sessionId) ?? [],
+      waits: (sessionId) => this.sessionWaits?.snapshotFor(sessionId) ?? [],
       childWork: async (sessionId) => await this.sessionTasks?.runningWorkOf(sessionId) ?? null,
       instanceId: remoteIdentity.instanceId,
       skillRoots: () => this.skillLinks.roots(),
@@ -536,10 +549,22 @@ export class OrchestratorHub {
       configIdentity,
       channel,
       autoStartHost: !context.smoke,
-      onChanged: () => { accounts.sessionsChanged(); this.antigravityLogins?.sessionsChanged(); this.sessionEvents.changed(); this.uncommittedOps.sessionsChanged(); this.reconcileTabs(); this.pruneSessionViewItems() },
+      onChanged: () => {
+        accounts.sessionsChanged()
+        this.antigravityLogins?.sessionsChanged()
+        this.sessionEvents.changed()
+        this.uncommittedOps.sessionsChanged()
+        this.reconcileTabs()
+        this.pruneSessionViewItems()
+        if (this.sessionNotifier !== undefined && (this.sessions.workerHandoffs().pending().some((item) => item.attempts === 0)
+          || this.sessions.mainCopyUpdateNotices().pending().some((item) => item.attempts === 0)))
+          this.sessionNotifier.nudge()
+      },
       onError: (message) => this.report(message),
       // A session whose worktree ended, or whose Commit & close left nothing, goes as Remove takes it, and Remove's caller closes the tab.
       onRemovedItself: (sessionId) => {
+        this.commits?.closeSessionReviews(sessionId)
+        this.sessionWaits?.forgetSession(sessionId)
         this.closeTerminalPanels(TerminalTargetCodec.key({ kind: 'local', sessionId }))
         this.pruneSessionViewItems()
       },
@@ -554,6 +579,18 @@ export class OrchestratorHub {
       versioningModeOf: () => configStore.readSection(VersioningSettingsSection.spec).mode,
       processPriorityOf: () => AgentSettings.processPriorityOf(configStore.readSection(AgentSettingsSection.spec)),
       platformSettingsOf: () => configStore.readSection(WorktreeSettingsSection.spec),
+      backupExcludesOf: () => configStore.readSection(WorktreeSettingsSection.spec).backupExcludes,
+      addBackupExclude: (pattern) => {
+        const trimmed = pattern.trim()
+        if (trimmed === '') return { ok: false, detail: 'Backup exclude pattern must be non-empty' }
+        const current = configStore.readSection(WorktreeSettingsSection.spec, { fresh: true })
+        if (current.backupExcludes.includes(trimmed)) return { ok: true }
+        const saved = configStore.saveSection(WorktreeSettingsSection.spec, {
+          ...current,
+          backupExcludes: [...current.backupExcludes, trimmed],
+        })
+        return saved.ok ? { ok: true } : { ok: false, detail: saved.detail }
+      },
       yoloFor: (agentId) =>
         AgentSettings.yoloFor(configStore.readSection(AgentSettingsSection.spec), agentId),
       modelFor: (agentId) =>
@@ -570,7 +607,10 @@ export class OrchestratorHub {
           temporaryRoot: process.env.CLAUDE_CODE_TMPDIR || tmpdir(),
           transcripts: this.projects.transcripts,
         }),
-        sessionFiles: (sessionId) => this.pastedFiles.removeSession(sessionId),
+        sessionFiles: (sessionId) => {
+          this.sessionWaits?.forgetSession(sessionId)
+          return this.pastedFiles.removeSession(sessionId)
+        },
       },
     })
     const modelReader = new SessionModelReader({
@@ -897,10 +937,38 @@ export class OrchestratorHub {
       directory: OrchestratorPaths.snapinsDirectory(configIdentity, channel),
       onChanged: (kind) => this.broadcast('snapins:changed', { kind }), report: (message) => this.report(message),
     })
+    this.sessionWaits = new SessionWaitsStore(OrchestratorPaths.sessionWaitsFile(configIdentity, channel), {
+      now: () => Date.now(),
+      report: (message) => this.report(message),
+      planAttemptsOf: (path) => this.snapins.attemptsOf(path).flatMap((row) =>
+        row.record.items === undefined ? [] : [row.record.items]),
+      onChanged: () => this.sessions.notifyChanged(),
+    })
+    const ticketWaitReader = BuiltInSnapins.ticketWaitReader({ read: () => configStore.readSection(TicketsSettingsSection.spec) })
+    this.ticketWaitPoller = new TicketWaitPoller({
+      store: this.sessionWaits,
+      reader: ticketWaitReader,
+      now: () => Date.now(),
+      report: (message) => this.report(message),
+      onFired: () => this.sessionNotifier.nudge(),
+    })
+    this.svnRevWaitPoller = new SvnRevWaitPoller({
+      store: this.sessionWaits,
+      svn: new SvnInvoker({ perf: this.perf }),
+      now: () => Date.now(),
+      report: (message) => this.report(message),
+      onFired: () => this.sessionNotifier.nudge(),
+    })
     this.archiveHeld = (sessionId) => commitActions.unsettled(sessionId)
     commitActions.register(BuiltInSnapins.ticketCloseAction(
       { read: () => configStore.readSection(TicketsSettingsSection.spec) },
-      { appliedOf: (attemptId) => this.snapins.attemptItems(attemptId)?.applied ?? null },
+      {
+        appliedOf: (attemptId) => this.snapins.attemptItems(attemptId)?.applied ?? null,
+        onClosed: (refs, revisions) => {
+          this.ticketWaitPoller.nudgeClosed(refs, revisions)
+          this.sessionNotifier.nudge()
+        },
+      },
     ))
     commitActions.register(BuiltInSnapins.ticketStageAction({ read: () => configStore.readSection(TicketsSettingsSection.spec) }))
     commitActions.register(BuiltInSnapins.afterCommitAction({
@@ -909,7 +977,8 @@ export class OrchestratorHub {
       commandOf: (source) => source === 'ticket' ? configStore.readSection(TicketsSettingsSection.spec).afterCommit
         : configStore.readSection(PlansSettingsSection.spec).afterCommit[source],
     }))
-    const planWatches = BuiltInSnapins.planWatches(join(OrchestratorPaths.snapinsDirectory(configIdentity, channel), 'plans'),
+    const snapinsRoot = OrchestratorPaths.snapinsDirectory(configIdentity, channel)
+    const planWatches = BuiltInSnapins.planWatches(join(snapinsRoot, 'plans'),
       { now: () => Date.now(), report: (message) => this.report(message) })
     const planWatchNotices = BuiltInSnapins.planWatchNotices({
       watches: planWatches,
@@ -917,19 +986,40 @@ export class OrchestratorHub {
         attemptId: row.record.attemptId,
         sessionId: row.session?.sessionId ?? row.record.sessionId ?? null,
         holds: row.holds,
+        phase: row.record.phase,
       })),
       runs: (sessionId) => commitActions.runs(sessionId),
       now: () => Date.now(),
     })
+    const ticketWatches = BuiltInSnapins.planWatches(join(snapinsRoot, 'tickets'),
+      { now: () => Date.now(), report: (message) => this.report(message), normalizeKey: (key) => key, subject: 'Ticket watches' })
+    const ticketWatchNotices = BuiltInSnapins.planWatchNotices({
+      watches: ticketWatches,
+      attempts: (itemKey) => this.snapins.attemptsOfItem('tickets', itemKey).map((row) => ({
+        attemptId: row.record.attemptId,
+        sessionId: row.session?.sessionId ?? row.record.sessionId ?? null,
+        holds: row.holds,
+        phase: row.record.phase,
+      })),
+      runs: (sessionId) => commitActions.runs(sessionId),
+      now: () => Date.now(),
+    })
+    const sessionNotifyDelivery = new SessionNotifyDelivery(this.sessions, remoteTerminal, transcriptAccess)
     this.sessionNotifier = new SessionNotifier({
-      sources: [this.sessions.worktreeResultsStore().notifySource(), this.sessions.sessionNotifyStore(), this.sessions.svnWaitNotices(), this.sessions.workerHandoffs(),
-        this.commits.notifySource(), planWatchNotices],
+      sources: [this.sessions.worktreeResultsStore().notifySource(), this.sessions.sessionNotifyStore(), this.sessions.svnWaitNotices(), this.sessions.mainCopyUpdateNotices(), this.sessions.workerHandoffs(),
+        this.commits.notifySource(), planWatchNotices, ticketWatchNotices, this.sessionWaits],
       watch: this.sessions.sessionNotifyStore(),
       sessions: () => this.sessions.snapshot().sessions,
+      reconciled: () => this.sessions.snapshot().reconciled,
+      beforePass: (sessions, reconciled, now) => this.sessionWaits.evaluate(sessions, reconciled, now),
       groups: (sessions) => sessionGroups.read(sessions),
-      port: new SessionNotifyDelivery(this.sessions, remoteTerminal, transcriptAccess),
+      port: sessionNotifyDelivery,
       now: () => Date.now(),
       report: (message) => this.report(message),
+      onChanged: () => {
+        this.sessions.notifyChanged()
+        this.attention.refresh()
+      },
     })
     const limitDelivery = new LimitRecoveryDelivery(remoteTerminal, transcriptAccess)
     const continuationDelivery = new ContinuationDelivery({
@@ -982,11 +1072,12 @@ export class OrchestratorHub {
       deliver: (sessionId, text) => limitDelivery.deliver(sessionId, text),
       report: (message) => this.report(message),
     })
+    const runTools = new RunTools({ resourcesRoot: runtime.isPackaged ? runtime.resourcesPath : null, applicationRoot, environment: process.env })
     this.agentTasks = AgentTasksComposition.create({
       directory: OrchestratorPaths.agentTasksDirectory(configIdentity, channel),
       instance: { configIdentity, channel },
       environment: process.env,
-      runTools: new RunTools({ resourcesRoot: runtime.isPackaged ? runtime.resourcesPath : null, applicationRoot, environment: process.env }),
+      runTools,
       conflicts: this.sessions,
       // Read per call: a hand-off terminal that exits or is removed takes its task's token with it (V27).
       terminals: () => this.sessions.snapshot().sessions.map((session) =>
@@ -1072,6 +1163,17 @@ export class OrchestratorHub {
     const openSnapin = (kind: string, scope: string | undefined, title: string) =>
       this.tabControlBroker.openSnapin(kind, title, scope)
     new SnapinsOperations(this.snapins, configStore, openSnapin).register(remoteControl.registry)
+    const ticketCliCommand = (): string => {
+      const cli = runTools.agentCli()
+      if (cli.ok) return cli.command
+      if (runtime.isPackaged) {
+        const packaged = new RunTools({ resourcesRoot: runtime.resourcesPath, applicationRoot: runtime.resourcesPath, environment: process.env }).agentCli()
+        if (packaged.ok) return packaged.command
+      }
+      const resolved = runTools.resolve('jamat-cli')
+      if (resolved.ok) return [`"${resolved.command.replaceAll('\\', '/')}"`, ...resolved.prefixArgs.map((arg) => `"${arg.replaceAll('\\', '/')}"`)].join(' ')
+      return 'jamat-v3'
+    }
     const ticketOpener = BuiltInSnapins.ticketOpener(snapinDefinitions, () => this.snapins.contextOf('tickets'))
     new TicketsOperations(
       ticketOpener,
@@ -1084,6 +1186,16 @@ export class OrchestratorHub {
         openSnapin,
       }),
       new SessionTicketCloser(this.sessions, commitActions),
+      {
+        watches: ticketWatches,
+        watchSeen: (itemKey) => ticketWatchNotices.keysOf(itemKey),
+        watchPhases: (itemKey) => ticketWatchNotices.phasesOf(itemKey),
+        attempts: (itemKey) => this.snapins.attemptsOfItem('tickets', itemKey),
+        worktreeResults: (filter) => this.sessions.worktreeResults(filter),
+        commitRuns: (sessionId) => commitActions.runs(sessionId),
+        sessions: () => this.sessions.snapshot().sessions,
+        cliCommand: ticketCliCommand,
+      },
     ).register(remoteControl.registry)
     new SessionDocumentsOperations({
       reader: new SessionDocumentsReader(this.projects.transcripts),
@@ -1104,6 +1216,7 @@ export class OrchestratorHub {
       watches: planWatches,
       sessions: () => this.sessions.snapshot().sessions,
       watchSeen: (path) => planWatchNotices.keysOf(path),
+      watchPhases: (path) => planWatchNotices.phasesOf(path),
     }).register(remoteControl.registry)
     new CommitActionsOperations(commitMessages, commitActions, () => this.broadcast('versioning:commit-changed')).register(remoteControl.registry)
     this.tokenUsage = new TokenUsageWorker(context.tokenUsageWorkerPath, async rescan => ({
@@ -1181,6 +1294,14 @@ export class OrchestratorHub {
       .register(remoteControl.registry)
     sessionModel.register(remoteControl.registry)
     new LimitRecoveryOperations(this.limitRecovery).register(remoteControl.registry)
+    new SessionNotifyOperations(this.sessionNotifier, sessionNotifyDelivery).register(remoteControl.registry)
+    new SessionWaitOperations({
+      store: this.sessionWaits,
+      sessions: this.sessions,
+      ticketReader: ticketWaitReader,
+      svnPoller: this.svnRevWaitPoller,
+      notifier: this.sessionNotifier,
+    }).register(remoteControl.registry)
     new AppRestartOperations(this.shell).register(remoteControl.registry)
     sessionTasks.register(remoteControl.registry)
     this.agentTasksOps.register(remoteControl.registry)
@@ -1437,7 +1558,9 @@ export class OrchestratorHub {
       stopSessionUncommitted: () => this.uncommitted.stop(),
       cancelTabs: () => this.tabControlBroker.cancelAll(),
       disposeGroups: () => this.sessionGroups.dispose(),
-      disposeNotices: () => this.notices.dispose(),
+      disposeNotices: () => {
+        this.notices.dispose()
+      },
       stopAttention: () => this.attention.stop(),
       personActive: () => this.attention.personActive(),
       openSnapin: kind => this.openSnapin(kind),
@@ -1525,6 +1648,8 @@ export class OrchestratorHub {
       { subject: 'the accounts manager', run: () => this.api.stopAccounts() },
       { subject: 'the rate monitor', run: () => this.api.stopRateMonitor() },
       { subject: 'the session notifier', run: () => this.api.stopSessionNotifier() },
+      { subject: 'the ticket wait poller', run: () => this.ticketWaitPoller.stop() },
+      { subject: 'the SVN revision wait poller', run: () => this.svnRevWaitPoller.stop() },
       { subject: 'the limit recovery', run: () => this.api.stopLimitRecovery() },
       { subject: 'the project todo watchers', run: () => this.api.stopProjectTodos() },
       { subject: 'the timed sessions scheduler', run: () => this.timedSessions.stop() },
@@ -1614,6 +1739,8 @@ export class OrchestratorHub {
     void this.rateMonitor.start()
     this.cliUpdates.start()
     this.sessionNotifier.start()
+    this.ticketWaitPoller.start()
+    this.svnRevWaitPoller.start()
     this.limitRecovery.start()
     this.snapins.wake()
     // Each reports its own failure; the next start tries again. One after the other: all rewrite the

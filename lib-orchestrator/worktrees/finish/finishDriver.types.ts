@@ -11,7 +11,7 @@ import type { WorkerEvidence } from './workerIdle'
 export interface FinishDriverPorts {
   perf?: import('../../perfMonitor/perfSpans').PerfSpans
   commands: Pick<WorktreeSvnCommands, 'lease' | 'verify' | 'accept' | 'acceptInterrupted'>
-  sync: Pick<SyncStep, 'run' | 'resolve' | 'withControl' | 'recover'>
+  sync: Pick<SyncStep, 'run' | 'resolve' | 'withControl' | 'recover'> & Partial<Pick<SyncStep, 'stopHold'>>
   handoffs: Pick<WorkerHandoffs, 'checksFailed' | 'conflicts' | 'notifyCaller' | 'messageWanted'>
   idle(sessionId: string): boolean
   /** Why the worker does not count as idle, as a person reads it; null when it does. */
@@ -20,10 +20,16 @@ export interface FinishDriverPorts {
   reading(sessionId: string): Promise<void>
   terminals: TerminalInputControl
   awaitExit(sessionId: string): Promise<boolean>
+  /** `awaitExit`, and then the record itself has ended: a removal judges the record, which follows the exit later. */
+  awaitEnded(sessionId: string): Promise<boolean>
   liveness(sessionId: string, completedStep?: WorktreeLifecycle['step']): Promise<void>
+  /** Seam `override-fault-hook` (WS-CNF-09): runs between file write and record write during conflict override. */
+  beforeOverrideRecordWrite?(info: { sessionId: string; path: string; side: 'mine' | 'incoming' }): Promise<void>
+  /** Seam `reconcile-between-writes` (WS-AGT-07): runs between writing the merger pointer and starting the task. */
+  beforeMergerStart?(info: { sessionId: string; runId: string }): Promise<void>
 }
 
 export type FinishDriverDeps = SvnActionFlowDeps & FinishDriverPorts & {
-  svn: SvnActionFlowDeps['svn'] & Pick<SvnWorktreeManager, 'publicationRows'>
+  svn: SvnActionFlowDeps['svn'] & Pick<SvnWorktreeManager, 'publicationRows'> & Partial<Pick<SvnWorktreeManager, 'lockOwnerOf' | 'logEntriesSince'>>
   update: MainCopyUpdate
 }

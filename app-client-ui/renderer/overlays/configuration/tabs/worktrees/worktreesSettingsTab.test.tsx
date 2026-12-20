@@ -128,6 +128,11 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
     const select = view.getByLabelText("Default Finish ending") as HTMLSelectElement
     const prompt = view.getByLabelText("Prompt after continuing in the main copy") as HTMLTextAreaElement
     expect(select.value).toBe("remove")
+    expect([...select.options].map((option) => option.textContent)).toEqual([
+      "Publish and remove worktree",
+      "Publish, continue in main copy",
+      "Publish, keep worktree",
+    ])
     expect(prompt.value).toBe(WorktreeSettings.defaultContinuePromptConst)
 
     await act(() => { fireEvent.change(select, { target: { value: "continue" } }); return Promise.resolve() })
@@ -139,6 +144,27 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
       .find((button) => button.textContent === "Save")!
     await act(() => { fireEvent.click(save); return Promise.resolve() })
     expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), finishEnding: "continue" }])
+  })
+
+  it("edits backup excludes one pattern per line, keeps a half-typed line, and resets to the default", async () =>
+  {
+    const { saved, view } = await mount()
+    const box = view.getByLabelText("Left out of backups") as HTMLTextAreaElement
+    expect(box.value).toBe("**/.aidocs/temp")
+    expect(view.container.textContent).toContain("stops blocking a landed row")
+
+    const typed = ["**/.aidocs/temp", "  **/dist  ", ""].join("\n")
+    await act(() => { fireEvent.change(box, { target: { value: typed } }); return Promise.resolve() })
+    expect(box.value).toBe(typed)
+    const save = [...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Save")!
+    await act(() => { fireEvent.click(save); return Promise.resolve() })
+    expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), backupExcludes: ["**/.aidocs/temp", "**/dist"] }])
+
+    const reset = [...view.container.querySelectorAll("button")]
+      .find((button) => button.textContent === "Reset patterns")!
+    await act(() => { fireEvent.click(reset); return Promise.resolve() })
+    expect(box.value).toBe("**/.aidocs/temp")
   })
 
   it("keeps the buffer and says why when the store refuses the write", async () =>

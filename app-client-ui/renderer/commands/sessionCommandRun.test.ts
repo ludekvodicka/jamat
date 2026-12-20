@@ -37,6 +37,7 @@ describe("app-client-ui/renderer/commands/sessionCommandRun", () =>
       "session.compact",
       "session.showActions",
       "session.showProcesses",
+      "session.showDraft",
       "tab.openProjectFolder",
       "session.openInVsCode",
       "tab.copyProjectFolder",

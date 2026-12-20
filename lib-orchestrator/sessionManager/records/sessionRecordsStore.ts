@@ -90,7 +90,7 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
   private static readonly conflictKindsConst: readonly unknown[] = ['text', 'property', 'tree', 'diverged']
   private static readonly conflictStatesConst: readonly unknown[] = ['rule', 'agent', 'person', 'settled']
   private static readonly conflictActorsConst: readonly unknown[] = ['jamat', 'agent', 'merger', 'person']
-  private static readonly parentKindsConst: readonly unknown[] = ['worktree', 'ticket', 'worker'] satisfies readonly SessionParentKind[]
+  private static readonly parentKindsConst: readonly unknown[] = ['worktree', 'ticket', 'worker', 'subsession'] satisfies readonly SessionParentKind[]
   private records: SessionRecord[] = []
   /** Indexes over `records`, rebuilt with every assignment: compose looks records up per record. */
   private byId = new Map<string, SessionRecord>()
@@ -444,6 +444,27 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       if (next.sessionId !== sessionId) throw new Error(`An update of ${sessionId} answered ${next.sessionId}`)
       SessionRecordsStore.assertValid(next)
       return this.commit(this.head.map((record) => record.sessionId === sessionId ? next : record), false, options.newLifetime ? sessionId : undefined)
+    })
+  }
+
+  /**
+   * Inserts or replaces every record in `records` in one atomic commit. Used when a new parent and
+   * its first script run must appear together so no reconcile pass sees one without the other.
+   */
+  async putMany(records: readonly SessionRecord[]): Promise<boolean> {
+    if (records.length === 0) return true
+    const ids = new Set<string>()
+    for (const record of records) {
+      if (this.unreadableRecords.has(record.sessionId)) return false
+      if (ids.has(record.sessionId)) throw new Error(`Duplicate session id in putMany: ${record.sessionId}`)
+      ids.add(record.sessionId)
+      SessionRecordsStore.assertValid(record)
+    }
+    return this.inTurn(() => {
+      const next = this.head.filter((entry) => !ids.has(entry.sessionId))
+      for (const record of records)
+        next.push(SessionRecordsStore.retainPublication(record, this.headById.get(record.sessionId)))
+      return this.commit(next, false)
     })
   }
 
@@ -1568,6 +1589,13 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       return 'retiredWorktree ownerDir must be a non-empty string'
     if (value.landed !== undefined && (!SessionRecordsStore.isLabelledList(value.landed) || value.ownerDir === undefined))
       return 'retiredWorktree landed must be a list of labelled revisions beside an ownerDir'
+    if (value.landedAt !== undefined && (typeof value.landedAt !== 'number' || !Number.isFinite(value.landedAt)))
+      return 'retiredWorktree landedAt must be a finite number'
+    if (value.keptMine !== undefined && !SessionRecordsStore.isStringList(value.keptMine))
+      return 'retiredWorktree keptMine must be a list of strings'
+    if (value.leftover !== undefined && (!value.leftover || typeof value.leftover !== 'object'
+      || !SessionRecordsStore.isFilledString(value.leftover.path) || typeof value.leftover.removable !== 'boolean'))
+      return 'retiredWorktree leftover must hold a path string and removable boolean'
     return SessionRecordsStore.callerProblem(value.caller)
   }
 
@@ -1771,6 +1799,8 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
       return `oneShot must be true or absent, not ${JSON.stringify(value.oneShot)}`
     if (value.permission !== undefined && value.permission !== 'accept-edits' && value.permission !== 'merger')
       return `unknown agent permission ${JSON.stringify(value.permission)}`
+    if (value.writeRoot !== undefined && !SessionRecordsStore.isFilledString(value.writeRoot))
+      return 'writeRoot must be a non-empty string'
     if (value.nativeSessionIdSource !== undefined && value.nativeSessionIdSource !== 'provided'
       && value.nativeSessionIdSource !== 'codex-app-server' && value.nativeSessionIdSource !== 'claude-statusline'
       && value.nativeSessionIdSource !== 'antigravity-statusline')
@@ -1820,6 +1850,11 @@ export class SessionRecordsStore extends JsonDocumentStore<SessionRecord[]> {
     if (!SessionRecordsStore.isStringList(value.paths) || value.paths.length > MainFinishWorkflow.pathsLimitConst)
       return `mainFinish paths must be at most ${MainFinishWorkflow.pathsLimitConst} strings`
     if (!Number.isSafeInteger(value.more) || value.more < 0) return 'mainFinish more must be a count'
+    if (value.uncertainPaths !== undefined
+      && (!SessionRecordsStore.isStringList(value.uncertainPaths) || value.uncertainPaths.length > MainFinishWorkflow.pathsLimitConst))
+      return `mainFinish uncertainPaths must be at most ${MainFinishWorkflow.pathsLimitConst} strings`
+    if (value.uncertainMore !== undefined && (!Number.isSafeInteger(value.uncertainMore) || value.uncertainMore < 0))
+      return 'mainFinish uncertainMore must be a count'
     if (value.command !== undefined && typeof value.command !== 'string') return 'mainFinish command must be a string'
     if (value.sentAt !== undefined && (typeof value.sentAt !== 'number' || !Number.isFinite(value.sentAt))) return 'mainFinish sentAt must be a number'
     if (value.workingSeen !== undefined && value.workingSeen !== true) return 'mainFinish workingSeen must be true when present'

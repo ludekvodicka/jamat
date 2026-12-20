@@ -56,6 +56,7 @@ export interface LocalScriptOptions {
   scriptId?: SessionScriptId
   commands?: string[]
   durable?: boolean
+  preface?: string
   recordStart?: (record: SessionRecord, startedAt: number) => SessionRecord
 }
 
@@ -68,19 +69,35 @@ type ScriptRows =
   | { ok: true; rows: readonly string[] }
   | { ok: false; reason: string }
 
-/** The last `ScriptLogText.maxBytesConst` bytes of a local run's output, cut on a UTF-8 character boundary. */
+/**
+ * The last `ScriptLogText.maxBytesConst` bytes of a local run's output, cut on a UTF-8 character
+ * boundary. When `preface` is set, those leading bytes stay pinned at the head of the retained log
+ * and only the trailing output after them is truncated to the remaining budget (WS-CRT-12).
+ */
 class LocalOutputTail {
+  private readonly preface: Buffer
+  private readonly maxTailBytes: number
   private readonly chunks: Buffer[] = []
   private bytes = 0
   truncated = false
+
+  constructor(preface = '') {
+    this.preface = Buffer.from(preface, 'utf8')
+    this.maxTailBytes = Math.max(0, ScriptLogText.maxBytesConst - this.preface.length)
+  }
 
   append(text: string): void {
     const chunk = Buffer.from(text, 'utf8')
     this.chunks.push(chunk)
     this.bytes += chunk.length
-    const max = ScriptLogText.maxBytesConst
+    const max = this.maxTailBytes
     if (this.bytes <= max) return
     this.truncated = true
+    if (max === 0) {
+      this.chunks.length = 0
+      this.bytes = 0
+      return
+    }
     while (this.bytes - this.chunks[0]!.length >= max) this.bytes -= this.chunks.shift()!.length
     const first = this.chunks[0]!
     let start = this.bytes - max
@@ -90,7 +107,9 @@ class LocalOutputTail {
   }
 
   get text(): string {
-    return Buffer.concat(this.chunks, this.bytes).toString('utf8')
+    return this.preface.length === 0
+      ? Buffer.concat(this.chunks, this.bytes).toString('utf8')
+      : Buffer.concat([this.preface, ...this.chunks], this.preface.length + this.bytes).toString('utf8')
   }
 }
 
@@ -143,7 +162,7 @@ export class SessionScriptsManager {
     const startedAt = this.now()
     const phase = options.phase ?? 'after'
     const scriptId = options.scriptId ?? 'declared'
-    const tail = new LocalOutputTail()
+    const tail = new LocalOutputTail(options.preface)
     const local = { parentId, get text() { return tail.text }, info: { runId, phase, scriptId,
       name: title, title, state: 'running' as const, summary: title, startedAt, commands: options.commands ?? [], row: false, log: 'none' as const } }
     let pendingSave: Promise<void> | null = null
@@ -159,7 +178,7 @@ export class SessionScriptsManager {
       })().catch((error: unknown) => { this.report(`Local script log: ${ErrorText.of(error)}`) })
         .finally(() => { pendingSave = null })
     }
-    const initial = await this.logs.write(parentId, runId, '')
+    const initial = await this.logs.write(parentId, runId, local.text)
     if (!initial.ok && options.durable) throw new Error(`The local command log could not be started: ${initial.detail}`)
     const entry: SessionRecordScriptRun = { runId, phase, scriptId, name: title, title,
       commands: options.commands ?? [], startedAt, endedAt: startedAt, outcome: 'lost', reason: 'The client stopped before the command finished',

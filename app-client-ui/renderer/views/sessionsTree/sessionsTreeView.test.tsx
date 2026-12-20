@@ -40,6 +40,7 @@ import { SplitPrimaryActionRegistry } from "../../shell/splitPrimaryActionRegist
 import { ContextMenuReading } from "../../widgets/fixtures/contextMenuReading"
 import type { TabSessionFacts } from "../../widgets/tabs/tabContextMenu"
 import { SessionsFixtures } from "../../sessions/fixtures/sessionsFixtures"
+import { SessionAskView, sessionAsks } from "../../sessionActions/sessionAsks"
 import { SessionNodeState } from "./sessionNodeState"
 import { type SessionsNesting, SessionsTreeModel } from "./sessionsTreeModel"
 import {
@@ -689,6 +690,19 @@ constructor(snapshot: SessionsSnapshot)
       return this.record(`adoptOrphan:${runtimeSessionId}`)
     }
 
+    parentCalls: { sessionId: string; parent: { sessionId: string; kind: SessionInfo["parent"] extends { kind: infer K } | undefined ? K : never } | null }[] = []
+    parentAnswer: IpcResult<SessionsOpResult> = { ok: true, value: { ok: true, value: undefined } }
+
+    setSessionParent(
+      sessionId: string,
+      parent: { sessionId: string; kind: NonNullable<SessionInfo["parent"]>["kind"] } | null,
+    ): Promise<IpcResult<SessionsOpResult>>
+    {
+      this.parentCalls.push({ sessionId, parent })
+      this.calls.push(parent === null ? `setSessionParent:${sessionId}:clear` : `setSessionParent:${sessionId}:${parent.sessionId}:${parent.kind}`)
+      return Promise.resolve(this.parentAnswer)
+    }
+
     /** What an UPDATE answers; a test sets a `live-sessions` refusal here. */
     updateAnswer: IpcResult<SessionsOpResult<{ sessionId: string; actionId: string }>> =
       { ok: true, value: { ok: true, value: { sessionId: "test-session", actionId: "update-1" } } }
@@ -727,6 +741,7 @@ constructor(snapshot: SessionsSnapshot)
   afterEach(() =>
   {
     cleanup()
+    for (const sessionId of ["s-failed", "s-landed", "p-177", "p-svn"]) sessionAsks.clear(sessionId)
     localStorage.clear()
     vi.restoreAllMocks()
     for (const stop of stops.splice(0))
@@ -2274,6 +2289,26 @@ return Promise.resolve()
     expect(finishRequests.request("no-such-session")).toBe(false)
   })
 
+  // AiAssistant #11: "064 ... is waiting for 020 (i11). Finish anyway?" stood above the tree, though Finish only opened Session actions.
+  it("asks nothing about live children when Finish only opens the Session actions of a live SVN worktree", async () =>
+  {
+    const opened = vi.spyOn(AppControl, "call").mockResolvedValue({ ok: true, value: { ok: true, value: {} } } as never)
+    const source = SessionsFixtures.svnWorktrees()
+    const svn = source.sessions.find((session) => session.sessionId === "s-svn" && session.worktree !== undefined)!
+    const parent: SessionInfo = { ...svn, sessionId: "p-svn", title: "064 - parent", life: "live", activity: "waiting", outcome: undefined,
+      endedAt: undefined, exitCode: undefined, admits: ["newBeside", "fork", "restart", "compact", "finalize"], worktree: { ...svn.worktree!, liveFinish: true } }
+    const child: SessionInfo = { ...parent, sessionId: "c-020", title: "020-i11 - child", worktree: undefined,
+      parent: { sessionId: "p-svn", kind: "worktree", sameProject: true } }
+    const { container, onFinalizeAsk } = await mount({ ...source, sessions: [parent, child] })
+    render(<SessionAskView sessionId="p-svn" />)
+    showAll(container)
+
+    fireEvent.click(actionNamed(container, "p-svn", "Finish…"))
+    expect(opened).toHaveBeenCalledWith("sessionTasks.openWorkflow", { sessionId: "p-svn" })
+    expect(document.querySelector("[aria-label=\"Live child sessions\"]")).toBeNull()
+    expect(onFinalizeAsk).not.toHaveBeenCalled()
+  })
+
   it("opens Session actions for an SVN worktree without a Finish dialog", async () =>
   {
     const sent = vi.spyOn(AppControl, "sessionsDone").mockResolvedValue({ ok: true, value: { ok: true, value: {} } } as never)
@@ -3302,16 +3337,19 @@ return Promise.resolve()
     it("shows the commands it is asking about instead of a failure line", async () =>
     {
       const { ports, container } = await mount(SessionsFixtures.setupOutcomes())
+      render(<SessionAskView sessionId="s-failed" />)
       showAll(container)
       refusing(ports)
 
       chooseSessionMenuAction(container, "s-failed", "Retry setup")
 
       await waitFor(() =>
-        expect(container.querySelector(".jamat-sessions__setup-ask")).not.toBeNull())
-      const asking = container.querySelector(".jamat-sessions__setup-ask")
+        expect(document.querySelector(".session-actions__ask")).not.toBeNull())
+      const asking = document.querySelector(".session-actions__ask")
       expect(asking?.textContent).toContain("pnpm install")
       expect(asking?.textContent).toContain("pnpm build")
+      // Asked in the session's Session actions, not above the tree (AiAssistant #11).
+      expect(container.querySelector(".session-actions__ask")).toBeNull()
       // A question is not a failure, and the red line is what a failure looks like here.
       expect(container.querySelector(".jamat-sessions__error")).toBeNull()
     })
@@ -3319,31 +3357,33 @@ return Promise.resolve()
     it("answers with the hash it was given, and only with that one", async () =>
     {
       const { ports, container } = await mount(SessionsFixtures.setupOutcomes())
+      render(<SessionAskView sessionId="s-failed" />)
       showAll(container)
       refusing(ports)
 
       chooseSessionMenuAction(container, "s-failed", "Retry setup")
       await waitFor(() =>
-        expect(container.querySelector(".jamat-sessions__setup-ask")).not.toBeNull())
+        expect(document.querySelector(".session-actions__ask")).not.toBeNull())
       fireEvent.click(screen.getByText("Run these commands"))
 
       await waitFor(() => expect(ports.calls).toContain("retrySetup:s-failed:hash-9"))
       expect(ports.calls).toEqual(["retrySetup:s-failed", "retrySetup:s-failed:hash-9"])
-      expect(container.querySelector(".jamat-sessions__setup-ask")).toBeNull()
+      expect(document.querySelector(".session-actions__ask")).toBeNull()
     })
 
     it("takes the question away again when it is cancelled", async () =>
     {
       const { ports, container } = await mount(SessionsFixtures.setupOutcomes())
+      render(<SessionAskView sessionId="s-failed" />)
       showAll(container)
       refusing(ports)
 
       chooseSessionMenuAction(container, "s-failed", "Retry setup")
       await waitFor(() =>
-        expect(container.querySelector(".jamat-sessions__setup-ask")).not.toBeNull())
+        expect(document.querySelector(".session-actions__ask")).not.toBeNull())
       fireEvent.click(screen.getByText("Cancel"))
 
-      expect(container.querySelector(".jamat-sessions__setup-ask")).toBeNull()
+      expect(document.querySelector(".session-actions__ask")).toBeNull()
       expect(ports.calls).toEqual(["retrySetup:s-failed"])
     })
 
@@ -3727,7 +3767,7 @@ return Promise.resolve()
     const landing = rowOf("s-landed")?.querySelector("[data-landing]")
     expect(landing?.textContent).toBe("main copy 3 behind")
     expect(landing?.getAttribute("title")).toContain("does not hold r4131 yet")
-    expect(labelsOf(container, "s-landed")).toEqual(["Update main copy", "End session"])
+    expect(labelsOf(container, "s-landed")).toEqual(["Update main copy (3)", "End session"])
     expect(rowOf("s-landed-offline")?.querySelector("[data-landing]")?.textContent).toBe("main copy behind (unknown)")
     // An UPDATE that runs says so instead, and the row offers nothing beside it.
     const updating = rowOf("s-landed-updating")?.querySelector("[data-main-update=\"running\"]")
@@ -3736,11 +3776,12 @@ return Promise.resolve()
     expect(rowOf("s-landed-updating")?.querySelector("[data-landing]")).toBeNull()
     expect(labelsOf(container, "s-landed-updating")).toEqual([])
 
-    fireEvent.click(actionNamed(container, "s-landed", "Update main copy"))
-    await waitFor(() => expect(ports.calls).toEqual(["updateMain:s-landed"]))
-
+    // Clicking the landing chip sends no command (D12, V34b); clicking the button opens the UPDATE card.
     fireEvent.click(landing!)
-    await waitFor(() => expect(ports.calls).toEqual(["updateMain:s-landed", "updateMain:s-landed"]))
+    expect(ports.calls).toEqual([])
+
+    fireEvent.click(actionNamed(container, "s-landed", "Update main copy (3)"))
+    await waitFor(() => expect(ports.calls).toEqual(["updateMain:s-landed"]))
     expect(container.querySelector("[role=dialog]")).toBeNull()
 
     // Any other refusal is the row's error line.
@@ -4424,9 +4465,11 @@ return Promise.resolve()
         : ControlBridgeFixture.done()
     })
     fireEvent.click(actionNamed(container, "s-landed", "Retry checks"))
+    render(<SessionAskView sessionId="s-landed" />)
     fireEvent.click(actionNamed(container, "s-landed", "Retry checks?"))
-    await waitFor(() => expect(container.querySelector("[aria-label=\"Session still works\"]")).toBeTruthy())
-    const anyway = [...container.querySelectorAll("button")].find((button) => button.textContent === "Finish anyway")!
+    await waitFor(() => expect(document.querySelector("[aria-label=\"Session still works\"]")).toBeTruthy())
+    expect(container.querySelector("[aria-label=\"Session still works\"]")).toBeNull()
+    const anyway = [...document.querySelectorAll("button")].find((button) => button.textContent === "Finish anyway")!
     fireEvent.click(anyway)
     await waitFor(() => expect(control.bodiesOf("sessions.finishWorktree")).toEqual([
       { session: AppControl.sessionOf("s-landed"), choice: "commit" },
@@ -4571,5 +4614,304 @@ return Promise.resolve()
     // NodeJs has two projects -> separate category row, not compact.
     expect(compactRows.some((row) =>
       row.querySelector(".jamat-sessions__compact-category")?.textContent === "NodeJs")).toBe(false)
+  })
+
+  it("draws the waiting-children chip beside bot state, clears it when the child ends, and guards Finish on a parent with live children", async () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = { ...sessionOf(source, "s-working"), worktree: undefined }
+    const parent: SessionInfo = {
+      ...base,
+      sessionId: "p-177",
+      title: "177 - UI - screen toolbars",
+      titleParts: { number: "177", sessionNumber: "177", reference: null, name: "UI - screen toolbars" },
+      tabTitle: "AppJamatV3 - 177 - UI - screen toolbars",
+      automationState: "working",
+      note: "Parent note stays independent",
+      admits: ["finalize"],
+    }
+    const child: SessionInfo = {
+      ...base,
+      sessionId: "c-182",
+      title: "182-p261214-001e - Item actions in the screen",
+      titleParts: { number: "182-p261214-001e", sessionNumber: "182", reference: "p261214-001e", name: "Item actions in the screen" },
+      tabTitle: "AppJamatV3 - 182-p261214-001e - Item actions in the screen",
+      parent: { sessionId: "p-177", kind: "worktree", sameProject: true },
+      source: { kind: "plan", path: "C:/Projects/NodeJs/AppJamatV3/.aidocs/plans/2026-12-14-001e-plan.md", label: null, caller: null },
+    }
+    const snapshot: SessionsSnapshot = { ...source, sessions: [parent, child] }
+    const { container, ports, onOpenTerminal } = await mount(snapshot)
+    render(<SessionAskView sessionId="p-177" />)
+
+    const parentRow = rowOf(container, "p-177")
+    const chip = parentRow.querySelector(".jamat-sessions__waiting-children")
+    expect(chip?.textContent).toBe("\u29d7 182")
+    expect(chip?.getAttribute("data-waiting-children")).toBe("182")
+    expect(chip?.getAttribute("title")).toBe("Waiting for 182 (p261214-001e). Do not close.")
+    // The hidden chip's child opens from the first button of the strip, with Finish still the last.
+    const labels = labelsOf(container, "p-177")
+    expect(labels[0]).toBe("\u29d7 182")
+    expect(labels.at(-1)).toBe("Finish")
+    expect(actionNamed(container, "p-177", "⧗ 182").classList.contains("jamat-sessions__action--accent")).toBe(true)
+    expect(actionNamed(container, "p-177", "Finish").classList.contains("jamat-sessions__action--accent")).toBe(false)
+    fireEvent.click(actionNamed(container, "p-177", "\u29d7 182"))
+    expect(onOpenTerminal).toHaveBeenCalledWith({ kind: "local", sessionId: "c-182" }, child.tabTitle, "preview")
+    fireEvent.doubleClick(actionNamed(container, "p-177", "\u29d7 182"))
+    expect(onOpenTerminal).toHaveBeenCalledWith({ kind: "local", sessionId: "c-182" }, child.tabTitle, "permanent")
+    expect(ports.calls).toEqual([])
+    // Bot state chip and note remain independent.
+    expect(parentRow.querySelector(".jamat-sessions__automation")?.textContent).toBe("auto")
+    expect(parentRow.querySelector(".jamat-sessions__automation")?.getAttribute("title")).toBe("Parent note stays independent")
+
+    // Clicking Finish asks in the parent's Session actions, never above the tree; Cancel keeps the parent running.
+    fireEvent.click(actionNamed(container, "p-177", "Finish"))
+    expect(container.querySelector("[aria-label=\"Live child sessions\"]")).toBeNull()
+    const guard = await waitFor(() =>
+    {
+      const el = document.querySelector("[aria-label=\"Live child sessions\"]")
+      expect(el).toBeTruthy()
+      return el!
+    })
+    expect(guard.textContent).toContain("177 - UI - screen toolbars is waiting for 182 (p261214-001e). Finish anyway?")
+    expect(ports.calls).toEqual([])
+    fireEvent.click(within(guard as HTMLElement).getByRole("button", { name: "Cancel" }))
+    expect(document.querySelector("[aria-label=\"Live child sessions\"]")).toBeNull()
+    expect(ports.calls).toEqual([])
+
+    // Confirming "Finish anyway" proceeds to finishMain.
+    fireEvent.click(actionNamed(container, "p-177", "Finish"))
+    const guard2 = await waitFor(() =>
+    {
+      const el = document.querySelector("[aria-label=\"Live child sessions\"]")
+      expect(el).toBeTruthy()
+      return el!
+    })
+    fireEvent.click(within(guard2 as HTMLElement).getByRole("button", { name: "Finish anyway" }))
+    await waitFor(() => expect(ports.calls).toEqual(["finishMain:p-177"]))
+
+    // Once the child ends, the waiting-children chip disappears automatically.
+    await act(() =>
+    {
+      ports.push({
+        ...snapshot,
+        revision: snapshot.revision + 1,
+        sessions: [parent, { ...child, life: "ended", endedAt: Date.now() }],
+      })
+      return Promise.resolve()
+    })
+    await waitFor(() =>
+      expect(rowOf(container, "p-177").querySelector(".jamat-sessions__waiting-children")).toBeNull())
+  })
+
+  it("moves a session under another via context menu, detaches it, supports drag-drop, and updates tree and waiting chip", async () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, "s-working")
+    const p1: SessionInfo = {
+      ...base,
+      sessionId: "p-157",
+      title: "157 - Coordinator",
+      titleParts: { number: "157", sessionNumber: "157", reference: null, name: "Coordinator" },
+      tabTitle: "AppJamatV3 - 157 - Coordinator",
+    }
+    const p2: SessionInfo = {
+      ...base,
+      sessionId: "p-158",
+      title: "158 - Other coordinator",
+      titleParts: { number: "158", sessionNumber: "158", reference: null, name: "Other coordinator" },
+      tabTitle: "AppJamatV3 - 158 - Other coordinator",
+    }
+    const child: SessionInfo = {
+      ...base,
+      sessionId: "c-186",
+      title: "186 - Planning A",
+      titleParts: { number: "186", sessionNumber: "186", reference: null, name: "Planning A" },
+      tabTitle: "AppJamatV3 - 186 - Planning A",
+    }
+    const snapshot: SessionsSnapshot = { ...source, sessions: [p1, p2, child] }
+    const { container, ports } = await mount(snapshot)
+
+    // Context menu on unlinked child shows Move under session… but not Detach.
+    fireEvent.contextMenu(rowOf(container, "c-186"))
+    expect(menuTitles()).toContain("Move under session…")
+    expect(menuTitles()).not.toContain("Detach")
+    clickMenuItem("Move under session…")
+
+    const dialog = screen.getByRole("dialog", { name: "Move under session" })
+    fireEvent.change(within(dialog).getByLabelText("Parent session"), { target: { value: "p-157" } })
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Move under session" })).toBeNull())
+    expect(ports.parentCalls).toEqual([{ sessionId: "c-186", parent: { sessionId: "p-157", kind: "subsession" } }])
+
+    // Snapshot update nests c-186 under p-157 and puts the waiting chip on p-157.
+    const linked: SessionsSnapshot = {
+      ...snapshot,
+      revision: snapshot.revision + 1,
+      sessions: [p1, p2, { ...child, parent: { sessionId: "p-157", kind: "subsession", sameProject: true } }],
+    }
+    await act(() => { ports.push(linked); return Promise.resolve() })
+    await waitFor(() =>
+      expect(rowOf(container, "p-157").querySelector(".jamat-sessions__waiting-children")?.textContent).toBe("\u29d7 186"))
+    expect(rowOf(container, "p-158").querySelector(".jamat-sessions__waiting-children")).toBeNull()
+
+    // Dragging c-186 onto p-158 moves it under p-158 as a subsession.
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      types: [] as string[],
+      setData: (format: string, value: string) => { data.set(format, value); dataTransfer.types = [...data.keys()] },
+      getData: (format: string) => data.get(format) ?? "",
+      effectAllowed: "none",
+      dropEffect: "none",
+    }
+    fireEvent.dragStart(rowOf(container, "c-186"), { dataTransfer })
+    expect(dataTransfer.effectAllowed).toBe("copyMove")
+    fireEvent.dragOver(rowOf(container, "p-158"), { dataTransfer })
+    fireEvent.drop(rowOf(container, "p-158"), { dataTransfer })
+    await waitFor(() => expect(ports.parentCalls).toHaveLength(2))
+    expect(ports.parentCalls[1]).toEqual({ sessionId: "c-186", parent: { sessionId: "p-158", kind: "subsession" } })
+
+    // Context menu on linked child offers Detach and clears the parent link.
+    fireEvent.contextMenu(rowOf(container, "c-186"))
+    expect(menuTitles()).toContain("Detach")
+    clickMenuItem("Detach")
+    await waitFor(() => expect(ports.parentCalls).toHaveLength(3))
+    expect(ports.parentCalls[2]).toEqual({ sessionId: "c-186", parent: null })
+  })
+
+  it("renders a dual-id session with its full id first and outside the truncated name span", async () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const base = sessionOf(source, "s-working")
+    const ticket: SessionInfo = {
+      ...base,
+      sessionId: "s-ticket",
+      title: "364-i144 - Finish counts a file another session wrote",
+      titleParts: { number: "364-i144", sessionNumber: "364", reference: "i144", name: "Finish counts a file another session wrote" },
+      tabTitle: "AppJamatV3 - 364-i144 - Finish counts a file another session wrote",
+    }
+    const plan: SessionInfo = {
+      ...base,
+      sessionId: "s-plan",
+      title: "332-t261210-001e - Plan and ticket sessions start in the owner member directory",
+      titleParts: { number: "332-t261210-001e", sessionNumber: "332", reference: "t261210-001e", name: "Plan and ticket sessions start in the owner member directory" },
+      tabTitle: "AppJamatV3 - 332-t261210-001e - Plan and ticket sessions start in the owner member directory",
+    }
+    const unnumbered: SessionInfo = {
+      ...base,
+      sessionId: "s-plain",
+      title: "Alpha worktree",
+      titleParts: { number: null, sessionNumber: null, reference: null, name: "Alpha worktree" },
+      tabTitle: "AppJamatV3 - Alpha worktree",
+    }
+    const { container } = await mount({ ...source, sessions: [ticket, plan, unnumbered] })
+
+    for (const item of [
+      { id: "s-ticket", prefix: "364 - i144", rest: " - Finish counts a file another session wrote" },
+      { id: "s-plan", prefix: "332 - t261210-001e", rest: " - Plan and ticket sessions start in the owner member directory" },
+    ])
+    {
+      const button = rowOf(container, item.id).querySelector(".jamat-sessions__title")!
+      const inner = button.querySelector(".jamat-sessions__title-inner")!
+      const children = [...inner.children]
+      expect(children.map((el) => el.className)).toEqual(["jamat-sessions__title-id", "jamat-sessions__title-name"])
+      expect(children[0].textContent).toBe(item.prefix)
+      expect(children[1].textContent).toBe(item.rest)
+      expect(children[1].textContent).not.toContain(item.prefix)
+      expect(button.textContent).toBe(`${item.prefix}${item.rest}`)
+      expect(button.querySelector(".jamat-sessions__title-reference")).toBeNull()
+    }
+
+    const plainButton = rowOf(container, "s-plain").querySelector(".jamat-sessions__title")!
+    expect(plainButton.querySelector(".jamat-sessions__title-id")).toBeNull()
+    expect(plainButton.querySelector(".jamat-sessions__title-name")?.textContent).toBe("Alpha worktree")
+    expect(plainButton.textContent).toBe("Alpha worktree")
+  })
+
+  it("renders YOU and JAMAT state-card chips with primary arming and keeps changed worktree notice on End session (D12, WS-RMV-15)", async () =>
+  {
+    const base = SessionsFixtures.svnWorktrees()
+    const waitingSession: SessionInfo = {
+      ...base.sessions[0],
+      sessionId: "s-card-you",
+      title: "014 - fix",
+      actions: {
+        sections: [{
+          kind: "finish",
+          workflowId: "wf-you",
+          title: "Finish",
+          badge: "checks failed",
+          summary: "Check lint failed",
+          open: true,
+          rounds: [],
+          actions: [],
+          card: {
+            state: "checks-failed",
+            who: "you",
+            title: "Checks failed",
+            happened: "Check lint failed.",
+            why: "Finish publishes only changes whose checks pass.",
+            primary: { id: "solve-with-agent", label: "Fix with helper", primary: true, localOnly: true },
+            alternatives: [],
+            more: [],
+            chip: { who: "you", state: "checks failed", primary: "Fix with helper" },
+          },
+        }],
+      },
+    }
+    const runningSession: SessionInfo = {
+      ...base.sessions[0],
+      sessionId: "s-card-jamat",
+      title: "015 - sync",
+      actions: {
+        sections: [{
+          kind: "finish",
+          workflowId: "wf-jamat",
+          title: "Finish",
+          badge: "syncing",
+          summary: "Syncing",
+          open: true,
+          rounds: [],
+          actions: [],
+          card: {
+            state: "syncing",
+            who: "jamat",
+            title: "Syncing with HEAD",
+            happened: "Bringing in 2 revisions.",
+            why: "Checks run next.",
+            primary: null,
+            alternatives: [],
+            more: [],
+            chip: { who: "jamat", state: "syncing" },
+          },
+        }],
+      },
+    }
+    const changedEnded: SessionInfo = {
+      ...base.sessions[0],
+      sessionId: "s-changed-wt",
+      title: "016 - changed",
+      life: "ended",
+      completed: undefined,
+      admits: ["remove"],
+      worktree: {
+        ...base.sessions[0].worktree!,
+        kind: "svn",
+        diff: { added: 1, removed: 0, changedFiles: 2, capturedAt: 10 },
+      },
+    }
+    const { container } = await mount({ ...base, sessions: [waitingSession, runningSession, changedEnded] })
+
+    const youRow = rowOf(container, "s-card-you")
+    expect(youRow.querySelector(".jamat-sessions__actions-chip")?.textContent).toBe("YOU · checks failed")
+    expect(labelsOf(container, "s-card-you")).toEqual(["Fix with helper"])
+    fireEvent.click(actionNamed(container, "s-card-you", "Fix with helper"))
+    expect(labelsOf(container, "s-card-you")).toEqual(["Fix with helper?"])
+
+    const jamatRow = rowOf(container, "s-card-jamat")
+    expect(jamatRow.querySelector(".jamat-sessions__actions-chip")?.textContent).toBe("JAMAT · syncing")
+    expect(labelsOf(container, "s-card-jamat")).toEqual([])
+
+    fireEvent.click(actionNamed(container, "s-changed-wt", "End session"))
+    expect(labelsOf(container, "s-changed-wt")).toEqual(["End session (worktree kept)?"])
   })
 })

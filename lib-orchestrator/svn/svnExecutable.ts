@@ -47,6 +47,7 @@ interface CacheEntry {
  */
 export class SvnExecutable {
   private static readonly cacheVersionConst = 'v1'
+  static readonly jamatShimMarkerConst = 'svn-shim.cjs'
   private static readonly rtManifestConst = 24
   private static readonly imageExtensionsConst = new Set(['.exe', '.com'])
   private static readonly defaultPathextConst = '.COM;.EXE;.BAT;.CMD'
@@ -315,6 +316,26 @@ export class SvnExecutable {
     } catch { /* ignore */ }
   }
 
+  static isJamatShimDirectory(directory: string): boolean {
+    return directory !== '' && existsSync(join(directory, SvnExecutable.jamatShimMarkerConst))
+  }
+
+  /** A copy of `environment` with Jamat's own `svn-shim` directories removed from PATH, so a nested Jamat finds the real `svn`. */
+  static environmentWithoutJamatShim(environment: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+    const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path')
+    if (pathKey === undefined) return environment
+    const raw = environment[pathKey]
+    if (raw === undefined || raw === '') return environment
+    const sep = platform === 'win32' ? ';' : ':'
+    const entries = raw.split(sep)
+    const kept = entries.filter((entry) => {
+      const cleaned = entry.trim().replace(/^"(.*)"$/, '$1')
+      return cleaned === '' || !SvnExecutable.isJamatShimDirectory(cleaned)
+    })
+    if (kept.length === entries.length) return environment
+    return { ...environment, [pathKey]: kept.join(sep) }
+  }
+
   private static findWindowsImage(environment: NodeJS.ProcessEnv): string | null {
     const pathKey = Object.keys(environment).find((key) => key.toLowerCase() === 'path')
     const rawPath = pathKey === undefined ? '' : (environment[pathKey] ?? '')
@@ -328,7 +349,8 @@ export class SvnExecutable {
     const extensions = rawPathext
       .split(';').map((entry) => entry.trim().toLowerCase()).filter((entry) => entry.startsWith('.'))
     let image: string | null = null
-    outer: for (const directory of directories)
+    outer: for (const directory of directories) {
+      if (SvnExecutable.isJamatShimDirectory(directory)) continue
       for (const extension of extensions) {
         const candidate = join(directory, `svn${extension}`)
         if (existsSync(candidate)) {
@@ -336,6 +358,7 @@ export class SvnExecutable {
           break outer
         }
       }
+    }
     SvnExecutable.imageCache.delete(cacheKey)
     SvnExecutable.imageCache.set(cacheKey, { at: now, image })
     while (SvnExecutable.imageCache.size > SvnExecutable.imageCacheMaxEntriesConst)

@@ -68,7 +68,7 @@ export function StartSourceDialog(props: { target: StartSourceTarget; onClose: (
             onChange={event => setPath(event.target.value)} />
         </label>
         <label className="jamat-session-details__field">Reference
-          <input aria-label="Reference" value={number} disabled={busy} placeholder="p261208-003e.T2 (optional)" onChange={event => setNumber(event.target.value)} />
+          <input aria-label="Reference" value={number} disabled={busy} placeholder="011e.H1 (optional)" onChange={event => setNumber(event.target.value)} />
         </label>
         <label className="jamat-session-details__field">Title
           <input aria-label="Title" value={title} disabled={busy} onChange={event => setTitle(event.target.value)} />

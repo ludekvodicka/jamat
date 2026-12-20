@@ -10,9 +10,12 @@ import type { CommandOutcome, CommandRunner } from '../shared/commandInvoker.typ
 import type { SvnRoot, SvnWorktreeLocation } from './svn.types'
 import { SvnWorktreeManager } from './svnWorktreeManager'
 import { SvnExecutable } from './svnExecutable'
+import { SvnSetupDirectory } from './svnSetupDirectory'
 
-/** Paths whose next purge fails, the way a file another process holds makes it fail. */
+/** Paths whose next purge, lstat or readdir fails, simulating OS locks and races. */
 const purgeFailures = vi.hoisted(() => new Map<string, Error>())
+const lstatFailures = vi.hoisted(() => new Map<string, Error>())
+const readdirFailures = vi.hoisted(() => new Map<string, Error>())
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs/promises')>()
@@ -21,6 +24,14 @@ vi.mock('node:fs/promises', async (importOriginal) => {
     rm: (path: Parameters<typeof actual.rm>[0], options?: Parameters<typeof actual.rm>[1]) => {
       const failure = purgeFailures.get(String(path))
       return failure === undefined ? actual.rm(path, options) : Promise.reject(failure)
+    },
+    lstat: (path: Parameters<typeof actual.lstat>[0], options?: Parameters<typeof actual.lstat>[1]) => {
+      const failure = lstatFailures.get(String(path))
+      return failure === undefined ? actual.lstat(path, options) : Promise.reject(failure)
+    },
+    readdir: (path: Parameters<typeof actual.readdir>[0], options?: Parameters<typeof actual.readdir>[1]) => {
+      const failure = readdirFailures.get(String(path))
+      return failure === undefined ? actual.readdir(path, options as never) : Promise.reject(failure)
     },
   }
 })
@@ -32,7 +43,7 @@ type Reply = Partial<CommandOutcome> | undefined
 type Handler = (cwd: string, args: string[]) => Reply | Promise<Reply>
 
 /** A runner that answers by command; an unexpected command fails the test with its arguments. */
-function scripted(handler: Handler) {
+function scripted(handler: Handler, backupExcludes: readonly string[] = []) {
   const calls: { cwd: string; args: string[] }[] = []
   const runner: CommandRunner = { run: async (cwd, args) => {
     calls.push({ cwd, args })
@@ -40,22 +51,24 @@ function scripted(handler: Handler) {
     if (reply === undefined) throw new Error(`unexpected svn ${args.join(' ')} in ${cwd}`)
     return { code: 0, stdout: '', stderr: '', failure: null, ...reply }
   } }
-  return { manager: new SvnWorktreeManager(runner), runner, calls }
+  return { manager: new SvnWorktreeManager(runner, undefined, undefined, () => backupExcludes), runner, calls }
 }
 
 const failed = (stderr: string): Reply => ({ code: 1, stderr })
 
-function infoXml(options: { revision?: number; entryUrl?: string; wcRoot?: string; path?: string } = {}): string {
+function infoXml(options: { revision?: number; entryUrl?: string; wcRoot?: string; path?: string; depth?: string } = {}): string {
   return infoListXml([options])
 }
 
 function infoListXml(entries: Parameters<typeof infoXml>[0][]): string {
   return '<?xml version="1.0"?><info>' + entries.map((options = {}) => {
     const entryUrl = options.entryUrl ?? url
+    const wcInfo = (options.wcRoot === undefined ? '' : `<wcroot-abspath>${options.wcRoot}</wcroot-abspath>`)
+      + (options.depth === undefined ? '' : `<depth>${options.depth}</depth>`)
     return `<entry kind="dir" path="${options.path ?? '.'}" revision="${options.revision ?? 41}">`
       + `<url>${entryUrl}</url><relative-url>^${entryUrl.slice(repository.length) || '/'}</relative-url>`
       + `<repository><root>${repository}</root></repository>`
-      + (options.wcRoot === undefined ? '' : `<wc-info><wcroot-abspath>${options.wcRoot}</wcroot-abspath></wc-info>`)
+      + (wcInfo === '' ? '' : `<wc-info>${wcInfo}</wc-info>`)
       + '</entry>'
   }).join('') + '</info>'
 }
@@ -67,13 +80,14 @@ function landingInfoXml(args: readonly string[], base = url, wcRoot?: string): s
   }))
 }
 
-interface Entry { path: string; item: string; props?: string; revision?: number; changed?: number; tree?: true }
+interface Entry { path: string; item: string; props?: string; revision?: number; changed?: number; tree?: true; switched?: true }
 
 function statusXml(entries: readonly Entry[]): string {
   return '<?xml version="1.0"?><status><target path=".">' + entries.map((entry) =>
     `<entry path="${entry.path}"><wc-status item="${entry.item}" props="${entry.props ?? 'none'}"`
     + (entry.revision === undefined ? '' : ` revision="${entry.revision}"`)
-    + (entry.tree === true ? ' tree-conflicted="true"' : '') + '>'
+    + (entry.tree === true ? ' tree-conflicted="true"' : '')
+    + (entry.switched === true ? ' switched="true"' : '') + '>'
     + (entry.changed === undefined ? '' : `<commit revision="${entry.changed}"/>`)
     + '</wc-status></entry>').join('') + '</target></status>'
 }
@@ -574,7 +588,7 @@ describe('lib-orchestrator/svn/svnWorktreeManager', () => {
       .toEqual([['info', '--non-interactive', '--xml', '--', '.@', 'lib@']])
     switched = true
     expect(await manager.landingProof(temporary, [{ repository, revision: 50 }]))
-      .toEqual({ ok: true, value: { holds: false, reason: 'a checks out a different repository path' } })
+      .toEqual({ ok: true, value: { holds: false, reason: 'a checks out a different repository path', sparse: 'a' } })
   })
 
   it('shares the roots and the revision log of a main copy until an svn write moves its stamp', async () => {
@@ -647,6 +661,224 @@ describe('lib-orchestrator/svn/svnWorktreeManager', () => {
     expect(await manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: true } })
   })
 
+  it('proves a landed-deleted path whose unversioned or ignored leftover holds only backup-excluded content or empty directories', async () => {
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp', 'run'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'run', 'x.log'), 'disposable')
+    let item: 'unversioned' | 'ignored' = 'unversioned'
+    let deleted = false
+    const parentInfo = (args: readonly string[], base = url, wcRoot?: string): string => infoListXml(args.slice(args.indexOf('--') + 1).map((target) => {
+      const path = target.replace(/@$/, '')
+      return { path, revision: 50, wcRoot, entryUrl: path === '.' ? base : `${base}/${path}` }
+    }))
+    const { manager, calls } = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/.aidocs', item }]) }
+      if (args[0] === 'info') return { stdout: parentInfo(args) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: args.includes('41:50') && !deleted ? 'M' : 'D', path: '/Project/App/.aidocs' }]) }
+    }, ['**/.aidocs/temp'])
+    const receipts = [{ repository, revision: 41, paths: ['/Project/App/.aidocs'] }]
+    expect(await manager.landingProof(temporary, receipts))
+      .toMatchObject({ ok: true, value: { holds: false, reason: expect.stringContaining('without a repository deletion proof') } })
+    deleted = true
+    expect(await manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: true, leftover: { path: 'App/.aidocs', removable: true } } })
+    expect(calls.some((call) => call.args[0] === 'log' && call.args.includes('41:50'))).toBe(true)
+
+    item = 'ignored'
+    expect(await manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: true, leftover: { path: 'App/.aidocs', removable: true } } })
+
+    // Empty directory and nested empty directories also land without relying on patterns.
+    const empty = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/empty', item: 'unversioned' }]) }
+      if (args[0] === 'info') return { stdout: parentInfo(args) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'D', path: '/Project/App/empty' }]) }
+    })
+    await mkdir(join(temporary, 'App', 'empty', 'nested', 'leaf'), { recursive: true })
+    expect(await empty.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/App/empty'] }]))
+      .toEqual({ ok: true, value: { holds: true, leftover: { path: 'App/empty', removable: true } } })
+    // Leftover files stay on disk untouched.
+    expect(existsSync(join(temporary, 'App', '.aidocs', 'temp', 'run', 'x.log'))).toBe(true)
+  })
+
+  it('blocks a leftover on the first non-excluded file, link, unreadable entry, or default empty patterns, and keeps non-D unversioned unchanged', async () => {
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'x.log'), 'disposable')
+    let item: 'unversioned' | 'ignored' = 'unversioned'
+    const parentInfo = (args: readonly string[]): string => infoListXml(args.slice(args.indexOf('--') + 1).map((target) => {
+      const path = target.replace(/@$/, '')
+      return { path, revision: 50, entryUrl: path === '.' ? url : `${url}/${path}` }
+    }))
+    const handler: Handler = (_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/.aidocs', item }]) }
+      if (args[0] === 'info') return { stdout: parentInfo(args) }
+      if (args[0] === 'log') {
+        const rev = args[args.indexOf('-r') + 1]
+        return { stdout: logXml(rev === '42' ? 42 : 41, [{ action: rev === '42' ? 'M' : 'D', path: '/Project/App/.aidocs' }]) }
+      }
+    }
+    const receipts = [{ repository, revision: 41, paths: ['/Project/App/.aidocs'] }]
+
+    // Default empty patterns block with forward-slash path to the file.
+    const emptyPatterns = scripted(handler)
+    expect(await emptyPatterns.manager.landingProof(temporary, receipts)).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/temp/x.log' }, leftover: { path: 'App/.aidocs', removable: false } },
+    })
+
+    // A non-excluded file blocks both unversioned and ignored items.
+    await writeFile(join(temporary, 'App', '.aidocs', 'notes.md'), 'keep')
+    const withExcludes = scripted(handler, ['**/.aidocs/temp'])
+    expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/notes.md' }, leftover: { path: 'App/.aidocs', removable: false } },
+    })
+    item = 'ignored'
+    expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'App/.aidocs still at r0 (ignored)', local: { path: 'App/.aidocs', item: 'ignored', blocker: 'App/.aidocs/notes.md' }, leftover: { path: 'App/.aidocs', removable: false } },
+    })
+
+    // A non-D landed path present as unversioned runs no walk and sets no blocker.
+    item = 'unversioned'
+    expect(await withExcludes.manager.landingProof(temporary, [{ repository, revision: 42, paths: ['/Project/App/.aidocs'] }])).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned' } },
+    })
+
+    // A link or junction outside the excluded subtree blocks as itself without descending into its target.
+    await rm(join(temporary, 'App', '.aidocs', 'notes.md'))
+    const linkTarget = join(temporary, 'outside')
+    await mkdir(linkTarget, { recursive: true })
+    await writeFile(join(linkTarget, 'inside.txt'), 'never walked')
+    await symlink(linkTarget, join(temporary, 'App', '.aidocs', 'link'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/link' }, leftover: { path: 'App/.aidocs', removable: false } },
+    })
+    await rm(join(temporary, 'App', '.aidocs', 'link'))
+
+    // Unreadable lstat/readdir entries block safely; a concurrent ENOENT on readdir is skipped.
+    const sub = join(temporary, 'App', '.aidocs', 'sub')
+    await mkdir(sub)
+    try {
+      lstatFailures.set(sub, Object.assign(new Error('permission denied'), { code: 'EACCES' }))
+      expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({
+        ok: true,
+        value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/sub' }, leftover: { path: 'App/.aidocs', removable: false } },
+      })
+      lstatFailures.clear()
+      readdirFailures.set(sub, Object.assign(new Error('operation not permitted'), { code: 'EPERM' }))
+      expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({
+        ok: true,
+        value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/sub' }, leftover: { path: 'App/.aidocs', removable: false } },
+      })
+      readdirFailures.set(sub, Object.assign(new Error('vanished'), { code: 'ENOENT' }))
+      expect(await withExcludes.manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: true, leftover: { path: 'App/.aidocs', removable: true } } })
+    }
+    finally { lstatFailures.clear(); readdirFailures.clear() }
+  })
+
+  it('handles deleted file leftovers and external mount leftovers with mount-relative excludes and main-relative blockers', async () => {
+    // Deleted file leftover: passes when matched by backupExcludes, blocks with blocker === local.path when not.
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'out.log'), 'log')
+    await writeFile(join(temporary, 'App', 'left.txt'), 'keep')
+    const fileProof = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([
+        { path: 'App/.aidocs/temp/out.log', item: 'unversioned' },
+        { path: 'App/left.txt', item: 'unversioned' },
+      ]) }
+      if (args[0] === 'info') return { stdout: infoListXml(args.slice(args.indexOf('--') + 1).map((target) => {
+        const path = target.replace(/@$/, '').replace(/\\/g, '/')
+        return { path, revision: 50, entryUrl: path === '.' ? url : `${url}/${path}` }
+      })) }
+      if (args[0] === 'log') return { stdout: logXml(41, [
+        { action: 'D', path: '/Project/App/.aidocs/temp/out.log' },
+        { action: 'D', path: '/Project/App/left.txt' },
+      ]) }
+    }, ['**/.aidocs/temp'])
+    expect(await fileProof.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/App/.aidocs/temp/out.log'] }]))
+      .toEqual({ ok: true, value: { holds: true, leftover: { path: 'App/.aidocs/temp/out.log', removable: true } } })
+    expect(await fileProof.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/App/left.txt'] }]))
+      .toEqual({
+        ok: true,
+        value: { holds: false, reason: 'App/left.txt still at r0 (unversioned)', local: { path: 'App/left.txt', item: 'unversioned', blocker: 'App/left.txt' }, leftover: { path: 'App/left.txt', removable: false } },
+      })
+
+    // External mount leftover: pattern `.aidocs/temp` matches mount-relative `.aidocs`, blocker reports main-relative `lib/.aidocs/notes.md`.
+    const mount = join(temporary, 'lib')
+    await mkdir(join(mount, '.svn'), { recursive: true })
+    await mkdir(join(mount, '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(mount, '.aidocs', 'temp', 'x.log'), 'disposable')
+    const external = scripted((cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([{ path: 'lib', item: 'external' }]) }
+      if (args[0] === 'info' && args.includes('lib@')) return { stdout: infoListXml([{ path: '.', entryUrl: `${repository}/Project` }, { path: 'lib', entryUrl: `${repository}/External` }]) }
+      if (args[0] === 'info') return { stdout: infoXml({ revision: 50, entryUrl: `${repository}/External`, wcRoot: cwd }) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'D', path: '/External/.aidocs' }]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: '.aidocs', item: 'unversioned' }]) }
+    }, ['.aidocs/temp'])
+    const externalReceipts = [{ repository, revision: 41, paths: ['/External/.aidocs'] }]
+    expect(await external.manager.landingProof(temporary, externalReceipts)).toEqual({ ok: true, value: { holds: true, leftover: { path: 'lib/.aidocs', removable: true } } })
+    await writeFile(join(mount, '.aidocs', 'notes.md'), 'keep')
+    expect(await external.manager.landingProof(temporary, externalReceipts)).toEqual({
+      ok: true,
+      value: { holds: false, reason: '.aidocs still at r0 (unversioned)', local: { path: 'lib/.aidocs', item: 'unversioned', blocker: 'lib/.aidocs/notes.md' }, leftover: { path: 'lib/.aidocs', removable: false } },
+    })
+  })
+
+  it('re-checks a leftover on disk through leftoverBlocker, resolving mount roots and live backup excludes', async () => {
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'x.log'), 'disposable')
+    await writeFile(join(temporary, 'App', '.aidocs', 'notes.md'), 'keep')
+    const patterns = ['**/.aidocs/temp']
+    const { manager, calls } = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/.aidocs', item: 'unversioned' }]) }
+      if (args[0] === 'info') return { stdout: infoXml({ revision: 50 }) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'D', path: '/Project/App/.aidocs' }]) }
+    }, patterns)
+
+    // Before landingProof populates landingRoots, leftoverBlocker fails safe with the normalized local path.
+    expect(await manager.leftoverBlocker(temporary, 'App\\.aidocs')).toBe('App/.aidocs')
+    expect(calls).toHaveLength(0)
+
+    await manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/App/.aidocs'] }])
+    const beforeCalls = calls.length
+    expect(await manager.leftoverBlocker(temporary, '../outside')).toBe('../outside')
+    expect(await manager.leftoverBlocker(temporary, 'App/.aidocs')).toBe('App/.aidocs/notes.md')
+
+    // Widening backupExcludes takes effect immediately with no svn call.
+    patterns.push('**/.aidocs/notes.md')
+    expect(await manager.leftoverBlocker(temporary, 'App/.aidocs')).toBeNull()
+    patterns.pop()
+    expect(await manager.leftoverBlocker(temporary, 'App/.aidocs')).toBe('App/.aidocs/notes.md')
+
+    // Removing the node clears the blocker with no svn call.
+    await rm(join(temporary, 'App', '.aidocs'), { recursive: true, force: true })
+    expect(await manager.leftoverBlocker(temporary, 'App/.aidocs')).toBeNull()
+    expect(calls).toHaveLength(beforeCalls)
+
+    // External mount root is chosen as the pattern base while the blocker stays relative to main.
+    const mount = join(temporary, 'lib')
+    await mkdir(join(mount, '.svn'), { recursive: true })
+    await mkdir(join(mount, '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(mount, '.aidocs', 'temp', 'x.log'), 'disposable')
+    await writeFile(join(mount, '.aidocs', 'notes.md'), 'keep')
+    const external = scripted((cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([{ path: 'lib', item: 'external' }]) }
+      if (args[0] === 'info' && args.includes('lib@')) return { stdout: infoListXml([{ path: '.', entryUrl: `${repository}/Project` }, { path: 'lib', entryUrl: `${repository}/External` }]) }
+      if (args[0] === 'info') return { stdout: infoXml({ revision: 50, entryUrl: `${repository}/External`, wcRoot: cwd }) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'D', path: '/External/.aidocs' }]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: '.aidocs', item: 'unversioned' }]) }
+    }, ['.aidocs/temp'])
+    await external.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/External/.aidocs'] }])
+    expect(await external.manager.leftoverBlocker(temporary, 'lib/.aidocs')).toBe('lib/.aidocs/notes.md')
+    await rm(join(mount, '.aidocs', 'notes.md'))
+    expect(await external.manager.leftoverBlocker(temporary, 'lib/.aidocs')).toBeNull()
+  })
+
   it('proves both nodes of a case-only rename without confusing the new file with the deleted name', async () => {
     await writeFile(join(temporary, 'title.txt'), 'renamed')
     let deleted = false
@@ -667,6 +899,152 @@ describe('lib-orchestrator/svn/svnWorktreeManager', () => {
     expect(await manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: false, reason: 'title.txt still at r40 (normal)' } })
     base = 50
     expect(await manager.landingProof(temporary, receipts)).toEqual({ ok: true, value: { holds: true } })
+  })
+
+  it('reports sparse depth, switched paths, pinned externals, and keptMine on landingProof', async () => {
+    // Sparse parent directory at depth=empty omits landed path dir/x.txt.
+    await mkdir(join(temporary, 'dir'), { recursive: true })
+    const sparseFixture = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'dir', item: 'normal', revision: 50 }]) }
+      if (args[0] === 'info') {
+        const targets = args.includes('--') ? args.slice(args.indexOf('--') + 1) : ['.']
+        return {
+          stdout: infoListXml(targets.map((target) => {
+            const path = target.replace(/@$/, '').replace(/\\/g, '/')
+            return {
+              path,
+              revision: 50,
+              entryUrl: path === '.' ? url : `${url}/${path}`,
+              ...(path === 'dir' ? { depth: 'empty' } : {}),
+            }
+          })),
+        }
+      }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'M', path: '/Project/dir/x.txt' }]) }
+    })
+    expect(await sparseFixture.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/dir/x.txt'] }])).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'dir/x.txt is sparse in the main copy', sparse: 'dir/x.txt' },
+    })
+
+    // Switched path reports sparse.
+    await writeFile(join(temporary, 'switched.txt'), 'branch\n')
+    const switchedFixture = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'switched.txt', item: 'normal', revision: 50, switched: true }]) }
+      if (args[0] === 'info' && !args.includes('--depth')) return { stdout: infoXml({ revision: 50 }) }
+      if (args[0] === 'info') return { stdout: landingInfoXml(args) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'M', path: '/Project/switched.txt' }]) }
+    })
+    expect(await switchedFixture.manager.landingProof(temporary, [{ repository, revision: 41, paths: ['/Project/switched.txt'] }])).toEqual({
+      ok: true,
+      value: { holds: false, reason: 'switched.txt is switched in the main copy', sparse: 'switched.txt' },
+    })
+
+    // Pinned external older than published revision reports pin, while a pin set by an owner commit in landed counts as landed.
+    const frontMount = join(temporary, 'front')
+    await mkdir(join(frontMount, '.svn'), { recursive: true })
+    await writeFile(join(frontMount, 'a.txt'), 'pinned v1\n')
+    const frontUrl = `${repository}/Front`
+    let ownerCommitPinned = false
+    const pinnedFixture = scripted((cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([{ path: 'front', item: 'external' }]) }
+      if (args[0] === 'info' && args.includes('front@')) {
+        return { stdout: infoListXml([{ path: '.', entryUrl: url }, { path: 'front', entryUrl: frontUrl }]) }
+      }
+      if (args[0] === 'info' && cwd === frontMount && !args.includes('--depth')) return { stdout: infoXml({ revision: 1, entryUrl: frontUrl, wcRoot: frontMount }) }
+      if (args[0] === 'info' && cwd === frontMount) return { stdout: landingInfoXml(args, frontUrl, frontMount) }
+      if (args[0] === 'info' && !args.includes('--depth')) return { stdout: infoXml({ revision: 50 }) }
+      if (args[0] === 'info') return { stdout: landingInfoXml(args) }
+      if (args[0] === 'status' && cwd === frontMount) return { stdout: statusXml([{ path: 'a.txt', item: 'normal', revision: 1 }]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: '.', item: 'normal', revision: 50 }]) }
+      if (args[0] === 'log' && args.includes('2')) return { stdout: logXml(2, [{ action: 'M', path: '/Front/a.txt' }]) }
+      if (args[0] === 'log') return { stdout: logXml(50, [{ action: 'M', path: '/Project' }]) }
+      if (args[0] === 'propget' && args.includes('--xml')) {
+        return { stdout: `<?xml version="1.0"?><properties><target path="."><property name="svn:externals">-r 1 ${frontUrl} front\n</property></target></properties>` }
+      }
+      if (args[0] === 'propget') {
+        return { stdout: ownerCommitPinned ? `-r 1 ${frontUrl} front\n` : `${frontUrl} front\n` }
+      }
+    })
+    expect(await pinnedFixture.manager.landingProof(temporary, [{ repository, revision: 2, paths: ['/Front/a.txt'] }])).toEqual({
+      ok: true,
+      value: {
+        holds: false,
+        reason: 'front is pinned at r1 in the main copy (published r2)',
+        pin: { mount: 'front', pinned: 1, published: 2 },
+      },
+    })
+    ownerCommitPinned = true
+    expect(await pinnedFixture.manager.landingProof(temporary, [
+      { repository, revision: 2, paths: ['/Front/a.txt'] },
+      { repository, revision: 50, paths: ['/Project'] },
+    ])).toEqual({
+      ok: true,
+      value: { holds: true },
+    })
+
+    // keptMine is preserved when proof holds.
+    await writeFile(join(temporary, 'kept.txt'), 'mine\n')
+    const keptFixture = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'kept.txt', item: 'modified', revision: 41 }]) }
+      if (args[0] === 'info' && !args.includes('--depth')) return { stdout: infoXml({ revision: 41 }) }
+      if (args[0] === 'info') return { stdout: landingInfoXml(args) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'M', path: '/Project/kept.txt' }]) }
+    })
+    expect(await keptFixture.manager.landingProof(
+      temporary,
+      [{ repository, revision: 41, paths: ['/Project/kept.txt'] }],
+      { keptMine: ['kept.txt'] },
+    )).toEqual({
+      ok: true,
+      value: { holds: true, keptMine: ['kept.txt'] },
+    })
+  })
+
+  it('deleteLeftover removes an excluded-only leftover without following links and refuses blockers or unconfirmed paths', async () => {
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'log.txt'), 'disposable\n')
+    await writeFile(join(temporary, 'App', 'keep.txt'), 'untouched sibling\n')
+    const outsideTarget = join(temporary, 'shared-outside')
+    await mkdir(outsideTarget, { recursive: true })
+    await writeFile(join(outsideTarget, 'precious.txt'), 'must not be deleted\n')
+    await symlink(outsideTarget, join(temporary, 'App', '.aidocs', 'temp', 'junction'), process.platform === 'win32' ? 'junction' : 'dir')
+
+    const fixture = scripted((_cwd, args) => {
+      if (args[0] === 'status' && !args.includes('--depth')) return { stdout: statusXml([]) }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/.aidocs', item: 'unversioned' }]) }
+      if (args[0] === 'info') return { stdout: infoXml({ revision: 50 }) }
+      if (args[0] === 'log') return { stdout: logXml(41, [{ action: 'D', path: '/Project/App/.aidocs' }]) }
+    }, ['**/.aidocs/temp'])
+    const receipts = [{ repository, revision: 41, paths: ['/Project/App/.aidocs'] }]
+
+    // Refuses when confirmation does not name the path.
+    expect(await fixture.manager.deleteLeftover(temporary, receipts, 'App/.aidocs', ['Other'])).toMatchObject({ ok: false, code: 'refused' })
+
+    // Refuses when path is not a deleted path of the landed revisions.
+    expect(await fixture.manager.deleteLeftover(temporary, receipts, 'App/keep.txt', ['App/keep.txt'])).toMatchObject({ ok: false, code: 'refused' })
+
+    // Refuses when a non-excluded file appears before the press, deleting nothing.
+    await writeFile(join(temporary, 'App', '.aidocs', 'notes.md'), 'keep me\n')
+    expect(await fixture.manager.deleteLeftover(temporary, receipts, 'App/.aidocs', ['App/.aidocs'])).toMatchObject({
+      ok: false,
+      code: 'refused',
+      detail: expect.stringContaining('App/.aidocs/notes.md'),
+    })
+    expect(existsSync(join(temporary, 'App', '.aidocs', 'notes.md'))).toBe(true)
+
+    // Once the blocker is gone, deletes only App/.aidocs without following the junction into outsideTarget.
+    await rm(join(temporary, 'App', '.aidocs', 'notes.md'))
+    expect(await fixture.manager.deleteLeftover(temporary, receipts, 'App/.aidocs', ['App/.aidocs'])).toEqual({
+      ok: true,
+      value: { deleted: 'App/.aidocs' },
+    })
+    expect(existsSync(join(temporary, 'App', '.aidocs'))).toBe(false)
+    expect(existsSync(join(temporary, 'App', 'keep.txt'))).toBe(true)
+    expect(existsSync(join(outsideTarget, 'precious.txt'))).toBe(true)
   })
 
   it('keeps case-renamed directory contents in the assembly without treating them as recreated deletions', async () => {
@@ -704,6 +1082,106 @@ describe('lib-orchestrator/svn/svnWorktreeManager', () => {
     expect(await readFile(join(edited.path, 'working'), 'utf8')).toBe('person bytes')
     expect(edited.state.properties).toContain('person property')
     expect(copies.find((copy) => copy.state.path === 'gone')!.state.missing).toBe(true)
+  })
+
+  it('leaves backup-excluded subtrees out of the copy saved before UPDATE and names an oversized directory', async () => {
+    await mkdir(join(temporary, 'App', '.aidocs', 'temp', 'run'), { recursive: true })
+    await writeFile(join(temporary, 'App', '.aidocs', 'plan.md'), 'plan')
+    await writeFile(join(temporary, 'App', '.aidocs', 'temp', 'run', 'log.txt'), 'disposable')
+    const handler: Handler = (_cwd, args) => {
+      if (args[0] === 'proplist') return { stdout: '<properties/>' }
+      if (args[0] === 'status') return { stdout: statusXml([{ path: 'App/.aidocs', item: 'unversioned' }]) }
+    }
+    const { manager } = scripted(handler, ['**/.aidocs/temp'])
+    const saved = await manager.saveLocalPaths(temporary, ['App/.aidocs'], join(temporary, 'saved'))
+    if (!saved.ok) throw new Error(saved.detail)
+    const copy = join(saved.value, (await readdir(saved.value))[0])
+    expect(await readFile(join(copy, 'working', 'plan.md'), 'utf8')).toBe('plan')
+    expect(existsSync(join(copy, 'working', 'temp'))).toBe(false)
+    expect(JSON.parse(await readFile(join(copy, 'directory.json'), 'utf8'))).toContainEqual({ path: 'temp', hash: null, size: 0, excluded: true })
+
+    const limits = SvnSetupDirectory as { maximumBytes: number }
+    limits.maximumBytes = 4
+    const refused = await scripted(handler).manager.saveLocalPaths(temporary, ['App/.aidocs'], join(temporary, 'refused'))
+      .finally(() => { limits.maximumBytes = 500 * 1024 * 1024 })
+    expect(refused).toMatchObject({ ok: false, detail: expect.stringContaining(`exceeds 500 MB: ${join(temporary, 'App', '.aidocs')}`),
+      refusal: { kind: 'over-limit', path: 'App/.aidocs/temp/run' } })
+  })
+
+  it('returns each backup refusal kind as structured data from saveLocalPaths (D22)', async () => {
+    const handler: Handler = (_cwd, args) => {
+      if (args[0] === 'proplist') return { stdout: '<properties/>' }
+      if (args[0] === 'status') {
+        const target = args.at(-1)!.replace(/@$/, '')
+        return { stdout: statusXml([{ path: target, item: target.endsWith('.txt') ? 'modified' : 'unversioned' }]) }
+      }
+    }
+    const { manager } = scripted(handler)
+
+    // 1. over-limit
+    await mkdir(join(temporary, 'X', 'data'), { recursive: true })
+    await writeFile(join(temporary, 'X', 'data', 'blob.bin'), Buffer.alloc(128, 1))
+    const overLimit = await manager.saveLocalPaths(temporary, ['X/data'], join(temporary, 'saved-limit'), { maximumBytes: 64 })
+    expect(overLimit).toMatchObject({ ok: false, code: 'refused', refusal: { kind: 'over-limit', path: 'X/data', bytes: 128, limit: 64 } })
+
+    // 2. link (junction/symlink inside unversioned dir)
+    const outside = join(temporary, 'outside-target')
+    await mkdir(outside, { recursive: true })
+    await mkdir(join(temporary, 'X', 'with-link'), { recursive: true })
+    await symlink(outside, join(temporary, 'X', 'with-link', 'junc'), process.platform === 'win32' ? 'junction' : 'dir')
+    const linkRefused = await manager.saveLocalPaths(temporary, ['X/with-link'], join(temporary, 'saved-link'))
+    expect(linkRefused).toMatchObject({ ok: false, code: 'refused', refusal: { kind: 'link', path: 'X/with-link/junc', target: expect.any(String) } })
+
+    // 3. metadata (.git inside unversioned dir)
+    await mkdir(join(temporary, 'X', 'with-meta', '.git'), { recursive: true })
+    await writeFile(join(temporary, 'X', 'with-meta', '.git', 'HEAD'), 'ref: refs/heads/main\n')
+    const metaRefused = await manager.saveLocalPaths(temporary, ['X/with-meta'], join(temporary, 'saved-meta'))
+    expect(metaRefused).toMatchObject({ ok: false, code: 'refused', refusal: { kind: 'metadata', path: 'X/with-meta/.git' } })
+
+    // 4. changing (file mutates during backup copy)
+    await mkdir(join(temporary, 'X', 'changing'), { recursive: true })
+    await writeFile(join(temporary, 'X', 'changing', 'live.txt'), 'before\n')
+    const changingRefused = await manager.saveLocalPaths(temporary, ['X/changing'], join(temporary, 'saved-changing'), {
+      copy: async (from, to) => {
+        await writeFile(from, 'mutated during copy\n')
+        await writeFile(to, 'mutated during copy\n')
+      },
+    })
+    expect(changingRefused).toMatchObject({ ok: false, code: 'refused', refusal: { kind: 'changing', path: 'X/changing/live.txt' } })
+
+    // 5. copy-failed (ENOSPC on single file copy)
+    await writeFile(join(temporary, 'a.txt'), 'local edit\n')
+    const copyFailed = await manager.saveLocalPaths(temporary, ['a.txt'], join(temporary, 'saved-enospc'), {
+      copy: async () => { throw Object.assign(new Error('No space left on device'), { code: 'ENOSPC' }) },
+    })
+    expect(copyFailed).toMatchObject({ ok: false, code: 'io-failed', refusal: { kind: 'copy-failed', path: 'a.txt', code: 'ENOSPC' } })
+  })
+
+  it('removes a proven unversioned setup directory but keeps its backup-excluded subtree and the directories above it', async () => {
+    await mkdir(join(temporary, 'dir', '.aidocs', 'temp'), { recursive: true })
+    await mkdir(join(temporary, 'dir', 'empty'))
+    await writeFile(join(temporary, 'dir', 'lock'), 'setup')
+    await writeFile(join(temporary, 'dir', '.aidocs', 'temp', 'log.txt'), 'before')
+    const { manager } = scripted((_cwd, args) => args[0] === 'status'
+      ? { stdout: statusXml([{ path: 'dir', item: 'unversioned' }]) } : { stdout: '<properties/>' }, ['**/.aidocs/temp'])
+    const baseline = await manager.commitHashes(temporary, ['dir'])
+    if (!baseline.ok) throw new Error(baseline.detail)
+    await writeFile(join(temporary, 'dir', '.aidocs', 'temp', 'log.txt'), 'after')
+    expect(await manager.commitHashes(temporary, ['dir'])).toEqual(baseline)
+    expect((await manager.revertSetup(temporary, ['dir'], baseline.value, join(temporary, 'saved'))).ok).toBe(true)
+    expect(existsSync(join(temporary, 'dir', 'lock'))).toBe(false)
+    expect(existsSync(join(temporary, 'dir', 'empty'))).toBe(false)
+    expect(await readFile(join(temporary, 'dir', '.aidocs', 'temp', 'log.txt'), 'utf8')).toBe('after')
+  })
+
+  it('matches backup excludes against every ancestor, relative to the working copy root', () => {
+    expect(SvnSetupDirectory.excludes(['**/.aidocs/temp'], 'App/.aidocs/temp')).toBe(true)
+    expect(SvnSetupDirectory.excludes(['**/.aidocs/temp'], '.aidocs/temp/run/log.txt')).toBe(true)
+    expect(SvnSetupDirectory.excludes(['**/.aidocs/temp'], 'App\\.aidocs\\temp\\x')).toBe(true)
+    expect(SvnSetupDirectory.excludes(['**/.aidocs/temp'], 'App/.aidocs/plans')).toBe(false)
+    expect(SvnSetupDirectory.excludes([], 'App/.aidocs/temp')).toBe(false)
+    expect(SvnSetupDirectory.excludedBelow(['**/.aidocs/temp'], 'App/.aidocs')('temp')).toBe(true)
+    expect(SvnSetupDirectory.excludedBelow(['**/.aidocs/temp'], '.')('')).toBe(false)
   })
 
   it('includes working properties in the approved selection hash', async () => {
@@ -763,11 +1241,16 @@ describe('lib-orchestrator/svn/svnWorktreeManager', () => {
       await mkdir(join(worktreePath, '.svn'), { recursive: true })
       const directoryId = await SvnWorktreeManager.directoryIdOf(worktreePath) ?? undefined
       let ownerUrl = url
-      const { manager } = scripted((cwd, args) => args[0] === 'info' ? { stdout: infoXml({ entryUrl: cwd === owner ? ownerUrl : url }) } : undefined)
+      let worktreeUrl = url
+      const { manager } = scripted((cwd, args) => args[0] === 'info' ? { stdout: infoXml({ entryUrl: cwd === owner ? ownerUrl : worktreeUrl }) } : undefined)
       await expect(manager.ownerCheck({ worktreePath, ownerDir: owner, url, directoryId })).resolves.toEqual({ ok: true, value: undefined })
       if (directoryId !== undefined)
         await expect(manager.ownerCheck({ worktreePath, ownerDir: owner, url, directoryId: '1:2:3' }))
           .resolves.toMatchObject({ ok: false, code: 'refused', detail: expect.stringMatching(/another directory/) })
+      worktreeUrl = `${repository}/Branch`
+      await expect(manager.ownerCheck({ worktreePath, ownerDir: owner, url, directoryId }))
+        .resolves.toMatchObject({ ok: false, code: 'refused', detail: `The worktree checks out ${worktreeUrl}, not ${url}` })
+      worktreeUrl = url
       ownerUrl = `${repository}/Other`
       await expect(manager.ownerCheck({ worktreePath, ownerDir: owner, url, directoryId }))
         .resolves.toMatchObject({ ok: false, code: 'refused', detail: expect.stringMatching(/checks out .*Other, not/) })

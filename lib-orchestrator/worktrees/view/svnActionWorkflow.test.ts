@@ -46,7 +46,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(steps(workflow)).toEqual([['UPDATE', 'Update main copy: waits']])
     expect(workflow.rounds[0].steps.at(-1)?.body).toEqual({ kind: 'sessions', sessions: live })
     expect(workflow.actions).toEqual([
-      { id: 'update-main', label: 'Update', primary: true, place: 'step', confirmLive: ['coordinator'] },
+      { id: 'update-main', label: 'Update main copy', primary: true, place: 'step', confirmLive: ['coordinator'] },
       { id: 'later', label: 'Later', primary: false, place: 'step', deferred: 'Main copy update left for later. It still waits on this step.' },
     ])
     expect(SvnActionWorkflow.of(record(current), current, runs({})).actions[0].confirmLive).toEqual([])
@@ -69,7 +69,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     const actions = SvnActionWorkflow.of(landed, current, runs({})).actions
     expect(actions.find((entry) => entry.id === 'later')?.deferred)
       .toBe('Main copy update left for later. It still waits on this step and in the session menu of the sessions tree: Update main copy.')
-    expect(actions.find((entry) => entry.id === 'remove-row')).toMatchObject({ id: 'remove-row', label: 'End session', primary: false, confirm: expect.stringContaining('History (Ctrl+H)') })
+    expect(actions.find((entry) => entry.id === 'remove-row')).toMatchObject({ id: 'remove-row', label: 'End session…', primary: false, confirm: expect.stringContaining('History (Ctrl+H)') })
     expect(actions.find((entry) => entry.id === 'remove-row')?.place).toBeUndefined()
   })
 
@@ -135,10 +135,10 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     })
     const workflow = SvnActionWorkflow.of(gate, FinishProjection.action(gate)!, runs({}))
     const commit = workflow.rounds[0].steps.find((step) => step.title === 'Commit')
-    const words = `The worker is not idle: ${reason}. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Publish anyway if it has already finished.`
+    const words = `The worker is not idle: ${reason}. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Publish now… if it has already finished.`
     expect(commit).toMatchObject({ state: 'running', detail: words, endedAt: null })
     expect(workflow.summary).toBe(words)
-    expect(workflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Check worker idle', 'Publish anyway'])
+    expect(workflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Retry', 'Publish now…'])
   })
 
   it('keeps automatic worker-idle sync waits running instead of waiting for the person', () => {
@@ -155,7 +155,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     const busyWorkflow = SvnActionWorkflow.of(workerBusy, FinishProjection.action(workerBusy)!, runs({}))
     expect(busyWorkflow.rounds[0].steps.find((step) => step.title === 'svn update')).toMatchObject({ state: 'running', detail: busyReason, endedAt: null })
     expect(busyWorkflow.summary).toBe(busyReason)
-    expect(busyWorkflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Sync now'])
+    expect(busyWorkflow.actions.filter((row) => row.place === 'step').map((row) => row.label)).toEqual(['Sync now…'])
 
     const handoffIdle = record(undefined, {
       worktreeLifecycle: {
@@ -186,11 +186,11 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
       const workflow = SvnActionWorkflow.of(lifecycle, FinishProjection.action(lifecycle)!, runs({}))
       return { badge: workflow.badge, summary: workflow.summary, press: workflow.actions.find((action) => action.primary)?.label }
     }
-    expect(pressed(waiting('worker-resolving', '2 conflicts: you fixed 1, 1 needs you: f0.ts, f1.ts; settle them, then press Check again', ['settled', 'person'])))
-      .toEqual({ badge: 'Conflicts need your decision', press: 'Check again',
-        summary: 'Waits for you: 2 conflicts: you fixed 1, 1 needs you: f0.ts, f1.ts; settle them, then press Check again' })
-    expect(pressed(waiting('checking', '2 conflicts: you fixed 2; all are settled, press Try again to go on', ['settled', 'settled'])))
-      .toEqual({ badge: 'Conflicts settled', press: 'Try again', summary: 'Waits for you: 2 conflicts: you fixed 2; all are settled, press Try again to go on' })
+    expect(pressed(waiting('worker-resolving', '2 conflicts: you fixed 1, 1 needs you: f0.ts, f1.ts; settle them, then press Check conflicts', ['settled', 'person'])))
+      .toEqual({ badge: 'Conflicts need your decision', press: 'Check conflicts',
+        summary: 'Waits for you: 2 conflicts: you fixed 1, 1 needs you: f0.ts, f1.ts; settle them, then press Check conflicts' })
+    expect(pressed(waiting('checking', '2 conflicts: you fixed 2; all are settled, press Check conflicts to go on', ['settled', 'settled'])))
+      .toEqual({ badge: 'Conflicts settled', press: 'Check conflicts', summary: 'Waits for you: 2 conflicts: you fixed 2; all are settled, press Check conflicts to go on' })
   })
 
   it('shows what Jamat fixed by itself as a done check of the conflicts, naming the option and the saved copy', () => {
@@ -502,11 +502,11 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
         needs: { kind: 'conflict', reason: '1 conflict: src/limit.txt; Resolve with agent merges them and checks them again', at: 345 } })
       const row = landedRow(waiting, [], [])
       const workflow = SvnActionWorkflow.of(row, FinishProjection.action(row)!, runs({}))
-      expect(workflow.actions[0]).toMatchObject({ id: 'update-main', label: 'Resolve with agent', primary: true })
+      expect(workflow.actions[0]).toMatchObject({ id: 'update-main', label: 'Merge with agent', primary: true })
       expect(workflow.rounds[0].steps[0]).toMatchObject({ detail: 'Conflicts checked again after r813: 1 conflict left' })
       const person = action({ ...waiting, conflictSet: { ...waiting.conflictSet!, entries: [{ ...conflict, kind: 'property' as const }] } })
       const personRow = landedRow(person, [], [])
-      expect(SvnActionWorkflow.of(personRow, FinishProjection.action(personRow)!, runs({})).actions[0]).toMatchObject({ id: 'update-main', label: 'Update' })
+      expect(SvnActionWorkflow.of(personRow, FinishProjection.action(personRow)!, runs({})).actions[0]).toMatchObject({ id: 'update-main', label: 'Update main copy' })
     })
 
     it('names the root an update left conflicts in, and draws the updates of several roots in the order they ran (UA1-J13-7)', () => {
@@ -579,14 +579,14 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(workflow.rounds[0].steps[0]).toMatchObject({ title: 'svn update', state: 'waits', detail: current.needs?.reason,
       startedAt: 300, endedAt: 400, target: { kind: 'run', runId: 'u1' } })
     expect(workflow.actions).toEqual([
-      { id: 'finish-again', label: 'Finish again', primary: true, place: 'step' },
-      { id: 'solve-with-agent', label: 'Solve with agent', primary: false, place: 'step' },
+      { id: 'finish-again', label: 'Check conflicts', primary: true, place: 'step' },
+      { id: 'solve-with-agent', label: 'Fix with helper', primary: false, place: 'step' },
       { id: 'keep', label: 'Keep worktree', primary: false },
-      { id: 'discard', label: 'Discard', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
+      { id: 'discard', label: 'Discard worktree…', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
       { id: 'open-in-vscode', label: 'Open in VS Code', primary: false },
     ])
     const incoming = action({ needs: { kind: 'incoming', reason: 'other commits changed this project: a.txt', at: 400 } })
-    expect(SvnActionWorkflow.of(record(incoming), incoming, runs({})).actions[0]).toEqual({ id: 'finish-again', label: 'Continue to review', primary: true, place: 'step' })
+    expect(SvnActionWorkflow.of(record(incoming), incoming, runs({})).actions[0]).toEqual({ id: 'finish-again', label: 'Retry', primary: true, place: 'step' })
     const discard = action({ kind: 'discard', stage: 'stopping', needs: { kind: 'not-stopped', reason: 'x', at: 2 } })
     expect(SvnActionWorkflow.of(record(discard), discard, runs({})).actions.map((entry) => entry.id)).toEqual(['discard', 'solve-with-agent', 'keep', 'open-in-vscode'])
     const update = action({ kind: 'update-main', root: 'Q:/Work/App', needs: { kind: 'locked', reason: 'x', at: 2 } })
@@ -604,10 +604,10 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(workflow.actions).toEqual([
       { id: 'stop-agent', label: 'Stop agent', primary: false, runId: 'cl', place: 'step' },
       { id: 'keep', label: 'Keep worktree', primary: false },
-      { id: 'discard', label: 'Discard', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
+      { id: 'discard', label: 'Discard worktree…', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
     ])
     const update = action({ kind: 'update-main', stage: 'resolving', runId: 'cl' })
-    expect(SvnActionWorkflow.of(record(update), update, runs({})).actions).toEqual([{ id: 'stop-agent', label: 'Stop agent', primary: false, runId: 'cl', place: 'step' }])
+    expect(SvnActionWorkflow.of(record(update), update, runs({})).actions).toEqual([{ id: 'stop-agent', label: 'Stop merger', primary: false, runId: 'cl', place: 'step' }])
     const reviewing = action({ stage: 'reviewing', runId: 'r1', roots: [{ path: worktreeConst, own: '', changed: ['a'] }] })
     expect(SvnActionWorkflow.of(record(reviewing), reviewing, runs({})).actions).toEqual([])
   })
@@ -623,12 +623,12 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(workflow.rounds[0].steps[2]).toMatchObject({ detail: 'Merge conflicts 014-fix-login', target: { kind: 'agent', runId: 'm1' } })
     expect(workflow).toMatchObject({ badge: 'merging', summary: `The merger settles the conflicts the rules left; ${SvnActionWorkflow.mergerLimitsConst}` })
     expect(workflow.actions).toEqual([
-      { id: 'finish-again', label: 'Check again', primary: true, place: 'step' },
+      { id: 'finish-again', label: 'Check conflicts', primary: true, place: 'step' },
       { id: 'open-merger', label: 'Open merger', primary: false, runId: 'm1', place: 'step' },
-      { id: 'stop-agent', label: 'Stop agent', primary: false, runId: 'm1', place: 'step' },
+      { id: 'stop-agent', label: 'Stop merger', primary: false, runId: 'm1', place: 'step' },
       { id: 'open-in-vscode', label: 'Open in VS Code', primary: false },
       { id: 'keep', label: 'Keep worktree', primary: false },
-      { id: 'discard', label: 'Discard', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
+      { id: 'discard', label: 'Discard worktree…', primary: false, confirm: 'Discard this worktree and its uncommitted changes?' },
     ])
 
     const updated = action({ stage: 'updating', runId: 'u2', stageAt: 600, passes: [...current.passes ?? [],
@@ -644,8 +644,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     const set = { readAt: 1, baseRevision: 1, revision: 2, entries: [entry], more: 0, waited: true as const }
     const waiting = action({ stage: 'fixing', needs: { kind: 'conflict', reason: '1 conflict needs you', at: 5 }, conflictSet: set })
     expect(SvnActionWorkflow.of(record(waiting), waiting, runs({})).actions.map(({ id, label, primary }) => `${id} ${label} ${primary}`)).toEqual([
-      'finish-again Check again true', 'resolve-with-agent Resolve with agent false', 'open-in-vscode Open in VS Code false',
-      'keep Keep worktree false', 'discard Discard false',
+      'finish-again Check conflicts true', 'resolve-with-agent Merge with agent false', 'open-in-vscode Open in VS Code false',
+      'keep Keep worktree false', 'discard Discard worktree… false',
     ])
     const personOnly = { ...waiting, conflictSet: { ...set, entries: [{ ...entry, shape: 'binary' as const, options: [] }] } }
     expect(SvnActionWorkflow.of(record(personOnly), personOnly, runs({})).actions.map((item) => item.id))
@@ -757,11 +757,12 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     expect(closed.rounds[0].steps.find((step) => step.title === 'Check tests')).toMatchObject({ state: 'failed', detail: 'the check ended with 3' })
   })
 
-  it('names the published revisions in the Discard confirm of a partly committed action', () => {
+  it('offers Remove worktree instead of Discard for a partly committed action (D17)', () => {
     const partial = action({ needs: { kind: 'partial', reason: 'shared committed, App failed', at: 400 },
       evidence: [{ repository: 'http://svn.local/svn/shared/', revision: 45, label: 'receipt' }] })
-    const confirms = SvnActionWorkflow.of(record(partial), partial, runs({})).actions.filter((entry) => entry.id === 'discard').map((entry) => entry.confirm)
-    expect(confirms).toEqual(['Already published: shared r45. The rest is not published and will be discarded with this worktree. Discard it?'])
+    const actionIds = SvnActionWorkflow.of(record(partial), partial, runs({})).actions.map((entry) => entry.id)
+    expect(actionIds).not.toContain('discard')
+    expect(actionIds).toContain('remove-worktree')
   })
 
   describe('a publication to several repositories (UA1-J07)', () => {
@@ -805,8 +806,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
       const sections = SessionWorkflows.sectionsOf(restored, runs({}))
       expect(sections.map((section) => section.workflowId)).toEqual(['previous', 'a1'])
       expect(sections[0].actions).toEqual([])
-      expect(sections[1].actions.map((action) => action.id)).toEqual(['prepare-worktree', 'discard'])
-      expect(sections[1].actions.find((action) => action.id === 'discard')?.confirm).toContain('j07ea r2')
+      expect(sections[1].actions.map((action) => action.id)).toEqual(['prepare-worktree', 'remove-worktree'])
+      expect(sections[1].actions.some((action) => action.id === 'discard')).toBe(false)
       expect(sections[1].rounds.flatMap((round) => round.steps).some((step) => step.body?.kind === 'commit')).toBe(false)
       const resumed = { ...restored, worktreeLifecycle: { ...restored.worktreeLifecycle!, phase: 'active' as const } }
       expect(SessionWorkflows.sectionsOf(resumed, runs({})).flatMap((section) => section.actions)).toEqual([])
@@ -858,7 +859,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
       const closed = SessionWorkflows.sectionsOf(SessionActionHistory.preserve(lone, landed, 600), runs({})).find((section) => section.workflowId === 'a1')!
       expect(named(closed).filter((line) => line.includes('j13'))).toEqual(expected)
       const kept = { ...landed.worktreeLifecycle!, execution: { ...landed.worktreeLifecycle!.execution!, evidence: [{ repository: 'file:///Q:/repos/ea/j13', revision: 7, label: 'receipt' as const }] } }
-      expect(WorktreeWords.actions(kept).find((entry) => entry.id === 'discard')?.confirm).toContain('Already published: j13 (lib/ea) r7.')
+      expect(WorktreeWords.actions(kept).map((entry) => entry.id)).toEqual(['prepare-worktree', 'remove-worktree'])
     })
 
     it('names the repository each commit still ahead goes to', () => {
@@ -938,11 +939,15 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
 
     const expired = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
       handoff: { id: 'h3', key: 'message:a1', text: 'Write message', at: 310, settledAt: 360, attempts: 1, state: 'expired' } } })
-    expect(reviewStepBody(expired)).not.toHaveProperty('messageRequest')
+    expect(reviewStepBody(expired)).toMatchObject({ kind: 'commit', messageRequest: { at: 360,
+      text: 'No proposal yet: the worker did not answer the commit message request.' },
+      proposalReason: 'the worker did not answer the commit message request' })
 
     const ended = record(undefined, { life: 'ended', worktreeLifecycle: { ...baseLifecycle,
       handoff: { id: 'h1', key: 'message:a1', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } } })
-    expect(reviewStepBody(ended)).not.toHaveProperty('messageRequest')
+    expect(reviewStepBody(ended)).toMatchObject({ kind: 'commit', messageRequest: { at: 350,
+      text: 'No proposal yet: the worker stopped before proposing a commit message.' },
+      proposalReason: 'the worker stopped before proposing a commit message' })
 
     const olderAction = record(undefined, { life: 'live', worktreeLifecycle: { ...baseLifecycle,
       handoff: { id: 'h4', key: 'message:a0', text: 'Write message', at: 300, settledAt: 350, attempts: 1, state: 'delivered' } } })
@@ -954,5 +959,26 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnActionWorkflow', () => {
     })
     expect(SvnActionWorkflow.of(otherStep, otherStep.svnAction!, runs({})).rounds.flatMap((round) => round.steps).find((step) => step.body?.kind === 'commit')?.body)
       .not.toHaveProperty('messageRequest')
+  })
+
+  it('attaches a state card and derives compatible legacy actions on lifecycle waits', () => {
+    const waiting = record(undefined, {
+      worktreeLifecycle: {
+        version: 9, actionId: 'a1', phase: 'waiting', step: 'checking', outOfDate: 0, journal: [],
+        wait: { kind: 'checks-failed', reason: 'The check lint did not pass (exit 1).', at: 200 },
+        facts: { worker: { liveness: 'alive', resumeFailures: 0 } },
+        execution: { root: worktreeConst, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 100 },
+      },
+    })
+    const workflow = SvnActionWorkflow.of(waiting, FinishProjection.action(waiting)!, runs({}))
+    expect(workflow.card).toMatchObject({
+      state: 'checks-failed',
+      who: 'you',
+      primary: { id: 'solve-with-agent', label: 'Fix with helper', localOnly: true },
+      chip: { who: 'you', state: 'checks failed', primary: 'Fix with helper' },
+    })
+    expect(workflow.actions.map((actionItem) => actionItem.id)).toEqual([
+      'solve-with-agent', 'finish-again', 'back-to-work', 'override-checks', 'open-in-vscode', 'keep', 'discard',
+    ])
   })
 })

@@ -60,6 +60,7 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
     "terminal:menu-open-external": true,
     "terminal:menu-open-vscode": true,
     "terminal:menu-open-project-vscode": true,
+    "terminal:menu-open-project-folder": true,
     "terminal:menu-open-conflict-file": true,
     "terminal:menu-open-merge-brief": true,
   } as const
@@ -203,6 +204,16 @@ export class ServiceTerminalMenuIpc extends ElectronServiceIpcBase<
       if (worktree === null) await VsCodeWorkspace.open(launcher, context.value.cwd, basename(context.value.cwd))
       else await VsCodeWorkspace.open(launcher, worktree.worktreePath, basename(worktree.repositoryRoot))
       return true
+    })
+    this.register("terminal:menu-open-project-folder", async (event, sessionId) =>
+    {
+      this.ownerId(this.sender(event))
+      const context = await this.sessions.workingContext(sessionId)
+      if (!context.ok) return { ok: false, detail: `No session ${sessionId}` }
+      this.requireCurrent(event)
+      const target = context.value.worktree?.worktreePath ?? context.value.cwd
+      const refusal = await ExternalOpener.open(target)
+      return refusal === null ? { ok: true } : { ok: false, detail: refusal }
     })
     this.register("terminal:menu-open-conflict-file", async (event, sessionId, path) =>
     {

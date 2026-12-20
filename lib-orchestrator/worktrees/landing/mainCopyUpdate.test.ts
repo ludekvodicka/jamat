@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { mkdir } from 'node:fs/promises'
+import { existsSync, readFileSync } from 'node:fs'
+import { mkdir, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { finishTestRecords, emptyUpdateTargets } from '../finish/finishTestRecords'
@@ -336,7 +336,7 @@ describe('MainCopyUpdate', () => {
       return { ok: true, value: undefined }
     } })
     expect(await update.resolveConflict('worker', { path: 'a', option: 'take-incoming', confirm: false, requestedBy: 'window', by: 'person' }))
-      .toEqual({ ok: true, value: { sessionId: 'worker', path: 'a', state: 'settled', left: 1 } })
+      .toEqual({ ok: true, value: { sessionId: 'worker', path: 'a', kind: 'property', state: 'settled', left: 1 } })
     await h.settled()
     expect(h.records.get('worker')!.svnAction?.conflictSet?.entries[0]).toMatchObject({ path: 'a', state: 'settled', by: 'person', settledWith: 'take-incoming' })
     expect(h.records.get('worker')!.svnAction?.needs?.kind).toBe('conflict')
@@ -344,7 +344,7 @@ describe('MainCopyUpdate', () => {
     expect(landedDue).not.toHaveBeenCalled()
 
     expect(await update.resolveConflict('worker', { path: 'b', option: 'take-incoming', confirm: false, requestedBy: 'window', by: 'person' }))
-      .toEqual({ ok: true, value: { sessionId: 'worker', path: 'b', state: 'settled', left: 0 } })
+      .toEqual({ ok: true, value: { sessionId: 'worker', path: 'b', kind: 'property', state: 'settled', left: 0 } })
     await h.settled()
     expect(applied).toEqual([
       { root: h.root, path: 'a', option: 'take-incoming', mainCopy: true, saved: true },
@@ -461,20 +461,52 @@ describe('MainCopyUpdate', () => {
     expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({ kind: 'resolver-failed', reason: expect.stringContaining('the resolver left conflicts in: b;') })
   })
 
-  it.each([true, false])('stops an UPDATE resolver past its limit and says whether the stop held (stop confirmed: %s)', async (confirmed) => {
+  it('reports that the resolver never ran and why when the resolver task fails before confirming its start', async () => {
+    const h = await harness()
+    h.setConflicts([], ['a'])
+    let task: { life: 'live' | 'ended'; confirmed: boolean; createdAt: number; endedAt: number | null } = { life: 'live', confirmed: false, createdAt: 10, endedAt: null }
+    Object.assign(h.deps, { taskRunOf: () => task, resolver: { ...h.deps.resolver, withMarkers: async () => ['a'] } })
+    const update = new MainCopyUpdate(h.deps)
+    await update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.stage).toBe('resolving')
+    task = { ...task, life: 'ended', endedAt: 12 }
+    expect(await update.noteVerdict('worker', { kind: 'failed', reason: 'agy acp exited (1): login required' })).toBe(true)
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.stage).toBe('resolving')
+    expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({
+      kind: 'resolver-failed',
+      reason: expect.stringContaining('the conflict resolver never ran (agy acp exited (1): login required)'),
+    })
+  })
+
+  it('writes limit.reachedAt on an overdue UPDATE resolver without stopping it, and extends keptUntil on Keep waiting (D20)', async () => {
     const h = await harness()
     h.setConflicts([], ['a'])
     expect(await h.update.startUpdate('worker', h.root, 'window', false)).toMatchObject({ ok: true })
     await h.settled()
-    expect(h.records.get('worker')!.svnAction).toMatchObject({ stage: 'resolving' })
-    const stopRun = vi.fn(async () => confirmed)
-    Object.assign(h.deps, { stopRun, now: () => 10 + 21 * 60_000 })
+    expect(h.records.get('worker')!.svnAction).toMatchObject({ stage: 'resolving', limit: { role: 'resolver' } })
+    const stopRun = vi.fn(async () => true)
+    let clock = 10 + 21 * 60_000
+    Object.assign(h.deps, { stopRun, now: () => clock })
     const update = new MainCopyUpdate(h.deps)
     update.due('worker')
     await h.settled()
-    expect(stopRun).toHaveBeenCalled()
-    expect(h.records.get('worker')!.svnAction?.needs).toMatchObject({ kind: 'resolver-failed',
-      reason: confirmed ? expect.stringContaining('was stopped') : expect.stringContaining('could not stop it, so it may still edit files') })
+    expect(stopRun).not.toHaveBeenCalled()
+    expect(h.records.get('worker')!.svnAction?.needs).toBeUndefined()
+    expect(h.records.get('worker')!.svnAction?.limit).toMatchObject({ role: 'resolver', reachedAt: clock })
+    expect(await update.keepWaiting('worker')).toMatchObject({ ok: true })
+    expect(h.records.get('worker')!.svnAction?.limit).toMatchObject({ role: 'resolver', keptUntil: clock + 20 * 60_000 })
+    expect(h.records.get('worker')!.svnAction?.limit?.reachedAt).toBeUndefined()
+    clock += 19 * 60_000
+    update.due('worker')
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.limit?.reachedAt).toBeUndefined()
+    clock += 60_000
+    update.due('worker')
+    await h.settled()
+    expect(h.records.get('worker')!.svnAction?.limit?.reachedAt).toBe(clock)
+    expect(stopRun).not.toHaveBeenCalled()
   })
 
   it('starts the resolver also for an UPDATE nobody pressed, and once more per press after a failed one (2026-12-04)', async () => {
@@ -526,20 +558,60 @@ describe('MainCopyUpdate', () => {
     expect(h.results.list({})[0].main).toEqual({ revision: 2, by: 'person', at: 10 })
   })
 
-  it('refuses another UPDATE row immediately and accepts its retry after the root finishes', async () => {
+  it('queues a second UPDATE behind the running one and starts it automatically when the first ends (D21)', async () => {
     const h = await harness()
     const record = h.records.get('worker')!
-    await h.records.put({ ...record, sessionId: 'other' })
+    await h.records.put({ ...record, sessionId: 'other', title: 'Other worker' })
     let release!: () => void
     const blocked = new Promise<void>((resolve) => { release = resolve })
+    let firstStarted!: () => void
+    const started = new Promise<void>((resolve) => { firstStarted = resolve })
     const run = h.deps.runner.run
-    h.deps.runner.run = async (...args) => { await blocked; return run(...args) }
+    let calls = 0
+    h.deps.runner.run = async (...args) => {
+      calls += 1
+      if (calls === 1) { firstStarted(); await blocked }
+      return run(...args)
+    }
     await h.update.startUpdate('worker', h.root, 'window')
-    try { expect(await h.update.startUpdate('other', h.root, 'window')).toMatchObject({ ok: false, code: 'merge-pending' }) }
-    finally { release(); await h.settled() }
-    expect(await h.update.startUpdate('other', h.root, 'window')).toMatchObject({ ok: true })
+    await started
+    const queued = await h.update.startUpdate('other', h.root, 'window')
+    expect(queued).toMatchObject({ ok: true, value: { queuedBehind: 'worker' } })
+    expect(h.records.get('other')?.svnAction?.queuedBehind).toEqual({ sessionId: 'worker', title: 'Worker' })
+    expect(calls).toBe(1)
+    release()
     await h.settled()
+    expect(calls).toBe(2)
+    expect(h.records.get('worker')?.svnAction).toBeUndefined()
+    expect(h.records.get('other')?.svnAction).toBeUndefined()
     expect(h.events).toEqual(['accepted', 'saved', 'update', 'accepted', 'saved', 'update'])
+  })
+
+  it('lets Later on a queued UPDATE leave the queue without running when the first UPDATE ends (D21)', async () => {
+    const h = await harness()
+    const record = h.records.get('worker')!
+    await h.records.put({ ...record, sessionId: 'other', title: 'Other worker' })
+    let release!: () => void
+    const blocked = new Promise<void>((resolve) => { release = resolve })
+    let firstStarted!: () => void
+    const started = new Promise<void>((resolve) => { firstStarted = resolve })
+    const run = h.deps.runner.run
+    let calls = 0
+    h.deps.runner.run = async (...args) => {
+      calls += 1
+      if (calls === 1) { firstStarted(); await blocked }
+      return run(...args)
+    }
+    await h.update.startUpdate('worker', h.root, 'window')
+    await started
+    expect(await h.update.startUpdate('other', h.root, 'window')).toMatchObject({ ok: true, value: { queuedBehind: 'worker' } })
+    expect(await h.update.deferQueued('other')).toMatchObject({ ok: true })
+    expect(h.records.get('other')?.svnAction?.stage).toBe('main-update')
+    expect(h.records.get('other')?.svnAction?.queuedBehind).toBeUndefined()
+    release()
+    await h.settled()
+    expect(calls).toBe(1)
+    expect(h.records.get('other')?.svnAction?.stage).toBe('main-update')
   })
 
   it('launches again an UPDATE the client stopped in before its svn update started (Mirabia 118)', async () => {
@@ -664,5 +736,64 @@ describe('MainCopyUpdate', () => {
     expect(needs.kind).toBe('svn-failed')
     expect(needs.reason).toBe(`${h.root} is not an SVN working copy.`)
     expect(needs.reason).not.toContain('<?xml')
+  })
+
+  it('reports main copy missing without recreating the removed directory (WS-UPD-12)', async () => {
+    const h = await harness()
+    await rm(h.root, { recursive: true, force: true })
+    const result = await h.update.startUpdate('worker', h.root, 'window')
+    expect(result).toEqual({ ok: false, code: 'svn-failed', detail: `Main copy missing at ${h.root}. Restore it or end this session; the worktree result is preserved.` })
+    expect(existsSync(h.root)).toBe(false)
+  })
+
+  it('records structured auth and network failure facts on UPDATE needs (WS-UPD-13, WS-UPD-22, D19)', async () => {
+    const h1 = await harness()
+    h1.deps.svn.headRevisionOf = async () => ({
+      ok: false,
+      code: 'svn-failed',
+      detail: "svn: E170013: Unable to connect to a repository at URL 'svn://127.0.0.1:41234/repo'\nsvn: E170001: Authentication error from server: Password incorrect",
+    })
+    await h1.update.startUpdate('worker', h1.root, 'window')
+    await h1.update.drive('worker')
+    const authNeeds = h1.records.get('worker')!.svnAction!.needs!
+    expect(authNeeds.kind).toBe('svn-failed')
+    expect(authNeeds.failure).toMatchObject({ class: 'auth', operation: 'update', url: 'svn://127.0.0.1:41234/repo' })
+    expect(authNeeds.reason).not.toContain('TortoiseSVN')
+
+    const h2 = await harness()
+    h2.deps.svn.headRevisionOf = async () => ({
+      ok: false,
+      code: 'svn-failed',
+      detail: "svn: E170013: Unable to connect to a repository at URL 'svn://127.0.0.1:41235/repo'\nsvn: E730061: Can't connect to host '127.0.0.1'",
+    })
+    await h2.update.startUpdate('worker', h2.root, 'window')
+    await h2.update.drive('worker')
+    const netNeeds = h2.records.get('worker')!.svnAction!.needs!
+    expect(netNeeds.kind).toBe('svn-failed')
+    expect(netNeeds.failure).toMatchObject({ class: 'network', operation: 'update', url: 'svn://127.0.0.1:41235/repo' })
+  })
+
+  it('stops before svn update with structured backupRefusal when saveLocalPaths refuses (D22)', async () => {
+    const h = await harness()
+    h.deps.svn.saveLocalPaths = async () => ({
+      ok: false,
+      code: 'refused',
+      detail: 'Setup preservation exceeds 1 MB: X/data',
+      refusal: { kind: 'over-limit', path: 'X/data', bytes: 2 * 1024 * 1024, limit: 1024 * 1024 },
+    })
+    await h.update.startUpdate('worker', h.root, 'window')
+    await h.settled()
+    const action = h.records.get('worker')!.svnAction!
+    expect(action.backupRefusal).toEqual({ kind: 'over-limit', path: 'X/data', bytes: 2 * 1024 * 1024, limit: 1024 * 1024 })
+    expect(action.needs?.kind).toBe('svn-failed')
+    expect(h.deps.runner.run).not.toHaveBeenCalled()
+  })
+
+  it('refuses restoreBackup with a reason when the action has no saved backup (D22)', async () => {
+    const h = await harness()
+    const refused = await h.update.restoreBackup('worker', 'missing-action')
+    expect(refused).toMatchObject({ ok: false, code: 'not-found', detail: expect.stringContaining('missing-action') })
+    const refusedSession = await h.update.restoreBackup('worker')
+    expect(refusedSession).toMatchObject({ ok: false, code: 'not-found', detail: expect.stringContaining('No saved backup') })
   })
 })

@@ -43,4 +43,70 @@ describe('WorktreeStateValidation ending migration', () => {
     })
     expect(parsed).toBeUndefined()
   })
+
+  it('parses a lifecycle with publishRows and approvedBy, and keeps older records without them unchanged (D17, D31)', () => {
+    const legacy = WorktreeStateValidation.parse({
+      ...baseState(),
+      execution: baseExecution(),
+    })
+    expect(legacy).toBeDefined()
+    expect(legacy?.publishRows).toBeUndefined()
+
+    const withRows = WorktreeStateValidation.parse({
+      ...baseState(),
+      approvedBy: 'window',
+      publishRows: [
+        { root: 'C:/tree/back', repository: 'file:///repos/back', mount: 'back', state: 'committed', revision: 2 },
+        { root: 'C:/tree/front', repository: 'file:///repos/front', mount: 'front', state: 'unknown' },
+        { root: 'C:/tree', repository: 'file:///repos/owner', mount: '', state: 'failed', failure: { class: 'other', operation: 'commit', detail: 'hook rejected' } },
+      ],
+      execution: baseExecution(),
+    })
+    expect(withRows?.approvedBy).toBe('window')
+    expect(withRows?.publishRows).toHaveLength(3)
+    expect(withRows?.publishRows?.map((row) => [row.mount, row.state, row.revision])).toEqual([
+      ['back', 'committed', 2],
+      ['front', 'unknown', undefined],
+      ['', 'failed', undefined],
+    ])
+  })
+
+  it('parses a lifecycle with install-failed wait and execution.limit, and rejects unknown limit roles (D20, D28, D31)', () => {
+    const installFailed = WorktreeStateValidation.parse({
+      ...baseState(),
+      phase: 'waiting',
+      step: 'checking',
+      wait: { kind: 'install-failed', reason: 'Install setup failed: lockfile mismatch', at: 10 },
+      execution: baseExecution(),
+    })
+    expect(installFailed?.wait).toEqual({ kind: 'install-failed', reason: 'Install setup failed: lockfile mismatch', at: 10 })
+
+    const withLimit = WorktreeStateValidation.parse({
+      ...baseState(),
+      phase: 'finishing',
+      step: 'checking',
+      execution: {
+        ...baseExecution(),
+        limit: { role: 'check', runId: 'run-1', startedAt: 100, reachedAt: 1_200_100, keptUntil: 2_400_100 },
+      },
+    })
+    expect(withLimit?.execution?.limit).toEqual({
+      role: 'check',
+      runId: 'run-1',
+      startedAt: 100,
+      reachedAt: 1_200_100,
+      keptUntil: 2_400_100,
+    })
+
+    const badRole = WorktreeStateValidation.parse({
+      ...baseState(),
+      phase: 'finishing',
+      step: 'checking',
+      execution: {
+        ...baseExecution(),
+        limit: { role: 'unknown-role', startedAt: 100 },
+      },
+    })
+    expect(badRole).toBeUndefined()
+  })
 })

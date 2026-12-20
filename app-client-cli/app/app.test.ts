@@ -28,7 +28,7 @@ import type {
   SessionScriptRunInfo,
   SessionsSnapshot,
 } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types'
-import type { AppConfig } from './appConfig'
+import { AppConfig } from './appConfig'
 import { AccountBrokerAnswers } from '../../lib-orchestrator/agentAccounts/accountBrokerAnswer'
 import { AppClientCliError } from './appClientCliError'
 import type { CommitAsideRequest } from './commitAsideLauncher'
@@ -154,6 +154,10 @@ class FakeCliClient implements AppClientCliClientPort {
   readonly operationErrors = new Map<string, RemoteControlError>()
   /** Operations the catalog leaves out, as an older client's does. */
   missingOperations: string[] = []
+  /** Simulates a 3.28 controller whose `plans.watch` schema predates `onPhases`. */
+  omitPlanWatchOnPhases = false
+  /** Simulates an older controller whose `tickets.open` schema predates `wake`. */
+  omitTicketOpenWake = false
   computers: RemoteControlComputerDto[] = []
   sessions: SessionInfo[] = [
     FakeCliClient.session('session-001', '001', 'Q:/Apps/One'),
@@ -173,6 +177,7 @@ class FakeCliClient implements AppClientCliClientPort {
   /** The status read throws, the way a client that went away makes it. */
   statusThrows = false
   serviceReused = false
+  finishJoined = false
   /** The bytes `files.read` serves by source path; `files.list` lists them all. */
   fileSources: Record<string, Buffer> = {}
   /** What `agents.describe` answers: the target's catalog, with Claude configured on an id it does not list. */
@@ -280,7 +285,7 @@ class FakeCliClient implements AppClientCliClientPort {
       ...this.commitStatus }
     if (operation === 'sessions.worktree') return { sessionId: 'session-001', worktreeView: this.worktreeView }
     if (operation === 'sessions.worktreeReview') return { commitSessionId: '11111111-1111-4111-8111-111111111111', scopeRoot: 'Q:/Apps/One' }
-    if (operation === 'sessions.finishWorktree') return { sessionId: 'session-001', actionId: 'action-1', ...this.worktreeView === undefined ? {} : { worktreeView: this.worktreeView } }
+    if (operation === 'sessions.finishWorktree') return { sessionId: 'session-001', actionId: 'action-1', ...this.finishJoined ? { joined: true as const } : {}, ...this.worktreeView === undefined ? {} : { worktreeView: this.worktreeView } }
     if (operation === 'sessions.updateMain') return { sessionId: 'session-001', actionId: 'update-1' }
     if (operation === 'sessions.worktreeResults') return { results: [] }
     if (operation === 'sessions.notifies') return { notifies: [] }
@@ -304,11 +309,31 @@ class FakeCliClient implements AppClientCliClientPort {
           { name: 'projectTodos.open', kind: 'write', description: 'Open.', inputSchema: { type: 'object' } },
           { name: 'projectTodos.restore', kind: 'write', description: 'Restore.', inputSchema: { type: 'object' } },
           { name: 'app.restart', kind: 'write', description: 'Restart.', inputSchema: { type: 'object' } },
-          { name: 'tickets.open', kind: 'write', description: 'Open.', inputSchema: { type: 'object' } },
+          { name: 'tickets.open', kind: 'write', description: 'Open.', inputSchema: {
+            type: 'object',
+            properties: {
+              url: { type: 'string' },
+              parentSessionId: { type: 'string' },
+              ...(this.omitTicketOpenWake ? {} : { wake: { anyOf: [{ const: false }, { type: 'object' }] } }),
+            },
+          } },
+          { name: 'tickets.attempts', kind: 'read', description: 'List ticket attempts.', inputSchema: { type: 'object', properties: { url: { type: 'string' } } } },
           { name: 'tickets.close', kind: 'write', description: 'Close.', inputSchema: { type: 'object' } },
           { name: 'plans.open', kind: 'write', description: 'Open plan.', inputSchema: { type: 'object' } },
           { name: 'plans.attempts', kind: 'read', description: 'List plan attempts.', inputSchema: { type: 'object' } },
-          { name: 'plans.watch', kind: 'write', description: 'Watch a plan file.', inputSchema: { type: 'object' } },
+          { name: 'sessions.wait', kind: 'write', description: 'Register session wait.', inputSchema: { type: 'object' } },
+          { name: 'sessions.waits', kind: 'read', description: 'List session waits.', inputSchema: { type: 'object' } },
+          { name: 'sessions.unwait', kind: 'write', description: 'Cancel session wait.', inputSchema: { type: 'object' } },
+          { name: 'plans.watch', kind: 'write', description: 'Watch a plan file.', inputSchema: {
+            type: 'object',
+            properties: {
+              path: { type: 'string' },
+              sessionId: { type: 'string' },
+              text: { type: 'string' },
+              ...(this.omitPlanWatchOnPhases ? {} : { onPhases: { type: 'array' } }),
+              clear: { const: true },
+            },
+          } },
         ].filter((entry) => !this.missingOperations.includes(entry.name)),
       }
     if (operation === 'sessions.list')
@@ -1987,14 +2012,32 @@ describe('app-client-cli/app/app', () => {
     }
   })
 
+  it('prints "joined the running Finish <actionId>" when finish-worktree joins an active Finish (WS-CON-03)', async () => {
+    const h = new CliHarness()
+    h.client.finishJoined = true
+    expect(await new AppClientCli(['sessions', 'finish-worktree', '--number', '001', '--choice', 'commit'], h.deps()).run()).toBe(0)
+    expect(h.parsedOutput().value).toMatchObject({
+      sessionId: 'session-001',
+      actionId: 'action-1',
+      joined: true,
+      message: 'joined the running Finish action-1',
+    })
+  })
+
   it('writes the CLI line of each worktree button, with --self for the caller\'s own session', async () => {
     const h = new CliHarness()
     h.env.JAMAT_V3_SESSION_ID = 'session-001'
     h.client.worktreeView = { version: 8, phase: 'finishing', step: 'checking', outOfDate: 0, conflicts: 0, summary: 'finishing/checking v8',
-      actions: [{ id: 'finish-again', label: 'Commit & merge', primary: true, command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } }] }
+      actions: [
+        { id: 'finish-again', label: 'Finish', primary: true, command: { operation: 'sessions.finishWorktree', body: { choice: 'commit' } } },
+        { id: 'solve-with-agent', label: 'Fix with helper', primary: false, command: { operation: 'sessions.solveWithAgent', body: {} } },
+      ] }
     expect(await new AppClientCli(['sessions', 'worktree', '--self'], h.deps()).run()).toBe(0)
     expect(h.parsedOutput().value).toMatchObject({ lifecycle: 'finishing/checking v8',
-      worktreeView: { actions: [{ id: 'finish-again', cli: 'sessions finish-worktree --self --choice commit' }] } })
+      worktreeView: { actions: [
+        { id: 'finish-again', label: 'Finish', cli: 'sessions finish-worktree --self --choice commit' },
+        { id: 'solve-with-agent', label: 'Fix with helper', cli: 'sessions solve-with-agent --session-id session-001' },
+      ] } })
   })
 
   it('sends a worktree owner, removeWhenEnded and expect stop only to a Jamat that offers sessions.worktree', async () => {
@@ -2300,7 +2343,7 @@ describe('app-client-cli/app/app', () => {
   })
 
   it('creates a local session with a parent link and reads the children of a session', async () => {
-    for (const kind of ['worktree', 'ticket', 'worker'] as const) {
+    for (const kind of ['worktree', 'ticket', 'worker', 'subsession'] as const) {
       const h = new CliHarness()
       expect(await new AppClientCli([
         'sessions', 'create', '--directory', 'Q:/Apps/One', '--parent-session', 'parent', '--parent-kind', kind,
@@ -2342,6 +2385,59 @@ describe('app-client-cli/app/app', () => {
       expect(await new AppClientCli(args, h.deps()).run()).toBe(6)
       expect(h.client.requests).toEqual([])
       expect(h.parsedOutput()).toMatchObject({ error: { detail: expect.stringContaining('sessions.children') } })
+    }
+  })
+
+  it('sets, changes and clears a session parent after creation via sessions parent', async () => {
+    const h = new CliHarness()
+    expect(await new AppClientCli([
+      'sessions', 'parent', '--session-id', 'child-1', '--parent-session', 'parent-1', '--parent-kind', 'subsession',
+    ], h.deps()).run()).toBe(0)
+    expect(h.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.parent',
+      body: { session: { kind: 'sessionId', sessionId: 'child-1' }, parent: { sessionId: 'parent-1', kind: 'subsession' } },
+    })
+
+    const cleared = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'parent', '--session-id', 'child-1', '--clear'], cleared.deps()).run()).toBe(0)
+    expect(cleared.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.parent',
+      body: { session: { kind: 'sessionId', sessionId: 'child-1' }, parent: null },
+    })
+
+    const self = new CliHarness()
+    self.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'parent', '--self', '--parent-session', 'parent-1', '--parent-kind', 'worker',
+    ], self.deps()).run()).toBe(0)
+    expect(self.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.parent',
+      body: { session: { kind: 'sessionId', sessionId: 'self-1' }, parent: { sessionId: 'parent-1', kind: 'worker' } },
+    })
+
+    for (const args of [
+      ['sessions', 'parent', '--session-id', 'child-1'],
+      ['sessions', 'parent', '--session-id', 'child-1', '--parent-session', 'parent-1'],
+      ['sessions', 'parent', '--session-id', 'child-1', '--parent-kind', 'subsession'],
+      ['sessions', 'parent', '--session-id', 'child-1', '--clear', '--parent-session', 'parent-1'],
+      ['sessions', 'parent', '--session-id', 'child-1', '--clear', '--parent-kind', 'subsession'],
+      ['sessions', 'parent', '--session-id', 'child-1', '--parent-session', 'parent-1', '--parent-kind', 'child'],
+      ['sessions', 'parent', '--computer', 'peer-1', '--self', '--clear'],
+    ]) {
+      const bad = new CliHarness()
+      expect(await new AppClientCli(args, bad.deps()).run()).toBe(2)
+      expect(bad.discoveries).toBe(0)
+    }
+
+    for (const args of [
+      ['sessions', 'parent', '--session-id', 'child-1', '--clear'],
+      ['sessions', 'create', '--parent-session', 'parent-1', '--parent-kind', 'subsession'],
+    ]) {
+      const old = new CliHarness()
+      old.descriptor.optionalOperations = RemoteControlConst.optionalOperations.filter((operation) => operation !== 'sessions.parent')
+      expect(await new AppClientCli(args, old.deps()).run()).toBe(6)
+      expect(old.client.requests).toEqual([])
+      expect(old.parsedOutput()).toMatchObject({ error: { detail: expect.stringContaining('sessions.parent') } })
     }
   })
 
@@ -3246,11 +3342,66 @@ describe('plans attempts', () => {
       ['plans', 'watch', '--path', 'x.md'],
       ['plans', 'watch', '--path', 'x.md', '--clear', '--notify-session', 's1', '--notify-text', 'wake'],
       ['plans', 'watch', '--path', 'x.md', '--clear', '--computer', 'peer'],
+      ['plans', 'watch', '--path', 'x.md', '--clear', '--notify-on-phase', 'review'],
+      ['plans', 'watch', '--path', 'x.md', '--notify-on-phase', 'review'],
+      ['plans', 'watch', '--path', 'x.md', '--notify-session', 's1', '--notify-text', 'wake', '--notify-on-phase', 'working'],
+      ['plans', 'watch', '--path', 'x.md', '--notify-session', 's1', '--notify-text', 'wake', '--notify-on-phase', ''],
     ]) {
       const bad = new CliHarness()
       expect(await new AppClientCli(argv, bad.deps()).run()).toBe(2)
       expect(bad.discoveries).toBe(0)
     }
+
+    const withPhases = new CliHarness()
+    expect(await new AppClientCli([
+      'plans', 'watch', '--path', '.aidocs/plans/x.md', '--notify-session', 's1', '--notify-text', 'check',
+      '--notify-on-phase', 'review, waiting, blocked, review',
+    ], withPhases.deps()).run()).toBe(0)
+    expect(withPhases.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.watch',
+      operationId: expect.any(String),
+      body: {
+        path: resolve(withPhases.deps().cwd(), '.aidocs/plans/x.md'),
+        sessionId: 's1',
+        text: 'check',
+        onPhases: ['review', 'waiting', 'blocked'],
+      },
+    })
+
+    // A 3.28 controller has plans.watch without onPhases in its inputSchema: refuse with unavailable (exit 6).
+    const oldSchema = new CliHarness()
+    oldSchema.client.omitPlanWatchOnPhases = true
+    expect(await new AppClientCli([
+      'plans', 'watch', '--path', '.aidocs/plans/x.md', '--notify-session', 's1', '--notify-text', 'check',
+      '--notify-on-phase', 'review',
+    ], oldSchema.deps()).run()).toBe(6)
+    expect(oldSchema.client.requests.some((request) => String(request.operation) === 'plans.watch')).toBe(false)
+    expect(oldSchema.parsedOutput()).toMatchObject({
+      error: { code: 'unavailable', detail: expect.stringContaining('--notify-on-phase needs plans.watch.onPhases') },
+    })
+
+    // The same older controller still accepts plans watch without --notify-on-phase.
+    const oldWithoutFlag = new CliHarness()
+    oldWithoutFlag.client.omitPlanWatchOnPhases = true
+    expect(await new AppClientCli([
+      'plans', 'watch', '--path', '.aidocs/plans/x.md', '--notify-session', 's1', '--notify-text', 'check',
+    ], oldWithoutFlag.deps()).run()).toBe(0)
+    expect(oldWithoutFlag.client.requests.at(-1)).toMatchObject({
+      operation: 'plans.watch',
+      body: { path: resolve(oldWithoutFlag.deps().cwd(), '.aidocs/plans/x.md'), sessionId: 's1', text: 'check' },
+    })
+
+    // A pre-3.28 controller lacking plans.watch altogether also refuses --notify-on-phase with unavailable (exit 6).
+    const preWatch = new CliHarness()
+    preWatch.client.missingOperations = ['plans.watch']
+    expect(await new AppClientCli([
+      'plans', 'watch', '--path', '.aidocs/plans/x.md', '--notify-session', 's1', '--notify-text', 'check',
+      '--notify-on-phase', 'review',
+    ], preWatch.deps()).run()).toBe(6)
+    expect(preWatch.client.requests.some((request) => String(request.operation) === 'plans.watch')).toBe(false)
+    expect(preWatch.parsedOutput()).toMatchObject({
+      error: { code: 'unavailable', detail: expect.stringContaining('--notify-on-phase needs plans.watch.onPhases') },
+    })
   })
 
   it('parses repeated --ticket values on plans open and rejects malformed tickets or duplicated non-repeatable options', async () => {
@@ -3278,6 +3429,322 @@ describe('plans attempts', () => {
       const bad = new CliHarness()
       expect(await new AppClientCli(argv, bad.deps()).run()).toBe(2)
       expect(bad.discoveries).toBe(0)
+    }
+  })
+
+  it('records the calling session as parentSessionId on plans open (wt and wc) and tickets open when JAMAT_V3_SESSION_ID is set', async () => {
+    const inside = new CliHarness()
+    inside.env.JAMAT_V3_SESSION_ID = 'session-177'
+    expect(await new AppClientCli([
+      'plans', 'open', '--path', '.aidocs/plans/x.md', '--title', 'WT pass', '--mode', 'wt',
+    ], inside.deps()).run()).toBe(0)
+    const wtReq = inside.client.requests.find((request) => String(request.operation) === 'plans.open')
+    expect(wtReq?.body).toMatchObject({ isolation: 'wt', parentSessionId: 'session-177' })
+    expect(wtReq?.body).not.toHaveProperty('caller')
+
+    expect(await new AppClientCli([
+      'plans', 'open', '--path', '.aidocs/plans/x.md', '--title', 'WC pass', '--mode', 'wc', '--exclude-self',
+    ], inside.deps()).run()).toBe(0)
+    expect(inside.client.requests.at(-1)?.body).toMatchObject({ isolation: 'wc', caller: 'session-177', parentSessionId: 'session-177' })
+
+    expect(await new AppClientCli([
+      'tickets', 'open', '--url', 'https://svntea.test/applications/Jamat/issues/141',
+    ], inside.deps()).run()).toBe(0)
+    expect(inside.client.requests.at(-1)?.body).toMatchObject({
+      url: 'https://svntea.test/applications/Jamat/issues/141',
+      parentSessionId: 'session-177',
+      wake: { sessionId: 'session-177' },
+    })
+
+    // --no-wake sends wake: false while keeping parentSessionId.
+    expect(await new AppClientCli([
+      'tickets', 'open', '--url', 'https://svntea.test/applications/Jamat/issues/141', '--no-wake',
+    ], inside.deps()).run()).toBe(0)
+    expect(inside.client.requests.at(-1)?.body).toMatchObject({
+      url: 'https://svntea.test/applications/Jamat/issues/141',
+      parentSessionId: 'session-177',
+      wake: false,
+    })
+
+    // Older controller without tickets.open.wake: omit wake from request and report no wake registered in the answer.
+    const oldController = new CliHarness()
+    oldController.env.JAMAT_V3_SESSION_ID = 'session-177'
+    oldController.client.omitTicketOpenWake = true
+    expect(await new AppClientCli([
+      'tickets', 'open', '--url', 'https://svntea.test/applications/Jamat/issues/141',
+    ], oldController.deps()).run()).toBe(0)
+    expect(oldController.client.requests.at(-1)?.body).not.toHaveProperty('wake')
+    expect(oldController.parsedOutput()).toMatchObject({
+      ok: true,
+      value: { wake: { registered: false, reason: expect.stringContaining('does not support ticket open wake') } },
+    })
+
+    const oldNoWake = new CliHarness()
+    oldNoWake.env.JAMAT_V3_SESSION_ID = 'session-177'
+    oldNoWake.client.omitTicketOpenWake = true
+    expect(await new AppClientCli([
+      'tickets', 'open', '--url', 'https://svntea.test/applications/Jamat/issues/141', '--no-wake',
+    ], oldNoWake.deps()).run()).toBe(0)
+    expect(oldNoWake.client.requests.at(-1)?.body).not.toHaveProperty('wake')
+    expect(oldNoWake.parsedOutput()).toMatchObject({
+      ok: true,
+      value: { wake: { registered: false, reason: 'disabled by caller' } },
+    })
+
+    // tickets attempts reads without operationId and refuses missing --url before discovery.
+    const attemptsHarness = new CliHarness()
+    expect(await new AppClientCli([
+      'tickets', 'attempts', '--url', 'https://svntea.test/applications/Jamat/issues/141',
+    ], attemptsHarness.deps()).run()).toBe(0)
+    expect(attemptsHarness.client.requests.at(-1)).toMatchObject({
+      operation: 'tickets.attempts',
+      body: { url: 'https://svntea.test/applications/Jamat/issues/141' },
+    })
+    expect(attemptsHarness.client.requests.at(-1)?.operationId).toBeUndefined()
+    const missingUrl = new CliHarness()
+    expect(await new AppClientCli(['tickets', 'attempts'], missingUrl.deps()).run()).toBe(2)
+    expect(missingUrl.discoveries).toBe(0)
+
+    const outside = new CliHarness()
+    expect(await new AppClientCli([
+      'plans', 'open', '--path', '.aidocs/plans/x.md', '--title', 'Outside', '--mode', 'wt',
+    ], outside.deps()).run()).toBe(0)
+    expect(outside.client.requests.at(-1)?.body).not.toHaveProperty('parentSessionId')
+    expect(await new AppClientCli([
+      'tickets', 'open', '--url', 'https://svntea.test/applications/Jamat/issues/141',
+    ], outside.deps()).run()).toBe(0)
+    expect(outside.client.requests.at(-1)?.body).not.toHaveProperty('parentSessionId')
+    expect(outside.client.requests.at(-1)?.body).not.toHaveProperty('wake')
+
+    const explicit = new CliHarness()
+    expect(await new AppClientCli([
+      'plans', 'open', '--path', '.aidocs/plans/x.md', '--title', 'Explicit', '--parent-session', 'session-999',
+    ], explicit.deps()).run()).toBe(0)
+    expect(explicit.client.requests.at(-1)?.body).toMatchObject({ parentSessionId: 'session-999' })
+  })
+
+  it('sends sessions helper-done in normal and isolated (JAMAT_V3_CONFIG_DIR) instances and enforces helper session identity', async () => {
+    const normal = new CliHarness()
+    normal.env.JAMAT_V3_SESSION_ID = 'helper-1'
+    normal.env.JAMAT_V3_SESSION_CONTROLLER = 'identity-normal'
+    normal.env.JAMAT_V3_SESSION_CHANNEL = 'development'
+    expect(await new AppClientCli([
+      'sessions', 'helper-done', '--session-id', 'session-001', '--action-id', 'act-1', '--wait-at', '500',
+      '--cause', 'lint failed', '--changed', 'src/a.ts', '--next-press', 'Run checks again', '--avoidance', 'nothing',
+    ], normal.deps()).run()).toBe(0)
+    expect(normal.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.reportWaitHelper',
+      body: {
+        session: { kind: 'sessionId', sessionId: 'session-001' },
+        helperSessionId: 'helper-1',
+        actionId: 'act-1',
+        waitAt: 500,
+        cause: 'lint failed',
+        changed: 'src/a.ts',
+        nextPress: 'Run checks again',
+        avoidance: 'nothing',
+      },
+    })
+
+    // Isolated instance with JAMAT_V3_CONFIG_DIR set: works cleanly without --config-identity conflict.
+    const configRoot = mkdtempSync(join(tmpdir(), 'jamat-cli-isolated-helper-'))
+    try {
+      ConfigIdentityStore.loadOrCreate(configRoot, 'development')
+      const isolated = new CliHarness()
+      const isolatedEnv = { JAMAT_V3_CONFIG_DIR: configRoot, JAMAT_V3_SESSION_ID: 'helper-iso' }
+      expect(await new AppClientCli([
+        'sessions', 'helper-done', '--session-id', 'session-001', '--action-id', 'act-2', '--wait-at', '600',
+        '--cause', 'missing dep', '--changed', 'installed dep', '--next-press', 'Retry', '--avoidance', 'nothing',
+      ], { ...isolated.deps(), env: isolatedEnv, loadConfig: (args) => AppConfig.load(args, isolatedEnv) }).run()).toBe(0)
+      expect(isolated.client.requests.at(-1)).toMatchObject({
+        operation: 'sessions.reportWaitHelper',
+        body: { helperSessionId: 'helper-iso', actionId: 'act-2', waitAt: 600 },
+      })
+    } finally {
+      rmSync(configRoot, { recursive: true, force: true })
+    }
+
+    // Conflicting --helper-session-id inside another session is refused before discovery.
+    const spoofed = new CliHarness()
+    spoofed.env.JAMAT_V3_SESSION_ID = 'other-session'
+    expect(await new AppClientCli([
+      'sessions', 'helper-done', '--session-id', 'session-001', '--helper-session-id', 'helper-1',
+      '--action-id', 'act-1', '--wait-at', '500', '--cause', 'c', '--changed', 'x', '--next-press', 'p', '--avoidance', 'a',
+    ], spoofed.deps()).run()).toBe(2)
+    expect(spoofed.discoveries).toBe(0)
+  })
+})
+
+describe('sessions wait / waits / unwait', () => {
+  it('registers ticket, session, svn-rev, plan, and timer waits with --self, resolves relative paths, and emits JSON', async () => {
+    const ticket = new CliHarness()
+    ticket.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--on-ticket', 'https://tracker.example/org/repo/issues/2', '--note', 're-run build',
+    ], ticket.deps()).run()).toBe(0)
+    expect(ticket.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      operationId: expect.any(String),
+      body: {
+        sessionId: 'self-1',
+        trigger: { kind: 'ticket', url: 'https://tracker.example/org/repo/issues/2' },
+        note: 're-run build',
+      },
+    })
+
+    const session = new CliHarness()
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--session-id', 'blocked-1', '--on-session', 'fix-2', '--on-end', '--on-state', 'blocked,completed',
+    ], session.deps()).run()).toBe(0)
+    expect(session.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: {
+        sessionId: 'blocked-1',
+        trigger: { kind: 'session', watchedSessionId: 'fix-2', onEnd: true, onStates: ['blocked', 'completed'] },
+      },
+    })
+
+    // Relative --on-svn-rev resolves against CLI cwd; --after parses numeric revision
+    const svn = new CliHarness()
+    svn.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--on-svn-rev', 'sub/dir', '--after', '2730',
+    ], svn.deps()).run()).toBe(0)
+    expect(svn.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: {
+        sessionId: 'self-1',
+        trigger: { kind: 'svn-rev', target: resolve(svn.deps().cwd(), 'sub/dir'), afterRevision: 2730 },
+      },
+    })
+
+    // Remote URL on --on-svn-rev stays untouched
+    const svnRemote = new CliHarness()
+    svnRemote.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--on-svn-rev', 'http://svn.local/svn/repo/Project',
+    ], svnRemote.deps()).run()).toBe(0)
+    expect(svnRemote.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: {
+        sessionId: 'self-1',
+        trigger: { kind: 'svn-rev', target: 'http://svn.local/svn/repo/Project' },
+      },
+    })
+
+    // Relative --on-plan resolves against CLI cwd
+    const plan = new CliHarness()
+    plan.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--on-plan', '.aidocs/plans/p.md', '--items', 'U1,U2',
+    ], plan.deps()).run()).toBe(0)
+    expect(plan.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: {
+        sessionId: 'self-1',
+        trigger: { kind: 'plan', path: resolve(plan.deps().cwd(), '.aidocs/plans/p.md'), items: ['U1', 'U2'] },
+      },
+    })
+
+    // Timer --after duration vs --every + --max-attempts vs --at ISO
+    const timerAfter = new CliHarness()
+    timerAfter.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli(['sessions', 'wait', '--self', '--after', '15m'], timerAfter.deps()).run()).toBe(0)
+    expect(timerAfter.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: { sessionId: 'self-1', trigger: { kind: 'timer', mode: 'after', afterMs: 15 * 60_000 } },
+    })
+
+    const timerEvery = new CliHarness()
+    timerEvery.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--every', '30m', '--max-attempts', '12',
+    ], timerEvery.deps()).run()).toBe(0)
+    expect(timerEvery.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: { sessionId: 'self-1', trigger: { kind: 'timer', mode: 'every', everyMs: 30 * 60_000, maxAttempts: 12 } },
+    })
+
+    const timerAt = new CliHarness()
+    timerAt.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli([
+      'sessions', 'wait', '--self', '--at', '2099-01-01T10:00:00Z',
+    ], timerAt.deps()).run()).toBe(0)
+    expect(timerAt.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.wait',
+      body: { sessionId: 'self-1', trigger: { kind: 'timer', mode: 'at', at: Date.parse('2099-01-01T10:00:00Z') } },
+    })
+  })
+
+  it('lists waits and cancels one or all waits with --self', async () => {
+    const listSelf = new CliHarness()
+    listSelf.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli(['sessions', 'waits', '--self'], listSelf.deps()).run()).toBe(0)
+    expect(listSelf.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.waits',
+      body: { sessionId: 'self-1' },
+    })
+    expect(listSelf.client.requests.at(-1)?.operationId).toBeUndefined()
+
+    const listAll = new CliHarness()
+    expect(await new AppClientCli(['sessions', 'waits'], listAll.deps()).run()).toBe(0)
+    expect(listAll.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.waits',
+      body: {},
+    })
+
+    const unwaitAll = new CliHarness()
+    unwaitAll.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli(['sessions', 'unwait', '--self', '--all'], unwaitAll.deps()).run()).toBe(0)
+    expect(unwaitAll.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.unwait',
+      operationId: expect.any(String),
+      body: { sessionId: 'self-1', all: true },
+    })
+
+    const unwaitOne = new CliHarness()
+    unwaitOne.env.JAMAT_V3_SESSION_ID = 'self-1'
+    expect(await new AppClientCli(['sessions', 'unwait', '--self', '--id', 'w-1'], unwaitOne.deps()).run()).toBe(0)
+    expect(unwaitOne.client.requests.at(-1)).toMatchObject({
+      operation: 'sessions.unwait',
+      body: { sessionId: 'self-1', id: 'w-1' },
+    })
+  })
+
+  it('rejects invalid triggers, --every below 5m, past --at, bad unwait pairs, and --computer before discovery', async () => {
+    const cases: string[][] = [
+      ['sessions', 'wait', '--self'],
+      ['sessions', 'wait', '--self', '--on-ticket', 'https://t/1', '--after', '10m'],
+      ['sessions', 'wait', '--self', '--on-session', 's2'],
+      ['sessions', 'wait', '--self', '--every', '4m'],
+      ['sessions', 'wait', '--self', '--at', '09:30'],
+      ['sessions', 'wait', '--self', '--at', '2020-01-01T00:00:00Z'],
+      ['sessions', 'wait', '--self', '--after', '10m', '--every', '10m'],
+      ['sessions', 'wait', '--self', '--on-svn-rev', '.', '--after', '15m'],
+      ['sessions', 'wait', '--self', '--on-ticket', 'https://t/1', '--computer', 'peer'],
+      ['sessions', 'waits', '--self', '--computer', 'peer'],
+      ['sessions', 'unwait', '--self', '--all', '--computer', 'peer'],
+      ['sessions', 'unwait', '--self'],
+      ['sessions', 'unwait', '--self', '--all', '--id', 'w-1'],
+    ]
+    for (const argv of cases) {
+      const refused = new CliHarness()
+      refused.env.JAMAT_V3_SESSION_ID = 'self-1'
+      expect(await new AppClientCli(argv, refused.deps()).run(), argv.join(' ')).toBe(2)
+      expect(refused.discoveries, argv.join(' ')).toBe(0)
+      expect(refused.parsedOutput()).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
+    }
+  })
+
+  it('shows clean help flag tables for sessions wait, waits, and unwait without --computer', async () => {
+    for (const sub of ['wait', 'waits', 'unwait']) {
+      const h = new CliHarness()
+      expect(await new AppClientCli(['sessions', sub, '--help'], h.deps()).run()).toBe(0)
+      const parsed = h.parsedOutput() as { ok: boolean; value: { commands: { command: string; options: string[]; flags: string[] }[] } }
+      expect(parsed.ok).toBe(true)
+      const entry = parsed.value.commands.find((c) => c.command === `sessions ${sub}`)
+      expect(entry).toBeDefined()
+      expect(entry!.options).not.toContain('--computer')
     }
   })
 })

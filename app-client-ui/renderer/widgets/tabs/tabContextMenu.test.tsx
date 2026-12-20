@@ -179,7 +179,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
     commands.register("session.showTodos", todos)
     commands.register("session.showProcesses", processes)
     const view = render(<MenuHost commands={commands} panelKey="terminal" params={{ sessionId: "clicked" }} facts={factsOf()} />)
-    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes"])
+    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes", "Draft"])
     fireEvent.click(MenuView.itemTitled("Session actions"))
     expect(opened).toHaveBeenCalledWith({ sessionId: "clicked" })
     view.unmount()
@@ -192,7 +192,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
     expect(processes).toHaveBeenCalledWith({ sessionId: "clicked" })
     localProcesses.unmount()
     const ended = render(<MenuHost commands={commands} panelKey="terminal" params={{ sessionId: "ended" }} facts={factsOf({ ended: true, admits: [], directoryPath: null })} />)
-    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes"])
+    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes", "Draft"])
     ended.unmount()
     render(<MenuHost commands={commands} panelKey="terminal" params={{ target: { kind: "remote", sessionId: "remote", remoteEndpointId: "peer" } }} facts={factsOf()} />)
     expect(MenuView.childrenOf("Show")).toEqual(["Session actions"])
@@ -285,6 +285,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
       "  New Claude reference session",
       "  New Codex reference session",
       "  New Antigravity reference session",
+      "  New linked session",
       "  ---",
       "  Fork session (Claude)",
       "Restart session",
@@ -293,6 +294,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
       "  Session actions",
       "  Todo list",
       "  Processes",
+      "  Draft",
       "Commit ›",
       "  Git…",
       "  SVN…",
@@ -330,6 +332,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
       "New Codex reference session",
       "New Claude reference session",
       "New Antigravity reference session",
+      "New linked session",
       "---",
       "Fork session (Codex)",
     ])
@@ -351,6 +354,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
       "New Antigravity reference session",
       "New Claude reference session",
       "New Codex reference session",
+      "New linked session",
       "---",
       "Fork session (Antigravity)",
     ])
@@ -372,6 +376,7 @@ describe("app-client-ui/renderer/widgets/tabs/tabContextMenu", () =>
       "New Antigravity reference session",
       "New Claude reference session",
       "New Codex reference session",
+      "New linked session",
     ])
   })
 

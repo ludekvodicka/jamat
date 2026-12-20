@@ -7,6 +7,7 @@
 .session-actions__toggle { border: 0; padding: 0; background: transparent; color: var(--color-text-3); font: inherit; font-size: var(--fs-secondary); margin-left: calc(var(--space-2) * 2 + 1ch); cursor: pointer; }
 .session-actions__toggle:hover { color: var(--color-text-1); }
 .session-actions__body { height: auto; max-height: 50vh; min-height: 0; overflow: auto; margin: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) * 2 + 1ch); }
+.session-actions__uncertain-label { margin: var(--space-2) 0 var(--space-1); color: var(--color-text-2); font-size: var(--fs-secondary); }
 /* Open conflicts stay outside the inner 50vh scrollbox so their resolution buttons are immediately visible. */
 .session-actions__conflicts { margin: var(--space-1) var(--space-2) var(--space-1) calc(var(--space-2) * 2 + 1ch); }
 .session-actions__conflicts .workflow__conflicts { margin: 0; }
@@ -33,6 +34,16 @@
 .session-actions__review > .commit-pane { flex: 1; height: auto; }
 .session-actions__review .commit-actions { justify-content: flex-start; }
 .session-actions__review .commit-actions .workflow__action--primary:not(:disabled) { color: var(--color-text-1); background: var(--color-accent-strong); border-color: var(--color-accent); }
+.session-actions__split-publish { position: relative; display: inline-flex; align-items: stretch; }
+.session-actions__split-face { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.session-actions__split-toggle { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left: 1px solid var(--color-border-hairline); padding: 2px var(--space-2); }
+.session-actions__split-menu { position: absolute; left: 0; bottom: 100%; z-index: 10; min-width: 16rem; margin-bottom: var(--space-1); padding: var(--space-1); display: flex; flex-direction: column; gap: 2px; background: var(--color-surface-raised); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); }
+.session-actions__review-more { position: relative; display: inline-flex; }
+.session-actions__review-more-menu { position: absolute; left: 0; top: 100%; z-index: 10; min-width: 15rem; margin-top: var(--space-1); padding: var(--space-1); display: flex; flex-direction: column; gap: 2px; background: var(--color-surface-raised); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); }
+.session-actions__split-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-1); font: inherit; font-size: var(--fs-secondary); cursor: pointer; }
+.session-actions__split-item:hover:not(:disabled) { background: var(--color-surface-control-hover); }
+.session-actions__split-item:disabled { color: var(--color-text-5); cursor: default; }
+.session-actions__split-reason { color: var(--color-text-3); font-size: var(--fs-status); }
 .session-actions__missing { flex-basis: 100%; max-height: 6em; overflow: auto; overflow-wrap: anywhere; }
 .session-actions__missing p, .session-actions__missing ul { margin: 0; }
 .session-actions__missing ul { padding-left: var(--space-4); }
@@ -46,3 +57,53 @@
 .worktree-validation form { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; }
 .worktree-validation label { display: flex; flex: 1; flex-direction: column; gap: var(--space-1); }
 .worktree-validation input { background: var(--color-surface-sunken); color: var(--color-text-1); border: 1px solid var(--color-border-frame); padding: var(--space-1); font: inherit; }
+
+/* A question a tree press asks about this session stands above its steps (AiAssistant #11). */
+.session-actions__ask { display: flex; flex-direction: column; gap: var(--space-1); margin: var(--space-2); padding: var(--space-2); color: var(--color-text-2); background: var(--color-surface-sunken); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); font-size: var(--fs-status); }
+.session-actions__ask p, .session-actions__ask ul { margin: 0; }
+.session-actions__ask ul { padding-left: var(--space-4); }
+.session-actions__ask code { color: var(--color-text-1); }
+.session-actions__ask-actions { display: flex; gap: var(--space-2); }
+
+/* Worktree state card (Layout A: D10, D12, WS-UI-06, WS-UI-17). All values come from tokens.css. */
+.state-card { container-type: inline-size; display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-2) 0; padding: var(--space-3); background: var(--color-surface-raised); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); }
+.state-card__header { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.state-card__who { display: inline-flex; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-control); border: 1px solid var(--color-border-frame); font-size: var(--fs-secondary); font-weight: 700; letter-spacing: 0.04em; line-height: 1.5; }
+.state-card__who--you { color: var(--color-attention); background: var(--color-attention-tint); border-color: var(--color-attention-border); }
+.state-card__who--jamat { color: var(--color-accent); background: var(--color-accent-tint); border-color: var(--color-accent-border); }
+.state-card__who--agent { color: var(--color-ok); background: var(--color-ok-tint); border-color: var(--color-ok-border); }
+.state-card__who--none { color: var(--color-text-3); background: var(--color-neutral-tint); border-color: var(--color-border-frame); }
+.state-card__title { margin: 0; font-size: var(--fs-base); font-weight: 600; color: var(--color-text-1); }
+.state-card__happened { margin: 0; color: var(--color-text-1); overflow-wrap: anywhere; }
+.state-card__why { margin: 0; color: var(--color-text-2); font-size: var(--fs-secondary); overflow-wrap: anywhere; }
+.state-card__details-block { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); }
+.state-card__details-toggle { border: 0; padding: 0; background: transparent; color: var(--color-accent); font: inherit; font-size: var(--fs-secondary); cursor: pointer; }
+.state-card__details-toggle:hover { text-decoration: underline; }
+.state-card__details { margin: 0; width: 100%; max-height: 30vh; overflow: auto; padding: var(--space-2); background: var(--color-surface-sunken); border: 1px solid var(--color-border-hairline); border-radius: var(--radius-control); color: var(--color-text-2); font-size: var(--fs-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.state-card__presses { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); }
+.state-card__primary-group { display: flex; flex-direction: column; gap: var(--space-1); }
+.state-card__primary { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--color-text-1); background: var(--color-accent-strong); border-color: var(--color-accent); }
+.state-card__primary-note { margin: 0; color: var(--color-text-3); font-size: var(--fs-secondary); max-width: 42ch; }
+.state-card__alternatives { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.state-card__alternative { display: inline-flex; align-items: center; gap: var(--space-1); }
+.state-card__more { position: relative; margin-left: auto; }
+.state-card__more-menu { position: absolute; right: 0; top: 100%; z-index: 10; min-width: 14rem; margin-top: var(--space-1); padding: var(--space-1); display: flex; flex-direction: column; gap: 2px; background: var(--color-surface-raised); border: 1px solid var(--color-border-frame); border-radius: var(--radius-control); }
+.state-card__more-item { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-text-1); font: inherit; font-size: var(--fs-secondary); cursor: pointer; }
+.state-card__more-item:hover:not(:disabled) { background: var(--color-surface-control-hover); }
+.state-card__more-item:disabled { color: var(--color-text-5); cursor: default; }
+.state-card__more-item--danger { color: var(--color-danger); }
+.state-card__more-note { color: var(--color-text-3); font-size: var(--fs-status); }
+.state-card__spinner { display: inline-block; width: 0.85em; height: 0.85em; border: 2px solid var(--color-border-frame); border-top-color: currentColor; border-radius: 50%; animation: state-card-spin 0.8s linear infinite; }
+@keyframes state-card-spin { to { transform: rotate(360deg); } }
+.session-actions__folded-steps { margin-top: var(--space-1); }
+.session-actions__steps-toggle { margin-left: 0; }
+
+/* At 700 px or narrower, alternatives wrap under primary while More stays on its row (WS-UI-17). */
+@container (max-width: 700px) {
+  .state-card__alternatives { flex-basis: 100%; order: 3; }
+  .state-card__more { order: 2; }
+}
+@media (max-width: 700px) {
+  .state-card__alternatives { flex-basis: 100%; order: 3; }
+  .state-card__more { order: 2; }
+}

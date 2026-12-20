@@ -6,25 +6,25 @@ import { join, resolve } from 'node:path'
 
 export class SvnFinishContractCases {
   static readonly cases: readonly (readonly [string, string, string])[] = [
-  ['NF33', 'finish/finishDriver', 'partial publication then keep'],
-  ['NF34', 'finish/finishDriver', 'partial publication then discard'],
-  ['NF35', 'finish/finishDriver', 'corrective publication of only the differing file'],
+  ['NF33', 'finish/finishDriverRecovery', 'partial publication then keep'],
+  ['NF34', 'finish/finishDriverRecovery', 'partial publication then discard'],
+  ['NF35', 'finish/finishDriverRecovery', 'corrective publication of only the differing file'],
   ['NF36', 'finish/finishDriver', 'real scripts manager'],
   ["NF31", "finish/finishFlow", "yields a long repository sequence"],
-  ["NF32", "finish/syncStep", "same-HEAD Finish refreshes floating externals"],
+  ["NF32", "finish/syncStep.integration", "same-HEAD Finish refreshes floating externals"],
   [
     "NF01",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "syncs before review, publishes the approved bytes"
   ],
   [
     "NF02",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "hands 22 conflicts"
   ],
   [
     "NF03",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "does not relabel a migrated person-owned dirty action"
   ],
   [
@@ -49,22 +49,22 @@ export class SvnFinishContractCases {
   ],
   [
     "NF08",
-    "finish/syncStep",
+    "finish/syncStep.integration",
     "queues real gateway input"
   ],
   [
     "NF09",
-    "finish/syncStep",
+    "finish/syncStep.integration",
     "worker request returns conflicts"
   ],
   [
     "NF10",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "recovers an accepted commit after a failed response"
   ],
   [
     "NF11",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "recovers absent publication evidence"
   ],
   [
@@ -89,22 +89,22 @@ export class SvnFinishContractCases {
   ],
   [
     "NF16",
-    "../hostGate",
+    "../sessionManager/hostGate",
     "refuses an old or unreachable Host"
   ],
   [
     "NF17",
-    "../launch/svnShim",
+    "../sessionManager/launch/svnShim.integration",
     "refuses write aliases"
   ],
   [
     "NF18",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "publishes two mounts before their owner"
   ],
   [
     "NF19",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "refuses only an empty proposed message and publishes one with findings without an acknowledgement"
   ],
   [
@@ -114,22 +114,22 @@ export class SvnFinishContractCases {
   ],
   [
     "NF21",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "reconciles a failed publication before a new approval"
   ],
   [
     "NF22",
-    "removal/svnWorktreeRemoval",
+    "removal/svnWorktreeRemoval.integration",
     "keeps the worktree whole when a process holds it"
   ],
   [
     "NF23",
-    "removal/svnWorktreeRemoval",
+    "removal/svnWorktreeRemoval.integration",
     "deletes ignored and discarded content without saving a copy of it"
   ],
   [
     "NF24",
-    "removal/svnWorktreeRemoval",
+    "removal/svnWorktreeRemoval.integration",
     "allows a personal discard of dirty content"
   ],
   [
@@ -139,22 +139,22 @@ export class SvnFinishContractCases {
   ],
   [
     "NF26",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "waits without a window"
   ],
   [
     "NF27",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "reviews a corrective publication explicitly"
   ],
   [
     "NF28",
-    "removal/svnWorktreeRemoval",
+    "removal/svnWorktreeRemoval.integration",
     "keeps a worktree targeted by a global skill link"
   ],
   [
     "NF29",
-    "finish/finishDriver",
+    "finish/finishDriverRecovery",
     "requires an explicit person override"
   ],
   [

@@ -591,6 +591,18 @@ export function TimedSessionEditor(props: TimedSessionEditorProps): React.JSX.El
             </select>
           </label>
 
+          <label className="jamat-timed__checkbox">
+            <input
+              type="checkbox"
+              checked={state.autoClose}
+              onChange={(event) => update({ autoClose: event.target.checked })}
+            />
+            <span>Allow auto close</span>
+          </label>
+          <div className="jamat-timed__hint">
+            Tells the session it may close itself once completed and idle when nothing needs a person.
+          </div>
+
           <div className="jamat-timed__row">
             <label className="jamat-timed__field jamat-timed__field--grow">
               <span className="jamat-timed__label">If missed while PC slept or Jamat was closed</span>

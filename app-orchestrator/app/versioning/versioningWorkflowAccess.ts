@@ -5,6 +5,7 @@ import type { SessionWorkflowBody, SessionWorkflowInfo } from '../../../lib-orch
 import { PathCompare } from '../../../lib-orchestrator/shared/pathCompare'
 import { WorktreeWords } from '../../../lib-orchestrator/worktrees/worktreeViews'
 import type { VersioningCommitDraftDto, VersioningCommitRunResult, VersioningWorkflowState, VersioningWorkflowPort } from '../../../lib-orchestrator/versioning/versioningCommit'
+import type { VersioningDraftIdentity } from '../../../lib-orchestrator/versioning/versioningDraftIdentity'
 
 export class VersioningWorkflowAccess implements VersioningWorkflowPort {
   private readonly sessions: Pick<SessionManager, 'snapshot' | 'finishWorktreeSession'>
@@ -43,10 +44,30 @@ export class VersioningWorkflowAccess implements VersioningWorkflowPort {
       && PathCompare.isInside(result.worktreePath, draft.scopeRoot)) ? 'kept-attempt' : undefined
   }
 
+  proposalReason(draft: VersioningCommitDraftDto): string | undefined {
+    return this.commitBodies(draft).find((body) => body.proposalReason !== undefined)?.proposalReason
+  }
+
+  changedBy(draft: VersioningCommitDraftDto): Record<string, 'helper' | 'merger'> | undefined {
+    return this.commitBodies(draft).find((body) => body.changedBy !== undefined)?.changedBy
+  }
+
   offers(sessionId: string, vcs: 'svn' | 'git', scope: string): boolean {
     return this.sections(sessionId).some((section) => section.open && section.actions.some((action) => action.requiresCommit)
       && section.rounds.some((round) => round.steps.some((step) => step.state === 'waits' && step.body?.kind === 'commit'
         && step.body.vcs === vcs && PathCompare.comparable(step.body.scopeRoot) === PathCompare.comparable(scope))))
+  }
+
+  identity(sessionId: string, vcs: 'svn' | 'git', scopeRoot: string): VersioningDraftIdentity | undefined {
+    for (const section of this.sections(sessionId)) {
+      if (!section.open) continue
+      for (const round of section.rounds)
+        for (const step of round.steps)
+          if (step.state === 'waits' && step.body?.kind === 'commit' && step.body.vcs === vcs
+            && PathCompare.comparable(step.body.scopeRoot) === PathCompare.comparable(scopeRoot) && step.body.identity !== undefined)
+            return step.body.identity
+    }
+    return undefined
   }
 
   owns(sessionId: string): boolean {
@@ -80,8 +101,9 @@ export class VersioningWorkflowAccess implements VersioningWorkflowPort {
     const answer = await this.sessions.finishWorktreeSession(draft.sessionId, {
       choice: 'commit', requestedBy: 'window', selection, ...(request.repositories === undefined ? {} : { repositories: request.repositories }), message: draft.message, messageSource: draft.messageSource ?? 'unknown', acknowledgedFindings: request.acknowledgedFindings, reviewed, ...request.agreement,
       ...request.reviewVersion === undefined ? {} : { reviewVersion: request.reviewVersion },
+      ...draft.identity === undefined ? {} : { identity: draft.identity },
     })
-    return answer.ok ? { ok: true, revision: '' } : { ok: false, code: 'vcs-failed', detail: answer.detail,
+    return answer.ok ? { ok: true, revision: '' } : { ok: false, code: answer.code === 'review-stale' ? 'review-stale' : 'vcs-failed', detail: answer.detail,
       ...(answer.setup ? { setup: answer.setup } : {}), ...(answer.code === 'session-working' ? { working: true } : {}) }
   }
 

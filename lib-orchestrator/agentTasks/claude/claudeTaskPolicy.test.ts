@@ -6,16 +6,17 @@ import { ClaudeTaskPolicy, type ClaudeTaskPolicyContext } from './claudeTaskPoli
 
 const root = process.platform === 'win32' ? 'C:\\work' : '/work'
 
-function sinkAnswering(answer: AgentTaskPermissionAnswer): { sink: AgentTaskSink; asked: { tool: string; summary: string }[] } {
+function sinkAnswering(answer: AgentTaskPermissionAnswer): { sink: AgentTaskSink; asked: { tool: string; summary: string }[]; events: unknown[] } {
   const asked: { tool: string; summary: string }[] = []
+  const events: unknown[] = []
   const sink: AgentTaskSink = {
-    nativeId: () => undefined, event: () => undefined, turnEnded: () => undefined, failed: () => undefined,
+    nativeId: () => undefined, event: (body) => { events.push(body) }, turnEnded: () => undefined, forkMissing: () => undefined, failed: () => undefined,
     permission: async (request) => {
       asked.push(request)
       return answer
     },
   }
-  return { sink, asked }
+  return { sink, asked, events }
 }
 
 function context(policy: Partial<AgentTaskPolicy>, jamatTools: ClaudeTaskPolicyContext['jamatTools'] = []): ClaudeTaskPolicyContext {
@@ -23,8 +24,8 @@ function context(policy: Partial<AgentTaskPolicy>, jamatTools: ClaudeTaskPolicyC
 }
 
 describe('ClaudeTaskPolicy', () => {
-  it('denies an edit outside the write paths without asking and allows one inside', async () => {
-    const { sink, asked } = sinkAnswering({ allow: true })
+  it('denies an edit outside the write paths without asking, reports write-refused, and allows one inside (WS-AGT-15)', async () => {
+    const { sink, asked, events } = sinkAnswering({ allow: true })
     const paths = context({ writes: { paths: [join(root, 'src')] } })
     expect(await ClaudeTaskPolicy.decide(paths, 'Edit', { file_path: join(root, 'other', 'a.ts') }, sink))
       .toMatchObject({ behavior: 'deny' })
@@ -35,6 +36,10 @@ describe('ClaudeTaskPolicy', () => {
     expect(await ClaudeTaskPolicy.decide(paths, 'Edit', { file_path: join('src', 'relative.ts') }, sink))
       .toMatchObject({ behavior: 'allow' })
     expect(asked).toEqual([])
+    expect(events).toEqual([
+      { kind: 'write-refused', path: join(root, 'other', 'a.ts') },
+      { kind: 'write-refused', path: join(root, 'b.ts') },
+    ])
   })
 
   it('asks before a shell command under shell ask and allows it once the sink allows', async () => {

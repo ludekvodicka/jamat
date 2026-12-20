@@ -8,7 +8,12 @@ import { TrackerRegistry } from './trackers/trackerRegistry'
 const signal = new AbortController().signal
 const ref = (ticket: string): TicketRef => ({ tracker: 'fake-1', project: 'o/jamat', ticket })
 
-function fixture(options: { writeTriage?: boolean; canClose?: boolean; appliedOf?: (attemptId: string) => readonly string[] | null } = {}) {
+function fixture(options: {
+  writeTriage?: boolean
+  canClose?: boolean
+  appliedOf?: (attemptId: string) => readonly string[] | null
+  onClosed?: (refs: readonly TicketRef[], revisions: readonly string[]) => void
+} = {}) {
   const closed = new Set<string>()
   const comments: { ticket: string; comment: string }[] = []
   const close = vi.fn(async (entry: TicketRef, comment: string): Promise<TrackerResult<{ alreadyClosed: boolean }>> => {
@@ -27,7 +32,10 @@ function fixture(options: { writeTriage?: boolean; canClose?: boolean; appliedOf
   const instance: TrackerInstance = { id: 'fake-1', kind: 'fake', label: 'GitLab ČVUT', fields: {}, rule: { kind: 'all' },
     writeTriage: options.writeTriage ?? true, assignOnStart: false }
   const settings: TicketsSettings = { ...TicketsSettingsSchema.empty(), trackers: [instance] }
-  const action = new TicketCloseAction(new TrackerRegistry([kind]), { read: () => settings }, options.appliedOf ? { appliedOf: options.appliedOf } : undefined)
+  const deps = options.appliedOf || options.onClosed
+    ? { appliedOf: options.appliedOf, onClosed: options.onClosed }
+    : undefined
+  const action = new TicketCloseAction(new TrackerRegistry([kind]), { read: () => settings }, deps)
   return { action, close, closed, comments, failing }
 }
 
@@ -89,5 +97,19 @@ describe('TicketCloseAction', () => {
     applied = ['U1', 'U2']
     expect(await f.action.run(second.payload, { root: 'C:/repo', revisions: ['100'] }, signal)).toEqual({ ok: true })
     expect([...f.closed]).toEqual(['21', '22'])
+  })
+
+  it('invokes onClosed for all closed tickets and for tickets closed prior to a failure', async () => {
+    const closedEvents: { refs: readonly TicketRef[]; revisions: readonly string[] }[] = []
+    const f = fixture({ onClosed: (refs, revisions) => closedEvents.push({ refs, revisions }) })
+    expect(await f.action.run({ tickets: [ref('42'), ref('55')], comment: 'Fixed.' }, { root: 'C:/repo', revisions: ['1234'] }, signal))
+      .toEqual({ ok: true })
+    expect(closedEvents).toEqual([{ refs: [ref('42'), ref('55')], revisions: ['1234'] }])
+
+    closedEvents.length = 0
+    f.failing.add('60')
+    expect(await f.action.run({ tickets: [ref('43'), ref('60'), ref('61')], comment: 'Fixed.' }, { root: 'C:/repo', revisions: ['1235'] }, signal))
+      .toEqual({ ok: false, detail: 'o/jamat#60: PATCH answered 503' })
+    expect(closedEvents).toEqual([{ refs: [ref('43')], revisions: ['1235'] }])
   })
 })

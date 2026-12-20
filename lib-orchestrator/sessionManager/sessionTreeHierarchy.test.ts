@@ -27,6 +27,43 @@ describe('shared session hierarchy', () => {
     expect(Hierarchy.sectionOf(great, links)).toBe(parent);
     expect(Hierarchy.childrenByParent([child, grandchild], links).get('child')).toEqual([grandchild]);
     expect(Hierarchy.linksOf([parent, child], { subagents: true, worktrees: false, tickets: true }).size).toBe(0);
+    const sub = entry('sub', { parent: { sessionId: 'parent', kind: 'subsession', sameProject: true } });
+    expect([...Hierarchy.linksOf([parent, sub]).keys()]).toEqual(['sub']);
+    expect(Hierarchy.linksOf([parent, sub], { subagents: false, worktrees: true, tickets: true }).size).toBe(0);
+  });
+
+  it('compares project bindings consistently for sameProject checks', () => {
+    const p1 = { kind: 'project' as const, categoryId: 'c1', projectPath: 'Q:\\Apps\\One\\', projectName: 'One' };
+    const p1Same = { kind: 'project' as const, categoryId: 'c1', projectPath: 'q:/apps/one', projectName: 'One' };
+    const p2 = { kind: 'project' as const, categoryId: 'c1', projectPath: 'Q:/Apps/Two', projectName: 'Two' };
+    const adHoc1 = { kind: 'adHoc' as const, path: 'Q:\\Loose\\' };
+    const adHoc1Same = { kind: 'adHoc' as const, path: 'q:/loose' };
+    expect(Hierarchy.sameProject(p1, p1Same)).toBe(true);
+    expect(Hierarchy.sameProject(p1, p2)).toBe(false);
+    expect(Hierarchy.sameProject(adHoc1, adHoc1Same)).toBe(true);
+    expect(Hierarchy.sameProject(p1, adHoc1)).toBe(false);
+    expect(Hierarchy.sameProject({ kind: 'none' }, { kind: 'none' })).toBe(false);
+  });
+
+  it('keeps ticket and source sessions unnested from a parent outside Tickets & Plans when separateTickets is on', () => {
+    const parent = entry('parent');
+    const planChild = entry('plan-child', {
+      parent: { sessionId: 'parent', kind: 'worktree', sameProject: true },
+      source: { kind: 'plan', path: 'Q:/Apps/p.md', label: null, caller: null },
+    });
+    const ticketChild = entry('ticket-child', {
+      parent: { sessionId: 'parent', kind: 'ticket', sameProject: true },
+      ticket: { tickets: [{ tracker: 't1', project: 'o/r', ticket: '1' }], stage: 'implement', group: 'g', plan: null },
+    });
+    const plainChild = entry('plain-child', {
+      parent: { sessionId: 'parent', kind: 'worktree', sameProject: true },
+    });
+    const separated = Hierarchy.linksOf([parent, planChild, ticketChild, plainChild],
+      { ...Hierarchy.nestedConst, separateTickets: true });
+    expect([...separated.keys()]).toEqual(['plain-child']);
+    const together = Hierarchy.linksOf([parent, planChild, ticketChild, plainChild],
+      { ...Hierarchy.nestedConst, separateTickets: false });
+    expect([...together.keys()].sort()).toEqual(['plain-child', 'plan-child', 'ticket-child']);
   });
 
   it('leaves the sessions of a parent cycle as roots and still nests a child hanging off it', () => {

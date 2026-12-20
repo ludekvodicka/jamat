@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { AgentTaskSpecCheck } from '../agentTaskSpecCheck'
 import { FakeDriver } from '../fixtures/fakeDriver'
 import { AgentTaskStore, type AgentTaskRecord } from './agentTaskStore'
 
@@ -70,5 +71,22 @@ describe('AgentTaskStore', () => {
   it('loads nothing from a directory that does not exist', async () => {
     const loaded = await new AgentTaskStore(join(tmpdir(), 'agent-task-store-none', String(Math.random())), () => undefined).load()
     expect(loaded).toEqual({ records: [], interrupted: [], removed: 0 })
+  })
+
+  it('loads legacy solve-wait records written with a shell allowList and refuses starting new solve-wait tasks', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'agent-task-store-legacy-'))
+    const legacy = recordOf('legacy-solve', {
+      spec: {
+        ...FakeDriver.spec(),
+        kind: 'solve-wait',
+        policy: { shell: { allowList: { declaredCommands: ['pnpm test'] } } as unknown as 'ask', writes: 'any', approvals: 'ask' },
+      },
+    })
+    place(directory, 'legacy-solve', JSON.stringify(legacy))
+    const loaded = await new AgentTaskStore(directory, () => undefined, () => now).load()
+    expect(loaded.records).toHaveLength(1)
+    expect(loaded.records[0]?.spec.kind).toBe('solve-wait')
+    expect(AgentTaskSpecCheck.problemOf(loaded.records[0]!.spec, FakeDriver.allCapabilitiesConst))
+      .toMatchObject({ error: 'invalid-spec', detail: expect.stringContaining('visible terminal') })
   })
 })

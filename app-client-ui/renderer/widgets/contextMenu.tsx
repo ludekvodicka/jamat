@@ -29,6 +29,8 @@ interface ContextMenuRow {
    * live in the tokens file alone, which is what the token gate holds.
    */
   swatchClassName?: string
+  /** The key that runs the same command, drawn at the row's far end, in Electron's spelling. */
+  shortcut?: string
 }
 
 /** A row that does something when it is chosen. */
@@ -224,6 +226,9 @@ function ContextMenuRowView(props: {
           <span className={`jamat-context-menu__swatch ${item.swatchClassName}`} aria-hidden="true" />
         )}
         <span className="jamat-context-menu__label">{item.label}</span>
+        {item.shortcut !== undefined && (
+          <span className="jamat-context-menu__shortcut" aria-hidden="true">{item.shortcut}</span>
+        )}
         {children !== undefined && <span className="jamat-context-menu__more" aria-hidden="true">›</span>}
       </button>
       {children !== undefined && props.open && (

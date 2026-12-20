@@ -1,7 +1,10 @@
 import { FinishProjection } from '../finish/finishProjection'
+import { WorktreeStateCards } from './worktreeStateCards'
+import { WorktreeVocabulary } from './worktreeVocabulary'
 import { WorktreeWords, type WorktreeActionEndingOptions } from './worktreeWords'
 import { SvnCommitMessageCheck } from '../../svn/svnCommitMessageCheck'
-import { basename, resolve } from 'node:path'
+import { existsSync, readFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 
 import type { SessionRecord, SessionRecordSvnAction, SvnActionConflictSet, SvnActionPass } from '../../sessionManager/worktreeSessionRecords'
 import type {
@@ -127,23 +130,78 @@ export class SvnActionWorkflow {
     if (action.stage === 'changes' && (!driven || reviewReady)) {
       const step = rounds.flatMap((round) => round.steps).filter((step) => step.state === 'waits').at(-1)
       const messageRequest = SvnActionWorkflow.messageRequestOf(record)
+      const proposalReason = SvnActionWorkflow.proposalReasonOf(record)
       if (step !== undefined) step.body = { kind: 'commit', vcs: 'svn', scopeRoot: action.root, repositories: record.worktreeLifecycle?.review?.repositories,
         ...SvnActionWorkflow.separateMessages(record, action.root) ? { separateMessages: true as const } : {}, messageCheck: { message: action.commit?.message ?? '', source: action.commit?.messageSource ?? 'unknown',
         findings: SvnCommitMessageCheck.info(action.commit?.message ?? '', action.commit?.messageSource ?? 'unknown') },
-        ...messageRequest === null ? {} : { messageRequest }, ...action.marked === undefined ? {} : { marked: action.marked } }
+        ...messageRequest === null ? {} : { messageRequest },
+        ...proposalReason === null ? {} : { proposalReason },
+        ...record.worktreeLifecycle?.review?.changedBy === undefined ? {} : { changedBy: record.worktreeLifecycle.review.changedBy },
+        ...action.marked === undefined ? {} : { marked: action.marked },
+        ...record.worktreeLifecycle?.review?.identity === undefined ? {} : { identity: record.worktreeLifecycle.review.identity } }
     }
     if (action.stage === 'main-update' || retry.length > 0) {
       const step = rounds.flatMap((round) => round.steps).at(-1)
       if (step !== undefined) step.body = SvnActionWorkflow.liveBodyOf(live)
     }
+    const removalHolders = driven && action.stage === 'removing' && action.needs?.kind === 'removal-blocked'
+      ? record.worktreeLifecycle?.execution?.removalHolders : undefined
+    if (removalHolders !== undefined && removalHolders.length > 0) {
+      const step = rounds.flatMap((round) => round.steps).filter((entry) => entry.state === 'waits').at(-1)
+      if (step !== undefined) step.body = { kind: 'holders', processes: removalHolders }
+    }
     const ineligibleNote = driven && record.worktreeLifecycle?.step === 'reviewing' && endingOptions?.continueOffer?.ok === false
       ? ` Continue in main copy unavailable: ${endingOptions.continueOffer.reason}.` : ''
+    const liveSessions = SvnActionWorkflow.liveBodyOf(live).sessions
+    const removableLanded = SvnActionWorkflow.removableLandedOf(record)
+    const activeRunId = action.merger?.runId ?? (action.stage === 'resolving' || action.stage === 'merging' ? action.runId : undefined)
+    const agentName = WorktreeStateCards.agentLabelOf((activeRunId === undefined ? undefined : runs(activeRunId)?.agent?.agentId) ?? record.agent?.agentId)
+    const syncRange = driven ? SvnActionWorkflow.syncRangeOf(record) : undefined
+    const preparingFiles = driven ? (record.worktreeLifecycle!.execution?.preparingFiles ?? endingOptions?.worktreeChangedFiles) : undefined
+    const hasInstall = driven && record.worktreeLifecycle!.environment?.pending === true && record.worktreeLifecycle!.environment.checksPolicy === undefined
+      ? SvnActionWorkflow.hasDeclaredInstall(record) : undefined
+    const activeRoot = driven ? record.worktreeLifecycle!.execution?.roots?.[record.worktreeLifecycle!.execution.rootCursor] : undefined
+    const repoUrl = activeRoot?.bounds?.repository ?? record.worktree?.branch
+    const repoName = repoUrl !== undefined ? basename(repoUrl) : record.worktree?.repositoryRoot !== undefined ? basename(record.worktree.repositoryRoot) : undefined
+    const landedRevisions = SvnActionWorkflow.landedRevisionsOf(record)
+    const card = action.kind === 'update-main' || action.stage === 'main-update'
+      ? WorktreeStateCards.of({ title: record.title, action, liveSessions, removableLanded, agentName, landedRevisions, mainCopy: true })
+      : driven && record.worktreeLifecycle!.phase !== 'landed'
+        ? WorktreeStateCards.of({
+          title: record.title,
+          lifecycle: record.worktreeLifecycle!,
+          action,
+          endingOptions,
+          liveSessions,
+          agentName,
+          syncRange,
+          preparingFiles,
+          hasInstall,
+          repoUrl,
+          repoName,
+          changedFiles: endingOptions?.worktreeChangedFiles,
+          workerSessionId: record.sessionId,
+        })
+        : null
+    const actions = action.kind !== 'update-main' && record.worktreeLifecycle?.execution !== undefined && record.worktreeLifecycle.phase !== 'landed'
+      ? (card !== null && card.who === 'you' && card.state !== 'review:ready' ? WorktreeStateCards.legacyActions(card) : WorktreeWords.actions(record.worktreeLifecycle, endingOptions))
+      : SvnActionWorkflow.actionsOf(action, liveSessions, LandedRows.landingOf(record) !== null, mounts, removableLanded)
     return {
+      ...card === null ? {} : { card },
       ...(driven && (record.worktreeLifecycle!.step === 'reviewing' || record.worktreeLifecycle!.environment?.pending === true) ? {
         validation: { cwd: action.root, checks: record.worktreeLifecycle!.preparation?.checks ?? 'pending',
           requiredSelection: reviewReady ? Object.keys(record.worktreeLifecycle!.review?.hashes ?? {}).map((path) => resolve(action.root, path)) : [],
           checkedAt: record.worktreeLifecycle!.preparation?.checkedAt, canRun: record.life === 'live' && record.worktreeLifecycle!.approvedAt === undefined,
-          ...(record.worktreeLifecycle!.environment?.pending ? { environmentInputs: record.worktreeLifecycle!.environment.paths } : {}) },
+          ...(record.worktreeLifecycle!.environment?.pending ? { environmentInputs: record.worktreeLifecycle!.environment.paths } : {}),
+          ...(record.worktreeLifecycle!.preparation?.unverifiedInputs?.length ? { unverifiedEnvironmentInputs: record.worktreeLifecycle!.preparation.unverifiedInputs } : {}) },
+      } : {}),
+      ...(action.needs !== undefined && record.worktreeLifecycle?.waitHelper?.result !== undefined
+        && record.worktreeLifecycle.waitHelper.actionId === action.actionId ? {
+        helperResult: {
+          ...(record.worktreeLifecycle.waitHelper.sessionId === undefined ? {} : { sessionId: record.worktreeLifecycle.waitHelper.sessionId }),
+          ...(record.worktreeLifecycle.waitHelper.taskId === undefined ? {} : { taskId: record.worktreeLifecycle.waitHelper.taskId }),
+          ...record.worktreeLifecycle.waitHelper.result,
+        },
       } : {}),
       kind: action.kind,
       workflowId: action.actionId,
@@ -156,9 +214,7 @@ export class SvnActionWorkflow {
         : verifying !== null ? `Verifying the publication${verifying.revision === null ? '' : ` r${verifying.revision}`}` : idleWait ?? SvnActionWorkflow.runningSummaryOf(action)),
       open: true,
       rounds,
-      actions: action.kind !== 'update-main' && record.worktreeLifecycle?.execution !== undefined && record.worktreeLifecycle.phase !== 'landed'
-        ? WorktreeWords.actions(record.worktreeLifecycle, endingOptions)
-        : SvnActionWorkflow.actionsOf(action, SvnActionWorkflow.liveBodyOf(live).sessions, LandedRows.landingOf(record) !== null, mounts, SvnActionWorkflow.removableLandedOf(record)),
+      actions,
     }
   }
 
@@ -191,13 +247,32 @@ export class SvnActionWorkflow {
 
   private static messageRequestOf(record: SessionRecord): { at: number; text: string } | null {
     const state = record.worktreeLifecycle, handoff = state?.handoff
-    if (record.life !== 'live' || state?.step !== 'reviewing' || state.actionId === null || handoff === undefined || handoff.key !== `message:${state.actionId}`) return null
+    if (state?.step !== 'reviewing' || state.actionId === null || handoff === undefined || handoff.key !== `message:${state.actionId}`) return null
     const delivery = handoff.state
     switch (delivery) {
-      case 'pending': return { at: handoff.at, text: 'Jamat asks the worker for the commit message when the worker is idle.' }
-      case 'delivered': return { at: handoff.settledAt ?? handoff.at,
-        text: 'Jamat asked the worker for the commit message. Its proposal fills each empty message; your text wins.' }
-      case 'expired': return null
+      case 'pending': return record.life === 'live'
+        ? { at: handoff.at, text: 'Jamat asks the worker for the commit message when the worker is idle.' }
+        : { at: handoff.settledAt ?? handoff.at, text: 'No proposal yet: the worker stopped before proposing a commit message.' }
+      case 'delivered': return record.life === 'live'
+        ? { at: handoff.settledAt ?? handoff.at, text: 'Jamat asked the worker for the commit message. Its proposal fills each empty message; your text wins.' }
+        : { at: handoff.settledAt ?? handoff.at, text: 'No proposal yet: the worker stopped before proposing a commit message.' }
+      case 'expired': return { at: handoff.settledAt ?? handoff.at, text: 'No proposal yet: the worker did not answer the commit message request.' }
+      default: throw new Error(`Unknown handoff state: ${JSON.stringify(delivery satisfies never)}`)
+    }
+  }
+
+  /** Why no agent commit message proposal arrived for the open Finish review (WS-REV-03, M3-8). */
+  static proposalReasonOf(record: SessionRecord): string | null {
+    const state = record.worktreeLifecycle
+    if (state?.step !== 'reviewing' || state.actionId === null) return null
+    if (state.review?.proposalReason !== undefined) return state.review.proposalReason
+    const handoff = state.handoff
+    if (handoff === undefined || handoff.key !== `message:${state.actionId}`) return null
+    const delivery = handoff.state
+    switch (delivery) {
+      case 'expired': return 'the worker did not answer the commit message request'
+      case 'pending': case 'delivered':
+        return record.life === 'live' ? null : 'the worker stopped before proposing a commit message'
       default: throw new Error(`Unknown handoff state: ${JSON.stringify(delivery satisfies never)}`)
     }
   }
@@ -209,8 +284,10 @@ export class SvnActionWorkflow {
   static workerLostOf(record: SessionRecord): SessionWorkflowInfo | null {
     const state = record.worktreeLifecycle
     const wait = state?.wait
-    if (state === undefined || state.phase !== 'waiting' || state.step !== undefined || state.execution !== undefined || wait?.kind !== 'worker-lost') return null
+    if (state === undefined || state.phase !== 'waiting' || state.step !== undefined || wait?.kind !== 'worker-lost') return null
+    const card = WorktreeStateCards.of({ title: record.title, lifecycle: state })
     return {
+      ...card === null ? {} : { card },
       kind: 'finish',
       workflowId: `worker-lost:${wait.at}`,
       title: `Worker of ${record.title}`,
@@ -220,21 +297,103 @@ export class SvnActionWorkflow {
       startedAt: wait.at,
       rounds: [{ title: 'Worker', steps: [{ key: 'worker-lost', title: 'Resume the worker', detail: wait.reason, state: 'waits',
         startedAt: wait.at, endedAt: null, target: { kind: 'none' } }] }],
-      actions: WorktreeWords.actions(state),
+      actions: card === null ? WorktreeWords.actions(state) : WorktreeStateCards.legacyActions(card),
     }
+  }
+
+  static unreadableOf(record: SessionRecord): SessionWorkflowInfo | null {
+    const state = record.worktreeLifecycle
+    if (state?.unreadable === undefined) return null
+    const card = WorktreeStateCards.of({ title: record.title, lifecycle: state })
+    return {
+      ...card === null ? {} : { card },
+      kind: 'finish',
+      workflowId: `unreadable:${record.sessionId}`,
+      title: `Worktree of ${record.title}`,
+      badge: 'unreadable state',
+      summary: state.unreadable,
+      open: true,
+      rounds: [],
+      actions: card === null ? [] : WorktreeStateCards.legacyActions(card),
+    }
+  }
+
+  static discardRequestedOf(record: SessionRecord): SessionWorkflowInfo | null {
+    const state = record.worktreeLifecycle
+    if (state === undefined || state.wait?.kind !== 'discard-requested') return null
+    // Live/starting worktrees without an active svnAction are rendered by SessionWorkflows.choiceOf.
+    if (record.worktree?.kind === 'svn' && record.svnAction === undefined && record.pendingSetup === undefined
+      && (record.life === 'live' || record.life === 'starting')) return null
+    const card = WorktreeStateCards.of({ title: record.title, lifecycle: state })
+    return {
+      ...card === null ? {} : { card },
+      kind: 'finish',
+      workflowId: `discard-requested:${state.wait.at}`,
+      title: `Discard of ${record.title}`,
+      badge: 'waits for you',
+      summary: `The worker asks to discard this worktree: ${state.wait.reason}`,
+      open: true,
+      startedAt: state.wait.at,
+      rounds: [],
+      actions: card === null ? [] : WorktreeStateCards.legacyActions(card),
+    }
+  }
+
+  private static syncRangeOf(record: SessionRecord): { count: number; from: number; to: number } | undefined {
+    const state = record.worktreeLifecycle
+    if (state === undefined) return undefined
+    const entry = [...state.journal].reverse().find((row) => row.kind === 'update' && row.endedAt === undefined)
+      ?? [...state.journal].reverse().find((row) => row.kind === 'update')
+    const baseMatch = record.worktree?.baseCommit === undefined ? null : /^r?(\d+)$/.exec(record.worktree.baseCommit.trim())
+    const baseCommit = baseMatch === null ? undefined : Number(baseMatch[1])
+    const from = entry?.baseRevision ?? state.execution?.baseRevision ?? state.facts.syncedAt?.revision ?? baseCommit
+    const to = entry?.targetRevision ?? state.update?.revision ?? state.execution?.syncTargetRevision
+    if (from === undefined || to === undefined || to <= from) return undefined
+    return { count: to - from, from, to }
+  }
+
+  private static hasDeclaredInstall(record: SessionRecord): boolean {
+    if (record.worktreeLifecycle?.execution?.refresh !== undefined) return true
+    const owner = record.worktree?.repositoryRoot
+    if (owner === undefined) return false
+    const configPath = join(owner, '.worktree.json')
+    if (!existsSync(configPath)) return false
+    try {
+      const parsed = JSON.parse(readFileSync(configPath, 'utf8')) as { setup?: unknown }
+      if (Array.isArray(parsed.setup) && parsed.setup.length > 0) return true
+      if (typeof parsed.setup === 'object' && parsed.setup !== null) return true
+    } catch {
+      return false
+    }
+    return false
+  }
+
+  private static landedRevisionsOf(record: SessionRecord): string[] {
+    const fromRetired = (record.retiredWorktree?.landed ?? []).map((entry) => `r${entry.revision}`)
+    if (fromRetired.length > 0) return fromRetired
+    const fromOutcome = (record.worktreeOutcome?.revisions ?? []).flatMap((entry) => {
+      const match = /r(\d+)$/.exec(entry)
+      return match === null ? [] : [`r${match[1]}`]
+    })
+    if (fromOutcome.length > 0) return fromOutcome
+    return (record.worktreeLifecycle?.verified ?? []).map((entry) => `r${entry.revision}`)
   }
 
   /** The last ending of the session's SVN action, its lines verbatim, until the next press. */
   static endedOf(record: SessionRecord, outcome: SessionWorktreeOutcome): SessionWorkflowInfo {
     const state: SessionWorkflowStepState = outcome.result === 'failed' ? 'failed' : 'done'
     const badge = SvnActionWorkflow.resultBadgeOf(outcome.result)
+    const landedRevisions = SvnActionWorkflow.landedRevisionsOf(record)
+    const card = WorktreeStateCards.of({ title: record.title, lifecycle: record.worktreeLifecycle, outcome, landedRevisions })
+    const hasBackup = outcome.result === 'committed' && outcome.backup !== undefined && outcome.backup.files.length > 0
     return {
+      ...card === null ? {} : { card },
       kind: 'finish',
       workflowId: `ended:${outcome.at}`,
       title: SvnActionWorkflow.titleOf(record, 'finish', ''),
       badge,
       summary: outcome.lines[0]?.trim() || badge,
-      open: false,
+      open: ((outcome.result === 'nothing' || hasBackup) && (record.clearedWorkflowIds?.length ?? 0) === 0) || record.worktreeLifecycle?.phase === 'kept',
       rounds: [{
         title: 'Outcome',
         steps: outcome.lines.slice(0, SvnActionWorkflow.stepsMaxConst).map((line, index) => ({
@@ -414,6 +573,7 @@ export class SvnActionWorkflow {
     let detail: string
     if (needs !== undefined) detail = needs.reason
     else if (failed && action.verdict?.kind === 'failed') detail = action.verdict.reason
+    else if (action.queuedBehind !== undefined) detail = `Waiting for the update of session ${action.queuedBehind.title || action.queuedBehind.sessionId}`
     else if (action.retryAt !== undefined) detail = 'the working copy is locked; svn update runs again shortly'
     else if (action.kind === 'update-main' && action.stage === 'recording' && (action.updateProtection?.before.length ?? 0) > 0)
       detail = SvnConflictWords.olderOf(action.updateProtection!.before)
@@ -625,50 +785,62 @@ export class SvnActionWorkflow {
       && record.life !== 'live' && !(record.life === 'starting' && record.binding !== null)
   }
 
-  private static actionsOf(action: SessionRecordSvnAction, live: readonly SessionLiveBrief[], landed: boolean, mounts: ReadonlyMap<string, string>, removableLanded = false): SessionWorkflowAction[] {
+  private static actionsOf(action: SessionRecordSvnAction, live: readonly SessionLiveBrief[], landed: boolean, _mounts: ReadonlyMap<string, string>, removableLanded = false): SessionWorkflowAction[] {
     // Text conflicts the rules left, and no resolver of this press is left: the press starts one (Finish 072).
     const open = action.conflictSet?.entries.filter((entry) => entry.state !== 'settled') ?? []
     const agent = action.kind === 'update-main' && action.needs?.kind === 'conflict' && action.resolverSpent === true
       && action.conflictSet?.more === 0 && open.length > 0 && open.every((entry) => entry.kind === 'text')
     if (action.stage === 'main-update' || action.kind === 'update-main' && action.needs !== undefined) return [
-      { id: 'update-main', label: agent ? 'Resolve with agent' : SvnConflictWords.updateConst, primary: true, place: 'step', confirmLive: live.map((session) => session.sessionId) },
-      { id: 'later', label: 'Later', primary: false, place: 'step', deferred: landed
+      { id: 'update-main', label: agent ? WorktreeVocabulary.mergeWithAgentConst : WorktreeVocabulary.updateMainCopyConst, primary: true, place: 'step', confirmLive: live.map((session) => session.sessionId) },
+      ...SvnWaitHelper.offered(action) ? [{ id: 'solve-with-agent' as const, label: WorktreeVocabulary.fixWithHelperConst, primary: false, place: 'step' as const }] : [],
+      { id: 'later', label: WorktreeVocabulary.laterConst, primary: false, place: 'step', deferred: landed
         ? 'Main copy update left for later. It still waits on this step and in the session menu of the sessions tree: Update main copy.'
         : 'Main copy update left for later. It still waits on this step.' },
-      ...removableLanded ? [{ id: 'remove-row' as const, label: 'End session', primary: false,
+      ...removableLanded ? [{ id: 'remove-row' as const, label: WorktreeVocabulary.endSessionConst, primary: false,
         confirm: 'End this session row without updating the main copy? Its conversation stays in History (Ctrl+H) and its published result stays in worktree results; update the main copy yourself if needed.' }] : [],
     ]
-    const confirm = WorktreeWords.discardConfirm(action.evidence, undefined, [], mounts)
+    const published = action.evidence.length > 0
+    const confirm = WorktreeWords.discardConfirm([])
+    const dropAction: SessionWorkflowAction = published
+      ? { id: 'remove-worktree', label: WorktreeVocabulary.removeWorktreeConst, primary: false }
+      : { id: 'discard', label: WorktreeVocabulary.discardWorktreeConst, primary: false, confirm }
     if (action.stage === 'changes') return [
-      { id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step', requiresCommit: true },
-      { id: 'discard', label: 'Discard', primary: false, place: 'step', confirm },
-      { id: 'keep', label: 'Keep', primary: false, place: 'step' },
+      { id: 'finish-again', label: WorktreeVocabulary.finishConst, primary: true, place: 'step', requiresCommit: true },
+      { ...dropAction, place: 'step' },
+      { id: 'keep', label: WorktreeVocabulary.keepWorktreeConst, primary: false, place: 'step' },
     ]
-    const keep: SessionWorkflowAction = { id: 'keep', label: 'Keep worktree', primary: false }
-    const discard: SessionWorkflowAction = { id: 'discard', label: 'Discard', primary: false, confirm }
-    const vscode: SessionWorkflowAction = { id: 'open-in-vscode', label: 'Open in VS Code', primary: false }
+    const keep: SessionWorkflowAction = { id: 'keep', label: WorktreeVocabulary.keepWorktreeConst, primary: false }
+    const discard: SessionWorkflowAction = dropAction
+    const vscode: SessionWorkflowAction = { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false }
     const solve: SessionWorkflowAction[] = SvnWaitHelper.offered(action)
-      ? [{ id: 'solve-with-agent', label: 'Solve with agent', primary: false, place: 'step' }] : []
+      ? [{ id: 'solve-with-agent', label: WorktreeVocabulary.fixWithHelperConst, primary: false, place: 'step' }] : []
     if (action.needs === undefined) {
+      if (action.kind === 'update-main' && action.queuedBehind !== undefined)
+        return [{ id: 'later', label: WorktreeVocabulary.laterConst, primary: false, deferQueued: true }]
       const runId = SvnActionStages.agentRunOf(action)
       if (runId === null) return []
-      // An UPDATE's resolver had no button for its 20 minutes; its stop sends the conflicts to the person.
-      if (action.kind === 'update-main') return [{ id: 'stop-agent', label: 'Stop agent', primary: false, runId, place: 'step' }]
+      // An UPDATE's resolver asks the person past its limit; before the limit, its stop stays available.
+      if (action.kind === 'update-main') return action.limit?.reachedAt !== undefined
+        ? [
+          { id: 'keep-waiting', label: WorktreeVocabulary.keepWaitingConst, primary: true, place: 'step', role: 'resolver' },
+          { id: 'stop-agent', label: WorktreeVocabulary.stopOf('resolver'), primary: false, runId, place: 'step' },
+        ]
+        : [{ id: 'stop-agent', label: WorktreeVocabulary.stopOf('merger'), primary: false, runId, place: 'step' }]
       if (action.kind !== 'finish') return []
       if (action.stage === 'merging') return [
-        { id: 'finish-again', label: SvnConflictWords.checkAgainConst, primary: true, place: 'step' },
-        { id: 'open-merger', label: 'Open merger', primary: false, runId, place: 'step' },
-        { id: 'stop-agent', label: 'Stop agent', primary: false, runId, place: 'step' },
+        { id: 'finish-again', label: WorktreeVocabulary.checkConflictsConst, primary: true, place: 'step' },
+        { id: 'open-merger', label: WorktreeVocabulary.openMergerConst, primary: false, runId, place: 'step' },
+        { id: 'stop-agent', label: WorktreeVocabulary.stopOf('merger'), primary: false, runId, place: 'step' },
         vscode, keep, discard,
       ]
-      return [{ id: 'stop-agent', label: 'Stop agent', primary: false, runId, place: 'step' }, keep, discard]
+      return [{ id: 'stop-agent', label: WorktreeVocabulary.stopOf('agent'), primary: false, runId, place: 'step' }, keep, discard]
     }
     const kind = action.kind
     if (kind === 'finish' && action.needs.kind === 'conflict' && SvnActionStages.resumesAtFixing(action)) {
       const agent = (action.conflictSet?.entries ?? []).some(SvnMergerLauncher.forAgent)
       return [
-        { id: 'finish-again', label: SvnConflictWords.checkAgainConst, primary: true, place: 'step' },
-        ...agent ? [{ id: 'resolve-with-agent' as const, label: 'Resolve with agent', primary: false, place: 'step' as const }] : [],
+        { id: 'finish-again', label: WorktreeVocabulary.checkConflictsConst, primary: true, place: 'step' },
+        ...agent ? [{ id: 'resolve-with-agent' as const, label: WorktreeVocabulary.mergeWithAgentConst, primary: false, place: 'step' as const }] : [],
         ...solve,
         vscode, keep, discard,
       ]
@@ -680,7 +852,7 @@ export class SvnActionWorkflow {
         keep, discard, vscode,
       ]
       case 'discard': return [
-        { id: 'discard', label: 'Discard again', primary: false, place: 'step', confirm },
+        { id: 'discard', label: WorktreeVocabulary.discardWorktreeConst, primary: false, place: 'step', confirm },
         ...solve,
         keep, vscode,
       ]
@@ -691,8 +863,20 @@ export class SvnActionWorkflow {
 
   /** Incoming commits are already updated in: the press only goes on to the review. */
   private static finishAgainLabelOf(action: SessionRecordSvnAction): string {
-    if (SvnActionStages.resumesAtFixing(action)) return SvnConflictWords.checkAgainConst
-    return action.needs?.kind === 'incoming' ? 'Continue to review' : 'Finish again'
+    if (SvnActionStages.resumesAtFixing(action)) return WorktreeVocabulary.checkConflictsConst
+    const need = action.needs?.kind
+    switch (need) {
+      case 'check-failed': return WorktreeVocabulary.runChecksAgainConst
+      case 'conflict': return WorktreeVocabulary.checkConflictsConst
+      case 'partial': return WorktreeVocabulary.publishTheRestConst
+      case 'out-of-date': return WorktreeVocabulary.syncAndCheckAgainConst
+      case 'removal-blocked': return WorktreeVocabulary.tryRemovalAgainConst
+      case 'worker-busy': return WorktreeVocabulary.syncNowConst
+      case 'incoming': case 'resolver-failed': case 'review-cancelled': case 'review-interrupted':
+      case 'pinned-external': case 'locked': case 'svn-failed': case 'not-stopped': case undefined:
+        return WorktreeVocabulary.retryConst
+      default: throw new Error(`Unknown SVN action need: ${JSON.stringify(need satisfies never)}`)
+    }
   }
 
   private static titleOf(record: SessionRecord, kind: SvnActionKind, root: string): string {
@@ -722,7 +906,7 @@ export class SvnActionWorkflow {
       case 'stopping': return 'stopping'
       case 'evidence': return 'reading'
       case 'checks': return 'checking'
-      case 'updating': return action.retryAt === undefined ? 'updating' : 'waits for the lock'
+      case 'updating': return action.queuedBehind !== undefined ? 'update queued' : action.retryAt === undefined ? 'updating' : 'waits for the lock'
       case 'cleaning': return 'cleaning up'
       case 'resolving': return 'resolving'
       case 'merging': return 'merging'
@@ -748,7 +932,9 @@ export class SvnActionWorkflow {
       case 'stopping': return 'Stopping the session'
       case 'evidence': return 'Reading what the worktree committed'
       case 'checks': return `Running the check ${action.checks[action.checkCursor]?.name ?? ''}`.trim()
-      case 'updating': return action.retryAt === undefined ? 'Running svn update' : 'Waiting for the svn lock'
+      case 'updating': return action.queuedBehind !== undefined
+        ? `Waiting for the update of session ${action.queuedBehind.title || action.queuedBehind.sessionId}`
+        : action.retryAt === undefined ? 'Running svn update' : 'Waiting for the svn lock'
       case 'cleaning': return 'Running svn cleanup'
       case 'resolving': return 'Claude resolves the conflicts'
       case 'merging': return `The merger settles the conflicts the rules left; ${SvnActionWorkflow.mergerLimitsConst}`

@@ -135,8 +135,11 @@ export class WorkflowPortsOf
         workflow: { workflowId: commit.reviewed.workflowId, revision: commit.reviewed.revision, actionId: "finish-again", agreement, acknowledgedFindings: commit.acknowledgedFindings, repositories: commit.repositories,
           ...commit.reviewVersion === undefined ? {} : { reviewVersion: commit.reviewVersion } } }))
     }
-    if (action.id === "later") return { kind: "done" }
+    if (action.id === "reload-review" || (action.id === "later" && action.command === undefined)) return { kind: "done" }
     if (action.id === "open-in-vscode") return WorkflowPortsOf.openInVsCode(sessionId)
+    if (action.id === "open-folder" || action.id === "show-saved-copies") return WorkflowPortsOf.openFolder(sessionId, action.label)
+    if (action.id === "open-review-readonly") return { kind: "done" }
+    if (action.id === "open-worker") return WorkflowPortsOf.openWorker(sessionId)
     if (action.id === "open-merger") return WorkflowPortsOf.openMerger(action)
     if (action.id === "resume-worker") return WorkflowPortsOf.resumeWorker(sessionId, action.label)
     if (action.id === "stop-agent" && action.runId !== undefined)
@@ -255,6 +258,38 @@ export class WorkflowPortsOf
     catch (thrown: unknown)
     {
       return { kind: "refused", sentence: `Open in VS Code failed: ${ErrorText.of(thrown)}` }
+    }
+  }
+
+  /** Opens the session's worktree or main-copy folder in the OS file manager via main (V6). */
+  private static async openFolder(sessionId: string, label: string): Promise<WorkflowPressAnswer>
+  {
+    try
+    {
+      const open = window.appClient.terminalMenu.openProjectFolder
+      if (!open) return { kind: "refused", sentence: `${label} is not available in this window` }
+      const answer = await open(sessionId)
+      if (!answer.ok) return { kind: "refused", sentence: `${label} failed: ${answer.error}` }
+      return answer.value.ok ? { kind: "done" } : { kind: "refused", sentence: `${label} failed: ${answer.value.detail}` }
+    }
+    catch (thrown: unknown)
+    {
+      return { kind: "refused", sentence: `${label} failed: ${ErrorText.of(thrown)}` }
+    }
+  }
+
+  /** Focuses the worker session's own terminal tab. */
+  private static async openWorker(sessionId: string): Promise<WorkflowPressAnswer>
+  {
+    try
+    {
+      const answer = await AppControl.call("tabs.open", { session: { kind: "sessionId", sessionId } })
+      if (!answer.ok) return { kind: "refused", sentence: `Open worker failed: ${answer.error}` }
+      return answer.value.ok ? { kind: "done" } : { kind: "refused", sentence: `Open worker failed: ${answer.value.error.detail}` }
+    }
+    catch (thrown: unknown)
+    {
+      return { kind: "refused", sentence: `Open worker failed: ${ErrorText.of(thrown)}` }
     }
   }
 

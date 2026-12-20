@@ -192,6 +192,46 @@ describe('app-orchestrator/app/attention sources', () => {
     expect(await items[1]!.show()).toBe('sess:s-waiting')
   })
 
+  it('SessionWaitAttentionSource emits wake-blocked for foreign-draft and not-live when not working, skips dialog, and suppresses working', async () => {
+    const showSession = vi.fn(async (sessionId: string) => `sess:${sessionId}`)
+    const sessions: SessionInfo[] = [
+      sessionOf({
+        sessionId: 's-draft',
+        activity: 'idle',
+        blockedNotifies: [{ id: 'b1', reason: 'foreign-draft', text: 'wake', since: 1, deferredAt: 2, hasDraft: true }],
+      }),
+      sessionOf({
+        sessionId: 's-not-live',
+        activity: null,
+        blockedNotifies: [{ id: 'b2', reason: 'not-live', text: 'wake', since: 1, deferredAt: 2, hasDraft: false }],
+      }),
+      sessionOf({
+        sessionId: 's-dialog',
+        activity: 'idle',
+        blockedNotifies: [{ id: 'b3', reason: 'dialog', text: 'wake', since: 1, deferredAt: 2, hasDraft: false }],
+      }),
+      sessionOf({
+        sessionId: 's-working',
+        activity: 'working',
+        blockedNotifies: [{ id: 'b4', reason: 'foreign-draft', text: 'wake', since: 1, deferredAt: 2, hasDraft: true }],
+      }),
+    ]
+    const source = new SessionWaitAttentionSource({
+      snapshot: () => ({ reconciled: true, sessions }),
+      tabs: { panelsOfSession: () => [] },
+      openWorkflow: async () => null,
+      showSession,
+    })
+
+    const items = source.read()
+    expect(items.map((item) => ({ key: item.key, kind: item.kind, sessionId: item.sessionId }))).toEqual([
+      { key: 'wake-blocked:s-draft', kind: 'wake-blocked', sessionId: 's-draft' },
+      { key: 'wake-blocked:s-not-live', kind: 'wake-blocked', sessionId: 's-not-live' },
+    ])
+    expect(await items[0]!.show()).toBe('sess:s-draft')
+    expect(await items[1]!.show()).toBe('sess:s-not-live')
+  })
+
   it('AgentTaskAttentionSource raises one item per agent task waiting on the person, gone once it runs again', async () => {
     const tasks = [
       { taskId: 't-wait', title: 'Resolve merge feature', parentSessionId: 's1' as string | null, state: 'waiting-person' as AgentTaskState },

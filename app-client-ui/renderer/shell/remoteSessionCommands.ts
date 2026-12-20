@@ -1,3 +1,4 @@
+import { SessionTitle } from "../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { RemoteConnectionsSnapshot } from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
 import type { SessionInfo, SessionDetailsUpdate, SessionDetailsSaved, SessionsOpResult } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type { IpcResult } from "../../shared/appClientUiIpc"
@@ -113,7 +114,7 @@ export class RemoteSessionCommands
       case "session.restart": {
         if (info.life === "live")
         {
-          const confirmed = await window.appClient.dialog.confirm(`Restart ${info.title} on ${endpoint.displayName}?`, "The running process on that computer will stop and its conversation will resume.")
+          const confirmed = await window.appClient.dialog.confirm(`Restart ${SessionTitle.displayOf(info.title)} on ${endpoint.displayName}?`, "The running process on that computer will stop and its conversation will resume.")
           if (!confirmed.ok || !confirmed.value) return
         }
         await this.command(target, { operation: "sessions.restart", operationId: "", body: { session } })
@@ -127,6 +128,7 @@ export class RemoteSessionCommands
       }
       case "session.showTodos": throw new Error(`The project todo list is a file on ${endpoint.displayName}; open it there`)
       case "session.showProcesses": throw new Error(`Processes are local to ${endpoint.displayName}; open them there`)
+      case "session.showDraft": throw new Error(`The prompt draft is local to ${endpoint.displayName}; open it there`)
       case "session.commitSvn": await this.ports.review(target, "svn"); return
       case "session.commitGit": await this.ports.review(target, "git"); return
       case "tab.openProjectFolder": {
@@ -140,6 +142,7 @@ export class RemoteSessionCommands
         return
       }
       case "session.openInVsCode": throw new Error(`Open VS Code on ${endpoint.displayName}; native editor windows are local to that computer`)
+      case "session.newLinkedBeside": throw new Error(`A linked session is a record of this computer; start it on ${endpoint.displayName}`)
       default: throw new Error(`Unsupported source session command: ${id}`)
     }
   }

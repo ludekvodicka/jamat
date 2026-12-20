@@ -275,11 +275,11 @@ describe("app-client-ui/renderer/versioning/commitPane", () =>
     })
     Object.assign(f.ports.versioning, { editCommit: edit })
     render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
-    expect(await screen.findByText("Source: restored-draft")).toBeTruthy()
+    expect(await screen.findByText("Restored from earlier draft")).toBeTruthy()
     await act(() => Promise.resolve(fireEvent.click(screen.getByRole("button", { name: "Use my text" }))))
     expect(edit).toHaveBeenCalledWith(expect.objectContaining({ message: "Restored message", messageSource: "restored-draft" }))
     expect(f.getDraft().messageSource).toBe("restored-draft")
-    expect(screen.getByText("Source: restored-draft")).toBeTruthy()
+    expect(screen.getByText("Restored from earlier draft")).toBeTruthy()
   })
 
   it("retains unsent conflicting human text and offers source comparison and explicit reload", async () =>
@@ -787,6 +787,41 @@ describe("app-client-ui/renderer/versioning/commitPane", () =>
     expect(screen.getByRole("status")).toHaveTextContent("Committed r4")
     expect(close).not.toHaveBeenCalled()
     expect(screen.getByRole("button", { name: "Close view" })).toBeEnabled()
+  })
+
+  it("switches a visible committed pane to a fresh review on the same item key and clears stale status notes", async () =>
+  {
+    const f = CommitPaneTest.fixture()
+    const close = vi.fn()
+    const drafts = new Map<string, VersioningCommitDraftDto>([
+      ["draft-1", { ...f.getDraft(), draftId: "draft-1", message: "First commit" }],
+      ["draft-2", { ...f.getDraft(), draftId: "draft-2", message: "Second commit" }],
+    ])
+    vi.mocked(f.ports.versioning.getSettings).mockResolvedValue({ ok: false, error: "Settings unavailable" })
+    vi.mocked(f.ports.versioning.openDraft).mockImplementation((_sessionId, _vcs, _scope, _paths, reviewId) =>
+      Promise.resolve({ ok: true, value: { ok: true, value: { draftId: reviewId ?? "draft-1", scopeRoot: "Q:/app", title: "Commit SVN" }, messageApplied: false } }))
+    vi.mocked(f.ports.versioning.readCommit).mockImplementation((id) =>
+      Promise.resolve({ ok: true, value: drafts.has(id) ? structuredClone(drafts.get(id)!) : null }))
+    vi.mocked(f.ports.versioning.runCommit).mockImplementation(({ draftId }) =>
+    {
+      const held = drafts.get(draftId)!
+      drafts.set(draftId, { ...held, revision: held.revision + 1, phase: { kind: "done", revision: "r4", output: "Committed revision 4.", finishedAt: 2 } })
+      f.setDraft(drafts.get(draftId)!)
+      return Promise.resolve({ ok: true, value: { ok: true, revision: "r4" } })
+    })
+    const view = render(<CommitPane sessionId="session" item={{ ...f.item, reviewId: "draft-1" }} ports={f.ports} onClose={close} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText("Include a.txt")
+    fireEvent.click(screen.getByRole("button", { name: "Commit files" }))
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Settings unavailable"))
+    expect(screen.queryByRole("button", { name: "Commit files" })).toBeNull()
+
+    view.rerender(<CommitPane sessionId="session" item={{ ...f.item, reviewId: "draft-2" }} ports={f.ports} onClose={close} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText("Include a.txt")
+    await waitFor(() => expect(screen.getByRole("textbox")).toHaveValue("Second commit"))
+    expect(screen.getByRole("status")).not.toHaveTextContent("Settings unavailable")
+    expect(screen.getByRole("status")).not.toHaveTextContent("Committed r4")
+    expect(screen.getByRole("button", { name: "Commit files" })).toBeEnabled()
+    expect(close).not.toHaveBeenCalled()
   })
 
   it("Escape closes without committing and Enter obeys the disabled Commit files state", async () =>
@@ -1784,5 +1819,106 @@ describe("app-client-ui/renderer/versioning/commitPane", () =>
     expect(screen.queryByLabelText("Include all")).toBeNull()
     expect(screen.getByLabelText("Include a.txt")).toBeChecked()
     expect(screen.getByLabelText("Include a.txt")).toBeDisabled()
+    expect(screen.getByText("Whole tested set (locked)")).toBeInTheDocument()
+  })
+
+  it("renders draft identity line, worker provenance timestamp, and stale mismatch notice with Reload review (D15, U14)", async () =>
+  {
+    const f = CommitPaneTest.fixture()
+    const messageAt = new Date(2026, 11, 16, 10, 42, 0).getTime()
+    f.setDraft({
+      ...f.getDraft(),
+      messageSource: "agent-proposal",
+      messageAt,
+      identity: {
+        worktree: "312",
+        attempt: "2",
+        base: 2704,
+        fingerprint: "fp-1",
+        repositories: [{ mount: ".", repository: "https://svn.example/app" }],
+      },
+      stale: true,
+    })
+    const onReloadReview = vi.fn()
+    const latest: { current: import("./commitPane").CommitPaneDraftState | null } = { current: null }
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly
+      onDraftState={(state) => { latest.current = state }} onReloadReview={onReloadReview}
+      onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+
+    await screen.findByLabelText("Include a.txt")
+    expect(screen.getByText("Worktree 312, attempt 2, base r2704, 3 files")).toBeInTheDocument()
+    expect(screen.getByText("Proposed by the worker at 10:42")).toBeInTheDocument()
+    const alert = screen.getByRole("alert")
+    expect(alert.textContent).toContain("base r2704")
+    await waitFor(() => expect(latest.current?.stale).toBe(true))
+    expect(latest.current?.canCommit).toBe(false)
+
+    fireEvent.click(screen.getByRole("button", { name: "Reload review" }))
+    expect(onReloadReview).toHaveBeenCalledTimes(1)
+  })
+
+  it("labels files changed by Fix with helper and merger and omits untouched rows (WS-CHK-06, V12)", async () =>
+  {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({
+      ...f.getDraft(),
+      changedBy: { "a.txt": "helper", "b.txt": "merger" },
+    })
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly
+      onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText("Include a.txt")
+    const helperTag = screen.getByText("(changed by Fix with helper)")
+    expect(helperTag.getAttribute("data-wt-changed-by")).toBe("helper")
+    const mergerTag = screen.getByText("(changed by merger)")
+    expect(mergerTag.getAttribute("data-wt-changed-by")).toBe("merger")
+    expect(document.querySelectorAll("[data-wt-changed-by]")).toHaveLength(2)
+  })
+
+  it("shows No proposal yet reason when message is empty and keeps CommitMessageBox editable (WS-REV-03, M3-8)", async () =>
+  {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({
+      ...f.getDraft(),
+      message: "",
+      proposalReason: "the worker stopped before proposing a commit message",
+    })
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} reviewOnly
+      onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    await screen.findByLabelText("Include a.txt")
+    const notice = screen.getByText("No proposal yet: the worker stopped before proposing a commit message")
+    expect(notice.getAttribute("data-wt-proposal-reason")).not.toBeNull()
+    const box = screen.getByRole("textbox", { name: "Commit message" })
+    expect(box).not.toBeDisabled()
+    fireEvent.change(box, { target: { value: "[app] Person typed message" } })
+    await waitFor(() => expect(screen.queryByText(/No proposal yet:/)).toBeNull())
+  })
+
+  it("renders a read-only landed review with published revisions and approved message and no edit or publish controls (WS-RES-03, U47)", async () =>
+  {
+    const f = CommitPaneTest.fixture()
+    f.setDraft({
+      ...f.getDraft(),
+      message: "[App] Approved landed message",
+      phase: { kind: "done", revision: "r42", output: "Committed revision 42.", finishedAt: 1_700_000_000_000 },
+      selection: { snapshotId: "s1", paths: ["Q:/app/a.txt"] },
+      published: [{ scopeRoot: "Q:/app", revision: "r42", paths: ["/a.txt"] }],
+    })
+    const onClose = vi.fn()
+    render(<CommitPane sessionId="session" item={f.item} ports={f.ports} readOnly reviewOnly
+      onClose={onClose} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+    const messageEl = await screen.findByText("[App] Approved landed message")
+    expect(messageEl.getAttribute("data-wt-readonly-message")).not.toBeNull()
+    expect(screen.getByText(/Q:\/app: r42/)).toBeInTheDocument()
+    expect(screen.getByText("Q:/app/a.txt")).toBeInTheDocument()
+    expect(screen.queryByRole("textbox")).toBeNull()
+    expect(screen.queryByRole("button", { name: /Commit files/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Publish/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Cancel review/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Reload/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Revert selected/i })).toBeNull()
+    expect(screen.queryByRole("button", { name: /Open in Tortoise/i })).toBeNull()
+    expect(f.ports.versioning.commitFiles).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole("button", { name: "Close view" }))
+    expect(onClose).toHaveBeenCalledTimes(1)
   })
 })

@@ -17,6 +17,7 @@ describe("app-client-ui/renderer/panels/terminal/toolbar/sessionToolbarModel", (
     expect(ids(of("manage"))).not.toEqual(expect.arrayContaining(["session.finish"]))
     expect(ids(of("manage"))).not.toContain("session.setColor")
     expect(ids(of("manage"))).not.toContain("tab.close")
+    // Draft is a toolbar button of its own, so Show leaves it out.
     expect(ids(of("show"))).toEqual(["session.showTodos", "session.showProcesses"])
     expect(menus.flatMap((menu) => ids(menu.descriptors))).not.toEqual(expect.arrayContaining(["session.commitGit"]))
     expect(menus.flatMap((menu) => ids(menu.descriptors))).not.toContain("session.commitSvn")
@@ -84,5 +85,74 @@ describe("app-client-ui/renderer/panels/terminal/toolbar/sessionToolbarModel", (
       ["docs/architecture", ["a.md"]],
     ])
     expect(menu.referenced.map((row) => row.title)).toEqual([".aidocs/research/r.md"])
+  })
+
+  it("formats active and degraded waits across all 5 trigger kinds and returns null when empty", () =>
+  {
+    expect(SessionToolbarModel.waitsOf(null)).toBeNull()
+    expect(SessionToolbarModel.waitsOf({})).toBeNull()
+    expect(SessionToolbarModel.waitsOf({ waits: [] })).toBeNull()
+
+    const now = 1_700_000_000_000
+    const view = SessionToolbarModel.waitsOf({
+      waits: [
+        {
+          id: "w1",
+          sessionId: "s1",
+          trigger: { kind: "ticket", url: "https://t/o/r/issues/2", ref: { tracker: "t1", project: "o/r", ticket: "2" }, displayRef: "o/r#2" },
+          note: "re-run checks",
+          createdAt: now,
+          expiresAt: now + 100_000,
+          status: "active",
+        },
+        {
+          id: "w2",
+          sessionId: "s1",
+          trigger: { kind: "session", watchedSessionId: "abcdef12-3456-7890", onEnd: true, onStates: ["completed"] },
+          createdAt: now,
+          expiresAt: now + 100_000,
+          status: "active",
+        },
+        {
+          id: "w3",
+          sessionId: "s1",
+          trigger: { kind: "svn-rev", url: "http://svn.local/svn/apps/Jamat", afterRevision: 2770 },
+          createdAt: now,
+          expiresAt: now + 100_000,
+          status: "degraded",
+          lastError: "E170000: URL not found",
+        },
+        {
+          id: "w4",
+          sessionId: "s1",
+          trigger: { kind: "plan", path: "Q:/proj/.aidocs/plans/p1.md", items: ["U1", "U2"] },
+          createdAt: now,
+          expiresAt: now + 100_000,
+          status: "active",
+        },
+        {
+          id: "w5",
+          sessionId: "s1",
+          trigger: { kind: "timer", mode: "every", nextAt: now + 15 * 60_000, intervalMs: 30 * 60_000, attempt: 3, maxAttempts: 30 },
+          createdAt: now,
+          expiresAt: now + 100_000,
+          status: "active",
+        },
+      ],
+    }, now)
+    expect(view).not.toBeNull()
+    expect(view!.count).toBe(5)
+    expect(view!.degraded).toBe(true)
+    expect(view!.items.map((item) => item.label)).toEqual([
+      "Ticket: o/r#2",
+      "Session: abcdef12 (end, completed)",
+      "SVN: apps/Jamat (> r2770)",
+      "Plan: p1.md (U1, U2)",
+      "Timer: every 30m (3/30)",
+    ])
+    expect(view!.items[2]?.degraded).toBe(true)
+    expect(view!.items[2]?.error).toBe("E170000: URL not found")
+    expect(view!.items[4]?.isTimer).toBe(true)
+    expect(view!.items[4]?.detail).toContain("next in 15m")
   })
 })

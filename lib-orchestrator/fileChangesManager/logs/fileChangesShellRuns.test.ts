@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { FileChangesShellRuns } from './fileChangesShellRuns'
+import { FileChangesShellRuns, type FileChangesShellMatch } from './fileChangesShellRuns'
 
 describe('lib-orchestrator/fileChangesManager/logs/fileChangesShellRuns', () => {
   const run = (command: string) => ({ command, startedAt: 1_000, endedAt: 2_000 })
-  const named = (command: string, path: string, directory = false) =>
-    new FileChangesShellRuns([run(command)]).named(path, ['Q:/Project', 'Q:/'], directory).length === 1
+  const named = (command: string, path: string, match: FileChangesShellMatch = 'file') =>
+    new FileChangesShellRuns([run(command)]).named(path, ['Q:/Project', 'Q:/'], match).length === 1
 
   it('finds a path written absolutely, in Git Bash form, or relative to a base', () => {
     expect(named('sed -i s/a/b/ Q:\\Project\\src\\a.ts', 'Q:/Project/src/a.ts')).toBe(true)
@@ -21,9 +21,13 @@ describe('lib-orchestrator/fileChangesManager/logs/fileChangesShellRuns', () => 
     expect(named('cat src/a.ts.', 'Q:/Project/src/a.ts')).toBe(true)
   })
 
-  it('takes a directory when a command names a path inside it', () => {
-    expect(named('mkdir -p fresh/inner && cat > fresh/inner/x.ts', 'Q:/Project/fresh', true)).toBe(true)
-    expect(named('cat > fresh/inner/x.ts', 'Q:/Project/fresh', false)).toBe(false)
+  it('matches subtree paths for unexpanded directories and exact directory names without matching sibling children', () => {
+    expect(named('mkdir -p fresh/inner && cat > fresh/inner/x.ts', 'Q:/Project/fresh', 'subtree')).toBe(true)
+    expect(named('cat > fresh/inner/x.ts', 'Q:/Project/fresh', 'file')).toBe(false)
+    expect(named('node build.mjs gen/', 'Q:/Project/gen', 'directory')).toBe(true)
+    expect(named('node build.mjs "gen/" --out', 'Q:/Project/gen', 'directory')).toBe(true)
+    expect(named('cd Q:/Project/AppUi && pnpm build', 'Q:/Project/AppUi', 'directory')).toBe(true)
+    expect(named('T=Q:/Project/.aidocs/temp/run/out && ls .aidocs/temp/build.log', 'Q:/Project/.aidocs', 'directory')).toBe(false)
   })
 
   it('takes a time inside the run, with the slack on both ends', () => {

@@ -8,11 +8,15 @@ import type {
   RuntimeSessionInfo,
 } from '../wire/hostWire.js'
 import { ProcessStartIdentity } from '../shared/processStartIdentity.js'
-import { TerminalDescendants, type TerminalDescendant } from './terminalDescendants.js'
 import { TerminalProjection } from './terminalProjection.js'
 import { TerminalLaunchError } from './terminalLaunchError.js'
 import { TerminalStopRefusal } from './terminalStopRefusal.js'
 import type { TerminalExit, TerminalInstanceEvent } from './terminal.types.js'
+import {
+  WindowsJobRunner,
+  type WindowsJobDrainEvent,
+  type WindowsJobOwner,
+} from './windowsJobRunner.js'
 
 export class TerminalInstance {
   /**
@@ -30,39 +34,55 @@ export class TerminalInstance {
   private static readonly gracefulStopMsConst = 250
   private static readonly killConfirmMsConst = 2_000
   private static readonly hardKillConfirmMsConst = 3_000
+  private static readonly jobTerminateTimeoutMsConst = 3_000
+  private static readonly jobSettleTimeoutMsConst = 500
   /**
    * How long a spawn has to expose a start identity before it is killed and refused. A process that
    * exits inside it is not refused: see `ready`.
    *
    * It is long because the answer is a real query about a real process - on Windows a PowerShell
-   * one - and short because whoever asked for the session is waiting on it: a `sessions.create`
-   * that never answers is worse than one that says the spawn did not come up.
+   * one for interactive terminals - and short because whoever asked for the session is waiting on
+   * it: a `sessions.create` that never answers is worse than one that says the spawn did not come up.
    */
   private static readonly readyDeadlineMsConst = 5_000
   /** Between two probes. Small enough not to be felt, large enough not to spin the loop. */
   private static readonly readyPollMsConst = 25
-  private readonly process: pty.IPty
+  readonly runtimeSessionId: string
+  readonly generation: number
+  readonly outputEpoch: number
+  readonly projection: TerminalProjection
+  private readonly launch: RuntimeLaunchSpec
+  private readonly onEvent: (event: TerminalInstanceEvent) => void
+  private readonly useWindowsJob: boolean
+  private process: pty.IPty | null = null
   private readonly subscriptions: Array<{ dispose(): void }> = []
   private readonly exited: Promise<void>
   private resolveExit: () => void = () => {}
   private aliveValue = true
+  private disposed = false
   private stopping: Promise<void> | null = null
-  private descendantFailure: string | null = null
-  private readonly stopDescendants: boolean
-  private descendants: TerminalDescendant[] = []
+  private jobOwner: WindowsJobOwner | null = null
+  private managedPid: number | null = null
+  private jobDrained = false
+  private jobFailure: string | null = null
+  private jobTerminateFailedOnce = false
   private released = false
   private processStartedAtValue: number | null = null
   private exitValue: TerminalExit | null = null
-  readonly projection: TerminalProjection
 
   constructor(
-    readonly runtimeSessionId: string,
-    readonly generation: number,
-    readonly outputEpoch: number,
+    runtimeSessionId: string,
+    generation: number,
+    outputEpoch: number,
     launch: RuntimeLaunchSpec,
-    private readonly onEvent: (event: TerminalInstanceEvent) => void,
+    onEvent: (event: TerminalInstanceEvent) => void,
   ) {
-    this.stopDescendants = launch.stopDescendants === true
+    this.runtimeSessionId = runtimeSessionId
+    this.generation = generation
+    this.outputEpoch = outputEpoch
+    this.launch = launch
+    this.onEvent = onEvent
+    this.useWindowsJob = process.platform === 'win32' && launch.stopDescendants === true
     this.exited = new Promise((resolveExit) => {
       this.resolveExit = resolveExit
     })
@@ -73,18 +93,9 @@ export class TerminalInstance {
       launch.cols,
       launch.rows,
     )
-    // launch.env is the complete final child environment; nothing of this process leaks into it.
-    try {
-      this.process = spawn(launch.command, launch.args, TerminalInstance.ptyOptionsOf(launch))
-    } catch (error) {
-      this.projection.dispose()
-      throw new TerminalLaunchError(
-        `could not spawn ${launch.command}: ${TerminalLaunchError.describe(error)}`,
-        error,
-      )
-    }
-    this.subscriptions.push(this.process.onData((data) => this.onData(data)))
-    this.subscriptions.push(this.process.onExit(({ exitCode }) => this.onExit(exitCode)))
+    // Interactive terminals and non-Windows runs spawn directly; Windows managed runs prepare the
+    // Job Object runner and control pipe asynchronously inside ready().
+    if (!this.useWindowsJob) this.spawnPty(launch)
   }
 
   /**
@@ -97,7 +108,7 @@ export class TerminalInstance {
   }
 
   get pid(): number {
-    return this.process.pid
+    return this.managedPid ?? this.process?.pid ?? 0
   }
 
   get alive(): boolean {
@@ -121,13 +132,18 @@ export class TerminalInstance {
    * Only a process still running without a provable identity is killed and refused.
    */
   async ready(): Promise<void> {
+    if (this.useWindowsJob) {
+      await this.readyWindowsJob()
+      return
+    }
     const deadline = Date.now() + TerminalInstance.readyDeadlineMsConst
     let reason = 'PTY process ID is not assigned'
     while (this.aliveValue && Date.now() < deadline) {
-      if (this.process.pid > 0) {
+      const pid = this.process?.pid ?? 0
+      if (pid > 0) {
         // probeAsync, not probe: on Windows the query is a PowerShell process, and the synchronous
         // form blocks the loop for 200-400 ms per attempt while sessions.create waits on this.
-        const identity = await ProcessStartIdentity.probeAsync(this.process.pid)
+        const identity = await ProcessStartIdentity.probeAsync(pid)
         if (identity.state === 'alive') {
           this.processStartedAtValue = identity.processStartedAt
           return
@@ -144,12 +160,12 @@ export class TerminalInstance {
   }
 
   write(data: string): void {
-    if (!this.aliveValue) return
+    if (!this.aliveValue || this.process === null) return
     this.process.write(data)
   }
 
   resize(cols: number, rows: number): void {
-    if (!this.aliveValue) return
+    if (!this.aliveValue || this.process === null) return
     this.projection.resize(cols, rows)
     const snapshot = this.info(Date.now())
     try { this.process.resize(snapshot.cols, snapshot.rows) }
@@ -168,31 +184,74 @@ export class TerminalInstance {
     return this.stopping
   }
 
+  private async readyWindowsJob(): Promise<void> {
+    if (this.disposed) throw new TerminalLaunchError('Terminal was disposed before launch')
+    const owner = await WindowsJobRunner.createOwner(this.launch, {
+      onDrain: (event) => this.onJobDrain(event),
+    })
+    if (this.disposed) {
+      owner.dispose()
+      throw new TerminalLaunchError('Terminal was disposed before launch')
+    }
+    this.jobOwner = owner
+    try {
+      this.spawnPty(owner.wrapperLaunch)
+    } catch (error) {
+      owner.dispose()
+      this.jobOwner = null
+      throw error
+    }
+    try {
+      const started = await owner.awaitStarted(TerminalInstance.readyDeadlineMsConst)
+      this.managedPid = started.pid
+      this.processStartedAtValue = started.startedAt
+    } catch (error) {
+      this.release()
+      owner.dispose()
+      this.jobOwner = null
+      throw error instanceof TerminalLaunchError
+        ? error
+        : new TerminalLaunchError(error instanceof Error ? error.message : String(error), error)
+    }
+  }
+
+  private spawnPty(launch: RuntimeLaunchSpec): void {
+    // launch.env is the complete final child environment; nothing of this process leaks into it.
+    let child: pty.IPty
+    try {
+      child = spawn(launch.command, launch.args, TerminalInstance.ptyOptionsOf(launch))
+    } catch (error) {
+      this.projection.dispose()
+      throw new TerminalLaunchError(
+        `could not spawn ${launch.command}: ${TerminalLaunchError.describe(error)}`,
+        error,
+      )
+    }
+    this.process = child
+    this.subscriptions.push(child.onData((data) => this.onData(data)))
+    this.subscriptions.push(child.onExit(({ exitCode }) => this.onExit(exitCode)))
+  }
+
+  private onJobDrain(event: WindowsJobDrainEvent): void {
+    if (event.drained) {
+      this.jobDrained = true
+      this.jobFailure = null
+    } else {
+      this.jobDrained = false
+      this.jobFailure = event.error
+        ?? `Managed job for PID ${this.pid} failed to confirm all child processes exited; stop them, then confirm the stop manually`
+    }
+  }
+
   private async stopCurrent(confirmExternalStop: boolean): Promise<void> {
-    if (!this.aliveValue) {
-      await TerminalInstance.stopDescendants(this.descendants)
-      if (confirmExternalStop) this.descendantFailure = null
-      if (this.descendantFailure !== null) throw new TerminalStopRefusal(this.descendantFailure)
-      this.descendants = []
+    if (this.useWindowsJob) {
+      await this.stopWindowsJob(confirmExternalStop)
       return
     }
-    // A shell can exit on the first Ctrl+C and orphan children before CIM sees their parent.
-    const captured = await (this.stopDescendants ? TerminalDescendants.capture(this.pid, this.processStartedAtValue)
-      .then((children) => ({ children, error: null }), (error: unknown) => ({ children: [] as TerminalDescendant[], error }))
-      : Promise.resolve({ children: [] as TerminalDescendant[], error: null }))
-    this.descendants = [...new Map([...this.descendants, ...captured.children].map((child) => [`${child.pid}:${child.startedAt}`, child])).values()]
-    if (captured.error !== null) {
-      // Kept only when the root ended during the inspection: a live root keeps its tree readable, and is not interrupted here.
-      this.descendantFailure = this.aliveValue ? null
-        : `Terminal root PID ${this.pid} ended during its descendant inspection, so its child processes cannot be proven stopped: `
-          + `${String(captured.error)}; stop them, then confirm the stop manually`
-      throw new TerminalStopRefusal(this.descendantFailure
-        ?? `Terminal descendant inspection failed for root PID ${this.pid}; retry Stop: ${String(captured.error)}`)
-    }
-    this.descendantFailure = null
-    try { this.process.write('\x03') } catch {}
+    if (!this.aliveValue) return
+    try { this.process?.write('\x03') } catch {}
     await TerminalInstance.sleep(50)
-    try { this.process.write('\x03') } catch {}
+    try { this.process?.write('\x03') } catch {}
     await this.awaitExit(TerminalInstance.gracefulStopMsConst)
     if (this.aliveValue) {
       this.release()
@@ -202,14 +261,89 @@ export class TerminalInstance {
       this.hardKill()
       await this.awaitExit(TerminalInstance.hardKillConfirmMsConst)
     }
-    if (this.descendants.length > 0) await TerminalInstance.stopDescendants(this.descendants)
-    if (this.descendantFailure !== null) throw new TerminalStopRefusal(this.descendantFailure)
-    this.descendants = []
   }
 
-  private static async stopDescendants(children: readonly TerminalDescendant[]): Promise<void> {
-    try { await TerminalDescendants.stop(children) }
-    catch (error) { throw new TerminalStopRefusal(`Owned child processes did not stop; retry Stop: ${error instanceof Error ? error.message : String(error)}`) }
+  private async stopWindowsJob(confirmExternalStop: boolean): Promise<void> {
+    if (!this.aliveValue) {
+      if (this.jobOwner !== null)
+        await this.jobOwner.awaitSettled(TerminalInstance.jobSettleTimeoutMsConst)
+      if (this.jobDrained || this.jobOwner?.drained === true) {
+        this.jobDrained = true
+        this.jobFailure = null
+        return
+      }
+      this.jobFailure ??= this.jobOwner?.drainFailure
+        ?? `Managed job owner for PID ${this.pid} exited without confirming all child processes stopped; stop any remaining processes, then confirm the stop manually`
+      if (confirmExternalStop) {
+        this.jobFailure = null
+        this.jobDrained = true
+        return
+      }
+      throw new TerminalStopRefusal(this.jobFailure)
+    }
+
+    if (this.jobOwner === null) {
+      this.aliveValue = false
+      this.resolveExit()
+      return
+    }
+
+    if (!this.jobTerminateFailedOnce) {
+      try { this.process?.write('\x03') } catch {}
+      await TerminalInstance.sleep(50)
+      try { this.process?.write('\x03') } catch {}
+      await this.awaitExit(TerminalInstance.gracefulStopMsConst)
+      if (!this.aliveValue) {
+        await this.jobOwner.awaitSettled(TerminalInstance.jobSettleTimeoutMsConst)
+        if (this.jobDrained || this.jobOwner.drained) {
+          this.jobDrained = true
+          this.jobFailure = null
+          return
+        }
+        this.jobFailure ??= this.jobOwner.drainFailure
+          ?? `Managed job owner for PID ${this.pid} exited without confirming all child processes stopped; stop any remaining processes, then confirm the stop manually`
+        throw new TerminalStopRefusal(this.jobFailure)
+      }
+    }
+
+    const result = await this.jobOwner.terminate(TerminalInstance.jobTerminateTimeoutMsConst)
+    if (result.ok) {
+      this.jobDrained = true
+      this.jobFailure = null
+      this.jobTerminateFailedOnce = false
+      await this.awaitExit(TerminalInstance.killConfirmMsConst)
+      if (this.aliveValue) {
+        this.release()
+        await this.awaitExit(TerminalInstance.killConfirmMsConst)
+      }
+      if (this.aliveValue) {
+        this.hardKill()
+        await this.awaitExit(TerminalInstance.hardKillConfirmMsConst)
+      }
+      return
+    }
+
+    if (!result.unproven) {
+      // Wrapper is still alive holding the Job Object handle; keep it open so a retry Stop can re-check or kill.
+      this.jobTerminateFailedOnce = true
+      const detail = result.error ?? `active processes remain (${result.activeProcesses})`
+      throw new TerminalStopRefusal(`Managed job processes did not stop; retry Stop: ${detail}`)
+    }
+
+    // Wrapper disconnected or timed out before proving ActiveProcesses == 0: close the control pipe
+    // and kill the wrapper to trigger KILL_ON_JOB_CLOSE, but never count unproven termination as success.
+    this.jobOwner.dispose()
+    this.jobOwner = null
+    this.jobDrained = false
+    this.release()
+    await this.awaitExit(TerminalInstance.killConfirmMsConst)
+    if (this.aliveValue) {
+      this.hardKill()
+      await this.awaitExit(TerminalInstance.hardKillConfirmMsConst)
+    }
+    this.jobFailure = `Managed job termination could not be confirmed for PID ${this.pid}: `
+      + `${result.error ?? 'unknown failure'}; stop any remaining processes, then confirm the stop manually`
+    throw new TerminalStopRefusal(this.jobFailure)
   }
 
   info(startedAt: number): RuntimeSessionInfo {
@@ -234,7 +368,10 @@ export class TerminalInstance {
   }
 
   dispose(): void {
+    this.disposed = true
     this.release()
+    this.jobOwner?.dispose()
+    this.jobOwner = null
     this.aliveValue = false
     this.resolveExit()
     for (const subscription of this.subscriptions.splice(0))
@@ -251,7 +388,7 @@ export class TerminalInstance {
    * pseudoconsole is never sent.
    */
   private release(): void {
-    if (this.released) return
+    if (this.released || this.process === null) return
     this.released = true
     try { this.process.kill() } catch {}
   }
@@ -260,9 +397,8 @@ export class TerminalInstance {
     return Promise.race([this.exited, TerminalInstance.sleep(budgetMs)])
   }
 
-  // Descendants of managed runs are killed separately against captured process identities.
   private hardKill(): void {
-    const pid = this.process.pid
+    const pid = this.process?.pid ?? 0
     if (pid <= 0) return
     if (process.platform === 'win32')
       execFile('taskkill', ['/PID', String(pid), '/F'], { windowsHide: true }, () => undefined)

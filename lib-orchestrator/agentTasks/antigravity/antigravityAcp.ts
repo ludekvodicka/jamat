@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
 import { z } from 'zod'
 import { ErrorText } from '../../shared/errorText'
 import { JsonShape } from '../../shared/jsonShape'
@@ -200,6 +201,12 @@ export class AntigravityAcp {
     return { protocolVersion: initialize.protocolVersion, cliVersion: initialize.agentInfo?.version ?? null }
   }
 
+  /** Whether a `session/fork` ACP error means the source conversation does not exist on disk. */
+  static isMissingForkError(error: unknown): boolean {
+    if (!(error instanceof JsonRpcError) || error.code === AntigravityAcp.authRequiredCodeConst) return false
+    return /not found|does not exist|no such|no conversation|missing|unknown (?:session|conversation)|failed to load/i.test(error.message)
+  }
+
   /** Forks a stored conversation over an initialized ACP connection (`session/fork`, D6, D7). */
   static async forkRpc(
     rpc: JsonRpcLines,
@@ -249,8 +256,21 @@ export class AntigravityAcp {
           this.replaying = false
         }
       } else if (mode === 'fork') {
-        const forked = await AntigravityAcp.forkRpc(this.rpc, { sessionId: conversation.nativeSessionId, cwd: spec.cwd, mcpServers })
-        opened = forked.raw
+        try {
+          const raw = await this.rpc.request('session/fork', { sessionId: conversation.nativeSessionId, cwd: spec.cwd, mcpServers })
+          opened = AntigravityAcp.read(AntigravityAcp.sessionConst, raw, 'session/fork') && raw
+        } catch (error) {
+          if (AntigravityAcp.isMissingForkError(error)) {
+            this.stopping = true
+            this.rpc.close()
+            void this.options.server.stop(0)
+            sink.forkMissing(ErrorText.of(error))
+            return
+          }
+          if (error instanceof JsonRpcError && error.code === AntigravityAcp.authRequiredCodeConst)
+            throw new AntigravityAcpFailure('login-missing', ErrorText.of(error))
+          throw error instanceof AntigravityAcpFailure ? error : new AntigravityAcpFailure('driver-crashed', ErrorText.of(error))
+        }
       } else throw new Error(`Unknown conversation mode: ${JSON.stringify(mode satisfies never)}`)
       const session = AntigravityAcp.read(AntigravityAcp.sessionConst, opened, 'the session')
       this.sessionId = session.sessionId
@@ -362,8 +382,16 @@ export class AntigravityAcp {
   }
 
   private canceledAfterAbort(status: 'completed' | 'failed', update: Record<string, unknown>): boolean {
-    return status === 'failed' && this.turnAborted
-      && (update.rawOutput === undefined || update.rawOutput === null || update.rawOutput === '')
+    if (status !== 'failed' || !this.turnAborted) return false
+    const raw = update.rawOutput
+    if (raw === undefined || raw === null || raw === '') return true
+    if (typeof raw === 'string') return /cancel|abort|reject|denied/i.test(raw)
+    const record = JsonShape.record(raw)
+    if (record === null) return false
+    const keys = Object.keys(record)
+    if (keys.length === 0) return true
+    const text = [record.error, record.message, record.reason].find((value): value is string => typeof value === 'string')
+    return text !== undefined && /cancel|abort|reject|denied/i.test(text)
   }
 
   private async verifyDecision(decisionLog: string, toolCallId: string, name: string): Promise<void> {
@@ -373,8 +401,11 @@ export class AntigravityAcp {
     if (text === null)
       return this.refuse('policy-unenforceable', `agy ran ${name} without a readable Jamat policy decision log; the task was stopped`)
     const decided = AntigravityPolicyHook.decisionsOf(text)
-    if (!decided.has(toolCallId))
+    const entry = decided.get(toolCallId)
+    if (entry === undefined)
       return this.refuse('policy-unenforceable', `agy ran ${name} without a Jamat policy decision; the task was stopped`)
+    if (entry.decision === 'deny' && (entry.tool === 'write_file' || entry.tool === 'edit_file') && entry.path !== undefined)
+      this.options.sink.event({ kind: 'write-refused', path: entry.path })
   }
 
   private async permission(params: unknown): Promise<unknown> {
@@ -387,6 +418,12 @@ export class AntigravityAcp {
       { name, kind: call.kind ?? 'other', rawInput: call.rawInput, args: call.args, locations: call.locations },
       this.options.run.spec.cwd,
     )
+    if (rule === 'reject' && (call.kind === 'edit' || name === 'write_file' || name === 'edit_file')) {
+      const target = AntigravityAcp.pathOf(call.rawInput) ?? AntigravityAcp.pathOf(call.args)
+      const paths = target !== null ? [resolve(this.options.run.spec.cwd, target)]
+        : (call.locations ?? []).flatMap((one) => typeof one.path === 'string' && one.path !== '' ? [resolve(this.options.run.spec.cwd, one.path)] : [])
+      for (const path of paths) this.options.sink.event({ kind: 'write-refused', path })
+    }
     let allow: boolean
     if (rule === 'allow') allow = true
     else if (rule === 'reject') allow = false

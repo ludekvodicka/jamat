@@ -12,6 +12,15 @@ import "./projectTodosPanel.css"
  * chips; `sidebar` is the narrow File Tools tab with a category list instead. Callers key it by
  * session, so another session is another controller.
  */
+export class ProjectTodosCaret
+{
+  /** Whether `element` (the focused one) is inside the todo list of a split, not the File Tools tab. */
+  static within(element: Element | null): boolean
+  {
+    return (element?.closest(".project-todos--pane") ?? null) !== null
+  }
+}
+
 export function ProjectTodosPanel(props: {
   sessionId: string
   ports: ProjectTodosPorts

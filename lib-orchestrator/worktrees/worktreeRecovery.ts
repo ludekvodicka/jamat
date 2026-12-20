@@ -4,6 +4,7 @@ import { ErrorText } from '../shared/errorText'
 import type { SessionRecord } from '../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../sessionManager/worktreeSessionRecords'
 import type { SvnStepJournalEntry } from './worktreeState'
+import { WaitHelperLink } from './finish/waitHelperLink'
 
 export interface WorktreeRecoveryDeps {
   records: SessionRecordsStore
@@ -36,6 +37,9 @@ export class WorktreeRecovery {
     if (state?.execution !== undefined && record.svnAction?.kind !== 'update-main') return state.journal.filter((entry) => {
       if (entry.recovered === 'not-landed') return false
       if (entry.endedAt === undefined) return true
+      // A settled wait (auth, svn-failed, partially-landed, changed-outside, ...) already judged an ended failed commit;
+      // an ok commit at `verifying` still needs evidence/receipt recovery.
+      if (state.phase === 'waiting' && state.wait?.kind !== 'locked' && !(state.step === 'verifying' && entry.outcome === 'ok')) return false
       if (entry.kind !== 'commit' || state.step !== 'committing' && state.step !== 'verifying') return false
       const root = state.execution!.roots?.[state.execution!.rootCursor]
       const stepId = `${state.actionId}-commit-${root?.own || '.'}`
@@ -108,11 +112,17 @@ export class WorktreeRecovery {
         if (held) this.held.set(record.sessionId, { at: this.deps.now(), runs: pending.map((entry) => entry.runId) })
         const reason = held ? `The interrupted SVN step is not recovered yet: ${ErrorText.of(error)}` : `Worktree recovery failed: ${ErrorText.of(error)}`
         const kind = held ? 'locked' : 'svn-failed'
-        await this.deps.records.update(record.sessionId, (latest) => ({ ...latest,
-          svnAction: latest.svnAction === undefined ? undefined : { ...latest.svnAction, needs: { kind, reason, at: this.deps.now() } },
-          // An UPDATE of the main copy waits on its own action; the Finish that landed before it stays as it ended.
-          worktreeLifecycle: latest.worktreeLifecycle === undefined || latest.svnAction?.kind === 'update-main' ? latest.worktreeLifecycle : { ...latest.worktreeLifecycle,
-            version: latest.worktreeLifecycle.version + 1, phase: 'waiting', wait: { kind, reason, at: this.deps.now() } } }))
+        await this.deps.records.update(record.sessionId, (latest) => {
+          const at = this.deps.now()
+          const helperLive = (id: string) => WaitHelperLink.isLive(this.deps.records, id)
+          const updated: SessionRecord = { ...latest,
+            svnAction: latest.svnAction === undefined ? undefined : { ...latest.svnAction, needs: { kind, reason, at } },
+            // An UPDATE of the main copy waits on its own action; the Finish that landed before it stays as it ended.
+            worktreeLifecycle: latest.worktreeLifecycle === undefined || latest.svnAction?.kind === 'update-main' ? latest.worktreeLifecycle
+              : WaitHelperLink.relinkLifecycle(latest.worktreeLifecycle, { ...latest.worktreeLifecycle,
+                version: latest.worktreeLifecycle.version + 1, phase: 'waiting', wait: { kind, reason, at } }, helperLive) }
+          return WaitHelperLink.relinkUpdateAction(latest, updated, helperLive)
+        })
         this.deps.report(`Session ${record.sessionId}: ${reason}`)
       }
     }

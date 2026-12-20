@@ -31,6 +31,8 @@ export interface TicketGroup {
   depth: WorkDepth
   /** Work spec fields an explicit open named for its one session; never written to the ticket. */
   overrides?: WorkSpec
+  /** Calling session that ran `tickets.open` for this one launch; consumed at launch like `overrides`. */
+  parentSessionId?: string
   /**
    * The pre-actions of an explicit open, in order; present only while one runs or after it. A retry of
    * an open that stopped before `session` keeps them, and the launch skips an assignment already made.
@@ -103,7 +105,7 @@ export const ticketGroupSchema: z.ZodType<TicketGroup, unknown> = z.object({
   members: z.array(z.object({ ref, displayRef: z.string(), url: z.string(), number: z.number().int().nullable(), title: z.string() })).min(1),
   level: z.enum(['implement', 'plan', 'plan-coop', 'plan-coop-deep']),
   workStage: z.enum(['plan', 'plan-coop', 'implement']).optional(), depth: z.enum(['standard', 'deep']).optional(),
-  overrides: workSpec.optional(), openSteps: z.array(z.enum(['resolved', 'assigned', 'session', 'prompt'])).optional(),
+  overrides: workSpec.optional(), parentSessionId: z.string().min(1).optional(), openSteps: z.array(z.enum(['resolved', 'assigned', 'session', 'prompt'])).optional(),
   mode: z.enum(['wc', 'wt']),
   position: z.number().int().nonnegative(), after: z.array(z.string()), origin: z.enum(['manual', 'triage']),
   proposalGroup: z.string().optional(), stage: z.enum(['accepted', 'work']), confirmed: z.array(z.string()),

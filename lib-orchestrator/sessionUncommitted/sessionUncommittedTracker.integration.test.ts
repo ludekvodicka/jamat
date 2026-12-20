@@ -105,7 +105,7 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('li
         sessions: {},
         counts: { s1: { files: 0, outsideAidocs: 0 }, s2: { files: 0, outsideAidocs: 0 } },
       })
-      expect(await tracker.claims('s1')).toEqual({ touched: [], shellRuns: [] })
+      expect(await tracker.claims('s1')).toEqual({ touched: [], uncertain: [], shellRuns: [] })
       await cache.flush()
     } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
   })
@@ -124,7 +124,7 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('li
       })
       appendFileSync(file, `${edit('e2', join(wc, 'b.txt'), 1_000)}\n`)
       writeFileSync(join(wc, 'b.txt'), 'changed\n')
-      expect(await tracker.claims('s1')).toEqual({ touched: [join(wc, 'a.txt'), join(wc, 'b.txt')], shellRuns: [] })
+      expect(await tracker.claims('s1')).toEqual({ touched: [join(wc, 'a.txt'), join(wc, 'b.txt')], uncertain: [], shellRuns: [] })
       await cache.flush()
     } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
   })
@@ -350,14 +350,14 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('li
       const candidates = [candidate('s1', 'native-1', wc)]
       const fresh = trackerOf(root, transcriptsOf(transcripts))
       expect(await fresh.tracker.scan(candidates)).toEqual({ sessions: {}, counts: { s1: { files: 0, outsideAidocs: 0 } } })
-      expect(await fresh.tracker.claims('s1')).toEqual({ touched: [], shellRuns: expect.any(Array) })
+      expect(await fresh.tracker.claims('s1')).toEqual({ touched: [], uncertain: [], shellRuns: expect.any(Array) })
       await fresh.cache.flush()
 
       // A cache saved by an older build may already hold a stale `shell` claim on `app`; the scan settles it.
       const cacheFile = join(root, 'orchestrator-stale', 'session-claims.json')
       const staleCache = new ClaimCache(cacheFile, () => Date.now())
       staleCache.scheduleWrite(() => ({
-        schema: 2,
+        schema: ClaimCache.schemaVersionConst,
         sessions: {
           s1: {
             nativeIds: ['native-1'],
@@ -377,6 +377,7 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('li
       })
       expect(await reloaded.scan(candidates)).toEqual({ sessions: {}, counts: { s1: { files: 0, outsideAidocs: 0 } } })
       expect((await reloaded.claims('s1'))?.touched).toEqual([])
+      expect((await reloaded.claims('s1'))?.uncertain).toEqual([])
       await reloaded.flush()
     } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
   })
@@ -489,6 +490,38 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('li
         expect(lockedAgain.counts).toEqual({ s1: { files: 1, outsideAidocs: 1 } })
         writer.exec('DELETE FROM WC_LOCK')
       } finally { writer.close() }
+      await cache.flush()
+    } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
+  })
+
+  it('splits tool and shell claims in claims() and ignores sibling-subtree files observed in status (#144)', async () => {
+    const { root, wc, transcripts } = await fixture('tracker-uncertain')
+    try {
+      const fileA = join(wc, 'a.txt')
+      const fileB = join(wc, 'b.txt')
+      const foreignPlan = join(wc, '.aidocs', 'plans', '2026-12-14-017e-plan.md')
+      mkdirSync(join(wc, '.aidocs', 'plans'), { recursive: true })
+      const now = Date.now()
+      writeFileSync(fileA, 'tool edit\n')
+      writeFileSync(fileB, 'shell edit\n')
+      writeFileSync(foreignPlan, '# Foreign plan\n')
+      const shellCmd = `sed -i s/b/B/ "${fileB.replace(/\\/g, '/')}" && echo ok > "${wc.replace(/\\/g, '/')}/.aidocs/temp/run/build.log"`
+      const transcript = join(transcripts, 'native-1.jsonl')
+      writeFileSync(transcript, [
+        prompt('work'),
+        edit('e1', fileA, 0),
+        JSON.stringify({ type: 'assistant', timestamp: new Date(now - 1_000).toISOString(), message: { content: [
+          { type: 'tool_use', id: 'sh1', name: 'Bash', input: { command: shellCmd } }] } }),
+        JSON.stringify({ type: 'user', timestamp: new Date(now + 2_000).toISOString(), message: { content: [
+          { type: 'tool_result', tool_use_id: 'sh1', content: 'UNSELECTED: .aidocs/plans/2026-12-14-017e-plan.md' }] } }),
+      ].join('\n') + '\n')
+      const { tracker, cache } = trackerOf(root, transcriptsOf(transcripts))
+      const candidates = [candidate('s1', 'native-1', wc)]
+      await tracker.scan(candidates)
+      tracker.observeStatus(wc, [{ absolutePath: foreignPlan, nodeKind: 'file' }])
+      const result = await tracker.claims('s1')
+      expect(result?.touched).toEqual([fileA])
+      expect(result?.uncertain).toEqual([fileB])
       await cache.flush()
     } finally { await fsPromises.rm(root, { recursive: true, force: true }) }
   })

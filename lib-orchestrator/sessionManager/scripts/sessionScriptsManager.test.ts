@@ -1226,6 +1226,46 @@ describe('lib-orchestrator/sessionManager/scripts/sessionScriptsManager', () => 
 
       expect(runs.map((run) => run.runId)).toEqual(['kept'])
     })
+
+    it('settles a Host-backed setup or before-script run that ended without an exit code, keeping lifecycle, reason and log (WS-CRT-01)', async () => {
+      const context = await harness()
+      await context.store.put(record('p', {
+        life: 'ended',
+        endedAt: 22_000,
+        endedReason: 'setup failed: the setup exited with no exit code',
+        worktree: { kind: 'svn', worktreePath: 'C:\\w\\wt', repositoryRoot: 'C:\\w', branch: 'file:///repo', baseCommit: 'r1' },
+        pendingSetup: { setupSessionId: 'no-code' },
+      }))
+      await context.store.put(install('no-code', {
+        exitCode: undefined,
+        createdAt: 15_000,
+        endedAt: 20_000,
+      }))
+      context.runtimes.set('no-code', {
+        info: { ...dead('no-code', ['installing packages...']).info, exitCode: undefined },
+        rows: ['installing packages...'],
+      })
+
+      expect(await context.manager.settle('no-code')).toBe(true)
+
+      const settled = context.store.get('p')?.scriptRuns?.find((entry) => entry.runId === 'no-code')
+      expect(settled).toMatchObject({
+        runId: 'no-code',
+        outcome: 'failed',
+        reason: 'the setup ended with no exit code',
+        startedAt: 15_000,
+        endedAt: 20_000,
+        log: { state: 'saved' },
+      })
+      expect(settled?.exitCode).toBeUndefined()
+      const scripts = await context.manager.scriptsOf('p', 'no-code')
+      expect(scripts.ok).toBe(true)
+      if (!scripts.ok) throw new Error(scripts.detail)
+      expect(scripts.value.runs[0]).toMatchObject({ runId: 'no-code', state: 'failed', startedAt: 15_000, endedAt: 20_000, log: 'saved' })
+      expect(scripts.value.log?.text).toContain('Exit code: none')
+      expect(scripts.value.log?.text).toContain('the setup ended with no exit code')
+      expect(scripts.value.log?.text).toContain('installing packages...')
+    })
   })
 
   function fail(): never {

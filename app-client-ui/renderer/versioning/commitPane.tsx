@@ -33,7 +33,11 @@ export interface CommitPaneDraftState {
   selectable: number
   message: string
   messageSource?: VersioningCommitDraftDto["messageSource"]
+  messageAt?: VersioningCommitDraftDto["messageAt"]
   messageFindings?: VersioningCommitDraftDto["messageFindings"]
+  proposalReason?: VersioningCommitDraftDto["proposalReason"]
+  identity?: VersioningCommitDraftDto["identity"]
+  stale?: VersioningCommitDraftDto["stale"]
   phase: VersioningCommitPhase | null
   ready: boolean
   hasChanges: boolean
@@ -45,6 +49,8 @@ export function CommitPane(props: {
   item: PanelSplitCommitItem
   ports: CommitPanePorts
   reviewOnly?: boolean
+  /** Read-only review of a landed publication: displays published revisions and approved message with no edit or publish controls (D23, U47). */
+  readOnly?: boolean
   /**
    * False while the pane is not on screen (a hidden tab or another split item). Its working tree is
    * read only while it is shown, and once again when it comes back; 39 hidden panes read `svn status`
@@ -62,6 +68,8 @@ export function CommitPane(props: {
   /** The host holds unsent text of its own, such as repository messages edited inline. */
   unsentText?: boolean
   onReloadEdits?: () => void
+  /** Reloads a stale Finish review draft (D15, U14). */
+  onReloadReview?: () => void
   onClose: () => void
   onOpenChanged: (value: FileViewerChangedOpen) => string | null
   onOpenSeparately: (scopeRoot: string) => void
@@ -70,9 +78,11 @@ export function CommitPane(props: {
 {
   const ports = props.ports
   const shown = props.visible !== false
-  const model = useCommitDraft(props.sessionId, props.item, ports, props.reviewOnly, shown)
+  const isReadOnly = props.readOnly === true
+  const model = useCommitDraft(props.sessionId, props.item, ports, props.reviewOnly || isReadOnly, shown)
   const draft = model.draft
   const draftId = draft?.draftId
+  const doneDraft = draft?.phase.kind === "done"
   // The rows main checks by default, kept per list: a review that named its targets starts with
   // only those checked; the other rows main shows (work below a node-only folder) stay unchecked.
   const checkedByDefault = useRef<{ snapshotId: string; paths: ReadonlySet<string> } | null>(null)
@@ -88,7 +98,7 @@ export function CommitPane(props: {
     }
     return answer
   }, [ports, draftId, model.sync])
-  const working = useWorkingTreeChanges(props.sessionId, read, draft !== null && shown, shown ? draft?.source : undefined, props.item.vcs)
+  const working = useWorkingTreeChanges(props.sessionId, read, draft !== null && shown && !doneDraft && !isReadOnly, shown && !doneDraft && !isReadOnly ? draft?.source : undefined, props.item.vcs)
   useEffect(() => { if (draft !== null) working.select(draft.source) }, [draft?.source])
   const snapshot = draft === null ? null : working.snapshotFor(draft.source)
   const latestSnapshot = useRef(snapshot)
@@ -139,19 +149,32 @@ export function CommitPane(props: {
   const [note, setNote] = useState<string | null>(null)
   /** Whether the commit actions shown after the commit still need the person; null until read. */
   const [actionsUnsettled, setActionsUnsettled] = useState<boolean | null>(null)
-  const [openedAt] = useState(() => Date.now())
+  const [openedAt, setOpenedAt] = useState(() => Date.now())
+  const previousDraftId = useRef<string | undefined>(undefined)
   const [running, setRunning] = useState(false)
   const [commitStartedAt, setCommitStartedAt] = useState<number | null>(null)
   const [opening, setOpening] = useState(false)
   const [externalConfigured, setExternalConfigured] = useState(false)
   const [messageOpen, setMessageOpen] = useState<boolean | null>(null)
-  useEffect(() => { setMessageOpen(null) }, [draftId])
+  const [closeEmpty, setCloseEmpty] = useState(false)
+  useEffect(() =>
+  {
+    setMessageOpen(null)
+    setNote(null)
+    setActionsUnsettled(null)
+    setCloseEmpty(false)
+    if (draftId !== undefined)
+    {
+      if (previousDraftId.current !== undefined && previousDraftId.current !== draftId) setOpenedAt(Date.now())
+      previousDraftId.current = draftId
+    }
+  }, [draftId])
   const settingsRead = useRef(0)
   const mounted = useRef(true)
   useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   const cancelled = draft?.phase.kind === "cancelled"
   const busy = running || draft?.phase.kind === "running" || draft?.externalReview === "running" || cancelled
-  const done = draft?.phase.kind === "done"
+  const done = draft?.phase.kind === "done" || isReadOnly
   const close = useRef(props.onClose)
   close.current = props.onClose
   useEffect(() => { if (cancelled && !props.reviewOnly) close.current() }, [cancelled, draftId, props.reviewOnly])
@@ -175,7 +198,6 @@ export function CommitPane(props: {
   }
   const closeEmptyRef = useRef(closeEmptyReview)
   closeEmptyRef.current = closeEmptyReview
-  const [closeEmpty, setCloseEmpty] = useState(false)
   const reload = async (closeIfEmpty: boolean): Promise<void> =>
   {
     setCloseEmpty(closeIfEmpty)
@@ -199,7 +221,7 @@ export function CommitPane(props: {
   useEffect(() =>
   {
     const completed = draft?.phase
-    if (props.reviewOnly || completed?.kind !== "done" || VersioningCommitReceipts.unresolved(draft).length > 0) return
+    if (props.reviewOnly || isReadOnly || completed?.kind !== "done" || VersioningCommitReceipts.unresolved(draft).length > 0) return
     // A commit action that waits, failed or was skipped stays on screen with its Retry or Run.
     if (ports.commitActions !== undefined && draft?.vcs === "svn" && actionsUnsettled !== false) return
     let disposed = false
@@ -215,7 +237,8 @@ export function CommitPane(props: {
     }).catch((error: unknown) => report(String(error)))
     return () => { disposed = true }
   }, [done, draftId, ports, props.reviewOnly, actionsUnsettled])
-  const canCommit = model.error === null && model.conflict === null && !busy && !done && !working.loading && !working.requiredLoading
+  const stale = draft?.stale === true
+  const canCommit = model.error === null && model.conflict === null && !stale && !busy && !done && !working.loading && !working.requiredLoading
     && working.error === null && working.requiredError === null && snapshot !== null && checked.size > 0 && !!draft?.message.trim()
   const refreshDiffSettings = async (): Promise<void> =>
   {
@@ -382,11 +405,11 @@ export function CommitPane(props: {
     return saved?.epoch ? { draftId: saved.draftId, epoch: saved.epoch, expectedRevision: saved.revision,
       snapshotId: snapshot.snapshotId, fileIds, message: saved.message } : null
   }, [snapshot?.snapshotId, selectedIds, model.reviewSelection])
-  const footerState = useMemo<CommitPaneDraftState>(() => ({ repositories: draft?.repositories, saveRepositoryMessage: model.saveRepositoryMessage, flush: model.flush, checked: JSON.parse(checkedPaths) as string[], selectable: eligible.length, message: draft?.message ?? "", messageSource: draft?.messageSource ?? "unknown", messageFindings: draft?.messageFindings,
+  const footerState = useMemo<CommitPaneDraftState>(() => ({ repositories: draft?.repositories, saveRepositoryMessage: model.saveRepositoryMessage, flush: model.flush, checked: JSON.parse(checkedPaths) as string[], selectable: eligible.length, message: draft?.message ?? "", messageSource: draft?.messageSource ?? "unknown", messageAt: draft?.messageAt, messageFindings: draft?.messageFindings, proposalReason: draft?.proposalReason, identity: draft?.identity, stale: draft?.stale,
     ...(ports.versioning.decideCommit && draft?.epoch ? { review } : {}),
-    phase: phase ?? null, canCommit, hasChanges: (snapshot?.entries.length ?? 0) > 0, ready: draft !== null && snapshot !== null && !busy && !done && !working.loading
+    phase: phase ?? null, canCommit, hasChanges: (snapshot?.entries.length ?? 0) > 0, ready: draft !== null && !stale && snapshot !== null && !busy && !done && !working.loading
       && !working.requiredLoading && working.error === null && working.requiredError === null && model.error === null }),
-  [checkedPaths, eligible.length, draft?.repositories, model.saveRepositoryMessage, model.flush, draft?.message, draft?.messageSource, draft?.messageFindings, draft?.epoch, ports.versioning.decideCommit, review, phase, canCommit, draft !== null, snapshot !== null, snapshot?.entries.length, busy, done, working.loading,
+  [checkedPaths, eligible.length, draft?.repositories, model.saveRepositoryMessage, model.flush, draft?.message, draft?.messageSource, draft?.messageAt, draft?.messageFindings, draft?.proposalReason, draft?.identity, draft?.stale, draft?.epoch, ports.versioning.decideCommit, review, phase, canCommit, stale, draft !== null, snapshot !== null, snapshot?.entries.length, busy, done, working.loading,
     working.requiredLoading, working.error, working.requiredError, model.error])
   useEffect(() => { props.onDraftState?.(footerState) }, [footerState, props.onDraftState])
   const changedMessages = model.conflict === null ? [] : CommitPaneConflict.changedRepositories(model.conflict, model.conflictHeld)
@@ -428,16 +451,16 @@ export function CommitPane(props: {
   const selectionLocked = fixed !== null
   const filesNode = useMemo(() => done ? null : snapshot !== null
     ? <CommitTargetsList snapshot={snapshot} checked={checked} disabled={busy} selectionLocked={selectionLocked} separateMessages={separateMessages}
-      repositoryMessages={props.repositoryMessages} scopeRoot={scopeRoot} scopeTooltip={scopeTooltip}
+      repositoryMessages={props.repositoryMessages} scopeRoot={scopeRoot} scopeTooltip={scopeTooltip} changedBy={draft?.changedBy}
       onMenuOpen={handleMenuOpen} onOpenExternal={externalConfigured ? handleOpenExternal : null}
       onChange={handleCheckedChange} onOpen={handleOpenEntry} onRevert={handleRevertEntry} onOpenSeparately={handleOpenSeparate} />
     : <div className="commit-targets commit-targets--loading" aria-busy="true" />,
-  [done, snapshot, checked, busy, selectionLocked, separateMessages, props.repositoryMessages, scopeRoot, scopeTooltip, externalConfigured,
+  [done, snapshot, checked, busy, selectionLocked, separateMessages, props.repositoryMessages, scopeRoot, scopeTooltip, draft?.changedBy, externalConfigured,
     handleMenuOpen, handleOpenExternal, handleCheckedChange, handleOpenEntry, handleRevertEntry, handleOpenSeparate])
   return <section className="commit-pane" tabIndex={-1} aria-label={`${props.item.vcs.toUpperCase()} commit dialog`}
     onKeyDownCapture={(event) =>
     {
-      if (props.reviewOnly) return
+      if (props.reviewOnly || isReadOnly) return
       if (event.nativeEvent.isComposing || event.repeat || event.altKey || event.ctrlKey || event.metaKey
         || (event.target instanceof Element && event.target.closest("[role=\"menu\"]"))) return
       if (event.key === "Escape")
@@ -455,9 +478,42 @@ export function CommitPane(props: {
     }}>
     {/* While loading or finished the targets bar is absent, so keep the scope line at the top. */}
     {(draft === null || snapshot === null || done) && <strong className="commit-scope" title={scopeTooltip}>{scopeRoot}</strong>}
-    {draft !== null && (separateMessages ? filesNode : <CommitEditorLayout settings={ports.versioning} reportError={ports.reportError} files={filesNode}
+    {draft?.identity !== undefined && <p className="commit-identity" data-wt-review-identity>
+      {`Worktree ${draft.identity.worktree}, attempt ${draft.identity.attempt}, base r${draft.identity.base}, ${selectedCount} ${selectedCount === 1 ? "file" : "files"}`}
+    </p>}
+    {stale && <div className="commit-stale-notice" role="alert" data-wt-review-stale>
+      <p>{draft?.identity !== undefined
+        ? `This review belongs to an older Finish (base r${draft.identity.base}). Publish stays disabled until you reload the review.`
+        : "This review does not match the running Finish. Publish stays disabled until you reload the review."}</p>
+      <button type="button" disabled={busy} onClick={() =>
+      {
+        if (props.onReloadReview !== undefined) props.onReloadReview()
+        else void reload(false)
+      }}>Reload review</button>
+    </div>}
+    {isReadOnly && draft !== null && <div className="commit-readonly" data-wt-review-readonly="">
+      <div className="commit-readonly__section">
+        <strong>Approved message</strong>
+        <pre className="commit-readonly__message" data-wt-readonly-message="">{draft.message}</pre>
+      </div>
+      {draft.repositories !== undefined && draft.repositories.length > 0 && <div className="commit-readonly__section">
+        <strong>Repository messages</strong>
+        {draft.repositories.map((repo) => <div key={`${repo.root}:${repo.repository}`}>
+          <span>{repo.repositoryName}</span>
+          <pre>{repo.message}</pre>
+        </div>)}
+      </div>}
+      {draft.selection !== undefined && draft.selection.paths.length > 0 && <div className="commit-readonly__section">
+        <strong>Reviewed files ({draft.selection.paths.length})</strong>
+        <ul>{draft.selection.paths.map((path) => <li key={path}>{path}</li>)}</ul>
+      </div>}
+    </div>}
+    {!isReadOnly && draft !== null && (separateMessages ? filesNode : <CommitEditorLayout settings={ports.versioning} reportError={ports.reportError} files={filesNode}
       messageCollapsed={!singleMessageOpen}
-      message={<><CommitMessageBox value={draft.message} disabled={busy || done || snapshot === null || working.loading || working.requiredLoading} source={draft.messageSource ?? "unknown"} findings={props.reviewOnly ? draft.messageFindings : undefined} proposed={draft.proposedByAgent && !draft.editedByPerson} reviewOnly={props.reviewOnly} expanded={singleMessageOpen} onExpandedChange={setMessageOpen} onChange={(value) => { if (messageOpen === null) setMessageOpen(true); model.setMessage(value) }} />
+      message={<>{!draft.message.trim() && draft.proposalReason !== undefined && <p role="status" className="commit-proposal-reason" data-wt-proposal-reason>
+        {`No proposal yet: ${draft.proposalReason}`}
+      </p>}
+        <CommitMessageBox value={draft.message} disabled={busy || done || snapshot === null || working.loading || working.requiredLoading} source={draft.messageSource ?? "unknown"} messageAt={draft.messageAt} findings={props.reviewOnly ? draft.messageFindings : undefined} proposed={draft.proposedByAgent && !draft.editedByPerson} reviewOnly={props.reviewOnly} expanded={singleMessageOpen} onExpandedChange={setMessageOpen} onChange={(value) => { if (messageOpen === null) setMessageOpen(true); model.setMessage(value) }} />
         {draft.vcs === "svn" && <CommitActionsList port={ports.commitActions} sessionId={draft.sessionId} scopeRoot={draft.scopeRoot} showProposal={!done}
           disabled={busy || done} refreshKey={`${draft.revision}:${draft.phase.kind}`} onUnsettled={setActionsUnsettled}
           runs={done || draft.externalReview === "closed" ? (run) => run.revisions.some((revision) => draft.published?.some((published) => published.revision === revision) === true)
@@ -489,21 +545,21 @@ export function CommitPane(props: {
       <pre>{receipt.omittedPaths!.join("\n")}</pre>
     </div>)}
     {snapshot?.warnings.map((warning) => <p className="commit-warning" key={warning}>{warning}</p>)}
-    {props.footer !== undefined ? props.footer(footerState) : <div className="commit-actions">
+    {!isReadOnly && props.footer !== undefined ? props.footer(footerState) : <div className="commit-actions">
       <div className="commit-actions-left">
-        {!done && draft !== null && <button type="button" className="commit-submit" disabled={!canCommit} onClick={() => { void run() }}>Commit files</button>}
+        {!done && !isReadOnly && draft !== null && <button type="button" className="commit-submit" disabled={!canCommit} onClick={() => { void run() }}>Commit files</button>}
         <button type="button" disabled={busy} onClick={closeView}>Close view</button>
-        {!done && draft !== null && (ports.versioning.cancelCommit || ports.versioning.decideCommit) && <button type="button" disabled={busy} onClick={() =>
+        {!done && !isReadOnly && draft !== null && (ports.versioning.cancelCommit || ports.versioning.decideCommit) && <button type="button" disabled={busy} onClick={() =>
         {
           void cancelReview().then((refusal) => { setNote(refusal); model.refresh() })
         }}>Cancel review</button>}
       </div>
       <div className="commit-actions-right">
-        {!done && draft !== null && <button type="button" disabled={busy || working.loading} onClick={() => { setNote(null); void reload(true) }}>Reload</button>}
-        {!done && draft !== null && <button type="button" disabled={busy || working.loading || revertible.length === 0}
+        {!done && !isReadOnly && draft !== null && <button type="button" disabled={busy || working.loading} onClick={() => { setNote(null); void reload(true) }}>Reload</button>}
+        {!done && !isReadOnly && draft !== null && <button type="button" disabled={busy || working.loading || revertible.length === 0}
           title="Revert checked modified, missing or deleted files. Added files, folders, moves and conflicts are excluded."
           onClick={() => { void revert(revertible.map((entry) => entry.fileId)) }}>Revert selected ({revertible.length})…</button>}
-        {!done && draft !== null && <button type="button" disabled={busy}
+        {!done && !isReadOnly && draft !== null && <button type="button" disabled={busy}
           title={`Open this folder in the Tortoise${draft.vcs === "svn" ? "SVN" : "Git"} commit dialog with the current message`}
           onClick={() => { void openTortoise() }}>Open in Tortoise</button>}
       </div>

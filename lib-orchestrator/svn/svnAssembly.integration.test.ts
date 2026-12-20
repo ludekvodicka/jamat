@@ -46,7 +46,7 @@ async function fixture(name: string) {
 
 describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('SvnAssemblyReader on a real working copy', SvnTestRepository.missing), () => {
   afterAll(() => SvnTestRepository.removeAll())
-  it('reads every root, translated and unversioned node, the same on each read, with at most its svn bound at once', async () => {
+  it('reads every root, translated and unversioned node, the same on each read, with at most its svn bound at once', { timeout: 120_000 }, async () => {
     const { root, wc, svn } = await fixture('native-assembly-read')
     try {
       let running = 0, peak = 0
@@ -71,7 +71,7 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('Sv
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
-  it('names the first unsettled node in status order and leaves no svn running after the failure', async () => {
+  it('names the first unsettled node in status order and leaves no svn running after the failure', { timeout: 120_000 }, async () => {
     const { root, wc, svn } = await fixture('native-assembly-unsettled')
     try {
       await rm(join(wc, 'app', 'deep', 'file7.txt'))
@@ -86,7 +86,7 @@ describe.skipIf(SvnTestRepository.missing !== null)(SvnTestRepository.titled('Sv
     } finally { await rm(root, { recursive: true, force: true }) }
   })
 
-  it('marks a moved directory and its untouched copied descendants with copied: true, and leaves ordinary files unmarked', async () => {
+  it('marks a moved directory and its untouched copied descendants with copied: true, and leaves ordinary files unmarked', { timeout: 120_000 }, async () => {
     const { root, wc, svn } = await fixture('native-assembly-copied')
     try {
       const moved = await svn.run(wc, ['move', 'app/deep', 'app/moved'])

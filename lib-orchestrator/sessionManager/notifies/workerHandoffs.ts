@@ -1,4 +1,5 @@
-export type { WorkerHandoff } from '../../worktrees/worktreeContracts'
+import type { WorkerHandoff } from '../../worktrees/worktreeContracts'
+export type { WorkerHandoff }
 import { randomUUID } from 'node:crypto'
 import type { SessionRecord } from '../records/sessionRecord.types'
 import type { SessionRecordsStore } from '../records/sessionRecordsStore'
@@ -191,19 +192,49 @@ export class WorkerHandoffs implements NotifySource {
     return `${environment}${powershell ? '& ' : ''}${[command, ...prefix, ...args].map(quote).join(' ')}`
   }
 
+  private static helperHandoffApplies(
+    record: SessionRecord,
+    records: Pick<SessionRecordsStore, 'get'>,
+  ): boolean {
+    const state = record.worktreeLifecycle
+    const helper = state?.waitHelper
+    const handoff = helper?.handoff
+    if (state === undefined || helper?.sessionId === undefined || handoff?.state !== 'pending' || helper.processed === true)
+      return false
+    if (handoff.key !== `wait-helper:${helper.actionId}:${helper.waitAt}`) return false
+    const target = records.get(helper.sessionId)
+    if (target === null || (target.life !== 'live' && target.life !== 'starting')) return false
+    if (record.svnAction?.kind === 'update-main')
+      return record.svnAction.actionId === helper.actionId && record.svnAction.needs?.at === helper.waitAt
+    return state.phase === 'waiting' && state.actionId === helper.actionId && state.wait?.at === helper.waitAt
+  }
+
   pending(): PendingNotify[] {
-    return (this.records()?.list() ?? []).flatMap((record) => {
+    const records = this.records()
+    if (records === null) return []
+    return records.list().flatMap((record) => {
       const handoff = record.worktreeLifecycle?.handoff
       const caller = record.worktree?.caller?.notify
       const notice = record.worktreeLifecycle?.workerNotice
-      return [...handoff?.state === 'pending' && WorkerHandoffs.applies(record) ? [{ ...handoff, sessionId: record.sessionId }] : [],
-        ...notice?.state === 'pending' && caller !== undefined ? [{ ...notice, sessionId: caller.sessionId, text: caller.text }] : []]
+      const helper = record.worktreeLifecycle?.waitHelper
+      const helperHandoff = helper?.handoff
+      return [
+        ...handoff?.state === 'pending' && WorkerHandoffs.applies(record) ? [{ ...handoff, sessionId: record.sessionId }] : [],
+        ...notice?.state === 'pending' && caller !== undefined ? [{ ...notice, sessionId: caller.sessionId, text: caller.text }] : [],
+        ...helperHandoff?.state === 'pending' && helper?.sessionId !== undefined && WorkerHandoffs.helperHandoffApplies(record, records)
+          ? [{ ...helperHandoff, sessionId: helper.sessionId }] : [],
+      ]
     })
   }
 
   async note(ids: readonly string[], state: 'delivered' | 'attempted' | 'expired', at: number): Promise<void> {
     const records = this.records()
     if (records === null) return
+    const settle = (handoff: WorkerHandoff): WorkerHandoff => {
+      if (state === 'attempted') return { ...handoff, attempts: handoff.attempts + 1 }
+      else if (state === 'delivered' || state === 'expired') return { ...handoff, state, settledAt: at }
+      else throw new Error(`Unknown handoff state: ${JSON.stringify(state satisfies never)}`)
+    }
     for (const record of records.list()) {
       for (const field of ['handoff', 'workerNotice'] as const) {
         const id = record.worktreeLifecycle?.[field]?.id
@@ -212,9 +243,17 @@ export class WorkerHandoffs implements NotifySource {
           const lifecycle = latest.worktreeLifecycle
           const handoff = lifecycle?.[field]
           if (lifecycle === undefined || handoff?.id !== id || handoff.state !== 'pending') return null
-          if (state === 'attempted') return { ...latest, worktreeLifecycle: { ...lifecycle, [field]: { ...handoff, attempts: handoff.attempts + 1 } } }
-          else if (state === 'delivered' || state === 'expired') return { ...latest, worktreeLifecycle: { ...lifecycle, [field]: { ...handoff, state, settledAt: at } } }
-          else throw new Error(`Unknown handoff state: ${JSON.stringify(state satisfies never)}`)
+          return { ...latest, worktreeLifecycle: { ...lifecycle, [field]: settle(handoff) } }
+        })
+      }
+      const helperHandoffId = record.worktreeLifecycle?.waitHelper?.handoff?.id
+      if (helperHandoffId !== undefined && ids.includes(helperHandoffId)) {
+        await records.update(record.sessionId, (latest) => {
+          const lifecycle = latest.worktreeLifecycle
+          const helper = lifecycle?.waitHelper
+          const handoff = helper?.handoff
+          if (lifecycle === undefined || helper === undefined || handoff?.id !== helperHandoffId || handoff.state !== 'pending') return null
+          return { ...latest, worktreeLifecycle: { ...lifecycle, waitHelper: { ...helper, handoff: settle(handoff) } } }
         })
       }
     }

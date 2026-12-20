@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react"
-import type { PoolBurnWindow, PoolSeries, UsageAccount, UsagePool } from "../../../lib-orchestrator/rateMonitor/usageApi.types"
+import type { RateWindow } from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
+import type { DaySpend, PoolBurnWindow, PoolSeries, UsageAccount, UsagePool } from "../../../lib-orchestrator/rateMonitor/usageApi.types"
 import { AppControl } from "../ipc/appControl"
 import { IpcSnapshotReader } from "../ipc/ipcSnapshotReader"
 import { type PoolAccountLine, poolAccountLines, poolGraphSpec, poolReadout } from "./poolGraphSpec"
@@ -8,9 +9,8 @@ import { type PoolRangePreset, UsageModel } from "./usageModel"
 import { QuotaWindow, Segmented, Swatch, Tile } from "./usageParts"
 
 /**
- * One agent's quota: the pool figures, the accounts behind them when there is more than one, and
- * the recorded and projected weekly pool. A figure that has no reading is left out rather than
- * printed as `Unknown`.
+ * One agent's quota: the pool figures, one row per account (also a single one), and the recorded
+ * and projected weekly pool. A figure that has no reading is left out rather than printed as `Unknown`.
  */
 export function QuotaCard({ pool, accounts, now, visible = true }: { pool: UsagePool; accounts: readonly UsageAccount[]; now: number; visible?: boolean }): React.JSX.Element
 {
@@ -44,18 +44,16 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
   const historical = series !== null && (series.displayRange?.to ?? series.until) < series.now
   const label = (id: string): string => accounts.find(account => account.key.accountId === id)?.label ?? id
   const several = accounts.length > 1
-  const single = several ? null : accounts[0] ?? null
-  const notes = single ? [UsageModel.accountNote(single), UsageModel.readingNote(single)].filter((note): note is string => note !== null) : []
   const weekly = pool.weeklyLeftPercent
   const session = UsageModel.remainingShare(pool.sessionRemaining, pool.sessionKnown)
   const accountCount = pool.accountCount
   const runsOutFirst = series?.poolEmptyAt != null && series.nextReset !== null && series.poolEmptyAt < series.nextReset.at
+  const todaySpent = several ? pool.todaySpentPercent ?? null : null
 
   return <section className="jamat-usage__card" aria-label={`${UsageModel.agentLabels[agentId]} quota`}>
     <header className="jamat-usage__card-head">
       <h2>{UsageModel.agentLabels[agentId]}</h2>
       <span className="jamat-usage__muted">{accountCount === 1 ? "1 account" : `${accountCount} accounts`}</span>
-      {notes.map(note => <span key={note} className="jamat-usage__chip">{note}</span>)}
     </header>
 
     <div className="jamat-usage__tiles">
@@ -63,6 +61,8 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
         detail={pool.weeklyKnown < accountCount ? `${pool.weeklyKnown} of ${accountCount} accounts read` : several ? "weighted by plan" : undefined} />}
       {session !== null && <Tile label="5-hour left" value={`${session.toFixed(0)}%`} tone={UsageModel.level(session)}
         detail={pool.sessionKnown < accountCount ? `${pool.sessionKnown} of ${accountCount} accounts read` : undefined} />}
+      {todaySpent !== null && <Tile label="Used today" value={UsageModel.spent(todaySpent)}
+        detail="weighted by plan · since midnight" title="Weekly quota the accounts spent since local midnight" />}
       {series && !historical && <>
         <Tile label="Burn rate" value={`${series.burnPerHour.toFixed(1)}%/h`} detail={UsageModel.burnDetail(burnWindow)} />
         {series.knownAccounts === series.totalAccounts && (series.poolEmptyAt === null
@@ -81,7 +81,7 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
       </>}
     </div>
 
-    {several && <AccountRows accounts={accounts} lines={lines} now={now} />}
+    {accounts.length > 0 && <AccountRows accounts={accounts} pool={pool} lines={lines} poolColor={theme.accent} now={now} />}
 
     <div className="jamat-usage__toolbar">
       <h3>{several && <Swatch color={theme.accent} />}Weekly pool</h3>
@@ -101,11 +101,49 @@ export function QuotaCard({ pool, accounts, now, visible = true }: { pool: Usage
   </section>
 }
 
-function AccountRows({ accounts, lines, now }: { accounts: readonly UsageAccount[]; lines: readonly PoolAccountLine[]; now: number }): React.JSX.Element
+/** What one row spent of its weekly windows since local midnight: the plain window, then each model window. */
+function DaySpendCell({ label, today, title }: { label: string; today: readonly DaySpend[] | undefined; title: string }): React.JSX.Element
 {
+  const plain = today?.find(day => day.model === null) ?? null
+  const models = UsageModel.modelSpends(today)
+  if (plain === null && models === null)
+    return <span role="cell" className="jamat-usage__window jamat-usage__muted" title="No recorded reading">Today</span>
+  return <span role="cell" className="jamat-usage__window" title={title}>
+    <span className="jamat-usage__window-name">Today</span>
+    {plain !== null && <span className="jamat-usage__window-value" aria-label={`${label} used today`}>{UsageModel.spent(plain.spentPercent)}</span>}
+    {models !== null && <span className="jamat-usage__muted">{models}</span>}
+  </span>
+}
+
+/**
+ * The pool as one more row under several accounts: the weekly and today figures in percent of the
+ * weighted capacity of the accounts read (the Weekly left and Used today tiles), the 5-hour figure as
+ * their plain average. A pool has no single reset, so the row names none.
+ */
+function PoolRow({ pool, color, withSession, withToday, now }: { pool: UsagePool; color: string; withSession: boolean; withToday: boolean; now: number }): React.JSX.Element
+{
+  const label = "All together"
+  const session = UsageModel.remainingShare(pool.sessionRemaining, pool.sessionKnown)
+  const window = (durationMinutes: number, remaining: number | null): RateWindow | null =>
+    remaining === null ? null : { durationMinutes, usedPercent: 100 - remaining, resetsAt: null }
+  const today = pool.todaySpentPercent == null ? [] : [{ model: null, spentPercent: pool.todaySpentPercent }]
+  const read = pool.weeklyKnown < pool.accountCount ? `${pool.weeklyKnown} of ${pool.accountCount} accounts read` : null
+  return <div role="row" className="jamat-usage__account jamat-usage__account--total">
+    <span role="cell" className="jamat-usage__account-name" title="Every enabled account together, weighted by plan">
+      <Swatch color={color} />{label}{read && <span className="jamat-usage__chip">{read}</span>}</span>
+    {withSession && <QuotaWindow role="cell" label={`${label} 5-hour used`} name="5h" window={window(UsageModel.sessionMinutesConst, session)} now={now} />}
+    <QuotaWindow role="cell" label={`${label} weekly used`} name="Week" window={window(UsageModel.weeklyMinutesConst, pool.weeklyLeftPercent)} now={now} />
+    {withToday && <DaySpendCell label={label} today={today} title="Weekly quota of all accounts together spent since local midnight, weighted by plan" />}
+  </div>
+}
+
+function AccountRows({ accounts, pool, lines, poolColor, now }: { accounts: readonly UsageAccount[]; pool: UsagePool; lines: readonly PoolAccountLine[]; poolColor: string; now: number }): React.JSX.Element
+{
+  const several = accounts.length > 1
   const withSession = accounts.some(account => UsageModel.window(account, UsageModel.sessionMinutesConst) !== null)
+  const withToday = accounts.some(account => (account.today?.length ?? 0) > 0)
   return <div className="jamat-usage__accounts" role="table" aria-label="Accounts"
-    style={{ gridTemplateColumns: `minmax(80px, 1fr) repeat(${withSession ? 2 : 1}, max-content)` }}>
+    style={{ gridTemplateColumns: `minmax(80px, 1fr) repeat(${(withSession ? 2 : 1) + (withToday ? 1 : 0)}, max-content)` }}>
     {accounts.map(account =>
     {
       const notes = [UsageModel.accountNote(account), UsageModel.readingNote(account)].filter((note): note is string => note !== null)
@@ -117,7 +155,9 @@ function AccountRows({ accounts, lines, now }: { accounts: readonly UsageAccount
           <span className="jamat-usage__muted" title={UsageModel.planTitle(account.capacity)}>×{account.capacity.weight}</span>{notes.map(note => <span key={note} className="jamat-usage__chip">{note}</span>)}</span>
         {withSession && <QuotaWindow role="cell" label={`${account.label} 5-hour used`} name="5h" window={session} now={now} />}
         <QuotaWindow role="cell" label={`${account.label} weekly used`} name="Week" window={weekly} now={now} />
+        {withToday && <DaySpendCell label={account.label} today={account.today} title={`${account.label}: weekly quota spent since local midnight`} />}
       </div>
     })}
+    {several && <PoolRow pool={pool} color={poolColor} withSession={withSession} withToday={withToday} now={now} />}
   </div>
 }

@@ -1,15 +1,17 @@
 import type { NotifySource, PendingNotify } from '../../sessionManager/notifies/sessionNotifier'
 import type { CommitActionRunRow } from '../../versioning/commitActions'
+import type { AttemptPhase } from '../snapinsApi.types'
 import type { PlanWatches } from './planWatches'
 
 export interface PlanWatchAttemptState {
   attemptId: string
   sessionId: string | null
   holds: boolean
+  phase: AttemptPhase
 }
 
 export interface PlanWatchNoticesDeps {
-  watches: Pick<PlanWatches, 'all' | 'addEvent' | 'note'>
+  watches: Pick<PlanWatches, 'all' | 'addEvent' | 'observePhases' | 'note'>
   attempts(path: string): readonly PlanWatchAttemptState[]
   runs(sessionId: string): readonly Pick<CommitActionRunRow, 'runId' | 'actions'>[]
   now?: () => number
@@ -40,6 +42,13 @@ export class PlanWatchNotices implements NotifySource {
     })
   }
 
+  /** Current phase per attempt of `path`; passed as initial `seenPhases` when a watch begins. */
+  phasesOf(path: string): Record<string, AttemptPhase> {
+    const phases: Record<string, AttemptPhase> = {}
+    for (const attempt of this.deps.attempts(path)) phases[attempt.attemptId] = attempt.phase
+    return phases
+  }
+
   pending(): PendingNotify[] {
     this.observe()
     return this.deps.watches.all().flatMap((watch) => watch.events
@@ -53,7 +62,9 @@ export class PlanWatchNotices implements NotifySource {
 
   private observe(): void {
     const at = this.now()
-    for (const watch of this.deps.watches.all())
+    for (const watch of this.deps.watches.all()) {
       for (const key of this.keysOf(watch.path)) this.deps.watches.addEvent(watch.path, key, at)
+      if (watch.onPhases.length > 0) this.deps.watches.observePhases(watch.path, this.phasesOf(watch.path), at)
+    }
   }
 }

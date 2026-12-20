@@ -6,7 +6,7 @@ import type { SessionRecordAgent, SessionRecordParentLink, SessionRecordScriptLi
  */
 export type AgentTaskAgentId = 'claude' | 'codex' | 'antigravity'
 
-/** The consumers. A new consumer adds its kind here. */
+/** The consumers. A new consumer adds its kind here; `'solve-wait'` is retained only for reading legacy records. */
 export type AgentTaskKind = 'git-merge-resolver' | 'svn-resolver' | 'svn-merger' | 'solve-wait' | 'snapin-worker' | 'ticket-triage'
 
 /** The Jamat tools a consumer may name; the layer adds `operator_ask` and `result_submit` itself. */
@@ -106,6 +106,7 @@ export type AgentTaskEventBody =
   | { kind: 'question'; requestId: string; text: string; answer?: { text: string; by: AgentTaskAnswerBy } }
   | { kind: 'usage'; inputTokens: number; outputTokens: number }
   | { kind: 'decision'; decision: AgentTaskDecision }
+  | { kind: 'write-refused'; path: string }
   | { kind: 'state'; state: AgentTaskState; detail?: string }
   | { kind: 'truncated'; dropped: number }
 
@@ -113,7 +114,7 @@ export type AgentTaskEvent = { seq: number; at: number } & AgentTaskEventBody
 
 export type AgentTaskCommand =
   | { kind: 'answer'; requestId: string; text: string }
-  | { kind: 'permission'; requestId: string; allow: boolean }
+  | { kind: 'permission'; requestId: string; allow: boolean; reason?: string }
   | { kind: 'cancel' | 'open-in-terminal' | 'continue' }
   | { kind: 'override'; decisionId: string; option: string }
 

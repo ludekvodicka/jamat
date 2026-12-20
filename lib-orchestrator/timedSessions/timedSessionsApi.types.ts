@@ -53,6 +53,7 @@ export type TimedSessionMissedPolicy =
 export interface TimedSessionPolicies {
   onOverlap: TimedSessionOverlapPolicy
   onMissed: TimedSessionMissedPolicy
+  autoClose?: boolean
 }
 
 export interface TimedSessionOrigin {
@@ -82,6 +83,11 @@ export interface TimedSessionsConfig {
 export type TimedRunTrigger = 'schedule' | 'catch-up' | 'manual'
 export type TimedRunStatus = 'started' | 'skipped' | 'failed'
 
+export interface TimedSessionRunAutoClose {
+  at: string
+  note?: string
+}
+
 export interface TimedSessionRunRecord {
   runId: string
   scheduleId: string
@@ -93,6 +99,7 @@ export interface TimedSessionRunRecord {
   sessionId?: string
   sessionTitle?: string
   reason?: string
+  autoClosed?: TimedSessionRunAutoClose
 }
 
 export interface TimedSessionScheduleState {
@@ -182,6 +189,17 @@ export interface TimedSessionRunNowRequest {
   scheduleId: string
 }
 
+export interface TimedSessionCloseRequest {
+  sessionId: string
+}
+
+export interface TimedSessionCloseResult {
+  sessionId: string
+  scheduleId: string
+  runId: string
+  queued: true
+}
+
 export interface TimedSessionPreviewRequest {
   schedule: TimedScheduleSpec
   timezone?: string
@@ -209,6 +227,7 @@ export interface TimedSessionRunNowResult {
 export type TimedSessionsRefusalCode =
   | 'not-found'
   | 'conflict'
+  | 'not-allowed'
   | 'invalid-schedule'
   | 'invalid-target'
   | 'invalid-agent'

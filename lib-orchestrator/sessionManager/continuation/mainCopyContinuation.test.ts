@@ -212,4 +212,52 @@ describe('MainCopyContinuation', () => {
       fallback: 'linked-session',
     })
   })
+
+  it('offers linked-session fallback when converting fails (WS-RES-21)', async () => {
+    const { store } = await setup('converting')
+    const driver = new MainCopyContinuation({
+      records: store,
+      updates: { outcomeOf: async () => ({ kind: 'clean' }) },
+      conversion: { convert: async () => ({ ok: false, reason: 'record locked' }) } as unknown as ContinuationConversion,
+      move: async () => ({ kind: 'moved', conversationId: 'conv-1' }),
+      resume: async () => ({ ok: true }),
+      deliver: async () => ({ ok: true }),
+    })
+
+    await driver.advance('sess-1')
+    expect(store.get('sess-1')?.continuation?.failed).toEqual({
+      step: 'converting',
+      reason: 'record locked',
+      fallback: 'linked-session',
+    })
+  })
+
+  it('restarts the main-copy update when retrying from awaiting-update (WS-RES-20)', async () => {
+    const { store } = await setup('awaiting-update')
+    let updateStatus: 'failed' | 'clean' = 'failed'
+    const retryUpdate = vi.fn(async () => { updateStatus = 'clean' })
+    const driver = new MainCopyContinuation({
+      records: store,
+      updates: {
+        outcomeOf: async () => updateStatus === 'failed'
+          ? { kind: 'failed', reason: 'foreign lease holds main copy' }
+          : { kind: 'clean' },
+        retryUpdate,
+      },
+      conversion: new ContinuationConversion({ records: store }),
+      move: async () => ({ kind: 'moved', conversationId: 'conv-1' }),
+      resume: async () => ({ ok: true }),
+      deliver: async () => ({ ok: true }),
+    })
+
+    await driver.advance('sess-1')
+    expect(store.get('sess-1')?.continuation?.failed).toEqual({
+      step: 'awaiting-update',
+      reason: 'foreign lease holds main copy',
+    })
+
+    expect(await driver.retry('sess-1')).toEqual({ ok: true })
+    expect(retryUpdate).toHaveBeenCalledWith('sess-1', expect.objectContaining({ step: 'awaiting-update' }))
+    expect(store.get('sess-1')?.continuation?.delivered).toBe(true)
+  })
 })

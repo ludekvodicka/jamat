@@ -4,6 +4,7 @@ import { SessionsFilterState, type SessionFilterStatus } from "../../../shared/s
 import { describe, expect, it } from "vitest"
 
 import type { SessionInfo, SessionsSnapshot } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { SessionTitle } from "../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type {
   SessionShellRow,
   SessionSubagentRow,
@@ -95,18 +96,26 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
     return node.children.map((child) => child.kind === "session" ? child.title : child.label)
   }
 
-  it("draws a dual-id reference behind the name and keeps the full title for the tooltip", () =>
+  it("shows the session number and the reference id apart in front of the truncated name and in the tooltip", () =>
   {
     const source = SessionsFixtures.mixed()
-    const title = "332-t261210-001e - Member directory"
-    const snapshot = { ...source, sessions: source.sessions.map((info) => info.sessionId !== "s-working" ? info
-      : { ...info, title, titleParts: { number: "332-t261210-001e", sessionNumber: "332", reference: "t261210-001e", name: "Member directory" } }) }
-    const row = find(build(snapshot).nodes, "session:s-working")
-    if (row.kind !== "session")
-      throw new Error(`session:s-working is a ${row.kind}`)
-    expect([row.title, row.display]).toEqual([title, { lead: "332 - Member directory", reference: "t261210-001e" }])
+    const cases = [
+      { title: "364-i144 - Finish counts a file", titleParts: { number: "364-i144", sessionNumber: "364", reference: "i144", name: "Finish counts a file" }, titleId: "364 - i144", titleName: " - Finish counts a file" },
+      { title: "332-t261210-001e - Member directory", titleParts: { number: "332-t261210-001e", sessionNumber: "332", reference: "t261210-001e", name: "Member directory" }, titleId: "332 - t261210-001e", titleName: " - Member directory" },
+      { title: "218-220-i8 - Fork", titleParts: { number: "218-220-i8", sessionNumber: "218-220", reference: "i8", name: "Fork" }, titleId: "218-220 - i8", titleName: " - Fork" },
+      { title: "218-i34", titleParts: { number: "218-i34", sessionNumber: "218", reference: "i34", name: "" }, titleId: "218 - i34", titleName: "" },
+    ]
+    for (const item of cases)
+    {
+      const snapshot = { ...source, sessions: source.sessions.map((info) => info.sessionId !== "s-working" ? info
+        : { ...info, title: item.title, titleParts: item.titleParts }) }
+      const row = find(build(snapshot).nodes, "session:s-working")
+      if (row.kind !== "session")
+        throw new Error(`session:s-working is a ${row.kind}`)
+      expect([row.title, row.titleId, row.titleName]).toEqual([`${item.titleId}${item.titleName}`, item.titleId, item.titleName])
+    }
     const plain = find(build(source).nodes, "session:s-working")
-    expect(plain.kind === "session" && plain.display).toEqual({ lead: "Alpha worktree", reference: null })
+    expect(plain.kind === "session" && [plain.titleId, plain.titleName]).toEqual([null, "Alpha worktree"])
   })
 
   it("partitions sessions and retains their shared project in both groups", () =>
@@ -589,6 +598,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
         kind: "git",
         path: "C:/Projects/NodeJs/AppJamatV3/.worktrees/alpha",
         branch: "feature/alpha",
+        changed: true,
         finish: null,
         outcome: null,
         needs: null,
@@ -1192,6 +1202,32 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       expect(sessionIdsUnder(result.nodes, projectId)).toEqual(["session:P"])
       expect(sessionIdsUnder(result.nodes, "session:P")).toEqual(["session:C"])
       expect(child.filedWithParent).toBe(true)
+    })
+
+    it("draws a subsession child under its parent and filters valid same-project parent candidates", () =>
+    {
+      const sessions = [
+        session("P", { title: "157 - Coordinator" }),
+        session("C", { ...childOf("P", "subsession"), title: "186 - Plan A" }),
+        session("G", { ...childOf("C", "subsession"), title: "187 - Sub-plan" }),
+        session("Other", { title: "200 - Other project", directory: elsewhere.directory, project: elsewhere.project }),
+        session("Run", { kind: "shell", title: "build", script: { parentId: "P", phase: "inner", scriptId: "requested" } }),
+      ]
+      const result = build(snapshotOf(...sessions))
+      expect(sessionIdsUnder(result.nodes, "session:P")).toEqual(["session:C"])
+      expect(sessionIdsUnder(result.nodes, "session:C")).toEqual(["session:G"])
+
+      // P cannot move under itself, its descendants C/G, another project's session, or a script run.
+      expect(SessionsTreeModel.parentCandidatesOf(sessions, "P")).toEqual([])
+      // C can move under P (same project, not a descendant), but not under G, Other, or Run.
+      expect(SessionsTreeModel.parentCandidatesOf(sessions, "C").map((item) => item.sessionId)).toEqual(["P"])
+      // G can move under P or C.
+      expect(SessionsTreeModel.parentCandidatesOf(sessions, "G").map((item) => item.sessionId)).toEqual(["P", "C"])
+      expect(SessionsTreeModel.canReparent(sessions, "G", "P")).toBe(true)
+      expect(SessionsTreeModel.canReparent(sessions, "G", "C")).toBe(false)
+      expect(SessionsTreeModel.canReparent(sessions, "P", "G")).toBe(false)
+      expect(SessionsTreeModel.canReparent(sessions, "C", "Other")).toBe(false)
+      expect(SessionsTreeModel.canReparent(sessions, "C", "Run")).toBe(false)
     })
 
     it("keeps a ticket child of another project a root under that project", () =>
@@ -2278,6 +2314,148 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeModel", () =>
       expect(service.finalizeLabel).toBe("Stop")
       expect(requested.innerRun).toBe(true)
       expect(requested.finalizeLabel).toBe("Stop")
+    })
+  })
+
+  describe("waiting-children chip on starter sessions", () =>
+  {
+    const source = SessionsFixtures.mixed()
+    const { worktree: _worktree, ...base } = source.sessions.find((session) => session.sessionId === "s-working")!
+    const elsewhere = source.sessions.find((session) => session.sessionId === "s-lost")!
+
+    function make(sessionId: string, title: string, fields: Partial<SessionInfo> = {}): SessionInfo
+    {
+      return {
+        ...base,
+        sessionId,
+        title,
+        titleParts: SessionTitle.partsOf(title),
+        tabTitle: `AppJamatV3 - ${title}`,
+        life: "live",
+        activity: "idle",
+        ...fields,
+      }
+    }
+
+    it("marks a parent with live linked children from parent or source.caller, keeps Tickets & Plans children in their section, and clears when children end", () =>
+    {
+      const parent = make("p177", "177 - UI - screen toolbars", { automationState: "working", note: "My note" })
+      const planChild = make("c182", "182-p261214-001e - Item actions in the screen", {
+        parent: { sessionId: "p177", kind: "worktree", sameProject: true },
+        source: { kind: "plan", path: "C:/Projects/NodeJs/AppJamatV3/.aidocs/plans/2026-12-14-001e-plan.md", label: null, caller: null },
+      })
+      const ticketChild = make("c185", "185-i141 - Mark a session", {
+        parent: { sessionId: "p177", kind: "ticket", sameProject: false },
+        directory: elsewhere.directory,
+        project: elsewhere.project,
+        ticket: { tickets: [{ tracker: "svntea-1", project: "applications/Jamat", ticket: "141" }], stage: "implement", group: "tickets:141", plan: null },
+      })
+      const plainChild = make("c188", "188 - Worker task", {
+        parent: { sessionId: "p177", kind: "worker", sameProject: true },
+      })
+      const wcLegacy = make("c190", "190-p261214-002e - Legacy WC", {
+        source: { kind: "plan", path: "C:/Projects/NodeJs/AppJamatV3/.aidocs/plans/2026-12-14-002e-plan.md", label: null, caller: "p177" },
+      })
+      const endedChild = make("c191", "191-i99 - Already done", {
+        life: "ended",
+        endedAt: nowConst - 1_000,
+        parent: { sessionId: "p177", kind: "ticket", sameProject: true },
+      })
+
+      const snapshot: SessionsSnapshot = { ...source, sessions: [parent, planChild, ticketChild, plainChild, wcLegacy, endedChild] }
+      const sessionsTree = build(snapshot, { ...all, ticketsSection: true, group: "none" })
+      const ticketsTree = build(snapshot, { ...all, ticketsSection: true, group: "tickets" })
+
+      const parentNode = find(sessionsTree.nodes, "session:p177")
+      if (parentNode.kind !== "session") throw new Error("missing parent node")
+      expect(parentNode.badges.waitingChildren).toEqual({
+        numbers: "182, 185, 188, 190",
+        title: "Waiting for 182 (p261214-001e), 185 (i141), 188 (Worker task), 190 (p261214-002e). Do not close.",
+        children: [
+          { sessionId: "c182", label: "182", description: "182 (p261214-001e)",
+            open: { target: { kind: "local", sessionId: "c182" }, tabTitle: planChild.tabTitle } },
+          { sessionId: "c185", label: "185", description: "185 (i141)",
+            open: { target: { kind: "local", sessionId: "c185" }, tabTitle: ticketChild.tabTitle } },
+          { sessionId: "c188", label: "188", description: "188 (Worker task)",
+            open: { target: { kind: "local", sessionId: "c188" }, tabTitle: plainChild.tabTitle } },
+          { sessionId: "c190", label: "190", description: "190 (p261214-002e)",
+            open: { target: { kind: "local", sessionId: "c190" }, tabTitle: wcLegacy.tabTitle } },
+        ],
+      })
+      // The idle parent is drawn as waiting for those sessions, whatever its bot chip says.
+      expect(parentNode.glyph).toBe("awaitingSessions")
+      // Bot chip and note remain completely independent.
+      expect(parentNode.badges.automationState).toBe("working")
+      expect(parentNode.note).toBe("My note")
+      // Plan and ticket children stay in Tickets & Plans; only the plain child nests under parent in Sessions.
+      expect(parentNode.children.map((node) => node.id)).toEqual(["session:c188", "session:c191"])
+      expect(find(ticketsTree.nodes, "session:c182").kind).toBe("session")
+      expect(find(ticketsTree.nodes, "session:c185").kind).toBe("session")
+      expect(find(ticketsTree.nodes, "session:c190").kind).toBe("session")
+
+      // When all live children end, the chip clears automatically and node identity updates.
+      const finished: SessionsSnapshot = {
+        ...source,
+        sessions: [
+          parent,
+          { ...planChild, life: "ended", endedAt: nowConst },
+          { ...ticketChild, life: "ended", endedAt: nowConst },
+          { ...plainChild, life: "ended", endedAt: nowConst },
+          { ...wcLegacy, life: "ended", endedAt: nowConst },
+        ],
+      }
+      const after = build(finished, { ...all, ticketsSection: true, group: "none" }, noMarks, sessionsTree)
+      const afterParent = find(after.nodes, "session:p177")
+      if (afterParent.kind !== "session") throw new Error("missing parent node after end")
+      expect(afterParent.badges.waitingChildren).toBeNull()
+      expect(afterParent.glyph).toBe("idle")
+      expect(afterParent).not.toBe(parentNode)
+    })
+
+    it("marks the worker row with the waiting chip when a helper agent task waits on a person request (Proposal 6 A)", () =>
+    {
+      const snapshot = SessionsFixtures.mixed()
+      const waitingHelper = {
+        taskId: "helper-1",
+        kind: "solve-wait" as const,
+        title: "Solve 375",
+        parentSessionId: "s-working",
+        agentId: "antigravity" as const,
+        accountId: "main",
+        model: null,
+        effort: null,
+        cwd: "Q:/wt",
+        state: "waiting-person" as const,
+        nativeSessionId: "conv-1",
+        cliVersion: null,
+        createdAt: 1,
+        updatedAt: 2,
+        endedAt: null,
+        pending: [{ kind: "permission" as const, requestId: "req-1", at: 2, tool: "run_command", summary: "npm run fix" }],
+        decisions: [],
+        outcome: null,
+        actions: ["permission" as const, "cancel" as const],
+      }
+      const withWaiting = SessionsTreeModel.build(
+        SessionsFixtures.present(snapshot),
+        { inFront: noneInFront, tabbed: noneTabbed, now: nowConst, ...all, group: "none" },
+        noMarks,
+        null,
+        undefined,
+        new Set(),
+        new Map(),
+        {},
+        new Map([["s-working", [waitingHelper]]]),
+      )
+      const node = find(withWaiting.nodes, "session:s-working")
+      if (node.kind !== "session") throw new Error("missing session node")
+      expect(node.actionsMark).toEqual({
+        text: "waiting",
+        title: "Solve 375: permission requested (npm run fix)",
+        waiting: true,
+        taskId: "helper-1",
+        taskTitle: "Solve 375",
+      })
     })
   })
 })

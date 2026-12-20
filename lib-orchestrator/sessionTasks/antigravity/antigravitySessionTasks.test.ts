@@ -332,4 +332,53 @@ describe('lib-orchestrator/sessionTasks/antigravity', () => {
     )
     expect(work).toEqual({ agents: 0, agentShells: 0, servers: 0, awaitedCommands: 1, commands: 1 })
   })
+
+  it('keeps a sub-agent running while its turn ended with text over a background task of its own', async () => {
+    const root = tempDir()
+    const home = join(root, 'agy-home')
+    const parentId = 'parent-conv-waiting'
+    const childId = 'child-conv-waiting'
+    const childLogs = join(home, 'brain', childId, '.system_generated', 'logs')
+    mkdirSync(join(home, 'brain', parentId, '.system_generated', 'logs'), { recursive: true })
+    mkdirSync(childLogs, { recursive: true })
+    writeFileSync(join(home, 'brain', parentId, '.system_generated', 'logs', 'transcript.jsonl'), '')
+    const childTranscript = join(childLogs, 'transcript.jsonl')
+    // Recorded shape of a live worker (2026-12-16): the turn ends with a text-only `DONE` answer
+    // while its own task runs, and the task's completion message wakes it again.
+    const waiting = [
+      { step_index: 0, type: 'USER_INPUT', status: 'DONE', created_at: '2026-12-16T22:00:00Z', content: '<USER_REQUEST>\nRun the tests\n</USER_REQUEST>' },
+      { step_index: 1, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-16T22:14:14Z', tool_calls: [{ name: 'run_command', args: { CommandLine: '"pnpm test"' } }] },
+      { step_index: 2, type: 'GENERIC', status: 'RUNNING', created_at: '2026-12-16T22:14:18Z', content: `Created At: 2026-12-16T23:14:18+01:00\nTool is running as a background task with task id: ${childId}/task-7\nTask Description: pnpm test` },
+      { step_index: 3, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-16T22:14:29Z', content: 'Running the final 5 level-U tests.' },
+    ]
+    writeFileSync(childTranscript, `${waiting.map((row) => JSON.stringify(row)).join('\n')}\n`)
+    const db = new DatabaseSync(join(home, 'conversation_summaries.db'))
+    db.exec(`CREATE TABLE conversation_summaries (
+      conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT '', preview text NOT NULL DEFAULT '',
+      last_modified_time datetime NOT NULL, last_user_input_time datetime NOT NULL, workspace_uris text NOT NULL,
+      status text NOT NULL DEFAULT '', not_fully_idle numeric NOT NULL DEFAULT 0,
+      parent_conversation_id text NOT NULL DEFAULT '', nesting_depth integer NOT NULL DEFAULT 0, agent_name text NOT NULL DEFAULT ''
+    )`)
+    db.prepare(`INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      childId, 'Worker', 'Run the tests', '2026-12-16 22:14:29+00:00', '2026-12-16 22:00:00+00:00',
+      '[]', 'CASCADE_RUN_STATUS_IDLE', 0, parentId, 1, 'self',
+    )
+    db.close()
+
+    const tasks = new SessionTasks(new ProviderTranscriptView({ antigravityHome: home }))
+    const context = { agentId: 'antigravity' as const, cwd: root, nativeSessionId: parentId }
+    const parent = { live: true, busy: true, now: Date.parse('2026-12-16T22:20:00Z') }
+    expect((await tasks.runningWork(context, parent))?.agents).toBe(1)
+    const header = await tasks.transcript(context, childId, parent, null)
+    expect(header.kind === 'transcript' ? header.header.state : header.kind).toBe('running')
+
+    const woken = [
+      { step_index: 4, type: 'SYSTEM_MESSAGE', status: 'DONE', created_at: '2026-12-16T22:15:00Z', content: `[Message] content=Task id "${childId}/task-7" finished with result:\nCommand exited with code 0.` },
+      { step_index: 5, type: 'PLANNER_RESPONSE', status: 'DONE', created_at: '2026-12-16T22:15:10Z', content: 'All tests are green.' },
+    ]
+    writeFileSync(childTranscript, `${[...waiting, ...woken].map((row) => JSON.stringify(row)).join('\n')}\n`)
+    expect((await tasks.runningWork(context, parent))?.agents).toBe(0)
+    const finished = await tasks.transcript(context, childId, parent, null)
+    expect(finished.kind === 'transcript' ? finished.header.state : finished.kind).toBe('done')
+  })
 })

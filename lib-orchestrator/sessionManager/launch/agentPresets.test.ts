@@ -370,4 +370,17 @@ describe('lib-orchestrator/sessionManager/launch/agentPresets', () => {
       agentId: 'codex', launchMode: 'new', nativeSessionId: mintedConst,
     })).toEqual(['resume', mintedConst])
   })
+
+  it('adds --sandbox workspace-write for codex helpers with writeRoot and preserves it on replay/reopen (WS-AGT-15, V27)', () => {
+    expect(AgentPresets.createArgs(
+      { agentId: 'codex', mode: 'new', writeRoot: 'Q:/wt', initialPrompt: 'fix' },
+      undefined,
+    )).toEqual(['--sandbox', 'workspace-write', 'fix'])
+    expect(AgentPresets.replayArgs({
+      agentId: 'codex', launchMode: 'new', writeRoot: 'Q:/wt', initialPrompt: 'fix',
+    })).toEqual(['--sandbox', 'workspace-write', 'fix'])
+    expect(AgentPresets.reopenArgs({
+      agentId: 'codex', launchMode: 'new', nativeSessionId: mintedConst, writeRoot: 'Q:/wt',
+    })).toEqual(['--sandbox', 'workspace-write', 'resume', mintedConst])
+  })
 })

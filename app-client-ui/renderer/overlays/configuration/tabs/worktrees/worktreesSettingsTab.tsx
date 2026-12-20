@@ -42,6 +42,7 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
   const pnpmId = useId()
   const endingId = useId()
   const promptId = useId()
+  const excludesId = useId()
   const intents = useRef(props.worktreeSetupIntents)
 
   useEffect(() =>
@@ -206,6 +207,42 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
         </p>
       </ConfigurationSection>
 
+      <ConfigurationSection title="Backups">
+        <SettingsRow
+          label="Left out of backups"
+          htmlFor={excludesId}
+          stacked
+          headAction={(
+            <button
+              className="jamat-configuration__button jamat-configuration__button--ghost"
+              type="button"
+              disabled={state.buffer === null || saving || sameLines(
+                state.buffer.backupExcludes, WorktreeSettings.defaultBackupExcludesConst)}
+              onClick={() => ports.dispatch({
+                input: "backup-excludes",
+                value: [...WorktreeSettings.defaultBackupExcludesConst],
+              })}
+            >
+              Reset patterns
+            </button>
+          )}
+        >
+          <BackupExcludesField
+            id={excludesId}
+            value={state.buffer?.backupExcludes ?? null}
+            disabled={state.buffer === null || saving}
+            onChange={(value) => ports.dispatch({ input: "backup-excludes", value })}
+          />
+        </SettingsRow>
+        <p className="jamat-configuration-worktrees__note">
+          One glob per line, relative to the working copy root, for example <code>**/.aidocs/temp</code>.
+          A match leaves out its whole subtree from the copy saved before a main copy UPDATE and from
+          setup output checks, and stops blocking a landed row when a deleted path leaves only matching
+          content behind. The content stays on disk: <code>svn update</code> never deletes
+          unversioned files. <code>*</code> and <code>**</code> do not match names that start with a dot.
+        </p>
+      </ConfigurationSection>
+
       <details className="jamat-configuration-worktrees__details">
         <summary className="jamat-configuration-worktrees__summary">
           <span>Setup precedence &amp; built-in families</span>
@@ -260,6 +297,53 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
         </div>
       </details>
     </SettingsPage>
+  )
+}
+
+function sameLines(left: readonly string[], right: readonly string[]): boolean
+{
+  return left.length === right.length && left.every((line, index) => line === right[index])
+}
+
+/**
+ * The backup exclude patterns as raw text, so Enter and a half-typed line work; the model gets the
+ * trimmed non-empty lines. The text is replaced only when the buffer changes from outside the field
+ * (load, reset, discard), which is a list this field did not send.
+ */
+function BackupExcludesField(props: {
+  id: string
+  value: readonly string[] | null
+  disabled: boolean
+  onChange: (value: string[]) => void
+}): React.JSX.Element
+{
+  const [draftText, setDraftText] = useState(() => props.value?.join(newlineConst) ?? "")
+  const typed = useRef<readonly string[] | null>(null)
+
+  useEffect(() =>
+  {
+    if (props.value !== null && props.value !== typed.current)
+      setDraftText(props.value.join(newlineConst))
+  }, [props.value])
+
+  return (
+    <textarea
+      id={props.id}
+      className="jamat-settings-textarea jamat-configuration-worktrees__excludes"
+      rows={3}
+      spellCheck={false}
+      placeholder="**/.aidocs/temp"
+      disabled={props.disabled}
+      value={draftText}
+      onChange={(event) =>
+      {
+        const raw = event.currentTarget.value
+        const value = raw.split(newlineConst).map((line) => line.trim()).filter((line) => line !== "")
+        setDraftText(raw)
+        typed.current = value
+        props.onChange(value)
+      }}
+    />
   )
 }
 

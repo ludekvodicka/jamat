@@ -16,7 +16,7 @@ const conflictSet: z.ZodType<SvnActionConflictSet> = z.strictObject({ readAt: ti
   waited: z.literal(true).optional(), entries: z.array(z.strictObject({ path: z.string(), occurrenceId: z.string().uuid().optional(),
     kind: z.enum(['text', 'property', 'tree', 'diverged']), shape: z.custom<SvnActionConflictSet['entries'][number]['shape']>(SvnConflictShapes.isShape),
     state: z.enum(['rule', 'agent', 'person', 'settled']), options: z.array(option), rule: option.optional(),
-    by: z.enum(['jamat', 'agent', 'merger', 'person']).optional(), settledWith: option.optional(), saved: z.string().optional(), confirmedLoss: z.literal(true).optional(),
+    by: z.enum(['jamat', 'agent', 'merger', 'person']).optional(), overriddenFrom: z.enum(['agent', 'merger']).optional(), settledWith: option.optional(), saved: z.string().optional(), confirmedLoss: z.literal(true).optional(),
     agentAuthorized: z.literal(true).optional(),
     journal: z.strictObject({ option, done: count }).optional(),
     facts: z.strictObject({ reason: z.enum(['edited', 'obstructed', 'deleted', 'missing', 'unversioned', 'added', 'replaced', 'moved-away', 'moved-here', 'unrecognized']).optional(),
@@ -30,7 +30,8 @@ const proof = z.strictObject({ root: z.string(), revision: count, repository: z.
   .refine((value) => (value.repository === undefined) === (value.base === undefined))
 const preparation = z.strictObject({ format: z.literal(1), manifest: z.string().min(1), content: z.string().regex(/^[a-f0-9]{64}$/),
   metadata: z.string().regex(/^[a-f0-9]{64}$/), commands: z.string().regex(/^[a-f0-9]{64}$/), environment: z.string().optional(),
-  checks: z.enum(['pending', 'passed', 'none', 'overridden']), checkedAt: time.optional(), attempt: count })
+  checks: z.enum(['pending', 'passed', 'none', 'overridden']), checkedAt: time.optional(), attempt: count,
+  unverifiedInputs: z.array(z.string()).optional() })
 const update = z.strictObject({ actionId: z.string().min(1), generation: z.string().min(1), root: z.string().min(1), revision: count,
   cursor: count, completed: z.boolean(), units: z.array(z.strictObject({
     target: z.strictObject({ path: z.string().min(1), url: z.string().min(1), repository: z.string().min(1), revision: count,
@@ -38,6 +39,10 @@ const update = z.strictObject({ actionId: z.string().min(1), generation: z.strin
     phase: z.enum(['pending', 'updated', 'reconciling', 'reconciled', 'done']),
     before: hashes.optional(), definitions: hashes.optional(), parent: count.optional(), mappingChanged: z.boolean().optional(), runId: z.string().optional(),
     protectedMounts: z.array(z.strictObject({ path: z.string().min(1), url: z.string().min(1), repository: z.string().min(1) })).optional(),
+    paths: z.array(z.string().min(1)).optional(),
+    pairs: z.array(z.tuple([z.string().min(1), z.string().min(1)])).optional(),
+    parents: z.boolean().optional(),
+    deleteParents: z.array(z.string().min(1)).optional(),
   })).min(1),
 }).refine((value) => value.cursor <= value.units.length && (!value.completed || value.cursor === value.units.length)
   && value.units.every((unit, index) => (index < value.cursor ? unit.phase === 'done' : unit.phase !== 'done')
@@ -61,14 +66,40 @@ const execution = z.strictObject({ root: z.string().min(1), requestedBy: z.enum(
     commands: z.array(z.strictObject({ cwd: z.string(), command: z.string() })) })),
   evidence: z.array(z.strictObject({ repository: z.string(), revision: count, label: z.enum(['receipt', 'base-proof', 'inferred']), paths: z.array(z.string()).optional() })),
   runId: z.string().min(1).optional(), stopRefused: z.literal(true).optional(), stopRefusedRunId: z.string().min(1).optional(),
-  stopRefusedPress: z.enum(['back-to-work', 'keep', 'discard', 'commit']).optional(), checkLogPath: z.string().optional(), checkBefore: hashes.optional(), confirmBusy: z.boolean().optional(), reviewWaitAt: time.optional(),
+  stopRefusedPress: z.enum(['back-to-work', 'keep', 'discard', 'commit']).optional(), checkLogPath: z.string().optional(), checkBefore: hashes.optional(),
+  helperBefore: hashes.optional(), helperChanged: z.array(z.string()).optional(),
+  confirmBusy: z.boolean().optional(), reviewWaitAt: time.optional(),
   pendingLog: z.strictObject({ runId: z.string().min(1), title: z.string() }).optional(),
+  limit: z.strictObject({
+    role: z.enum(['sync-hold', 'check', 'install', 'commit', 'merger-start', 'merger', 'resolver', 'helper']),
+    runId: z.string().min(1).optional(),
+    startedAt: time,
+    reachedAt: time.optional(),
+    keptUntil: time.optional(),
+  }).optional(),
   baseRevision: count.optional(), resolverSpent: z.literal(true).optional(), retryAt: time.optional(), stageAt: time.optional(),
   removal: z.enum(['removed', 'kept', 'in-use', 'undeleted']).optional(), removalAt: time.optional(), removalLines: z.array(z.string()).optional(),
+  removalHolders: z.array(z.strictObject({
+    pid: z.number().int().positive(),
+    name: z.string(),
+    startedAt: time.nullable(),
+    reasons: z.array(z.enum(['executable', 'command-line', 'restart-manager'])).min(1),
+  })).optional(),
+  unpublished: z.strictObject({
+    paths: z.array(z.string()),
+    sessions: z.array(z.string()),
+    at: time,
+  }).optional(),
+  pinnedExternal: z.strictObject({
+    mount: z.string().min(1),
+    pinRevision: count.optional(),
+    paths: z.array(z.string().min(1)),
+  }).optional(),
   neverStartedReason: z.string().optional(), ending: z.enum(['remove', 'keep', 'continue']).optional(),
   keepWorktree: z.literal(true).optional(), marked: z.array(z.string()).optional(), mergeBrief: z.string().optional(),
   conflicts: z.strictObject({ paths: z.array(z.string()), before: z.array(z.string()), at: time }).optional(),
   merger: z.strictObject({ runId: z.string().min(1), setAt: time, startedAt: time, startedBy: z.enum(['idle-limit', 'worker-lost', 'person']).optional(), endedAt: time.optional(), checkedAt: time.optional() }).optional(),
+  mergerFailed: z.literal(true).optional(),
   notice: z.strictObject({ id: z.string(), at: time, attempts: count, state: z.enum(['pending', 'delivered', 'expired']), settledAt: time.optional() }).optional(),
   checksPassed: z.strictObject({ fingerprint: z.string(), at: time }).optional(),
   verdict: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('succeeded'), exitCode: z.number().optional() }),
@@ -79,7 +110,25 @@ const execution = z.strictObject({ root: z.string().min(1), requestedBy: z.enum(
     preparedAdds: z.array(z.string()).optional(), files: z.strictObject({ targetsFile: z.string(), messageFile: z.string() }).optional() }).optional(),
   roots: z.array(z.strictObject({ path: z.string(), own: z.string(), changed: z.array(z.string()), selection: z.array(z.string()).optional(), pinned: z.boolean().optional(),
     bounds: z.strictObject({ repository: z.string(), base: z.string(), rootBase: count, since: count }).optional() })).optional(),
+  preparingFiles: count.optional(),
+  syncTargetRevision: count.optional(),
   mounts: z.array(z.strictObject({ own: z.string(), repository: z.string() })).optional(),
+  queuedBehind: z.strictObject({ sessionId: z.string().min(1), title: z.string() }).optional(),
+  updateScopeFallback: z.literal(true).optional(),
+  updateLandedCount: count.optional(),
+  updateChangedPaths: z.array(z.string()).optional(),
+  backupRefusal: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('over-limit'), path: z.string().min(1), bytes: count, limit: count }),
+    z.strictObject({ kind: z.literal('link'), path: z.string().min(1), target: z.string() }),
+    z.strictObject({ kind: z.literal('metadata'), path: z.string().min(1) }),
+    z.strictObject({ kind: z.literal('changing'), path: z.string().min(1) }),
+    z.strictObject({ kind: z.literal('copy-failed'), path: z.string().min(1), code: z.string().min(1) }),
+  ]).optional(),
+  backup: z.strictObject({
+    actionId: z.string().min(1).optional(),
+    directory: z.string().min(1),
+    files: z.array(z.strictObject({ path: z.string().min(1), after: z.string() })),
+  }).optional(),
 }).refine((value) => value.checkCursor <= value.checks.length
   && (value.roots === undefined || value.rootCursor <= value.roots.length)
   && !(value.keepWorktree !== undefined && value.ending !== undefined))
@@ -90,13 +139,35 @@ const memory = z.strictObject({ actionId: z.string().regex(/^[A-Za-z0-9_-]{1,128
     occurrenceId: z.string().uuid().optional(), source: z.string().optional() })) })
 const phase = z.enum(['active', 'finishing', 'waiting', 'landed', 'kept', 'removed'])
 const step = z.enum(['syncing', 'worker-resolving', 'checking', 'reviewing', 'awaiting-idle', 'committing', 'verifying', 'disposing', 'stopping-worker', 'removing', 'recording'])
+const failureClass = z.enum(['out-of-date', 'locked', 'locked-by-user', 'auth', 'forbidden', 'network', 'conflict', 'other'])
+const stepKind = z.enum(['checkout', 'update', 'cleanup', 'status', 'diff', 'commit', 'revert', 'resolve'])
+const waitFailure = z.strictObject({
+  class: failureClass,
+  url: z.string().optional(),
+  repository: z.string().optional(),
+  operation: stepKind.optional(),
+  path: z.string().optional(),
+  user: z.string().optional(),
+  detail: z.string().optional(),
+})
 const wait = z.strictObject({ kind: z.enum(['review', 'waiting-for-review', 'conflict-person', 'checks-failed', 'repository-busy',
   'published-with-differences', 'worker-lost', 'changed-outside', 'removal-blocked', 'host-unhealthy', 'svn-failed', 'locked',
-  'auth', 'pinned-external', 'partially-landed', 'never-started', 'worker-busy', 'discard-requested']), reason: z.string(), at: time })
+  'auth', 'pinned-external', 'partially-landed', 'never-started', 'worker-busy', 'discard-requested', 'install-failed']), reason: z.string(), at: time, failure: waitFailure.optional() })
+const publishRow = z.strictObject({
+  root: z.string(),
+  repository: z.string(),
+  mount: z.string(),
+  state: z.enum(['pending', 'committed', 'failed', 'unknown']),
+  revision: count.optional(),
+  failure: waitFailure.optional(),
+  warning: z.string().optional(),
+})
 // Peer views carry additive presentation fields; only persisted lifecycle data uses strict objects.
 const view = z.object({ version: count, phase, step: step.optional(), wait: wait.optional(), outOfDate: count,
   conflicts: count, summary: z.string() }).refine((value) => value.phase === 'finishing' ? value.step !== undefined && value.wait === undefined
     : value.phase === 'waiting' ? value.wait !== undefined : value.step === undefined && value.wait === undefined)
+const handoff = z.strictObject({ id: z.string(), key: z.string(), text: z.string(), at: time, attempts: count,
+  state: z.enum(['pending', 'delivered', 'expired']), settledAt: time.optional() })
 const schema = z.strictObject({
   publication: z.strictObject({ revisions: z.array(revision), verified: z.array(revision), proofs: z.array(proof), savedActions: z.array(z.string().min(1)),
     remaining: z.array(z.string()).optional(),
@@ -104,6 +175,9 @@ const schema = z.strictObject({
   legacyCommit: z.literal(true).optional(),
   unreadable: z.string().min(1).optional(),
   version: count, actionId: z.string().min(1).nullable(), phase, step: step.optional(), wait: wait.optional(), outOfDate: count,
+  rebase: z.strictObject({ approvedAt: time, reviewVersion: count, repository: z.string().min(1).optional() }).optional(),
+  publishRows: z.array(publishRow).optional(),
+  approvedBy: z.enum(['window', 'cli', 'peer']).optional(),
   owner: z.enum(['person', 'remote-person', 'worker', 'agent', 'jamat']).optional(), purpose: z.enum(['finish', 'discard']).optional(),
   hasWindow: z.boolean().optional(),
   execution: z.unknown().optional(),
@@ -113,16 +187,15 @@ const schema = z.strictObject({
   preparationAdds: z.array(z.strictObject({ root: z.string(), paths: z.array(z.string()) })).optional(),
   environment: z.strictObject({ inputs: z.string(), commands: z.string().optional(), checksPolicy: z.string().optional(), at: time, source: z.enum(['setup', 'person']), pending: z.literal(true).optional(), paths: z.array(z.string()),
     inputHashes: z.record(z.string(), z.string()).optional() }).optional(),
+  pendingSetupAgreement: z.strictObject({ commands: z.array(z.string()), hash: z.string().min(1) }).optional(),
   approvedAt: time.optional(),
   awaitingIdleAt: time.optional(),
   awaitingIdleReason: z.string().optional(),
   busyConfirmedFor: time.optional(),
   incoming: z.array(z.strictObject({ revision: count, author: z.string().nullable() })).optional(),
   knownIncoming: z.strictObject({ paths: z.array(z.string()).min(1), at: time }).optional(),
-  handoff: z.strictObject({ id: z.string(), key: z.string(), text: z.string(), at: time, attempts: count,
-    state: z.enum(['pending', 'delivered', 'expired']), settledAt: time.optional() }).optional(),
-  workerNotice: z.strictObject({ id: z.string(), key: z.string(), text: z.string(), at: time, attempts: count,
-    state: z.enum(['pending', 'delivered', 'expired']), settledAt: time.optional() }).optional(),
+  handoff: handoff.optional(),
+  workerNotice: handoff.optional(),
   checks: z.strictObject({ passed: z.boolean(), logPath: z.string(), at: time, overridden: z.boolean(), configured: z.boolean().optional() }).optional(),
   checkBaseline: hashes.optional(),
   verified: z.array(proof).optional(),
@@ -130,24 +203,56 @@ const schema = z.strictObject({
   conflictProgress: z.strictObject({ generation: z.string().optional(), owner: z.enum(['worker', 'merger']), settled: count, observedAt: time, idle: z.boolean(), milliseconds: time }).optional(),
   ownerSince: time.optional(),
   removalPermit: z.discriminatedUnion('kind', [z.strictObject({ kind: z.literal('clean'), provedAt: time, allowed: z.array(z.string()) }),
-    z.strictObject({ kind: z.literal('discard'), by: z.literal('person'), at: time })]).optional(),
+    z.strictObject({ kind: z.literal('discard'), by: z.literal('person'), at: time }),
+    z.strictObject({ kind: z.literal('confirmed-unpublished'), by: z.literal('person'), at: time, paths: z.array(z.string()) })]).optional(),
   review: z.strictObject({ repositories: z.array(worktreeRepositoryReviewSchema.strict()).optional(), version: count, reviewVersion: count.optional(), selection: z.array(z.string()), hashes, message: z.string(),
     source: z.enum(['agent-proposal', 'person-local', 'person-remote', 'restored-draft', 'kept-attempt', 'unknown']),
     acknowledged: z.array(z.enum(['empty', 'no-prefix', 'long-first-line', 'chat-opening', 'markdown', 'reused-after-keep'])), headMovedBy: count, deletions: z.array(z.string()).optional(),
-    setupOutputs: z.array(z.string()).optional() }).optional(),
+    setupOutputs: z.array(z.string()).optional(),
+    droppedDecisions: z.array(z.strictObject({
+      path: z.string(),
+      kind: z.enum(['text', 'property', 'tree', 'diverged']),
+      by: z.enum(['agent', 'merger']),
+      settledWith: option.optional(),
+      saved: z.string().optional(),
+    })).optional(),
+    proposalReason: z.string().optional(),
+    changedBy: z.record(z.string(), z.enum(['helper', 'merger'])).optional(),
+    identity: z.strictObject({
+      worktree: z.string().min(1),
+      attempt: z.string().min(1),
+      base: count,
+      fingerprint: z.string().min(1),
+      repositories: z.array(z.strictObject({ mount: z.string(), repository: z.string().min(1) })),
+    }).optional() }).optional(),
   corrective: z.literal(true).optional(),
   stoppedFailure: z.string().optional(),
   retryFrom: count.optional(),
   journal: z.array(z.strictObject({ stepId: z.string().min(1), kind: z.enum(['checkout', 'update', 'cleanup', 'status', 'diff', 'commit', 'revert', 'resolve']),
     attempt: count, baseRevision: count.optional(), cwd: z.string().min(1).optional(), args: z.array(z.string()).optional(),
     targetRevision: count.optional(), preparedAdds: z.array(z.string()).optional(), paths: z.array(z.string()).optional(), messageHash: z.string().optional(), message: z.string().optional(), author: z.string().optional(), revision: count.optional(),
-    startedAt: time, endedAt: time.optional(), recovered: z.literal('not-landed').optional(), uncertain: z.strictObject({ repository: z.string(), revisions: z.array(count) }).optional(), output: z.string().optional(), logPath: z.string().optional(), outcome: z.enum(['ok', 'out-of-date', 'locked', 'auth', 'network', 'conflict', 'other']).optional(), runId: z.string() })),
+    startedAt: time, endedAt: time.optional(), recovered: z.literal('not-landed').optional(), uncertain: z.strictObject({ repository: z.string(), revisions: z.array(count) }).optional(), output: z.string().optional(), logPath: z.string().optional(), outcome: z.union([z.literal('ok'), failureClass]).optional(), runId: z.string() })),
   syncConflictSet: conflictSet.optional(),
   syncJournals: z.record(z.string(), z.strictObject({ option: z.enum(['merged', 'keep-mine', 'take-incoming', 'keep-both', 'union']), done: count })).optional(),
   conflictMemory: memory.optional(),
+  waitHelper: z.strictObject({
+    sessionId: z.string().min(1).optional(),
+    taskId: z.string().min(1).optional(),
+    actionId: z.string().min(1),
+    waitAt: time,
+    originWaitAt: time.optional(),
+    briefWaitAt: time.optional(),
+    briefWaitKind: wait.shape.kind.optional(),
+    waitKind: wait.shape.kind,
+    result: z.strictObject({ cause: z.string(), changed: z.string(), nextPress: z.string(), avoidance: z.string() }).optional(),
+    processed: z.literal(true).optional(),
+    repeating: z.literal(true).optional(),
+    handoff: handoff.optional(),
+  }).refine((value) => value.sessionId !== undefined || value.taskId !== undefined).optional(),
   facts: z.strictObject({ worker: z.strictObject({ liveness: z.enum(['alive', 'dead', 'stopped']), resumeFailures: count,
     diedAt: time.optional(), diedDuring: step.optional(), deathReason: z.string().optional(), resumedAt: time.optional(),
     resumeMode: z.enum(['resume-and-redeliver', 'resume-quiet', 'resume-after-step']).optional(),
+    lostReason: z.string().optional(), lostAt: time.optional(), lostPhase: z.enum(['active', 'kept']).optional(),
     ready: z.strictObject({ at: time, hashes }).optional() }), syncedAt: z.strictObject({ revision: count, at: time, headMovedBy: count.optional() }).optional(), fingerprint: z.string().optional() }),
 }).refine((value) => value.phase === 'finishing' ? value.step !== undefined && value.wait === undefined
   : value.phase === 'waiting' ? value.wait !== undefined : value.step === undefined && value.wait === undefined)

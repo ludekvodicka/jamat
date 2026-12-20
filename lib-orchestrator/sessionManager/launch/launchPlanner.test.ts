@@ -1212,5 +1212,42 @@ describe('lib-orchestrator/sessionManager/launch/launchPlanner', () => {
       expect(launch.command).toBe('C:\\bin\\agy.exe')
       expect(launch.args).toEqual(['-i', 'line 1\nline 2'])
     })
+
+    it('never passes acp-only --gemini-dir or --app-data-dir flags to interactive agy helpers with writeRoot', () => {
+      const value = record({
+        kind: 'agent',
+        agent: { agentId: 'antigravity', launchMode: 'new', writeRoot: 'D:\\wt' },
+      })
+      const modeArgs = AgentPresets.createArgs({ agentId: 'antigravity', mode: 'new', writeRoot: 'D:\\wt', initialPrompt: 'fix check' }, undefined)
+      const launch = LaunchPlanner.plan(value, {
+        platform: 'linux',
+        environment: environmentConst,
+        agentArgs: modeArgs,
+        yolo: true,
+        claudeSettingsFile: '/tmp/agy-settings.json',
+      })
+      expect(launch.command).toBe('agy')
+      expect(launch.args).toEqual(['--dangerously-skip-permissions', '--settings', '/tmp/agy-settings.json', '-i', 'fix check'])
+      expect(launch.args).not.toContain('--gemini-dir')
+      expect(launch.args).not.toContain('--app-data-dir')
+      expect(launch.env['JAMAT_V3_AGY_POLICY_FILE']).toBeUndefined()
+      expect(launch.env['JAMAT_V3_WRITE_ROOT']).toBeUndefined()
+    })
+
+    it('runs Finish install scripts non-interactively with stdin closed and purge confirmation off (WS-ENV-02)', () => {
+      const installRecord = record({
+        commands: [{ command: 'pnpm install', cwd: 'D:\\work' }],
+        scriptOf: { sessionId: 'parent', phase: 'after', scriptId: 'setup', name: 'setup' },
+      })
+      const win = LaunchPlanner.plan(installRecord, { platform: 'win32', environment: environmentConst })
+      expect(win.args[3]).toContain('< NUL pnpm install')
+      expect(win.env.CI).toBe('true')
+      expect(win.env.pnpm_config_confirm_modules_purging).toBe('false')
+
+      const posix = LaunchPlanner.plan(installRecord, { platform: 'linux', environment: environmentConst })
+      expect(posix.args[1]).toMatch(/^exec <\/dev\/null; /)
+      expect(posix.env.CI).toBe('true')
+      expect(posix.env.pnpm_config_confirm_modules_purging).toBe('false')
+    })
   })
 })

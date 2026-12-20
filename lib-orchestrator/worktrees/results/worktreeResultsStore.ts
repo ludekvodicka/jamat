@@ -7,6 +7,7 @@ import { ErrnoCode } from '../../shared/errnoCode'
 import { ErrorText } from '../../shared/errorText'
 import { JsonShape } from '../../shared/jsonShape'
 import { PathCompare } from '../../shared/pathCompare'
+import type { WorktreeBackupRecord } from '../worktreeExecution'
 import type { SessionRecordSvnAction, SessionRecordWorktreeCaller } from '../../sessionManager/worktreeSessionRecords'
 import type { NotifySource } from '../../sessionManager/worktreeSessionRuntime'
 import type { ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
@@ -58,11 +59,17 @@ export interface WorktreeResultRecord {
   acknowledgedAt: number | null
   /** When the main copy was first proven to hold every landed path; a later read keeps that and proves nothing. */
   landedAt?: number
+  /** How the main-copy landing settled: `'proven'` in the main copy or `'accepted'` without proof (D23, S13). */
+  landing?: 'proven' | 'accepted'
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: string[]
+  /** Overlap backup saved before UPDATE with post-update file hashes for safe restore (D22, S12). */
+  backup?: WorktreeBackupRecord
 }
 
 /** What an ending writes and what the cleanup finishes, as the flows reach the store. */
 export type WorktreeResultsPort = Pick<WorktreeResultsStore, 'put' | 'keepLogs' | 'keepAttempt' | 'pendingRemovalsOf' | 'keptRemovalsOf' | 'removalDone' | 'landedOf' | 'savedDirectoryOf'
-  | 'writeHandover' | 'readHandover' | 'mainUpdated' | 'updateRecorded'>
+  | 'writeHandover' | 'readHandover' | 'mainUpdated' | 'updateRecorded' | 'publicationOf'> & Partial<Pick<WorktreeResultsStore, 'backupOf' | 'acceptLanded'>>
 
 export interface WorktreeResultsStoreDeps {
   now: () => number
@@ -158,6 +165,9 @@ export class WorktreeResultsStore {
         main,
         ...mainUnproven === undefined ? {} : { mainUnproven },
         ...landedAt === undefined ? {} : { landedAt },
+        ...record.landing === undefined && known?.landing === undefined ? {} : { landing: record.landing ?? known?.landing },
+        ...record.keptMine === undefined && known?.keptMine === undefined ? {} : { keptMine: record.keptMine ?? known?.keptMine },
+        ...record.backup === undefined && known?.backup === undefined ? {} : { backup: record.backup ?? known?.backup },
         notify: sameLine ? line : record.notify,
         acknowledgedAt: known?.acknowledgedAt ?? record.acknowledgedAt,
       }
@@ -190,7 +200,7 @@ export class WorktreeResultsStore {
    */
   async mainUpdated(mainCopy: string, main: NonNullable<WorktreeResultRecord['main']>,
     holds: (revisions: readonly SvnLabelledRevision[]) => Promise<{ holds: boolean; reason?: string }>,
-    update?: { parentId: string; runs: readonly { runId: string; title: string }[]; lines?: readonly string[] }): Promise<{ actionId: string; sessionId: string; logs: WorktreeResultRecord['logs'] }[]> {
+    update?: { parentId: string; runs: readonly { runId: string; title: string }[]; lines?: readonly string[]; backup?: WorktreeBackupRecord; keptMine?: readonly string[] }): Promise<{ actionId: string; sessionId: string; logs: WorktreeResultRecord['logs'] }[]> {
     await this.load()
     const known = new Set([...this.results.values()].filter((record) => record.sessionId === update?.parentId)
       .flatMap((record) => record.logs.map((log) => log.runId)))
@@ -211,7 +221,9 @@ export class WorktreeResultsStore {
       const held = own.length === 0 ? root : { ...root, repositories: own }
       if (!await this.update(record.actionId, (latest) => {
         const { mainUnproven: _unproven, ...rest } = latest
-        return { ...rest, ...proof.holds ? { main: held, landedAt: latest.landedAt ?? this.now() } : { mainUnproven: { ...held, reason: proof.reason ?? 'the main copy does not hold every landed path' } },
+        return { ...rest, ...proof.holds ? { main: held, landedAt: latest.landedAt ?? this.now(), landing: 'proven' as const } : { mainUnproven: { ...held, reason: proof.reason ?? 'the main copy does not hold every landed path' } },
+          ...update?.backup === undefined ? {} : { backup: update.backup },
+          ...update?.keptMine === undefined || update.keptMine.length === 0 ? {} : { keptMine: [...update.keptMine] },
           logs: [...latest.logs, ...logs.filter((log) => !latest.logs.some((held) => held.runId === log.runId))],
           lines: [...latest.lines, ...(update?.lines ?? []).filter((line) => !latest.lines.includes(line))] }
       })) throw new Error('The main-copy update receipt could not be saved')
@@ -325,7 +337,60 @@ export class WorktreeResultsStore {
   /** The results of a session whose worktree is still on disk, which the cleanup finishes. */
   /** The main copy held every landed path of the result once. */
   async landed(actionId: string): Promise<boolean> {
-    return this.update(actionId, (record) => record.landedAt !== undefined ? null : { ...record, landedAt: this.now() })
+    return this.update(actionId, (record) => record.landedAt !== undefined && record.landing === 'proven' ? null : { ...record, landedAt: record.landedAt ?? this.now(), landing: 'proven' })
+  }
+
+  /**
+   * Records `Accept as landed` on every committed/partial result of `sessionId` (D23, S13, WS-LND-12):
+   * marks `landing: 'accepted'` and adds the line `"published, not proven in the main copy"`, keeping
+   * the durable result intact even after the landed row is removed.
+   */
+  async acceptLanded(
+    sessionId: string,
+    fallback?: {
+      title: string
+      worktreePath: string
+      mainCopy: string
+      directoryId: string | null
+      revisions: readonly SvnLabelledRevision[]
+      caller?: SessionRecordWorktreeCaller
+    },
+  ): Promise<boolean> {
+    await this.load()
+    const noteLine = `${WorktreeResultsStore.updateLinePrefixConst}published, not proven in the main copy`
+    const matching = this.list({ sessionId }).filter((record) =>
+      (record.result === 'committed' || record.result === 'partial') && record.revisions.length > 0)
+    if (matching.length === 0) {
+      if (fallback === undefined || fallback.revisions.length === 0) return false
+      const actionId = `accept-${sessionId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 96)}`
+      return this.put(WorktreeResultsStore.recordOf({
+        actionId,
+        action: 'finish',
+        result: 'committed',
+        sessionId,
+        title: fallback.title,
+        worktreePath: fallback.worktreePath,
+        mainCopy: fallback.mainCopy,
+        directoryId: fallback.directoryId,
+        removal: 'removed',
+        revisions: [...fallback.revisions],
+        lines: [noteLine],
+        logs: [],
+        at: this.now(),
+        landing: 'accepted',
+        caller: fallback.caller,
+      }))
+    }
+    let allOk = true
+    for (const record of matching) {
+      const written = await this.update(record.actionId, (latest) => ({
+        ...latest,
+        landing: 'accepted',
+        lines: latest.lines.includes(noteLine) ? latest.lines : [...latest.lines, noteLine],
+      }))
+      if (!written) allOk = false
+    }
+    return allOk
   }
 
   pendingRemovalsOf(sessionId: string): string[] {
@@ -344,6 +409,23 @@ export class WorktreeResultsStore {
    */
   keptRemovalsOf(sessionId: string): string[] {
     return this.list({ sessionId }).filter((record) => record.removal === 'kept').map((record) => record.actionId)
+  }
+
+  /**
+   * An existing publication result of `sessionId` for the exact same set of `(repository, revision)`
+   * entries, so a later Keep or removal updates that result instead of creating a second result and
+   * a second notification for the same publication (WS-RES-02, #61).
+   */
+  publicationOf(sessionId: string, revisions: readonly SvnLabelledRevision[]): WorktreeResultRecord | null {
+    if (revisions.length === 0) return null
+    const target = WorktreeResultsStore.revisionKeyOf(revisions)
+    return this.list({ sessionId }).find((record) =>
+      (record.result === 'committed' || record.result === 'partial')
+      && WorktreeResultsStore.revisionKeyOf(record.revisions) === target) ?? null
+  }
+
+  private static revisionKeyOf(revisions: readonly SvnLabelledRevision[]): string {
+    return [...new Set(revisions.map((entry) => `${entry.repository}\t${entry.revision}`))].sort().join('\n')
   }
 
   /** The revisions the committed results among these landed; the landed row of their session waits for them. */
@@ -485,7 +567,28 @@ export class WorktreeResultsStore {
       mainUpdating: false,
       at: record.at,
       acknowledgedAt: record.acknowledgedAt,
+      ...record.landing === undefined ? {} : { landing: record.landing },
+      ...record.keptMine === undefined ? {} : { keptMine: record.keptMine },
+      ...record.backup === undefined ? {} : { backup: record.backup },
     }
+  }
+
+  /** Finds a stored backup by its UPDATE or result actionId, or the latest backup for a session (D22). */
+  async backupOf(selector: { actionId?: string; sessionId?: string }): Promise<{ mainCopy: string; backup: WorktreeBackupRecord } | null> {
+    await this.load()
+    if (selector.actionId !== undefined) {
+      const direct = this.results.get(selector.actionId)
+      if (direct?.backup !== undefined) return { mainCopy: direct.mainCopy, backup: direct.backup }
+      for (const record of this.results.values())
+        if (record.backup?.actionId === selector.actionId) return { mainCopy: record.mainCopy, backup: record.backup }
+    }
+    if (selector.sessionId !== undefined) {
+      const matching = [...this.results.values()]
+        .filter((record) => record.sessionId === selector.sessionId && record.backup !== undefined)
+        .sort((left, right) => right.at - left.at)
+      if (matching.length > 0) return { mainCopy: matching[0].mainCopy, backup: matching[0].backup! }
+    }
+    return null
   }
 
   private async read(): Promise<void> {
@@ -521,8 +624,9 @@ export class WorktreeResultsStore {
     const entries = await readdir(this.directory, { withFileTypes: true })
     const before = this.now() - WorktreeResultsStore.keepMillisecondsConst
     const held = this.heldActionIds()
+    const backupIds = new Set([...this.results.values()].flatMap((record) => record.backup?.actionId === undefined ? [] : [record.backup.actionId]))
     for (const entry of entries) {
-      if (!entry.isDirectory() || this.results.has(entry.name) || this.unreadableResults.has(entry.name) || held.has(entry.name)) continue
+      if (!entry.isDirectory() || this.results.has(entry.name) || this.unreadableResults.has(entry.name) || held.has(entry.name) || backupIds.has(entry.name)) continue
       const folder = join(this.directory, entry.name)
       if ((await stat(folder)).mtimeMs < before) await rm(folder, { recursive: true, force: true })
     }
@@ -577,6 +681,8 @@ export class WorktreeResultsStore {
     if (record.acknowledgedAt !== null && (typeof record.acknowledgedAt !== 'number' || !Number.isFinite(record.acknowledgedAt))) return null
     if (record.tag !== null && typeof record.tag !== 'string') return null
     if (record.landedAt !== undefined && (typeof record.landedAt !== 'number' || !Number.isFinite(record.landedAt))) delete record.landedAt
+    if (record.landing !== undefined && record.landing !== 'proven' && record.landing !== 'accepted') delete record.landing
+    if (record.keptMine !== undefined && (!Array.isArray(record.keptMine) || !record.keptMine.every((entry) => typeof entry === 'string'))) delete record.keptMine
     if (record.directoryId !== null && typeof record.directoryId !== 'string') return null
     if (!Array.isArray(record.revisions) || !Array.isArray(record.lines) || !Array.isArray(record.logs)) return null
     if (record.notify !== null && !WorktreeResultsStore.isNotify(record.notify)) return null
@@ -596,6 +702,15 @@ export class WorktreeResultsStore {
         && (message.source === undefined || typeof message.source === 'string')
         && (message.acknowledgedFindings === undefined || Array.isArray(message.acknowledgedFindings))
     }))) delete record.messages
+    if (record.backup !== undefined) {
+      const backup = JsonShape.record(record.backup)
+      if (backup === null || typeof backup.directory !== 'string' || !Array.isArray(backup.files)
+        || (backup.actionId !== undefined && typeof backup.actionId !== 'string')
+        || !backup.files.every((row) => {
+          const item = JsonShape.record(row)
+          return item !== null && typeof item.path === 'string' && typeof item.after === 'string'
+        })) delete record.backup
+    }
     return record as unknown as WorktreeResultRecord
   }
 

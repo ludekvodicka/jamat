@@ -135,7 +135,7 @@ describe('SyncStep', () => {
       expect(step).toBe('worker-resolving')
       await journal(request.path, { option: 'merged', done: 1 }, 'text')
       const entries = action.conflictSet!.entries.map((entry) => entry.path === request.path ? { ...entry, state: 'settled' as const, journal: { option: 'merged' as const, done: 1 } } : entry)
-      return { ok: true, value: { action: { ...action, conflictSet: { ...action.conflictSet!, entries } }, state: 'settled', left: entries.filter((entry) => entry.state !== 'settled').length } }
+      return { ok: true, value: { action: { ...action, conflictSet: { ...action.conflictSet!, entries } }, kind: 'text', state: 'settled', left: entries.filter((entry) => entry.state !== 'settled').length } }
     })
     h.deps.conflicts.remembered = async (action, memory) => ({ ok: true, value: { memory, reasons: [],
       set: { ...action.conflictSet!, entries: action.conflictSet!.entries.filter((entry) => entry.state !== 'settled') } } })
@@ -164,16 +164,16 @@ describe('SyncStep', () => {
       wait: { kind: 'conflict-person', at: 3, reason: '2 conflicts need you: a, b; settle them, then press Check again' } } }))
     h.deps.conflicts.resolve = async (action, request) => {
       const entries = action.conflictSet!.entries.map((entry) => entry.path === request.path ? { ...entry, state: 'settled' as const, by: 'person' as const } : entry)
-      return { ok: true, value: { action: { ...action, conflictSet: { ...action.conflictSet!, entries } }, state: 'settled', left: entries.filter((entry) => entry.state !== 'settled').length } }
+      return { ok: true, value: { action: { ...action, conflictSet: { ...action.conflictSet!, entries } }, kind: 'text', state: 'settled', left: entries.filter((entry) => entry.state !== 'settled').length } }
     }
     h.deps.conflicts.remembered = async (action, memory) => ({ ok: true, value: { memory, reasons: [],
       set: { ...action.conflictSet!, entries: action.conflictSet!.entries.filter((entry) => entry.state !== 'settled') } } })
     expect(await h.step.resolve('worker', { path: 'a', option: 'merged', requestedBy: 'window', confirm: false })).toMatchObject({ ok: true, value: { left: 1 } })
     expect(h.records.get('worker')?.worktreeLifecycle?.wait)
-      .toEqual({ kind: 'conflict-person', at: 3, reason: '2 conflicts: you fixed 1, 1 needs you: b; settle them, then press Check again' })
+      .toEqual({ kind: 'conflict-person', at: 3, reason: '2 conflicts: you fixed 1, 1 needs you: b; settle them, then press Check conflicts' })
     await h.step.resolve('worker', { path: 'b', option: 'merged', requestedBy: 'window', confirm: false })
     expect(h.records.get('worker')?.worktreeLifecycle).toMatchObject({ step: 'syncing',
-      wait: { kind: 'conflict-person', at: 3, reason: '2 conflicts: you fixed 2; all are settled, press Try again to go on' } })
+      wait: { kind: 'conflict-person', at: 3, reason: '2 conflicts: you fixed 2; all are settled, press Retry to go on' } })
   })
 
   it('waits for current ready plus idle, then journals one fixed-target update', async () => {
@@ -378,7 +378,7 @@ describe('SyncStep', () => {
     expect(h.records.get('worker')?.worktreeLifecycle?.facts.syncedAt).toEqual(syncedAt)
     expect(h.records.get('worker')?.worktreeLifecycle?.actionId).toBeTruthy()
     h.deps.conflicts.resolve = async (action) => ({ ok: true, value: { action: { ...action,
-      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, state: 'settled', left: 0 } })
+      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, kind: 'text', state: 'settled', left: 0 } })
     h.deps.conflicts.remembered = async () => ({ ok: true, value: { memory: { ...memory, paths: [] }, reasons: [], set: { ...h.set, entries: [] } } })
     expect(await h.step.resolve('worker', { path: 'a', option: 'merged', requestedBy: 'cli', confirm: false })).toMatchObject({ ok: true, value: { left: 0 } })
     expect(h.records.get('worker')?.worktreeLifecycle?.step).toBe('syncing')
@@ -396,7 +396,7 @@ describe('SyncStep', () => {
     expect(await h.step.run('worker', 'finish')).toMatchObject({ ok: true, value: { revision: 1, conflicts: [{ path: 'a', kind: 'text' }] } })
     expect(h.runner.run).not.toHaveBeenCalled()
     h.deps.conflicts.resolve = async (action) => ({ ok: true, value: { action: { ...action,
-      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, state: 'settled', left: 0 } })
+      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, kind: 'text', state: 'settled', left: 0 } })
     h.deps.conflicts.remembered = async () => ({ ok: true, value: { memory: { ...memory, paths: [] }, reasons: [], set: { ...h.set, entries: [] } } })
     expect(await h.step.resolve('worker', { path: 'a', option: 'merged', requestedBy: 'window', confirm: false })).toMatchObject({ ok: true, value: { left: 0 } })
     expect(h.records.get('worker')?.worktreeLifecycle?.step).toBe('syncing')
@@ -416,7 +416,7 @@ describe('SyncStep', () => {
     h.set.entries.push({ path: 'a', kind: 'diverged', shape: 'diverged', state: 'person', options: ['merged'], facts: {} })
     await h.step.run('worker', 'worker')
     h.deps.conflicts.resolve = async (action) => ({ ok: true, value: { action: { ...action,
-      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, state: 'settled', left: 0 } })
+      conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' })) } }, kind: 'text', state: 'settled', left: 0 } })
     h.deps.conflicts.remembered = async (_action, memory) => ({ ok: true, value: { memory, reasons: [], set: { ...h.set, entries: [] } } })
     expect(await h.step.resolve('worker', { path: 'a', option: 'merged', requestedBy: 'window', confirm: false })).toMatchObject({ ok: true, value: { left: 0 } })
     expect(h.records.get('worker')?.worktreeLifecycle?.step).toBe('checking')
@@ -591,7 +591,7 @@ describe('SyncStep', () => {
     h.deps.conflicts.resolve = async (action, request) => ({ ok: true, value: {
       action: { ...action, conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) =>
         entry.path === request.path ? { ...entry, state: 'settled' as const, by: request.by, settledWith: request.option } : entry) } },
-      state: 'settled' as const, left: 1,
+      kind: 'text' as const, state: 'settled' as const, left: 1,
     } })
     // SvnConflictFlow.remembered returns still-open paths with state: 'person'; resolve must preserve 'agent' on the merger's remaining path.
     h.deps.conflicts.remembered = async () => ({ ok: true, value: {
@@ -618,12 +618,50 @@ describe('SyncStep', () => {
       ] } } }))
     h.deps.conflicts.resolve = async (action) => ({ ok: true, value: {
       action: { ...action, conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' as const })) } },
-      state: 'settled' as const, left: 0,
+      kind: 'text' as const, state: 'settled' as const, left: 0,
     } })
     expect(await h.step.resolve('worker', { path: 'a.ts', option: 'merged', requestedBy: 'cli', confirm: false })).toMatchObject({ ok: true, value: { left: 0 } })
     const state = h.records.get('worker')?.worktreeLifecycle
     expect(state?.step).toBe('syncing')
     if (life === 'live') expect(state?.awaitingIdleAt).toBeDefined()
     else expect(state?.awaitingIdleAt).toBeUndefined()
+  })
+
+  it('stamps awaitingIdleAt and syncedAt from the injected deps.now clock', async () => {
+    let clock = 1_700_000_000_000
+    const h = await harness()
+    const step = new SyncStep({ ...h.deps, now: () => clock })
+    await h.records.update('worker', (record) => ({ ...record, life: 'live', worktreeLifecycle: { ...record.worktreeLifecycle!,
+      actionId: 'a1', phase: 'finishing', step: 'worker-resolving',
+      syncConflictSet: { readAt: 1, baseRevision: 1, revision: 2, more: 0, entries: [
+        { path: 'a.ts', kind: 'text', shape: 'text-overlap', state: 'person', options: ['merged'], facts: {} },
+      ] } } }))
+    h.deps.conflicts.resolve = async (action) => ({ ok: true, value: {
+      action: { ...action, conflictSet: { ...action.conflictSet!, entries: action.conflictSet!.entries.map((entry) => ({ ...entry, state: 'settled' as const })) } },
+      kind: 'text' as const, state: 'settled' as const, left: 0,
+    } })
+    expect(await step.resolve('worker', { path: 'a.ts', option: 'merged', requestedBy: 'cli', confirm: false })).toMatchObject({ ok: true, value: { left: 0 } })
+    expect(h.records.get('worker')?.worktreeLifecycle?.awaitingIdleAt).toBe(1_700_000_000_000)
+
+    clock += 15_000
+    expect(await step.run('worker', 'finish')).toMatchObject({ ok: true, value: { revision: 2, conflicts: [] } })
+    expect(h.records.get('worker')?.worktreeLifecycle?.facts.syncedAt?.at).toBe(1_700_000_015_000)
+  })
+
+  it.each(['ready', 'worker'] as const)('writes no person wait when an automatic %s sync fails, while a finish sync still waits (WS-SYN-18)', async (trigger) => {
+    const h = await harness()
+    h.deps.svn.headRevisionOf = vi.fn(async () => ({ ok: false as const, code: 'svn-failed' as const, detail: 'svn: E170013: Unable to connect to a repository at URL \'svn://127.0.0.1:9999/repo\'' }))
+
+    const auto = await h.step.run('worker', trigger)
+    expect(auto).toMatchObject({ ok: false, code: 'svn-failed' })
+    const afterAuto = h.records.get('worker')?.worktreeLifecycle
+    expect(afterAuto?.wait).toBeUndefined()
+    expect(afterAuto?.phase).toBe('active')
+
+    const finish = await h.step.run('worker', 'finish')
+    expect(finish).toMatchObject({ ok: false, code: 'svn-failed' })
+    const afterFinish = h.records.get('worker')?.worktreeLifecycle
+    expect(afterFinish?.phase).toBe('waiting')
+    expect(afterFinish?.wait).toMatchObject({ kind: 'svn-failed', failure: { class: 'network', operation: 'update' } })
   })
 })

@@ -24,7 +24,8 @@ describe('ChecksStep', () => {
     ['a stopped check of an agent Finish', 'agent' as const, true],
   ])('keeps %s at the failed check for the person, with nothing handed to the worker', async (_name, owner, stopped) => {
     const h = await finishTestRecords({ step: 'checking', owner, execution: { root: 'Q:/wt', checks: [{ key: 'tests', scriptId: 'checks', name: 'tests', commands: [] }],
-      checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1, runId: 'r1', verdict: { kind: 'failed', reason: 'its tests check was stopped' }, checkBefore: {} } })
+      checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1, runId: 'r1', verdict: { kind: 'failed', reason: 'its tests check was stopped' }, checkBefore: {},
+      limit: { role: 'check', runId: 'r1', startedAt: 1 } } })
     const handoffs = new WorkerHandoffs(() => h.records, () => '')
     expect(await new ChecksStep(h.records, handoffs).complete('worker', { passed: false, at: 10, logPath: '/logs/full.log' },
       { check: 'tests', reason: 'its tests check was stopped', stopped })).toBe(true)
@@ -40,10 +41,10 @@ describe('ChecksStep', () => {
 
   it('names the check, its reason, its last error line when present, its log and the answers in the wait it leaves', () => {
     expect(ChecksStep.failedReasonOf('typecheck', 'its check was stopped', '/logs/full.log')).toBe('The check typecheck did not pass: its check was stopped.'
-      + ' Log: /logs/full.log. Retry checks, accept the failure, solve it with an agent, or go back to work to send the log to the worker.')
+      + ' Log: /logs/full.log. Press Run checks again, Publish despite failed checks…, Fix with helper, or Back to work to send the log to the worker.')
     expect(ChecksStep.failedReasonOf('lint', 'the lint check ended with 3', '/logs/lint.log', 'lint: 1 problem in src/catalog.ts'))
       .toBe('The check lint did not pass: the lint check ended with 3. Last output: lint: 1 problem in src/catalog.ts.'
-        + ' Log: /logs/lint.log. Retry checks, accept the failure, solve it with an agent, or go back to work to send the log to the worker.')
+        + ' Log: /logs/lint.log. Press Run checks again, Publish despite failed checks…, Fix with helper, or Back to work to send the log to the worker.')
   })
 
   it('records check outputs without replacing prior worker changes with setup proof', async () => {

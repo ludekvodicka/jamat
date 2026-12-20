@@ -10,6 +10,7 @@ import type { SessionRecord } from '../../sessionManager/worktreeSessionRecords'
 import { ScriptLogStore } from '../../sessionManager/worktreeSessionScripts'
 import { WorktreeResultsStore } from '../results/worktreeResultsStore'
 import { ResultRemovals } from './resultRemovals'
+import type { WorktreeProcessesStopResult } from './worktreeProcesses'
 
 const roots: string[] = []
 afterEach(async () => { await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true }))) })
@@ -37,8 +38,13 @@ async function harness(options: { status?: string } = {}) {
     lines: ['REMOVAL BLOCKED (EPERM)'], logs: [], at: Date.now(), caller: undefined }))
   let records: SessionRecord[] = []
   const store = { listAll: () => records, latched: false, loadedFromFile: true, archiveRead: true }
-  const removals = new ResultRemovals({ results, records: store, svn, report: (line) => failures.push(line), now: () => Date.now() })
-  return { root, mainCopy, worktreePath, directoryId, results, removals, failures, svnCalls, store, setRecords: (next: SessionRecord[]) => { records = next } }
+  const processes = {
+    result: { kind: 'stopped', stopped: [] } as WorktreeProcessesStopResult,
+    asked: [] as string[],
+    stopInside: async (path: string) => { processes.asked.push(path); return processes.result },
+  }
+  const removals = new ResultRemovals({ results, records: store, svn, processes, report: (line) => failures.push(line), now: () => Date.now() })
+  return { root, mainCopy, worktreePath, directoryId, results, removals, failures, svnCalls, store, processes, setRecords: (next: SessionRecord[]) => { records = next } }
 }
 
 const removal = (h: Awaited<ReturnType<typeof harness>>) => h.results.list({})[0].removal
@@ -77,10 +83,24 @@ describe('ResultRemovals (I67, run 098)', () => {
     const clean = await harness({ status: '<?xml version="1.0"?><status><target path="."><entry path="."><wc-status item="normal" props="none"/></entry></target></status>' })
     await mkdir(join(clean.worktreePath, '.svn'))
     await writeFile(join(clean.worktreePath, 'a.txt'), 'published\n')
+    clean.processes.result = { kind: 'stopped', stopped: [{ pid: 777, name: 'electron.exe', executablePath: join(clean.worktreePath, 'electron.exe') }] }
     await clean.removals.run()
     expect(clean.svnCalls.map((args) => args[0])).toEqual(['status'])
+    expect(clean.processes.asked).toEqual([clean.worktreePath])
     expect(existsSync(clean.worktreePath)).toBe(false)
     expect(removal(clean)).toBe('removed')
+    expect(clean.results.list({})[0].lines).toContain('STOPPED: electron.exe (PID 777)')
+  })
+
+  it('keeps the result pending when stopping a process running from the worktree is refused', async () => {
+    const h = await harness({ status: '<?xml version="1.0"?><status><target path="."><entry path="."><wc-status item="normal" props="none"/></entry></target></status>' })
+    if (h.directoryId === null) return
+    await mkdir(join(h.worktreePath, '.svn'))
+    await writeFile(join(h.worktreePath, 'a.txt'), 'published\n')
+    h.processes.result = { kind: 'refused', stopped: [], refused: [{ pid: 888, name: 'electron.exe', reason: 'Access is denied' }] }
+    await h.removals.run()
+    expect(existsSync(h.worktreePath)).toBe(true)
+    expect(removal(h)).toBe('pending')
   })
 
   it('leaves a folder a session record still names, or a live session works in, to that session', async () => {
@@ -121,7 +141,8 @@ describe('ResultRemovals (I67, run 098)', () => {
     const h = await harness()
     let clock = 1_000_000
     const removals = new ResultRemovals({ results: { list: (filter) => { calls += 1; return h.results.list(filter) }, removalDone: (id) => h.results.removalDone(id) },
-      records: { listAll: () => [], latched: false, loadedFromFile: true, archiveRead: true }, svn: new SvnWorktreeManager({ run: async () => { throw new Error('no svn') } }), report: () => {}, now: () => clock })
+      records: { listAll: () => [], latched: false, loadedFromFile: true, archiveRead: true }, svn: new SvnWorktreeManager({ run: async () => { throw new Error('no svn') } }),
+      processes: { stopInside: async () => ({ kind: 'stopped', stopped: [] }) }, report: () => {}, now: () => clock })
     let calls = 0
     await removals.due()
     await removals.due()

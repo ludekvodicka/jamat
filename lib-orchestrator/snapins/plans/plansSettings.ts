@@ -25,11 +25,13 @@ export class PlansSettingsSchema {
   static readonly promptsConst: Readonly<Record<SessionSourceKind, string>> = {
     plan: 'Read the brief in {pass}. It names a plan file and the items of it this session works. Read the plan, explain to the '
       + 'person in plain words what those items change, then implement exactly those items in this working copy, run the '
-      + 'tests and propose the commit. Report each item you delivered with the Jamat CLI command `sessions deliver --self --items <ids>`. Finish '
-      + 'stays with the person.',
+      + 'tests and propose the commit. Report each item you delivered with the Jamat CLI command `sessions deliver --self --items <ids>`. Then '
+      + 'prepare the commit up to the person\'s confirmation: in a worktree run `sessions finish-worktree --self --choice '
+      + 'commit`, in the main copy open the commit review. Never confirm it yourself.',
     task: 'Read the brief in {pass}. It names a task file. Explain the task to the person in plain words, then do it in this '
       + 'working copy, run the tests and propose the commit. When it is done, report it with the Jamat CLI command `sessions deliver --self --items '
-      + 'done`. Finish stays with the person.',
+      + 'done`. Then prepare the commit up to the person\'s confirmation: in a worktree run `sessions finish-worktree --self '
+      + '--choice commit`, in the main copy open the commit review. Never confirm it yourself.',
   }
   static readonly defaultConst: Readonly<SourceDefaults> = { agent: 'antigravity', model: 'gemini-4-neon-high', isolation: 'wt' }
 

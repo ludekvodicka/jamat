@@ -85,4 +85,43 @@ describe('source-owned session actions', () => {
     expect(execute).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'sessions.finalize',
       body: { session: { kind: 'sessionId', sessionId: 'run-1' }, expect: 'stop' } }), expect.anything())
   })
+
+  it('refuses local-only action IDs and localOnly card presses from peers, while admitting valid card presses (D14, U15)', async () => {
+    const snapshot = { revision: 7, sessions: [{ sessionId: 'session', actions: { sections: [{
+      workflowId: 'workflow',
+      actions: [
+        { id: 'open-in-vscode', label: 'Open in VS Code', primary: false },
+        { id: 'solve-with-agent', label: 'Fix with helper', primary: true },
+        { id: 'keep', label: 'Keep worktree', primary: false },
+      ],
+      card: {
+        state: 'checks-failed',
+        who: 'you',
+        title: 'Checks failed',
+        happened: 'lint failed',
+        why: 'checks must pass',
+        primary: { id: 'finish-again', label: 'Run checks again', primary: true },
+        alternatives: [{ id: 'open-folder', label: 'Open folder', primary: false, localOnly: true }],
+        more: [],
+        chip: { who: 'you', state: 'checks failed', primary: 'Run checks again' },
+      },
+    }] } }] } as unknown as SessionsSnapshot
+    WorktreeWords.decorate(snapshot.sessions[0])
+    const execute = vi.fn(async () => ({ ok: true, value: {} }) as RemoteControlAnswer)
+    const owner = new RemoteSessionActions(() => snapshot, { execute }, () => false)
+    const stateCardsView = { ...view, stateCards: true as const }
+
+    for (const actionId of ['open-in-vscode', 'open-folder', 'open-worker', 'show-saved-copies', 'solve-with-agent', 'resolve-in-editor']) {
+      expect(await owner.press(stateCardsView, { ...request, actionId }, `op-${actionId}`))
+        .toMatchObject({ ok: false, error: { code: 'unavailable' } })
+    }
+    expect(execute).not.toHaveBeenCalled()
+
+    expect(await owner.press(stateCardsView, { ...request, actionId: 'finish-again' }, 'op-card-ok'))
+      .toEqual({ ok: true, value: null })
+    expect(execute).toHaveBeenCalledWith(expect.objectContaining({
+      operation: 'sessions.finishWorktree',
+      body: { session: { kind: 'sessionId', sessionId: 'session' }, choice: 'commit' },
+    }), expect.anything())
+  })
 })

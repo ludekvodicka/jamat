@@ -13,7 +13,11 @@ import type { SvnGroupMembers } from '../../svn/svn.types'
 import type { FinishDriverDeps } from './finishDriver.types'
 import type { FinishState } from './finishState'
 import { WorktreeWords } from '../view/worktreeWords'
+import { WorktreePublication } from '../worktreePublication'
+import { WorktreeUpdate } from '../worktreeUpdate'
+import { ReviewCandidates } from './reviewCandidates'
 import { SetupOutputs } from './setupOutputs'
+import { SvnRevisionLabels } from './svnRevisionLabels'
 
 const manifestSchema = z.object({ format: z.literal(1), content: z.string(), metadata: z.string(), incoming: z.array(z.string()),
   nodes: z.array(z.object({ path: z.string(), content: z.string(), metadata: z.string(), copied: z.literal(true).optional() })) })
@@ -26,10 +30,24 @@ const manifestSchema = z.object({ format: z.literal(1), content: z.string(), met
 export type StaleScope = 'assembly' | 'declarations'
 
 export class PreparationStep {
+  /** The line an environment wait names when the worktree's checks differ from the main copy's. */
+  static readonly checksChangedConst = '.worktree.json (checks changed)'
+
   private readonly deps: Pick<FinishDriverDeps, 'svn' | 'records' | 'results' | 'now' | 'commands' | 'checks' | 'steps' | 'resolutions'>
   private readonly state: Pick<FinishState, 'write' | 'wait'>
 
   constructor(deps: PreparationStep['deps'], state: PreparationStep['state']) { this.deps = deps; this.state = state }
+
+  private static readonly holdPollMsConst = 50
+  private static readonly holdLimitMsConst = 120_000
+
+  private static async waitHoldFile(): Promise<void> {
+    const holdPath = process.env.JAMAT_V3_HOLD_PREPARATION_FILE
+    if (holdPath === undefined || holdPath.length === 0) return
+    const deadline = Date.now() + PreparationStep.holdLimitMsConst
+    while (existsSync(holdPath) && Date.now() < deadline)
+      await new Promise((resolvePromise) => setTimeout(resolvePromise, PreparationStep.holdPollMsConst))
+  }
 
   async begin(sessionId: string): Promise<boolean> {
     const record = this.deps.records.get(sessionId)!, state = record.worktreeLifecycle!
@@ -38,13 +56,35 @@ export class PreparationStep {
       state.syncConflictSet?.entries.flatMap((entry) => entry.state === 'settled' || entry.occurrenceId === undefined ? [] : [entry.occurrenceId]))
     if (!recovered.ok) { await this.state.wait(sessionId, 'locked', recovered.detail); return false }
     const declared = await this.deps.checks.declaredAfter(record, undefined)
-    if (!declared.ok) throw new Error(declared.result.ok ? 'Checks unavailable' : declared.result.detail)
-    await this.state.write(sessionId, (current) => ({ ...current, approvedAt: undefined, review: undefined, checks: undefined,
-      execution: { ...current.execution!, checks: declared.steps.map((step) => ({ ...step, scriptId: 'checks' as const })), checkCursor: 0 } }))
+    if (!declared.ok) {
+      if (!declared.result.ok && declared.result.code === 'setup-not-acknowledged' && declared.result.setup !== undefined) {
+        const setup = declared.result.setup
+        const reason = `The project's Finish checks changed: ${setup.commands.join('; ')}`
+        await this.state.write(sessionId, (current) => ({
+          ...current,
+          phase: 'waiting',
+          step: 'checking',
+          pendingSetupAgreement: setup,
+          wait: { kind: 'review', reason, at: this.deps.now() },
+        }))
+        return false
+      }
+      throw new Error(declared.result.ok ? 'Checks unavailable' : declared.result.detail)
+    }
+    await this.state.write(sessionId, (current) => ({
+      ...current,
+      pendingSetupAgreement: undefined,
+      ...current.rebase === undefined ? { approvedAt: undefined, review: undefined } : {},
+      checks: undefined,
+      execution: { ...current.execution!, pinnedExternal: undefined, checks: declared.steps.map((step) => ({ ...step, scriptId: 'checks' as const })), checkCursor: 0 },
+    }))
     // Depth-empty adds let SVN enumerate each next level using its own ignore and autoprop rules.
     let candidates = 0
     for (let depth = 0; ; depth++) {
-      if (depth >= 256) throw new Error('SVN preparation exceeded 256 directory levels')
+      if (depth >= 256) {
+        await this.invalidate(sessionId, 'Refused: directory tree exceeds 256 directory levels')
+        return false
+      }
       const roots = await this.deps.svn.reviewRoots(root)
       if (!roots.ok) throw new Error(roots.detail)
       let added = 0
@@ -54,7 +94,22 @@ export class PreparationStep {
         const changed = mount.changed.filter((row) => !setupOutputs.has(row.path))
         candidates += changed.length
         if (changed.length === 0) continue
-        if (mount.pinned) throw new Error(`A changed external is pinned: ${mount.path}`)
+        if (mount.pinned) {
+          const mountName = mount.own || mount.path
+          await this.state.write(sessionId, (current) => ({
+            ...current,
+            execution: current.execution === undefined ? undefined : {
+              ...current.execution,
+              pinnedExternal: {
+                mount: mountName,
+                ...mount.pinRevision === undefined ? {} : { pinRevision: mount.pinRevision },
+                paths: changed.map((row) => row.path),
+              },
+            },
+          }), false)
+          await this.state.wait(sessionId, 'pinned-external', WorktreeWords.pinnedExternalReason(mountName, mount.pinRevision))
+          return false
+        }
         const prepared = await this.deps.svn.prepareCommit(mount.path, changed.map((row) => resolve(root, row.path)), async (paths) => {
           await this.state.write(sessionId, (current) => ({ ...current, preparationIntent: { root: mount.path, paths, at: this.deps.now() },
             preparationAdds: [...current.preparationAdds?.filter((row) => row.root !== mount.path) ?? [],
@@ -68,51 +123,100 @@ export class PreparationStep {
       if (added === 0) break
     }
     await this.deps.commands.accept(root)
+    await this.recordOutsideFinish(sessionId)
     // The assembly, the environment and the checks prove only what a Finish publishes. With nothing to
     // publish the review approves its empty selection, and the disposition proves the worktree clean;
     // a change that appears before the review brings the Finish back here (Mirabia: 76 s, 2026-10-30).
     if (candidates === 0) {
+      const dropped = ReviewCandidates.droppedDecisionsOf(state.syncConflictSet, [])
+      if (dropped.length > 0 || state.corrective === true) {
+        const current = this.deps.records.get(sessionId)!.worktreeLifecycle!
+        const assembly = await this.read(sessionId)
+        const manifest = await this.save(sessionId, assembly)
+        await this.state.write(sessionId, (latest) => ({
+          ...latest,
+          phase: 'finishing',
+          step: 'reviewing',
+          wait: undefined,
+          checks: undefined,
+          preparation: {
+            format: 1,
+            manifest,
+            content: assembly.content,
+            metadata: assembly.metadata,
+            commands: SvnAssemblyReader.hash(current.execution!.checks),
+            environment: declared.environment,
+            checks: 'none',
+            checkedAt: this.deps.now(),
+            attempt: state.execution?.preparationRound ?? 0,
+          },
+          facts: { ...latest.facts, worker: { ...latest.facts.worker, ready: undefined } },
+        }))
+        return true
+      }
       await this.state.write(sessionId, (latest) => ({ ...latest, phase: 'finishing', step: 'reviewing', wait: undefined, preparation: undefined,
-        checks: undefined, facts: { ...latest.facts, worker: { ...latest.facts.worker, ready: undefined } } }))
+        checks: undefined, rebase: undefined, approvedAt: undefined, facts: { ...latest.facts, worker: { ...latest.facts.worker, ready: undefined } } }))
       return true
     }
+    await this.state.write(sessionId, (latest) => ({ ...latest, execution: { ...latest.execution!, preparingFiles: candidates } }))
+    await PreparationStep.waitHoldFile()
     const assembly = await this.read(sessionId)
     // Checks run on the bytes this read proves, so it must hold still. Without checks the approval
     // reads the assembly again before publication, which is the only proof it needs (D15).
     if (declared.steps.length > 0) {
       const second = await this.read(sessionId)
-      if (assembly.content !== second.content || assembly.metadata !== second.metadata)
-        throw new Error('The worktree changed while preparation was reading it; pause edits and prepare again')
+      if (assembly.content !== second.content || assembly.metadata !== second.metadata) {
+        const before = new Map(assembly.nodes.map((node) => [node.path, node]))
+        const after = new Map(second.nodes.map((node) => [node.path, node]))
+        const changedPaths = [...new Set([...before.keys(), ...after.keys()])]
+          .filter((path) => before.get(path)?.content !== after.get(path)?.content || before.get(path)?.metadata !== after.get(path)?.metadata)
+        const named = changedPaths.length > 0
+          ? `${changedPaths.slice(0, 10).join(', ')}${changedPaths.length > 10 ? ', …' : ''}`
+          : 'the worktree'
+        await this.invalidate(sessionId, `Refused: ${named} changed during the read; pause edits and prepare again`)
+        return false
+      }
     }
     const current = this.deps.records.get(sessionId)!.worktreeLifecycle!
     const inputs = SetupInputs.of(assembly.nodes)
     const checksPolicy = await this.checksPolicy(sessionId)
     const environment = current.environment
     const previous = environment ?? record.worktree?.setupBaseline
-    if (environment?.pending || checksPolicy !== undefined && environment?.checksPolicy !== checksPolicy
-      || (inputs.paths.length > 0 || previous?.inputs !== undefined) && previous?.inputs !== inputs.digest
-      || declared.environment !== previous?.commands) {
+    // A pending environment holds the inputs as this wait read them, so against it nothing differs: a second
+    // preparation of the same wait keeps the inputs it named and adds what changed since (AiAssistant #11, 2026-12-14).
+    const named = environment?.pending ? environment.paths.filter((path) => path !== PreparationStep.checksChangedConst) : []
+    const changed = [...new Set([...named, ...SetupInputs.changed(inputs, previous?.inputHashes)])].sort((a, b) => a.localeCompare(b))
+    const checksPolicyChanged = checksPolicy !== undefined && (environment?.pending === true || environment?.checksPolicy !== checksPolicy)
+    const commandsChanged = declared.environment !== previous?.commands
+    const inputsChanged = (inputs.paths.length > 0 || previous?.inputs !== undefined) && previous?.inputs !== inputs.digest
+    const install = declared.install
+    if (checksPolicyChanged || commandsChanged || (install !== undefined && (environment?.pending === true || inputsChanged))) {
       // The agreed install answers changed dependency inputs by itself, once per sync; changed checks stay the person's.
-      const install = declared.install
-      if (checksPolicy === undefined && install !== undefined && current.execution!.refresh === undefined) {
+      if (!checksPolicyChanged && install !== undefined && current.execution!.refresh === undefined) {
         await this.state.write(sessionId, (latest) => ({ ...latest, preparation: undefined, wait: undefined,
           environment: latest.environment?.pending ? undefined : latest.environment,
-          execution: { ...latest.execution!, refresh: { steps: [install], cursor: 0, paths: SetupInputs.changed(inputs, previous?.inputHashes) } } }))
+          execution: { ...latest.execution!, refresh: { steps: [install], cursor: 0, paths: changed } } }))
         return true
       }
-      await this.state.write(sessionId, (latest) => ({ ...latest, preparation: undefined,
+      await this.state.write(sessionId, (latest) => ({ ...latest, preparation: undefined, rebase: undefined, approvedAt: undefined,
         environment: { inputs: inputs.digest, commands: declared.environment, checksPolicy, inputHashes: inputs.hashes, at: this.deps.now(), source: 'person', pending: true,
-          paths: [...SetupInputs.changed(inputs, previous?.inputHashes), ...checksPolicy === undefined ? [] : ['.worktree.json (checks changed)']] } }))
-      await this.state.wait(sessionId, 'review', checksPolicy !== undefined && environment?.checksPolicy !== checksPolicy
+          paths: [...changed, ...checksPolicy === undefined ? [] : [PreparationStep.checksChangedConst]] } }))
+      await this.state.wait(sessionId, 'review', checksPolicyChanged
         ? 'Checks changed in the worktree. New checks were not executed: Finish uses the main working copy configuration. Inspect the changes and explicitly confirm this validation policy before continuing.'
-        : install === undefined ? 'Dependency inputs changed or their last setup is unverified, and this project has no install Jamat can run. Bring the worktree environment up to date, then confirm it before checks.'
+        : install === undefined ? 'Setup commands changed and this project has no install Jamat can run automatically. Bring the worktree environment up to date, then confirm it before checks.'
         : 'Dependency inputs changed again after the install ran in this sync. Bring the worktree environment up to date, then confirm it before checks, or press Read inputs again to run the install once more.')
       return false
     }
+    const unverifiedInputs = install === undefined && declared.steps.length === 0 && inputsChanged && changed.length > 0 ? changed : undefined
     const path = await this.save(sessionId, assembly)
-    await this.state.write(sessionId, (latest) => ({ ...latest, preparation: { format: 1, manifest: path,
-      content: assembly.content, metadata: assembly.metadata, commands: SvnAssemblyReader.hash(current.execution!.checks), environment: declared.environment,
-      checks: 'pending', attempt: state.execution?.preparationRound ?? 0 } }))
+    await this.state.write(sessionId, (latest) => ({
+      ...latest,
+      ...latest.environment?.pending ? { environment: undefined } : {},
+      preparation: { format: 1, manifest: path,
+        content: assembly.content, metadata: assembly.metadata, commands: SvnAssemblyReader.hash(current.execution!.checks), environment: declared.environment,
+        checks: 'pending', attempt: state.execution?.preparationRound ?? 0,
+        ...unverifiedInputs === undefined ? {} : { unverifiedInputs } },
+    }))
     return true
   }
 
@@ -138,17 +242,22 @@ export class PreparationStep {
       execution: { ...latest.execution!, refresh: { ...latest.execution!.refresh!, endedAt: this.deps.now() } } }))
   }
 
-  /** The install failed: the person repairs the environment and confirms it, or reads the inputs again to rerun it. */
-  async refreshFailed(sessionId: string, reason: string, logPath: string | null): Promise<void> {
-    const inputs = SetupInputs.of((await this.read(sessionId)).nodes)
-    const declared = await this.deps.checks.declaredAfter(this.deps.records.get(sessionId)!, undefined)
-    if (!declared.ok) throw new Error(declared.result.ok ? 'Checks unavailable' : declared.result.detail)
-    await this.state.write(sessionId, (latest) => ({ ...latest, preparation: undefined,
-      environment: { inputs: inputs.digest, commands: declared.environment, inputHashes: inputs.hashes, at: this.deps.now(), source: 'person', pending: true,
-        paths: SetupInputs.changed(inputs, (latest.environment?.pending ? undefined : latest.environment ?? this.deps.records.get(sessionId)!.worktree?.setupBaseline)?.inputHashes) },
-      execution: { ...latest.execution!, refresh: { ...latest.execution!.refresh!, endedAt: this.deps.now() } } }))
-    await this.state.wait(sessionId, 'review', `Dependency inputs changed and the setup that refreshes them failed: ${reason}.`
-      + `${logPath === null ? '' : ` Log: ${logPath}.`} Repair the worktree environment, then press Read inputs again to run the setup again, or confirm the environment.`)
+  /** The install failed: write the `install-failed` wait with install name and first error line; `Retry` reruns only the install (D28). */
+  async refreshFailed(sessionId: string, stepName: string, reason: string, logPath: string | null, firstLine?: string | null): Promise<void> {
+    const line = firstLine?.trim() || reason.trim()
+    const message = `Install ${stepName} failed: ${line}${logPath === null ? '' : `. Log: ${logPath}`}`
+    await this.state.write(sessionId, (latest) => ({
+      ...latest,
+      preparation: undefined,
+      execution: {
+        ...latest.execution!,
+        runId: undefined,
+        verdict: undefined,
+        limit: undefined,
+        ...logPath === null ? {} : { checkLogPath: logPath },
+      },
+    }))
+    await this.state.wait(sessionId, 'install-failed', message)
   }
 
   /**
@@ -265,7 +374,7 @@ export class PreparationStep {
   }
 
   async invalidate(sessionId: string, reason: string, incoming: readonly string[] = []): Promise<void> {
-    await this.state.write(sessionId, (state) => ({ ...state, approvedAt: undefined, checks: undefined,
+    await this.state.write(sessionId, (state) => ({ ...state, approvedAt: undefined, rebase: undefined, checks: undefined,
       ...incoming.length === 0 ? {} : { knownIncoming: { paths: [...incoming], at: this.deps.now() } },
       preparation: state.preparation === undefined ? undefined : { ...state.preparation, checks: 'pending', checkedAt: undefined },
       phase: 'waiting', step: 'reviewing', wait: { kind: 'review', reason, at: this.deps.now() },
@@ -308,6 +417,34 @@ export class PreparationStep {
     const manifest = await this.save(sessionId, next)
     await this.state.write(sessionId, (latest) => ({ ...latest, preparation: { ...latest.preparation!, manifest, metadata: next.metadata } }))
     return true
+  }
+
+  private async recordOutsideFinish(sessionId: string): Promise<void> {
+    if (this.deps.svn.logEntriesSince === undefined) return
+    const record = this.deps.records.get(sessionId)
+    const state = record?.worktreeLifecycle
+    const root = state?.execution?.root
+    const baseMatch = /^r(\d+)$/.exec(record?.worktree?.baseCommit ?? '')
+    if (record === null || record === undefined || state === undefined || root === undefined || baseMatch === null) return
+    const checkoutBase = Number(baseMatch[1])
+    const logged = await this.deps.svn.logEntriesSince(root, checkoutBase)
+    if (!logged.ok) return
+    const receipts = WorktreePublication.retain(state).publication?.revisions ?? []
+    const pulledPaths = new Set<string>()
+    for (const entry of state.journal) {
+      if (entry.kind !== 'update' || entry.output === undefined) continue
+      const own = entry.paths?.[0] ?? '.'
+      for (const path of WorktreeUpdate.updatedPathsOf(entry.output, own)) pulledPaths.add(path)
+    }
+    const outside = SvnRevisionLabels.outsideFinishOf(logged.value.repository, logged.value.entries, logged.value.rows, checkoutBase, receipts, pulledPaths)
+    if (outside.length === 0) return
+    await this.state.write(sessionId, (current) => ({
+      ...current,
+      execution: current.execution === undefined ? undefined : {
+        ...current.execution,
+        evidence: SvnRevisionLabels.merged(current.execution.evidence, outside),
+      },
+    }))
   }
 
   private async read(sessionId: string, freshness = false): Promise<SvnAssembly> {

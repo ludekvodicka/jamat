@@ -12,7 +12,7 @@ import type { CommitMessageSource, CommitMessageFinding, CommitMessageFindingInf
  * `svn/svn.types.ts`, whose conflict kinds, options and losses the conflict list names: no runtime
  * code, no imports of their own.
  */
-import type { SvnConflictKind, SvnConflictLoss, SvnConflictOption, SvnLocalItem } from '../svn/svn.types'
+import type { SvnConflictKind, SvnConflictLoss, SvnConflictOption, SvnLandingLeftover, SvnLandingPin, SvnLocalItem } from '../svn/svn.types'
 import type { AgentWorkHint } from './workState/agentWorkInspector.types'
 import type { SessionLimitRecoveryInfo } from '../limitRecovery/limitRecoveryApi.types'
 import type {
@@ -34,8 +34,8 @@ export type SessionAgentId = 'claude' | 'codex' | 'antigravity'
 /** The processor priority of agent sessions and script runs, and of everything they start. */
 export type SessionProcessPriorityLevel = 'below-normal' | 'normal'
 
-/** Who started a session, as its creator states it. Display only: nothing waits, wakes or stops by it. */
-export type SessionParentKind = 'worktree' | 'ticket' | 'worker'
+/** Why a session is linked under another session. Display only: nothing waits, wakes or stops by it. */
+export type SessionParentKind = 'worktree' | 'ticket' | 'worker' | 'subsession'
 
 export type SessionTicketStage = 'plan' | 'plan-coop' | 'implement'
 /**
@@ -151,8 +151,9 @@ export interface SessionCreateSpec {
    */
   notify?: { sessionId: string; text: string; onGroups: string[]; onStates?: AutomationState[] }
   /**
-   * The session that started this one, set at create and never changed. Local only; version marker
-   * sessions.children. A build before 3.13 refuses the key (exact keys).
+   * The session that owns or started this one; may also be set, changed or cleared later through
+   * `sessions.parent`. Local only; version marker `sessions.children` (`subsession` needs
+   * `sessions.parent`). A build before 3.13 refuses the key (exact keys).
    */
   parent?: { sessionId: string; kind: SessionParentKind }
   title?: string
@@ -385,6 +386,14 @@ export type SessionWorktreeKind = 'svn' | 'git'
 /** A directory a worktree can be cut from: a catalog project, or a folder somebody picked. */
 export type SessionWorktreeDirectory = Extract<SessionCreateSpec['directory'], { mode: 'project' | 'adHoc' }>
 
+/** SVN owner start facts shown in the create preview before any checkout starts (WS-CRT-16, WS-CRT-17). */
+export interface SessionWorktreePreviewStart {
+  revision: number
+  uncommitted: string[]
+  uncommittedMore: number
+  checkoutBytes: number | null
+}
+
 /**
  * Where a worktree of a directory would stand, answered before any create by the rules the create
  * applies (`sessions.worktreePreview`). Nothing is reserved and no number is taken.
@@ -397,11 +406,30 @@ export interface SessionWorktreePreview {
   owner: 'product' | 'project' | 'directory'
   /** The number the session would take; null where nothing counts it or the counter cannot answer. */
   token: string | null
+  /** SVN only: where the checkout starts, which uncommitted files stay in the main copy, and size. */
+  start?: SessionWorktreePreviewStart
 }
 
 /** What Finish offers for a worktree, composed by the library; a surface never derives it from the kind. */
-export type SessionFinishChoice = 'commit' | 'merge' | 'keep' | 'discard'
+export type SessionFinishChoice = 'commit' | 'merge' | 'keep' | 'discard' | 'remove'
 export type { FinishEnding } from '../worktrees/worktreeExecution'
+
+/** Why Jamat listed a process as holding a worktree during a blocked removal. */
+export type WorktreeHolderReason = 'executable' | 'command-line' | 'restart-manager'
+
+/** One process to stop on the person's click, bound to its birth time so a reused PID is skipped. */
+export interface WorktreeHolderTarget {
+  pid: number
+  startedAt: number
+}
+
+/** One process matched as holding a worktree during a blocked removal. */
+export interface WorktreeHolderInfo {
+  pid: number
+  name: string
+  startedAt: number | null
+  reasons: readonly WorktreeHolderReason[]
+}
 
 /** One press of Finish on a worktree: the choice, what the person agreed to, and where it came from. */
 export interface SessionFinishPress {
@@ -411,6 +439,7 @@ export interface SessionFinishPress {
   reviewCorrection?: true
   overrideChecks?: true
   reviewVersion?: number
+  identity?: import('../versioning/versioningDraftIdentity').VersioningDraftIdentity
   messageSource?: CommitMessageSource
   acknowledgedFindings?: CommitMessageFinding[]
   choice: SessionFinishChoice
@@ -422,6 +451,8 @@ export interface SessionFinishPress {
   acknowledgeSetup?: string
   /** The person finishes a session that is still working. */
   confirmWorking?: true
+  /** Blocked removal only (local window click): stop exactly these PIDs with a birth check before retrying. */
+  stopHolders?: readonly WorktreeHolderTarget[]
   /** An approved non-empty selection only: how Finish ends after publication (`remove` | `keep` | `continue`). */
   ending?: import('../worktrees/worktreeExecution').FinishEnding
   /** Older peers only: maps to `ending: 'keep'`. */
@@ -430,6 +461,16 @@ export interface SessionFinishPress {
   agent?: true
   /** Discard by an agent only: why it asks the person to discard a worktree with changes. */
   reason?: string
+  /** `remove` only: the exact unpublished path list the confirm showed; another list refuses (D18). */
+  confirmUnpublished?: readonly string[]
+  /** `commit` only: runs journaled `svn cleanup` on the worktree root (never a main copy) before retrying (D33). */
+  repairLock?: true
+  /** `commit` only: extends the active step/agent time limit by one period (`Keep waiting`, D20). */
+  keepWaiting?: true
+  /** `commit` only: stops the step/agent at its limit (`Stop <step>`, D20). */
+  stopStep?: import('../worktrees/worktreeFinish').WorktreeLimitedRole
+  /** `commit` only: saves and reverts edits in the named pinned external mount without moving its pin (D29). */
+  dropExternalEdits?: string
   requestedBy: 'window' | 'cli' | 'peer'
 }
 
@@ -499,6 +540,8 @@ export interface SvnConflictResolveRequest {
   path: string
   /** Which conflict of the path: needed only where it holds a text and a property conflict that are both open. */
   kind?: SvnConflictKind
+  /** Conflict occurrence UUID (WS-CNF-08, #67): refuses stale confirmations when a later occurrence replaced the path. */
+  occurrenceId?: string
   option: SvnConflictOption
   confirm: boolean
   requestedBy: 'window' | 'cli' | 'peer'
@@ -509,6 +552,8 @@ export interface SessionConflictResolved {
   /** The session whose action it is: a run's parent when a run asked. */
   sessionId: string
   path: string
+  /** Which conflict kind of the path was settled (WS-CNF-03, T-85). */
+  kind?: SvnConflictKind
   state: SvnConflictState
   left: number
 }
@@ -528,6 +573,24 @@ export interface SessionConflictDelegated {
   sessionId: string
   path: string
   delegatedTo: 'worker' | 'merger'
+}
+
+export interface SvnWaitHelperReportRequest {
+  helperSessionId: string
+  actionId: string
+  waitAt: number
+  cause: string
+  changed: string
+  nextPress: string
+  avoidance: string
+}
+
+export interface SvnWaitHelperReportResult {
+  sessionId: string
+  repeated: boolean
+  phase: 'active' | 'finishing' | 'waiting' | 'landed' | 'kept' | 'removed'
+  step?: string
+  wait?: { kind: string; reason: string; at: number }
 }
 
 /**
@@ -561,6 +624,8 @@ export interface SessionSvnConflictOptionInfo {
 }
 
 export interface SessionSvnConflictInfo {
+  /** Conflict occurrence UUID when recorded on the entry (WS-CNF-08, #67). */
+  occurrenceId?: string
   /** Worktree-relative with '/'. */
   path: string
   kind: SvnConflictKind
@@ -604,10 +669,14 @@ export type SessionWorkflowTarget =
   | { kind: 'none' }
 
 /** A press a workflow admits now; each surface maps it onto an operation. */
-export type SessionWorkflowActionId = 'refresh-preparation' | 'prepare-worktree' | 'confirm-environment' | 'review-correction' | 'override-checks' | 'finish-again' | 'keep' | 'discard' | 'retry-setup' | 'stop-agent' | 'open-in-vscode'
+export type SessionWorkflowActionId = 'refresh-preparation' | 'prepare-worktree' | 'confirm-environment' | 'review-correction' | 'override-checks' | 'finish-again' | 'stop-holders' | 'keep' | 'discard' | 'retry-setup' | 'stop-agent' | 'open-in-vscode'
   | 'resolve-with-agent' | 'open-merger' | 'solve-with-agent' | 'agree-setup' | 'cancel-setup' | 'update-main' | 'later' | 'remove-row' | 'back-to-work' | 'confirm-stopped' | 'stop-run' | 'remove-run'
   | 'confirm-busy' | 'resume-worker' | 'commit-close' | 'commit-continue' | 'close-session' | 'cancel-finish' | 'check-finish'
   | 'continue-main' | 'start-linked-session'
+  | 'open-folder' | 'open-worker' | 'resolve-in-editor' | 'review-publish' | 'show-saved-copies' | 'reload-review'
+  | 'acknowledge-checks' | 'remove-worktree' | 'repair-and-retry' | 'keep-waiting' | 'stop-step'
+  | 'leave-out-of-backups' | 'restore-backup' | 'accept-landed'
+  | 'delete-leftover' | 'close-landed' | 'open-review-readonly' | 'drop-external-edits'
 
 export interface SessionWorkflowStep {
   /** Stable within the workflow: `1:updating`, `1:check:lint`, `2:review:lib`. */
@@ -631,15 +700,23 @@ export type SessionWorkflowBody =
     separateMessages?: true; marked?: string[]; messageCheck?: { message: string; source: CommitMessageSource; findings: CommitMessageFindingInfo[] }
     /** Jamat asked the live worker for this review's commit message (`message:<actionId>` handoff). Absent from older sources. */
     messageRequest?: { at: number; text: string }
+    /** Why no agent commit message proposal arrived (WS-REV-03, M3-8). Absent from older sources. */
+    proposalReason?: string
+    /** Attribution of worktree-relative `/` paths touched by a Finish helper or conflict merger (WS-CHK-06, V12). */
+    changedBy?: Record<string, 'helper' | 'merger'>
     /** Words for a selection that leaves files unchecked: the label of the commit press and the note under the list (D14). */
-    partial?: { label: string; note: string } }
+    partial?: { label: string; note: string }
+    /** Finish review draft identity (D15, V10). Absent from older sources. */
+    identity?: import('../versioning/versioningDraftIdentity').VersioningDraftIdentity }
   | { kind: 'commands'; commands: readonly string[] }
-  /** The changed files a main-copy Finish asks about; `more` were found beyond the list. */
-  | { kind: 'files'; paths: readonly string[]; more: number }
+  /** The changed files a main-copy Finish asks about; `more` were found beyond the list. `uncertainPaths` are matched only by shell command/time heuristics. */
+  | { kind: 'files'; paths: readonly string[]; more: number; uncertainPaths?: readonly string[]; uncertainMore?: number }
   | { kind: 'log'; runId: string }
   | { kind: 'conflicts'; summary?: string; conflicts?: { entries: SessionSvnConflictInfo[]; more: number }; mergeBrief?: string | null;
     /** Who settles the open conflicts; absent from older sources, which meant the person. */
     owner?: 'person' | 'worker'; readOnly?: true }
+  /** Programs detected holding the worktree during a blocked removal, shown above Stop these programs and try again. */
+  | { kind: 'holders'; processes: readonly WorktreeHolderInfo[] }
 
 export interface SessionWorkflowRound {
   /** "Finish", then "Update 2", "Update 3" for each update after one that ran through; the targets of one sync share a round. */
@@ -648,10 +725,10 @@ export interface SessionWorkflowRound {
 }
 
 export interface SessionWorkflowCommand {
-  operation: 'sessions.retrySetup' | 'sessions.discardWorktree' | 'sessions.finishWorktree' | 'sessions.updateMain' | 'sessions.solveWithAgent' | 'sessions.backToWork' | 'sessions.finalize'
+  operation: 'sessions.retrySetup' | 'sessions.discardWorktree' | 'sessions.finishWorktree' | 'sessions.updateMain' | 'sessions.restoreBackup' | 'sessions.acceptLanded' | 'sessions.deleteLeftover' | 'sessions.solveWithAgent' | 'sessions.backToWork' | 'sessions.finalize'
     | 'sessions.remove' | 'sessions.reopen' | 'sessions.finishMain' | 'sessions.retryContinuation' | 'sessions.startLinkedContinuation'
   sessionId?: string
-  body: { choice?: 'commit' | 'keep' | 'discard'; agent?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true; confirmWorking?: true; acknowledgeSetup?: string; confirmLive?: readonly string[]; expect?: 'stop'; confirmStoppedRunId?: string; mainChoice?: SessionMainFinishChoice }
+  body: { choice?: 'commit' | 'keep' | 'discard' | 'remove'; agent?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true; confirmWorking?: true; repairLock?: true; keepWaiting?: true; deferQueued?: true; excludeFromBackups?: string; actionId?: string; path?: string; confirm?: readonly string[]; stopStep?: import('../worktrees/worktreeFinish').WorktreeLimitedRole; stopHolders?: readonly WorktreeHolderTarget[]; confirmUnpublished?: readonly string[]; dropExternalEdits?: string; acknowledgeSetup?: string; confirmLive?: readonly string[]; expect?: 'stop'; confirmStoppedRunId?: string; mainChoice?: SessionMainFinishChoice }
 }
 
 export interface SessionWorkflowAction {
@@ -659,11 +736,19 @@ export interface SessionWorkflowAction {
   overrideChecks?: true
   /** `finish-again` only: sync although the worker has not gone idle. */
   confirmWorking?: true
+  /** `stop-holders` only: the exact listed PIDs and birth times to stop before retrying removal. */
+  stopHolders?: readonly WorktreeHolderTarget[]
+  /** `remove-worktree` only: the exact unpublished paths shown to the person before removal (D18). */
+  confirmUnpublished?: readonly string[]
+  /** `drop-external-edits` only: the pinned external mount whose edits are saved and reverted (D29). */
+  external?: string
   id: SessionWorkflowActionId
   label: string
   primary: boolean
-  /** `stop-agent`, `stop-run`, `remove-run` and `open-merger` only: the run the press stops, removes or opens. */
+  /** `stop-agent`, `stop-run`, `remove-run`, `stop-step` and `open-merger` only: the run the press stops, removes or opens. */
   runId?: string
+  /** `keep-waiting` and `stop-step` only: the limited step or agent role (D20). */
+  role?: import('../worktrees/worktreeFinish').WorktreeLimitedRole
   acknowledgeSetup?: string
   /** The exact live-session list displayed with Update, including an empty list. */
   confirmLive?: readonly string[]
@@ -677,8 +762,20 @@ export interface SessionWorkflowAction {
   place?: 'step'
   /** `later` only: the line the step's presses fold into after the press; the step still waits. */
   deferred?: string
+  /** `later` on a queued UPDATE: sends `sessions.updateMain { deferQueued: true }` to leave the queue (D21). */
+  deferQueued?: true
+  /** `leave-out-of-backups` only: path pattern to append to `worktrees.backupExcludes` before retrying UPDATE (D22). */
+  pattern?: string
+  /** `restore-backup` only: backup action id to restore (D22). */
+  actionId?: string
+  /** `delete-leftover` only: main-copy relative path of the excluded-only leftover to delete (D23, S13). */
+  path?: string
+  /** `delete-leftover` only: exact confirmed paths shown to the person before deleting (D23, S13). */
+  confirmPaths?: readonly string[]
   /** A secondary press's one line of when it is needed, drawn beside it, so the primary is the obvious next step. */
   note?: string
+  /** Why an ending or action cannot run now; drawn disabled with this reason in the menu (U14). */
+  disabledReason?: string
 }
 
 /**
@@ -699,11 +796,64 @@ export interface SessionValidationRun {
   stop: SessionWorkflowAction
 }
 
+export type WorktreeCardWho = 'you' | 'jamat' | 'agent'
+
+export type WorktreeCardState =
+  | 'setup-approval' | 'setup-running' | 'setup-failed'
+  | 'live' | 'kept' | 'kept-published'
+  | 'discard-requested' | 'discard-running' | 'discard-blocked'
+  | 'syncing' | 'syncing-worker' | 'checking' | 'worker-resolving' | 'merger-resolving'
+  | 'preparing' | 'awaiting-idle' | 'worker-busy' | 'publishing'
+  | 'repository-busy:retrying' | 'repository-busy:limit'
+  | 'review:ready' | 'review:empty' | 'review:changed' | 'review:incoming'
+  | 'conflict-person' | 'checks-failed' | 'checks-acknowledge' | 'install-failed' | 'step-limit'
+  | 'environment:install' | 'environment:policy' | 'environment:no-install'
+  | 'changed-outside:before' | 'changed-outside:after'
+  | 'worker-lost:before' | 'worker-lost:after'
+  | 'host-unhealthy' | 'pinned-external' | 'auth' | 'svn-failed'
+  | 'locked:worktree' | 'locked:main-copy'
+  | 'commit-uncertain' | 'published-with-differences' | 'partially-landed'
+  | 'removal-blocked' | 'unpublished-files' | 'preparation-refused' | 'step-error' | 'unreadable'
+  | 'continue-running' | 'continue-failed'
+  | 'update-pending' | 'update-queued' | 'update-running' | 'update-resolver'
+  | 'update-conflicts' | 'update-failed' | 'update-backup-refused'
+  | 'landing-blocked' | 'landed-proven' | 'landed-backup' | 'landed-kept-mine' | 'nothing-to-publish' | 'discarded'
+
+export interface WorktreeCardPress extends SessionWorkflowAction {
+  /** Desktop only: never sent to a remote row (D14). */
+  localOnly?: true
+}
+
+export interface WorktreeCardChip {
+  who: WorktreeCardWho | null
+  state: string
+  primary?: string
+}
+
+export interface WorktreeStateCard {
+  /** The composing row, such as `checks-failed` or `repository-busy:limit`; the CDP reader and tests key on it. */
+  state: WorktreeCardState
+  who: WorktreeCardWho | null
+  title: string
+  happened: string
+  /** `you`: why it stopped. `jamat`, `agent`: what happens next. */
+  why: string
+  details?: { label: string; text: string }
+  primary: WorktreeCardPress | null
+  alternatives: readonly WorktreeCardPress[]
+  more: readonly WorktreeCardPress[]
+  chip: WorktreeCardChip
+}
+
 export interface SessionWorkflowInfo {
+  /** Absent from an older source, which a reader draws through `actions`. */
+  card?: WorktreeStateCard
   validation?: { cwd: string; checks: 'pending' | 'passed' | 'none' | 'overridden'; checkedAt?: number;
-    environmentInputs?: string[]; requiredSelection?: string[]; canRun: boolean
+    environmentInputs?: string[]; unverifiedEnvironmentInputs?: string[]; requiredSelection?: string[]; canRun: boolean
     /** The session's requested runs that still run, all inside this worktree, each with its Stop. */
     runs?: SessionValidationRun[] }
+  /** Answers from the last Solve-with-agent helper while the Finish still waits. */
+  helperResult?: { sessionId?: string; taskId?: string; cause: string; changed: string; nextPress: string; avoidance: string }
   kind: SessionWorkflowKind
   /** Verified publication receipts, retained after the source worktree is removed. */
   revisions?: readonly string[]
@@ -740,11 +890,15 @@ export interface SessionWorktreeOutcome {
   at: number
   /** The revisions of an SVN action with how each is known; absent before 3.11. */
   labelled?: readonly SvnLabelledRevision[]
+  /** Saved overlap backup metadata from UPDATE, retained until the result is removed (D22). */
+  backup?: import('../worktrees/worktreeExecution').WorktreeBackupRecord
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: readonly string[]
 }
 
 export interface WorktreeQuestionView {
   label: string
-  choices: Array<{ id: string; title: string; note: string | null; glyph: string; submitLabel: string | null; danger?: boolean }>
+  choices: Array<{ id: string; title: string; note: string | null; glyph: string; submitLabel: string | null; closeLabel?: string; danger?: boolean }>
   chosenDefault: string
   startsWorkflow?: readonly string[]
 }
@@ -812,6 +966,16 @@ export interface SessionLandingInfo {
    * can do. Absent while the proof is only behind or unknown, and from older peers.
    */
   local?: SessionLandingLocal
+  /** A landed path held at sparse depth or switched to another URL in the main copy (D23, WS-LND-13). */
+  sparse?: string
+  /** A landed external mount pinned older than the published revision in the main copy (D23, WS-EXT-02). */
+  pin?: SvnLandingPin
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, WS-LND-11). */
+  keptMine?: readonly string[]
+  /** Unversioned/ignored leftover of a deleted landed path (`removable`: excluded-only or empty dirs). */
+  leftover?: SvnLandingLeftover
+  /** Epoch ms when the main copy was proven to hold the landed revisions; row stays until Close (D23, U47). */
+  provenAt?: number
   mainCopy: string
   /**
    * Revisions between the revision of each working-copy root of the main copy (itself and every
@@ -828,6 +992,8 @@ export interface SessionLandingLocal {
   /** Below the main copy, with `/`. */
   path: string
   item: SvnLocalItem
+  /** First entry that no backup exclude covers, for an unversioned or ignored leftover (below the main copy, with `/`). */
+  blocker?: string
   summary: string
 }
 
@@ -982,6 +1148,12 @@ export interface WorktreeResultDto {
   mainUpdating: boolean
   at: number
   acknowledgedAt: number | null
+  /** How the main-copy landing settled: `'proven'` or `'accepted'` without proof (D23, S13). */
+  landing?: 'proven' | 'accepted'
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: readonly string[]
+  /** Saved overlap backup metadata from UPDATE, retained until the result is removed (D22). */
+  backup?: import('../worktrees/worktreeExecution').WorktreeBackupRecord
 }
 
 export type SessionNotifyCause = 'ended' | `group:${string}` | `state:${AutomationState}`
@@ -1237,6 +1409,30 @@ export interface SessionContinuationInfo {
   failed?: { step: import('./records/sessionRecord.types').ContinuationStep; reason: string; fallback?: 'linked-session' }
 }
 
+export type NotifyDeferralReason = 'foreign-draft' | 'dialog' | 'not-live' | 'transient'
+export type SurfacedDeferralReason = Exclude<NotifyDeferralReason, 'transient'>
+
+export type {
+  SessionWaitCreateRequest,
+  SessionWaitCreateTrigger,
+  SessionWaitInfo,
+  SessionWaitRegisterResult,
+  SessionWaitStatus,
+  SessionWaitTicketRef,
+  SessionWaitTrigger,
+} from './notifies/sessionWaits.types'
+
+export interface SessionBlockedNotifyInfo {
+  id: string
+  reason: SurfacedDeferralReason
+  text: string
+  since: number
+  deferredAt: number
+  hasDraft: boolean
+  /** False when the prompt is clipped or holds a collapsed paste/image so Copy draft & send would be lossy. */
+  draftCopyable?: boolean
+}
+
 export interface SessionInfo {
   sessionId: string
   kind: 'shell' | 'agent'
@@ -1255,6 +1451,10 @@ export interface SessionInfo {
   account?: { agentId: SessionAgentId; accountId: string }
   /** Absent = no usage-limit recovery. Moving to another account, or waiting for a reset, after a limit. */
   limitRecovery?: SessionLimitRecoveryInfo
+  /** Surfaced deferred wake-up lines waiting on a draft, dialog, or non-live runtime. Absent = none. */
+  blockedNotifies?: readonly SessionBlockedNotifyInfo[]
+  /** Active or degraded persistent wait subscriptions for this session. Absent = none. */
+  waits?: readonly import('./notifies/sessionWaits.types').SessionWaitInfo[]
   worktree?: SessionWorktreeInfo
   retiredWorktree?: SessionRetiredWorktreeInfo
   /** Present when Finish ended with `continue`: tracks the switch into the main copy. */
@@ -1433,6 +1633,7 @@ export type SessionsOpErrorCode =
   | 'not-a-repo'
   | 'dirty'
   | 'locked'
+  | 'published'
   | 'missing-base'
   | 'worktree-exists'
   | 'git-failed'

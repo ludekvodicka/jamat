@@ -123,7 +123,7 @@ export class SvnCommitManager {
             if (!parents.ok) return parents
             for (const parent of parents.value) {
               listed.add(parent)
-              if (schedules.get(PathCompare.comparable(parent)) === null) newlyAdded.add(parent)
+              if (schedules.get(SvnCommitManager.exactKey(parent)) === null) newlyAdded.add(parent)
             }
             additions.push(target.absolutePath)
             listed.add(target.absolutePath)
@@ -150,11 +150,18 @@ export class SvnCommitManager {
       }
       if (additions.length > 0) {
         await beforeAdd?.([...new Set([...newlyAdded, ...additions])])
-        for (const batch of SvnCommitManager.batches(additions)) {
+        const addBatches = SvnCommitManager.batches(additions)
+        for (let index = 0; index < addBatches.length; index += 1) {
+          const batch = addBatches[index]
           const added = await this.run(scope, ['add', '--parents', '--depth', 'empty', '--non-interactive', '--', ...batch.map((path) => `${path}@`)])
           if (!added.ok) {
-            // A prior interrupted preparation can have scheduled part of this exact selection.
-            for (const path of batch) if (!await this.versioned(scope, path)) return added
+            // A prior interrupted preparation or out-of-date retry can already have staged the whole selection (WS-PUB-05, #89).
+            const remaining = addBatches.slice(index).flat()
+            if (remaining.length > batch.length && await this.allVersioned(scope, remaining)) {
+              for (const path of remaining) newlyAdded.add(path)
+              break
+            }
+            if (!await this.allVersioned(scope, batch)) return added
           }
           for (const path of batch) newlyAdded.add(path)
         }
@@ -194,17 +201,17 @@ export class SvnCommitManager {
    * inside a selected deleted directory travels with that directory.
    */
   private static movePairProblems(scope: string, entries: readonly SvnCommitStatusEntry[], targets: readonly SvnCommitTarget[]): string[] {
-    const selected = new Set(targets.map((target) => PathCompare.comparable(target.absolutePath)))
+    const selected = new Set(targets.map((target) => SvnCommitManager.exactKey(target.absolutePath)))
     const removed = targets.filter((target) => target.status === 'deleted' || target.status === 'replaced' || target.status === 'missing')
-    const covered = (path: string): boolean => selected.has(PathCompare.comparable(path))
-      || removed.some((target) => target.nodeKind === 'directory' && PathCompare.isInside(target.absolutePath, path))
+    const covered = (path: string): boolean => selected.has(SvnCommitManager.exactKey(path))
+      || removed.some((target) => target.nodeKind === 'directory' && SvnCommitManager.insideExact(target.absolutePath, path))
     const shown = (path: string): string => relative(scope, path).replace(/\\/g, '/') || '.'
     const problems = new Map<string, string>()
     for (const entry of entries) {
-      if (entry.movedFrom !== null && selected.has(PathCompare.comparable(entry.path)) && !covered(entry.movedFrom))
-        problems.set(PathCompare.comparable(entry.movedFrom), `${shown(entry.path)} was moved from ${shown(entry.movedFrom)}, and SVN commits a move only with both sides: select ${shown(entry.movedFrom)} as well, or neither.`)
-      if (entry.movedTo !== null && covered(entry.path) && !selected.has(PathCompare.comparable(entry.movedTo)))
-        problems.set(PathCompare.comparable(entry.movedTo), `${shown(entry.path)} was moved to ${shown(entry.movedTo)}, and SVN commits a move only with both sides: select ${shown(entry.movedTo)} as well, or neither.`)
+      if (entry.movedFrom !== null && selected.has(SvnCommitManager.exactKey(entry.path)) && !covered(entry.movedFrom))
+        problems.set(SvnCommitManager.exactKey(entry.movedFrom), `${shown(entry.path)} was moved from ${shown(entry.movedFrom)}, and SVN commits a move only with both sides: select ${shown(entry.movedFrom)} as well, or neither.`)
+      if (entry.movedTo !== null && covered(entry.path) && !selected.has(SvnCommitManager.exactKey(entry.movedTo)))
+        problems.set(SvnCommitManager.exactKey(entry.movedTo), `${shown(entry.path)} was moved to ${shown(entry.movedTo)}, and SVN commits a move only with both sides: select ${shown(entry.movedTo)} as well, or neither.`)
     }
     return [...problems.values()]
   }
@@ -263,18 +270,27 @@ export class SvnCommitManager {
       if (!status.ok) return { ...status, detail: `Could not read what the update would bring:\n${status.detail}` }
       entries.push(...SvnCommitManager.statusEntriesOf(scope, status.value.stdout))
     }
-    const blockers = named.flatMap((path) => SvnCommitManager.updateBlockerOf(scope, path, entries, chosen))
+    const namedKeys = new Set(named.map(PathCompare.comparable))
+    const blockers = named.flatMap((path) => SvnCommitManager.updateBlockerOf(scope, path, entries, chosen, namedKeys))
     if (blockers.length > 0)
       return { ok: false, code: 'refused', detail: [...blockers, 'Jamat updated nothing. Update the path named above in your SVN client, settle what it reports, then reload this review and commit again.'].join('\n') }
+    const movePairs = entries.flatMap((entry): [string, string][] => {
+      const pairs: [string, string][] = []
+      if (entry.movedTo !== null && namedKeys.has(PathCompare.comparable(entry.path)) && namedKeys.has(PathCompare.comparable(entry.movedTo)))
+        pairs.push([entry.path, entry.movedTo])
+      if (entry.movedFrom !== null && namedKeys.has(PathCompare.comparable(entry.path)) && namedKeys.has(PathCompare.comparable(entry.movedFrom)))
+        pairs.push([entry.movedFrom, entry.path])
+      return pairs
+    })
     let output = ''
     try {
-      for (const batch of SvnCommitManager.batches(named)) {
+      for (const batch of SvnCommitManager.batches(named, movePairs)) {
         const updated = await this.run(scope, ['update', '--non-interactive', '--accept', 'postpone', '--ignore-externals', '--depth', 'empty', '--', ...batch.map((path) => `${path}@`)])
         if (!updated.ok) return { ...updated, detail: `${output}${updated.detail}` }
         output += updated.value.stdout + updated.value.stderr
       }
       const conflicts: string[] = []
-      for (const batch of SvnCommitManager.batches(named)) {
+      for (const batch of SvnCommitManager.batches(named, movePairs)) {
         const status = await this.run(scope, ['status', '--xml', '--non-interactive', '--ignore-externals', '--depth', 'empty', '--', ...batch.map((path) => `${path}@`)])
         if (!status.ok) return { ...status, detail: `${output}\nCould not check update conflicts: ${status.detail}` }
         conflicts.push(...SvnCommitManager.statusEntriesOf(scope, status.value.stdout).filter((entry) => entry.conflicted).map((entry) => entry.path))
@@ -320,7 +336,8 @@ export class SvnCommitManager {
   }
 
   /** Why a depth-empty update of `path` must not run, from `svn status --show-updates` of it; empty when it may. */
-  private static updateBlockerOf(scope: string, path: string, entries: readonly SvnCommitStatusEntry[], chosen: ReadonlySet<string>): string[] {
+  private static updateBlockerOf(scope: string, path: string, entries: readonly SvnCommitStatusEntry[], chosen: ReadonlySet<string>,
+    namedKeys: ReadonlySet<string> = new Set()): string[] {
     const key = PathCompare.comparable(path)
     const shown = relative(scope, path).replace(/\\/g, '/') || '.'
     const own = entries.find((entry) => PathCompare.comparable(entry.path) === key)
@@ -329,7 +346,7 @@ export class SvnCommitManager {
       + (incoming.length > 10 ? ` and ${incoming.length - 10} more` : '')
     if (own === undefined) return []
     const counterpart = own.movedTo ?? own.movedFrom
-    if (counterpart !== null)
+    if (counterpart !== null && !namedKeys.has(PathCompare.comparable(counterpart)))
       return [`Update ${shown} together with ${relative(scope, counterpart).replace(/\\/g, '/')} yourself: SVN reports ${shown} out of date, and it is one side of a move, which an update of one side alone turns into a tree conflict.`]
     if (own.conflicted) return [`Settle the conflict on ${shown} first: SVN reports it out of date and it is already conflicted.`]
     const removed = own.item === 'deleted' || own.item === 'replaced' || own.item === 'missing' || own.item === 'obstructed' || own.item === 'incomplete'
@@ -415,7 +432,7 @@ export class SvnCommitManager {
    */
   private async deletionRootsOf(scope: string, targets: readonly SvnCommitTarget[],
     schedules: Map<string, string | null>): Promise<SvnResult<readonly string[]>> {
-    const selected = new Set(targets.map((target) => PathCompare.comparable(target.absolutePath)))
+    const selected = new Set(targets.map((target) => SvnCommitManager.exactKey(target.absolutePath)))
     const roots = new Map<string, string>()
     for (const target of targets) {
       if (target.status !== 'deleted') continue
@@ -425,7 +442,7 @@ export class SvnCommitManager {
         root = parent
         if (dirname(parent) === parent) break
       }
-      if (root === null || selected.has(PathCompare.comparable(root)) || roots.has(PathCompare.comparable(root))) continue
+      if (root === null || selected.has(SvnCommitManager.exactKey(root)) || roots.has(SvnCommitManager.exactKey(root))) continue
       const info = await this.run(scope, ['info', '--xml', '--depth', 'infinity', '--non-interactive', '--', `${root}@`])
       if (!info.ok) return info
       const entries = JsonShape.record(JsonShape.record(new XMLParser({ ignoreAttributes: false,
@@ -435,17 +452,19 @@ export class SvnCommitManager {
         const entry = JsonShape.record(value)
         if (typeof entry?.['@_path'] !== 'string') throw new Error(`SVN returned an info entry without a path under ${root}`)
         const path = resolve(scope, entry['@_path'])
-        return entry['@_kind'] === 'file' && !selected.has(PathCompare.comparable(path)) ? [path] : []
+        return entry['@_kind'] === 'file' && !selected.has(SvnCommitManager.exactKey(path)) ? [path] : []
       })
       if (unselected.length > 0)
         return { ok: false, code: 'svn-failed', detail: `${target.absolutePath} is deleted together with ${root}, and SVN publishes that deletion only as the whole directory, which also deletes:\n${unselected.join('\n')}\nSelect those files as well, or leave the deletions inside ${root} out of this commit.` }
-      roots.set(PathCompare.comparable(root), root)
+      roots.set(SvnCommitManager.exactKey(root), root)
     }
     return { ok: true, value: [...roots.values()] }
   }
 
   private async cachedScheduleOf(scope: string, path: string, schedules: Map<string, string | null>): Promise<string | null> {
-    const key = PathCompare.comparable(path)
+    // SVN's wc.db keys paths case-sensitively even on Windows, so case-only renames (`Old` -> `old`)
+    // carry distinct schedules (`delete` vs `add`) that must not collide in the cache (WS-PUB-07).
+    const key = SvnCommitManager.exactKey(path)
     let schedule = schedules.get(key)
     if (schedule === undefined) {
       schedule = await this.scheduleOf(scope, path)
@@ -454,13 +473,33 @@ export class SvnCommitManager {
     return schedule
   }
 
+  private static exactKey(path: string): string {
+    return resolve(path).replace(/\\/g, '/')
+  }
+
+  private static insideExact(parent: string, child: string): boolean {
+    const base = SvnCommitManager.exactKey(parent)
+    const target = SvnCommitManager.exactKey(child)
+    return target === base || target.startsWith(`${base}/`)
+  }
+
   /**
-   * The target itself, never its parent: `svn add --parents` versions the parent of the first
-   * sibling it stages, so a parent that answers yes says nothing about this path, and a path left
-   * unversioned would go into the target list and fail the commit with a different message.
+   * Batched versioned check for a retry after an interrupted `svn add` (WS-PUB-05, #89).
+   * Scope-relative target batches replace one `svn info` per added path while staying under Windows' CLI limit.
    */
-  private async versioned(scope: string, path: string): Promise<boolean> {
-    return await this.scheduleOf(scope, path) !== null
+  private async allVersioned(scope: string, paths: readonly string[]): Promise<boolean> {
+    if (paths.length === 0) return true
+    const targets = paths.length === 1 ? paths : paths.map((path) => relative(scope, path).replace(/\\/g, '/') || '.')
+    for (const batch of SvnCommitManager.batches(targets)) {
+      const info = await this.run(scope, ['info', '--xml', '--non-interactive', '--', ...batch.map((path) => `${path}@`)])
+      if (!info.ok) return false
+      const parsed = JsonShape.record(new XMLParser({ ignoreAttributes: false, isArray: (name) => name === 'entry' }).parse(info.value.stdout))
+      const entries = JsonShape.record(parsed?.info)?.entry
+      if (!Array.isArray(entries) || entries.length === 0) return false
+      if (!entries.every((value) => typeof JsonShape.record(JsonShape.record(value)?.['wc-info'])?.schedule === 'string')) return false
+      if (entries.length !== batch.length && !(entries.length === 1 && JsonShape.record(entries[0])?.['@_path'] === undefined)) return false
+    }
+    return true
   }
 
   /** `normal`, `add`, `delete` or `replace` for a versioned path; null when SVN does not know it. */
@@ -487,16 +526,50 @@ export class SvnCommitManager {
    * `svn status` accept no `--targets` file, and an update of every selected node in one process
    * exceeded the Windows command line (spawn ENAMETOOLONG, applications/Jamat#77). A `--targets`
    * file is no way out for `add` and `delete` either: svn reads it in the ANSI code page, not UTF-8.
+   * When `pairs` is provided, linked move ends stay in the same batch (V1).
    */
-  static batches(paths: readonly string[]): string[][] {
+  static batches(paths: readonly string[], pairs: readonly (readonly [string, string])[] = []): string[][] {
+    const units: string[][] = []
+    if (pairs.length === 0) {
+      for (const path of paths) units.push([path])
+    } else {
+      const byKey = new Map<string, string>()
+      for (const path of paths) byKey.set(PathCompare.comparable(path), path)
+      const adjacency = new Map<string, Set<string>>()
+      const link = (a: string, b: string): void => {
+        if (!byKey.has(a) || !byKey.has(b) || a === b) return
+        let setA = adjacency.get(a)
+        if (setA === undefined) { setA = new Set(); adjacency.set(a, setA) }
+        setA.add(b)
+        let setB = adjacency.get(b)
+        if (setB === undefined) { setB = new Set(); adjacency.set(b, setB) }
+        setB.add(a)
+      }
+      for (const [left, right] of pairs) link(PathCompare.comparable(left), PathCompare.comparable(right))
+      const visited = new Set<string>()
+      for (const path of paths) {
+        const key = PathCompare.comparable(path)
+        if (visited.has(key)) continue
+        const group: string[] = []
+        const queue = [key]
+        visited.add(key)
+        while (queue.length > 0) {
+          const current = queue.shift()!
+          group.push(byKey.get(current)!)
+          for (const next of adjacency.get(current) ?? [])
+            if (!visited.has(next)) { visited.add(next); queue.push(next) }
+        }
+        units.push(group)
+      }
+    }
     const batches: string[][] = []
     let batch: string[] = []
     let size = 0
-    for (const path of paths) {
-      const length = path.length * 2 + 4
-      if (length > 24_000) throw new Error(`SVN target is too long: ${path}`)
-      if (size + length > 24_000) { batches.push(batch); batch = []; size = 0 }
-      batch.push(path)
+    for (const unit of units) {
+      const length = unit.reduce((total, path) => total + path.length * 2 + 4, 0)
+      if (length > 24_000) throw new Error(`SVN target is too long: ${unit[0]}`)
+      if (batch.length > 0 && size + length > 24_000) { batches.push(batch); batch = []; size = 0 }
+      batch.push(...unit)
       size += length
     }
     if (batch.length > 0) batches.push(batch)

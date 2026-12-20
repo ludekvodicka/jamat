@@ -20,6 +20,8 @@ export type CommandId =
   | 'session.toggleFavorite'
   | 'session.clearAutomationState'
   | 'session.newHere'
+  | 'session.newInProject'
+  | 'session.newLinked'
   | 'session.newBeside'
   | 'session.newInClaude'
   | 'session.newInCodex'
@@ -28,6 +30,7 @@ export type CommandId =
   | 'session.newReferenceInClaude'
   | 'session.newReferenceInCodex'
   | 'session.newReferenceInAntigravity'
+  | 'session.newLinkedBeside'
   | 'session.fork'
   | 'session.resume'
   | 'session.restart'
@@ -35,6 +38,7 @@ export type CommandId =
   | 'session.showActions'
   | 'session.showTodos'
   | 'session.showProcesses'
+  | 'session.showDraft'
   | 'session.finish'
   | 'session.commitSvn'
   | 'session.commitGit'
@@ -61,6 +65,7 @@ export type CommandId =
   | 'view.toggleTabSidebar'
   | 'view.fileChanges'
   | 'view.projectTodos'
+  | 'view.promptDraft'
   | 'view.fileBack'
   | 'view.fileForward'
   | 'view.maximizeToggle'
@@ -117,6 +122,7 @@ export interface CommandArgById {
   'session.newReferenceInClaude': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.newReferenceInCodex': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.newReferenceInAntigravity': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.newLinkedBeside': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.fork': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.resume': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.restart': { sessionId?: string; remoteEndpointId?: string } | undefined
@@ -124,6 +130,7 @@ export interface CommandArgById {
   'session.showActions': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.showTodos': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.showProcesses': { sessionId?: string; remoteEndpointId?: string } | undefined
+  'session.showDraft': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.finish': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.commitSvn': { sessionId?: string; remoteEndpointId?: string } | undefined
   'session.commitGit': { sessionId?: string; remoteEndpointId?: string } | undefined
@@ -195,6 +202,12 @@ export interface CommandDescriptor {
    */
   carriesValue?: true
   accelerator?: string
+  /**
+   * The command this one's key delivers, for a key command that only aims another at the active
+   * tab: `session.newInProject` runs `session.newBeside`, `view.promptDraft` opens what
+   * `session.showDraft` opens. Menus print the key beside that command.
+   */
+  keyFor?: CommandId
   /**
    * Two strokes, `<leader> <second>`, which is a key Electron cannot register at all: it holds one
    * combination per item. So this is never an `accelerator` - the field above means "a key the menu

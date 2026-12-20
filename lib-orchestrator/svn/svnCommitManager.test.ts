@@ -549,4 +549,36 @@ describe('lib-orchestrator/svn/svnCommitManager', () => {
       .toMatchObject({ ok: false, code: 'svn-failed' })
   })
 
+  it('keeps both ends of a move in the same bounded batch (WS-PUB-04, V1)', () => {
+    const filler = Array.from({ length: 160 }, (_, index) => resolve(testScope, `pad-${String(index).padStart(3, '0')}-${'x'.repeat(55)}.txt`))
+    const movedFrom = resolve(testScope, `from-${'m'.repeat(55)}.txt`)
+    const movedTo = resolve(testScope, `to-${'n'.repeat(55)}.txt`)
+    const all = [...filler, movedFrom, ...Array.from({ length: 40 }, (_, index) => resolve(testScope, `mid-${index}-${'y'.repeat(55)}.txt`)), movedTo]
+    const batches = SvnCommitManager.batches(all, [[movedFrom, movedTo]])
+    expect(batches.length).toBeGreaterThan(1)
+    const batchWithFrom = batches.find((batch) => batch.includes(movedFrom))
+    expect(batchWithFrom).toBeDefined()
+    expect(batchWithFrom).toContain(movedTo)
+    expect(batches.every((batch) => batch.reduce((sum, path) => sum + path.length * 2 + 4, 0) <= 24_000)).toBe(true)
+  })
+
+  it('uses one batched svn info per add batch on retry over already-versioned additions (WS-PUB-05, #89)', async () => {
+    const additions = Array.from({ length: 600 }, (_, index) => resolve(testScope, `bulk-${String(index).padStart(4, '0')}.txt`))
+    await Promise.all(additions.map((path) => writeFile(path, 'content')))
+    let infoCalls = 0
+    const manager = cleanManager({ run: async (_cwd, args) => {
+      if (args[0] === 'add')
+        return { code: 1, failure: null, stdout: '', stderr: 'svn: E200009: Could not add all targets because some targets are already versioned' }
+      if (args[0] === 'info') {
+        infoCalls += 1
+        const targets = args.slice(args.indexOf('--') + 1).map((value) => value.slice(0, -1))
+        return { code: 0, failure: null, stderr: '', stdout: `<info>${targets.map((path) => `<entry path="${path}"><wc-info><schedule>add</schedule></wc-info></entry>`).join('')}</info>` }
+      }
+      return { code: 0, failure: null, stderr: '', stdout: '' }
+    } })
+    const result = await manager.prepare(testScope, additions.map((absolutePath) => ({ absolutePath, nodeKind: 'file' as const, status: 'untracked' as const })))
+    expect(result).toMatchObject({ ok: true })
+    expect(infoCalls).toBeLessThanOrEqual(10)
+  })
+
 })

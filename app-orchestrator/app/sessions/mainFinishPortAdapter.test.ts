@@ -17,7 +17,7 @@ describe('app/sessions/mainFinishPortAdapter', () => {
   })
 
   /** The status lists `own.ts`, `early.ts` and `foreign.ts`; the transcript names only `own.ts`. */
-  function adapterOf(claimsOf: (root: string) => () => Promise<{ touched: readonly string[]; shellRuns: readonly never[] } | null>) {
+  function adapterOf(claimsOf: (root: string) => () => Promise<{ touched: readonly string[]; uncertain: readonly string[]; shellRuns: readonly never[] } | null>) {
     const root = mkdtempSync(join(tmpdir(), 'jamat-main-finish-port-'))
     created.push(root)
     const entry = (name: string) => ({ absolutePath: join(root, name), repositoryPath: name, nodeKind: 'file' as const, status: 'modified' as const,
@@ -55,8 +55,12 @@ describe('app/sessions/mainFinishPortAdapter', () => {
   }
 
   it('takes the session\'s paths from the worker\'s claims, filtered by the status', async () => {
-    const { adapter, uncommitted, load } = adapterOf((root) => async () => ({ touched: [join(root, 'early.ts'), join(root, 'committed.ts')], shellRuns: [] }))
-    expect(await adapter.changes('session-1')).toEqual({ ok: true, vcs: 'svn', paths: ['early.ts'] })
+    const { adapter, uncommitted, load } = adapterOf((root) => async () => ({
+      touched: [join(root, 'early.ts'), join(root, 'committed.ts')],
+      uncertain: [join(root, 'foreign.ts')],
+      shellRuns: [],
+    }))
+    expect(await adapter.changes('session-1')).toEqual({ ok: true, vcs: 'svn', paths: ['early.ts'], uncertain: ['foreign.ts'] })
     expect(uncommitted.claims).toHaveBeenCalledWith('session-1')
     expect(load).not.toHaveBeenCalled()
   })
@@ -64,7 +68,7 @@ describe('app/sessions/mainFinishPortAdapter', () => {
   it('reads the transcript itself when the worker knows no claims or failed', async () => {
     for (const claims of [async () => null, async () => { throw new Error('The session uncommitted worker is stopping') }]) {
       const { adapter, load } = adapterOf(() => claims)
-      expect(await adapter.changes('session-1')).toEqual({ ok: true, vcs: 'svn', paths: ['own.ts'] })
+      expect(await adapter.changes('session-1')).toEqual({ ok: true, vcs: 'svn', paths: ['own.ts'], uncertain: [] })
       expect(load).toHaveBeenCalledTimes(1)
     }
   })

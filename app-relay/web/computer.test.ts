@@ -85,6 +85,22 @@ test('children follow the parent group and remain findable when the parent is fi
   expect(ComputerTree.build(data, 'child', 'all')[0].key).toBe('group:waiting');
 });
 
+test('a plan or ticket child stays in Tickets even when linked to a parent in Sessions', () => {
+  const data = snapshot([
+    session('parent', { group: 'none' }),
+    session('plan-child', {
+      group: 'tickets',
+      parent: { sessionId: 'parent', kind: 'worktree', sameProject: true },
+      source: { kind: 'plan', path: 'Q:/Apps/Project/.aidocs/plans/p.md', label: null, caller: null },
+    }),
+  ]);
+  data.sessionGroups = [{ id: 'tickets', title: 'Tickets & Plans' }, { id: 'pinned', title: 'Pinned' }, { id: 'none', title: 'Sessions' }];
+  const tree = ComputerTree.build(data, '', 'all');
+  expect(tree.map(node => node.key)).toStrictEqual(['group:tickets', 'group:none']);
+  expect(sessionsOf(tree[0].children)).toStrictEqual(['plan-child']);
+  expect(sessionsOf(tree[1].children)).toStrictEqual(['parent']);
+});
+
 test('cycles, cross-project links and missing parents never hide sessions', () => {
   const data = snapshot([
     session('a', { parent: { sessionId: 'b', kind: 'worker', sameProject: true } }),

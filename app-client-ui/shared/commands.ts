@@ -30,7 +30,9 @@ export class AppCommands
      * opened the same screen was two menu items for one action. The overlay's own keys (F1, F3, F4,
      * F6, F7, F8, arrows, type-to-jump) are keydown inside the card and never enter this catalog -
      * which is also why F2 was free for the rename below: it gated the manage mode the launcher
-     * retired on 2026-08-11 and has answered nothing since.
+     * retired on 2026-08-11 and has answered nothing since. F3 and Shift+F3 below are registered as
+     * well: inside the open card they still toggle its view, and their command finds the overlay
+     * claimed and opens nothing.
      *
      * It held Ctrl+N until 2026-08-31, when the two launcher cards became a swappable pair and one
      * accelerator per descriptor meant the third key had to go. Ctrl+N going rather than Ctrl+T is
@@ -46,6 +48,34 @@ export class AppCommands
       menu: { section: "file", group: 0 },
       surfaces: ["menu"],
       accelerator: "Ctrl+T",
+      terminalSafe: true,
+    },
+    /*
+     * The create card opened on the session in front: its project, agent and account, and its
+     * worktree when it runs in one, so a second session can work in the same checkout. The shifted
+     * key also links the new session under that one in the tree (`subsession`). Both act on the
+     * active tab only: the native menu sends no session, and a row of the tree has its own menu.
+     */
+    {
+      id: "session.newInProject",
+      title: "New Session in Same Project",
+      target: "renderer",
+      windowScope: "any",
+      menu: { section: "file", group: 0 },
+      surfaces: ["menu"],
+      accelerator: "F3",
+      keyFor: "session.newBeside",
+      terminalSafe: true,
+    },
+    {
+      id: "session.newLinked",
+      title: "New Linked Session",
+      target: "renderer",
+      windowScope: "any",
+      menu: { section: "file", group: 0 },
+      surfaces: ["menu"],
+      accelerator: "Shift+F3",
+      keyFor: "session.newLinkedBeside",
       terminalSafe: true,
     },
     {
@@ -274,6 +304,18 @@ export class AppCommands
       contextSubmenu: { id: "new", group: 1 },
       terminalSafe: true,
     },
+    // Beside the reference sessions: the other way a new session points back at this one. Local
+    // only, because `parent` is a record field of this computer. Shift+F3 runs it on the active tab.
+    {
+      id: "session.newLinkedBeside",
+      title: "New linked session",
+      target: "renderer",
+      windowScope: "any",
+      surfaces: ["contextMenu", "sessionsTree"],
+      contextMenuGroup: 1,
+      contextSubmenu: { id: "new", group: 1 },
+      terminalSafe: true,
+    },
     {
       id: "session.fork",
       title: "Fork session",
@@ -335,6 +377,11 @@ export class AppCommands
     // The processes list of a local session, opening in its own tab's split.
     {
       id: "session.showProcesses", title: "Processes", target: "renderer", windowScope: "any",
+      surfaces: ["contextMenu", "sessionsTree"], contextMenuGroup: 3, contextSubmenu: { id: "show", group: 0 }, terminalSafe: true,
+    },
+    // The prompt draft of a local session, in its own tab's split with the caret in it.
+    {
+      id: "session.showDraft", title: "Draft", target: "renderer", windowScope: "any",
       surfaces: ["contextMenu", "sessionsTree"], contextMenuGroup: 3, contextSubmenu: { id: "show", group: 0 }, terminalSafe: true,
     },
     {
@@ -594,9 +641,10 @@ export class AppCommands
       surfaces: ["menu"],
       terminalSafe: true,
     },
-    // The split of the local terminal in front; its sidebar's Todo tab opens the same item. Ctrl+D is
-    // the shell's end of input, asked for anyway: the list is opened far more often than a shell is
-    // ended with a key, and `exit` still ends one.
+    // The split of the local terminal in front; its sidebar's Todo tab opens the same item. Pressed
+    // with the caret in the split's list, it hides the list, like Ctrl+D for the draft. Ctrl+E is the
+    // end of line in a shell and an agent's prompt, asked for anyway (2026-12-19) when Ctrl+D went to
+    // the prompt draft: End does the same there.
     {
       id: "view.projectTodos",
       title: "Project Todo",
@@ -604,7 +652,22 @@ export class AppCommands
       windowScope: "any",
       menu: { section: "view", group: 0 },
       surfaces: ["menu"],
+      accelerator: "Ctrl+E",
+      keyFor: "session.showTodos",
+      terminalSafe: true,
+    },
+    // The prompt draft in the split of the local terminal in front, with the caret in it; pressed
+    // again with the caret there, it hides the draft like Escape and the text stays. Ctrl+D is the
+    // shell's end of input, asked for anyway: `exit` still ends a shell.
+    {
+      id: "view.promptDraft",
+      title: "Prompt Draft",
+      target: "renderer",
+      windowScope: "any",
+      menu: { section: "view", group: 0 },
+      surfaces: ["menu"],
       accelerator: "Ctrl+D",
+      keyFor: "session.showDraft",
       terminalSafe: true,
     },
     {
@@ -763,6 +826,16 @@ export class AppCommands
     if (!found)
       throw new Error(`Unknown command: ${JSON.stringify(id)}`)
     return found
+  }
+
+  /**
+   * The key a menu prints beside a command: its own accelerator, or the one of the key command that
+   * delivers it (`keyFor`). A chord is printed by the native menu only.
+   */
+  static shortcutOf(id: CommandId): string | undefined
+  {
+    return AppCommands.byId(id).accelerator
+      ?? AppCommands.catalogConst.find((descriptor) => descriptor.keyFor === id)?.accelerator
   }
 
   /**

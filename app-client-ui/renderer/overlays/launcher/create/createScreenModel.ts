@@ -17,7 +17,7 @@ import { AgentSettings } from "../../../../shared/agentSettings"
 import { AgentGlyph } from "../../../sessions/agentGlyph"
 import { FlowCatalog } from "../flows/flowCatalog"
 import type { LauncherBinding } from "../launcherBinding"
-import type { LauncherReferencePrefill, LauncherSessionPrefill } from "../launcherIntentStore"
+import type { LauncherParentPrefill, LauncherReferencePrefill, LauncherSessionPrefill } from "../launcherIntentStore"
 import { LauncherLabels } from "../launcherLabels"
 import type { LauncherTarget } from "../launcherTarget"
 
@@ -44,6 +44,8 @@ export type CreateSessionTarget = LauncherSessionPrefill
 
 /** Which row the cursor stands on. `↑↓` moves between them and `←→` chooses inside one. */
 export type CreateField = "name" | "type" | "isolation" | "agent" | "model" | "account" | "existingSessions"
+/** The Isolation row: the card's directory, a new worktree, or the worktree of the session it was opened on. */
+export type CreateIsolation = "none" | "worktree" | "shared"
 export type ExistingAgentFilter = SessionAgentId | "all"
 
 export interface ExistingSessionSummary extends ProviderSessionSummary {
@@ -182,6 +184,16 @@ export interface CreateScreenState {
   worktree: boolean
   worktreePlace: CreateWorktreePlace
   /**
+   * Where the session this card was opened on starts inside its worktree, so a second session can
+   * work in the same checkout. Null where that session runs in none, and on a remote card.
+   * `inSharedWorktree` is the choice, and it excludes `worktree`: a session cuts its own worktree
+   * or starts in this one.
+   */
+  sharedWorktree: string | null
+  inSharedWorktree: boolean
+  /** The session the new one is linked under in the tree (`subsession`), or null. Local cards only. */
+  parent: LauncherParentPrefill | null
+  /**
    * `setup` is present only on `setup-not-acknowledged`, which is the one refusal a person can answer
    * from here: the library hands back the commands to show and the hash to answer with.
    */
@@ -252,6 +264,7 @@ export type CreateScreenInput =
   | { input: "cycleAgent" }
   | { input: "chooseIsolation"; worktree: boolean }
   | { input: "toggleWorktree" }
+  | { input: "chooseSharedWorktree" }
   | { input: "nameChanged"; name: string }
   | { input: "nameFocus" }
   | {
@@ -367,11 +380,17 @@ export class CreateScreenModel
       name?: string
       source?: CreateSessionTarget
       reference?: LauncherReferencePrefill
+      accountId?: string
+      worktreePath?: string
+      parent?: LauncherParentPrefill
     },
   ): CreateScreenStep
   {
     const target: LauncherTarget = options?.target ?? { kind: "local" }
     const source = options?.source ?? null
+    // A worktree and a link are records of this computer; a remote card names neither.
+    const local = CreateScreenModel.endpointOf(target) === null
+    const sharedWorktree = local ? options?.worktreePath ?? null : null
     const state: CreateScreenState = {
       binding,
       target,
@@ -386,8 +405,9 @@ export class CreateScreenModel
       models: { status: "none" },
       modelId: null,
       accounts: [],
-      accountId: "main",
-      accountChosen: false,
+      // Kept by `accountsLoaded` only while that account is still offered for this agent.
+      accountId: options?.accountId ?? "main",
+      accountChosen: options?.accountId !== undefined,
       existingAgentFilter: "all",
       existingSessions: null,
       remoteSessions: null,
@@ -397,6 +417,9 @@ export class CreateScreenModel
       token: null,
       worktree: false,
       worktreePlace: { status: "unread" },
+      sharedWorktree,
+      inSharedWorktree: sharedWorktree !== null,
+      parent: local ? options?.parent ?? null : null,
       submitError: null,
       acknowledgeSetup: null,
       pendingCreate: null,
@@ -579,6 +602,7 @@ export class CreateScreenModel
       return CreateScreenModel.isolated(state, input.worktree)
     else if (input.input === "toggleWorktree")
       return CreateScreenModel.isolated(state, !state.worktree)
+    else if (input.input === "chooseSharedWorktree") return CreateScreenModel.joined(state)
     else if (input.input === "nameChanged")
       return CreateScreenModel.named(state, input.name)
     else if (input.input === "nameFocus")
@@ -635,16 +659,19 @@ export class CreateScreenModel
   {
     const title = CreateScreenModel.titleOf(state, token)
     const type = CreateScreenModel.typeOf(state)
-    const worktree = state.worktree && title !== undefined ? { slug: title } : undefined
+    const worktree = state.worktree && !state.inSharedWorktree && title !== undefined ? { slug: title } : undefined
+    const directory = CreateScreenModel.startDirectoryOf(state)
+    const parent = state.parent === null ? {} : { parent: { sessionId: state.parent.sessionId, kind: "subsession" as const } }
     const acknowledgeSetup = state.acknowledgeSetup ?? undefined
     // An empty name leaves the title to the library, which names it after the directory.
     if (type.kind === "shell")
       return {
         kind: "shell",
-        directory: CreateScreenModel.directoryOf(state.binding),
+        directory,
         title,
         worktree,
         acknowledgeSetup,
+        ...parent,
       }
     else if (type.kind === "raw" || type.kind === "flow")
     {
@@ -655,15 +682,16 @@ export class CreateScreenModel
       if (route !== undefined)
         return {
           kind: "agent",
-          directory: CreateScreenModel.directoryOf(state.binding),
+          directory,
           title,
           agent: { agentId: route.agentId, mode: "new", ...prompt, model: route.model },
           worktree,
           acknowledgeSetup,
+          ...parent,
         }
       return {
         kind: "agent",
-        directory: CreateScreenModel.directoryOf(state.binding),
+        directory,
         title,
         agent: {
           agentId: state.agentId,
@@ -675,6 +703,7 @@ export class CreateScreenModel
         },
         worktree,
         acknowledgeSetup,
+        ...parent,
       }
     }
     else if (type.kind === "existing")
@@ -716,7 +745,7 @@ export class CreateScreenModel
     // off the list, this is an ordinary new session here and takes an ordinary number.
     const acting = CreateScreenModel.actingOn(state)
     if (acting === null || acting.mode !== "fork") return state.token
-    return SessionTitle.composeFork(acting.number, state.token, "")
+    return SessionTitle.displayOf(SessionTitle.composeFork(acting.number, state.token, ""))
   }
 
   /**
@@ -765,6 +794,41 @@ export class CreateScreenModel
     if (shown === null) return null
     const owner = preview === null ? null : { kind: preview.owner, dir: preview.ownerDir }
     return place.status === "refused" ? { folder: shown.folder, owner, refusal: place.detail } : { folder: shown.folder, owner }
+  }
+
+  /**
+   * SVN owner start facts drawn beneath the folder line before any checkout starts: HEAD revision,
+   * uncommitted owner files that stay in the main copy, and the bounded checkout size estimate
+   * (WS-CRT-16, WS-CRT-17). Null for Git, older sources without `start`, or unloaded previews.
+   */
+  static worktreeStartOf(state: CreateScreenState): {
+    summary: string
+    uncommitted: readonly string[]
+    uncommittedMore: number
+  } | null
+  {
+    if (state.worktreePlace.status !== "ready") return null
+    const start = state.worktreePlace.preview.start
+    if (start === undefined) return null
+    const parts = [`Starts from HEAD r${start.revision}`]
+    const totalUncommitted = start.uncommitted.length + start.uncommittedMore
+    if (totalUncommitted > 0)
+      parts.push(`${totalUncommitted} uncommitted ${totalUncommitted === 1 ? "file stays" : "files stay"} in the main copy`)
+    if (start.checkoutBytes !== null)
+      parts.push(`checkout about ${CreateScreenModel.formatCheckoutBytes(start.checkoutBytes)}`)
+    return {
+      summary: parts.join("; "),
+      uncommitted: start.uncommitted,
+      uncommittedMore: start.uncommittedMore,
+    }
+  }
+
+  static formatCheckoutBytes(bytes: number): string
+  {
+    if (bytes >= 1_000_000_000) return `${(bytes / 1_000_000_000).toFixed(1)} GB`
+    if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`
+    if (bytes >= 1_000) return `${Math.round(bytes / 1_000)} KB`
+    return `${bytes} B`
   }
 
   /**
@@ -1187,6 +1251,7 @@ export class CreateScreenModel
   {
     const used = new Set<string>([
       "W",
+      "J",
       "N",
       "D",
       ...CreateScreenModel.agentOrderConst.map((agentId) => AgentGlyph.markOf(agentId).toUpperCase()),
@@ -1226,9 +1291,17 @@ export class CreateScreenModel
     })
   }
 
-  static isolationShortcutOf(worktree: boolean): string
+  static isolationShortcutOf(isolation: CreateIsolation): string
   {
-    return worktree ? "W" : "0"
+    if (isolation === "none") return "0"
+    else if (isolation === "worktree") return "W"
+    else if (isolation === "shared") return "J"
+    else throw new Error(`Unknown isolation: ${JSON.stringify(isolation satisfies never)}`)
+  }
+
+  static isolationOf(state: CreateScreenState): CreateIsolation
+  {
+    return state.inSharedWorktree ? "shared" : state.worktree ? "worktree" : "none"
   }
 
   static accountShortcutOf(index: number): string | null
@@ -1241,7 +1314,7 @@ export class CreateScreenModel
    * picked from any non-name row without stepping between rows first:
    * - Agent: `C` / `X` / `A` (from `AgentGlyph.markOf`), plus `*` for `All` in Continue/Fork
    * - Type: `R` (Raw), `F` (Feature request), `O` (Continue/Fork), `S` (Shell)
-   * - Isolation: `0` (None), `W` (toggle Worktree)
+   * - Isolation: `0` (None), `W` (toggle Worktree), `J` (the opened session's worktree, when offered)
    * - Account: `1`..`9` (when multiple active accounts are offered)
    * - Model (remote): `D` (Target default), plus `1`..`9` when standing on the Model row or when
    *   no Account row is shown
@@ -1278,6 +1351,8 @@ export class CreateScreenModel
 
     if (!remote && !existing && digit === 0)
       return { input: "chooseIsolation", worktree: false }
+    if (!remote && !existing && letter === "j" && state.sharedWorktree !== null)
+      return { input: "chooseSharedWorktree" }
 
     const models = remote && !existing ? CreateScreenModel.modelOptionsOf(state) : []
     if (letter === "d" && models.length > 0)
@@ -1331,8 +1406,7 @@ export class CreateScreenModel
     if (state.field === "name") return CreateScreenModel.step(state)
     else if (state.field === "type")
       return CreateScreenModel.typed(state, state.typeIndex + delta, true)
-    else if (state.field === "isolation")
-      return CreateScreenModel.isolated(state, delta > 0)
+    else if (state.field === "isolation") return CreateScreenModel.steppedIsolation(state, delta)
     else if (state.field === "agent")
       return CreateScreenModel.typeOf(state).kind === "existing"
         ? CreateScreenModel.steppedExistingAgent(state, delta)
@@ -1488,13 +1562,45 @@ export class CreateScreenModel
     // Turning it OFF is never refused: whatever the reason it cannot be on, off is always reachable.
     if (worktree && CreateScreenModel.worktreeRefusal(state) !== null)
       return CreateScreenModel.step(state)
-    const next = { ...state, worktree, field: "isolation" as const }
+    const next = { ...state, worktree, inSharedWorktree: false, field: "isolation" as const }
     // Read on this computer only: a remote card's folders are that computer's to place.
     if (!worktree || state.worktreePlace.status !== "unread" || CreateScreenModel.endpointOf(state.target) !== null)
       return CreateScreenModel.step(next)
     const directory = CreateScreenModel.directoryOf(state.binding)
     return CreateScreenModel.step({ ...next, worktreePlace: { status: "loading", path: CreateScreenModel.pathOf(directory) } },
       { effect: "fetchWorktreePreview", directory })
+  }
+
+  /** Start in the worktree of the session the card was opened on, which leaves no worktree to cut. */
+  private static joined(state: CreateScreenState): CreateScreenStep
+  {
+    if (state.sharedWorktree === null || CreateScreenModel.typeOf(state).kind === "existing")
+      return CreateScreenModel.step(state)
+    return CreateScreenModel.step({ ...state, worktree: false, inSharedWorktree: true, field: "isolation" })
+  }
+
+  /** `←→` walks None, Worktree, then the shared worktree when offered, stepping over a refused choice. */
+  private static steppedIsolation(state: CreateScreenState, delta: number): CreateScreenStep
+  {
+    const choices: readonly CreateIsolation[] = state.sharedWorktree === null
+      ? ["none", "worktree"] : ["none", "worktree", "shared"]
+    const direction = Math.sign(delta)
+    for (let at = choices.indexOf(CreateScreenModel.isolationOf(state)) + direction;
+      direction !== 0 && at >= 0 && at < choices.length; at += direction)
+    {
+      const choice = choices[at]
+      const step = CreateScreenModel.isolatedTo(state, choice)
+      if (CreateScreenModel.isolationOf(step.state) === choice) return step
+    }
+    return CreateScreenModel.step(state)
+  }
+
+  private static isolatedTo(state: CreateScreenState, isolation: CreateIsolation): CreateScreenStep
+  {
+    if (isolation === "none") return CreateScreenModel.isolated(state, false)
+    else if (isolation === "worktree") return CreateScreenModel.isolated(state, true)
+    else if (isolation === "shared") return CreateScreenModel.joined(state)
+    else throw new Error(`Unknown isolation: ${JSON.stringify(isolation satisfies never)}`)
   }
 
   /** A name that stops being one takes the worktree with it, rather than leaving an empty slug. */
@@ -1591,6 +1697,14 @@ export class CreateScreenModel
     if (directory.mode === "project") return directory.projectPath
     else if (directory.mode === "adHoc") return directory.path
     else throw new Error(`Unknown worktree directory: ${JSON.stringify(directory satisfies never)}`)
+  }
+
+  /** Where the session starts: the shared worktree when that is chosen, else the card's directory. */
+  private static startDirectoryOf(state: CreateScreenState): SessionCreateSpec["directory"]
+  {
+    if (state.inSharedWorktree && state.sharedWorktree !== null)
+      return { mode: "adHoc", path: state.sharedWorktree }
+    return CreateScreenModel.directoryOf(state.binding)
   }
 
   private static directoryOf(binding: LauncherBinding): SessionWorktreeDirectory

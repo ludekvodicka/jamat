@@ -895,12 +895,15 @@ describe('app-client-ui/app/tabs/tabControlBroker', () => {
 
   it('asks for a fresh draft for a caller that waits for the outcome of its review', async () => {
     const harness = new TabControlHarness()
-    const pending = harness.broker.openCommit('session-1', 'App', 'svn', 'shared', 'Proposal', { fresh: true })
+    harness.commits.prepare.mockResolvedValue({ ok: true, value: { draftId: 'fresh-draft', scopeRoot: 'Q:/app/shared', title: 'Commit SVN' }, messageApplied: true })
+    const pending = harness.broker.openCommit('session-1', 'App', 'svn', 'shared', 'Proposal', { fresh: true, wakeOnClose: true })
     const first = await harness.command()
     harness.acknowledge('main', first, { kind: 'focused-existing', panelId: 'session-panel', windowId: 'holder' })
-    harness.acknowledge('holder', await harness.command(1), { kind: 'commit-opened', panelId: 'session-panel' })
-    expect(await pending).toMatchObject({ ok: true })
-    expect(harness.commits.prepare).toHaveBeenCalledWith('session-1', 'svn', 'shared', 'Proposal', undefined, { fresh: true })
+    const second = await harness.command(1)
+    expect(second).toMatchObject({ kind: 'open-commit', reviewId: 'fresh-draft', scopeRoot: 'Q:/app/shared' })
+    harness.acknowledge('holder', second, { kind: 'commit-opened', panelId: 'session-panel' })
+    expect(await pending).toMatchObject({ ok: true, value: { commitSessionId: 'fresh-draft' } })
+    expect(harness.commits.prepare).toHaveBeenCalledWith('session-1', 'svn', 'shared', 'Proposal', undefined, { fresh: true, wakeOnClose: true })
   })
 
   it('does not open a tab after prepare refuses, but a person can see the missing-working-copy pane', async () => {

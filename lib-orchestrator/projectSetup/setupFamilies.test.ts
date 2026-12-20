@@ -40,9 +40,10 @@ describe('lib-orchestrator/projectSetup/setupFamilies', () => {
   })
 
   /* Worktree 103 (J17): pnpm asked (Y/n) to purge node_modules in an unwatched PTY and the Finish
-     stopped. pnpm 11.15.1 reads no environment variable for this setting, so the flag is on the line. */
-  it('installs pnpm without asking before it purges node_modules', () => {
-    expect(SetupFamilies.commandOf('node-pnpm')).toBe('pnpm install --config.confirm-modules-purge=false')
+     stopped. pnpm 11.15.1 reads no environment variable for this setting, so the flag is on the line.
+     WS-CRT-02 (M4-16): `--frozen-lockfile` keeps multi-root pnpm installs reproducible. */
+  it('installs pnpm with a frozen lockfile and without asking before it purges node_modules', () => {
+    expect(SetupFamilies.commandOf('node-pnpm')).toBe('pnpm install --frozen-lockfile --config.confirm-modules-purge=false')
   })
 
   /* A shared object would let one caller edit the default out from under the next. */

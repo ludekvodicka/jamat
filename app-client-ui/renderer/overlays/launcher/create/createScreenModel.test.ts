@@ -295,7 +295,13 @@ private constructor(step: CreateScreenStep)
 
     static remote(binding: LauncherBinding = projectConst): Run
     {
-      return new Run(CreateScreenModel.opened(binding, { target: remoteTargetConst }))
+      return Run.prefilled({ target: remoteTargetConst }, binding)
+    }
+
+    /** The card opened with what a session row prefills. */
+    static prefilled(options: Parameters<typeof CreateScreenModel.opened>[1], binding: LauncherBinding = projectConst): Run
+    {
+      return new Run(CreateScreenModel.opened(binding, options))
     }
 
     /** The remote card with the target's answer already in: the state a model can travel from. */
@@ -340,7 +346,7 @@ private constructor(step: CreateScreenStep)
     /** A card opened on a session somewhere that has no project list to read at all. */
     static actingIn(binding: LauncherBinding, source: CreateSessionTarget): Run
     {
-      return new Run(CreateScreenModel.opened(binding, { source }))
+      return Run.prefilled({ source }, binding)
     }
 
     /** The card as `session.resume` opens it: the same session, brought back rather than branched. */
@@ -930,6 +936,97 @@ private constructor(step: CreateScreenStep)
     expect(run.state.worktree).toBe(false)
   })
 
+  /*
+   * F3 on a session that runs in a worktree: the card opens standing on that worktree so a second
+   * session works in the same checkout, starting where the first one starts, and cuts none.
+   */
+  describe("a card opened on a session in a worktree", () =>
+  {
+    const sharedConst = "C:\\Projects\\NodeJs\\AppJamatV3\\.worktrees\\014-alpha"
+
+    function sharing(binding: LauncherBinding = projectConst): Run
+    {
+      return Run.prefilled({ name: "alpha", worktreePath: sharedConst }, binding)
+        .on({ input: "numberLoaded", projectPath: projectPathConst, token: "015" })
+    }
+
+    it("opens on the same worktree and starts the session in it without cutting one", () =>
+    {
+      const run = sharing()
+
+      expect(CreateScreenModel.isolationOf(run.state)).toBe("shared")
+      expect(run.state.field).toBe("name")
+      const spec = CreateScreenModel.specOf(run.state, "015")
+      expect(spec.directory).toEqual({ mode: "adHoc", path: sharedConst })
+      expect(spec.worktree).toBeUndefined()
+      expect(spec.title).toBe("015 - alpha")
+      expect(CreateScreenModel.specOf(run.on({ input: "chooseType", index: 99 }).state, "015").directory)
+        .toEqual({ mode: "adHoc", path: sharedConst })
+    })
+
+    it("leaves the worktree for None, a new worktree or back with J", () =>
+    {
+      const none = sharing().on({ input: "chooseIsolation", worktree: false })
+      expect(CreateScreenModel.isolationOf(none.state)).toBe("none")
+      expect(CreateScreenModel.specOf(none.state, "015").directory)
+        .toEqual({ mode: "project", categoryId: "nodejs", projectPath: projectPathConst })
+
+      const fresh = sharing().on({ input: "toggleWorktree" })
+      expect(CreateScreenModel.isolationOf(fresh.state)).toBe("worktree")
+      expect(CreateScreenModel.specOf(fresh.state, "015").worktree).toEqual({ slug: "015 - alpha" })
+
+      expect(CreateScreenModel.shortcutInputOf(none.state, "j")).toEqual({ input: "chooseSharedWorktree" })
+      expect(CreateScreenModel.isolationOf(none.on({ input: "chooseSharedWorktree" }).state)).toBe("shared")
+    })
+
+    it("steps the Isolation row through the shared worktree and over a refused new one", () =>
+    {
+      const onRow = sharing().on({ input: "setField", field: "isolation" })
+      expect(CreateScreenModel.isolationOf(onRow.on({ input: "stepChoice", delta: -1 }).state)).toBe("worktree")
+      expect(CreateScreenModel.isolationOf(onRow.on({ input: "stepChoice", delta: 1 }).state)).toBe("shared")
+
+      const unnamed = Run.prefilled({ worktreePath: sharedConst })
+        .on({ input: "numberLoaded", projectPath: projectPathConst, token: null }, { input: "setField", field: "isolation" })
+      expect(CreateScreenModel.isolationOf(unnamed.on({ input: "stepChoice", delta: -1 }).state)).toBe("none")
+      expect(CreateScreenModel.isolationOf(unnamed.on({ input: "stepChoice", delta: -1 }, { input: "stepChoice", delta: 1 }).state))
+        .toBe("shared")
+    })
+
+    it("offers nothing to join where the session runs in no worktree, or on a remote card", () =>
+    {
+      expect(Run.opened().state.sharedWorktree).toBeNull()
+      expect(CreateScreenModel.shortcutInputOf(Run.opened().state, "j")).toBeNull()
+      const remote = Run.prefilled({ target: remoteTargetConst, worktreePath: sharedConst })
+      expect(remote.state.sharedWorktree).toBeNull()
+      expect(CreateScreenModel.isolationOf(remote.state)).toBe("none")
+    })
+  })
+
+  // Shift+F3: the same card, and the session it was opened on becomes the new one's parent.
+  it("links the new session under the session it was opened on, on a local card only", () =>
+  {
+    const parent = { sessionId: "s-parent", title: "014 - the wire" }
+    const linked = Run.prefilled({ parent })
+
+    expect(CreateScreenModel.specOf(linked.state, "015").parent).toEqual({ sessionId: "s-parent", kind: "subsession" })
+    expect(CreateScreenModel.specOf(linked.on({ input: "chooseType", index: 99 }).state, "015").parent)
+      .toEqual({ sessionId: "s-parent", kind: "subsession" })
+    expect(CreateScreenModel.specOf(Run.numbered().state, "015").parent).toBeUndefined()
+    expect(Run.prefilled({ target: remoteTargetConst, parent }).state.parent).toBeNull()
+  })
+
+  it("keeps the account of the session it was opened on while that account is offered", () =>
+  {
+    const opened = Run.prefilled({ agentId: "claude", accountId: "second" })
+    const recommended = { ...mainAccount, defaultChoice: { noFreeAccount: false, resetsAt: null } }
+    const offered = opened.on({ input: "accountsLoaded", remoteEndpointId: null, accounts: [recommended, secondAccount] })
+
+    expect(offered.state.accountId).toBe("second")
+    expect(CreateScreenModel.specOf(offered.state, "015").agent?.accountId).toBe("second")
+    const gone = opened.on({ input: "accountsLoaded", remoteEndpointId: null, accounts: [recommended] })
+    expect(gone.state.accountId).toBe("main")
+  })
+
   it("disables the agent on a shell and says why, rather than hiding it", () =>
   {
     const shell = Run.shell()
@@ -1468,5 +1565,97 @@ private constructor(step: CreateScreenStep)
     const sentence = "Write to the person in Czech; code, commits, tickets and documents follow the project's language rules."
     expect(withCzech).toContain(` ${sentence}\n\n${referenceText}`)
     expect(withCzech.split(sentence)).toHaveLength(2)
+  })
+
+  describe("SVN start preview facts (WS-CRT-16, WS-CRT-17)", () =>
+  {
+    it("names the start revision, uncommitted file count and checkout size, and drops size when null", () =>
+    {
+      const chosen = Run.numbered().on({ input: "chooseIsolation", worktree: true })
+      const full = chosen.on({
+        input: "worktreePreviewLoaded",
+        path: projectPathConst,
+        answer: {
+          ok: true,
+          preview: {
+            kind: "svn",
+            ownerDir: projectPathConst,
+            owner: "project",
+            token: "015",
+            start: {
+              revision: 2709,
+              uncommitted: [".aidocs/plans/plan.md", "src/a.ts", "src/b.ts"],
+              uncommittedMore: 0,
+              checkoutBytes: 1_400_000_000,
+            },
+          },
+        },
+      })
+      expect(CreateScreenModel.worktreeStartOf(full.state)).toEqual({
+        summary: "Starts from HEAD r2709; 3 uncommitted files stay in the main copy; checkout about 1.4 GB",
+        uncommitted: [".aidocs/plans/plan.md", "src/a.ts", "src/b.ts"],
+        uncommittedMore: 0,
+      })
+
+      const noSize = chosen.on({
+        input: "worktreePreviewLoaded",
+        path: projectPathConst,
+        answer: {
+          ok: true,
+          preview: {
+            kind: "svn",
+            ownerDir: projectPathConst,
+            owner: "project",
+            token: "015",
+            start: {
+              revision: 2709,
+              uncommitted: ["plan.md"],
+              uncommittedMore: 0,
+              checkoutBytes: null,
+            },
+          },
+        },
+      })
+      expect(CreateScreenModel.worktreeStartOf(noSize.state)).toEqual({
+        summary: "Starts from HEAD r2709; 1 uncommitted file stays in the main copy",
+        uncommitted: ["plan.md"],
+        uncommittedMore: 0,
+      })
+
+      const clean = chosen.on({
+        input: "worktreePreviewLoaded",
+        path: projectPathConst,
+        answer: {
+          ok: true,
+          preview: {
+            kind: "svn",
+            ownerDir: projectPathConst,
+            owner: "project",
+            token: "015",
+            start: {
+              revision: 42,
+              uncommitted: [],
+              uncommittedMore: 0,
+              checkoutBytes: 5_200_000,
+            },
+          },
+        },
+      })
+      expect(CreateScreenModel.worktreeStartOf(clean.state)).toEqual({
+        summary: "Starts from HEAD r42; checkout about 5.2 MB",
+        uncommitted: [],
+        uncommittedMore: 0,
+      })
+
+      const git = chosen.on({
+        input: "worktreePreviewLoaded",
+        path: projectPathConst,
+        answer: {
+          ok: true,
+          preview: { kind: "git", ownerDir: projectPathConst, owner: "project", token: "015" },
+        },
+      })
+      expect(CreateScreenModel.worktreeStartOf(git.state)).toBeNull()
+    })
   })
 })

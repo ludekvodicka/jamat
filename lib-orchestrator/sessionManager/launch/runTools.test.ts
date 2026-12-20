@@ -63,6 +63,28 @@ describe('lib-orchestrator/sessionManager/launch/runTools', () => {
       const tools = new RunTools({ resourcesRoot: null, applicationRoot, platform: 'linux', environment: {} })
       expect(tools.resolve('svn')).toEqual({ ok: false, detail: 'svn was not found on PATH; install the Subversion command-line client' })
     })
+
+    it('finds real svn.exe behind Jamat own svn-shim directory on Windows PATH', () => {
+      const shim = directory(['svn-shim.cjs', 'svn.cmd'])
+      const bin = directory(['svn.exe'])
+      const tools = new RunTools({
+        resourcesRoot: null, applicationRoot, platform: 'win32',
+        environment: { PATH: `${shim};${bin}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' },
+      })
+      expect(tools.resolve('svn')).toEqual({ ok: true, command: join(bin, 'svn.exe'), prefixArgs: [], env: { LC_ALL: 'C', LANG: 'C' } })
+    })
+
+    it('finds real svn behind Jamat own svn-shim directory on POSIX PATH', () => {
+      const shim = directory(['svn-shim.cjs', 'svn'])
+      const bin = directory(['svn'])
+      const tools = new RunTools({
+        resourcesRoot: null, applicationRoot, platform: 'linux',
+        environment: { PATH: `${shim}:${bin}` },
+      })
+      const resolved = tools.resolve('svn')
+      if (process.platform !== 'win32') expect(resolved).toEqual({ ok: true, command: join(bin, 'svn'), prefixArgs: [], env: { LC_ALL: 'C', LANG: 'C' } })
+      else expect(resolved.ok ? resolved.command : '').not.toBe(join(shim, 'svn'))
+    })
   })
 
   describe('jamat-cli', () => {

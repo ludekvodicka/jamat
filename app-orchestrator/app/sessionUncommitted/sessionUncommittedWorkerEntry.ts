@@ -51,7 +51,7 @@ export class SessionUncommittedWorkerEntry {
         const claims = await tracker.claims(request.sessionId)
         return claims === null
           ? { kind: 'claims', requestId: request.requestId, touched: null }
-          : { kind: 'claims', requestId: request.requestId, touched: [...claims.touched], shellRuns: [...claims.shellRuns] }
+          : { kind: 'claims', requestId: request.requestId, touched: [...claims.touched], uncertain: [...claims.uncertain], shellRuns: [...claims.shellRuns] }
       }
       case 'stop':
         await tracker.flush()

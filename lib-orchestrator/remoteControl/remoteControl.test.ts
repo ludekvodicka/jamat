@@ -290,6 +290,10 @@ function world(options?: {
         worktreeCalls.push({ method: 'solveWithAgent', sessionId })
         return { ok: true, value: { sessionId: 'helper-1', tabTitle: 'Solve wt' } }
       },
+      reportWaitHelper: async (sessionId, body) => {
+        worktreeCalls.push({ method: `reportWaitHelper ${body.helperSessionId} ${body.actionId} ${body.waitAt}`, sessionId })
+        return { ok: true, value: { sessionId, repeated: true, phase: 'finishing', step: 'checking' } }
+      },
       backToWork: async (sessionId, requestedBy) => {
         worktreeCalls.push({ method: `backToWork by ${requestedBy}`, sessionId })
         return { ok: true, value: { sessionId, actionId: 'a1' } }
@@ -305,6 +309,18 @@ function world(options?: {
       startLinkedContinuation: async (sessionId) => {
         worktreeCalls.push({ method: 'startLinkedContinuation', sessionId })
         return { ok: true, value: { sessionId: 'linked-1', tabTitle: 'Linked' } }
+      },
+      restoreBackup: async (sessionId, actionId) => {
+        worktreeCalls.push({ method: `restoreBackup${actionId === undefined ? '' : ` ${actionId}`}`, sessionId })
+        return { ok: true, value: { restored: ['a.txt'], skippedNewer: [] } }
+      },
+      acceptLanded: async (sessionId) => {
+        worktreeCalls.push({ method: 'acceptLanded', sessionId })
+        return { ok: true, value: { sessionId, landing: 'accepted' } }
+      },
+      deleteLeftover: async (sessionId, path) => {
+        worktreeCalls.push({ method: 'deleteLeftover', sessionId })
+        return { ok: true, value: { sessionId, deleted: path } }
       },
       worktreeOf: async (sessionId) => options?.worktree ?? {
         ok: true,
@@ -420,6 +436,20 @@ function world(options?: {
       setAutomationState: async (sessionId, state) => {
         automated.push({ sessionId, state })
         return options?.setAutomation ?? { ok: true, value: { changed: true } }
+      },
+      setSessionParent: async (sessionId, parent) => {
+        const found = sessions.find((candidate) => candidate.sessionId === sessionId)
+        if (found === undefined) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+        if (parent === null) {
+          delete found.parent
+          return { ok: true, value: { changed: true } }
+        }
+        if (parent.sessionId === sessionId)
+          return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} cannot be its own parent` }
+        if (!sessions.some((candidate) => candidate.sessionId === parent.sessionId))
+          return { ok: false, code: 'invalid-spec', detail: `The parent names session ${parent.sessionId}, which this computer does not have` }
+        found.parent = { sessionId: parent.sessionId, kind: parent.kind, sameProject: true }
+        return { ok: true, value: { changed: true } }
       },
       // The record's own rule, kept here so the answer is what a real save would have stored.
       setSessionDetails: async (sessionId, update) => {
@@ -704,13 +734,15 @@ function request<K extends RemoteControlOperation>(
 }
 
 describe('lib-orchestrator/remoteControl/remoteControl', () => {
-  it('asks for the close line only for a review the CLI opens', async () => {
+  it('asks for a fresh review and close line only for a review the CLI opens, and replays the same operationId once', async () => {
     const found = world()
     const open = (id: string) => request('tabs.openCommit', { session: { kind: 'sessionId', sessionId: 'session-1' }, vcs: 'svn' }, id)
-    expect(await found.control.execute(open('cli-open'), context())).toMatchObject({ ok: true })
+    const first = await found.control.execute(open('cli-open'), context())
+    expect(first).toMatchObject({ ok: true })
+    expect(await found.control.execute(open('cli-open'), context())).toEqual(first)
     expect(await found.control.execute(open('window-open'), { ...context(), callerKind: 'window' })).toMatchObject({ ok: true })
     expect(found.tabCalls.map((call) => call.args[5])).toEqual([
-      { intentId: JSON.stringify(['test-caller', 'cli-open']), wakeOnClose: true },
+      { intentId: JSON.stringify(['test-caller', 'cli-open']), fresh: true, wakeOnClose: true },
       { intentId: JSON.stringify(['test-caller', 'window-open']) },
     ])
   })
@@ -779,6 +811,7 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       request('sessions.resolveConflicts', { session: { kind: 'sessionId', sessionId: 'session-1' }, paths: 'all', option: 'merged' }, 'op-resolve-all'),
       request('sessions.delegateConflict', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'AppWorkerAgentUi/renderer/flows', kind: 'tree' }, 'op-delegate'),
       request('sessions.solveWithAgent', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-solve'),
+      request('sessions.reportWaitHelper', { session: { kind: 'sessionId', sessionId: 'session-1' }, helperSessionId: 'helper-1', actionId: 'act-1', waitAt: 1, cause: 'c', changed: 'x', nextPress: 'p', avoidance: 'a' }, 'op-report-wait'),
       request('sessions.backToWork', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-back'),
       request('sessions.finishMain', { session: { kind: 'sessionId', sessionId: 'session-1' }, mainChoice: 'cancel' }, 'op-finish-main'),
       request('agentTasks.tool', { taskId: 'task-1', token: 'token', tool: 'operator_ask', input: { question: 'Keep mine?' } }, 'op-agent-task-tool'),
@@ -851,10 +884,14 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
       request('sessions.retryContinuation', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-retry-continuation'),
       request('sessions.startLinkedContinuation', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-start-linked-continuation'),
       request('sessions.updateMain', { session: { kind: 'sessionId', sessionId: 'session-1' }, confirmLive: ['session-2'] }, 'op-update-main'),
+      request('sessions.restoreBackup', { session: { kind: 'sessionId', sessionId: 'session-1' }, actionId: 'action-1' }, 'op-restore-backup'),
+      request('sessions.acceptLanded', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-accept-landed'),
+      request('sessions.deleteLeftover', { session: { kind: 'sessionId', sessionId: 'session-1' }, path: 'X', confirm: ['X'] }, 'op-delete-leftover'),
       request('sessions.worktreeReview', { session: { kind: 'sessionId', sessionId: 'session-1' } }, 'op-worktree-review'),
       request('sessions.worktreeResults', { tag: 'run-7' }),
       request('sessions.notifies', {}),
       request('sessions.children', { sessionId: 'session-1' }),
+      request('sessions.parent', { session: { kind: 'sessionId', sessionId: 'agent-9' }, parent: { sessionId: 'session-1', kind: 'subsession' } }, 'op-parent'),
       request('sessions.acknowledgeWorktreeResult', { actionId: 'action-1' }, 'op-acknowledge-result'),
       request('sessions.proposeCommit', { session: { kind: 'sessionId', sessionId: 'session-1' }, message: 'Fix login' }, 'op-propose'),
       request('tabs.list', {}),
@@ -980,6 +1017,26 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
     expect(await session.control.execute(solve('op-solve-session'), context())).toMatchObject({ ok: true, value: { sessionId: 'helper-1' } })
     expect(session.tabCalls.map((call) => call.args)).toEqual([['helper-1', 'Solve wt', 'agent']])
     expect(panes).toHaveLength(1)
+    expect(await found.control.execute(solve('op-solve-peer'), { ...context(), callerKind: 'remote-peer' }))
+      .toMatchObject({ ok: false, error: { code: 'forbidden', detail: 'Fix with helper is local only' } })
+  })
+
+  it('forwards sessions.reportWaitHelper locally and refuses it from a remote peer', async () => {
+    const found = world()
+    const req = request('sessions.reportWaitHelper', {
+      session: { kind: 'sessionId', sessionId: 'session-1' },
+      helperSessionId: 'helper-1',
+      actionId: 'act-1',
+      waitAt: 42,
+      cause: 'lint failed',
+      changed: 'src/a.ts',
+      nextPress: 'Review',
+      avoidance: 'nothing',
+    }, 'op-report-helper')
+    expect(await found.control.execute(req, context())).toMatchObject({ ok: true, value: { sessionId: 'session-1', repeated: true, phase: 'finishing', step: 'checking' } })
+    expect(found.worktreeCalls).toContainEqual({ method: 'reportWaitHelper helper-1 act-1 42', sessionId: 'session-1' })
+    const peer = { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' as const }
+    expect(await found.control.execute(req, peer)).toMatchObject({ ok: false, error: { code: 'forbidden' } })
   })
 
   /** D17: the peer's hand-off starts the terminal on the computer that owns the task, under the task id. */
@@ -1857,6 +1914,48 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
         .toMatchObject({ ok: false, error: { code: 'invalid-request' } })
   })
 
+  it('sets, changes and clears a session parent after creation and validates the request', async () => {
+    const found = world()
+    const created = await found.control.execute(request('sessions.create', {
+      spec: { kind: 'shell', directory: { mode: 'default' } },
+    }, 'create-standalone'), context())
+    expect(created).toMatchObject({ ok: true })
+    expect(await found.control.execute(request('sessions.parent', {
+      session: { kind: 'sessionId', sessionId: 'created-1' },
+      parent: { sessionId: 'session-1', kind: 'subsession' },
+    }, 'set-parent-1'), context())).toMatchObject({
+      ok: true,
+      value: { sessionId: 'created-1', parent: { sessionId: 'session-1', kind: 'subsession', sameProject: true } },
+    })
+    expect(await found.control.execute(request('sessions.children', { sessionId: 'session-1' }), context()))
+      .toMatchObject({ ok: true, value: { children: [expect.objectContaining({ sessionId: 'created-1', kind: 'subsession' })] } })
+    expect(await found.control.execute(request('sessions.parent', {
+      session: { kind: 'sessionId', sessionId: 'created-1' },
+      parent: null,
+    }, 'clear-parent-1'), context())).toMatchObject({
+      ok: true,
+      value: { sessionId: 'created-1', parent: null },
+    })
+    expect(await found.control.execute(request('sessions.children', { sessionId: 'session-1' }), context()))
+      .toMatchObject({ ok: true, value: { children: [] } })
+    expect(await found.control.execute(request('sessions.parent', {
+      session: { kind: 'sessionId', sessionId: 'created-1' },
+      parent: { sessionId: 'created-1', kind: 'subsession' },
+    }, 'self-parent'), context())).toMatchObject({ ok: false, error: { code: 'operation-failed', data: { sourceCode: 'invalid-spec' } } })
+    expect(RemoteControlPeerConst.controlOperations).toContain('sessions.parent')
+    const peer = { ...context(RemoteControlPeerConst.controlOperations), callerKind: 'remote-peer' as const }
+    expect(await found.control.execute(request('sessions.parent', {
+      session: { kind: 'sessionId', sessionId: 'created-1' },
+      parent: { sessionId: 'session-1', kind: 'subsession' },
+    }, 'peer-parent'), peer)).toMatchObject({ ok: true })
+    for (const parent of [undefined, { sessionId: 'session-1', kind: 'child' }, { sessionId: '', kind: 'subsession' },
+      { sessionId: 'session-1', kind: 'subsession', extra: true }])
+      expect(await found.control.execute(request('sessions.parent', {
+        session: { kind: 'sessionId', sessionId: 'created-1' },
+        parent,
+      } as never, 'bad-parent'), context())).toMatchObject({ ok: false, error: { code: 'invalid-request' } })
+  })
+
   it('takes a tag and a wake-up line on a create, which a 3.10 target refuses by name', async () => {
     const found = world()
     const spec = {
@@ -2522,6 +2621,7 @@ describe('lib-orchestrator/remoteControl/remoteControl', () => {
         clearActions: async () => ({ ok: true, value: undefined }),
         setSessionColor: async () => ({ ok: false, code: 'not-found', detail: 'unused' }),
         setAutomationState: async () => ({ ok: false, code: 'not-found', detail: 'unused' }),
+        setSessionParent: async () => ({ ok: false, code: 'not-found', detail: 'unused' }),
         setSessionDetails: async () => ({ ok: false, code: 'not-found', detail: 'unused' }),
       },
       host: unusedHost(),

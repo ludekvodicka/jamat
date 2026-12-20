@@ -113,7 +113,15 @@ export class SvnWorktreeEvidence {
         if (changed === base) rel = '.'
         else if (changed.startsWith(`${base}/`)) rel = changed.slice(base.length + 1) || '.'
         else continue
-        rows.push({ revision, action: SvnWorktreeEvidence.actionOf(path['@_action']), path: SvnWorktreeEvidence.place(own, rel) })
+        const rawCopyFrom = typeof path['@_copyfrom-path'] === 'string' && path['@_copyfrom-path'].length > 0
+          ? (path['@_copyfrom-path'] === '/' ? '/' : path['@_copyfrom-path'].replace(/\/+$/, ''))
+          : undefined
+        rows.push({
+          revision,
+          action: SvnWorktreeEvidence.actionOf(path['@_action']),
+          path: SvnWorktreeEvidence.place(own, rel),
+          ...rawCopyFrom === undefined ? {} : { copyFromPath: rawCopyFrom },
+        })
       }
     }
     return rows
@@ -133,6 +141,22 @@ export class SvnWorktreeEvidence {
     })
   }
 
+  /**
+   * Revisions in `entries` strictly above `checkoutBase` that no receipt already accounts for (WS-SYN-14, D25).
+   * Pure filter over `svn log` entries; callers pair each revision with its repository and label.
+   */
+  static outsideFinish(
+    entries: readonly Pick<SvnLogEntry, 'revision'>[],
+    checkoutBase: number,
+    receiptRevisions: readonly number[],
+  ): number[] {
+    const receipts = new Set(receiptRevisions)
+    return [...new Set(entries
+      .map((entry) => entry.revision)
+      .filter((revision) => revision > checkoutBase && !receipts.has(revision)))]
+      .sort((a, b) => a - b)
+  }
+
   /** `svn info --xml`, of working-copy paths or of a repository URL. */
   static infoEntries(xml: string): SvnInfoEntry[] {
     const info = JsonShape.record(JsonShape.record(SvnWorktreeEvidence.parser.parse(xml))?.info)
@@ -144,13 +168,19 @@ export class SvnWorktreeEvidence {
       if (typeof path !== 'string') throw new Error('svn info gave an entry without a path')
       if (kind !== 'file' && kind !== 'dir') throw new Error(`svn info gave ${path} the unknown kind ${String(kind)}`)
       const relativeUrl = SvnWorktreeEvidence.text(entry['relative-url'])
+      const wcInfo = JsonShape.record(entry['wc-info'])
+      const rawDepth = wcInfo?.depth === undefined ? undefined : SvnWorktreeEvidence.text(wcInfo.depth).trim()
+      const commit = JsonShape.record(entry.commit)
+      const commitRevision = commit?.['@_revision']
       return {
         path,
         kind,
         revision: SvnWorktreeEvidence.revisionOf(entry['@_revision']),
+        lastChangedRevision: commitRevision === undefined ? null : SvnWorktreeEvidence.revisionOf(commitRevision),
         url: SvnWorktreeEvidence.text(entry.url),
         repository: SvnWorktreeEvidence.text(JsonShape.record(entry.repository)?.root),
         base: decodeURIComponent(relativeUrl.replace(/^\^/, '')).replace(/\/$/, ''),
+        ...rawDepth === undefined || rawDepth === '' ? {} : { depth: rawDepth },
       }
     })
   }
@@ -168,6 +198,13 @@ export class SvnWorktreeEvidence {
   static lockedPaths(xml: string, root: string): string[] {
     return SvnWorktreeEvidence.statusEntries(xml)
       .filter(({ status }) => status['@_wc-locked'] === 'true')
+      .map(({ path }) => SvnWorktreeEvidence.relativeTo(root, path))
+  }
+
+  /** Paths `svn status --xml` marks as switched to another repository URL. */
+  static switchedPaths(xml: string, root: string): string[] {
+    return SvnWorktreeEvidence.statusEntries(xml)
+      .filter(({ status }) => status['@_switched'] === 'true')
       .map(({ path }) => SvnWorktreeEvidence.relativeTo(root, path))
   }
 
@@ -251,6 +288,21 @@ export class SvnWorktreeEvidence {
       SvnExternalDefinitions.parse(carrier, value)
         .filter((definition) => definition.revision !== undefined || SvnExternalDefinitions.peg(definition.url) !== undefined)
         .map((definition) => SvnWorktreeEvidence.relativeTo(root, definition.path)))
+  }
+
+  /**
+   * Pinned external mounts with their numeric revision and carrier directory, keyed by root-relative
+   * mount path (`/`-separated). Used by landing proof to recognize pinned externals (D23, WS-EXT-02).
+   */
+  static pinnedExternalRevisions(xml: string, root: string): Map<string, { carrier: string; pinned: number }> {
+    const result = new Map<string, { carrier: string; pinned: number }>()
+    for (const [carrier, value] of Object.entries(SvnExternalDefinitions.properties(xml, root)))
+      for (const definition of SvnExternalDefinitions.parse(carrier, value)) {
+        const raw = definition.revision ?? SvnExternalDefinitions.peg(definition.url)
+        if (raw === undefined || !/^\d+$/.test(raw)) continue
+        result.set(SvnWorktreeEvidence.relativeTo(root, definition.path), { carrier, pinned: Number(raw) })
+      }
+    return result
   }
 
   /**
@@ -436,6 +488,32 @@ export class SvnWorktreeEvidence {
         if (wcStatus === null) throw new Error(`svn status gave no state for ${path}`)
         entries.push({ path, status: wcStatus })
       }
+    // On Windows, after a case-only directory rename (`Old` -> `old`), SVN 1.14 reports each
+    // unversioned child twice: once under the deleted spelling (`Old/child.txt`) and once under
+    // the live spelling (`old/child.txt`). Drop the phantom duplicate under the deleted prefix (WS-PUB-07).
+    if (process.platform === 'win32' && entries.length > 1) {
+      const deletedDirs = new Set<string>()
+      const liveDirs = new Map<string, string>()
+      for (const { path, status } of entries) {
+        const norm = path.replace(/\\/g, '/')
+        const item = status['@_item']
+        if (item === 'deleted') deletedDirs.add(norm)
+        else if (item !== 'unversioned' && item !== 'ignored') liveDirs.set(norm.toLowerCase(), norm)
+      }
+      if (deletedDirs.size > 0) {
+        const phantomPrefixes = [...deletedDirs].filter((dir) => {
+          const live = liveDirs.get(dir.toLowerCase())
+          return live !== undefined && live !== dir
+        })
+        if (phantomPrefixes.length > 0) {
+          return entries.filter(({ path, status }) => {
+            if (status['@_item'] !== 'unversioned') return true
+            const norm = path.replace(/\\/g, '/')
+            return !phantomPrefixes.some((prefix) => norm.startsWith(`${prefix}/`))
+          })
+        }
+      }
+    }
     return entries
   }
 

@@ -29,4 +29,16 @@ export class SessionFolder
     if (info.worktree !== undefined) return info.worktree.worktreePath
     return SessionFolder.ofDirectory(info.directory)
   }
+
+  /**
+   * The directory a worktree session starts in: the worktree, or its `cwdSubpath` below it. The
+   * library's `LaunchPlanner.worktreeCwdOf` joins the same two with `node:path`, which this
+   * renderer cannot import; the separator is the one the worktree path already uses.
+   */
+  static ofWorktreeStart(worktree: NonNullable<SessionInfo["worktree"]>): string
+  {
+    if (worktree.cwdSubpath === undefined) return worktree.worktreePath
+    const separator = worktree.worktreePath.includes("\\") ? "\\" : "/"
+    return [worktree.worktreePath.replace(/[\\/]+$/, ""), ...worktree.cwdSubpath.split("/")].join(separator)
+  }
 }

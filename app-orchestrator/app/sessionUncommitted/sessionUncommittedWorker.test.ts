@@ -99,8 +99,8 @@ describe('app/sessionUncommitted/sessionUncommittedWorker', () => {
     await expect(unknown).resolves.toBeNull()
     const known = worker.claims('session-1')
     const shellRuns = [{ command: 'node gen.js', startedAt: 1, endedAt: 2 }]
-    threads[0].answer({ kind: 'claims', requestId: 3, touched: ['Q:/wc/a.ts'], shellRuns })
-    await expect(known).resolves.toEqual({ touched: ['Q:/wc/a.ts'], shellRuns })
+    threads[0].answer({ kind: 'claims', requestId: 3, touched: ['Q:/wc/a.ts'], uncertain: ['Q:/wc/b.ts'], shellRuns })
+    await expect(known).resolves.toEqual({ touched: ['Q:/wc/a.ts'], uncertain: ['Q:/wc/b.ts'], shellRuns })
   })
 
   it('fails the pending request of a broken thread and starts a new thread for the next request', async () => {

@@ -25,25 +25,31 @@ export interface WorktreeLeaseFile {
 export class WorktreeLeaseHeld extends Error {}
 
 export class WorktreeLease {
+  static readonly waitTimeoutMsConst = 15_000
+  /** A live foreign holder within this age counts as an ordinary holder with no OS birth probe (WS-RCV-08, #63). */
+  static readonly ordinaryHoldMsConst = 60_000
   private static currentBirth: Promise<string | undefined> | undefined
   private readonly instanceId: string
   private readonly registry: typeof RemoteControlInstanceRegistry.readComplete
   private readonly alive: (pid: number) => boolean
   private readonly svnProcesses: () => Promise<number[]>
+  private readonly now: () => number
   private readonly writers = new AsyncLocalStorage<Map<string, { unproved: boolean; spawned(pid: number): void }>>()
-  private readonly scope = new AsyncLocalStorage<ReadonlySet<string>>()
+  private readonly scope = new AsyncLocalStorage<ReadonlyMap<string, string>>()
+  private readonly activeScopes = new Set<string>()
   private readonly queues = new Map<string, Promise<void>>()
-  private readonly activeWriters = new Set<string>()
+  private readonly activeWriters = new Map<string, { root: string; cwd: string }>()
 
   constructor(instanceId: string, registry = RemoteControlInstanceRegistry.readComplete,
     alive = (pid: number): boolean => {
       try { process.kill(pid, 0); return true }
       catch (error) { return ErrnoCode.of(error) !== 'ESRCH' }
-    }, svnProcesses = WorktreeLease.machineSvnProcesses) {
+    }, svnProcesses = WorktreeLease.machineSvnProcesses, now: () => number = () => Date.now()) {
     this.instanceId = instanceId
     this.registry = registry
     this.alive = alive
     this.svnProcesses = svnProcesses
+    this.now = now
   }
 
   static rootOf(path: string): string | null {
@@ -65,7 +71,7 @@ export class WorktreeLease {
     const file = WorktreeLease.fileOf(root)
     await this.assertNoWriter(file, checkedWriter)
     const processBirth = await WorktreeLease.ownBirth()
-    const lease: WorktreeLeaseFile = { instanceId: this.instanceId, pid: process.pid, processBirth, purpose, takenAt: Date.now(), token: randomUUID() }
+    const lease: WorktreeLeaseFile = { instanceId: this.instanceId, pid: process.pid, processBirth, purpose, takenAt: this.now(), token: randomUUID() }
     return ImmutableFileLease.take(file, lease, { read: WorktreeLease.read,
       alive: owner => this.ownerAlive(owner), beforeTakeover: () => this.assertNoWriter(file, checkedWriter) })
   }
@@ -74,10 +80,10 @@ export class WorktreeLease {
     try {
       const marker = await readFile(`${file}.writer`, 'utf8')
       if (checkedWriter !== undefined && marker === checkedWriter) return
-      let saved: { pid?: number; processBirth?: string; instanceId?: string; children?: number[] } | undefined
+      let saved: { pid?: number; processBirth?: string; instanceId?: string; takenAt?: number; children?: number[] } | undefined
       try { saved = JSON.parse(marker) } catch { /* An incomplete identity cannot authorize recovery. */ }
       if (Number.isSafeInteger(saved?.pid) && saved!.pid! > 0 && typeof saved?.instanceId === 'string'
-        && !await this.ownerAlive({ pid: saved!.pid!, processBirth: saved?.processBirth, instanceId: saved.instanceId })
+        && !await this.ownerAlive({ pid: saved!.pid!, processBirth: saved?.processBirth, instanceId: saved.instanceId, takenAt: saved.takenAt })
         && Array.isArray(saved.children) && saved.children.length > 0
         && saved.children.every((pid) => Number.isSafeInteger(pid) && pid > 0 && !this.alive(pid))) {
         await WorktreeLease.removeFile(`${file}.writer`)
@@ -87,12 +93,21 @@ export class WorktreeLease {
     } catch (error) { if (ErrnoCode.of(error) !== 'ENOENT') throw error }
   }
 
+  private liveScopeKeys(): string[] {
+    const held = this.scope.getStore()
+    if (held === undefined) return []
+    const live: string[] = []
+    for (const [key, token] of held)
+      if (this.activeScopes.has(token)) live.push(key)
+    return live
+  }
+
   heldRoot(cwd: string): string | undefined {
-    return [...this.scope.getStore() ?? []].filter((root) => PathCompare.isInside(root, cwd)).sort((left, right) => right.length - left.length)[0]
+    return this.liveScopeKeys().filter((root) => PathCompare.isInside(root, cwd)).sort((left, right) => right.length - left.length)[0]
   }
 
   heldRootsFor(cwd: string): string[] {
-    return [...this.scope.getStore() ?? []].filter((root) => PathCompare.isInside(root, cwd) || PathCompare.isInside(cwd, root)).sort()
+    return this.liveScopeKeys().filter((root) => PathCompare.isInside(root, cwd) || PathCompare.isInside(cwd, root)).sort()
   }
 
   /**
@@ -113,7 +128,7 @@ export class WorktreeLease {
     if (!Number.isSafeInteger(saved.pid) || typeof saved.instanceId !== 'string')
       throw new WorktreeLeaseHeld(`The writer marker has no verifiable owner. Inspect ${file}.writer with a compatible client.`)
     if (!(saved.pid === process.pid && saved.instanceId === this.instanceId)
-      && await this.ownerAlive({ pid: saved.pid!, processBirth: saved.processBirth, instanceId: saved.instanceId }))
+      && await this.ownerAlive({ pid: saved.pid!, processBirth: saved.processBirth, instanceId: saved.instanceId, takenAt: saved.takenAt }))
       throw new WorktreeLeaseHeld('The writer owner is still alive; stop or reconnect that client before recovery')
     const children = Array.isArray(saved.children) && saved.children.length > 0
       && saved.children.every((pid) => Number.isSafeInteger(pid) && pid > 0) ? saved.children : null
@@ -137,7 +152,23 @@ export class WorktreeLease {
     } finally { await lease.release() }
   }
 
-  async writer<T>(root: string, work: (closed: () => void, spawned: (pid: number) => void) => Promise<T>): Promise<T> {
+  /**
+   * Whether another active SVN writer in this process overlaps `cwd` or any `lockedPaths` in a shared
+   * working copy (WS-CON-05, #58).
+   */
+  hasLiveContention(cwd: string, lockedPaths: readonly string[] = []): boolean {
+    const own = this.writers.getStore()
+    for (const [key, active] of this.activeWriters) {
+      if (own?.has(key)) continue
+      if (PathCompare.isInside(active.cwd, cwd) || PathCompare.isInside(cwd, active.cwd)
+        || PathCompare.isInside(active.root, cwd) || PathCompare.isInside(cwd, active.root)) return true
+      if (lockedPaths.some((locked) => PathCompare.isInside(locked, active.cwd) || PathCompare.isInside(active.cwd, locked)
+        || PathCompare.isInside(locked, active.root) || PathCompare.isInside(active.root, locked))) return true
+    }
+    return false
+  }
+
+  async writer<T>(root: string, work: (closed: () => void, spawned: (pid: number) => void) => Promise<T>, cwd = root): Promise<T> {
     const file = WorktreeLease.fileOf(root), key = PathCompare.comparable(file)
     const nested = this.writers.getStore()?.get(key)
     if (nested !== undefined) {
@@ -150,7 +181,7 @@ export class WorktreeLease {
     if (owner?.instanceId !== this.instanceId || owner.pid !== process.pid) throw new Error('An SVN writer requires its current lease owner')
     const marker = `${file}.writer`
     await writeFile(marker, JSON.stringify(owner), { encoding: 'utf8', flag: 'wx', flush: true })
-    this.activeWriters.add(key)
+    this.activeWriters.set(key, { root: resolve(root), cwd: resolve(cwd) })
     const children = new Set<number>()
     const proof = { unproved: false, spawned: (pid: number) => {
       children.add(pid)
@@ -177,12 +208,31 @@ export class WorktreeLease {
     return active
   }
 
-  private async ownerAlive(owner: Pick<WorktreeLeaseFile, 'pid' | 'processBirth' | 'instanceId'>): Promise<boolean> {
+  private async ownerAlive(owner: Pick<WorktreeLeaseFile, 'pid' | 'processBirth' | 'instanceId'> & { takenAt?: number }): Promise<boolean> {
+    if (owner.pid === process.pid && owner.instanceId === this.instanceId) return true
     if (!this.alive(owner.pid)) return this.registry().some((entry) => entry.instanceId === owner.instanceId)
-    if (owner.processBirth === undefined) return true
-    const birth = await (owner.pid === process.pid ? WorktreeLease.ownBirth()
-      : WorktreeLease.birth(owner.pid)).catch(() => undefined)
-    return birth === undefined || birth === owner.processBirth
+    const ordinaryHold = owner.takenAt !== undefined && this.now() - owner.takenAt < WorktreeLease.ordinaryHoldMsConst
+    // An ordinarily occupied live foreign root skips OS birth probes meant for abandoned-writer recovery (WS-RCV-08, #63).
+    if (owner.pid !== process.pid && ordinaryHold) return true
+    if (owner.processBirth === undefined) {
+      if (ordinaryHold) return true
+      throw new WorktreeLeaseHeld(`The lease held by ${owner.instanceId} (PID ${owner.pid}) has no process birth identity; inspect it before recovery`)
+    }
+    if (owner.pid === process.pid) {
+      const birth = await WorktreeLease.ownBirth()
+      return birth === undefined || birth === owner.processBirth
+    }
+    try {
+      const birth = await WorktreeLease.birth(owner.pid)
+      return birth === owner.processBirth
+    } catch (error) {
+      if (!this.alive(owner.pid)) return this.registry().some((entry) => entry.instanceId === owner.instanceId)
+      const detail = error instanceof Error ? error.message : String(error)
+      // An access-denied elevated/system process reusing an old PID cannot be this user's Jamat instance.
+      if (/access is denied|permissiondenied|eacces|eperm|unauthorizedaccess/i.test(detail)
+        && !this.registry().some((entry) => entry.instanceId === owner.instanceId)) return false
+      throw new WorktreeLeaseHeld(`Cannot verify process birth of lease holder ${owner.instanceId} (PID ${owner.pid}): ${detail}`)
+    }
   }
 
   private static async ownBirth(): Promise<string | undefined> {
@@ -209,10 +259,12 @@ export class WorktreeLease {
     return output
   }
 
-  async within<T>(root: string, purpose: WorktreeLeaseFile['purpose'], work: () => Promise<T>, wait = true): Promise<T> {
+  async within<T>(root: string, purpose: WorktreeLeaseFile['purpose'], work: () => Promise<T>, wait = true,
+    timeoutMs = WorktreeLease.waitTimeoutMsConst): Promise<T> {
     const key = PathCompare.comparable(WorktreeLease.rootOf(root) ?? root)
     const held = this.scope.getStore()
-    if (held?.has(key)) return work()
+    const heldToken = held?.get(key)
+    if (heldToken !== undefined && this.activeScopes.has(heldToken)) return work()
     if (!wait && this.queues.has(key)) throw new WorktreeLeaseHeld('Another SVN operation is still running for this root. Wait for it to finish, then retry.')
     const previous = this.queues.get(key) ?? Promise.resolve()
     let releaseQueue: () => void = () => {}
@@ -221,7 +273,7 @@ export class WorktreeLease {
     let timer: ReturnType<typeof globalThis.setTimeout> | undefined
     try {
       await Promise.race([previous, new Promise<never>((_resolve, reject) => {
-        timer = globalThis.setTimeout(() => reject(new WorktreeLeaseHeld('Another SVN operation is still running for this root. Wait for it to finish, then retry.')), 15_000)
+        timer = globalThis.setTimeout(() => reject(new WorktreeLeaseHeld('Another SVN operation is still running for this root. Wait for it to finish, then retry.')), timeoutMs)
       })])
     } catch (error) {
       void previous.finally(() => { releaseQueue(); if (this.queues.get(key) === completed) this.queues.delete(key) })
@@ -231,11 +283,113 @@ export class WorktreeLease {
       await this.checkAndRelease(root)
       const lease = await this.take(root, purpose)
       if (!lease.ok) throw new WorktreeLeaseHeld(`The worktree SVN lease is held by ${lease.heldBy.instanceId} (${lease.heldBy.purpose})`)
-      try { return await this.scope.run(new Set([...held ?? [], key]), work) }
-      finally { await lease.release() }
+      const scopeToken = randomUUID()
+      this.activeScopes.add(scopeToken)
+      const nextScope = new Map<string, string>()
+      if (held !== undefined)
+        for (const [existingKey, existingToken] of held)
+          if (this.activeScopes.has(existingToken)) nextScope.set(existingKey, existingToken)
+      nextScope.set(key, scopeToken)
+      try { return await this.scope.run(nextScope, work) }
+      finally {
+        this.activeScopes.delete(scopeToken)
+        await lease.release()
+      }
     } finally {
       releaseQueue()
       if (this.queues.get(key) === completed) this.queues.delete(key)
+    }
+  }
+
+  /**
+   * Acquires several root leases in sorted order under one shared deadline without holding idle
+   * earlier roots while waiting for a busy later root (WS-CON-05, #59).
+   */
+  async withinAll<T>(roots: readonly string[], purpose: WorktreeLeaseFile['purpose'], work: () => Promise<T>,
+    options: { timeoutMs?: number } = {}): Promise<T> {
+    const timeoutMs = options.timeoutMs ?? WorktreeLease.waitTimeoutMsConst
+    const unique = [...new Map(roots.map((root) => [PathCompare.comparable(WorktreeLease.rootOf(root) ?? root), root])).entries()]
+      .sort(([a], [b]) => a.localeCompare(b))
+    if (unique.length === 0) return work()
+    if (unique.length === 1) return this.within(unique[0][1], purpose, work, true, timeoutMs)
+    const held = this.scope.getStore()
+    const needed = unique.filter(([key]) => {
+      const token = held?.get(key)
+      return token === undefined || !this.activeScopes.has(token)
+    })
+    if (needed.length === 0) return work()
+    if (needed.length === 1) return this.within(needed[0][1], purpose, work, true, timeoutMs)
+    const deadline = this.now() + timeoutMs
+    const waitMessage = 'Another SVN operation is still running for one of these roots. Wait for it to finish, then retry.'
+    for (;;) {
+      // Check synchronously first so earlier roots are never even queued while a later root is already busy.
+      const busyEntry = needed.find(([key]) => this.queues.has(key))
+      if (busyEntry !== undefined) {
+        const remaining = deadline - this.now()
+        if (remaining <= 0) throw new WorktreeLeaseHeld(waitMessage)
+        let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+        try {
+          await Promise.race([this.queues.get(busyEntry[0])!, new Promise<never>((_resolve, reject) => {
+            timer = globalThis.setTimeout(() => reject(new WorktreeLeaseHeld(waitMessage)), remaining)
+          })])
+        } finally { if (timer !== undefined) globalThis.clearTimeout(timer) }
+        continue
+      }
+      const acquired: { key: string; token: string; completed: Promise<void>; releaseQueue: () => void; releaseLease?: () => Promise<void> }[] = []
+      const releaseAll = async (): Promise<void> => {
+        for (const item of [...acquired].reverse()) {
+          this.activeScopes.delete(item.token)
+          if (item.releaseLease !== undefined) await item.releaseLease()
+          item.releaseQueue()
+          if (this.queues.get(item.key) === item.completed) this.queues.delete(item.key)
+        }
+      }
+      let blocker: Promise<void> | null = null
+      let foreignBusy: string | null = null
+      try {
+        for (const [key, root] of needed) {
+          const existingQueue = this.queues.get(key)
+          if (existingQueue !== undefined) { blocker = existingQueue; break }
+          let releaseQueue: () => void = () => {}
+          const completed = new Promise<void>((done) => { releaseQueue = done })
+          this.queues.set(key, completed)
+          const item: (typeof acquired)[number] = { key, token: randomUUID(), completed, releaseQueue }
+          acquired.push(item)
+          await this.checkAndRelease(root)
+          const lease = await this.take(root, purpose)
+          if (!lease.ok) {
+            foreignBusy = `The worktree SVN lease is held by ${lease.heldBy.instanceId} (${lease.heldBy.purpose})`
+            break
+          }
+          item.releaseLease = lease.release
+          this.activeScopes.add(item.token)
+        }
+      } catch (error) {
+        await releaseAll()
+        throw error
+      }
+      if (blocker === null && foreignBusy === null) {
+        const nextScope = new Map<string, string>()
+        if (held !== undefined)
+          for (const [existingKey, existingToken] of held)
+            if (this.activeScopes.has(existingToken)) nextScope.set(existingKey, existingToken)
+        for (const item of acquired) nextScope.set(item.key, item.token)
+        try { return await this.scope.run(nextScope, work) }
+        finally { await releaseAll() }
+      }
+      await releaseAll()
+      const remaining = deadline - this.now()
+      if (remaining <= 0) throw new WorktreeLeaseHeld(foreignBusy ?? waitMessage)
+      let timer: ReturnType<typeof globalThis.setTimeout> | undefined
+      try {
+        if (blocker !== null) {
+          await Promise.race([blocker, new Promise<never>((_resolve, reject) => {
+            timer = globalThis.setTimeout(() => reject(new WorktreeLeaseHeld(waitMessage)), remaining)
+          })])
+        } else {
+          await new Promise<void>((done) => { timer = globalThis.setTimeout(done, Math.min(50, remaining)) })
+        }
+      } finally { if (timer !== undefined) globalThis.clearTimeout(timer) }
     }
   }
 

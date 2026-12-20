@@ -436,4 +436,53 @@ describe('lib-orchestrator/sessionManager/results/worktreeResultsStore', () => {
     expect(it_.reports).toHaveLength(2)
     await expect(store.put(result('../escape'))).rejects.toThrow(/Not a plain id/)
   })
+
+  it('finds an existing publication result by session and revision set so Keep then removal keeps one result and one notify (WS-RES-02, #61)', async () => {
+    const it_ = harness()
+    const store = it_.store()
+    const notify = { sessionId: 'coordinator', text: 'wake', state: 'pending' as const, at: null, attempts: 0 }
+    const rev = { repository: 'https://svn.test/front', revision: 2, label: 'receipt' as const }
+    await store.put(result('a1', { result: 'partial', removal: 'kept', revisions: [rev], notify }))
+    await store.noteNotify(['a1'], 'delivered', 50)
+
+    const existing = store.publicationOf('s1', [rev])
+    expect(existing?.actionId).toBe('a1')
+    expect(store.publicationOf('s1', [rev, { repository: 'https://svn.test/app', revision: 3, label: 'receipt' }])).toBeNull()
+
+    await store.put(result(existing!.actionId, { result: 'partial', removal: 'removed', revisions: [rev], notify }))
+    expect(store.list({ sessionId: 's1' })).toHaveLength(1)
+    expect(store.list({ sessionId: 's1' })[0]).toMatchObject({ actionId: 'a1', removal: 'removed', notify: { state: 'delivered', at: 50 } })
+    expect(store.pendingNotifies()).toEqual([])
+  })
+
+  it('isolates an unreadable row and ignores unknown result/action kinds while serving valid rows (WS-RES-09)', async () => {
+    const it_ = harness()
+    it_.clock.now = 100 * dayConst
+    const writer = it_.store()
+    await writer.put(result('good-1', { at: 99 * dayConst }))
+    await writer.put(result('good-2', { sessionId: 's2', at: 100 * dayConst }))
+    writeFileSync(join(it_.directory, 'corrupt.json'), '{ truncated', 'utf8')
+    writeFileSync(join(it_.directory, 'future-result.json'), JSON.stringify({ ...result('future-result'), result: 'future-kind' }), 'utf8')
+    writeFileSync(join(it_.directory, 'future-action.json'), JSON.stringify({ ...result('future-action'), action: 'future-action' }), 'utf8')
+    // Orphan log folders for isolated rows stay untouched on load even when older than retention.
+    const old = (it_.clock.now - 31 * dayConst) / 1_000
+    for (const id of ['corrupt', 'future-result']) {
+      mkdirSync(join(it_.directory, id), { recursive: true })
+      writeFileSync(join(it_.directory, id, 'run.log'), 'kept', 'utf8')
+      utimesSync(join(it_.directory, id), old, old)
+    }
+
+    const reader = it_.store()
+    await reader.load()
+
+    expect(reader.list({}).map((row) => row.actionId)).toEqual(['good-1', 'good-2'])
+    expect(reader.list({}).map(WorktreeResultsStore.dtoOf).map((row) => row.actionId)).toEqual(['good-1', 'good-2'])
+    expect(existsSync(join(it_.directory, 'corrupt.json'))).toBe(true)
+    expect(existsSync(join(it_.directory, 'future-result.json'))).toBe(true)
+    expect(existsSync(join(it_.directory, 'future-action.json'))).toBe(true)
+    expect(existsSync(join(it_.directory, 'corrupt', 'run.log'))).toBe(true)
+    expect(existsSync(join(it_.directory, 'future-result', 'run.log'))).toBe(true)
+    expect(it_.reports).toHaveLength(3)
+    expect(await reader.acknowledge('good-1')).toEqual({ ok: true, value: { actionId: 'good-1' } })
+  })
 })

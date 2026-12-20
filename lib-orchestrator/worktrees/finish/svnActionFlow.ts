@@ -1,6 +1,7 @@
 import type { SvnStepRunner } from '../svnStepRunner'
 import type { FinishEnding } from '../worktreeExecution'
 
+import type { SvnLandingPath } from '../../svn/svn.types'
 import type { SvnConflictResolutions } from '../../svn/svnConflictResolutions'
 import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { FinishScriptsFlow } from '../../sessionManager/worktreeSessionRuntime'
@@ -21,6 +22,7 @@ export type SvnActionPort = Pick<SvnWorktreeManager,
   | 'landingPaths' | 'landingProof' | 'saveLocalPaths' | 'present' | 'updateTargets' | 'assembly'
   | 'ownerCheck' | 'scheduleMissing' | 'headRevisionOf' | 'revisionOf' | 'status' | 'changes' | 'resolveWorking' | 'incoming' | 'locked'
   | 'publicationRows' | 'publicationHashes' | 'advancePublished' | 'logSince' | 'prepareCommit' | 'unprepareCommit' | 'revertSetup' | 'commitHashes' | 'reviewRoots' | 'fingerprint' | 'lowerBounds' | 'conflictSet' | 'logOf' | 'hashes' | 'baseAbove' | 'mountStates'>
+  & Partial<Pick<SvnWorktreeManager, 'removalStatus' | 'isBackupExcluded' | 'pinnedExternalRevisions' | 'dropExternalEdits'>>
 
 /** What `SessionManager` hands the lifecycle for its SVN actions. */
 export interface SvnActionPorts {
@@ -28,7 +30,7 @@ export interface SvnActionPorts {
   logs: Pick<ScriptLogStore, 'writeCommitFiles' | 'read' | 'write'>
   svn: SvnActionPort
   labels: Pick<SvnRevisionLabels, 'ownCommits' | 'afterReview' | 'inferred'>
-  removal: Pick<SvnWorktreeRemoval, 'remove'>
+  removal: Pick<SvnWorktreeRemoval, 'remove'> & Partial<Pick<SvnWorktreeRemoval, 'stopHolders'>>
   resolver: SvnResolverPort
   /** The option executor that settles a conflicted path at Check again. */
   resolutions: Pick<SvnConflictResolutions, 'apply' | 'recoverLocked'>
@@ -58,22 +60,33 @@ export interface SvnActionPorts {
   steps: Pick<SessionSteps, 'at' | 'clear'>
 }
 
+export interface SvnWaitHelperLaunch {
+  parentSessionId: string
+  cwd: string
+  /** Worktree root that file writes of this visible helper are confined to (WS-AGT-15, V13, V27). */
+  writeRoot?: string
+  title: string
+  prompt: string
+}
+
 export interface SvnActionFlowDeps extends SvnActionPorts {
   records: SessionRecordsStore
   runs: Pick<ScriptRunLauncher, 'launch'>
   /** The resolver and the merger run as agent tasks under the run id their pointer names (D8). */
   startRun: WorktreeTaskRuns['startRun']
+  /** Starts a visible Solve-with-agent helper terminal under the waiting session. */
+  startWaitHelper?: (request: SvnWaitHelperLaunch) => Promise<SessionsOpResult<{ sessionId: string; title: string }>>
   /** What a proposal reads of this machine (D15): the drivers, the agent settings and the default Claude account. */
   taskChoice: WorktreeTaskRuns['choice']
   /** The task-run state reader: a run id no record holds is read off its agent task (V9). */
   taskRunOf: AgentTaskRunReader
-  /** The live Solve with agent tasks of a session, which stop with its worker; optional: tests and smokes start none. */
-  helperTasksOf?: (parentId: string) => readonly { taskId: string; title: string }[]
   stopRun: (runId: string, manuallyStopped?: boolean) => Promise<boolean>
   /** The Host's words for the last refused stop of a run; optional: tests and smokes may not say. */
   stopRefusal?: (runId: string) => string | undefined
   checks: Pick<FinishScriptsFlow, 'declaredAfter'>
   stop: (sessionId: string) => Promise<SessionsOpResult>
+  /** Seam `main-copy-writer` (U44): optional hook run inside the main-copy lease right after `protect` and before overlap recheck + `svn update`. */
+  afterProtect?: (context: { sessionId: string; actionId: string; root: string; landedPaths: readonly SvnLandingPath[] }) => Promise<void>
   report: (message: string) => void
   newId: () => string
   now: () => number

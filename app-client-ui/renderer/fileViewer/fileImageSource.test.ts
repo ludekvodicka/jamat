@@ -62,4 +62,28 @@ describe("fullscreen file sources", () =>
     await expect(FileImageSource.directory(api as unknown as SessionDirectoryPorts, "directory", entry).load()).rejects.toThrow("Remote disconnected")
     expect(api.release).toHaveBeenCalledOnce()
   })
+  it("carries the page's colours and background into the image of an inline SVG", async () =>
+  {
+    const root = document.createElement("div")
+    root.innerHTML = `<style>.page { color: rgb(230, 230, 230); background-color: rgb(10, 12, 16) } .tint { background-color: rgba(255, 0, 0, 0.1) }
+      .page .t-primary { fill: rgb(1, 2, 3) }</style>
+      <div class="page"><div class="tint"><svg viewBox="0 0 40 20" fill="currentColor"><text class="t-primary">A</text><rect opacity="0.5"/></svg></div></div>`
+    document.body.append(root)
+    try
+    {
+      const original = root.querySelector("svg")!
+      Object.defineProperty(original, "viewBox", { value: { baseVal: { width: 40, height: 20 } } })
+      const before = original.outerHTML
+      const resource = await FileImageSource.element(root.querySelector("rect"), root, "plan.md")!.load()
+      const image = new DOMParser().parseFromString(decodeURIComponent(resource.url.slice(resource.url.indexOf(",") + 1)), "image/svg+xml")
+      const svg = image.documentElement as unknown as SVGSVGElement
+      expect(svg.getAttribute("width")).toBe("40")
+      expect(svg.style.color).toBe("rgb(230, 230, 230)")
+      expect(svg.style.backgroundColor).toBe("rgb(10, 12, 16)")
+      expect(svg.querySelector("rect")!.style.color).toBe("rgb(230, 230, 230)")
+      expect(svg.querySelector("text")!.style.getPropertyValue("fill")).toBe("rgb(1, 2, 3)")
+      expect(original.outerHTML).toBe(before)
+    }
+    finally { root.remove() }
+  })
 })

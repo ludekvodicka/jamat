@@ -2,6 +2,7 @@ import type { CommitMessageSource, CommitMessageFindingInfo } from '../svn/svnCo
 import type { FileChangeEntry, FileChangesVcsId, FileChangesWorkingTreeSnapshot, FileChangesWorkingTreeSnapshotResult } from '../fileChangesManager/fileChangesManagerApi.types'
 import type { RemoteControlCommitPath } from '../remoteControl/remoteControlApi.types'
 import type { CommitProgress } from '../shared/commitProgress.types'
+import type { VersioningDraftIdentity } from './versioningDraftIdentity'
 
 export type VersioningExternalDiffResult = { ok: true } | { ok: false; detail: string }
 
@@ -127,6 +128,14 @@ export interface VersioningCommitDraftDto {
   proposedByAgent: boolean
   phase: VersioningCommitPhase
   revision: number
+  /** Finish review identity (D15, S6); stripped for peers without `session-workspace.state-cards`. */
+  identity?: VersioningDraftIdentity
+  /** Set when a newer Finish attempt replaced this draft's identity (D15). */
+  stale?: true
+  /** Why no agent commit message proposal arrived (WS-REV-03, M3-8); stripped for legacy peers. */
+  proposalReason?: string
+  /** Attribution of worktree-relative `/` paths touched by a Finish helper or conflict merger (WS-CHK-06, V12); stripped for legacy peers. */
+  changedBy?: Record<string, 'helper' | 'merger'>
 }
 
 export class VersioningCommitReceipts {
@@ -148,6 +157,13 @@ export class VersioningCommitReceipts {
         detail: `Published ${draft.phase.revision}. SVN did not report these selected paths:\n${unresolved.flatMap((receipt) => receipt.omittedPaths ?? []).join('\n')}\nInspect the revision and remaining changes. Do not repeat the published commit.` }
       : draft.phase
     return { ...draft, phase, published: draft.published.map(({ omittedPaths: _omitted, ...receipt }) => receipt) }
+  }
+
+  /** Strips `identity`, `stale`, `proposalReason` and `changedBy` for peers that do not advertise `session-workspace.state-cards` (D14, V11, V12). */
+  static withoutIdentity(draft: VersioningCommitDraftDto): VersioningCommitDraftDto {
+    if (draft.identity === undefined && draft.stale === undefined && draft.proposalReason === undefined && draft.changedBy === undefined) return draft
+    const { identity: _identity, stale: _stale, proposalReason: _proposalReason, changedBy: _changedBy, ...rest } = draft
+    return rest
   }
 }
 
@@ -173,7 +189,7 @@ export type VersioningReviewEditResult =
 
 export type VersioningCommitRunResult =
   | { ok: true; revision: string; reviewId?: string }
-  | { ok: false; code: 'use-finish' | 'unknown-draft' | 'busy' | 'stale' | 'no-targets' | 'invalid-target' | 'external-target' | 'message-too-long' | 'vcs-failed' | 'forbidden' | 'conflict' | 'uncertain'; detail: string; reloadRequired?: true;
+  | { ok: false; code: 'use-finish' | 'unknown-draft' | 'busy' | 'stale' | 'review-stale' | 'no-targets' | 'invalid-target' | 'external-target' | 'message-too-long' | 'vcs-failed' | 'forbidden' | 'conflict' | 'uncertain'; detail: string; reloadRequired?: true;
       setup?: import('../sessionManager/sessionManagerApi.types').SessionSetupAgreement; working?: true }
 
 export interface VersioningCommitOpenSessions {
@@ -193,6 +209,8 @@ export type VersioningWorkflowState =
 
 export interface VersioningWorkflowPort {
   repositories?(draft: VersioningCommitDraftDto): VersioningCommitDraftDto['repositories']
+  /** The running Finish review's identity for `(sessionId, vcs, scopeRoot)`, when waiting at review (D15, V10). */
+  identity?(sessionId: string, vcs: FileChangesVcsId, scopeRoot: string): VersioningDraftIdentity | undefined
   /** Each repository row is its own field, and the draft's own message is hidden and publishes nothing. */
   separateMessages?(draft: VersioningCommitDraftDto): boolean
   /**
@@ -201,6 +219,10 @@ export interface VersioningWorkflowPort {
    */
   abandoned?(draft: VersioningCommitDraftDto): boolean
   messageSource?(draft: VersioningCommitDraftDto): CommitMessageSource | undefined
+  /** Why no agent commit message proposal arrived for this review (WS-REV-03, M3-8). */
+  proposalReason?(draft: VersioningCommitDraftDto): string | undefined
+  /** Attribution of worktree-relative `/` paths touched by a Finish helper or conflict merger (WS-CHK-06, V12). */
+  changedBy?(draft: VersioningCommitDraftDto): Record<string, 'helper' | 'merger'> | undefined
   offers(sessionId: string, vcs: 'svn' | 'git', scope: string): boolean
   /** The session commits only through its Finish: an SVN worktree, or its landed row. */
   owns?(sessionId: string): boolean

@@ -404,6 +404,9 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     expect(MenuView.labels()).toEqual([
       "Open project in VS Code", "Explain", "Summarize", "Suggest a fix", "Copy", "Paste as text", "Paste",
     ])
+    const keyOf = (label: string): string | null =>
+      MenuView.itemLabelled(label).querySelector(".jamat-context-menu__shortcut")?.textContent ?? null
+    expect(["Copy", "Paste as text", "Paste"].map(keyOf)).toEqual(["Ctrl+C", null, "Ctrl+V"])
     fireEvent.click(MenuView.itemLabelled("Explain"))
     expect(asked).toEqual(["explain:picked"])
     await flush()

@@ -10,7 +10,7 @@ export type SessionAgentSpec = NonNullable<SessionCreateSpec['agent']>
  * which edits files and runs no command, or the SVN merger's, which edits files and runs two Jamat
  * commands.
  */
-export type AgentLaunchSpec = SessionAgentSpec & { oneShot?: true; permission?: SessionRecordAgent['permission']; cwd?: string }
+export type AgentLaunchSpec = SessionAgentSpec & { oneShot?: true; permission?: SessionRecordAgent['permission']; writeRoot?: string; cwd?: string }
 
 /**
  * The command line each launch mode turns into, one agent at a time.
@@ -60,6 +60,8 @@ export class AgentPresets {
     if (agent.oneShot && agent.agentId !== 'antigravity') args.unshift(...AgentPresets.oneShotArgsOf(agent.agentId))
     if (agent.permission !== undefined)
       args.unshift(...AgentPresets.permissionArgsOf(agent.agentId, agent.permission, cli))
+    if (agent.writeRoot !== undefined && agent.agentId === 'codex')
+      args.unshift('--sandbox', 'workspace-write')
     // LAST: Claude and Codex read a trailing bare argument as the first thing to answer; Antigravity
     // takes `-i` (`--prompt-interactive`) for an interactive initial prompt and `-p` for print mode.
     if (agent.initialPrompt) {
@@ -96,6 +98,7 @@ export class AgentPresets {
         initialPrompt: agent.initialPrompt,
         oneShot: agent.oneShot,
         permission: agent.permission,
+        writeRoot: agent.writeRoot,
       },
       agent.nativeSessionId,
       cli,
@@ -124,6 +127,7 @@ export class AgentPresets {
         nativeSessionId: agent.nativeSessionId,
         // A reopened merger or resolver keeps its rights; it never gains the person's.
         permission: agent.permission,
+        writeRoot: agent.writeRoot,
         ...cwd === undefined ? {} : { cwd },
       },
       undefined,

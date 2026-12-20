@@ -29,6 +29,7 @@ import type {
 } from './worktreeFinish.types'
 import { WorktreeCleanupPacing } from '../removal/worktreeCleanupPacing'
 import { FinalizeSteps } from './finalizeSteps'
+import { WorktreeLifecycleMigration } from '../worktreeLifecycleMigration'
 import { WorktreePublication } from '../worktreePublication'
 
 /** The svn reads the cleanup and the facts make, named so a test can hand them a scripted set. */
@@ -37,7 +38,7 @@ export type SvnCleanupPort = Pick<SvnWorktreeManager, 'changes' | 'present'>
 /** The SVN action of the lifecycle, as this facade reaches it. */
 export interface SvnActionsPort {
   /** A press, on the operation queue. */
-  start(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null }>>
+  start(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null; joined?: true }>>
   /** Drives the action until it waits on a run or the person, or ended; how its removal went, if it ended. */
   settled(sessionId: string): Promise<SvnFinishWorktreeResult | null>
 }
@@ -106,7 +107,7 @@ export class SvnWorktreeFinishFlow implements WorktreeFinisher {
   }
 
   /** A press of Commit, Keep or Discard; a cleanup that removed the worktree meanwhile leaves nothing to do. */
-  async finish(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null }>> {
+  async finish(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null; joined?: true }>> {
     if (await this.afterCleanup(sessionId)) return { ok: true, value: { actionId: null } }
     return this.actions.start(sessionId, press)
   }
@@ -173,6 +174,30 @@ export class SvnWorktreeFinishFlow implements WorktreeFinisher {
       const published = record.worktreeLifecycle === undefined ? [] : WorktreePublication.retain(record.worktreeLifecycle).publication?.revisions ?? []
       const labelled = unfinished.length > 0 ? []
         : SvnRevisionLabels.merged(present ? await this.ownCommits(record, location.worktreePath) : [], published)
+      // Persist inferred/own revisions before the first rename aside so a retry or restart keeps the landing obligation (WS-RMV-11, #56).
+      if (labelled.length > 0 && labelled.some((entry) => !published.some((known) => known.repository === entry.repository && known.revision === entry.revision))) {
+        await this.records.update(sessionId, (latest) => {
+          const base = latest.worktreeLifecycle ?? WorktreeLifecycleMigration.fromOld(latest)
+          if (base === null) return null
+          const retained = WorktreePublication.retain(base)
+          const merged = SvnRevisionLabels.merged(retained.publication?.revisions ?? [], labelled)
+          return {
+            ...latest,
+            worktreeLifecycle: {
+              ...retained,
+              version: retained.version + 1,
+              publication: {
+                revisions: merged,
+                verified: retained.publication?.verified ?? [],
+                proofs: retained.publication?.proofs ?? [],
+                savedActions: retained.publication?.savedActions ?? [],
+                ...(retained.publication?.selected === undefined ? {} : { selected: retained.publication.selected }),
+                ...(retained.publication?.remaining === undefined ? {} : { remaining: retained.publication.remaining }),
+              },
+            },
+          }
+        })
+      }
       const removal = await this.removal.remove(sessionId, location, labelled.map(SvnRevisionLabels.textOf),
         { kind: 'clean', provedAt: this.now(), allowed: [] })
       if (removal.state === 'removed') {

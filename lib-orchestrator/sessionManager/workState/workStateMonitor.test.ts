@@ -1,4 +1,6 @@
 import { WorkerIdle } from '../../worktrees/worktreeFinish'
+import { SessionNotifier } from '../notifies/sessionNotifier'
+import { AgentComposerReader } from './agentComposerReader'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type {
@@ -1337,5 +1339,112 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
     await vi.advanceTimersByTimeAsync(15_000)
     await observe()
     expect(monitor.activity('agy-q')).toBe('idle')
+  })
+
+  it('gates idle on Codex background terminals, waits on async questions, and holds Claude handoff delivery over a draft until the turn starts (WS-AGT-16)', async () => {
+    const context = harness()
+    const codexBgWorking = frameOf('codex-live-working-background-terminal.json')
+    const codexBgRunning = frameOf('codex-live-background-terminal.json')
+    const codexAsyncQuestion = frameOf('codex-live-async-question.json')
+    const claudeDraft = frameOf('claude-live-composer-text.json')
+    const claudeEmpty = frameOf('claude-live-idle.json')
+
+    // 1. Codex turn with background terminal stays busy through prolonged silence until the turn ends.
+    context.add({ runtimeSessionId: 'codex-bg', agent: 'codex', screen: codexBgWorking.wideScreenTail, raw: codexBgWorking.rawTail })
+    await context.observe()
+    expect(context.monitor.activity('codex-bg')).toBe('working')
+    expect(WorkerIdle.of(context.monitor.activity('codex-bg'), Date.now(), 0, Date.now())).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(60_000)
+    context.emit('codex-bg', codexBgRunning.wideScreenTail, codexBgRunning.rawTail)
+    await context.observe()
+    await vi.advanceTimersByTimeAsync(60_000)
+    await context.observe()
+    expect(context.monitor.activity('codex-bg')).toBe('working')
+    expect(context.monitor.activityDetail('codex-bg')).toBe('background')
+    expect(WorkerIdle.of(context.monitor.activity('codex-bg'), Date.now(), 0, Date.now())).toBe(false)
+
+    context.emit('codex-bg', codexIdleScreenConst, '')
+    await context.observe()
+    await vi.advanceTimersByTimeAsync(15_000)
+    await context.observe()
+    expect(context.monitor.activity('codex-bg')).toBe('idle')
+    expect(WorkerIdle.of(context.monitor.activity('codex-bg'), Date.now(), 0, Date.now())).toBe(true)
+
+    // 2. Codex async question reads as waiting (never idle or working) across silence.
+    context.add({ runtimeSessionId: 'codex-q', agent: 'codex', screen: codexAsyncQuestion.wideScreenTail, raw: codexAsyncQuestion.rawTail })
+    await context.observe()
+    expect(context.monitor.activity('codex-q')).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(60_000)
+    await context.observe()
+    expect(context.monitor.activity('codex-q')).toBe('waiting')
+
+    // 3. Claude draft blocks handoff delivery; once empty, typing holds the idle gate until the turn starts.
+    expect(AgentComposerReader.read('claude', claudeDraft).composer.state).toBe('text')
+    expect(AgentComposerReader.read('claude', claudeEmpty).composer.state).toBe('empty')
+    let activeFrame = claudeDraft
+    let turnStarted = false
+    let pendingDeliveries = 0
+    let pending: Array<{ id: string; sessionId: string; text: string; at: number; attempts: number }> = [
+      { id: 'h1', sessionId: 'claude-w', text: 'Resolve conflicts', at: Date.now(), attempts: 0 },
+    ]
+    const typed: string[] = []
+    const notifier = new SessionNotifier({
+      sources: [{
+        pending: () => pending,
+        note: async (ids, state) => {
+          if (state === 'attempted')
+            pending = pending.map((item) => ids.includes(item.id) ? { ...item, attempts: item.attempts + 1 } : item)
+          else if (state === 'delivered' || state === 'expired')
+            pending = pending.filter((item) => !ids.includes(item.id))
+          else throw new Error(`Unexpected notify state: ${JSON.stringify(state satisfies never)}`)
+        },
+      }],
+      watch: { watched: () => [], observe: async () => undefined },
+      sessions: () => [],
+      groups: () => new Map(),
+      port: {
+        deliver: async (_sessionId, text) => {
+          if (AgentComposerReader.read('claude', activeFrame).composer.state !== 'empty')
+            return { kind: 'deferred' as const, reason: 'transient' as const }
+          typed.push(text)
+          return 'typed'
+        },
+        taken: async () => turnStarted,
+        holding: (_sessionId, held) => { pendingDeliveries = held ? 1 : 0 },
+        composerState: async () => AgentComposerReader.read('claude', activeFrame).composer.state === 'empty' ? 'empty' : 'text',
+        readDraft: async () => ({ ok: true as const, draft: null }),
+        clearDraft: async () => ({ ok: true as const }),
+      },
+      now: () => Date.now(),
+      report: () => undefined,
+    })
+
+    // While the Claude composer holds a draft, nothing is typed and the handoff stays pending.
+    await notifier.tick()
+    expect(typed).toEqual([])
+    expect(pending).toHaveLength(1)
+    expect(pending[0].attempts).toBe(1)
+
+    // Once the draft clears and retry backoff passes, typing holds the idle gate until the turn starts.
+    activeFrame = claudeEmpty
+    await vi.advanceTimersByTimeAsync(60_000)
+    await notifier.tick()
+    expect(typed).toEqual(['Resolve conflicts'])
+    expect(pendingDeliveries).toBe(1)
+    expect(WorkerIdle.of('idle', Date.now(), pendingDeliveries, Date.now())).toBe(false)
+
+    // Before the turn starts, the idle gate stays held.
+    await vi.advanceTimersByTimeAsync(10_000)
+    await notifier.tick()
+    expect(pendingDeliveries).toBe(1)
+    expect(WorkerIdle.of('idle', Date.now(), pendingDeliveries, Date.now())).toBe(false)
+
+    // Once the turn starts, the hold releases and idle reads true again.
+    turnStarted = true
+    await vi.advanceTimersByTimeAsync(10_000)
+    await notifier.tick()
+    expect(pendingDeliveries).toBe(0)
+    expect(WorkerIdle.of('idle', Date.now(), pendingDeliveries, Date.now())).toBe(true)
   })
 })

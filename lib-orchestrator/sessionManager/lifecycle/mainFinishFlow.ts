@@ -97,7 +97,7 @@ export class MainFinishFlow {
     if (current !== undefined && current.phase !== 'closed') return { ok: true, value: { outcome: 'choose' } }
     if (!MainFinishFlow.applies(info)) return this.stopped(sessionId)
     const changes = await this.port.changes(sessionId)
-    if (changes.ok && (changes.vcs === null || changes.paths.length === 0)) return this.stopAndClose(sessionId)
+    if (MainFinishFlow.isClean(changes)) return this.stopAndClose(sessionId)
     const at = this.sessions.now()
     const written = await this.sessions.write(sessionId, () => ({ startedAt: at, phase: 'choosing', ...MainFinishFlow.filesOf(changes),
       ...changes.ok ? {} : { note: `The changes of this session could not be read: ${changes.detail}` } }))
@@ -198,7 +198,7 @@ export class MainFinishFlow {
     const activity = this.sessions.info(sessionId)?.activity
     const busy = mode === 'committing' && (activity === 'working' || activity === 'waiting')
     const changes = await this.port.changes(sessionId)
-    if (changes.ok && (changes.vcs === null || changes.paths.length === 0)) {
+    if (MainFinishFlow.isClean(changes)) {
       if (mode !== 'watch' && this.port.reviewPending(sessionId)) {
         const message = 'Nothing of this session is left to commit, but a commit review of it is still open. Close the review, then check again.'
         if (mode === 'committing') return this.note(sessionId, message)
@@ -225,8 +225,29 @@ export class MainFinishFlow {
       return 'choose'
     }
     const files = MainFinishFlow.filesOf(changes)
-    const count = files.paths.length + files.more
-    const remain = `${count} ${count === 1 ? 'file' : 'files'} of this session ${count === 1 ? 'is' : 'are'} still changed`
+    const confirmed = files.paths.length + files.more
+    const uncertain = (files.uncertainPaths?.length ?? 0) + (files.uncertainMore ?? 0)
+    const onlyUncertain = confirmed === 0 && uncertain > 0
+    if (onlyUncertain) {
+      const uncertainPhrase = `${uncertain} ${uncertain === 1 ? 'file' : 'files'}`
+      if (busy) return this.note(sessionId, `${uncertainPhrase} possibly from another session ${uncertain === 1 ? 'remains' : 'remain'}; the agent still works on the commit.`)
+      let message: string
+      switch (mode) {
+        case 'choosing':
+          message = `No direct edits of this session remain; ${uncertainPhrase} may belong to another session. Close without committing, or commit through the session's agent.`
+          break
+        case 'committing':
+        case 'watch':
+          message = `The commit turn ended. No direct edits of this session remain; ${uncertainPhrase} may belong to another session. Close without committing, or commit again.`
+          break
+        default: throw new Error(`Unknown main Finish check mode: ${JSON.stringify(mode satisfies never)}`)
+      }
+      await this.ask(sessionId, message, files)
+      return 'choose'
+    }
+    const remain = uncertain === 0
+      ? `${confirmed} ${confirmed === 1 ? 'file' : 'files'} of this session ${confirmed === 1 ? 'is' : 'are'} still changed`
+      : `${confirmed} ${confirmed === 1 ? 'file' : 'files'} of this session and ${uncertain} possibly from another session are still changed`
     if (busy) return this.note(sessionId, `${remain[0].toUpperCase()}${remain.slice(1)}; the agent still works on the commit.`)
     let message: string
     switch (mode) {
@@ -250,9 +271,18 @@ export class MainFinishFlow {
   }
 
   /** Back to (or refreshing) the choice, keeping any commit step drawn as done. */
-  private async ask(sessionId: string, note: string, files?: Pick<SessionRecordMainFinish, 'vcs' | 'paths' | 'more'>): Promise<void> {
-    await this.sessions.write(sessionId, (latest) => latest !== undefined && latest.phase !== 'closed'
-      ? { ...MainFinishFlow.plain(latest), ...files, phase: 'choosing', note } : null)
+  private async ask(
+    sessionId: string,
+    note: string,
+    files?: Pick<SessionRecordMainFinish, 'vcs' | 'paths' | 'more' | 'uncertainPaths' | 'uncertainMore'>,
+  ): Promise<void> {
+    await this.sessions.write(sessionId, (latest) => {
+      if (latest === undefined || latest.phase === 'closed') return null
+      const base = MainFinishFlow.plain(latest)
+      if (files === undefined) return { ...base, phase: 'choosing', note }
+      const { uncertainPaths: _uncertainPaths, uncertainMore: _uncertainMore, ...withoutUncertain } = base
+      return { ...withoutUncertain, ...files, phase: 'choosing', note }
+    })
   }
 
   private async close(sessionId: string, result: SessionMainFinishResult, note?: string): Promise<boolean> {
@@ -280,10 +310,22 @@ export class MainFinishFlow {
     return rest
   }
 
-  private static filesOf(changes: MainFinishChanges): Pick<SessionRecordMainFinish, 'vcs' | 'paths' | 'more'> {
+  private static isClean(changes: MainFinishChanges): boolean {
+    return changes.ok && (changes.vcs === null || changes.paths.length === 0 && (changes.uncertain?.length ?? 0) === 0)
+  }
+
+  private static filesOf(changes: MainFinishChanges): Pick<SessionRecordMainFinish, 'vcs' | 'paths' | 'more' | 'uncertainPaths' | 'uncertainMore'> {
     if (!changes.ok) return { vcs: null, paths: [], more: 0 }
     const limit = MainFinishWorkflow.pathsLimitConst
-    return { vcs: changes.vcs, paths: changes.paths.slice(0, limit), more: Math.max(0, changes.paths.length - limit) }
+    const uncertain = changes.uncertain ?? []
+    return {
+      vcs: changes.vcs,
+      paths: changes.paths.slice(0, limit),
+      more: Math.max(0, changes.paths.length - limit),
+      ...uncertain.length > 0
+        ? { uncertainPaths: uncertain.slice(0, limit), uncertainMore: Math.max(0, uncertain.length - limit) }
+        : {},
+    }
   }
 
   /** One piece of work per session at a time; a failure is the caller's and does not stop the next. */

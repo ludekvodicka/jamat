@@ -38,6 +38,21 @@ describe("Worktree validation", () =>
     expect(screen.getByLabelText("Application command")).toHaveValue("pnpm install")
   })
 
+  it("names the changed inputs of an environment wait, and never an empty list", () =>
+  {
+    const { rerender } = render(<WorktreeValidation value={{ cwd: "Q:/wt", checks: "pending", canRun: false, environmentInputs: ["package.json"] }} ports={{} as WorkflowPorts} />)
+    expect(screen.getByText(/Refresh dependencies for: package\.json\./)).toBeTruthy()
+    rerender(<WorktreeValidation value={{ cwd: "Q:/wt", checks: "pending", canRun: false, environmentInputs: [] }} ports={{} as WorkflowPorts} />)
+    expect(screen.queryByText(/Refresh dependencies for/)).toBeNull()
+    expect(screen.getByText(/The setup commands changed/)).toBeTruthy()
+  })
+
+  it("names unverified changed dependency inputs in review when no install or check runs (Proposal 1 A)", () =>
+  {
+    render(<WorktreeValidation value={{ cwd: "Q:/wt", checks: "none", canRun: true, unverifiedEnvironmentInputs: ["package.json", "pnpm-lock.yaml"] }} ports={{} as WorkflowPorts} />)
+    expect(screen.getByText("Dependency inputs changed: package.json, pnpm-lock.yaml. No install or check runs here, so nothing re-verified them.")).toBeTruthy()
+  })
+
   it("keeps the typed command when the review remounts it, as Recheck does", () =>
   {
     const ports = { requestRun: () => Promise.resolve(null) } as unknown as WorkflowPorts

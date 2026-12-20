@@ -155,6 +155,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeFinishFlow', () =
       skillRoots: [],
       records: store,
       svn,
+      processes: { stopInside: async () => ({ kind: 'stopped', stopped: [] }) },
       onQueue: async (work) => {
         await options.beforeQueue?.(store)
         return work()
@@ -338,6 +339,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeFinishFlow', () =
         'Checking what is left in the worktree | svn status --xml',
         'Reading what the worktree committed | svn status -v --xml',
         `Waiting for other operations | ${worktreeConst}`,
+        `Stopping processes running from the worktree | ${worktreeConst}`,
         `Moving the worktree aside | ${worktreeConst}.deleting`,
         'Counting the files to delete | 4 files so far',
         'Removing the worktree | 4 of 4 files',
@@ -698,6 +700,36 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnWorktreeFinishFlow', () =
       expect(it_.record()?.retiredWorktree?.landed).toBeUndefined()
       expect(it_.ended).toEqual(['s1'])
       expect(it_.landedDue).toEqual([])
+    })
+
+    it('persists inferred/own revisions before the first rename aside so retry after rename keeps the landing obligation (WS-RMV-11, #56)', async () => {
+      const it_ = await harness({ overrides: pending('remove-when-ended') })
+      const inferred: SvnLabelledRevision = { repository: 'https://svn.test/repos/app', revision: 9, label: 'inferred' }
+      it_.own.value = [inferred]
+      let firstCall = true
+      const originalRemove = it_.flow['removal'].remove.bind(it_.flow['removal'])
+      it_.flow['removal'].remove = async (...args) => {
+        if (firstCall) {
+          firstCall = false
+          // Verify revisions were persisted on the record BEFORE renameAside ran.
+          expect(it_.record()?.worktreeLifecycle?.publication?.revisions).toEqual([inferred])
+          it_.svn.presentValue = false
+          return { state: 'undeleted', lines: ['crashed after rename aside'] }
+        }
+        return originalRemove(...args)
+      }
+
+      await it_.flow.cleanUp('s1')
+      expect(it_.record()?.worktreeLifecycle?.publication?.revisions).toEqual([inferred])
+      expect(it_.record()?.retiredWorktree).toBeUndefined()
+
+      // Retry after rename aside (presentValue is now false): keeps the persisted revision and landing obligation with one cleanup result.
+      await it_.flow.cleanUp('s1')
+      expect(it_.own.reads).toBe(1)
+      expect(it_.results.list({ sessionId: 's1' })).toEqual([expect.objectContaining({ action: 'cleanup', result: 'committed', removal: 'removed', revisions: [inferred] })])
+      expect(it_.record()?.retiredWorktree).toMatchObject({ ownerDir: ownerConst, landed: [inferred] })
+      expect(it_.landedDue).toEqual([ownerConst])
+      expect(it_.ended).toEqual([])
     })
   })
 })

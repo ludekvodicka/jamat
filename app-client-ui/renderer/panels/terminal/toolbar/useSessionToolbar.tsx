@@ -40,6 +40,8 @@ export interface SessionToolbarInput {
   }
   openFile: (source: FileViewerDocumentSource, documentKey: string) => void
   actions: { shown: boolean; open: () => void }
+  /** The prompt draft in the split; null where nothing can be pasted into a local agent's prompt. */
+  draft: { shown: boolean; toggle: () => void } | null
   reviews: readonly SessionToolbarReview[]
   sidebar: { visible: boolean; toggle: () => void } | null
   onRefused: (reason: string | null) => void
@@ -103,6 +105,31 @@ export function useSessionToolbar(input: SessionToolbarInput): { props: SessionT
   const finishOffered = local && info !== null && FinalizeAsks.rowActionsOf(info, "local").includes("finalize")
   const mark = info === null ? null : SessionNodeState.actionsMarkOf(info.actions)
   const ticket = SessionToolbarModel.ticketOf(info)
+  const waits = SessionToolbarModel.waitsOf(info)
+
+  const checkNowWait = useCallback(async (id: string): Promise<void> =>
+  {
+    const answer = await AppControl.call("sessions.waitCheckNow", { sessionId, id })
+    if (!answer.ok) return onRefused(answer.error)
+    if (!answer.value.ok) return onRefused(answer.value.error.detail)
+    onRefused(null)
+  }, [sessionId, onRefused])
+
+  const cancelWait = useCallback(async (id: string): Promise<void> =>
+  {
+    const answer = await AppControl.call("sessions.unwait", { sessionId, id })
+    if (!answer.ok) return onRefused(answer.error)
+    if (!answer.value.ok) return onRefused(answer.value.error.detail)
+    onRefused(null)
+  }, [sessionId, onRefused])
+
+  const cancelAllWaits = useCallback(async (): Promise<void> =>
+  {
+    const answer = await AppControl.call("sessions.unwait", { sessionId, all: true })
+    if (!answer.ok) return onRefused(answer.error)
+    if (!answer.value.ok) return onRefused(answer.value.error.detail)
+    onRefused(null)
+  }, [sessionId, onRefused])
 
   const props: SessionToolbarProps = {
     plan: plan === null ? null : {
@@ -128,6 +155,14 @@ export function useSessionToolbar(input: SessionToolbarInput): { props: SessionT
     ticket: ticket === null ? null : { ...ticket, onOpen: (index) => void openTicket(index) },
     documents,
     worktree: info?.worktree === undefined ? null : { title: `Worktree: ${info.worktree.worktreePath}` },
+    waits: waits === null ? null : local
+      ? {
+          ...waits,
+          onCheckNow: (id) => void checkNowWait(id),
+          onCancel: (id) => void cancelWait(id),
+          onCancelAll: () => void cancelAllWaits(),
+        }
+      : waits,
     reviews: input.reviews.length === 0 ? null : {
       count: input.reviews.length,
       entries: () => input.reviews.map((review) => ({ key: review.key, label: review.label, title: review.title, onSelect: review.open })),
@@ -148,6 +183,7 @@ export function useSessionToolbar(input: SessionToolbarInput): { props: SessionT
       disabled: null,
       onOpen: input.actions.open,
     },
+    draft: input.draft === null ? null : { pressed: input.draft.shown, onToggle: input.draft.toggle },
     finish: !finishOffered ? null : {
       label: SessionNodeState.finalizeLabelOf(info.life, info.worktree?.liveFinish === true),
       onFinish: () => SessionCommandRun.at(commands, "session.finish", sessionId),

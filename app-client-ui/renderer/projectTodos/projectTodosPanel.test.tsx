@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ProjectTodos, type ProjectTodoItem, type ProjectTodoOperation } from "../../shared/projectTodos"
-import { ProjectTodosPanel } from "./projectTodosPanel"
+import { ProjectTodosCaret, ProjectTodosPanel } from "./projectTodosPanel"
 import type { ProjectTodosPorts } from "./projectTodosPorts"
 
 describe("app-client-ui/renderer/projectTodos/projectTodosPanel", () =>
@@ -63,6 +63,17 @@ describe("app-client-ui/renderer/projectTodos/projectTodosPanel", () =>
   {
     return [...document.querySelectorAll(".project-todos__title")].map((button) => button.textContent ?? "")
   }
+
+  it("tells whether the focused element is inside the split's list, not the File Tools tab", async () =>
+  {
+    const pane = await draw("pane")
+    const inPane = pane.container.querySelector(".project-todos")
+    expect(ProjectTodosCaret.within(inPane)).toBe(true)
+    pane.unmount()
+    const sidebar = await draw("sidebar")
+    expect(ProjectTodosCaret.within(sidebar.container.querySelector(".project-todos"))).toBe(false)
+    expect(ProjectTodosCaret.within(null)).toBe(false)
+  })
 
   it("lists open tasks first and filters by a category chip in the pane", async () =>
   {

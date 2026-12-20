@@ -48,6 +48,8 @@ export interface AgentTaskSink {
   /** The layer answers at once for an allow-all policy; a denial carries the reason the runtime tells the model. */
   permission(request: { tool: string; summary: string }): Promise<AgentTaskPermissionAnswer>
   turnEnded(end: { structured: unknown; text: string }): void
+  /** The fork source conversation does not exist; the facade stops this process and restarts once with `mode: 'new'`. */
+  forkMissing(detail: string): void
   failed(error: AgentTaskErrorKind, detail: string): void
 }
 

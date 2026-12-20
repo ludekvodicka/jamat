@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import type { SessionInfo, WorktreeResultDto } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
@@ -19,6 +19,16 @@ function makeWatches(now = () => 1_000): PlanWatchesPort {
   const dir = mkdtempSync(resolve(tmpdir(), 'plans-ops-watches-'))
   tempDirs.push(dir)
   return BuiltInSnapins.planWatches(dir, { now, report: vi.fn() })
+}
+
+function makeProjectFile(): { projectPath: string; filePath: string } {
+  const projectPath = realpathSync(mkdtempSync(resolve(tmpdir(), 'plans-ops-project-')))
+  tempDirs.push(projectPath)
+  const plansDir = join(projectPath, '.aidocs', 'plans')
+  mkdirSync(plansDir, { recursive: true })
+  const filePath = join(plansDir, '2026-12-09-002e-plan.md')
+  writeFileSync(filePath, '# Plan\n', 'utf8')
+  return { projectPath, filePath }
 }
 
 afterEach(() => {
@@ -56,9 +66,9 @@ describe('PlansOperations', () => {
     const bench = new RegistryBench()
     new PlansOperations(makeDeps({ opener: { open } })).register(bench.registry)
     expect(bench.registry.isWrite('plans.open')).toBe(true)
-    expect(await bench.call('plans.open', { kind: 'plan', path: 'Q:/p.md', title: 'X', items: ['U1'], isolation: 'wc', caller: 's0' }))
+    expect(await bench.call('plans.open', { kind: 'plan', path: 'Q:/p.md', title: 'X', items: ['U1'], isolation: 'wc', caller: 's0', parentSessionId: 's0' }))
       .toMatchObject({ ok: true, value: { sessionId: 's1' } })
-    expect(open).toHaveBeenCalledWith({ kind: 'plan', path: 'Q:/p.md', title: 'X', items: ['U1'], isolation: 'wc', caller: 's0' })
+    expect(open).toHaveBeenCalledWith({ kind: 'plan', path: 'Q:/p.md', title: 'X', items: ['U1'], isolation: 'wc', caller: 's0', parentSessionId: 's0' })
     open.mockResolvedValueOnce({ ok: false, code: 'overlap', detail: 'held', sessionId: 's9' } as never)
     expect(await bench.call('plans.open', { kind: 'plan', path: 'Q:/p.md', title: 'X' }))
       .toMatchObject({ ok: false, error: { data: { sourceCode: 'overlap', sessionId: 's9' } } })
@@ -168,6 +178,7 @@ describe('PlansOperations', () => {
   })
 
   it('registers, replaces, exposes in attempts and clears a plan file watch', async () => {
+    const { projectPath, filePath } = makeProjectFile()
     const watches = makeWatches(() => 5_000)
     const sessions = [
       { sessionId: 's1', kind: 'agent' as const, title: 'Coord 1' },
@@ -175,48 +186,123 @@ describe('PlansOperations', () => {
       { sessionId: 'sh', kind: 'shell' as const, title: 'Shell' },
     ]
     const bench = new RegistryBench()
-    new PlansOperations(makeDeps({ watches, sessions: () => sessions })).register(bench.registry)
+    new PlansOperations(makeDeps({ watches, projects: async () => [{ projectPath }], sessions: () => sessions })).register(bench.registry)
     expect(bench.registry.isWrite('plans.watch')).toBe(true)
 
-    expect(await bench.call('plans.watch', { path: planFile, sessionId: 's1', text: '/pp:work plan' })).toEqual({
+    expect(await bench.call('plans.watch', { path: filePath, sessionId: 's1', text: '/pp:work plan' })).toEqual({
       ok: true,
       value: {
-        path: planFile,
-        watch: { sessionId: 's1', title: 'Coord 1', text: '/pp:work plan', since: 5_000, pending: 0, expired: 0 },
+        path: filePath,
+        watch: { sessionId: 's1', title: 'Coord 1', text: '/pp:work plan', onPhases: [], since: 5_000, pending: 0, expired: 0 },
         replaced: null,
       },
     })
-    watches.addEvent(planFile, 'a1:released', 5_100)
-    expect(await bench.call('plans.watch', { path: planFile, sessionId: 's2', text: '/pp:work plan 2' })).toEqual({
+    watches.addEvent(filePath, 'a1:released', 5_100)
+    expect(await bench.call('plans.watch', { path: filePath, sessionId: 's2', text: '/pp:work plan 2' })).toEqual({
       ok: true,
       value: {
-        path: planFile,
-        watch: { sessionId: 's2', title: 'Coord 2', text: '/pp:work plan 2', since: 5_000, pending: 1, expired: 0 },
+        path: filePath,
+        watch: { sessionId: 's2', title: 'Coord 2', text: '/pp:work plan 2', onPhases: [], since: 5_000, pending: 1, expired: 0 },
         replaced: { sessionId: 's1', title: 'Coord 1' },
       },
     })
-    expect(await bench.call('plans.attempts', { path: planFile })).toMatchObject({
+    expect(await bench.call('plans.attempts', { path: filePath })).toMatchObject({
       ok: true,
-      value: { watch: { sessionId: 's2', title: 'Coord 2', text: '/pp:work plan 2', pending: 1, expired: 0 } },
+      value: { watch: { sessionId: 's2', title: 'Coord 2', text: '/pp:work plan 2', onPhases: [], pending: 1, expired: 0 } },
     })
-    expect(await bench.call('plans.watch', { path: planFile, clear: true })).toEqual({
+    expect(await bench.call('plans.watch', { path: filePath, clear: true })).toEqual({
       ok: true,
-      value: { path: planFile, watch: null, replaced: { sessionId: 's2', title: 'Coord 2' } },
+      value: { path: filePath, watch: null, replaced: { sessionId: 's2', title: 'Coord 2' } },
     })
-    expect(await bench.call('plans.watch', { path: planFile, clear: true })).toEqual({
+    expect(await bench.call('plans.watch', { path: filePath, clear: true })).toEqual({
       ok: true,
-      value: { path: planFile, watch: null, replaced: null },
+      value: { path: filePath, watch: null, replaced: null },
     })
 
     for (const bad of [
-      { path: planFile, sessionId: 's1', text: 'line1\nline2' },
-      { path: planFile, sessionId: 's1', text: 'x'.repeat(801) },
-      { path: planFile, sessionId: 'sh', text: 'wake' },
-      { path: planFile, sessionId: 'missing', text: 'wake' },
-      { path: planFile, sessionId: 's1' },
-      { path: planFile, clear: true, sessionId: 's1', text: 'wake' },
+      { path: filePath, sessionId: 's1', text: 'line1\nline2' },
+      { path: filePath, sessionId: 's1', text: 'x'.repeat(801) },
+      { path: filePath, sessionId: 'sh', text: 'wake' },
+      { path: filePath, sessionId: 'missing', text: 'wake' },
+      { path: filePath, sessionId: 's1' },
+      { path: filePath, clear: true, sessionId: 's1', text: 'wake' },
+      { path: filePath, clear: true, onPhases: ['review'] },
+      { path: filePath, sessionId: 's1', text: 'wake', onPhases: ['working'] },
+      { path: filePath, sessionId: 's1', text: 'wake', onPhases: ['review', 'waiting', 'blocked', 'review'] },
     ])
       expect(await bench.call('plans.watch', bad)).toMatchObject({ ok: false })
+  })
+
+  it('refuses plans.watch on a missing file or directory with not-a-file, while keeping --clear working for deleted files', async () => {
+    const { projectPath, filePath } = makeProjectFile()
+    const missingFile = join(projectPath, '.aidocs', 'plans', 'missing.md')
+    const watches = makeWatches(() => 5_500)
+    const bench = new RegistryBench()
+    new PlansOperations(makeDeps({
+      watches,
+      projects: async () => [{ projectPath }],
+      sessions: () => [{ sessionId: 's1', kind: 'agent', title: 'Coord 1' }],
+    })).register(bench.registry)
+
+    expect(await bench.call('plans.watch', { path: missingFile, sessionId: 's1', text: 'wake' })).toMatchObject({
+      ok: false,
+      error: { code: 'operation-failed', data: { sourceCode: 'not-a-file' } },
+    })
+    expect(await bench.call('plans.watch', { path: join(projectPath, '.aidocs', 'plans'), sessionId: 's1', text: 'wake' })).toMatchObject({
+      ok: false,
+      error: { code: 'operation-failed', data: { sourceCode: 'not-a-file' } },
+    })
+    expect(watches.all()).toEqual([])
+
+    // Set a watch on an existing file, delete the file, then clear the watch cleanly.
+    expect(await bench.call('plans.watch', { path: filePath, sessionId: 's1', text: 'wake' })).toMatchObject({ ok: true })
+    rmSync(filePath)
+    expect(await bench.call('plans.watch', { path: filePath, clear: true })).toEqual({
+      ok: true,
+      value: { path: filePath, watch: null, replaced: { sessionId: 's1', title: 'Coord 1' } },
+    })
+    expect(watches.all()).toEqual([])
+  })
+
+  it('stores and exposes onPhases, seeds seenPhases from active attempts, and advertises onPhases in the catalog schema', async () => {
+    const { projectPath, filePath } = makeProjectFile()
+    const watches = makeWatches(() => 6_000)
+    const row: PlanFileAttempt = {
+      source: 'plans',
+      record: recordOf({ attemptId: 'a1', sessionId: 's1', phase: 'review', items: { path: filePath, set: ['U1'], delivered: [], applied: [] } }),
+      session: undefined,
+      holds: true,
+    }
+    const bench = new RegistryBench()
+    new PlansOperations(makeDeps({
+      watches,
+      projects: async () => [{ projectPath }],
+      attempts: () => [row],
+      sessions: () => [{ sessionId: 's1', kind: 'agent', title: 'Origin' }],
+    })).register(bench.registry)
+
+    const schema = bench.registry.catalog().find((entry) => entry.name === 'plans.watch')?.inputSchema as
+      { properties?: Record<string, unknown> } | undefined
+    expect(schema?.properties).toHaveProperty('onPhases')
+
+    expect(await bench.call('plans.watch', {
+      path: filePath,
+      sessionId: 's1',
+      text: 'check review',
+      onPhases: ['review', 'waiting', 'review'],
+    })).toEqual({
+      ok: true,
+      value: {
+        path: filePath,
+        watch: { sessionId: 's1', title: 'Origin', text: 'check review', onPhases: ['review', 'waiting'], since: 6_000, pending: 0, expired: 0 },
+        replaced: null,
+      },
+    })
+    expect(watches.get(filePath)?.seenPhases).toEqual({ a1: 'review' })
+    expect(await bench.call('plans.attempts', { path: filePath })).toMatchObject({
+      ok: true,
+      value: { watch: { sessionId: 's1', onPhases: ['review', 'waiting'] } },
+    })
   })
 
   it('passes tickets on plans.open and reports per-ticket close state in plans.attempts', async () => {

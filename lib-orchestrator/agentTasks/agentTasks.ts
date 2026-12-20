@@ -85,6 +85,10 @@ interface LiveTask extends AgentTaskRecord {
   markEnded: () => void
   /** Open in terminal or Continue holds the task across its awaits; a second call is refused meanwhile. */
   moving: boolean
+  /** Incremented on every driver launch so a stopped process from a failed fork cannot affect the fallback launch. */
+  runGeneration: number
+  /** True after a failed fork already fell back once to a new conversation. */
+  forkRetried: boolean
 }
 
 /**
@@ -197,14 +201,14 @@ export class AgentTasks {
     if (task === undefined) return AgentTasks.refused('not-found', `No agent task ${taskId}`)
     const kind = command.kind
     if (kind === 'answer') return this.answer(task, command.requestId, command.text, by)
-    else if (kind === 'permission') return this.permit(task, command.requestId, command.allow, by)
+    else if (kind === 'permission') return this.permit(task, command.requestId, command.allow, by, command.reason)
     else if (kind === 'cancel') return this.cancel(task, by === 'jamat' ? 'consumer' : 'person')
     else if (kind === 'open-in-terminal') {
       const opened = await this.openInTerminal(taskId)
       return opened.ok ? { ok: true, value: { state: task.state } } : opened
     }
     else if (kind === 'continue') return this.continue(task)
-    else if (kind === 'override') return AgentTasks.refused('unsupported', `${kind} is not available for agent tasks yet`)
+    else if (kind === 'override') return AgentTasks.refused('unsupported', 'Use sessions.overrideConflict to override a conflict decision')
     else throw new Error(`Unknown agent task command: ${JSON.stringify(kind satisfies never)}`)
   }
 
@@ -294,7 +298,7 @@ export class AgentTasks {
     const recorded: AgentTaskDecision = { decisionId: randomUUID(), ...decision, overrides: [] }
     task.decisions.push(recorded)
     log.append({ kind: 'decision', decision: recorded }, this.now())
-    this.changed(task)
+    await this.persist(task)
     return { ok: true, value: recorded }
   }
 
@@ -309,7 +313,7 @@ export class AgentTasks {
     const recorded: AgentTaskDecision = { ...before, overrides: [...before.overrides, { option, by, at: this.now() }] }
     task.decisions[index] = recorded
     log.append({ kind: 'decision', decision: recorded }, this.now())
-    this.changed(task)
+    await this.persist(task)
     return { ok: true, value: recorded }
   }
 
@@ -329,6 +333,7 @@ export class AgentTasks {
       nativeSessionId: null, cliVersion: null, createdAt: at, updatedAt: at, endedAt: null, pending: [], decisions: [], outcome: null,
       answered: {}, log: new AgentTaskEventLog(this.options.store.eventsFileOf(taskId), this.options.report), handle: null, turn: this.turnOf(spec, spec.prompt), turnOpen: true, repaired: false, submitted: undefined,
       answers: [], waiters: new Map(), stopping: null, startAbort: null, cancelBy: null, ended, markEnded, moving: false,
+      runGeneration: 0, forkRetried: false,
     }
   }
 
@@ -336,7 +341,7 @@ export class AgentTasks {
     return {
       ...record, log: null, handle: null, turn: { nonce: '', prompt: '', schema: null }, turnOpen: false, repaired: false,
       submitted: undefined, answers: [], waiters: new Map(), stopping: null, startAbort: null, cancelBy: null, ended: Promise.resolve(), markEnded: () => undefined,
-      moving: false,
+      moving: false, runGeneration: 0, forkRetried: false,
     }
   }
 
@@ -415,6 +420,7 @@ export class AgentTasks {
 
   /** `spec` is what the driver starts: the task's own, or for Continue a resume of its conversation. */
   private async run(task: LiveTask, context: AgentTaskLaunchContext, spec: AgentTaskSpec = task.spec): Promise<void> {
+    const generation = ++task.runGeneration
     const driver = this.options.drivers.of(task.spec.agent.agentId)!
     const tools = JamatTools.allowedFor(task.spec, driver.capabilities)
     const mcp = tools.length === 0 ? null : this.options.jamatMcp({ taskId: task.taskId, token: task.token, tools })
@@ -428,12 +434,18 @@ export class AgentTasks {
     let handle: AgentTaskDriverHandle
     try {
       handle = await driver.start(
-        { taskId: task.taskId, spec, env: context.env, mcp: mcp === null ? null : mcp.launch, turn: task.turn, signal: startAbort.signal }, this.sinkOf(task))
+        { taskId: task.taskId, spec, env: context.env, mcp: mcp === null ? null : mcp.launch, turn: task.turn, signal: startAbort.signal },
+        this.sinkOf(task, context, spec, generation))
     } catch (error) {
-      if (AgentTaskStates.live(task.state)) this.end(task, { kind: 'failed', error: 'driver-crashed', detail: ErrorText.of(error) })
+      if (task.runGeneration === generation && AgentTaskStates.live(task.state))
+        this.end(task, { kind: 'failed', error: 'driver-crashed', detail: ErrorText.of(error) })
       return
     } finally {
       if (task.startAbort === startAbort) task.startAbort = null
+    }
+    if (task.runGeneration !== generation) {
+      void handle.stop(AgentTasks.stopGraceMillisecondsConst).catch(() => undefined)
+      return
     }
     task.handle = handle
     if (!AgentTaskStates.live(task.state)) void this.stopProcess(task)
@@ -443,8 +455,8 @@ export class AgentTasks {
     } else if (task.state === 'starting') this.move(task, 'running')
   }
 
-  private sinkOf(task: LiveTask): AgentTaskSink {
-    const open = (): boolean => AgentTaskStates.live(task.state) && task.state !== 'cancelling' && task.state !== 'handing-off'
+  private sinkOf(task: LiveTask, context: AgentTaskLaunchContext, spec: AgentTaskSpec, generation: number): AgentTaskSink {
+    const open = (): boolean => task.runGeneration === generation && AgentTaskStates.live(task.state) && task.state !== 'cancelling' && task.state !== 'handing-off'
     return {
       nativeId: (id, cliVersion) => {
         if (!open()) return
@@ -458,6 +470,25 @@ export class AgentTasks {
       permission: (request) => this.permission(task, request, open()),
       turnEnded: (end) => {
         if (open()) void this.turnEnded(task, end)
+      },
+      forkMissing: (detail) => {
+        if (!open()) return
+        if (spec.conversation.mode !== 'fork' || task.forkRetried) {
+          this.end(task, { kind: 'failed', error: 'driver-crashed', detail })
+          return
+        }
+        task.forkRetried = true
+        const oldHandle = task.handle
+        task.handle = null
+        task.stopping = null
+        if (oldHandle !== null) void oldHandle.stop(0).catch(() => undefined)
+        task.spec = { ...task.spec, conversation: { mode: 'new' } }
+        task.turn = this.turnOf(task.spec, task.spec.prompt)
+        task.turnOpen = true
+        task.submitted = undefined
+        this.append(task, { kind: 'state', state: task.state, detail: `Fork source was unavailable (${detail}); starting a new conversation` })
+        this.changed(task)
+        void this.run(task, context, task.spec)
       },
       failed: (error, detail) => {
         if (open()) this.end(task, { kind: 'failed', error, detail })
@@ -509,11 +540,12 @@ export class AgentTasks {
     return { ok: true, value: { state: task.state } }
   }
 
-  private permit(task: LiveTask, requestId: string, allow: boolean, by: AgentTaskAnswerBy): AgentTaskOpResult<{ state: AgentTaskState }> {
+  private permit(task: LiveTask, requestId: string, allow: boolean, by: AgentTaskAnswerBy, reason?: string): AgentTaskOpResult<{ state: AgentTaskState }> {
     const request = this.pendingOf(task, requestId, 'permission')
     if (!request.ok) return request
+    const denialReason = reason ?? 'The person denied it'
     this.resolvePermission(task, request.value as Extract<AgentTaskPending, { kind: 'permission' }>,
-      allow ? { allow: true } : { allow: false, reason: 'The person denied it' }, by)
+      allow ? { allow: true } : { allow: false, reason: denialReason }, by)
     if (task.state === 'waiting-person' && task.turnOpen && task.pending.length === 0) this.move(task, 'running')
     else this.changed(task)
     return { ok: true, value: { state: task.state } }
@@ -635,6 +667,13 @@ export class AgentTasks {
   private changed(task: LiveTask): void {
     task.updatedAt = this.now()
     void this.options.store.write(AgentTasks.recordOf(task))
+    this.options.onChanged(task.taskId)
+  }
+
+  /** Persists the task record before answering callers that require durable state (WS-CNF-09, T-77). */
+  private async persist(task: LiveTask): Promise<void> {
+    task.updatedAt = this.now()
+    await this.options.store.write(AgentTasks.recordOf(task))
     this.options.onChanged(task.taskId)
   }
 

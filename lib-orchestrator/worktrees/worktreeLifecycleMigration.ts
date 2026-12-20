@@ -1,5 +1,5 @@
 import type { SessionRecord, SessionRecordSvnAction } from '../sessionManager/worktreeSessionRecords'
-import type { SvnActionNeed, SvnActionStage } from '../sessionManager/sessionManagerApi.types'
+import type { SvnActionStage } from '../sessionManager/sessionManagerApi.types'
 import { WorktreeStateValidation } from './worktreeStateValidation'
 import type { FinishStep, WorktreeActor, WorktreeLifecycle, WorktreeWaitKind } from './worktreeState'
 
@@ -72,9 +72,9 @@ export class WorktreeLifecycleMigration {
       purpose: WorktreeLifecycleMigration.purposes[action.kind],
     }
     if (action.kind === 'update-main' && action.needs !== undefined && action.stage === 'main-update')
-      return { ...state, step: 'syncing', phase: 'waiting', wait: { ...action.needs, kind: WorktreeLifecycleMigration.waitOf(action.needs.kind) } }
+      return { ...state, step: 'syncing', phase: 'waiting', wait: { ...action.needs, kind: WorktreeLifecycleMigration.waitOf(action.needs) } }
     if (action.needs !== undefined)
-      return { ...state, phase: 'waiting', wait: { ...action.needs, kind: WorktreeLifecycleMigration.waitOf(action.needs.kind) } }
+      return { ...state, phase: 'waiting', wait: { ...action.needs, kind: WorktreeLifecycleMigration.waitOf(action.needs) } }
     if (action.stage === 'main-update')
       return { ...state, phase: 'landed', step: undefined }
     return state
@@ -95,7 +95,9 @@ export class WorktreeLifecycleMigration {
     }
   }
 
-  private static waitOf(need: SvnActionNeed): WorktreeWaitKind {
+  private static waitOf(needs: NonNullable<SessionRecordSvnAction['needs']>): WorktreeWaitKind {
+    if (needs.failure?.class === 'auth' || needs.failure?.class === 'forbidden') return 'auth'
+    const need = needs.kind
     switch (need) {
       case 'check-failed': return 'checks-failed'
       case 'conflict': case 'resolver-failed': return 'conflict-person'

@@ -48,7 +48,7 @@ export class MainFinishPortAdapter implements MainFinishPort {
     const read = await this.fileChanges.sessionChanges({ sessionId, cwd, agent }, 'svn', {
       claims: () => this.uncommitted.claims(sessionId).catch(() => null),
     })
-    return read.ok ? { ok: true, vcs: read.value.vcs, paths: read.value.paths } : read
+    return read.ok ? { ok: true, vcs: read.value.vcs, paths: read.value.paths, uncertain: read.value.uncertain } : read
   }
 
   command(vcs: 'svn' | 'git'): string {

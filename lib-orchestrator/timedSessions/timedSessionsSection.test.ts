@@ -90,4 +90,31 @@ describe('TimedSessionsSection', () => {
       schedule: { kind: 'cron', expression: '99 * * * *' },
     }))).not.toBeNull()
   })
+
+  it('round-trips policies.autoClose only when true and omits it when absent or false', () => {
+    const reports: string[] = []
+    const enabled = sampleSchedule({
+      id: 'auto-close-on',
+      policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: true },
+    })
+    const explicitFalse = sampleSchedule({
+      id: 'auto-close-false',
+      policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: false },
+    })
+    const absent = sampleSchedule({ id: 'auto-close-absent' })
+
+    expect(TimedSessionsSection.spec.validate({ pausedAll: false, schedules: [enabled, absent] })).toBeNull()
+    const coerced = TimedSessionsSection.spec.coerce(
+      { pausedAll: false, schedules: [enabled, explicitFalse, absent] },
+      (m) => reports.push(m),
+    )
+    expect(reports).toEqual([])
+    expect(coerced.schedules[0]?.policies.autoClose).toBe(true)
+    expect('autoClose' in (coerced.schedules[1]?.policies ?? {})).toBe(false)
+    expect('autoClose' in (coerced.schedules[2]?.policies ?? {})).toBe(false)
+
+    expect(TimedSessionsSection.validateSchedule(sampleSchedule({
+      policies: { onOverlap: 'skip', onMissed: { mode: 'skip' }, autoClose: 'yes' as never },
+    }))).not.toBeNull()
+  })
 })

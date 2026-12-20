@@ -58,6 +58,7 @@ import {
 import { SessionManager } from '../../lib-orchestrator/sessionManager/sessionManager.js'
 import type {
   AutomationState,
+  SessionParentKind,
   SessionColorName,
   SessionCreated,
   SessionCreateSpec,
@@ -1386,6 +1387,10 @@ class SmokeSessionsObserver implements RemoteControlSessionsPort {
     return this.sessions.setAutomationState(sessionId, state)
   }
 
+  setSessionParent(sessionId: string, parent: { sessionId: string; kind: SessionParentKind } | null): Promise<SessionsOpResult<{ changed: boolean }>> {
+    return this.sessions.setSessionParent(sessionId, parent)
+  }
+
   setSessionDetails(
     sessionId: string,
     update: SessionDetailsUpdate,
@@ -1828,6 +1833,10 @@ class SmokeUnavailableSessions implements RemoteControlSessionsPort, RemoteContr
   }
 
   setAutomationState(_sessionId: string, _state: AutomationState | null): Promise<SessionsOpResult<{ changed: boolean }>> {
+    return Promise.resolve(SmokeUnavailableSessions.refused())
+  }
+
+  setSessionParent(_sessionId: string, _parent: { sessionId: string; kind: SessionParentKind } | null): Promise<SessionsOpResult<{ changed: boolean }>> {
     return Promise.resolve(SmokeUnavailableSessions.refused())
   }
 

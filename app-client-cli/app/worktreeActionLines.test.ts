@@ -32,7 +32,7 @@ describe('WorktreeActionLines', () => {
   })
 
   it('gives no line to a press only the window sends, or to an operation this CLI does not know', () => {
-    for (const body of [{ choice: 'commit', overrideChecks: true }, { choice: 'commit', reviewCorrection: true }, { choice: 'commit', confirmEnvironment: true }] as const)
+    for (const body of [{ choice: 'commit', overrideChecks: true }, { choice: 'commit', reviewCorrection: true }, { choice: 'commit', confirmEnvironment: true }, { choice: 'commit', dropExternalEdits: 'front' }] as const)
       expect(WorktreeActionLines.lineOf({ operation: 'sessions.finishWorktree', body }, 's1', 's1')).toBeNull()
     expect(WorktreeActionLines.lineOf({ operation: 'sessions.finishMain', body: { mainChoice: 'close' } }, 's1', 's1')).toBeNull()
     const newer = { id: 'finish-again', command: { operation: 'sessions.somethingNewer', body: {} } }

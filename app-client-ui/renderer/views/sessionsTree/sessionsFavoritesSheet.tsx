@@ -5,6 +5,7 @@ import type {
   SessionFavoriteRecord,
   SessionsSnapshot,
 } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import { SessionTitle } from "../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { SessionTreeCategory } from "../../../../lib-orchestrator/sessionManager/sessionTreeHierarchy"
 import { AppClientUiReport } from "../../../shared/appClientUiReport"
 import { ErrorText } from "../../../shared/errorText"
@@ -528,7 +529,7 @@ function FavoriteSessionRow(props: {
             </svg>
           </span>
         )}
-      <span className="jamat-favorites-row__title" title={item.title}>{item.title}</span>
+      <span className="jamat-favorites-row__title" title={SessionTitle.displayOf(item.title)}>{SessionTitle.displayOf(item.title)}</span>
       {item.running && item.accountLabel !== undefined && (
         <span className="jamat-sessions__account">{item.accountLabel}</span>
       )}

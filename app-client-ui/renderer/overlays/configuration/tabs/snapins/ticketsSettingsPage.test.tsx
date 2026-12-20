@@ -41,7 +41,7 @@ async function save(): Promise<void>
 it("keeps an edited prompt after reopen and resets each stage to its supplied default", async () =>
 {
   let mounted = await open()
-  expect(screen.getByLabelText("Session name preview")).toHaveTextContent("281-i42 - Update project settings")
+  expect(screen.getByLabelText("Session name preview")).toHaveTextContent("281 - i42 - Update project settings")
   for (const label of ["Plan", "Plan coop", "Implement"])
   {
     fireEvent.click(screen.getByRole("tab", { name: label }))

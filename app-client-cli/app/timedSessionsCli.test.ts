@@ -13,6 +13,7 @@ function makeDescriptor(registryOperations: string[] = [
   'timedSessions.delete',
   'timedSessions.setEnabled',
   'timedSessions.runNow',
+  'timedSessions.close',
   'timedSessions.history',
 ]): RemoteControlDescriptor {
   return {
@@ -308,5 +309,116 @@ describe('app-client-cli timed-sessions', () => {
     ])
     expect(await bad.cli.run()).toBe(2)
     expect(JSON.parse(bad.out[0]!).error.detail).toContain('replace-completed')
+  })
+
+  it('handles --auto-close / --no-auto-close on create and update and preserves existing value on update', async () => {
+    const withFlag = runCli([
+      'timed-sessions', 'create',
+      '--directory', 'D:/Work/Tools',
+      '--name', 'Auto close on',
+      '--daily', '--at', '08:00',
+      '--agent', 'claude',
+      '--auto-close',
+      '--prompt', 'Check build.',
+    ])
+    expect(await withFlag.cli.run()).toBe(0)
+    const createdWith = (withFlag.requests[0] as unknown as { body: { schedule: { policies: Record<string, unknown> } } }).body.schedule
+    expect(createdWith.policies.autoClose).toBe(true)
+
+    const withoutFlag = runCli([
+      'timed-sessions', 'create',
+      '--directory', 'D:/Work/Tools',
+      '--name', 'Auto close off',
+      '--daily', '--at', '08:00',
+      '--agent', 'claude',
+      '--no-auto-close',
+      '--prompt', 'Check build.',
+    ])
+    expect(await withoutFlag.cli.run()).toBe(0)
+    const createdWithout = (withoutFlag.requests[0] as unknown as { body: { schedule: { policies: Record<string, unknown> } } }).body.schedule
+    expect('autoClose' in createdWithout.policies).toBe(false)
+
+    const conflict = runCli([
+      'timed-sessions', 'create',
+      '--directory', 'D:/Work/Tools',
+      '--name', 'Conflict',
+      '--daily', '--at', '08:00',
+      '--agent', 'claude',
+      '--auto-close',
+      '--no-auto-close',
+      '--prompt', 'Check build.',
+    ])
+    expect(await conflict.cli.run()).toBe(2)
+
+    const existingWithAutoClose = {
+      id: 'jenkins-tickets',
+      name: 'Jenkins tickets',
+      enabled: true,
+      schedule: { kind: 'daily', hour: 8, minute: 0 },
+      timezone: 'local',
+      target: { mode: 'adHoc', path: 'D:/Work/Tools' },
+      isolation: { mode: 'wc' },
+      launch: { agentId: 'claude', prompt: 'Check build.', openTab: false },
+      policies: { onOverlap: 'skip', onMissed: { mode: 'catch-up', maxWindowMinutes: 240 }, autoClose: true },
+    }
+    const stubExisting = async (req: RemoteControlRequestUnion) => ({
+      protocol: RemoteControlConst.protocol,
+      requestId: req.requestId,
+      operation: req.operation,
+      operationId: req.operationId ?? null,
+      ok: true,
+      value: { schedule: existingWithAutoClose },
+    })
+
+    // Update without either flag preserves autoClose: true.
+    const kept = runCli(['timed-sessions', 'update', '--id', 'jenkins-tickets', '--name', 'Jenkins renamed'], { execute: stubExisting })
+    expect(await kept.cli.run()).toBe(0)
+    const keptPolicies = (kept.requests[1] as unknown as { body: { schedule: { policies: Record<string, unknown> } } }).body.schedule.policies
+    expect(keptPolicies.autoClose).toBe(true)
+
+    // Update with --no-auto-close removes autoClose.
+    const turnedOff = runCli(['timed-sessions', 'update', '--id', 'jenkins-tickets', '--no-auto-close'], { execute: stubExisting })
+    expect(await turnedOff.cli.run()).toBe(0)
+    const offPolicies = (turnedOff.requests[1] as unknown as { body: { schedule: { policies: Record<string, unknown> } } }).body.schedule.policies
+    expect('autoClose' in offPolicies).toBe(false)
+
+    // Update with --auto-close turns it on.
+    const existingWithout = { ...existingWithAutoClose, policies: { onOverlap: 'skip', onMissed: { mode: 'skip' } } }
+    const turnedOn = runCli(['timed-sessions', 'update', '--id', 'jenkins-tickets', '--auto-close'], {
+      execute: async (req) => ({
+        protocol: RemoteControlConst.protocol,
+        requestId: req.requestId,
+        operation: req.operation,
+        operationId: req.operationId ?? null,
+        ok: true,
+        value: { schedule: existingWithout },
+      }),
+    })
+    expect(await turnedOn.cli.run()).toBe(0)
+    const onPolicies = (turnedOn.requests[1] as unknown as { body: { schedule: { policies: Record<string, unknown> } } }).body.schedule.policies
+    expect(onPolicies.autoClose).toBe(true)
+  })
+
+  it('plans timed-sessions close with --self or --session-id and refuses invalid selectors', async () => {
+    const bySelf = runCli(['timed-sessions', 'close', '--self'], {
+      env: { JAMAT_V3_SESSION_ID: 'sess-self-1' },
+    })
+    expect(await bySelf.cli.run()).toBe(0)
+    expect(bySelf.requests[0]).toMatchObject({ operation: 'timedSessions.close', body: { sessionId: 'sess-self-1' } })
+
+    const byId = runCli(['timed-sessions', 'close', '--session-id', 'sess-explicit-2'])
+    expect(await byId.cli.run()).toBe(0)
+    expect(byId.requests[0]).toMatchObject({ operation: 'timedSessions.close', body: { sessionId: 'sess-explicit-2' } })
+
+    const missingBoth = runCli(['timed-sessions', 'close'])
+    expect(await missingBoth.cli.run()).toBe(2)
+
+    const both = runCli(['timed-sessions', 'close', '--self', '--session-id', 'sess-1'], {
+      env: { JAMAT_V3_SESSION_ID: 'sess-self-1' },
+    })
+    expect(await both.cli.run()).toBe(2)
+
+    const selfNoEnv = runCli(['timed-sessions', 'close', '--self'])
+    expect(await selfNoEnv.cli.run()).toBe(2)
   })
 })

@@ -8,6 +8,7 @@ import type {
 } from '../records/sessionRecord.types'
 import { SessionScriptDefinitions } from '../scripts/sessionScriptDefinitions'
 import type { SessionWorkflowInfo, SessionWorkflowStep, SessionWorkflowStepState } from '../sessionManagerApi.types'
+import { WorktreeStateCards, WorktreeVocabulary, WorktreeWords } from '../../worktrees/worktreeViews'
 
 type RunsOf = (runId: string) => SessionRecord | null
 
@@ -46,16 +47,21 @@ export class SetupWorkflow {
   }
 
   static of(record: SessionRecord, pending: SessionRecordPendingSetup, runs: RunsOf): SessionWorkflowInfo | null {
-    if (pending.agreement !== undefined)
-      return { kind: 'before', workflowId: `setup:${record.sessionId}`, title: `Setup of ${record.title}`,
+    if (pending.agreement !== undefined) {
+      const card = WorktreeStateCards.of({
+        title: record.title,
+        setup: { kind: 'approval', commands: pending.agreement.commands, acknowledgeHash: pending.agreement.hash },
+      })
+      return { ...card === null ? {} : { card }, kind: 'before', workflowId: `setup:${record.sessionId}`, title: `Setup of ${record.title}`,
         badge: 'setup waits for approval', summary: 'Approve the commands before setup starts', open: true,
         rounds: [{ title: 'Setup', steps: [SetupWorkflow.reservedOf(record), {
           key: 'agreement', title: 'Approve setup commands', detail: '', state: 'waits', startedAt: null, endedAt: null,
           target: { kind: 'none' }, body: { kind: 'commands', commands: pending.agreement.commands },
         }] }], actions: [
-          { id: 'agree-setup', label: 'Agree and run', primary: true, place: 'step', acknowledgeSetup: pending.agreement.hash },
-          { id: 'cancel-setup', label: 'Cancel', primary: false, place: 'step' },
+          { id: 'agree-setup', label: WorktreeVocabulary.agreeAndRunConst, primary: true, place: 'step', acknowledgeSetup: pending.agreement.hash },
+          { id: 'cancel-setup', label: WorktreeVocabulary.discardWorktreeConst, primary: false, place: 'step', confirm: WorktreeWords.discardConfirm([]) },
         ] }
+    }
     const life = record.life
     let failed: boolean
     if (life === 'starting') failed = false
@@ -83,7 +89,12 @@ export class SetupWorkflow {
     const reason = failed ? SetupWorkflow.lastOf(history, (run) => run.runId === pending.setupSessionId)?.reason ?? record.endedReason : undefined
     const neverStarted = failed && record.worktree?.kind === 'svn' && record.worktree.agentStartedAt === undefined
     const earlier = history.filter((run) => !planned.some((step) => step.target.kind === 'run' && step.target.runId === run.runId))
+    const card = WorktreeStateCards.of({
+      title: record.title,
+      setup: { kind: failed ? 'failed' : 'running', stepTitle: title, stepIndex: cursor + 1, stepCount: steps.length, reason, canDiscard: neverStarted },
+    })
     return {
+      ...card === null ? {} : { card },
       kind: 'before',
       workflowId: `setup:${record.sessionId}`,
       title: `Setup of ${record.title}`,
@@ -92,8 +103,8 @@ export class SetupWorkflow {
         : failed ? `${title} failed${reason === undefined ? '' : `: ${reason}`}; press Retry setup` : `Running ${title}`,
       open: !failed,
       rounds: [...earlier.length === 0 ? [] : [{ title: 'Earlier attempts', steps: SetupWorkflow.historyOf(earlier) }], { title: 'Setup', steps: planned }],
-      actions: failed ? [{ id: 'retry-setup', label: 'Retry setup', primary: true },
-        ...neverStarted ? [{ id: 'discard' as const, label: 'Discard', primary: false }] : []] : [],
+      actions: failed ? [{ id: 'retry-setup', label: WorktreeVocabulary.retrySetupConst, primary: true },
+        ...neverStarted ? [{ id: 'discard' as const, label: WorktreeVocabulary.discardWorktreeConst, primary: false, confirm: WorktreeWords.discardConfirm([]) }] : []] : [],
     }
   }
 

@@ -28,6 +28,8 @@ export class FinishUiScenario {
     }
     try {
       await mkdir(screenshotRoot, { recursive: true })
+      // A fresh worktree checkout has no .aidocs/temp; the UPDATE and settled dumps below write there.
+      await mkdir(join(repo, '.aidocs/temp'), { recursive: true })
       const source = await RemoteUiScenarios.seed(root, `${tag}-source`), controller = await RemoteUiScenarios.seed(root, `${tag}-controller`)
       hosts.push(source.hostFile, controller.hostFile)
       RemoteUiScenarios.pair(source, controller)
@@ -194,7 +196,7 @@ export class FinishUiScenario {
         await client.evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find(e => ${match}).click()`)
       }
       const reviewVisible = `!!Array.from(document.querySelectorAll('.session-actions__review')).find(e => !e.hidden && e.getBoundingClientRect().height > 0)`
-      const commitEnabled = `Array.from(document.querySelectorAll('.session-actions__review button')).some(e => e.textContent === 'Publish verified changes' && !e.disabled && e.getBoundingClientRect().height > 0)`
+      const commitEnabled = `Array.from(document.querySelectorAll('.session-actions__review button')).some(e => e.textContent === 'Publish and remove worktree' && !e.disabled && e.getBoundingClientRect().height > 0)`
       const messageIs = (text: string): string => `Array.from(document.querySelectorAll('.session-actions__review textarea')).some(e => e.value === ${JSON.stringify(text)})`
       const message = async (client: WorkspaceCdp, text: string, repositoryName = 'repository', mount = '.'): Promise<void> => {
         const selector = externals ? `.session-actions__review textarea[aria-label="Commit message ${repositoryName} (${mount})"]`
@@ -211,7 +213,7 @@ export class FinishUiScenario {
       await ui.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...row })
       await click(ui, `[data-session="${id}"] button`, 'Finish…')
       // A live SVN worktree chooses in Session actions; Finish… itself starts nothing (r1014).
-      await click(ui, '.session-actions button', 'Commit & merge')
+      await click(ui, '.session-actions button', 'Finish')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(reviewVisible), 'Source automatically opened synced review')
       const firstView = (await ui.bridge<any>(`window.appClient.control.call('sessions.list', {})`)).value.sessions.find((row: any) => row.sessionId === id).worktreeView
       console.log(`[smoke:ui] DOM Finish opened the initial synced source review at lifecycle version ${firstView?.version}`)
@@ -263,8 +265,8 @@ export class FinishUiScenario {
         validationRun = await readFile(join(proof.cwd, 'validation-proof.json'), 'utf8').then(JSON.parse).catch(() => undefined)
         return validationRun?.cwd.toLowerCase().replace(/\\/g, '/') === proof.cwd.toLowerCase().replace(/\\/g, '/')
       }, 'The managed validation application runs inside the prepared worktree')
-      // The row draws the short waiting chip `ready`; the section badge is in its tooltip (3.24.1).
-      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`(() => { const chip = document.querySelector('[data-session="${id}"] .jamat-sessions__actions-chip--waiting'); return chip !== null && chip.textContent === 'ready' && chip.title.startsWith('Ready for validation') })()`), 'Waiting review badge survives the later running application')
+      // The row draws the waiting chip `YOU · ready to publish` (or legacy `ready`); the section badge is in its tooltip.
+      await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`(() => { const chip = document.querySelector('[data-session="${id}"] .jamat-sessions__actions-chip--waiting'); return chip !== null && (chip.textContent === 'YOU · ready to publish' || chip.textContent === 'ready') && chip.title.startsWith('Ready for validation') })()`), 'Waiting review badge survives the later running application')
       assert.equal(await ui.evaluate(`document.querySelector('.session-actions__review-header [role="status"]').textContent`), 'Ready for validation')
       console.log(`[smoke:ui] managed validation application PID ${validationRun!.pid} runs in the WT while publication waits`)
       await click(ui, '.session-actions__review button', 'Back to Session actions')
@@ -281,7 +283,7 @@ export class FinishUiScenario {
       await RemoteUiScenarios.until(async () => { const distance = await ui.evaluate<number | null>(paneAtEnd); return distance !== null && distance <= 24 }, 'Session actions shown again return to the end')
       console.log(`[smoke:ui] Session actions keep the end of a lowered pane and return to it after a hide and show: ${await ui.evaluate<number | null>(paneAtEnd)} px`)
       await ui.evaluate(`(() => { const pane = document.querySelector('[data-follow-proof]'); pane.style.height = ''; delete pane.dataset.followProof })()`)
-      await click(ui, '.session-actions button', 'Review changes')
+      await click(ui, '.session-actions button', 'Review and publish')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(commitEnabled), 'A proposed message with findings leaves Publish enabled')
       assert.equal(await ui.evaluate(`Array.from(document.querySelectorAll('.session-actions__review label')).some(e => e.textContent.trim().startsWith('I checked this'))`), false,
         'No message acknowledgement is asked')
@@ -299,16 +301,18 @@ export class FinishUiScenario {
       console.log('[smoke:ui] message findings are hints for every source; a prefix-only message blocks selected nested file in both windows')
       await message(remote, '[repository] Publish reviewed Finish UI change')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(messageIs('[repository] Publish reviewed Finish UI change')), 'Source receives good remote message')
-      if (!externals) await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-message')).some(e => e.textContent.includes('Source: person-remote'))`), 'Source draft retains remote message provenance before approval')
+      if (!externals) await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-message')).some(e => e.querySelector('[data-message-source="person-remote"]') !== null)`), 'Source draft retains remote message provenance before approval')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions__review .commit-target input')).filter(e => e.getBoundingClientRect().height > 0).every(e => e.checked && e.disabled) && (${commitEnabled})`), 'Source keeps the locked full selection before the final edit')
       await writeFile(join(proof.cwd, externals ? 'clean.txt' : 'worker.txt'), 'manually validated application change\n')
-      await click(ui, '.session-actions__review button', 'Publish verified changes')
+      await click(ui, '.session-actions__review button', 'Publish and remove worktree')
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(`document.body.innerText.includes('changed after preparation') || document.body.innerText.includes('shared review changed') || document.body.innerText.includes('Changed since this review was read')`), 'The edited application refuses old publication approval')
       assert.equal((await run('svn', owner, ['log', '--xml', '-r', '1:HEAD'])).match(/<logentry/g)?.length, 1)
       const updateCommands = async () => (await cli(['sessions', 'scripts', '--session-id', id])).value.runs
         .flatMap((run: any) => run.commands ?? []).filter((command: string) => command.startsWith('svn update'))
       const beforeRecheck = await updateCommands()
-      await click(remote, '.session-actions button', 'Recheck local changes')
+      if (!await remote.evaluate<boolean>(`Array.from(document.querySelectorAll('.session-actions button')).some(e => e.getBoundingClientRect().height > 0 && !e.disabled && e.textContent.trim() === 'Recheck files')`))
+        await click(remote, '.session-actions__review-more button', 'More ▾')
+      await click(remote, '.session-actions button', 'Recheck files')
       await RemoteUiScenarios.until(async () => (await ui.bridge<any>(`window.appClient.control.call('sessions.list', {})`)).value.sessions
         .find((row: any) => row.sessionId === id)?.worktreeView?.title === 'Ready for validation', 'Recheck finishes before editing the new review')
       for (const client of clients) await RemoteUiScenarios.until(async () => client.evaluate<boolean>(reviewVisible), 'Newly validated review after peer recheck')
@@ -322,7 +326,7 @@ export class FinishUiScenario {
         await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(messageIs('[library] Publish reviewed external change after validation')), 'Source receives the final external message')
       }
       await RemoteUiScenarios.until(async () => ui.evaluate<boolean>(commitEnabled), 'New full-set approval is available')
-      await click(ui, '.session-actions__review button', 'Publish verified changes')
+      await click(ui, '.session-actions__review button', 'Publish and remove worktree')
       await RemoteUiScenarios.until(async () => remote.evaluate<boolean>(`!(${commitEnabled}) && (document.body.innerText.includes('This review is outdated') || !(${reviewVisible}))`), 'Other window retires the approved review')
       assert.equal(await remote.evaluate(commitEnabled), false, 'The other window cannot approve the old review again')
       const observerOutdated = (await remote.evaluate<string>('document.body.innerText')).includes('This review is outdated')

@@ -387,7 +387,8 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
           { runId: 'svc-2', line: 'listening on :3000' },
         ],
       })
-      expect(inspectViews).toEqual([
+      // lastLinesOf inspects running services concurrently, so HTTP arrival order is non-deterministic.
+      expect([...inspectViews].sort((a, b) => a.runId.localeCompare(b.runId))).toEqual([
         { runId: 'svc-1', view: { rawTailChars: 1_000, screenScrollbackRows: 0 } },
         { runId: 'svc-2', view: { rawTailChars: 1_000, screenScrollbackRows: 0 } },
       ])

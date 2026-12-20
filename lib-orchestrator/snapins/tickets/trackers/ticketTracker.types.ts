@@ -2,6 +2,10 @@
 export interface TicketRef { tracker: string; project: string; ticket: string }
 /** The work stage of a ticket: what its session is asked to do. */
 export type TicketStage = 'plan' | 'plan-coop' | 'implement'
+/** Whether `tickets.open` registered a wake for the calling session, and why when it did not. */
+export type TicketOpenWake =
+  | { registered: true; sessionId: string }
+  | { registered: false; reason: string }
 /** `tickets.open`: a ticket URL, and work spec fields that apply to the one session this open starts (never written to the ticket). */
 export interface TicketOpenRequest {
   url: string
@@ -10,9 +14,25 @@ export interface TicketOpenRequest {
   agent?: 'claude' | 'codex' | 'antigravity'
   model?: string
   effort?: string
+  parentSessionId?: string
+  /** Calling local agent session to wake on phase/end; `false` disables the default wake explicitly. */
+  wake?: false | { sessionId: string }
 }
 /** The ticket session an open started, or the live one it found (`reused`). `title` is the session title, `NNN-i<N> - Title`. */
-export interface TicketOpened { sessionId: string; title: string; reused: boolean; stage: TicketStage; worktree: string | null; ticket: string; url: string }
+export interface TicketOpened {
+  sessionId: string
+  title: string
+  reused: boolean
+  stage: TicketStage
+  worktree: string | null
+  ticket: string
+  url: string
+  wake?: TicketOpenWake
+}
+/** Item keys and ticket metadata resolved for one ticket URL (`tickets.attempts`, `tickets.open` wake). */
+export type TicketUrlResolutionResult =
+  | { ok: true; value: { itemKeys: string[]; primaryKey: string; ticket: string | null; url: string } }
+  | { ok: false; code: 'unknown-url' | 'unavailable'; detail: string }
 /**
  * Per plan, the ticket groups the Tickets source knows (D16): `closed` of `total` completed. `key` is
  * `SessionTreeHierarchy.planKeyOf` of the group's first open ticket and its work spec plan path.

@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path'
+import { WorktreeVocabulary } from '../worktrees/worktreeViews'
 import type { AgentTaskDriverCapabilities } from './agentTaskDriver.types'
 import type { AgentTaskSpec } from './agentTasksApi.types'
 
@@ -16,6 +17,9 @@ export class AgentTaskSpecCheck {
   }
 
   private static shapeProblem(spec: AgentTaskSpec, capabilities: AgentTaskDriverCapabilities): string | null {
+    if (spec.kind === 'solve-wait') return `${WorktreeVocabulary.fixWithHelperConst} now runs as a visible terminal session, not a background agent task`
+    if (spec.policy.shell !== 'allow' && spec.policy.shell !== 'ask' && spec.policy.shell !== 'deny')
+      return `Unsupported shell policy: ${JSON.stringify(spec.policy.shell)}`
     if (spec.prompt.trim() === '') return 'The prompt is empty'
     if (!isAbsolute(spec.cwd)) return `The working directory is not absolute: ${spec.cwd}`
     const relative = spec.readableDirs.find((dir) => !isAbsolute(dir))

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { UsagePanel } from "./usagePanel"
 
@@ -146,5 +146,37 @@ describe("UsagePanel", () =>
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "claude", burnWindow: "28d" }))
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "codex", burnWindow: "28d" }))
     expect(read).toHaveBeenCalledWith("usage.history", expect.objectContaining({ agentId: "antigravity", burnWindow: "28d" }))
+  })
+
+  it("shows the account table on every card, with what each account spent today and the pool figure only beside several accounts", async () =>
+  {
+    const todaySnapshot = {
+      ...snapshot,
+      pools: [{ ...snapshot.pools[0], todaySpentPercent: 4.25 },
+        { agentId: "codex", weeklyRemaining: 60, weeklyCapacity: 100, sessionRemaining: 0, sessionCapacity: 100, weeklyKnown: 1, sessionKnown: 0, accountCount: 1, weeklyLeftPercent: 60, todaySpentPercent: 12 }],
+      accounts: [
+        { ...snapshot.accounts[0], today: [{ model: null, spentPercent: 3 }] },
+        { ...snapshot.accounts[1], today: [{ model: null, spentPercent: 5 }, { model: "fable", spentPercent: 7 }] },
+        { key: { agentId: "codex", accountId: "main" }, label: "Main", enabled: true, accountState: "active", source: "poll", estimated: null, capacity: { weight: 1, tier: null },
+          state: { kind: "ok", fetchedAt: 1, windows: [{ durationMinutes: 10080, usedPercent: 40, resetsAt: null }] }, today: [{ model: null, spentPercent: 12 }, { model: "spark", spentPercent: 2 }] },
+      ],
+    }
+    read.mockImplementation((operation: string) => Promise.resolve({ ok: true, value: operation === "usage.get" ? todaySnapshot : operation === "usage.callers" ? callers : series }))
+    render(<UsagePanel />)
+    const claude = await screen.findByRole("region", { name: "Claude quota" })
+    expect(within(claude).getByText("Used today").closest(".jamat-usage__tile")?.textContent).toBe("Used today4.3%weighted by plan · since midnight")
+    expect(within(claude).getByLabelText("Work used today").textContent).toBe("3.0%")
+    expect(within(claude).getByLabelText("Main used today").textContent).toBe("5.0%")
+    expect(within(claude).getByText("fable 7.0%")).toBeTruthy()
+    expect(within(claude).getAllByRole("row").at(-1)?.textContent).toContain("All together")
+    expect(within(claude).getByRole("progressbar", { name: "All together weekly used" })).toHaveAttribute("aria-valuenow", "15")
+    expect(within(claude).getByLabelText("All together used today").textContent).toBe("4.3%")
+    const codex = screen.getByRole("region", { name: "Codex quota" })
+    expect(within(codex).queryByText("Used today")).toBeNull()
+    expect(within(codex).getAllByRole("row")).toHaveLength(1)
+    expect(within(codex).queryByText("All together")).toBeNull()
+    expect(within(codex).getByLabelText("Main used today").textContent).toBe("12%")
+    expect(within(codex).getByText("spark 2.0%")).toBeTruthy()
+    expect(within(codex).getByRole("progressbar", { name: "Main weekly used" })).toHaveAttribute("aria-valuenow", "40")
   })
 })

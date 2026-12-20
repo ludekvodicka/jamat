@@ -1,6 +1,6 @@
 import { PathCompare } from '../shared/pathCompare'
 import { SvnRevisionLabels } from './finish/svnRevisionLabels'
-import type { WorktreeLifecycle } from './worktreeState'
+import type { WorktreeLifecycle, WorktreePublishRow } from './worktreeState'
 import type { SvnLabelledRevision } from './worktreeContracts'
 import { posix, relative } from 'node:path'
 
@@ -61,6 +61,26 @@ export class WorktreePublication {
     const proven = (WorktreePublication.retain(state).publication?.proofs ?? []).flatMap((proof) => proof.repository === undefined ? []
       : [{ repository: proof.repository, own: top === undefined ? proof.root : relative(top, proof.root).replace(/\\/g, '/') }])
     return SvnRevisionLabels.mountsOfAction(state.execution ?? {}, proven)
+  }
+
+  /** True once any repository row or revision of this worktree has been published (D17). */
+  static hasPublished(state: WorktreeLifecycle | undefined): boolean {
+    if (state === undefined) return false
+    if (state.publishRows?.some((row) => row.state === 'committed') === true) return true
+    if ((state.execution?.evidence.length ?? 0) > 0) return true
+    if ((state.verified?.length ?? 0) > 0) return true
+    return (WorktreePublication.retain(state).publication?.revisions.length ?? 0) > 0
+  }
+
+  /** Updates the publish row matching `rootPath`, preserving row order and absent arrays on older records. */
+  static updatePublishRow(
+    rows: readonly WorktreePublishRow[] | undefined,
+    rootPath: string,
+    update: (row: WorktreePublishRow) => WorktreePublishRow,
+  ): WorktreePublishRow[] | undefined {
+    if (rows === undefined) return undefined
+    const target = PathCompare.comparable(rootPath)
+    return rows.map((row) => PathCompare.comparable(row.root) === target ? update(row) : row)
   }
 
   static complete(state: WorktreeLifecycle): boolean {

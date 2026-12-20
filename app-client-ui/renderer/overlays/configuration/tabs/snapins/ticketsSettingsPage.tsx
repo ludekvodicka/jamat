@@ -119,7 +119,7 @@ export function TicketsSettingsPage(props: ConfigurationTabProps): React.JSX.Ele
             <div className="snapins-settings__preview">
               <span className="snapins-settings__preview-label">Preview</span>
               <output aria-label="Session name preview">
-                {SessionTitle.compose(SessionTitle.composeNumber("281", "i42"), "Update project settings")}
+                {SessionTitle.displayOf(SessionTitle.compose(SessionTitle.composeNumber("281", "i42"), "Update project settings"))}
               </output>
             </div>
           )}

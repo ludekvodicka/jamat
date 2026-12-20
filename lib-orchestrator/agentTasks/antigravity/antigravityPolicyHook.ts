@@ -20,6 +20,7 @@ export type AntigravityHookDecision = {
   id: string
   tool: string
   decision: AntigravityHookDecisionValue
+  path?: string
 }
 
 export type AntigravityNodeRuntime = { ok: true; command: string } | { ok: false; detail: string }
@@ -97,11 +98,13 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
   const cwd = typeof policy.cwd === 'string' && policy.cwd.length > 0 ? policy.cwd : process.cwd()
   const readableDirs = Array.isArray(policy.readableDirs) ? policy.readableDirs : []
   const restricted = policy.shell !== 'allow' || policy.writes !== 'any'
+  const target = pathOf(payload)
+  const resolvedTarget = target === null ? undefined : path.resolve(cwd, target)
   let decision
   if (tool === 'read_file' || tool === 'read_resource')
-    decision = inside(pathOf(payload), [cwd, ...readableDirs], cwd) ? 'allow' : 'ask'
+    decision = inside(target, [cwd, ...readableDirs], cwd) ? 'allow' : 'ask'
   else if (tool === 'write_file' || tool === 'edit_file')
-    decision = writable(policy.writes, pathOf(payload), cwd) ? 'allow' : 'deny'
+    decision = writable(policy.writes, target, cwd) ? 'allow' : 'deny'
   else if (tool === 'run_command') {
     if (policy.shell === 'deny') decision = 'deny'
     else if (policy.shell === 'ask') decision = 'force_ask'
@@ -112,7 +115,8 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
     decision = 'ask'
   else
     decision = restricted ? 'deny' : 'ask'
-  fs.appendFileSync(policy.decisionLog, JSON.stringify({ id, tool, decision }) + '\\n', 'utf8')
+  if (typeof policy.decisionLog === 'string' && policy.decisionLog.length > 0)
+    fs.appendFileSync(policy.decisionLog, JSON.stringify(resolvedTarget === undefined ? { id, tool, decision } : { id, tool, decision, path: resolvedTarget }) + '\\n', 'utf8')
   answer(decision === 'deny' ? { decision, reason: 'Jamat task policy: ' + tool + ' is not allowed' } : { decision })
 })
 `
@@ -228,7 +232,8 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
       if (typeof id !== 'string' || id === '' || typeof tool !== 'string'
         || typeof decision !== 'string' || !AntigravityPolicyHook.validDecisionsConst.has(decision))
         continue
-      map.set(id, { id, tool, decision: decision as AntigravityHookDecisionValue })
+      map.set(id, { id, tool, decision: decision as AntigravityHookDecisionValue,
+        ...(typeof row.path === 'string' && row.path.length > 0 ? { path: row.path } : {}) })
     }
     return map
   }

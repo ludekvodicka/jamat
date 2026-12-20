@@ -161,11 +161,45 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
   }
 
   /**
+   * Claude Code `PreToolUse` hook script confining file writes of a visible Finish helper terminal
+   * to `JAMAT_V3_WRITE_ROOT` (WS-AGT-15, V27). Plain CommonJS with no imports beyond Node's own.
+   */
+  static readonly writeGuardSourceConst = `'use strict'
+const path = require('node:path')
+const chunks = []
+process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
+  const root = process.env.JAMAT_V3_WRITE_ROOT
+  if (!root) return
+  let input
+  try { input = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { return }
+  const toolInput = input && typeof input.tool_input === 'object' && input.tool_input !== null ? input.tool_input : {}
+  const target = typeof toolInput.file_path === 'string' ? toolInput.file_path
+    : typeof toolInput.notebook_path === 'string' ? toolInput.notebook_path : null
+  if (target === null || target.length === 0) return
+  const cwd = typeof input.cwd === 'string' && input.cwd.length > 0 ? input.cwd : process.cwd()
+  const resolvedRoot = path.resolve(cwd, root)
+  const resolvedTarget = path.resolve(cwd, target)
+  const between = path.relative(resolvedRoot, resolvedTarget)
+  const inside = between === '' || (between !== '..' && !between.startsWith('..' + path.sep) && !path.isAbsolute(between))
+  if (!inside) {
+    process.stdout.write(JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: 'deny',
+        permissionDecisionReason: 'Jamat helper write policy: path ' + resolvedTarget + ' is outside the allowed worktree root ' + resolvedRoot,
+      },
+    }) + '\\n')
+  }
+})
+`
+
+  /**
    * The `--settings` file for a Claude session started in `cwd`, or null when there is none to give.
    * With `identity`, the relay reports the conversation of that Jamat session and launch generation,
-   * and the file is that session's own, rewritten at each launch.
+   * and the file is that session's own, rewritten at each launch. With `writeRoot`, adds a `PreToolUse`
+   * hook confining `Edit`/`Write`/`NotebookEdit` to `writeRoot` (WS-AGT-15, V27).
    */
-  settingsFileFor(cwd: string, identity?: { sessionId: string; launchId: string }): string | null {
+  settingsFileFor(cwd: string, identity?: { sessionId: string; launchId: string }, options?: { writeRoot?: string }): string | null {
     try {
       const bad = identity === undefined ? undefined : [identity.sessionId, identity.launchId].find((id) => !ClaudeStatusLine.idPatternConst.test(id))
       if (bad !== undefined) {
@@ -181,7 +215,18 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
         // `|` binds tighter than `&&` and `||` in both shells, so an own command chained with those
         // hands only its first step our input; Claude Code would have handed it to the whole line.
         : { ...own, command: `${command} --pass | ${own.command}` }
-      const text = JSON.stringify({ statusLine })
+      const writeGuard = options?.writeRoot === undefined ? null : this.writeGuardCommand()
+      const settings: Record<string, unknown> = { statusLine }
+      if (writeGuard !== null)
+        settings.hooks = {
+          PreToolUse: [
+            {
+              matcher: 'Edit|Write|NotebookEdit',
+              hooks: [{ type: 'command', command: writeGuard }],
+            },
+          ],
+        }
+      const text = JSON.stringify(settings)
       const file = join(this.directory, identity === undefined
         ? `settings-${createHash('sha256').update(text).digest('hex').slice(0, 16)}.json` : `settings-${identity.sessionId}.json`)
       ClaudeStatusLine.writeIfChanged(file, text)
@@ -191,6 +236,30 @@ process.stdin.on('data', (chunk) => chunks.push(chunk)).on('end', () => {
       this.reportOnce('failed', `Claude status line relay not installed: ${error instanceof Error ? error.message : String(error)}`)
       return null
     }
+  }
+
+  private writeGuardCommand(): string | null {
+    const node = this.tools.node()
+    if (!node.ok) return null
+    mkdirSync(this.directory, { recursive: true })
+    const script = join(this.directory, 'write-guard.cjs')
+    ClaudeStatusLine.writeIfChanged(script, ClaudeStatusLine.writeGuardSourceConst)
+    if (this.platform === 'win32') {
+      const directParts = [node.command, script].map((value) => value.replaceAll('\\', '/'))
+      if (directParts.every((value) => !ClaudeStatusLine.unsafeCommandCharactersConst.test(value)))
+        return directParts.join(' ')
+      const wrapper = join(this.directory, 'write-guard.cmd')
+      if ([node.command, script].some((value) => ClaudeStatusLine.unsafeWrapperCharactersConst.test(value))) return null
+      ClaudeStatusLine.writeIfChanged(wrapper, `@"${node.command}" "${script}"\r\n`)
+      const command = wrapper.replaceAll('\\', '/')
+      return ClaudeStatusLine.unsafeCommandCharactersConst.test(command) ? null : command
+    }
+    else if (this.platform === 'darwin' || this.platform === 'linux') {
+      const wrapper = join(this.directory, 'write-guard.sh')
+      ClaudeStatusLine.writeIfChanged(wrapper, `#!/bin/sh\nexec ${ClaudeStatusLine.singleQuoted(node.command)} ${ClaudeStatusLine.singleQuoted(script)}\n`, 0o755)
+      return ClaudeStatusLine.unsafeCommandCharactersConst.test(wrapper) ? null : wrapper
+    }
+    else throw new Error(`Unsupported platform: ${JSON.stringify(this.platform)}`)
   }
 
   /**

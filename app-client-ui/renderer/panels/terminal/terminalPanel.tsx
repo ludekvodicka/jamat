@@ -47,6 +47,7 @@ import { useHasDirtyEdits, useUnsavedEditsRegistry } from "../../fileViewer/unsa
 import type { AgentSettingsStore } from "../../contextCompaction/agentSettingsStore"
 import { ContextCompactionPanel } from "../../contextCompaction/contextCompactionPanel"
 import { AppControl } from "../../ipc/appControl"
+import { BlockedWakeBanner } from "./blockedWake/blockedWakeBanner"
 import { LimitRecoveryPanel } from "./limitRecovery/limitRecoveryPanel"
 import { LimitRecoveryText } from "./limitRecovery/limitRecoveryText"
 import type { LimitRecoveryAction } from "../../../../lib-orchestrator/limitRecovery/limitRecoveryApi.types"
@@ -98,6 +99,7 @@ import { TerminalNotesPanel } from "./notes/terminalNotesPanel"
 import { useTerminalNotes } from "./notes/useTerminalNotes"
 import { ProjectTodosPanel } from "../../projectTodos/projectTodosPanel"
 import { ProcessesPane, ProcessesPorts } from "../../processes/processesPane"
+import { PromptDraftPane } from "./draft/promptDraftPane"
 import { TerminalPostMortem } from "./view/terminalPostMortem"
 import { TerminalTransports } from "./attach/terminalTransport"
 import { useTerminalHostInstance, useTerminalSessionInfo } from "./attach/useTerminalSessionInfo"
@@ -285,14 +287,20 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     }, [sessionId, target])
   // A session whose `!` says a review waits shows that review when somebody switches to it: its item
   // in the split comes forward, or opens when the split no longer holds it (a restored layout). Read
-  // through a ref, because the activation listener below is subscribed once per terminal.
+  // through a ref, because the activation listener below is subscribed once per terminal. A Finish review
+  // has no draft until its pane mounts, so a split without that pane in front reads it from the workflow.
+  const finishReviewId = TerminalPanelState.finishReviewOf(info)
   const pendingFront = useRef<() => void>(() => {})
   pendingFront.current = () =>
   {
     const review = pendingReviews.find((candidate) => candidate.sessionId === sessionId)
-    if (review === undefined) return
-    const shown = split.state.items.find((item) => TerminalSplitMarks.shows(review, item, sessionId))
     const dirtyActive = split.state.active !== null && unsavedEdits?.hasDirty({ panelId, documentKey: split.state.active }) === true
+    if (review === undefined)
+    {
+      if (finishReviewId !== null) setMenuNote(split.open(PanelSplitParams.workflowItemOf(sessionId, target.kind === "remote" ? target : undefined), !dirtyActive))
+      return
+    }
+    const shown = split.state.items.find((item) => TerminalSplitMarks.shows(review, item, sessionId))
     if (shown === undefined) setMenuNote(split.open(reviewItemOf(review), !dirtyActive))
     else if (split.state.active !== shown.key && !dirtyActive) split.activate(shown.key)
   }
@@ -606,6 +614,19 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     setMenuNote(splitRef.current.open(PanelSplitParams.todosItemOf(sessionId)))
   }, [sessionId])
   const processesPorts = useMemo(() => localTools ? ProcessesPorts.local() : null, [localTools])
+  const draftKey = PanelSplitParams.draftItemOf(sessionId).key
+  const draftShown = split.state.items.some((item) => item.key === draftKey)
+  // The button closes the draft only when it is in front; held behind another item, it comes forward.
+  const toggleDraft = useCallback((): void =>
+  {
+    if (splitRef.current.state.active === draftKey) setMenuNote(splitRef.current.close(draftKey))
+    else setMenuNote(openSplitItem(PanelSplitParams.draftItemOf(sessionId), splitReading()))
+  }, [draftKey, openSplitItem, sessionId, splitReading])
+  const sendDraft = useCallback((prompt: string): string | null =>
+  {
+    const inserted = insertPrompt(prompt, "insert")
+    return inserted.ok ? null : FileViewerPrompts.refusal(sessionId, inserted.reason)
+  }, [insertPrompt, sessionId])
   const openTaskInSplit = useCallback((task: TabControlTaskRef, title: string): void =>
   {
     const trimmed = title.length <= 200 ? title : `${title.slice(0, 199)}…`
@@ -928,24 +949,58 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
 
   // Checkout and setup run before the agent and the terminal stays empty meanwhile, so every open of
   // the tab shows them in Session actions, whoever opened it (tree, snap-in, CLI). Once per setup:
-  // a re-render must not take the split's front away from the item the person chose since.
+  // a re-render must not take the split's front away from the item the person chose since. A Finish
+  // that waits for its review does the same, once per review, also over Session actions left behind.
   const setupWorkflowId = TerminalPanelState.setupWorkflowOf(info)
-  const setupShown = useRef<string | null>(null)
+  const ownWorkflowId = setupWorkflowId ?? finishReviewId
+  const ownWorkflowShown = useRef<string | null>(null)
   useEffect(() =>
   {
-    if (setupWorkflowId === null || setupShown.current === setupWorkflowId) return
-    setupShown.current = setupWorkflowId
-    if (actionsShown) return
+    if (ownWorkflowId === null || ownWorkflowShown.current === ownWorkflowId) return
+    ownWorkflowShown.current = ownWorkflowId
+    if (setupWorkflowId !== null && actionsShown) return
     const activeKey = split.state.active
     const dirtyActive = activeKey !== null && unsavedEdits?.hasDirty({ panelId, documentKey: activeKey }) === true
     const refusal = split.open(PanelSplitParams.workflowItemOf(sessionId, target.kind === "remote" ? target : undefined), !dirtyActive)
     if (refusal !== null) setMenuNote(refusal)
-  }, [setupWorkflowId, actionsShown, split, unsavedEdits, panelId, sessionId, target])
+  }, [ownWorkflowId, setupWorkflowId, actionsShown, split, unsavedEdits, panelId, sessionId, target])
 
   const actOnLimit = useCallback(async (action: LimitRecoveryAction): Promise<string | null> =>
   {
     const answer = await AppControl.value("sessions.limitRecovery", { sessionId, action })
     return answer.ok ? null : answer.error
+  }, [sessionId])
+  const copyDraftAndSendWake = useCallback(async (id: string): Promise<string | null> =>
+  {
+    const read = await AppControl.value("sessions.notifyAction", { sessionId, id, action: "read-draft" })
+    if (!read.ok) return read.error
+    const draft = read.value.draft ?? null
+    if (draft !== null && draft.length > 0)
+    {
+      const copied = await window.appClient.clipboard.writeText(draft)
+      if (!copied.ok) return `Copy draft failed: ${copied.error}`
+    }
+    const sent = await AppControl.value("sessions.notifyAction", {
+      sessionId,
+      id,
+      action: "send-now",
+      ...(draft !== null && draft.length > 0 ? { clearDraft: draft } : {}),
+    })
+    if (!sent.ok) return sent.error
+    if (sent.value.outcome === "deferred") return "Wake could not be delivered yet; composer is busy or changed."
+    return null
+  }, [sessionId])
+  const sendWakeNow = useCallback(async (id: string): Promise<string | null> =>
+  {
+    const sent = await AppControl.value("sessions.notifyAction", { sessionId, id, action: "send-now" })
+    if (!sent.ok) return sent.error
+    if (sent.value.outcome === "deferred") return "Wake could not be delivered yet; composer is not empty."
+    return null
+  }, [sessionId])
+  const dismissWake = useCallback(async (id: string): Promise<string | null> =>
+  {
+    const dismissed = await AppControl.value("sessions.notifyAction", { sessionId, id, action: "dismiss" })
+    return dismissed.ok ? null : dismissed.error
   }, [sessionId])
   const commands = props.commands
   // The waiting session is cancelled first: at its reset it would continue by itself, beside the new
@@ -973,6 +1028,7 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
     },
     openFile: (source, documentKey) => void props.openFile(source, documentKey),
     actions: { shown: actionsShown, open: openSharedWorkflow },
+    draft: localTools && agentId !== null ? { shown: draftShown, toggle: toggleDraft } : null,
     reviews: hiddenReviews.map((review) =>
     {
       const checkedCount = review.paths?.filter((path) => VersioningCommitPaths.checked(path)).length
@@ -988,13 +1044,25 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
       : null,
     onRefused: setMenuNote,
   })
-  const note = TerminalPanelState.noteOf(state, outcome, life, info?.awaitsSetupApproval === true, info?.endedReason)
+  const setupRunning = info?.actions?.sections.find((section) => section.kind === "before" && section.open && section.card?.state === "setup-running")?.card?.happened ?? null
+  const note = TerminalPanelState.noteOf(state, outcome, life, info?.awaitsSetupApproval === true, info?.endedReason, setupRunning)
   const recovery = TerminalPanelState.recoveryOf(state, info, connectStalled)
   const terminal = (
     <section className="jamat-terminal" aria-label={transport.label} onDragOver={onSessionDragOver} onDrop={onSessionDrop}>
       {sharedOverflow.length > 0 && <details><summary>Shared opens ({sharedOverflow.length})</summary>
         {sharedOverflow.map((item) => <button type="button" key={item.openId} onClick={() => shared.current?.openPending(item.openId)}>{item.title}</button>)}
       </details>}
+      {info?.blockedNotifies !== undefined && info.blockedNotifies.length > 0 && (
+        <BlockedWakeBanner
+          items={info.blockedNotifies}
+          remote={target.kind === "remote"}
+          {...(target.kind === "remote" ? {} : {
+            onCopyAndSend: copyDraftAndSendWake,
+            onSendNow: sendWakeNow,
+            onDismiss: dismissWake,
+          })}
+        />
+      )}
       <div className="jamat-terminal__screen" ref={holder} />
       {(localTools || workspace.notes) && (
         <ContextCompactionPanel
@@ -1109,7 +1177,8 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
           {(activeItem.kind === "file" && filePanePorts === null
             || activeItem.kind === "task" && (activeItem.task.kind === "agent-task" ? agentTaskPorts === null : workspace.tasks === null)
             || activeItem.kind === "commit" && workspace.reviews === null || activeItem.kind === "todos" && workspace.todos === null
-            || activeItem.kind === "processes" && processesPorts === null)
+            || activeItem.kind === "processes" && processesPorts === null
+            || activeItem.kind === "draft" && !localTools)
             && <p role="status">This pane is unavailable for this session workspace.</p>}
           {activeItem.kind === "file" && filePanePorts !== null && <FileViewerPane ports={filePanePorts} visible={panelVisible}
             panelId={panelId}
@@ -1161,9 +1230,17 @@ export function TerminalPanel(props: TerminalPanelProps): React.JSX.Element
                 visible={panelVisible && item.key === activeItem.key}
                 ports={processesPorts} onOpen={openTaskInSplit} />
             </div>)}
+          {/* Kept mounted behind other inner tabs, so the caret and the undo history survive a switch. */}
+          {localTools && split.state.items.filter((item) => item.kind === "draft").map((item) =>
+            <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
+              <PromptDraftPane key={item.sessionId} ref={item.key === activeItem.key ? attachFilePane : undefined}
+                sessionId={item.sessionId}
+                sendRefusal={writable ? null : "The terminal does not accept input."}
+                onSend={sendDraft} />
+            </div>)}
           <div ref={commitPanes} className="commit-pane-slots">{split.state.items.map((item) =>
           {
-            if (item.kind === "file" || item.kind === "task" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes") return null
+            if (item.kind === "file" || item.kind === "task" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes" || item.kind === "draft") return null
             else if (item.kind === "commit") return workspace.reviews === null ? null : <div key={item.key} className="commit-pane-slot" hidden={item.key !== activeItem.key}>
               <CommitPane ports={workspace.reviews} sessionId={sessionId} item={item} visible={panelVisible && item.key === activeItem.key} onClose={() => closeCommitItem(item.key)}
                 onPrimaryAction={(action) => reportSplitPrimary(item.key, action)}
@@ -1300,13 +1377,13 @@ class TerminalPanelState
    * panel with no record behind it - the code is still the best the panel has.
    */
   static noteOf(state: TerminalSurfaceState, outcome: SessionOutcome | null, life: SessionInfo["life"] | null,
-    awaitsSetupApproval: boolean, endedReason?: string): string | null
+    awaitsSetupApproval: boolean, endedReason?: string, setupRunning?: string | null): string | null
     {
     // No runtime stands behind it yet, so the refused attach says nothing about the session.
     if (awaitsSetupApproval) return "Setup waits for your approval of its commands in Session actions."
     if (life === "ended" && state.status === "lost" && state.refusalCode === "not-live" && endedReason !== undefined)
       return TerminalPanelState.withDetail("The session has ended", endedReason)
-    if (TerminalPanelState.awaitsRuntime(state, life)) return "The session is starting."
+    if (TerminalPanelState.awaitsRuntime(state, life)) return setupRunning ?? "The session is starting."
     if (outcome === "finished" && state.ended) return "The session finished."
     if (state.exitCode !== null) return `The session ended with exit code ${state.exitCode}.`
     // It is over and the Host had no code to give for it, which a signalled process leaves behind.
@@ -1424,11 +1501,39 @@ class TerminalPanelState
     return life === "starting" && (state.ended || state.status === "lost" && state.refusalCode === "not-live")
   }
 
-  /** The id of the session's setup while it runs or waits for approval, else null. */
+  /**
+   * The key that opens Session actions for a session's setup: while setup runs or waits for
+   * approval, keyed by workflowId; when a setup or blocking before-script step fails, keyed by
+   * the failed step's runId so Session actions opens once per failed run, stays closed when
+   * closed by the person, and opens again if a retry fails on a new run (WS-CRT-05 / issue 127, V35a).
+   */
   static setupWorkflowOf(info: SessionInfo | null): string | null
   {
     const sections = info?.actions?.sections ?? (info?.workflow === undefined ? [] : [info.workflow])
-    return sections.find((section) => section.kind === "before" && section.open)?.workflowId ?? null
+    const before = sections.find((section) => section.kind === "before" && (section.open || section.actions.length > 0))
+    if (before === undefined) return null
+    if (!before.open)
+    {
+      const currentRound = before.rounds.at(-1)
+      const failedStep = currentRound?.steps.findLast((step) => step.state === "failed")
+      if (failedStep === undefined) return null
+      const runKey = failedStep.target.kind === "run" ? failedStep.target.runId : failedStep.key
+      return `${before.workflowId}:failed:${runKey}`
+    }
+    return before.workflowId
+  }
+
+  /** Names the review an open Finish waits on, whose files Session actions shows, else null: a later round is another review. */
+  static finishReviewOf(info: SessionInfo | null): string | null
+  {
+    const sections = info?.actions?.sections ?? (info?.workflow === undefined ? [] : [info.workflow])
+    for (const section of sections)
+    {
+      const step = section.open ? section.rounds.flatMap((round) => round.steps)
+        .findLast((candidate) => candidate.state === "waits" && candidate.body?.kind === "commit") : undefined
+      if (step !== undefined) return `${section.workflowId}:${step.key}`
+    }
+    return null
   }
 
   /**

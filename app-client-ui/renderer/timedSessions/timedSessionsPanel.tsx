@@ -612,6 +612,8 @@ export function TimedSessionsPanel(props: TimedSessionsPanelProps): React.JSX.El
                       {selected.schedule.policies.onMissed.mode === "skip"
                         ? "Skip"
                         : `Catch up ≤ ${Math.round(selected.schedule.policies.onMissed.maxWindowMinutes / 60)}h`}
+                      {" · Auto close: "}
+                      {selected.schedule.policies.autoClose === true ? "Allowed" : "Off"}
                     </div>
                   </div>
                 </div>
@@ -644,19 +646,37 @@ export function TimedSessionsPanel(props: TimedSessionsPanelProps): React.JSX.El
                               <td>{TimedSessionsModel.formatCompactTime(run.at)}</td>
                               <td className={run.trigger === "catch-up" ? "jamat-timed__trigger--catchup" : ""}>{run.trigger}</td>
                               <td>
-                                <span className={`jamat-timed__run-pill jamat-timed__run-pill--${run.status}`}>
-                                  {run.status}
-                                </span>
+                                {run.autoClosed ? (
+                                  <span className="jamat-timed__run-pill jamat-timed__run-pill--closed">
+                                    auto-closed
+                                  </span>
+                                ) : (
+                                  <span className={`jamat-timed__run-pill jamat-timed__run-pill--${run.status}`}>
+                                    {run.status}
+                                  </span>
+                                )}
                               </td>
                               <td>
                                 {run.sessionId ? (
-                                  <button
-                                    type="button"
-                                    className="jamat-timed__session-link"
-                                    onClick={() => void handleOpenSession(run.sessionId!)}
-                                  >
-                                    {run.sessionTitle ?? run.sessionId} →
-                                  </button>
+                                  <div className="jamat-timed__history-detail">
+                                    <div className="jamat-timed__history-session-row">
+                                      <button
+                                        type="button"
+                                        className="jamat-timed__session-link"
+                                        onClick={() => void handleOpenSession(run.sessionId!)}
+                                      >
+                                        {run.sessionTitle ?? run.sessionId} →
+                                      </button>
+                                      {run.autoClosed && (
+                                        <span className="jamat-timed__mono-muted">
+                                          closed {TimedSessionsModel.formatCompactTime(run.autoClosed.at)}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {run.autoClosed?.note && (
+                                      <div className="jamat-timed__history-note">{run.autoClosed.note}</div>
+                                    )}
+                                  </div>
                                 ) : (
                                   <span className="jamat-timed__mono-muted">{run.reason ?? "—"}</span>
                                 )}

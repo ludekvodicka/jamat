@@ -710,6 +710,7 @@ constructor(
         },
         openVsCode: () => { throw new Error("No test of the shell opens VS Code") },
         openProjectVsCode: () => { throw new Error("No test of the shell opens a project in VS Code") },
+        openProjectFolder: () => { throw new Error("No test of the shell opens a project folder") },
         openConflictFile: () => { throw new Error("No test of the shell opens a conflicted file") },
         openMergeBrief: () => { throw new Error("No test of the shell opens a merger brief") },
       },
@@ -1437,6 +1438,43 @@ describe("app-client-ui/renderer/shell/appShell", () =>
     await waitFor(() => expect(view.container.querySelector(".task-pane")).toBeNull())
     expect(close).toHaveBeenCalledTimes(1)
     expect(view.getByLabelText("Terminal for session s-working")).toBe(terminal)
+  })
+
+  it("opens the prompt draft with the caret in it, closes it with Escape or a second press and keeps its text", async () =>
+  {
+    const commandsOf = AppShellTest.captureCommands()
+    const { view } = await mount({ sidebars: null, failed: false })
+    vi.spyOn(window.appClient.fileChanges, "list").mockResolvedValue({
+      ok: true, value: { ok: false, code: "invalid-context", detail: "File changes unavailable" },
+    })
+    AppShellTest.openSession(view.container, "Alpha worktree")
+    const terminal = await view.findByLabelText("Terminal for session s-working")
+    try
+    {
+      act(() => void commandsOf().execute("view.promptDraft"))
+      const editor = await view.findByRole("textbox", { name: "Prompt draft" })
+      await waitFor(() => expect(editor).toHaveFocus())
+      fireEvent.change(editor, { target: { value: "1. yes\n2. no" } })
+
+      expect(fireEvent.keyDown(editor, { key: "Escape" })).toBe(false)
+      await waitFor(() => expect(view.queryByRole("textbox", { name: "Prompt draft" })).toBeNull())
+      expect(view.getByLabelText("Terminal for session s-working")).toBe(terminal)
+
+      act(() => void commandsOf().execute("view.promptDraft"))
+      const again = await view.findByRole("textbox", { name: "Prompt draft" })
+      expect(again).toHaveValue("1. yes\n2. no")
+
+      // Without the caret the key only puts it in the draft; with the caret there, it hides the draft.
+      again.blur()
+      act(() => void commandsOf().execute("view.promptDraft"))
+      await waitFor(() => expect(again).toHaveFocus())
+      act(() => void commandsOf().execute("view.promptDraft"))
+      await waitFor(() => expect(view.queryByRole("textbox", { name: "Prompt draft" })).toBeNull())
+      expect(view.getByLabelText("Terminal for session s-working")).toBe(terminal)
+      act(() => void commandsOf().execute("view.promptDraft"))
+      expect(await view.findByRole("textbox", { name: "Prompt draft" })).toHaveValue("1. yes\n2. no")
+    }
+    finally { localStorage.removeItem("prompt-draft:s-working") }
   })
 
   it.each([false, true])("focuses the same task again after tree focus, with an inactive parent: %s", async (inactive) =>
@@ -3197,6 +3235,29 @@ describe("app-client-ui/renderer/shell/appShell", () =>
     expect(view.container.textContent).toContain("Reference")
     expect(view.container.textContent).toContain("Alpha worktree")
     expect(view.getByRole("button", { name: /Antigravity/ }).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  // F3 and Shift+F3 aim at the tab in front: the native menu sends no session.
+  it.each([
+    ["session.newInProject", false],
+    ["session.newLinked", true],
+  ] as const)("opens %s on the active session in its worktree, focused on the name", async (id, linked) =>
+  {
+    const commandsOf = AppShellTest.captureCommands()
+    const { view } = await mount({ sidebars: null, failed: false })
+    await waitFor(() => expect(view.container.textContent).toContain("Alpha worktree"))
+    AppShellTest.openSession(view.container, "Alpha worktree")
+    await view.findByLabelText("Terminal for session s-working")
+
+    act(() => void commandsOf().execute(id))
+
+    await waitFor(() =>
+      expect(view.container.querySelector(".jamat-launcher-create")).toBeTruthy())
+    expect(AppShellTest.launcherName(view.container)).toBe("Alpha worktree")
+    await waitFor(() => expect(document.activeElement).toBe(view.getByRole("textbox", { name: "Session name" })))
+    expect(view.getByRole("button", { name: /Same worktree/ }).getAttribute("aria-pressed")).toBe("true")
+    expect(view.container.textContent).toContain(".worktrees/alpha")
+    expect(view.container.textContent?.includes("Linked to")).toBe(linked)
   })
 
   it.each([false, true])("opens a document without switching sessions when the target tab already exists: %s", async (existing) =>

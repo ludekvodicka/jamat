@@ -246,4 +246,48 @@ describe('PlansSnapin', () => {
       ],
     })
   })
+
+  it('records the starter session as a parent link for WT and WC opens while keeping source.caller WC-only', async () => {
+    const plans = snapin()
+    const withParent: SnapinContext = {
+      ...ctx,
+      sessions: {
+        ...ctx.sessions,
+        snapshot: () => ({ sessions: [
+          { sessionId: 'starter-1', title: '177 - UI', life: 'live' },
+          { sessionId: 'script-1', title: 'Setup', life: 'live', script: { parentId: 'starter-1', phase: 'before', scriptId: 'setup' } },
+        ] }) as never,
+      },
+    }
+    expect(await plans.open({ kind: 'plan', path: plan, items: ['U1'], title: 'WT child', isolation: 'wt', parentSessionId: 'starter-1' }, withParent))
+      .toMatchObject({ ok: true })
+    expect(await plans.open({ kind: 'plan', path: plan, items: ['U2'], title: 'WC child', isolation: 'wc', caller: 'starter-1' }, withParent))
+      .toMatchObject({ ok: true })
+    expect(await plans.open({ kind: 'plan', path: plan, items: ['U3'], title: 'Missing parent', isolation: 'wt', parentSessionId: 'gone-9' }, withParent))
+      .toMatchObject({ ok: true })
+    expect(await plans.open({ kind: 'plan', path: plan, items: ['U4'], title: 'Script parent', isolation: 'wt', parentSessionId: 'script-1' }, withParent))
+      .toMatchObject({ ok: true })
+    const listed = await plans.list(withParent, {})
+    const items = listed.ok ? listed.items : []
+    const byTitle = (title: string) => items.find((item) => item.title === title)!
+
+    const wtSpec = await plans.launchSpec(withParent, {}, byTitle('WT child'), 'a-wt')
+    expect(wtSpec).toMatchObject({
+      session: {
+        source: { kind: 'plan', path: plan, caller: null },
+        parent: { sessionId: 'starter-1', kind: 'worktree' },
+      },
+    })
+    const wcSpec = await plans.launchSpec(withParent, {}, byTitle('WC child'), 'a-wc')
+    expect(wcSpec).toMatchObject({
+      session: {
+        source: { kind: 'plan', path: plan, caller: 'starter-1' },
+        parent: { sessionId: 'starter-1', kind: 'worker' },
+      },
+    })
+    const goneSpec = await plans.launchSpec(withParent, {}, byTitle('Missing parent'), 'a-gone')
+    expect('hold' in goneSpec ? null : goneSpec.session?.parent).toBeUndefined()
+    const scriptSpec = await plans.launchSpec(withParent, {}, byTitle('Script parent'), 'a-script')
+    expect('hold' in scriptSpec ? null : scriptSpec.session?.parent).toBeUndefined()
+  })
 })

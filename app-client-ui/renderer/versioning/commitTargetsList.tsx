@@ -1,18 +1,21 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 
 import type { FileChangeEntry, FileChangesWorkingTreeSnapshot } from "../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types"
+import type { CommitMessageSource } from "../../../lib-orchestrator/svn/svnCommitMessageCheck"
 import { VersioningRevert } from "../../shared/versioningCommit"
 import { FileChangesStatusMark } from "../fileViewer/fileChangesStatusMark"
 import { FilePropertyChanges } from "../fileViewer/filePropertyChanges"
 import { ContextMenu, type ContextMenuPosition } from "../widgets/contextMenu"
 
 import { CommitTargets } from "../../shared/commitTargets"
+import { CommitMessageProvenance } from "./commitMessageBox"
 
 export interface CommitRepositoryMessageItem {
   root: string
   displayPath: string
   repositoryName: string
-  source: string
+  source: CommitMessageSource
+  messageAt?: number
   expectedPrefix: string
   value: string
   findings: readonly { id: string; text: string }[]
@@ -26,6 +29,15 @@ export interface CommitRepositoryMessageItem {
 
 const normalizePath = (value: string): string => value.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
 const firstLineOf = (value: string): string => value.split(/\r?\n/).find((line) => line.trim() !== "")?.trim() ?? ""
+const changedByLabelOf = (actor: "helper" | "merger"): string =>
+{
+  switch (actor)
+  {
+    case "helper": return "changed by Fix with helper"
+    case "merger": return "changed by merger"
+    default: throw new Error(`Unknown review file actor: ${JSON.stringify(actor satisfies never)}`)
+  }
+}
 
 class CommitTargetsListConst
 {
@@ -129,6 +141,8 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   repositoryMessages?: readonly CommitRepositoryMessageItem[]
   /** The selection is the verified change set: rows show it and take no click; no bulk or group toggle, no Commit separately. */
   selectionLocked?: boolean
+  /** Attribution of worktree-relative `/` paths touched by a Finish helper or conflict merger (WS-CHK-06, V12). */
+  changedBy?: Readonly<Record<string, "helper" | "merger">>
 }): React.JSX.Element
 {
   const element = useRef<HTMLDivElement>(null)
@@ -141,6 +155,28 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   const conventions = useMemo(() => FileChangesStatusMark.ofSource(props.snapshot.source.selected), [props.snapshot.source.selected])
   const mainEntries = useMemo(() => entries.filter((entry) => !externalOf.has(entry.fileId)), [entries, externalOf])
   const entryByPath = useMemo(() => new Map(entries.map((entry) => [entry.path, entry])), [entries])
+  const changedByLookup = useMemo(() =>
+  {
+    if (props.changedBy === undefined) return null
+    const map = new Map<string, "helper" | "merger">()
+    for (const [key, value] of Object.entries(props.changedBy))
+      map.set(normalizePath(key), value)
+    return map
+  }, [props.changedBy])
+  const normalizedScopeRoot = useMemo(() => props.scopeRoot === undefined ? null : normalizePath(props.scopeRoot), [props.scopeRoot])
+  const changedByOf = (entry: FileChangeEntry): "helper" | "merger" | undefined =>
+  {
+    if (changedByLookup === null) return undefined
+    const direct = changedByLookup.get(normalizePath(entry.displayPath || "."))
+    if (direct !== undefined) return direct
+    if (normalizedScopeRoot !== null)
+    {
+      const normalized = normalizePath(entry.path)
+      if (normalized.startsWith(`${normalizedScopeRoot}/`))
+        return changedByLookup.get(normalized.slice(normalizedScopeRoot.length + 1))
+    }
+    return undefined
+  }
   const targetsIndex = useMemo(() => CommitTargets.index(entries), [entries])
   const requiredParents = useMemo(() => targetsIndex.requiredParents(props.checked), [targetsIndex, props.checked])
   const menuEntry = menu === null ? undefined : entryByPath.get(menu.path)
@@ -163,6 +199,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   const row = (entry: FileChangeEntry, index: number): React.JSX.Element =>
   {
     const name = nameOf(entry)
+    const changedBy = changedByOf(entry)
     const requiredParent = requiredParents.has(entry.fileId)
     const carrier = targetsIndex.carrier(entry)
     const removedBy = targetsIndex.removedBy(entry)
@@ -221,6 +258,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
       <span role="gridcell" className={`file-tools-status file-tools-status--${entry.status}`} title={entry.status} aria-label={entry.status}>{FileChangesStatusMark.of(entry.status, conventions)}</span>
       <span role="gridcell" className={`commit-target-path commit-target-path--${entry.status}`}>{name}
         {entry.origin === "setup" && <span className="commit-target-previous"> (setup)</span>}
+        {changedBy !== undefined && <span className="commit-target-previous" data-wt-changed-by={changedBy}> ({changedByLabelOf(changedBy)})</span>}
         {entry.carriedItems !== undefined && <span className="commit-target-previous"> ({entry.carriedItems} items)</span>}
         {entry.previousDisplayPath !== null && <span className="commit-target-previous"> ({entry.status === "renamed" ? "from" : "moved from"} {entry.previousDisplayPath})</span>}
         {entry.properties !== undefined && <span className="commit-target-previous" title="Properties changed" aria-label="Properties changed"> (properties)</span>}
@@ -338,6 +376,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         <button type="button" disabled={props.disabled} onClick={selectNone}>Select none</button>
       </>}
       <span className="commit-selection-count">{selectedTotal} selected</span>
+      {props.selectionLocked === true && <span className="commit-selection-locked">Whole tested set (locked)</span>}
       {props.scopeRoot !== undefined && <span className="commit-scope" title={props.scopeTooltip ?? props.scopeRoot}>{props.scopeRoot}</span>}
       {hasExternals && <span className="commit-groups-note" title={groupNote}>
         {props.separateMessages ? `${groupCount} ${groupCount === 1 ? "repository" : "repositories"} · separate commits` : "One message · separate commits"}
@@ -389,7 +428,8 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
               <summary className="commit-group-message-summary">
                 {repo.open ? <span className="commit-group-message-title">Commit message</span>
                   : <span className="commit-group-message-preview" title={repo.value}>{preview || `${repo.expectedPrefix} (empty)`}</span>}
-                <span className="commit-group-message-source">Source: {repo.source}</span>
+                <span className="commit-group-message-source" data-message-source={repo.source}>
+                  {CommitMessageProvenance.labelOf(repo.source, repo.messageAt)}</span>
                 <span className="commit-group-message-action">{repo.open ? "Hide" : "Edit"}</span>
               </summary>
               <div className="commit-group-message-body">

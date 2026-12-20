@@ -75,6 +75,22 @@
   color: var(--color-attention);
 }
 
+.jamat-session-toolbar__button--waiting {
+  color: var(--color-accent);
+  background: var(--color-accent-tint);
+  border-color: var(--color-accent-border);
+}
+
+.jamat-session-toolbar__button--waiting-degraded {
+  color: var(--color-warn);
+  background: var(--color-danger-tint);
+  border-color: var(--color-danger-border);
+}
+
+.jamat-session-toolbar__wait-error {
+  color: var(--color-warn);
+}
+
 .jamat-session-toolbar__button--icon {
   padding: 0 var(--space-1);
 }

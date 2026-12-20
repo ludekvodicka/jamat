@@ -1,4 +1,5 @@
 import type {
+  AutomationState,
   SessionActivity,
   SessionInfo,
   SessionOperation,
@@ -13,6 +14,8 @@ import type {
   SessionWorktreeKind,
   SvnFinishPhase,
   SvnFinishResult,
+  WorktreeCardChip,
+  WorktreeCardWho,
 } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 
 /**
@@ -29,6 +32,8 @@ export type SessionGlyph =
   | "idle"
   /** Idle, with a Jamat service of this session still running. */
   | "idle-shells"
+  /** Idle while a linked session it started is still live: its turn is over and it waits for that one. */
+  | "awaitingSessions"
   | "unknown"
   | "shell"
   | "service"
@@ -55,6 +60,7 @@ export type SessionAction =
 export interface SessionLandingBadge {
   text: string
   title: string
+  behind?: number | null
 }
 
 /** An UPDATE of a main copy that runs, or waits for the person; the title says which stage or why. */
@@ -102,12 +108,18 @@ export class SessionNodeState
     compacting?: SessionInfo["compacting"],
     shellsRunning?: SessionInfo["shellsRunning"],
     scriptId?: SessionScriptId,
+    waitsOnSessions?: boolean,
   ): SessionGlyph
   {
     if (life === "starting") return "starting"
     else if (life === "ended") return "ended"
     else if (life === "lost") return "lost"
-    else if (life === "live") return SessionNodeState.liveGlyphOf(kind, activity, activityDetail, compacting, shellsRunning, scriptId)
+    else if (life === "live")
+    {
+      const glyph = SessionNodeState.liveGlyphOf(kind, activity, activityDetail, compacting, shellsRunning, scriptId)
+      // A running service stays in the tooltip only: what the row says is that it waits for another session.
+      return (glyph === "idle" || glyph === "idle-shells") && waitsOnSessions === true ? "awaitingSessions" : glyph
+    }
     else
       throw new Error(`Unknown session life: ${JSON.stringify(life)}`)
   }
@@ -196,6 +208,18 @@ export class SessionNodeState
       text: `main copy: ${landing.local.path} ${landing.local.item}`,
       title: `The main copy ${landing.mainCopy} does not show ${newest} as landed. ${landing.local.summary}`,
     }
+    if (landing.pin !== undefined) return {
+      text: `main copy: ${landing.pin.mount} pinned r${landing.pin.pinned}`,
+      title: `The main copy ${landing.mainCopy} pins ${landing.pin.mount} at r${landing.pin.pinned} (published r${landing.pin.published}). Choose Accept as landed to accept it.`,
+    }
+    if (landing.sparse !== undefined) return {
+      text: `main copy: ${landing.sparse} sparse`,
+      title: `The main copy ${landing.mainCopy} holds ${landing.sparse} sparse or switched. Choose Accept as landed to accept it.`,
+    }
+    if (landing.provenAt !== undefined) return {
+      text: `published ${newest}`,
+      title: `Published ${newest}; in the main copy ${landing.mainCopy}. Choose Close when done.`,
+    }
     const roots = landing.behindRoots ?? []
     const where = roots.map((root) => `${root.root === "." ? "root" : root.root} ${root.behind}`).join(", ")
     const externals = roots.some((root) => root.root !== ".")
@@ -204,7 +228,8 @@ export class SessionNodeState
       text: `main copy ${behind}`,
       title: `The main copy ${landing.mainCopy} does not hold ${newest} yet; it is ${landing.behind === null
         ? "an unknown number of revisions" : `${landing.behind} revision${landing.behind === 1 ? "" : "s"}`} behind HEAD${externals ? ` (${where})` : ""}. `
-        + "Update main copy brings them in; the row goes once the main copy holds them, whoever updates it.",
+        + "Update main copy brings them in; the row stays until you close it once the main copy holds them.",
+      behind: landing.behind,
     }
   }
 
@@ -341,34 +366,66 @@ export class SessionNodeState
     }
   }
 
+  /** Formats a `WorktreeCardChip` as `<WHO> · <state>` (D12); carries no live timer. */
+  static chipTextOf(chip: WorktreeCardChip): string
+  {
+    const who = chip.who
+    switch (who)
+    {
+      case "you": return `YOU · ${chip.state}`
+      case "jamat": return `JAMAT · ${chip.state}`
+      case "agent": return `AGENT · ${chip.state}`
+      case null: return chip.state
+      default: throw new Error(`Unknown card chip actor: ${JSON.stringify(who satisfies never)}`)
+    }
+  }
+
   /**
-   * `waiting`: a step waits for the person; otherwise the open sections run on by themselves. The row
-   * draws a short chip, `ready` or `actions`; the section's own badge and summary go to its tooltip.
+   * `waiting`: a step waits for the person; otherwise the open sections run on by themselves.
+   * When the active section carries a `WorktreeStateCard`, reads `card.chip` (`YOU · checks failed`,
+   * `JAMAT · syncing`); sections without a card keep `ready` or `actions` (D12).
    */
-  static actionsMarkOf(actions: SessionInfo["actions"]): { text: string; title: string; waiting: boolean } | null
+  static actionsMarkOf(actions: SessionInfo["actions"]): { text: string; title: string; waiting: boolean; who?: WorktreeCardWho | null; primary?: string } | null
   {
     const open = actions?.sections.filter((section) => section.open) ?? []
-    const waiting = open.findLast((section) => section.rounds.some((round) => round.steps.some((step) => step.state === "waits")))
+    const waiting = open.findLast((section) =>
+      section.card?.who === "you" || section.rounds.some((round) => round.steps.some((step) => step.state === "waits")))
     const section = waiting ?? open.at(-1)
     if (section === undefined) return null
+    if (section.card !== undefined)
+    {
+      const chip = section.card.chip
+      return {
+        text: SessionNodeState.chipTextOf(chip),
+        title: [section.card.title, section.card.happened].filter((part) => part !== "").join(": "),
+        waiting: chip.who === "you",
+        who: chip.who,
+        ...chip.primary === undefined ? {} : { primary: chip.primary },
+      }
+    }
     if (waiting === undefined) return { text: "actions", title: section.summary, waiting: false }
     return { text: "ready", title: [section.badge, section.summary].filter((part) => part !== "").join(": "), waiting: true }
   }
 
   /**
    * The primary directly executable action of the session's active Session actions section, or null.
-   * Actions with `requiresCommit` need the review screen's file selection and message, so they stay
-   * inside Session actions instead of executing directly from a tree row.
+   * A `jamat` or `agent` state card has no row button (D12). Actions with `requiresCommit` need
+   * the review screen's file selection and message, so they stay inside Session actions.
    */
   static primaryWorkflowActionOf(actions: SessionInfo["actions"]): { workflowId: string; action: SessionWorkflowAction } | null
   {
     if (actions === undefined) return null
     const open = actions.sections.filter((section) => section.open && SessionNodeState.holdsAction(section.kind))
     const waiting = open.findLast((section) =>
-      section.rounds.some((round) => round.steps.some((step) => step.state === "waits" || step.state === "failed")))
+      section.card?.who === "you" || section.rounds.some((round) => round.steps.some((step) => step.state === "waits" || step.state === "failed")))
     const active = waiting ?? open.at(-1)
     if (active !== undefined)
     {
+      if (active.card !== undefined)
+      {
+        if (active.card.who === "jamat" || active.card.who === "agent" || active.card.primary === null) return null
+        return active.card.primary.requiresCommit ? null : { workflowId: active.workflowId, action: active.card.primary }
+      }
       const primary = active.actions.find((action) => action.primary && !action.requiresCommit)
       return primary === undefined ? null : { workflowId: active.workflowId, action: primary }
     }
@@ -454,6 +511,21 @@ export class SessionNodeState
       throw new Error(`Unknown cleanup phase: ${JSON.stringify(phase satisfies never)}`)
   }
 
+  /**
+   * The sessions a live child keeps waiting: the one it is linked under and the one that started it.
+   * A script run and an ended child keep nobody waiting.
+   */
+  static waitedForBy(session: Pick<SessionInfo, "sessionId" | "life" | "script" | "parent" | "source">): ReadonlySet<string>
+  {
+    const parents = new Set<string>()
+    if (session.script !== undefined || !SessionNodeState.isLive(session.life)) return parents
+    if (session.parent !== undefined && session.parent.sessionId !== session.sessionId)
+      parents.add(session.parent.sessionId)
+    if (session.source?.caller !== undefined && session.source.caller !== null && session.source.caller !== session.sessionId)
+      parents.add(session.source.caller)
+    return parents
+  }
+
   /** Counted by the project rows, so `starting` counts: it is a session on its way, not an absence. */
   static isLive(life: SessionInfo["life"]): boolean
   {
@@ -474,6 +546,12 @@ export class SessionNodeState
    * Idle over running shells is an empty ring: the session waits for the person like idle, and the
    * ring says something of its own still runs. Its unseen mark is idle's filled square, because a
    * filled ring is `working`.
+   *
+   * Idle while waiting for linked sessions is idle's square with a short link to a dot, in idle's
+   * colour. An unread result fills the square like any idle square and keeps the link, so the row
+   * still says it waits for its children.
+   * Rejected on 2026-12-15: a colour of its own (violet), a check inside (the session is not done)
+   * and a dotted frame (no visible difference at 6 px).
    */
   static characterOf(glyph: SessionGlyph, marked: boolean): string
   {
@@ -484,6 +562,7 @@ export class SessionNodeState
     else if (glyph === "waiting") return "◆"
     else if (glyph === "idle") return marked ? "■" : "□"
     else if (glyph === "idle-shells") return marked ? "■" : "○"
+    else if (glyph === "awaitingSessions") return marked ? "▣" : "⧉"
     else if (glyph === "unknown") return "?"
     else if (glyph === "shell") return "❯"
     else if (glyph === "service") return "◈"
@@ -513,11 +592,24 @@ export class SessionNodeState
     else if (glyph === "waiting") return "attention"
     else if (glyph === "idle") return "idle"
     else if (glyph === "idle-shells") return marked ? "idle" : "ok"
+    else if (glyph === "awaitingSessions") return "idle"
     else if (glyph === "ended") return marked ? "accent" : "muted"
     else if (glyph === "working" || glyph === "background" || glyph === "compacting" || glyph === "service") return "ok"
     else if (glyph === "starting") return "accent"
     else if (glyph === "shell" || glyph === "unknown") return "muted"
     else throw new Error(`Unknown session glyph: ${JSON.stringify(glyph satisfies never)}`)
+  }
+
+  /**
+   * The tree row's paint: `paintOf`, except that an empty idle square of a session its bot marked
+   * `blocked` takes the blocked chip's colour (`--automation-blocked` is `--color-danger`). The
+   * session waits for a person, and blue would say it merely rests. An unread result keeps idle's
+   * filled blue square.
+   */
+  static rowPaintOf(glyph: SessionGlyph, marked: boolean, automationState: AutomationState | null): SessionPaint
+  {
+    const blocked = automationState === "blocked" && !marked && (glyph === "idle" || glyph === "awaitingSessions")
+    return blocked ? "danger" : SessionNodeState.paintOf(glyph, marked)
   }
 
   /** A script run drawn as a row of its own history: its outcome as one character. */
@@ -553,6 +645,7 @@ export class SessionNodeState
     {
       if (glyph === "background") return "background work"
       else if (glyph === "idle-shells") return "idle - service running"
+      else if (glyph === "awaitingSessions") return "idle - waiting for linked sessions"
       else if (glyph === "compacting") return "compacting context"
       else if (glyph === "starting" || glyph === "working" || glyph === "waiting"
         || glyph === "idle" || glyph === "unknown" || glyph === "shell"
@@ -563,6 +656,7 @@ export class SessionNodeState
     else if (glyph === "lost") return "lost - not seen since it was lost"
     else if (glyph === "background") return "background work - previous result not seen"
     else if (glyph === "idle-shells") return "idle - service running - not seen since the turn finished"
+    else if (glyph === "awaitingSessions") return "idle - waiting for linked sessions - not seen since the turn finished"
     else if (glyph === "compacting") return "compacting context - previous result not seen"
     else if (glyph === "starting" || glyph === "working" || glyph === "waiting"
       || glyph === "idle" || glyph === "unknown" || glyph === "shell" || glyph === "service")

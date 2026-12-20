@@ -10,10 +10,11 @@ export type SessionStepRead =
 
 /**
  * The phases of a worktree removal that a step names, in their order: the wait for the operation
- * queue, letting go of this client's own reads below the worktree, the rename aside, the count of
- * the files, their deletion and the tombstone on the record.
+ * queue, stopping listed holder processes on the person's click, stopping processes running from
+ * the worktree, the rename aside, looking up programs holding the worktree when refused, the count
+ * of the files, their deletion and the tombstone on the record.
  */
-export type SessionStepRemovalPhase = 'queue' | 'rename' | 'count' | 'delete' | 'tombstone'
+export type SessionStepRemovalPhase = 'queue' | 'stop-holders' | 'processes' | 'rename' | 'holders' | 'count' | 'delete' | 'tombstone'
 
 /** A file the removal waits for: its error code, its holders when Windows named them, and the try of how many. */
 export interface SessionStepHeld {
@@ -133,7 +134,10 @@ export class SessionStepWords {
     const resumed = facts.resumed === true
     switch (phase) {
       case 'queue': return { text: 'Waiting for other operations', detail: facts.path }
+      case 'stop-holders': return { text: 'Stopping the programs holding the worktree', detail: facts.path }
+      case 'processes': return { text: 'Stopping processes running from the worktree', detail: facts.path }
       case 'rename': return { text: resumed ? 'Resuming the interrupted removal' : 'Moving the worktree aside', detail: `${facts.path}.deleting` }
+      case 'holders': return { text: 'Looking for the programs holding the worktree', detail: facts.path }
       case 'count':
         return {
           text: resumed ? 'Counting the files left to delete' : 'Counting the files to delete',

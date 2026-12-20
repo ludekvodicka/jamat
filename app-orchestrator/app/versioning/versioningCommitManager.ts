@@ -24,6 +24,7 @@ import { FileChangesLimits } from '../../../lib-orchestrator/fileChangesManager/
 import type { TortoiseCommitDialog } from '../../../lib-orchestrator/shared/tortoiseCommitDialog'
 import type { SvnCommitManager } from '../../../lib-orchestrator/svn/svnCommitManager'
 import { VersioningCommitLimits, VersioningCommitMessage, VersioningCommitPaths, VersioningCommitReceipts, VersioningRevert } from '../../../lib-orchestrator/versioning/versioningCommit'
+import { VersioningDraftIdentities, type VersioningDraftIdentity } from '../../../lib-orchestrator/versioning/versioningDraftIdentity'
 import type { ReviewInteraction, ReviewInteractionAccess } from './reviewInteractionAccess'
 import type { VersioningReviewDecision, VersioningReviewEdit, VersioningReviewEditResult, VersioningCommitPath, VersioningRevertRequest, VersioningRevertResult, VersioningTortoiseResult } from '../../../lib-orchestrator/versioning/versioningCommit'
 import type { VersioningCommitDraftDto, VersioningCommitOpenResult, VersioningCommitOpenSessions, VersioningCommitRunRequest, VersioningCommitRunResult } from '../../../lib-orchestrator/versioning/versioningCommit'
@@ -120,6 +121,8 @@ export class VersioningCommitManager {
   private readonly running = new Set<string>()
   private readonly pendingDecisions = new Map<string, { payload: string; result: Promise<VersioningCommitRunResult> }>()
   private readonly saved = new Map<string, VersioningReviewRecord>()
+  /** Last failed `commit propose` detail per `(sessionId, scopeRoot)` so the review shows "No proposal yet: <reason>" (WS-REV-03, M3-8). */
+  private readonly proposalFailures = new Map<string, string>()
   private readonly epoch = randomUUID()
   private revision = 0
   private openSessionsRevision = 0
@@ -137,7 +140,7 @@ export class VersioningCommitManager {
       const draft: Draft = { ...record, dto, owners: new Set(), fileReviews: new Map(),
         ...(record.externalReview === 'running' ? { externalReview: 'closed' as const } : {}) }
       const completed = draft.dto.phase.kind === 'done' || draft.dto.phase.kind === 'cancelled'
-      if (completed) {
+      if (completed && !this.keepUnSlimmed(draft)) {
         delete draft.targets
         draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
       }
@@ -157,7 +160,7 @@ export class VersioningCommitManager {
   }
 
   async prepare(sessionId: string, vcs: FileChangesVcsId, scope: string | null, proposal: string | null,
-    paths?: readonly VersioningCommitPath[], options: { fresh?: true; reviewOnly?: true; wakeOnClose?: true } = {}): Promise<VersioningCommitOpenResult> {
+    paths?: readonly VersioningCommitPath[], options: { fresh?: true; reviewOnly?: true; wakeOnClose?: true; identity?: VersioningDraftIdentity } = {}): Promise<VersioningCommitOpenResult> {
     if (vcs !== 'svn' && vcs !== 'git') throw new Error(`Unknown commit VCS: ${JSON.stringify(vcs)}`)
     const proposed = proposal === null ? null : VersioningCommitMessage.normalize(proposal)
     if (proposed !== null && proposed.length > VersioningCommitLimits.messageMaxCharactersConst)
@@ -186,7 +189,11 @@ export class VersioningCommitManager {
     const selected = [...requests.values()].sort((left, right) => left.path < right.path ? -1 : left.path > right.path ? 1 : 0)
     const requestedKey = VersioningCommitManager.keyOf(selected.map(({ path, nodeOnly, checked }) =>
       !checked ? { path, depth: 'infinity', checked: false } : nodeOnly ? { path, depth: 'empty' } : path))
-    const retained = [...this.drafts.values()].find((draft) => draft.dto.sessionId === sessionId && draft.dto.vcs === vcs
+    // A scope request has the key of a selection of that one directory: a draft once read with the
+    // main copy as its scope then took every later Finish review of the worktree (224, 2026-12-16).
+    const retained = paths === undefined ? undefined : [...this.drafts.values()].find((draft) => draft.dto.sessionId === sessionId && draft.dto.vcs === vcs
+      && draft.dto.stale !== true
+      && (options.identity === undefined || VersioningDraftIdentities.same(draft.dto.identity, options.identity))
       && draft.dto.paths !== undefined && VersioningCommitManager.keyOf(draft.dto.paths) === requestedKey)
     const targets: NonNullable<Draft['targets']> = retained?.targets ?? await Promise.all(selected.map(async ({ path, nodeOnly, checked }) => {
       const directory = await lstat(path).then((stat) => stat.isDirectory()).catch(() => false)
@@ -211,10 +218,26 @@ export class VersioningCommitManager {
     const restricted = targets.length !== 1 || !targets[0].recursive || targets[0].checked === false
       || PathCompare.comparable(targets[0].path) !== PathCompare.comparable(requested)
     const selectedPaths = restricted ? normalized : undefined
-    const matching = [...this.drafts.values()].find((draft) => draft.dto.sessionId === sessionId && draft.dto.vcs === vcs
+    const expectedIdentity = options.identity ?? (options.reviewOnly === true ? this.deps.workflow?.identity?.(sessionId, vcs, requested) : undefined)
+    const candidates = [...this.drafts.values()].filter((draft) => draft.dto.sessionId === sessionId && draft.dto.vcs === vcs
       && PathCompare.comparable(draft.dto.scopeRoot) === PathCompare.comparable(requested)
       && (draft.dto.paths === undefined ? null : VersioningCommitManager.keyOf(draft.dto.paths))
         === (selectedPaths === undefined ? null : VersioningCommitManager.keyOf(selectedPaths)))
+    let matching: Draft | undefined
+    if (expectedIdentity !== undefined) {
+      for (const candidate of candidates) {
+        if (candidate.dto.stale === true) continue
+        if (VersioningDraftIdentities.same(candidate.dto.identity, expectedIdentity)) {
+          matching = candidate
+        } else {
+          // A mismatched or legacy (unidentified) draft never attaches to a Finish review; mark it stale (D15).
+          candidate.dto.stale = true
+          this.bump(candidate)
+        }
+      }
+    } else {
+      matching = candidates.find((candidate) => candidate.dto.stale !== true)
+    }
     const existing = matching !== undefined && (matching.dto.phase.kind === 'cancelled' || (options.fresh === true && VersioningCommitManager.ended(matching))) ? undefined : matching
     // Its pane finds the draft gone and opens this scope again, which reaches the fresh draft.
     if (matching !== undefined && existing === undefined) this.close(matching)
@@ -223,8 +246,9 @@ export class VersioningCommitManager {
         draftId: this.deps.newId?.() ?? randomUUID(), epoch: this.epoch, sessionId, vcs, scopeRoot: requested,
         scopeTooltip: VersioningCommitManager.tooltipOf(requested, selectedPaths ?? null),
         ...(selectedPaths === undefined ? {} : { paths: selectedPaths }),
+        ...(expectedIdentity === undefined ? {} : { identity: expectedIdentity }),
         source: vcs, message: '', messageSource: 'unknown', messageAt: this.now(), editedByPerson: false, proposedByAgent: false,
-        ...this.deps.messages.read({ sessionId, vcs, scopeRoot: requested, paths: selectedPaths }),
+        ...this.deps.messages.read({ sessionId, vcs, scopeRoot: requested, paths: selectedPaths, identity: expectedIdentity }),
         phase: { kind: 'editing' }, revision: 0,
       },
       owners: new Set(), fileReviews: new Map(), cwd, lockRoot: PathCompare.comparable(detection.root), ...(restricted ? { targets } : {}),
@@ -288,15 +312,28 @@ export class VersioningCommitManager {
   }
 
   async propose(sessionId: string, directory: string, message: string, actions?: readonly unknown[], ending?: FinishEnding): Promise<VersioningCommitProposeResult> {
+    const recordFailure = async (code: Extract<VersioningCommitProposeResult, { ok: false }>['code'], detail: string, knownScope?: string): Promise<VersioningCommitProposeResult> => {
+      const targetRoot = knownScope ?? (await this.workingCopyOf(directory, 'svn'))?.scopeRoot ?? directory
+      this.proposalFailures.set(VersioningCommitManager.proposalKeyOf(sessionId, targetRoot), detail)
+      for (const draft of this.drafts.values()) {
+        if (draft.dto.sessionId !== sessionId || draft.dto.vcs !== 'svn' || VersioningCommitManager.ended(draft)) continue
+        if (PathCompare.comparable(draft.dto.scopeRoot) !== PathCompare.comparable(targetRoot)) continue
+        if (!draft.dto.message.trim()) {
+          draft.dto.proposalReason = detail
+          this.bump(draft)
+        }
+      }
+      return { ok: false, code, detail }
+    }
     const proposed = VersioningCommitMessage.normalize(message)
-    if (!proposed.trim()) return { ok: false, code: 'message-empty', detail: 'The proposed commit message is empty' }
+    if (!proposed.trim()) return recordFailure('message-empty', 'The proposed commit message is empty')
     if (proposed.length > VersioningCommitLimits.messageMaxCharactersConst)
-      return { ok: false, code: 'message-too-long', detail: `The commit message is limited to ${VersioningCommitLimits.messageMaxCharactersConst} characters` }
+      return recordFailure('message-too-long', `The commit message is limited to ${VersioningCommitLimits.messageMaxCharactersConst} characters`)
     const validated = actions === undefined ? undefined : this.deps.actions?.validate(actions)
       ?? { ok: false as const, detail: 'This client runs no commit actions' }
-    if (validated !== undefined && !validated.ok) return { ok: false, code: 'invalid-actions', detail: validated.detail }
+    if (validated !== undefined && !validated.ok) return recordFailure('invalid-actions', validated.detail)
     const workingCopy = await this.workingCopyOf(directory, 'svn')
-    if (workingCopy === null) return { ok: false, code: 'no-working-copy', detail: `${directory} is not inside an SVN working copy` }
+    if (workingCopy === null) return recordFailure('no-working-copy', `${directory} is not inside an SVN working copy`, directory)
     const scopeRoot = workingCopy.scopeRoot
     const scope = { sessionId, vcs: 'svn' as const, scopeRoot }
     const open = [...this.drafts.values()].find((draft) => draft.dto.sessionId === sessionId && draft.dto.vcs === 'svn'
@@ -318,12 +355,13 @@ export class VersioningCommitManager {
         + (validated === undefined ? '' : actionsKept ? '; its commit actions were kept' : '; its commit actions could not be kept') }
     }
     if (open?.dto.phase.kind === 'running' || finish?.dto.phase.kind === 'running')
-      return { ok: false, code: 'busy', detail: `A commit of ${scopeRoot} is running; propose again after it` }
+      return recordFailure('busy', `A commit of ${scopeRoot} is running; propose again after it`, scopeRoot)
     // The same rule Publish applies, answered while the worker can still correct it. Before the
     // Finish built its rows, the worktree root's own prefix stands in for its row (research 039 A3).
     const expected = row ?? await this.unreviewedPrefixOf(scopeRoot, workingCopy.detection)
     if (expected !== null && !SvnCommitMessageCheck.prefixed(proposed, expected.expectedPrefix))
-      return { ok: false, code: 'message-prefix', detail: `${expected.repositoryName}: message must start with ${expected.expectedPrefix}; the proposal was not stored` }
+      return recordFailure('message-prefix', `${expected.repositoryName}: message must start with ${expected.expectedPrefix}; the proposal was not stored`, scopeRoot)
+    this.proposalFailures.delete(VersioningCommitManager.proposalKeyOf(sessionId, scopeRoot))
     if (open === undefined) {
       if (!this.deps.messages.save({ ...scope, message: proposed, editedByPerson: false, proposedByAgent: true, messageSource: 'agent-proposal', messageAt: this.now() }))
         throw new Error('The commit message could not be saved')
@@ -334,6 +372,7 @@ export class VersioningCommitManager {
       open.dto.proposedByAgent = true
       open.dto.messageSource = 'agent-proposal'
       open.dto.messageAt = this.now()
+      delete open.dto.proposalReason
       if (!this.deps.messages.save(open.dto)) throw new Error('The commit message could not be saved')
     }
     if (validated !== undefined && !this.deps.messages.setActions(sessionId, scopeRoot, validated.actions.map((action) => ({ action, checked: true }))))
@@ -435,9 +474,12 @@ export class VersioningCommitManager {
    * climb past that answer to the working copy that will version it.
    */
   private async workingCopyOf(start: string, vcs: FileChangesVcsId): Promise<{ scopeRoot: string; detection: FileChangesVcsDetection } | null> {
+    // A worktree is its own working copy: a failed read there must not fall through to the main copy around it.
+    const worktree = await this.deps.sessions.worktreeAt(start)
     let scopeRoot = start
     let detection = await this.deps.vcsStatus.detect(scopeRoot, vcs)
     while (detection?.id !== vcs && dirname(scopeRoot) !== scopeRoot) {
+      if (worktree !== null && PathCompare.comparable(scopeRoot) === PathCompare.comparable(worktree.path)) return null
       scopeRoot = dirname(scopeRoot)
       detection = await this.deps.vcsStatus.detect(scopeRoot, vcs)
     }
@@ -552,11 +594,24 @@ export class VersioningCommitManager {
   }
 
   openReview(sessionId: string, reviewId: string, ownerId: string): VersioningCommitOpenResult {
-    const draft = this.drafts.get(reviewId) ?? this.closed.get(reviewId)?.draft
+    let draft = this.drafts.get(reviewId) ?? this.closed.get(reviewId)?.draft
+    if (draft === undefined && reviewId === 'latest') {
+      const candidates = [...this.drafts.values(), ...[...this.closed.values()].map((entry) => entry.draft)]
+        .filter((candidate) => candidate.dto.sessionId === sessionId && candidate.dto.phase.kind === 'done')
+        .sort((left, right) => {
+          const leftWorkflow = left.dto.workflow !== undefined ? 1 : 0
+          const rightWorkflow = right.dto.workflow !== undefined ? 1 : 0
+          if (leftWorkflow !== rightWorkflow) return rightWorkflow - leftWorkflow
+          const leftAt = left.dto.phase.kind === 'done' ? left.dto.phase.finishedAt : 0
+          const rightAt = right.dto.phase.kind === 'done' ? right.dto.phase.finishedAt : 0
+          return rightAt - leftAt
+        })
+      draft = candidates[0]
+    }
     if (!draft || draft.dto.sessionId !== sessionId)
       return { ok: false, code: 'unknown-session', detail: 'The review does not belong to this source session or has expired' }
     draft.owners.add(ownerId)
-    return { ok: true, value: { draftId: reviewId, scopeRoot: draft.dto.scopeRoot, paths: draft.dto.paths,
+    return { ok: true, value: { draftId: draft.dto.draftId, scopeRoot: draft.dto.scopeRoot, paths: draft.dto.paths,
       title: `Commit ${draft.dto.vcs.toUpperCase()}` }, messageApplied: false }
   }
 
@@ -572,10 +627,11 @@ export class VersioningCommitManager {
     return draft === undefined || !draft.owners.has(ownerId) ? null : this.dtoOf(draft)
   }
 
-  async openWorkflow(sessionId: string, vcs: 'svn' | 'git', scopeRoot: string, ownerId: string): Promise<VersioningCommitOpenResult> {
+  async openWorkflow(sessionId: string, vcs: 'svn' | 'git', scopeRoot: string, ownerId: string, identity?: VersioningDraftIdentity): Promise<VersioningCommitOpenResult> {
     if (!this.deps.workflow?.offers(sessionId, vcs, scopeRoot))
       return { ok: false, code: 'outside-session', detail: 'This scope is not offered by the source session Finish' }
-    const result = await this.prepare(sessionId, vcs, scopeRoot, null, undefined, { reviewOnly: true })
+    const resolvedIdentity = identity ?? this.deps.workflow.identity?.(sessionId, vcs, scopeRoot)
+    const result = await this.prepare(sessionId, vcs, scopeRoot, null, undefined, { reviewOnly: true, ...(resolvedIdentity === undefined ? {} : { identity: resolvedIdentity }) })
     if (result.ok) this.attach(result.value.draftId, ownerId)
     return result
   }
@@ -803,6 +859,7 @@ export class VersioningCommitManager {
    * A shown draft follows its Finish here too: the approval answers before the Finish publishes.
    */
   private settleWorkflows(): void {
+    const slimmedIds: string[] = []
     for (const draft of [...this.drafts.values()]) {
       if (this.running.has(draft.lockRoot)) continue
       if (draft.dto.workflow === undefined) {
@@ -810,9 +867,41 @@ export class VersioningCommitManager {
         continue
       }
       this.refreshWorkflow(draft)
+      if (draft.dto.phase.kind === 'done' && !this.keepUnSlimmed(draft) && draft.dto.selection !== undefined) {
+        delete draft.targets
+        draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
+        slimmedIds.push(draft.dto.draftId)
+      }
       if (draft.owners.size !== 0) continue
       if (draft.dto.phase.kind === 'done' || draft.dto.workflow !== undefined && this.deps.workflow?.abandoned?.(draft.dto) === true) this.close(draft)
     }
+    for (const { draft } of this.closed.values()) {
+      if (draft.dto.workflow !== undefined && draft.dto.phase.kind === 'done' && !this.keepUnSlimmed(draft) && draft.dto.selection !== undefined) {
+        delete draft.targets
+        draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
+        slimmedIds.push(draft.dto.draftId)
+      }
+    }
+    if (slimmedIds.length > 0) this.persist(slimmedIds)
+  }
+
+  /** Slims completed workflow reviews for a session once the person closes its landed row (D23, U47). */
+  closeSessionReviews(sessionId: string): void {
+    const slimmedIds: string[] = []
+    for (const draft of [...this.drafts.values(), ...[...this.closed.values()].map((entry) => entry.draft)]) {
+      if (draft.dto.sessionId !== sessionId || draft.dto.workflow === undefined || draft.dto.phase.kind !== 'done') continue
+      delete draft.targets
+      if (draft.dto.selection !== undefined) {
+        draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
+        slimmedIds.push(draft.dto.draftId)
+      }
+    }
+    if (slimmedIds.length > 0) this.persist(slimmedIds)
+  }
+
+  /** Workflow reviews stay unslimmed while the proven landed row remains open so Open review (read only) can read them (D23, U47). */
+  private keepUnSlimmed(draft: Draft): boolean {
+    return draft.dto.workflow !== undefined && draft.dto.phase.kind === 'done' && !this.orphaned(draft)
   }
 
   private orphaned(draft: Draft): boolean {
@@ -979,6 +1068,8 @@ export class VersioningCommitManager {
       } finally { this.running.delete(draft.lockRoot) }
     }
     if (workflow && (!claim || !this.deps.workflow)) return { ok: false, code: 'forbidden', detail: 'Finish requires an admitted source review' }
+    if (workflow !== undefined && draft.dto.stale === true)
+      return { ok: false, code: 'review-stale', detail: 'This review is stale. Reload review before publishing.' }
     if (typeof request.message !== 'string' || request.message.length > VersioningCommitLimits.messageMaxCharactersConst)
       return { ok: false, code: 'message-too-long', detail: `The commit message is limited to ${VersioningCommitLimits.messageMaxCharactersConst} characters` }
     const message = VersioningCommitMessage.normalize(request.message)
@@ -996,7 +1087,8 @@ export class VersioningCommitManager {
       return { ok: false, code: 'invalid-target', detail: 'Invalid external selection' }
     if (draft.rejectedSnapshotId === request.snapshotId)
       return { ok: false, code: 'invalid-target', detail: 'This commit attempt changed the working copy; reload the file list', reloadRequired: true }
-    if (claim && (!draft.dto.selection || JSON.stringify([...draft.dto.selection.paths].sort()) !== JSON.stringify(snapshot.entries.filter((entry) => request.fileIds.includes(entry.fileId)).map((entry) => entry.path).sort())))
+    const requestFileIds = new Set(request.fileIds)
+    if (claim && (!draft.dto.selection || JSON.stringify([...draft.dto.selection.paths].sort()) !== JSON.stringify(snapshot.entries.filter((entry) => requestFileIds.has(entry.fileId)).map((entry) => entry.path).sort())))
       return { ok: false, code: 'stale', detail: 'Save and review the selected source files before approving' }
     const targets = workflow && request.fileIds.length === 0 && snapshot.entries.length === 0 && snapshot.warnings.length === 0
       ? { ok: true as const, value: [] as CommitTarget[] }
@@ -1058,6 +1150,14 @@ export class VersioningCommitManager {
       if (this.owned(ownerId, request.draftId) !== draft)
         return { ok: false, code: 'unknown-draft', detail: 'The commit dialog closed before the commit started' }
       if (workflow) {
+        if (draft.dto.stale === true)
+          return { ok: false, code: 'review-stale', detail: 'This review is stale. Reload review before publishing.' }
+        const liveIdentity = this.deps.workflow?.identity?.(draft.dto.sessionId, draft.dto.vcs, draft.dto.scopeRoot)
+        if (liveIdentity !== undefined && !VersioningDraftIdentities.same(draft.dto.identity, liveIdentity)) {
+          draft.dto.stale = true
+          this.bump(draft)
+          return { ok: false, code: 'review-stale', detail: 'This review no longer matches the running Finish. Reload review before publishing.' }
+        }
         const refusal = this.deps.workflow!.check(draft.dto, workflow)
         if (refusal) return { ok: false, code: 'stale', detail: refusal }
         if (targets.value.some((target) => target.fingerprint === undefined))
@@ -1566,7 +1666,7 @@ export class VersioningCommitManager {
   private toRecord(draft: Draft): VersioningReviewRecord {
     const { dto, cwd, lockRoot, targets, committedPaths, externalReview, rejectedSnapshotId, decisions, wake, failure } = draft
     const completed = dto.phase.kind === 'done' || dto.phase.kind === 'cancelled'
-    const recordDto = completed ? VersioningCommitManager.slimCompletedDto(dto) : dto
+    const recordDto = completed && !this.keepUnSlimmed(draft) ? VersioningCommitManager.slimCompletedDto(dto) : dto
     const deduplicateCommitted = dto.phase.kind === 'done' && dto.vcs === 'svn' && dto.published !== undefined
       && committedPaths !== undefined
     return {
@@ -1620,9 +1720,25 @@ export class VersioningCommitManager {
     for (const [id, record] of built)
       this.saved.set(id, record)
   }
+  private static proposalKeyOf(sessionId: string, scopeRoot: string): string {
+    return `${sessionId}\n${PathCompare.comparable(scopeRoot)}`
+  }
+
   private dtoOf(draft: Draft): VersioningCommitDraftDto {
     this.refreshWorkflow(draft)
-    return { ...structuredClone(draft.dto), repositories: this.repositoriesOf(draft)?.map((row) => ({ ...row, findings: SvnCommitMessageCheck.info(row.message, row.source) })), messageFindings: SvnCommitMessageCheck.info(draft.dto.message, draft.dto.messageSource ?? 'unknown'), ...(this.deps.externalDiffAvailable ? { externalDiffAvailable: this.deps.externalDiffAvailable() } : {}) }
+    const cloned = structuredClone(draft.dto)
+    const emptyMessage = !cloned.message.trim()
+    const proposalReason = emptyMessage
+      ? (cloned.proposalReason
+        ?? this.proposalFailures.get(VersioningCommitManager.proposalKeyOf(cloned.sessionId, cloned.scopeRoot))
+        ?? this.deps.workflow?.proposalReason?.(cloned))
+      : undefined
+    if (proposalReason === undefined) delete cloned.proposalReason
+    else cloned.proposalReason = proposalReason
+    const changedBy = this.deps.workflow?.changedBy?.(cloned)
+    if (changedBy !== undefined && Object.keys(changedBy).length > 0) cloned.changedBy = changedBy
+    else delete cloned.changedBy
+    return { ...cloned, repositories: this.repositoriesOf(draft)?.map((row) => ({ ...row, findings: SvnCommitMessageCheck.info(row.message, row.source) })), messageFindings: SvnCommitMessageCheck.info(draft.dto.message, draft.dto.messageSource ?? 'unknown'), ...(this.deps.externalDiffAvailable ? { externalDiffAvailable: this.deps.externalDiffAvailable() } : {}) }
   }
 
   /** The review's rows with the message of `root` replaced. A repository this review leaves out keeps its saved text for the review that shows it again. */
@@ -1702,7 +1818,7 @@ export class VersioningCommitManager {
   private bump(draft: Draft, options?: { persist?: boolean }): void {
     if (draft.externalReview === undefined) delete draft.dto.externalReview
     else draft.dto.externalReview = draft.externalReview
-    if (draft.dto.phase.kind === 'done' || draft.dto.phase.kind === 'cancelled') {
+    if ((draft.dto.phase.kind === 'done' || draft.dto.phase.kind === 'cancelled') && !this.keepUnSlimmed(draft)) {
       delete draft.targets
       draft.dto = VersioningCommitManager.slimCompletedDto(draft.dto)
     }

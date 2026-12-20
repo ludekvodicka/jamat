@@ -49,6 +49,11 @@
 .jamat-context-menu__more {
   color: var(--color-text-4);
 }
+.jamat-context-menu__shortcut {
+  flex: none;
+  margin-left: var(--space-4);
+  color: var(--color-text-4);
+}
 .jamat-context-menu__check {
   width: 1em;
   flex: none;

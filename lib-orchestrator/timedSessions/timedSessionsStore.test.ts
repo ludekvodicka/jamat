@@ -1,4 +1,4 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -104,5 +104,68 @@ describe('TimedSessionsStore', () => {
     await store.compact()
     const compacted = await store.readHistory({ limit: 600 })
     expect(compacted).toHaveLength(TimedSessionsStore.maxHistoryEntriesConst)
+  })
+
+  it('folds append-only auto-closed lines onto their run, bounds notes, preserves old lines and compacts cleanly', async () => {
+    const dir = await makeDir()
+    const nowMs = Date.parse('2026-12-14T12:00:00.000Z')
+    const store = new TimedSessionsStore({ directory: dir, report: () => undefined, now: () => nowMs })
+
+    // Old single-line entry without autoClosed still reads cleanly alongside folded entries.
+    const oldRun = makeRun(1, { runId: 'run-old-format', at: '2026-12-14T07:00:00.000Z' })
+    const closedRun = makeRun(2, { runId: 'run-closed', at: '2026-12-14T08:00:00.000Z' })
+    const blankNoteRun = makeRun(3, { runId: 'run-blank-note', at: '2026-12-14T09:00:00.000Z' })
+    await store.appendRun(oldRun)
+    await store.appendRun(closedRun)
+    await store.appendRun(blankNoteRun)
+
+    const longNote = `  ${'A'.repeat(TimedSessionsStore.maxAutoCloseNoteCharactersConst + 250)}  `
+    await store.appendRunAutoClose({
+      runId: 'run-closed',
+      scheduleId: 'sched-1',
+      at: '2026-12-14T08:04:00.000Z',
+      note: longNote,
+    })
+    await store.appendRunAutoClose({
+      runId: 'run-blank-note',
+      scheduleId: 'sched-1',
+      at: '2026-12-14T09:03:00.000Z',
+      note: '   ',
+    })
+    // Orphan auto-closed line with no matching launch line must be ignored and dropped on compaction.
+    await store.appendRunAutoClose({
+      runId: 'run-orphan',
+      scheduleId: 'sched-1',
+      at: '2026-12-14T09:05:00.000Z',
+      note: 'Orphan',
+    })
+
+    const rawBefore = (await readFile(join(dir, 'history.jsonl'), 'utf8')).trim().split('\n')
+    expect(rawBefore).toHaveLength(6)
+    expect('autoClosed' in JSON.parse(rawBefore[1]!)).toBe(false)
+    expect(JSON.parse(rawBefore[3]!)).toMatchObject({ kind: 'auto-closed', runId: 'run-closed' })
+
+    const folded = await store.readHistory()
+    expect(folded.map((entry) => entry.runId)).toEqual(['run-blank-note', 'run-closed', 'run-old-format'])
+    expect(folded[0]?.autoClosed).toEqual({ at: '2026-12-14T09:03:00.000Z' })
+    expect(folded[1]?.autoClosed?.at).toBe('2026-12-14T08:04:00.000Z')
+    expect(folded[1]?.autoClosed?.note?.length).toBe(TimedSessionsStore.maxAutoCloseNoteCharactersConst)
+    expect(folded[1]?.autoClosed?.note?.endsWith('…')).toBe(true)
+    expect(folded[2]?.autoClosed).toBeUndefined()
+
+    await store.compact()
+    const rawAfter = (await readFile(join(dir, 'history.jsonl'), 'utf8')).trim().split('\n')
+    // 3 start lines + 2 auto-closed lines; orphan line removed.
+    expect(rawAfter).toHaveLength(5)
+    expect(await store.readHistory()).toEqual(folded)
+
+    // Verify state.json strips any autoClosed field so older builds never reject state.json.
+    await store.updateState((state) => {
+      state.schedules['sched-1'] = { lastFiredSlot: '2026-12-14T08:00', lastRun: folded[1]! }
+    })
+    const diskState = JSON.parse(await readFile(join(dir, 'state.json'), 'utf8')) as {
+      schedules: Record<string, { lastRun: Record<string, unknown> }>
+    }
+    expect('autoClosed' in diskState.schedules['sched-1']!.lastRun).toBe(false)
   })
 })

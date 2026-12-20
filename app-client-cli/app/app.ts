@@ -124,7 +124,20 @@ type AppClientCliPlan =
   | { kind: 'local'; request: RemoteControlLocalRequestUnion }
   | { kind: 'events'; afterRevision?: number }
   | { kind: 'operation'; request: RemoteControlRequest<'system.operations'>; name: string }
-  | { kind: 'call'; operation: string; body: unknown; requestId: string; operationId: string | null }
+  | {
+      kind: 'call'
+      operation: string
+      body: unknown
+      requestId: string
+      operationId: string | null
+      requiredFields?: readonly { option: string; field: string }[]
+      /** Fields silently omitted when an older controller's inputSchema does not declare them. */
+      optionalFields?: readonly string[]
+      /** Adds a fallback `wake` status to a successful answer when an older controller omitted it. */
+      fallbackWake?: { registered: false; reason: string }
+      /** Resolves a local session selector (`--number` / `--working-directory`) to `body.sessionId`. */
+      resolveSessionId?: { selector: RemoteControlSessionSelector; workingDirectory: string | null }
+    }
   | TimedSessionsCliPlan
 
 interface CommitPlan {
@@ -295,8 +308,16 @@ export class AppClientCli {
         const worktree = answered === null || remoteEndpointId !== null ? answered
           : WorktreeActionLines.annotate(answered, SelfSession.of(this.deps.env)?.sessionId ?? null)
         const view = JsonShape.record(worktree?.worktreeView)
+        const joinedMessage = worktree === null ? null : WorktreeActionLines.joinedMessageOf(worktree)
         this.write(worktree === null ? response
-          : { ...response, value: typeof view?.summary === 'string' ? { ...worktree, lifecycle: view.summary } : worktree })
+          : {
+            ...response,
+            value: {
+              ...worktree,
+              ...typeof view?.summary === 'string' ? { lifecycle: view.summary } : {},
+              ...joinedMessage === null ? {} : { message: joinedMessage },
+            },
+          })
         return AppClientCli.exitCode(response.ok ? null : response.error.code)
       } else if (plan.kind === 'local') {
         const response = await client.executeLocal(plan.request)
@@ -316,19 +337,65 @@ export class AppClientCli {
         if (!catalog.ok) return this.finishFailure(plan, catalog.error)
         const operation = plan.operation
         const entry = catalog.value.find((candidate) => candidate.name === operation)
-        if (entry === undefined)
+        if (entry === undefined) {
+          const missing = plan.requiredFields?.[0]
+          if (missing !== undefined)
+            return this.finishFailure(plan, {
+              code: 'unavailable',
+              detail: `${missing.option} needs ${plan.operation}.${missing.field}, which this AppClientUI does not expose; update AppJamatV3`,
+            })
           return this.finishFailure(plan, { code: 'not-found', detail: `No operation ${JSON.stringify(plan.operation)}` })
+        }
+        const properties = JsonShape.record(JsonShape.record(entry.inputSchema)?.properties)
+        if (plan.requiredFields !== undefined) {
+          const missing = plan.requiredFields.find((needed) => properties === null || !Object.hasOwn(properties, needed.field))
+          if (missing !== undefined)
+            return this.finishFailure(plan, {
+              code: 'unavailable',
+              detail: `${missing.option} needs ${plan.operation}.${missing.field}, which this AppClientUI does not expose; update AppJamatV3`,
+            })
+        }
         if (entry.kind === 'read' && plan.operationId !== null)
           return this.finishFailure(plan, { code: 'invalid-request', detail: `${plan.operation} reads; --operation-id is for a write` })
+        let body = plan.body
+        if (plan.resolveSessionId !== undefined && JsonShape.isRecord(body)) {
+          const { selector, workingDirectory } = plan.resolveSessionId
+          if (selector.kind === 'sessionId') body = { ...body, sessionId: selector.sessionId }
+          else {
+            const resolver = new SessionSelectorResolver({
+              list: async () => {
+                const listRequest = this.request('sessions.list', {}, this.deps.requestId())
+                const response = await client.execute(listRequest)
+                return response.ok
+                  ? { ok: true, value: response.value }
+                  : { ok: false, error: response.error }
+              },
+            })
+            const canonical = await resolver.canonical(selector, workingDirectory ?? undefined)
+            if (!canonical.ok) return this.finishFailure(plan, canonical.error)
+            body = { ...body, sessionId: canonical.value.sessionId }
+          }
+        }
+        if (plan.optionalFields !== undefined && JsonShape.isRecord(body)) {
+          const filtered: Record<string, unknown> = { ...body }
+          for (const field of plan.optionalFields)
+            if (properties === null || !Object.hasOwn(properties, field)) delete filtered[field]
+          body = filtered
+        }
         const request = {
           protocol: RemoteControlConst.protocol,
           requestId: plan.requestId,
           operation: plan.operation,
           ...(entry.kind === 'write' ? { operationId: plan.operationId ?? this.deps.operationId() } : {}),
-          body: plan.body,
+          body,
         } as RemoteControlRequestUnion
         const response = await client.execute(request)
-        this.write(response)
+        if (response.ok && plan.fallbackWake !== undefined) {
+          const value = JsonShape.record(response.value)
+          this.write(value !== null && !Object.hasOwn(value, 'wake')
+            ? { ...response, value: { ...value, wake: plan.fallbackWake } }
+            : response)
+        } else this.write(response)
         return AppClientCli.exitCode(response.ok ? null : response.error.code)
       } else if (plan.kind === 'timed-sessions') {
         if (!RemoteControlCapabilities.of(descriptor.value).includes(plan.operation))
@@ -582,10 +649,37 @@ export class AppClientCli {
         const value = args.option(option)
         return value === null ? {} : { [field]: value }
       }
-      return { kind: 'call', operation: 'tickets.open', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
-        body: { url: args.required('--url'), ...named('--stage', 'stage'), ...named('--mode', 'isolation'), ...named('--agent', 'agent'),
-          ...named('--model', 'model'), ...named('--effort', 'effort') } }
+      const noWake = args.has('--no-wake')
+      const selfSessionId = SelfSession.of(this.deps.env)?.sessionId ?? null
+      const parentSessionId = args.option('--parent-session') ?? this.implicitParentSessionId(args)
+      const wake = noWake ? (false as const) : selfSessionId === null ? undefined : { sessionId: selfSessionId }
+      const fallbackWake = noWake
+        ? { registered: false as const, reason: 'disabled by caller' }
+        : selfSessionId === null
+          ? { registered: false as const, reason: 'no calling session' }
+          : { registered: false as const, reason: 'this AppClientUI does not support ticket open wake; update AppJamatV3' }
+      return {
+        kind: 'call',
+        operation: 'tickets.open',
+        requestId: this.deps.requestId(),
+        operationId: args.option('--operation-id'),
+        ...(wake === undefined ? {} : { optionalFields: ['wake'] }),
+        fallbackWake,
+        body: {
+          url: args.required('--url'),
+          ...named('--stage', 'stage'),
+          ...named('--mode', 'isolation'),
+          ...named('--agent', 'agent'),
+          ...named('--model', 'model'),
+          ...named('--effort', 'effort'),
+          ...(parentSessionId === null ? {} : { parentSessionId }),
+          ...(wake === undefined ? {} : { wake }),
+        },
+      }
     }
+    if (args.command === 'tickets attempts')
+      return { kind: 'call', operation: 'tickets.attempts', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        body: { url: args.required('--url') } }
     if (args.command === 'tickets close')
       return { kind: 'call', operation: 'tickets.close', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
         body: { session: this.selfOrSelector(args) } }
@@ -596,15 +690,22 @@ export class AppClientCli {
       const clear = args.has('--clear')
       const notifySession = args.option('--notify-session')
       const notifyText = args.option('--notify-text')
-      if (clear && (notifySession !== null || notifyText !== null))
-        throw new AppClientCliError('invalid-request', '--clear cannot be combined with --notify-session or --notify-text')
+      const notifyPhases = args.option('--notify-on-phase')
+      if (clear && (notifySession !== null || notifyText !== null || notifyPhases !== null))
+        throw new AppClientCliError('invalid-request', '--clear cannot be combined with --notify-session, --notify-text or --notify-on-phase')
       if (!clear && (notifySession === null) !== (notifyText === null))
         throw new AppClientCliError('invalid-request', '--notify-session and --notify-text must be provided together')
+      if (!clear && notifyPhases !== null && notifySession === null)
+        throw new AppClientCliError('invalid-request', '--notify-on-phase requires --notify-session and --notify-text')
       if (!clear && notifySession === null)
         throw new AppClientCliError('invalid-request', 'plans watch needs --notify-session and --notify-text, or --clear')
+      const onPhases = notifyPhases === null ? null
+        : [...new Set(notifyPhases.split(',').map((phase) => AppClientCli.planWatchPhaseNamed(phase.trim())))]
       return { kind: 'call', operation: 'plans.watch', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
+        ...(onPhases === null ? {} : { requiredFields: [{ option: '--notify-on-phase', field: 'onPhases' }] }),
         body: { path: resolve(this.deps.cwd(), args.required('--path')),
-          ...(clear ? { clear: true as const } : { sessionId: notifySession!, text: notifyText! }) } }
+          ...(clear ? { clear: true as const }
+            : { sessionId: notifySession!, text: notifyText!, ...(onPhases === null ? {} : { onPhases }) }) } }
     }
     if (args.command === 'plans open') {
       const named = (option: '--label' | '--number' | '--mode' | '--agent' | '--model' | '--effort', field: string) => {
@@ -629,12 +730,14 @@ export class AppClientCli {
         if (!ref || ids.length === 0) throw new AppClientCliError('invalid-request', '--ticket must be <owner/repo#N>=<id,id>')
         return { ref, items: ids }
       })
+      const parentSessionId = args.option('--parent-session') ?? this.implicitParentSessionId(args)
       return { kind: 'call', operation: 'plans.open', requestId: this.deps.requestId(), operationId: args.option('--operation-id'),
         body: { kind, path: resolve(this.deps.cwd(), args.required('--path')), title: args.required('--title'),
           ...(owner === null ? {} : { owner: resolve(this.deps.cwd(), owner) }), ...(items === null ? {} : { items: AppClientCli.itemIds(items) }),
           ...(tickets.length === 0 ? {} : { tickets }),
           ...named('--label', 'label'), ...named('--number', 'number'), ...named('--mode', 'isolation'), ...named('--agent', 'agent'),
-          ...named('--model', 'model'), ...named('--effort', 'effort'), ...(caller === null ? {} : { caller }) } }
+          ...named('--model', 'model'), ...named('--effort', 'effort'), ...(caller === null ? {} : { caller }),
+          ...(parentSessionId === null ? {} : { parentSessionId }) } }
     }
     if (args.command === 'call') {
       const bodyText = args.option('--body')
@@ -783,6 +886,29 @@ export class AppClientCli {
       return this.requestPlan(args, this.request('sessions.backToWork', { session: this.selfOrSelector(args) }, requestId, this.operationId(args)))
     else if (args.command === 'sessions solve-with-agent')
       return this.requestPlan(args, this.request('sessions.solveWithAgent', { session: this.selector(args) }, requestId, this.operationId(args)))
+    else if (args.command === 'sessions helper-done') {
+      const selfId = SelfSession.of(this.deps.env)?.sessionId ?? null
+      const explicitHelper = args.option('--helper-session-id')?.trim() ?? null
+      if (selfId !== null && explicitHelper !== null && explicitHelper !== selfId)
+        throw new AppClientCliError('invalid-request', '--helper-session-id conflicts with JAMAT_V3_SESSION_ID')
+      const helperSessionId = selfId ?? explicitHelper
+      if (helperSessionId === null || helperSessionId === '')
+        throw new AppClientCliError('invalid-request', 'sessions helper-done requires JAMAT_V3_SESSION_ID (inside the helper terminal) or --helper-session-id')
+      const waitAtRaw = args.required('--wait-at')
+      const waitAt = Number(waitAtRaw)
+      if (!/^\d+$/.test(waitAtRaw) || !Number.isSafeInteger(waitAt) || waitAt < 0)
+        throw new AppClientCliError('invalid-request', '--wait-at must be a non-negative integer timestamp')
+      return this.requestPlan(args, this.request('sessions.reportWaitHelper', {
+        session: this.selector(args),
+        helperSessionId,
+        actionId: args.required('--action-id'),
+        waitAt,
+        cause: args.required('--cause'),
+        changed: args.required('--changed'),
+        nextPress: args.required('--next-press'),
+        avoidance: args.required('--avoidance'),
+      }, requestId, this.operationId(args)))
+    }
     else if (args.command === 'sessions close')
       return this.requestPlan(args, this.request(
           'sessions.remove',
@@ -869,8 +995,65 @@ export class AppClientCli {
       return this.requestPlan(args, this.request('sessions.notifies', {
         ...(sessionId === null ? {} : { sessionId }),
       }, requestId))
+    } else if (args.command === 'sessions wait')
+      return this.sessionWaitPlan(args, requestId)
+    else if (args.command === 'sessions waits') {
+      const hasSelector = args.has('--self')
+        || args.option('--session-id') !== null
+        || args.option('--number') !== null
+        || args.option('--working-directory') !== null
+      const selector = hasSelector ? this.selfOrSelector(args) : null
+      return {
+        kind: 'call',
+        operation: 'sessions.waits',
+        requestId,
+        operationId: args.option('--operation-id'),
+        body: selector !== null && selector.kind === 'sessionId' ? { sessionId: selector.sessionId } : {},
+        ...(selector !== null && selector.kind !== 'sessionId'
+          ? { resolveSessionId: { selector, workingDirectory: args.option('--working-directory') } }
+          : {}),
+      }
+    } else if (args.command === 'sessions unwait') {
+      const id = args.option('--id')
+      const all = args.has('--all')
+      if ((id === null) === !all)
+        throw new AppClientCliError('invalid-request', 'sessions unwait needs exactly one of --id and --all')
+      const selector = this.selfOrSelector(args)
+      return {
+        kind: 'call',
+        operation: 'sessions.unwait',
+        requestId,
+        operationId: args.option('--operation-id'),
+        body: {
+          ...(selector.kind === 'sessionId' ? { sessionId: selector.sessionId } : {}),
+          ...(all ? { all: true as const } : { id: id! }),
+        },
+        ...(selector.kind !== 'sessionId'
+          ? { resolveSessionId: { selector, workingDirectory: args.option('--working-directory') } }
+          : {}),
+      }
     } else if (args.command === 'sessions children')
       return this.requestPlan(args, this.request('sessions.children', { sessionId: args.required('--session-id') }, requestId))
+    else if (args.command === 'sessions parent') {
+      const parentSession = args.option('--parent-session')
+      const parentKind = args.option('--parent-kind')
+      const clear = args.has('--clear')
+      if (clear && (parentSession !== null || parentKind !== null))
+        throw new AppClientCliError('invalid-request', '--clear cannot be used with --parent-session or --parent-kind')
+      if (!clear && parentSession === null && parentKind === null)
+        throw new AppClientCliError('invalid-request', 'sessions parent needs --parent-session and --parent-kind, or --clear')
+      if (!clear && (parentSession === null || parentKind === null))
+        throw new AppClientCliError('invalid-request', '--parent-session and --parent-kind must be provided together')
+      return this.requestPlan(args, this.request(
+        'sessions.parent',
+        {
+          session: this.selfOrSelector(args),
+          parent: clear ? null : { sessionId: parentSession!, kind: AppClientCli.parentKindOf(parentKind!) },
+        },
+        requestId,
+        this.operationId(args),
+      ))
+    }
     else if (args.command === 'sessions worktree-results') {
       const tag = args.option('--tag')
       const sessionId = args.option('--session-id')
@@ -1517,8 +1700,8 @@ export class AppClientCli {
       throw new AppClientCliError(
         'invalid-request',
         '--number on a create must be a reference id of 1-3 letters + 1-6 digits (optionally with '
-        + 'a hyphenated sub-unit of 1-2 digits and up to 2 letters), such as i34, U9, or F1-9, or a dated '
-        + 'source id such as p261208-003e, p261208-003e.T2 or t261208-002e. '
+        + 'a hyphenated sub-unit of 1-2 digits and up to 2 letters), such as i34, U9, or F1-9, or a plan '
+        + 'or task id such as 011e, 011e.H1 or 011e.U3. '
         + "In a catalog project it pairs with the project's session number as NNN-i34 or NNN-F1-9",
       )
     return value
@@ -1541,7 +1724,16 @@ export class AppClientCli {
     return value
   }
 
-  private static readonly parentKindsConst: readonly SessionParentKind[] = ['worktree', 'ticket', 'worker']
+  private static readonly planWatchPhasesConst = ['review', 'waiting', 'blocked'] as const
+
+  private static planWatchPhaseNamed(value: string): (typeof AppClientCli.planWatchPhasesConst)[number] {
+    const phase = AppClientCli.planWatchPhasesConst.find((known) => known === value)
+    if (phase === undefined)
+      throw new AppClientCliError('invalid-request', `--notify-on-phase must be one of ${AppClientCli.planWatchPhasesConst.join(', ')}`)
+    return phase
+  }
+
+  private static readonly parentKindsConst: readonly SessionParentKind[] = ['worktree', 'ticket', 'worker', 'subsession']
 
   private static parentKindOf(value: string): SessionParentKind {
     const kind = AppClientCli.parentKindsConst.find((known) => known === value)
@@ -1589,7 +1781,7 @@ export class AppClientCli {
     if (number !== null && SessionTitle.isSelectorNumber(number)) return { kind: 'number', number }
     throw new AppClientCliError(
       'invalid-request',
-      '--number must be a session number such as 014, a reference id such as i34, F1-9 or p261208-003e.T2, or '
+      '--number must be a session number such as 014, a reference id such as i34, F1-9 or 011e.H1, or '
       + 'their hyphenated combination (e.g. 218-i34, 148-F1-9, 014-015)',
     )
   }
@@ -1635,6 +1827,16 @@ export class AppClientCli {
     return call('projectTodos.apply', { ...address, operation })
   }
 
+  /** Calling Jamat session from env when talking to the same controller; omitted outside a session or on another target. */
+  private implicitParentSessionId(args: CliArguments): string | null {
+    if (args.option('--config-dir') !== null || args.option('--config-identity') !== null) return null
+    const self = SelfSession.of(this.deps.env)
+    if (self === null) return null
+    const channel = args.option('--channel')
+    if (channel !== null && self.controller !== null && channel !== self.controller.channel) return null
+    return self.sessionId
+  }
+
   /** The session of an items command: `--self`, or `--session-id` for a person acting on a worker. */
   private itemsSession(args: CliArguments): string {
     const explicit = args.option('--session-id')
@@ -1658,6 +1860,138 @@ export class AppClientCli {
     if (self === null)
       throw new AppClientCliError('invalid-request', `--self needs JAMAT_V3_SESSION_ID, which only a Jamat session's terminal has; name the session for ${args.command}`)
     return { kind: 'sessionId', sessionId: self.sessionId }
+  }
+
+  private sessionWaitPlan(args: CliArguments, requestId: string): AppClientCliPlan {
+    const selector = this.selfOrSelector(args)
+    const onTicket = args.option('--on-ticket')
+    const onSession = args.option('--on-session')
+    const onEnd = args.has('--on-end')
+    const onState = args.option('--on-state')
+    const onSvnRev = args.option('--on-svn-rev')
+    const after = args.option('--after')
+    const onPlan = args.option('--on-plan')
+    const items = args.option('--items')
+    const at = args.option('--at')
+    const every = args.option('--every')
+    const maxAttemptsRaw = args.option('--max-attempts')
+    const note = args.option('--note')
+
+    if (note !== null && note.length > 400)
+      throw new AppClientCliError('invalid-request', '--note must be at most 400 characters')
+
+    const hasTimer = (onSvnRev === null && after !== null) || at !== null || every !== null
+    const triggerCount = [onTicket !== null, onSession !== null, onSvnRev !== null, onPlan !== null, hasTimer]
+      .filter(Boolean).length
+    if (triggerCount === 0)
+      throw new AppClientCliError('invalid-request', 'sessions wait needs one trigger: --on-ticket, --on-session, --on-svn-rev, --on-plan, or a timer (--after, --at, --every)')
+    if (triggerCount > 1)
+      throw new AppClientCliError('invalid-request', 'sessions wait accepts only one trigger per call')
+
+    if ((onEnd || onState !== null) && onSession === null)
+      throw new AppClientCliError('invalid-request', '--on-end and --on-state belong to --on-session')
+    if (items !== null && onPlan === null)
+      throw new AppClientCliError('invalid-request', '--items belongs to --on-plan')
+    if (maxAttemptsRaw !== null && every === null)
+      throw new AppClientCliError('invalid-request', '--max-attempts belongs to --every')
+
+    let trigger: Record<string, unknown>
+    if (onTicket !== null) {
+      trigger = { kind: 'ticket', url: onTicket }
+    } else if (onSession !== null) {
+      const onStates = onState === null
+        ? []
+        : [...new Set(onState.split(',').map((entry) => AppClientCli.automationStateNamed(entry.trim())))]
+      if (!onEnd && onStates.length === 0)
+        throw new AppClientCliError('invalid-request', '--on-session needs --on-end and/or --on-state')
+      trigger = { kind: 'session', watchedSessionId: onSession, onEnd, onStates }
+    } else if (onSvnRev !== null) {
+      const isRemote = /^(?:https?|svn|svn\+ssh|file):\/\//i.test(onSvnRev.trim())
+      const target = isRemote ? onSvnRev.trim() : resolve(this.deps.cwd(), onSvnRev)
+      let afterRevision: number | undefined
+      if (after !== null) {
+        if (!/^\d+$/.test(after.trim()))
+          throw new AppClientCliError('invalid-request', '--after with --on-svn-rev must be a non-negative revision number')
+        afterRevision = Number(after.trim())
+      }
+      trigger = { kind: 'svn-rev', target, ...(afterRevision === undefined ? {} : { afterRevision }) }
+    } else if (onPlan !== null) {
+      const path = resolve(this.deps.cwd(), onPlan)
+      const parsedItems = items === null ? undefined : AppClientCli.itemIds(items)
+      if (parsedItems !== undefined && parsedItems.length === 0)
+        throw new AppClientCliError('invalid-request', '--items must name at least one item id')
+      trigger = { kind: 'plan', path, ...(parsedItems === undefined ? {} : { items: parsedItems }) }
+    } else {
+      const timerModes = [after !== null, at !== null, every !== null].filter(Boolean).length
+      if (timerModes !== 1)
+        throw new AppClientCliError('invalid-request', '--after, --at and --every are mutually exclusive')
+      if (after !== null) {
+        const afterMs = AppClientCli.parseDurationMs(after, '--after')
+        trigger = { kind: 'timer', mode: 'after', afterMs }
+      } else if (at !== null) {
+        const atMs = AppClientCli.parseIsoDateTime(at, this.deps.now())
+        trigger = { kind: 'timer', mode: 'at', at: atMs }
+      } else {
+        const everyMs = AppClientCli.parseDurationMs(every!, '--every')
+        if (everyMs < 5 * 60_000)
+          throw new AppClientCliError('invalid-request', '--every must be at least 5m')
+        let maxAttempts: number | undefined
+        if (maxAttemptsRaw !== null) {
+          if (!/^\d+$/.test(maxAttemptsRaw.trim()))
+            throw new AppClientCliError('invalid-request', '--max-attempts must be a positive integer')
+          const value = Number(maxAttemptsRaw.trim())
+          if (value < 1 || value > 1_000)
+            throw new AppClientCliError('invalid-request', '--max-attempts must be between 1 and 1000')
+          maxAttempts = value
+        }
+        trigger = { kind: 'timer', mode: 'every', everyMs, ...(maxAttempts === undefined ? {} : { maxAttempts }) }
+      }
+    }
+
+    return {
+      kind: 'call',
+      operation: 'sessions.wait',
+      requestId,
+      operationId: args.option('--operation-id'),
+      body: {
+        ...(selector.kind === 'sessionId' ? { sessionId: selector.sessionId } : {}),
+        trigger,
+        ...(note === null ? {} : { note }),
+      },
+      ...(selector.kind !== 'sessionId'
+        ? { resolveSessionId: { selector, workingDirectory: args.option('--working-directory') } }
+        : {}),
+    }
+  }
+
+  /** Parses compact duration strings like `30s`, `15m`, `2h`, `1d`, or `1h30m` into milliseconds. */
+  private static parseDurationMs(raw: string, flag: string): number {
+    const trimmed = raw.trim()
+    const pattern = /^(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/i
+    const match = pattern.exec(trimmed)
+    if (match === null || trimmed.length === 0)
+      throw new AppClientCliError('invalid-request', `${flag} must be a duration such as 15m, 2h, 1d or 1h30m`)
+    const days = match[1] === undefined ? 0 : Number(match[1])
+    const hours = match[2] === undefined ? 0 : Number(match[2])
+    const minutes = match[3] === undefined ? 0 : Number(match[3])
+    const seconds = match[4] === undefined ? 0 : Number(match[4])
+    const total = (((days * 24 + hours) * 60 + minutes) * 60 + seconds) * 1_000
+    if (!Number.isSafeInteger(total) || total <= 0)
+      throw new AppClientCliError('invalid-request', `${flag} must be a positive duration`)
+    return total
+  }
+
+  /** Parses an ISO 8601 date-time (`YYYY-MM-DDTHH:MM[:SS][Z|±HH:MM]`, local when offset omitted) and refuses past times. */
+  private static parseIsoDateTime(raw: string, now: number): number {
+    const trimmed = raw.trim()
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})?$/.test(trimmed))
+      throw new AppClientCliError('invalid-request', '--at must be an ISO 8601 date-time (e.g. 2026-12-17T09:00 or 2026-12-17T09:00:00Z)')
+    const ms = Date.parse(trimmed)
+    if (!Number.isFinite(ms))
+      throw new AppClientCliError('invalid-request', `--at is not a valid date-time: ${raw}`)
+    if (ms <= now)
+      throw new AppClientCliError('invalid-request', '--at must be in the future')
+    return ms
   }
 
   private async pullFiles(
@@ -1746,6 +2080,7 @@ export class AppClientCli {
       || request.operation === 'sessions.resolveConflict'
       || request.operation === 'sessions.resolveConflicts'
       || request.operation === 'sessions.solveWithAgent'
+      || request.operation === 'sessions.reportWaitHelper'
       || request.operation === 'sessions.backToWork'
       || request.operation === 'sessions.remove'
       || request.operation === 'sessions.discardWorktree'
@@ -1757,6 +2092,7 @@ export class AppClientCli {
       || request.operation === 'sessions.proposeCommit'
       || request.operation === 'sessions.color'
       || request.operation === 'sessions.automation'
+      || request.operation === 'sessions.parent'
       || request.operation === 'sessions.group'
       || request.operation === 'sessions.note'
       || request.operation === 'sessions.setNote'
@@ -1829,7 +2165,11 @@ export class AppClientCli {
     if (request.operation === 'files.list') features.push({ option: 'files pull', operation: 'files.read' })
     if (request.operation === 'sessions.create') {
       const spec = request.body.spec
-      if (spec.parent !== undefined) features.push({ option: '--parent-session', operation: 'sessions.children' })
+      if (spec.parent !== undefined) {
+        features.push({ option: '--parent-session', operation: 'sessions.children' })
+        if (spec.parent.kind === 'subsession')
+          features.push({ option: '--parent-kind subsession', operation: 'sessions.parent' })
+      }
       if (spec.notify !== undefined) features.push({ option: '--notify-*', operation: 'sessions.notifies' })
       if (spec.automationState !== undefined) features.push({ option: '--automation-state', operation: 'sessions.automation' })
       // A 3.23 controller offers sessions.notifies but its strict notify schema refuses onStates.
@@ -2039,6 +2379,7 @@ export class AppClientCli {
     'sessions.worktreeResults',
     'sessions.notifies',
     'sessions.children',
+    'sessions.parent',
     'sessions.acknowledgeWorktreeResult',
     'sessions.proposeCommit',
     'sessions.sync',
@@ -2046,6 +2387,7 @@ export class AppClientCli {
     'sessions.resolveConflict',
     'sessions.resolveConflicts',
     'sessions.solveWithAgent',
+    'sessions.reportWaitHelper',
     'sessions.backToWork',
     'files.list',
   ]

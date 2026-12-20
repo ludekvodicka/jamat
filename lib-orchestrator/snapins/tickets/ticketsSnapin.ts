@@ -24,7 +24,7 @@ import { TicketStageAction } from './ticketStageAction'
 import { TicketStates } from './ticketStates'
 import type { LocalFacts } from './ticketStats'
 import { TicketsStore, type TicketsUiState, type TrackerSnapshot } from './ticketsStore'
-import type { TicketOpened, TicketOpenRequest, TicketPlanFocusResult, TicketPlanProgress, TicketRef, TicketStage, TicketTracker, TicketUrlResult, TrackerInstance, TrackerKind, TrackerListing, TrackerProject,
+import type { TicketOpened, TicketOpenRequest, TicketPlanFocusResult, TicketPlanProgress, TicketRef, TicketStage, TicketTracker, TicketUrlResolutionResult, TicketUrlResult, TrackerInstance, TrackerKind, TrackerListing, TrackerProject,
   TrackerResult, TrackerTicket } from './trackers/ticketTracker.types'
 import type { TrackerRegistry } from './trackers/trackerRegistry'
 import { TrackersSections, type BindRow, type TrackerMigrationState } from './trackersSections'
@@ -205,26 +205,31 @@ export class TicketsSnapin implements SnapinDefinition {
       detail: open.map((ticket) => `${ticket.displayRef} ${ticket.title}`).join(', ') },
     ...assignedRefs.length ? [{ at: ctx.now(), attempt: attemptId, step: 'assigned' as const, state: 'done' as const,
       detail: `${assignedRefs.join(', ')} to ${who.value.label}` }] : []]
-    // The overrides of an explicit open apply to the session it starts and to no later one.
+    // The overrides and starter parent of an explicit open apply to the session it starts and to no later one.
     await this.runtime.store.update((doc) => ({ ...doc, groups: doc.groups.map((entry) => {
       if (entry.key !== group.key) return entry
-      const { overrides: _used, ...rest } = entry
+      const { overrides: _used, parentSessionId: _usedParent, ...rest } = entry
       return { ...rest, ...planKey === undefined ? {} : { planKey }, assigned: [...new Set([...entry.assigned, ...assignedKeys])],
         log: entries.reduce(TicketLog.appended, entry.log),
         ...entry.openSteps === undefined ? {} : { openSteps: [...new Set([...entry.openSteps, 'resolved' as const, ...assigned ? ['assigned' as const] : []])] } }
     }) }))
     const first = open.find((ticket) => ticket.number !== null) ?? group.members.find((member) => member.number !== null)
     const title = `${open.length > 1 ? `+${open.length - 1} ` : ''}${group.title}`
-    const number = first ? `i${first.number}` : `t${attemptId.replace(/-/g, '').slice(0, 5)}`
+    const number = first ? `i${first.number}` : `t${parseInt(attemptId.replace(/-/g, '').slice(0, 5), 16) % 1_000_000}`
     const close = TicketsSnapin.finishRuns(instance, kind, group) ? [TicketsSnapin.finishActionOf(group, open, `${number} - ${title}`)] : []
     const finish = [...group.workStage === 'implement' ? [AfterCommitAction.seedOf(attemptId, 'ticket')] : [], ...close]
     const sameDirectory = PathCompare.comparable(workDirectory) === PathCompare.comparable(group.target.projectPath)
+    const parent = group.parentSessionId !== undefined
+      && ctx.sessions.snapshot().sessions.some((entry) => entry.sessionId === group.parentSessionId && entry.script === undefined)
+      ? { sessionId: group.parentSessionId, kind: 'ticket' as const }
+      : undefined
     return { directory: { mode: 'project', categoryId: group.target.categoryId, projectPath: group.target.projectPath,
         ...(sameDirectory ? {} : { cwd: workDirectory }) },
       title, number, ...(item.mode === 'wt' ? { worktreeSlug: attemptId.slice(0, 8) } : {}), ...(finish.length ? { finishActions: finish } : {}),
       promptTemplate: this.runtime.deps.settings.read().stagePrompts[group.workStage],
       task: { agent: spec.agent },
-      session: { ticket: { tickets: open.map((ticket) => ({ ...ticket.ref })), stage: group.workStage, group: group.key, plan: spec.plan } },
+      session: { ticket: { tickets: open.map((ticket) => ({ ...ticket.ref })), stage: group.workStage, group: group.key, plan: spec.plan },
+        ...(parent === undefined ? {} : { parent }) },
       work: TicketsSnapin.brief(group, open, instance, await this.afterTitles(group), await this.triageReason(group), assigned, spec) }
   }
 
@@ -606,10 +611,11 @@ export class TicketsSnapin implements SnapinDefinition {
         const sameDirectory = PathCompare.comparable(workDirectory) === PathCompare.comparable(target.projectPath)
         return { ...doc, groups: groups.map((group) => {
           if (group.key !== held.key) return group
-          const { directory: _previous, ...rest } = group
+          const { directory: _previous, parentSessionId: _previousParent, ...rest } = group
           return { ...rest, target, ...(sameDirectory ? {} : { directory: workDirectory }), stage: 'work' as const, workStage: stage,
             depth: resolved.depth, level: TicketGroups.levelOf(stage, resolved.depth), mode: request.isolation ?? parsed.spec.isolation ?? group.mode,
-            overrides, openSteps, confirmed: [...new Set([...group.confirmed, TicketGroups.ticketKey(ref)])] }
+            overrides, ...(request.parentSessionId === undefined ? {} : { parentSessionId: request.parentSessionId }),
+            openSteps, confirmed: [...new Set([...group.confirmed, TicketGroups.ticketKey(ref)])] }
         }) }
       }
       const created = TicketGroups.create(groups, { tracker: instance.id, binding: OverviewSections.projectScope(instance.id, project.key), target,
@@ -617,7 +623,8 @@ export class TicketsSnapin implements SnapinDefinition {
         origin: 'manual', confirmed: [TicketGroups.ticketKey(ref)] })
       if ('refused' in created) { outcome = { ok: false, code: 'refused', detail: created.refused }; return doc }
       outcome = { key: created.key }
-      return { ...doc, groups: [...groups, { ...created, overrides, openSteps: [] }] }
+      return { ...doc, groups: [...groups, { ...created, overrides,
+        ...(request.parentSessionId === undefined ? {} : { parentSessionId: request.parentSessionId }), openSteps: [] }] }
     })
     const decided = outcome as { key: string } | TicketOpenResult
     if ('ok' in decided) return decided
@@ -626,10 +633,10 @@ export class TicketsSnapin implements SnapinDefinition {
     if (running) return answer(running.sessionId, true, stage)
     const started = await ctx.startNow(decided.key)
     if (!started.ok) {
-      // A start that never reached the launch spec leaves its overrides unused; no later session may take them.
+      // A start that never reached the launch spec leaves its overrides and starter parent unused; no later session may take them.
       await store.update((doc) => ({ ...doc, groups: doc.groups.map((group) => {
-        if (group.key !== decided.key || group.overrides === undefined) return group
-        const { overrides: _unused, ...rest } = group
+        if (group.key !== decided.key || (group.overrides === undefined && group.parentSessionId === undefined)) return group
+        const { overrides: _unused, parentSessionId: _unusedParent, ...rest } = group
         return rest
       }) }))
       // A concurrent open of the same ticket started it first.
@@ -643,6 +650,55 @@ export class TicketsSnapin implements SnapinDefinition {
     await this.noteSession(ctx, decided.key, started.attemptId, started.sessionId)
     ctx.changed()
     return answer(started.sessionId, false, stage)
+  }
+
+  /**
+   * Resolves a ticket URL to the group item keys that hold or held it (active group first, falling back to
+   * its single-ticket key when no group exists yet), for `tickets.attempts` and ticket wake lookups.
+   */
+  async resolveTicketUrl(url: string): Promise<TicketUrlResolutionResult> {
+    if (!this.runtime) return { ok: false, code: 'unavailable', detail: 'The Tickets source is unavailable' }
+    const { deps, store } = this.runtime
+    const settings = deps.settings.read()
+    const read = await store.read()
+    const groups = read.ok ? read.document.groups : []
+    const located = await this.locate(url, settings)
+    const matched: TicketGroup[] = []
+    let displayRef: string | null = null
+    let canonicalUrl = url.trim()
+    if (located !== null) {
+      for (const group of groups) {
+        const member = group.members.find((entry) => TicketGroups.sameRef(entry.ref, located.ref))
+        if (!member) continue
+        matched.push(group)
+        displayRef ??= member.displayRef
+        canonicalUrl = member.url
+      }
+    } else {
+      const target = TicketsSnapin.normalizedUrl(url)
+      for (const group of groups) {
+        const member = group.members.find((entry) => TicketsSnapin.normalizedUrl(entry.url) === target)
+        if (!member) continue
+        matched.push(group)
+        displayRef ??= member.displayRef
+        canonicalUrl = member.url
+      }
+    }
+    if (matched.length === 0 && located === null)
+      return { ok: false, code: 'unknown-url', detail: `${url} is not a ticket URL of a connected tracker` }
+    const active = matched.find((group) => TicketGroups.active(group))
+    const fallbackKey = located === null ? matched.at(-1)!.key : TicketGroups.keyOf(located.instance.id, [located.ref])
+    const primaryKey = active?.key ?? matched.at(-1)?.key ?? fallbackKey
+    const itemKeys = [...new Set([primaryKey, ...matched.map((group) => group.key), fallbackKey])]
+    return { ok: true, value: { itemKeys, primaryKey, ticket: displayRef, url: canonicalUrl } }
+  }
+
+  private static normalizedUrl(raw: string): string {
+    const trimmed = raw.trim()
+    try {
+      const parsed = new URL(trimmed)
+      return `${parsed.origin.toLowerCase()}${parsed.pathname}`.replace(/\/+$/, '')
+    } catch { return trimmed.replace(/\/+$/, '').toLowerCase() }
   }
 
   /** The tracker, instance and ref a URL names: each kind is asked about its own connected instances. */

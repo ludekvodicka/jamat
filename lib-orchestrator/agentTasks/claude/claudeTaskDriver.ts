@@ -202,9 +202,11 @@ export class ClaudeTaskDriver implements AgentTaskDriver {
 
   private async read(run: AgentTaskDriverRun, stream: Query, sink: AgentTaskSink, held: ClaudeTaskHeld): Promise<void> {
     const events = new ClaudeTaskEvents(sink, (message) => this.options.report(`Agent task ${run.taskId}: ${message}`))
+    let initialized = false
     try {
       for await (const message of stream)
         if (message.type === 'system' && message.subtype === 'init') {
+          initialized = true
           const jamat = message.mcp_servers.find((server) => server.name === ClaudeTaskDriver.mcpServerNameConst)
           this.options.report(`Agent task ${run.taskId}: Claude ${message.claude_code_version}, apiKeySource ${message.apiKeySource}`
             + `${jamat === undefined ? '' : `, mcp ${jamat.name} ${jamat.status}`}`)
@@ -214,9 +216,17 @@ export class ClaudeTaskDriver implements AgentTaskDriver {
             return this.refuse(sink, held, 'mcp-unavailable', `jamat-mcp did not connect (${jamat?.status ?? 'not listed'})`)
           sink.nativeId(message.session_id, message.claude_code_version)
         } else events.map(message)
-      sink.failed('driver-crashed', ClaudeTaskDriver.withStderr('Claude ended the conversation', held))
+      const detail = ClaudeTaskDriver.withStderr('Claude ended the conversation', held)
+      if (!initialized && run.spec.conversation.mode === 'fork' && ClaudeTaskEvents.isMissingForkDetail(undefined, detail)) {
+        void held.process?.stop(0)
+        sink.forkMissing(detail)
+      } else sink.failed('driver-crashed', detail)
     } catch (error) {
-      sink.failed('driver-crashed', ClaudeTaskDriver.withStderr(ErrorText.of(error), held))
+      const detail = ClaudeTaskDriver.withStderr(ErrorText.of(error), held)
+      if (!initialized && run.spec.conversation.mode === 'fork' && ClaudeTaskEvents.isMissingForkDetail(undefined, detail)) {
+        void held.process?.stop(0)
+        sink.forkMissing(detail)
+      } else sink.failed('driver-crashed', detail)
     }
   }
 

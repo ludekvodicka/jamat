@@ -459,7 +459,7 @@ class SmokeRemoteControl extends SmokeHarness {
     const sessionId = CliClient.text(session.sessionId, 'created sessionId')
     const record = this.manager.snapshot().sessions.find((one) => one.sessionId === sessionId)
     this.check('a create composes the title around the number it was given',
-      record?.title === 'i34 - Issue work' && record.titleParts.number === 'i34')
+      record !== undefined && /^\d{3,}-i34 - Issue work$/.test(record.title) && record.titleParts.reference === 'i34')
 
     const selected = CliClient.valueOf(
       await this.cli('sessions', 'transcript', '--number', 'i34'),
@@ -933,6 +933,7 @@ class SmokeRemoteControl extends SmokeHarness {
       clearActions: sessionId => this.manager.clearActions(sessionId),
       setSessionColor: (sessionId, color) => this.manager.setSessionColor(sessionId, color),
       setAutomationState: (sessionId, state) => this.manager.setAutomationState(sessionId, state),
+      setSessionParent: (sessionId, parent) => this.manager.setSessionParent(sessionId, parent),
       setSessionDetails: (sessionId, update) => this.manager.setSessionDetails(sessionId, update),
     }
   }

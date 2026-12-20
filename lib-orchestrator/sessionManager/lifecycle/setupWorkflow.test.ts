@@ -70,7 +70,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/setupWorkflow', () => {
       target: { kind: 'run', runId: 'r-codegen' } })
     expect(workflow).toMatchObject({ badge: 'codegen script failed', open: false,
       summary: 'The agent never started: the codegen script exited with 2. Nothing to land.',
-      actions: [{ id: 'retry-setup', label: 'Retry setup', primary: true }, { id: 'discard', label: 'Discard', primary: false }] })
+      actions: [{ id: 'retry-setup', label: 'Retry setup', primary: true }, { id: 'discard', label: 'Discard worktree…', primary: false }] })
   })
 
   it('shows a failed SVN checkout as never started with Retry setup and Discard in the composed workflow', () => {
@@ -78,7 +78,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/setupWorkflow', () => {
       pendingSetup: { setupSessionId: 'r-checkout', steps: [checkout, setup], cursor: 0 } })
     expect(SessionWorkflows.of(failed, runs({}))).toMatchObject({
       summary: 'The agent never started: checkout exited with 1. Nothing to land.',
-      actions: [{ id: 'retry-setup', label: 'Retry setup' }, { id: 'discard', label: 'Discard' }],
+      actions: [{ id: 'retry-setup', label: 'Retry setup' }, { id: 'discard', label: 'Discard worktree…' }],
     })
     expect(SessionWorkflows.of({ ...failed, worktree: { ...failed.worktree!, agentStartedAt: 1 } }, runs({}))).toMatchObject({
       summary: 'Checkout t2 failed: checkout exited with 1; press Retry setup',

@@ -20,7 +20,10 @@ export type ContinuationStepOutcome =
 
 export interface MainCopyContinuationDeps {
   records: SessionRecordsStore
-  updates: { outcomeOf(sessionId: string, actionId: string): Promise<ContinuationUpdateOutcome> }
+  updates: {
+    outcomeOf(sessionId: string, actionId: string): Promise<ContinuationUpdateOutcome>
+    retryUpdate?: (sessionId: string, continuation: SessionRecordContinuation) => Promise<void>
+  }
   conversion: Pick<ContinuationConversion, 'convert'>
   move?: (sessionId: string, continuation: SessionRecordContinuation) => Promise<ContinuationMoveOutcome>
   resume?: (sessionId: string, continuation: SessionRecordContinuation) => Promise<ContinuationStepOutcome>
@@ -80,6 +83,7 @@ export class MainCopyContinuation {
     })
     if (!cleared) return { ok: false, detail: 'Could not clear the continuation failure' }
     this.deps.changed?.()
+    if (current.step === 'awaiting-update') await this.deps.updates.retryUpdate?.(sessionId, current)
     await this.advance(sessionId)
     return { ok: true }
   }
@@ -124,7 +128,7 @@ export class MainCopyContinuation {
         case 'converting': {
           const converted = await this.deps.conversion.convert(sessionId, c)
           if (!converted.ok) {
-            await this.fail(sessionId, c, converted.reason)
+            await this.fail(sessionId, c, converted.reason, 'linked-session')
             return false
           }
           this.deps.changed?.()

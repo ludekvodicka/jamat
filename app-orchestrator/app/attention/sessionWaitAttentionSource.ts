@@ -13,6 +13,7 @@ export interface SessionWaitAttentionSourcePorts {
  * Live session-level waits from the reconciled sessions snapshot:
  * - `setup-approval`: a session blocked until the person approves its setup commands in Session actions.
  * - `agent-waiting`: a live non-script agent session waiting for an answer or permission (`activity === 'waiting'`).
+ * - `wake-blocked`: a non-working agent session with a surfaced `foreign-draft` or `not-live` blocked wake (`dialog` is covered by `agent-waiting`).
  */
 export class SessionWaitAttentionSource implements AttentionSource {
   private readonly ports: SessionWaitAttentionSourcePorts
@@ -40,6 +41,17 @@ export class SessionWaitAttentionSource implements AttentionSource {
         items.push({
           key: `agent-waiting:${session.sessionId}`,
           kind: 'agent-waiting',
+          sessionId: session.sessionId,
+          panelId: this.panelIdOf(session.sessionId),
+          title: session.tabTitle,
+          show: () => this.ports.showSession(session.sessionId, session.tabTitle),
+        })
+      const blocked = session.blockedNotifies ?? []
+      const surfaced = blocked.find((item) => item.reason === 'foreign-draft' || item.reason === 'not-live')
+      if (session.script === undefined && surfaced !== undefined && session.activity !== 'working')
+        items.push({
+          key: `wake-blocked:${session.sessionId}`,
+          kind: 'wake-blocked',
           sessionId: session.sessionId,
           panelId: this.panelIdOf(session.sessionId),
           title: session.tabTitle,

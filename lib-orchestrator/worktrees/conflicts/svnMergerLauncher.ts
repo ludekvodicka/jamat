@@ -1,9 +1,13 @@
 import { basename, dirname, resolve } from 'node:path'
 
+import { PathCompare } from '../../shared/pathCompare'
 import type { SvnConflictKind, SvnConflictOption, SvnLogEntry } from '../../svn/svn.types'
+import { SvnConflictShapes } from '../../svn/svnConflictShapes'
 import type { SvnActionConflictEntry, SvnActionConflictSet } from '../../sessionManager/worktreeSessionRecords'
 import { SessionScriptDefinitions } from '../../sessionManager/worktreeSessionScripts'
 import { WorktreeAgentTasks, type WorktreeAgentTaskDraft } from '../worktreeAgentTasks'
+import { WorkerResumePolicy } from '../worktreeState'
+import { WorktreeStepLimits, type WorktreeStepLimit } from '../finish/worktreeStepLimits'
 import { SvnConflictWords } from './svnConflictWords'
 
 /** What a brief is written from: the session, its working copy, the set and the other commits. */
@@ -22,7 +26,7 @@ export interface SvnMergerBriefInput {
  * takes the task (D15), so it knows why each change was made.
  */
 export class SvnMergerLauncher {
-  static readonly idleLimitMilliseconds = 20 * 60_000
+  static readonly idleLimitMilliseconds = WorktreeStepLimits.limitOf('merger')
 
   /**
    * The longest gap between two looks of this client process that still continues the worker's idle
@@ -32,7 +36,7 @@ export class SvnMergerLauncher {
    */
   static readonly lookGapMilliseconds = 60_000
   /** A merger whose Claude has not confirmed its conversation by then is held, by a startup dialog for example (008). */
-  static readonly startLimitMilliseconds = 5 * 60_000
+  static readonly startLimitMilliseconds = WorktreeStepLimits.limitOf('merger-start')
 
   /**
    * Who works on the open conflicts and for how long, read from time stamps: `observedAt` starts the
@@ -42,7 +46,7 @@ export class SvnMergerLauncher {
    * file every 2 s).
    */
   static fallback(state: import('../worktreeState').WorktreeLifecycle, idle: boolean, at: number, lastLookAt?: number, workerLost = false): {
-    action: 'wait' | 'merger' | 'person'; progress: NonNullable<import('../worktreeState').WorktreeLifecycle['conflictProgress']>; changed: boolean
+    action: 'wait' | 'merger' | 'limit'; limit?: WorktreeStepLimit; progress: NonNullable<import('../worktreeState').WorktreeLifecycle['conflictProgress']>; changed: boolean
   } {
     const settled = state.syncConflictSet?.entries.filter((entry) => entry.state === 'settled').length ?? 0
     const generation = JSON.stringify([state.actionId, state.syncConflictSet?.baseRevision, state.syncConflictSet?.revision,
@@ -61,22 +65,45 @@ export class SvnMergerLauncher {
     const elapsed = progress.milliseconds + (progress.owner === 'merger' || progress.idle ? Math.max(0, at - progress.observedAt) : 0)
     if (state.step !== 'worker-resolving' || !state.syncConflictSet?.entries.some((entry) => entry.state !== 'settled')) return { action: 'wait', progress, changed }
     if (progress.owner === 'worker') {
-      if (workerLost || state.wait?.kind === 'worker-lost' || elapsed >= SvnMergerLauncher.idleLimitMilliseconds)
+      if (workerLost || WorkerResumePolicy.isLost(state) || elapsed >= SvnMergerLauncher.idleLimitMilliseconds)
         return { action: 'merger', progress: { ...progress, owner: 'merger', observedAt: at, milliseconds: 0 }, changed: true }
       return { action: 'wait', progress, changed }
     }
-    else if (progress.owner === 'merger') return { action: elapsed >= SvnMergerLauncher.idleLimitMilliseconds ? 'person' : 'wait', progress, changed }
+    else if (progress.owner === 'merger') {
+      const existing = state.execution?.limit
+      if (existing?.role === 'merger-start' && existing.reachedAt !== undefined) return { action: 'wait', progress, changed }
+      const startedAt = progress.observedAt - progress.milliseconds
+      const baseLimit: WorktreeStepLimit = existing?.role === 'merger' && existing.startedAt === startedAt
+        && (merger === undefined || existing.runId === merger.runId)
+        ? existing
+        : { role: 'merger', ...merger === undefined ? {} : { runId: merger.runId }, startedAt }
+      if (WorktreeStepLimits.reached(baseLimit, at))
+        return { action: 'limit', limit: { ...baseLimit, reachedAt: at }, progress, changed }
+      return { action: 'wait', progress, changed }
+    }
     else throw new Error(`Unknown conflict owner: ${JSON.stringify(progress.owner satisfies never)}`)
   }
 
   /**
    * What a drive does with a live merger: stop one that has no path an agent may settle left (the
-   * worker or the person settled them), or that never confirmed its conversation within the start
-   * limit. Null leaves it working; its idle limit stays with `fallback`.
+   * worker or the person settled them), or ask the person once it never confirmed its conversation
+   * within the start limit (D20). Null leaves it working; its idle limit stays with `fallback`.
    */
-  static supervise(set: SvnActionConflictSet | undefined, merger: { startedAt: number }, confirmed: boolean, at: number): 'spent' | 'unstarted' | null {
+  static supervise(
+    set: SvnActionConflictSet | undefined,
+    merger: { startedAt: number; runId?: string },
+    confirmed: boolean,
+    at: number,
+    existingLimit?: WorktreeStepLimit,
+  ): 'spent' | 'unstarted' | null {
     if (!(set?.entries ?? []).some((entry) => entry.state === 'agent')) return 'spent'
-    if (!confirmed && at - merger.startedAt >= SvnMergerLauncher.startLimitMilliseconds) return 'unstarted'
+    if (!confirmed) {
+      const baseLimit: WorktreeStepLimit = existingLimit?.role === 'merger-start'
+        && (merger.runId === undefined || existingLimit.runId === merger.runId)
+        ? existingLimit
+        : { role: 'merger-start', ...merger.runId === undefined ? {} : { runId: merger.runId }, startedAt: merger.startedAt }
+      if (WorktreeStepLimits.reached(baseLimit, at)) return 'unstarted'
+    }
     return null
   }
 
@@ -91,17 +118,28 @@ export class SvnMergerLauncher {
    * saved copies readable, the brief file named in the prompt. A hand-off terminal keeps the merger's
    * run link and, for Claude, its merger rights.
    */
-  static draftOf(input: { parentId: string; root: string; set: SvnActionConflictSet; briefFile: string; savedDir: string }): WorktreeAgentTaskDraft {
-    const paths = input.set.entries.filter(SvnMergerLauncher.forAgent).map((entry) => resolve(input.root, entry.path))
+  static draftOf(input: { parentId: string; root: string; set: SvnActionConflictSet; briefFile: string; savedDir: string; cwd?: string }): WorktreeAgentTaskDraft {
+    const comparableRoot = PathCompare.comparable(input.root)
+    const cwd = input.cwd !== undefined && PathCompare.isInside(input.root, input.cwd) ? input.cwd : input.root
+    const paths = [...new Set(input.set.entries
+      .filter((entry) => SvnMergerLauncher.forAgent(entry) && entry.kind !== 'property')
+      .filter((entry) => {
+        const normalized = entry.path.replace(/\\/g, '/')
+        if (normalized === '.' || normalized === '' || normalized === '.svn' || normalized.startsWith('.svn/') || normalized.includes('/.svn/'))
+          return false
+        const target = resolve(input.root, entry.path)
+        return PathCompare.comparable(target) !== comparableRoot && PathCompare.isInside(input.root, target)
+      })
+      .map((entry) => resolve(input.root, entry.path)))]
     return {
       kind: 'svn-merger',
       title: `Merge conflicts ${basename(input.root)}`,
-      cwd: input.root,
+      cwd,
       readableDirs: [dirname(input.briefFile), input.savedDir],
       prompt: SvnMergerLauncher.promptOf(input.briefFile),
       questions: true,
       tools: ['conflict_decide'],
-      policy: { shell: 'deny', writes: { paths: [...new Set(paths)] }, approvals: 'ask' },
+      policy: { shell: 'deny', writes: paths.length === 0 ? 'none' : { paths }, approvals: 'ask' },
       result: { kind: WorktreeAgentTasks.svnMergeSummaryKindConst },
       input: 'trusted',
       link: { parentSessionId: input.parentId,
@@ -115,9 +153,9 @@ export class SvnMergerLauncher {
       + 'Jamat runs every svn write. When every path is settled, report a short summary.'
   }
 
-  /** Whether an agent may settle the entry: it is open and Jamat can run one of its options; every admitted option is the agent's. */
+  /** Whether an agent may settle the entry: it is open, Jamat can run one of its options, and its shape admits an agent. */
   static forAgent(entry: SvnActionConflictEntry): boolean {
-    return entry.state !== 'settled' && entry.options.length > 0
+    return entry.state !== 'settled' && entry.options.length > 0 && SvnConflictShapes.agentOf(entry.shape)
   }
 
   /**

@@ -129,7 +129,8 @@ export class FlowScreenModel
     const named: CreateScreenState = {
       ...state.options,
       name: state.options.name.trim().length > 0 ? state.options.name : composed.title ?? "",
-      worktree: state.options.worktree || composed.worktreeSuggested,
+      // A session started in the shared worktree cuts none, whatever the flow suggests.
+      worktree: state.options.worktree || composed.worktreeSuggested && !state.options.inSharedWorktree,
     }
     // The isolation the flow suggested is still subject to this screen's own refusals: a suggestion
     // cannot put a worktree on a directory that has no project behind it.

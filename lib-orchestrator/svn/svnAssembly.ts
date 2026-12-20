@@ -314,8 +314,10 @@ export class SvnAssemblyReader implements SvnAssemblyExecutor {
         await this.safePath(scope, path)
         if (!leftover.isFile()) throw new Error(`Scheduled deletion still has a linked or special node: ${name}`)
         content = await SvnNodeContent.hash(path)
-        const base = await SvnNodeContent.exported(scope.svn, root, `${relative(root, path).replace(/\\/g, '/')}@`, 'BASE', true)
-        if (content !== base) throw new Error(`Scheduled deletion ${name} contains new working bytes. Preserve this file and replace the deletion with an add/replace, or move the local file outside the tested application before preparing again.`)
+        const target = `${relative(root, path).replace(/\\/g, '/')}@`
+        const base = await SvnNodeContent.exported(scope.svn, root, target, 'BASE', true)
+        if (content !== base && !await SvnNodeContent.matchesBaseKeywords(scope.svn, root, target, path))
+          throw new Error(`Scheduled deletion ${name} contains new working bytes. Preserve this file and replace the deletion with an add/replace, or move the local file outside the tested application before preparing again.`)
       }
       if (leftover?.isDirectory())
         for (const child of await readdir(path))

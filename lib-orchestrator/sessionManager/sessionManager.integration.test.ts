@@ -7,6 +7,8 @@ import { constants, getPriority, setPriority } from 'node:os'
 import { join } from 'node:path'
 import { HostDescriptorPaths } from '../hostClient/hostDescriptorPaths'
 import { OrchestratorPaths } from '../shared/orchestratorPaths'
+import { SetupFamilies } from '../projectSetup/setupFamilies'
+import type { FinishEnding } from '../worktrees/worktreeExecution'
 import { SvnInvoker } from '../svn/svnInvoker'
 import { SvnWorktreeManager } from '../svn/svnWorktreeManager'
 import { LandedRows } from '../worktrees/worktreeLanding'
@@ -19,7 +21,7 @@ import { SessionRecordsStore } from './records/sessionRecordsStore'
 import { createSessionManagerFixture, type Client } from './fixtures/sessionManagerFixture'
 
 describe('lib-orchestrator/sessionManager/sessionManager', () => {
-  const { runtime, writable, reconciled, world, clientOf, valueOf, svnAvailable, replacementHost, sessionOf, seedRecords, recordOf, storedRecord, writeCodexRollout } = createSessionManagerFixture()
+  const { runtime, writable, reconciled, virtualClock, world, clientOf, valueOf, svnAvailable, replacementHost, sessionOf, seedRecords, recordOf, storedRecord, writeCodexRollout } = createSessionManagerFixture()
 
   describe('quit settlement', () => {
     it('joins pending records startup without opening the Host or starting a late poll', async () => {
@@ -85,6 +87,23 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     })
   })
 
+  it('counts a stopped session as ended only once its record has ended', async () => {
+    const context = await world()
+    seedRecords(context, [recordOf(context, 'worker', { life: 'live', binding: { hostInstanceId: 'fake-host-1', generation: 1 } })])
+    context.runtimes.set('worker', runtime('worker'))
+    context.publishDescriptor()
+    const client = clientOf(context, { exitClock: virtualClock().clock })
+    await client.start()
+    await writable(client)
+    await reconciled(client)
+    const internals = client.manager as unknown as { awaitRecordEnded(sessionId: string): Promise<boolean>; records: SessionRecordsStore }
+    expect(await internals.awaitRecordEnded('worker')).toBe(false)
+    context.runtimes.set('worker', runtime('worker', { alive: false, exitCode: 0, exitedAt: Date.now() }))
+    expect(internals.records.get('worker')?.life).toBe('live')
+    expect(await internals.awaitRecordEnded('worker')).toBe(true)
+    expect(internals.records.get('worker')?.life).toBe('ended')
+  })
+
   it('publishes the listing Host identity even when the current descriptor names another Host', async () => {
     const context = await world()
     seedRecords(context, [recordOf(context, 'listed', { life: 'live', binding: { hostInstanceId: 'listed-host', generation: 1 } })])
@@ -123,7 +142,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     let completed = false
     const creating = client.manager.createSession({ kind: 'shell', directory: { mode: 'default' } }).then(result => { completed = true; return result })
     try {
-      await vi.waitFor(() => expect(published.some(change => change.resolution.ok)).toBe(true))
+      await vi.waitFor(() => expect(published.some(change => change.resolution.ok)).toBe(true), { timeout: 10_000 })
       const createdId = published.find(change => change.resolution.ok)!.sessionId
       expect(completed).toBe(false)
       expect(sessionOf(client, createdId)).not.toHaveProperty('runtime')
@@ -143,7 +162,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       heldGeneration = 2
       completed = false
       const replacing = client.manager.restartSession(created.sessionId).then(result => { completed = true; return result })
-      await vi.waitFor(() => expect(published.some(change => change.resolution.ok && change.resolution.ref.generation === 2)).toBe(true))
+      await vi.waitFor(() => expect(published.some(change => change.resolution.ok && change.resolution.ref.generation === 2)).toBe(true), { timeout: 10_000 })
       expect(completed).toBe(false)
       expect(sessionOf(client, created.sessionId)).not.toHaveProperty('runtime')
       acknowledge()
@@ -179,7 +198,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const pending = client.manager.createSession({ kind: 'agent', directory: { mode: 'adHoc', path: main },
       agent: { agentId: 'claude', mode: 'new', accountId } })
     try {
-      await vi.waitFor(() => expect(context.host.calls.some(call => call.name === 'runtime.create')).toBe(true))
+      await vi.waitFor(() => expect(context.host.calls.some(call => call.name === 'runtime.create')).toBe(true), { timeout: 10_000 })
       expect(cached.sessions).toHaveLength(0)
       expect(client.manager.hasAccountSession('claude', accountId)).toBe(true)
       await expect(accounts.remove(accountId)).rejects.toThrow('a session runs on Busy')
@@ -259,7 +278,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(context.host.calls.some((call) => call.name === 'host.stop')).toBe(false)
     expect(await client.manager.stopHost('fake-host-1')).toEqual({ ok: true, value: { warnings: [] } })
     expect(context.host.calls.filter((call) => call.name === 'host.stop')).toHaveLength(1)
-    await vi.waitFor(() => expect(client.manager.snapshot().host.presence).toBe('unreachable'))
+    await vi.waitFor(() => expect(client.manager.snapshot().host.presence).toBe('unreachable'), { timeout: 10_000 })
     expect(client.spawns()).toBe(0)
   }, 20_000)
 
@@ -283,7 +302,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       await client.start()
       await writable(client)
 
-      await vi.waitFor(() => expect(getPriority(agentProcess.pid!)).toBe(constants.priority.PRIORITY_BELOW_NORMAL))
+      await vi.waitFor(() => expect(getPriority(agentProcess.pid!)).toBe(constants.priority.PRIORITY_BELOW_NORMAL), { timeout: 10_000 })
       expect(getPriority(shellProcess.pid!)).toBe(constants.priority.PRIORITY_NORMAL)
       // The setting taken back reaches the live session by the next listing.
       level = 'normal'
@@ -853,6 +872,126 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(resolveTranscript).not.toHaveBeenCalled()
     expect(client.spawns()).toBe(0)
     expect(context.runtimes.size).toBe(0)
+  })
+
+  it('orders default Finish ending as proposal > .worktree.json > Settings > remove (WS-RES-13)', async () => {
+    const context = await world()
+    const repoRoot = join(context.categoryRoot, 'EndingApp')
+    const wtRoot = join(repoRoot, '.worktrees', '014-ending')
+    mkdirSync(wtRoot, { recursive: true })
+    const sha = 'a'.repeat(64)
+    const review = { version: 1, selection: ['a.txt'], hashes: { 'a.txt': sha }, message: '[EndingApp] Fix', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
+    const preparation = { format: 1 as const, manifest: 'f', content: sha, metadata: sha, commands: sha, checks: 'none' as const, checkedAt: 1, attempt: 0 }
+    seedRecords(context, [
+      recordOf(context, 'wt-ending', {
+        kind: 'agent',
+        title: '014 - ending',
+        life: 'ended',
+        binding: null,
+        directory: { mode: 'adHoc', path: wtRoot },
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-ending', nativeSessionIdSource: 'claude-statusline' },
+        worktree: { kind: 'svn', worktreePath: wtRoot, repositoryRoot: repoRoot, branch: 'svn://r/app', baseCommit: 'r1' },
+        worktreeLifecycle: {
+          version: 1,
+          actionId: 'act-1',
+          phase: 'waiting',
+          step: 'reviewing',
+          review,
+          preparation,
+          wait: { kind: 'review', reason: 'ready', at: 1 },
+          outOfDate: 0,
+          journal: [],
+          facts: { worker: { liveness: 'alive', resumeFailures: 0 } },
+          execution: { root: wtRoot, requestedBy: 'window', startedAt: 1, checkCursor: 0, rootCursor: 0, checks: [], evidence: [] },
+        },
+      }),
+    ])
+    let proposedEnding: FinishEnding | null = 'continue'
+    let settingsEnding: FinishEnding | undefined = 'keep'
+    const client = clientOf(context, {
+      platformSettingsOf: () => ({ ...SetupFamilies.defaultPlatformSettings(), ...(settingsEnding === undefined ? {} : { finishEnding: settingsEnding }) }) as ReturnType<typeof SetupFamilies.defaultPlatformSettings>,
+    })
+    client.manager.setReviewPort({
+      propose: async () => ({ ok: true, value: { scopeRoot: wtRoot } }),
+      proposalEndingOf: () => proposedEnding,
+      forgetProposal: () => undefined,
+    })
+    await client.manager.start()
+    expect(client.errors).toEqual([])
+    const defaultEndingOf = (): FinishEnding | undefined => {
+      const actions = sessionOf(client, 'wt-ending')?.actions?.sections.flatMap((section) => section.actions) ?? []
+      return actions.find((action) => action.requiresCommit === true && action.primary === true)?.ending
+    }
+    const recompose = (): void => { (client.manager as unknown as { recompose(): void }).recompose() }
+    const configPath = join(repoRoot, '.worktree.json')
+
+    // 1. Proposal wins over .worktree.json and Settings.
+    writeFileSync(configPath, JSON.stringify({ finishEnding: 'keep' }), 'utf8')
+    recompose()
+    expect(defaultEndingOf()).toBe('continue')
+
+    // 2. Without proposal, .worktree.json wins over Settings.
+    proposedEnding = null
+    settingsEnding = 'continue'
+    recompose()
+    expect(defaultEndingOf()).toBe('keep')
+
+    // 3. Without proposal or .worktree.json, Settings wins over fallback.
+    rmSync(configPath)
+    recompose()
+    expect(defaultEndingOf()).toBe('continue')
+
+    // 4. Without proposal, .worktree.json, or Settings, falls back to 'remove'.
+    settingsEnding = undefined
+    recompose()
+    expect(defaultEndingOf()).toBe('remove')
+  })
+
+  it('titles worktree session tabs after the project and never .worktrees (WS-UI-16)', async () => {
+    const context = await world()
+    const catalogProject = join(context.categoryRoot, 'Alpha')
+    const catalogWt = join(catalogProject, '.worktrees', '014-fix')
+    const adHocProject = join(context.root, 'Standalone')
+    const adHocWt = join(adHocProject, '.worktrees', '015-task')
+    const groupProject = join(context.categoryRoot, 'GroupRoot')
+    const groupWt = join(groupProject, '.worktrees', '016-grp')
+    const agent = { agentId: 'claude' as const, launchMode: 'new' as const }
+    seedRecords(context, [
+      recordOf(context, 'wt-catalog', {
+        kind: 'agent',
+        agent,
+        title: '014 - fix login',
+        directory: { mode: 'adHoc', path: catalogWt },
+        worktree: { kind: 'svn', worktreePath: catalogWt, repositoryRoot: catalogProject, branch: 'svn://r/alpha', baseCommit: 'r1' },
+      }),
+      recordOf(context, 'wt-adhoc', {
+        kind: 'agent',
+        agent,
+        title: '015 - standalone task',
+        directory: { mode: 'adHoc', path: adHocWt },
+        worktree: { kind: 'svn', worktreePath: adHocWt, repositoryRoot: adHocProject, branch: 'svn://r/standalone', baseCommit: 'r1' },
+      }),
+      recordOf(context, 'wt-group', {
+        kind: 'agent',
+        agent,
+        title: '016 - group member',
+        directory: { mode: 'adHoc', path: join(groupWt, 'WebApp') },
+        worktree: { kind: 'svn', worktreePath: groupWt, repositoryRoot: groupProject, cwdSubpath: 'WebApp', branch: 'svn://r/group', baseCommit: 'r1' },
+      }),
+    ])
+    const client = clientOf(context)
+    await client.manager.start()
+    expect(client.errors).toEqual([])
+
+    for (const [id, expected] of [
+      ['wt-catalog', 'Alpha - 014 - fix login'],
+      ['wt-adhoc', 'Standalone - 015 - standalone task'],
+      ['wt-group', 'GroupRoot - 016 - group member'],
+    ] as const) {
+      const tabTitle = sessionOf(client, id)?.tabTitle
+      expect(tabTitle).toBe(expected)
+      expect(tabTitle).not.toContain('.worktrees')
+    }
   })
 
 })

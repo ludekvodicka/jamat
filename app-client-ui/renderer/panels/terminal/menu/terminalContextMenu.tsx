@@ -19,6 +19,7 @@ import {
   type ContextMenuItem,
 } from "../../../widgets/contextMenu"
 import type { TerminalMenuContext } from "../attach/useTerminalAttachment"
+import { TerminalClipboard } from "../input/terminalClipboard"
 import { type TerminalSelectionPrompt, TerminalSelectionPrompts } from "./terminalSelectionPrompts"
 
 /** What the menu sends to the session's agent; absent where no agent runs. */
@@ -263,11 +264,11 @@ export class TerminalMenuItems
   {
     const entries: ContextMenuItem[] = [
       { key: "paste-as-text", label: "Paste as text", onSelect: () => context.pasteAsText() },
-      { key: "paste", label: "Paste", onSelect: () => context.paste() },
+      { key: "paste", label: "Paste", shortcut: TerminalClipboard.pasteKeyConst, onSelect: () => context.paste() },
     ]
     // Absent rather than greyed out, the way the tab's menu leaves out what a session does not admit.
     if (context.selection.length > 0)
-      entries.unshift({ key: "copy", label: "Copy", onSelect: () => context.copySelection() })
+      entries.unshift({ key: "copy", label: "Copy", shortcut: TerminalClipboard.copyKeyConst, onSelect: () => context.copySelection() })
     return entries
   }
 

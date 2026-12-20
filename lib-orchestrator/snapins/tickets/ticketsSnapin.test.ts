@@ -19,6 +19,7 @@ import type { TicketRef, TrackerInstance, TrackerKind, TrackerListing, TrackerRe
 import { TrackerRegistry } from './trackers/trackerRegistry'
 import { SvnteaTrackerKind } from './svntea/svnteaTracker'
 import { WorkSpecBlock } from './workSpec'
+import { SessionTitle } from '../../sessionManager/records/sessionTitle'
 import { SessionTreeHierarchy } from '../../sessionManager/sessionTreeHierarchy'
 import { SnapinsManager } from '../snapinsManager'
 
@@ -701,7 +702,8 @@ describe('TicketsSnapin', () => {
       const unnumbered = { ...ticket('fake-1', 'o/jamat', 7), number: null, displayRef: 'o/jamat!7' }
       const { snapin } = await shownSnapin([unnumbered])
       const { item } = await solved(snapin, ['7'], { level: 'implement', mode: 'wc' })
-      expect(await snapin.launchSpec(ctx, {}, item, 'abcdef12-3456')).toMatchObject({ number: 'tabcde', title: 'Ticket 7' })
+      expect(await snapin.launchSpec(ctx, {}, item, 'abcdef12-3456')).toMatchObject({ number: 't703710', title: 'Ticket 7' })
+      expect(SessionTitle.isCustomNumber('t703710')).toBe(true)
     })
 
     it('shows the Work row of each phase', async () => {
@@ -1109,6 +1111,42 @@ ${WorkSpecBlock.closeConst}`
         const [group] = await groups()
         expect(group).toMatchObject({ mode: 'wc' })
         expect(group!.overrides).toBeUndefined()
+      })
+
+      it('records parentSessionId on the ticket launchSpec once and omits unknown parents', async () => {
+        const { snapin, specs } = await openable([ticket('fake-1', 'o/jamat', 42)])
+        snapshot.sessions.push({ sessionId: 'caller-1', title: '177 - Caller', life: 'live' } as SessionInfo)
+        expect(await snapin.open({ url: url(42), parentSessionId: 'caller-1' }, ctx)).toMatchObject({ ok: true })
+        expect(specs.at(-1)?.session).toMatchObject({ parent: { sessionId: 'caller-1', kind: 'ticket' } })
+        expect((await groups())[0]?.parentSessionId).toBeUndefined()
+
+        const { snapin: snapin2, specs: specs2 } = await openable([ticket('fake-1', 'o/jamat', 43)])
+        expect(await snapin2.open({ url: url(43), parentSessionId: 'missing-caller' }, ctx)).toMatchObject({ ok: true })
+        expect(specs2.at(-1)?.session?.parent).toBeUndefined()
+      })
+
+      it('resolves a ticket URL to its active group key, single-ticket fallback key, or unknown-url', async () => {
+        const { snapin } = await openable([ticket('fake-1', 'o/jamat', 42), ticket('fake-1', 'o/jamat', 43)])
+        const beforeOpen = await snapin.resolveTicketUrl(url(42))
+        expect(beforeOpen).toEqual({
+          ok: true,
+          value: {
+            itemKeys: [TicketGroups.keyOf('fake-1', [{ tracker: 'fake-1', project: 'o/jamat', ticket: '42' }])],
+            primaryKey: TicketGroups.keyOf('fake-1', [{ tracker: 'fake-1', project: 'o/jamat', ticket: '42' }]),
+            ticket: null,
+            url: url(42),
+          },
+        })
+        expect(await snapin.open({ url: url(42) }, ctx)).toMatchObject({ ok: true })
+        const [group] = await groups()
+        expect(await snapin.resolveTicketUrl(url(42))).toEqual({
+          ok: true,
+          value: { itemKeys: [group!.key], primaryKey: group!.key, ticket: 'o/jamat#42', url: 'https://tracker.test/o/jamat/42' },
+        })
+        expect(await snapin.resolveTicketUrl('https://elsewhere.test/o/jamat/issues/42')).toMatchObject({
+          ok: false,
+          code: 'unknown-url',
+        })
       })
     })
 

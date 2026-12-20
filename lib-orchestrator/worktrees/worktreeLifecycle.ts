@@ -1,13 +1,15 @@
 import { FinishProjection } from './finish/finishProjection'
+import { WorktreeVocabulary } from './view/worktreeVocabulary'
 import { WorktreeWords } from './view/worktreeWords'
 import { WorktreeViews } from './view/worktreeView'
 import { WorktreeRecordView } from './view/worktreeRecordView'
 import { WorktreeDue } from './worktreeDue'
 import { WorktreeAgentTasks, type AgentTaskRunReader } from './worktreeAgentTasks'
 import { WorktreeTransitions } from './worktreeTransitions'
+import { WorktreePublication } from './worktreePublication'
 import { PathCompare } from '../shared/pathCompare'
 import type { SessionRecord, SessionRecordWorktree, SvnActionVerdict } from '../sessionManager/worktreeSessionRecords'
-import type { SessionConflictDelegated, SessionConflictList, SessionConflictResolved, SessionConflictsResolved, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionsOpResult, SessionSvnConflictInfo, SessionWorktreeInfo, SessionWorktreePlace, SessionWorktreeState, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictsResolveRequest } from '../sessionManager/sessionManagerApi.types'
+import type { SessionConflictDelegated, SessionConflictList, SessionConflictResolved, SessionConflictsResolved, SessionCreated, SessionFinishChoice, SessionFinishPress, SessionsOpResult, SessionSvnConflictInfo, SessionWorktreeInfo, SessionWorktreePlace, SessionWorktreePreviewStart, SessionWorktreeState, SvnConflictDelegateRequest, SvnConflictResolveRequest, SvnConflictsResolveRequest } from '../sessionManager/sessionManagerApi.types'
 import { SessionScriptDefinitions } from '../sessionManager/worktreeSessionScripts'
 import { SvnActionStages } from './finish/svnActionStages'
 import { SvnConflictWords } from './conflicts/svnConflictWords'
@@ -37,6 +39,8 @@ export class WorktreeLifecycle {
   private readonly stepOfPort: WorktreeLifecycleDeps['stepOf']
   private readonly workflowOfPort: WorktreeLifecycleDeps['workflowOf']
   private readonly actionsOfPort: WorktreeLifecycleDeps['actionsOf']
+  private readonly addBackupExcludePort: WorktreeLifecycleDeps['addBackupExclude']
+  private readonly now: () => number
 
   constructor(deps: WorktreeLifecycleDeps) {
     this.withControl = deps.withControl
@@ -60,6 +64,8 @@ export class WorktreeLifecycle {
     this.stepOfPort = deps.stepOf
     this.workflowOfPort = deps.workflowOf
     this.actionsOfPort = deps.actionsOf
+    this.addBackupExcludePort = deps.addBackupExclude
+    this.now = deps.now ?? (() => Date.now())
   }
 
   recover(recovery: { run(): Promise<void> }): Promise<void> { return recovery.run() }
@@ -67,6 +73,11 @@ export class WorktreeLifecycle {
   place(request: WorktreePlaceRequest) { return this.provisionPort.place(request) }
   create(request: WorktreeRequest) { return this.provisionPort.create(request) }
   purgeReserved(worktree: SessionRecordWorktree) { return this.provisionPort.purgeReserved(worktree) }
+  previewStart(ownerDir: string): Promise<SessionWorktreePreviewStart | undefined> {
+    return this.provisionPort.previewStart === undefined
+      ? Promise.resolve(undefined)
+      : this.provisionPort.previewStart(ownerDir)
+  }
 
   finisherOf(record: SessionRecord): Promise<WorktreeFinisher> {
     return this.registration(record.worktree?.kind ?? 'git').load()
@@ -203,8 +214,9 @@ export class WorktreeLifecycle {
     this.changedPort()
     if (!resolved.ok) return resolved
     // The sides the person may choose instead are the settled entry's data (D16): a file side for text and diverged only.
+    const settledKind = resolved.value.kind ?? request.kind
     const entry = this.recordsPort()?.get(parentId)?.worktreeLifecycle?.syncConflictSet?.entries.find((candidate) => candidate.path === request.path
-      && (request.kind === undefined || candidate.kind === request.kind) && candidate.state === 'settled' && candidate.by === 'merger')
+      && (settledKind === undefined || candidate.kind === settledKind) && candidate.state === 'settled' && candidate.by === 'merger')
     return { ok: true, value: { ...resolved.value, sides: entry === undefined ? [] : SvnConflictFlow.overrideSidesOf(entry) } }
   }
 
@@ -212,7 +224,7 @@ export class WorktreeLifecycle {
    * The person's override of one merger decision (D16): the saved side of a `text` or `diverged`
    * path back in the worktree, before the commit. Refused while the Finish checks, commits or after.
    */
-  async overrideConflict(parentId: string, request: { runId: string; path: string; side: string }): Promise<SessionsOpResult<{ path: string }>> {
+  async overrideConflict(parentId: string, request: { runId?: string; path: string; side: string }): Promise<SessionsOpResult<{ path: string }>> {
     const refusal = this.unreadable(parentId)
     if (refusal !== undefined) return refusal
     const actions = await this.actionsPort()
@@ -279,14 +291,23 @@ export class WorktreeLifecycle {
   }
 
   /**
-   * Solve with agent as an agent task (D19): the task id answers in `sessionId` and its title in
-   * `tabTitle`, so `sessions.solveWithAgent` keeps its response shape and opens the task's pane.
+   * Solve with agent: opens a visible agent terminal in the worktree (or reuses the live one) and
+   * returns its session id and tab title so `sessions.solveWithAgent` opens its terminal tab.
    */
   async solveWithAgent(sessionId: string): Promise<SessionsOpResult<SessionCreated>> {
     const refusal = this.unreadable(sessionId)
     if (refusal !== undefined) return refusal
     const started = await (await this.actionsPort()).solveWithAgent(sessionId)
-    return started.ok ? { ok: true, value: { sessionId: started.value.taskId, tabTitle: started.value.title } } : started
+    return started.ok ? { ok: true, value: { sessionId: started.value.sessionId, tabTitle: started.value.title } } : started
+  }
+
+  async reportWaitHelper(sessionId: string, request: import('../sessionManager/sessionManagerApi.types').SvnWaitHelperReportRequest): Promise<SessionsOpResult<import('../sessionManager/sessionManagerApi.types').SvnWaitHelperReportResult>> {
+    const refusal = this.unreadable(sessionId)
+    if (refusal !== undefined) return refusal
+    const actions = await this.actionsPort()
+    if (actions.reportWaitHelper === undefined)
+      return { ok: false, code: 'invalid-spec', detail: `Reporting ${WorktreeVocabulary.fixWithHelperConst} completion is not available in this client` }
+    return actions.reportWaitHelper(sessionId, request)
   }
 
   async backToWork(sessionId: string, requestedBy: SessionFinishPress['requestedBy'], confirmStoppedRunId?: string): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>> {
@@ -389,20 +410,23 @@ export class WorktreeLifecycle {
     return await this.syncPort?.(sessionId, trigger, confirmed) ?? { ok: false as const, code: 'invalid-spec' as const, detail: 'This worktree does not support sync' }
   }
 
-  async press(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>> {
+  async press(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null; joined?: true }>> {
     const record = this.recordsPort()?.get(sessionId)
     if (record != null && this.withControl !== undefined && (await this.finisherOf(record)).ownsChecks)
       return this.withControl(record, () => this.pressCurrent(sessionId, press))
     return this.pressCurrent(sessionId, press)
   }
 
-  private async pressCurrent(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>> {
+  private async pressCurrent(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null; joined?: true }>> {
     const refusal = this.unreadable(sessionId)
     if (refusal !== undefined) return refusal
     const record = this.recordsPort()?.get(sessionId)
     if (!record) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
-    if (press.reviewVersion !== undefined && press.reviewVersion !== record.worktreeLifecycle?.version)
+    if (press.reviewVersion !== undefined && press.reviewVersion !== record.worktreeLifecycle?.version) {
+      if (record.worktreeLifecycle?.approvedAt !== undefined)
+        return { ok: false, code: 'review-stale', detail: `already approved by ${record.worktreeLifecycle.approvedBy ?? 'another client'}` }
       return { ok: false, code: 'review-stale', detail: 'This review is outdated' }
+    }
     const worktree = record.worktree
     if (worktree === undefined) return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} has no worktree` }
     const finisher = await this.finisherOf(record)
@@ -414,10 +438,12 @@ export class WorktreeLifecycle {
       default: throw new Error(`Unknown Finish source: ${JSON.stringify(press.requestedBy satisfies never)}`)
     }
     if (state !== undefined && (press.choice === 'keep' || press.choice === 'discard')) {
+      if (press.choice === 'discard' && (WorktreePublication.hasPublished(state) || (record.worktreeOutcome?.revisions.length ?? 0) > 0))
+        return { ok: false, code: 'published', detail: 'Already published revisions cannot be discarded; use Remove worktree… instead' }
       const dirty = await this.dirty?.(record) ?? true
       if (this.recordsPort()?.get(sessionId)?.worktreeLifecycle?.version !== state.version)
         return { ok: false, code: 'review-stale', detail: 'This review is outdated' }
-      const at = Date.now()
+      const at = this.now()
       // An agent's Discard of a dirty worktree is a request the driver records for the person, unless the person holds the Finish.
       const requested = press.choice === 'discard' && actor === 'agent' && dirty && state.owner !== 'person' && state.owner !== 'remote-person'
       const transition = requested ? null : WorktreeTransitions.next(state, press.choice === 'keep' ? { kind: 'keep', dirty }
@@ -425,7 +451,8 @@ export class WorktreeLifecycle {
       if (transition !== null && !transition.ok) return { ok: false, code: 'person-only', detail: transition.refusal }
     }
     if (actor === 'agent' && (press.choice === 'commit' || press.choice === 'merge') && (state?.owner === 'person' || state?.owner === 'remote-person')
-      && (state.phase === 'finishing' || state.phase === 'waiting'))
+      && (state.phase === 'finishing' || state.phase === 'waiting')
+      && !(WorktreeTransitions.runs(state) && WorktreeTransitions.startsOnly(press)))
       return { ok: false, code: 'person-only', detail: `The person holds this Finish${state.ownerSince === undefined ? '' : ` since ${new Date(state.ownerSince).toLocaleTimeString()}`}` }
     if (!finisher.ownsChecks) {
       let result: SessionsOpResult
@@ -442,13 +469,15 @@ export class WorktreeLifecycle {
       }
       else if (press.choice === 'commit' || press.choice === 'merge')
         result = await this.finish(record, press.acknowledgeSetup, press)
+      else if (press.choice === 'remove')
+        result = { ok: false, code: 'invalid-spec', detail: 'Remove worktree requires an SVN worktree' }
       else throw new Error(`Unknown finish choice: ${JSON.stringify(press.choice satisfies never)}`)
       this.changedPort()
       return result.ok ? { ok: true, value: { sessionId, actionId: null } } : result
     }
     const pressed = await (await this.finisherOf(record)).finish(sessionId, press)
     this.changedPort()
-    return pressed.ok ? { ok: true, value: { sessionId, actionId: pressed.value.actionId } } : pressed
+    return pressed.ok ? { ok: true, value: { sessionId, actionId: pressed.value.actionId, ...pressed.value.joined === true ? { joined: true as const } : {} } } : pressed
   }
 
   async discardAndWait(sessionId: string): Promise<SessionsOpResult> {
@@ -476,25 +505,56 @@ export class WorktreeLifecycle {
     return this.registration(record.worktree.kind ?? 'git').session.removeWithSession(record)
   }
 
-  async updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'])
-    : Promise<SessionsOpResult<{ sessionId: string; actionId: string }>> {
+  async updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'], keepWaiting?: true, options?: { deferQueued?: true; excludeFromBackups?: string })
+    : Promise<SessionsOpResult<{ sessionId: string; actionId: string; queuedBehind?: string }>> {
     return this.onQueuePort(async () => {
       const refusal = this.unreadable(sessionId)
       if (refusal !== undefined) return refusal
       const actions = await this.actionsPort()
       const record = this.recordsPort()?.get(sessionId)
       if (!record) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+      if (keepWaiting === true) {
+        if (actions.keepWaitingUpdate === undefined)
+          return { ok: false, code: 'invalid-spec', detail: 'Keep waiting on an UPDATE resolver is unavailable' }
+        const kept = await actions.keepWaitingUpdate(sessionId)
+        return kept.ok ? { ok: true, value: { sessionId, actionId: kept.value.actionId } } : kept
+      }
+      if (options?.deferQueued === true) {
+        if (actions.deferQueuedUpdate === undefined)
+          return { ok: false, code: 'invalid-spec', detail: 'Leaving the UPDATE queue is unavailable' }
+        const deferred = await actions.deferQueuedUpdate(sessionId)
+        return deferred.ok ? { ok: true, value: { sessionId, actionId: deferred.value.actionId } } : deferred
+      }
+      if (options?.excludeFromBackups !== undefined) {
+        if (this.addBackupExcludePort === undefined)
+          return { ok: false, code: 'invalid-spec', detail: 'Adding a backup exclude is unavailable' }
+        const added = this.addBackupExcludePort(options.excludeFromBackups)
+        if (!added.ok) return { ok: false, code: 'invalid-spec', detail: added.detail }
+      }
       const mainCopy = await this.mainCopyOfPort(record)
       if (!mainCopy.ok) return mainCopy
-      const running = (this.recordsPort()?.list() ?? []).find((other) => other.svnAction?.kind === 'update-main'
-        && SvnActionStages.running(other) && PathCompare.comparable(other.svnAction.root) === PathCompare.comparable(mainCopy.value))
-      if (running !== undefined)
-        return { ok: false, code: 'merge-pending', detail: `An UPDATE of ${mainCopy.value} runs for session ${running.sessionId}; wait for it to end` }
+      // Same-session duplicate UPDATE still refuses; another session's UPDATE on the same main copy queues behind it (D21, V18).
+      if (record.svnAction?.kind === 'update-main' && SvnActionStages.running(record)
+        && PathCompare.comparable(record.svnAction.root) === PathCompare.comparable(mainCopy.value))
+        return { ok: false, code: 'merge-pending', detail: `An UPDATE of ${mainCopy.value} runs for session ${record.sessionId}; wait for it to end` }
       // A press starts the UPDATE whatever sessions work in the main copy: overlap protection keeps their
       // files' copies. `confirmLive` from older callers is accepted and no longer compared (Finish 072).
-      const wait = requestedBy === 'window' && confirmLive === undefined
+      const wait = requestedBy === 'window' && confirmLive === undefined && options?.excludeFromBackups === undefined
       const started = await actions.startUpdate(sessionId, mainCopy.value, requestedBy, wait)
-      return started.ok ? { ok: true, value: { sessionId, actionId: started.value.actionId } } : started
+      return started.ok
+        ? { ok: true, value: { sessionId, actionId: started.value.actionId, ...started.value.queuedBehind === undefined ? {} : { queuedBehind: started.value.queuedBehind } } }
+        : started
+    })
+  }
+
+  async restoreBackup(sessionId: string, actionId?: string): Promise<SessionsOpResult<{ restored: string[]; skippedNewer: string[] }>> {
+    return this.onQueuePort(async () => {
+      const refusal = this.unreadable(sessionId)
+      if (refusal !== undefined) return refusal
+      const actions = await this.actionsPort()
+      if (actions.restoreBackup === undefined)
+        return { ok: false, code: 'invalid-spec', detail: 'Restoring saved changes is unavailable' }
+      return actions.restoreBackup(sessionId, actionId)
     })
   }
 

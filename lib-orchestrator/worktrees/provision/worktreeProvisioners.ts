@@ -2,7 +2,7 @@ import type { GitWorktreeManager } from '../../git/gitWorktreeManager'
 import { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { PathCompare } from '../../shared/pathCompare'
 import type { SessionRecordWorktree } from '../../sessionManager/worktreeSessionRecords'
-import type { SessionsOpResult } from '../../sessionManager/sessionManagerApi.types'
+import type { SessionWorktreePreview, SessionsOpResult } from '../../sessionManager/sessionManagerApi.types'
 import { GitCodes } from '../gitMerge/gitCodes'
 import type { SessionWorktreePort, WorktreePlaceRequest, WorktreePlacing, WorktreeProvision, WorktreeRequest } from '../worktreeLifecycle.types'
 import { SvnCodes } from '../../sessionManager/worktreeSessionRuntime'
@@ -47,9 +47,14 @@ export class GitWorktreeProvisioner implements Pick<SessionWorktreePort, 'place'
  */
 export class SvnWorktreeProvisioner implements SessionWorktreePort {
   private readonly svn: Pick<SvnWorktreeManager, 'ownerProblem' | 'reserve' | 'purgeReserved'>
+    & Partial<Pick<SvnWorktreeManager, 'previewStart'>>
   private readonly owners: WorktreeOwnerDeps
 
-  constructor(svn: Pick<SvnWorktreeManager, 'ownerProblem' | 'reserve' | 'purgeReserved'>, owners: WorktreeOwnerDeps) {
+  constructor(
+    svn: Pick<SvnWorktreeManager, 'ownerProblem' | 'reserve' | 'purgeReserved'>
+      & Partial<Pick<SvnWorktreeManager, 'previewStart'>>,
+    owners: WorktreeOwnerDeps,
+  ) {
     this.svn = svn
     this.owners = owners
   }
@@ -103,6 +108,12 @@ export class SvnWorktreeProvisioner implements SessionWorktreePort {
   async purgeReserved(worktree: SessionRecordWorktree): Promise<SessionsOpResult> {
     const purged = await this.svn.purgeReserved({ worktreePath: worktree.worktreePath, directoryId: worktree.directoryId })
     return purged.ok ? { ok: true, value: undefined } : { ok: false, code: SvnCodes.sessionCodeOf(purged.code), detail: purged.detail }
+  }
+
+  async previewStart(ownerDir: string): Promise<SessionWorktreePreview['start'] | undefined> {
+    if (this.svn.previewStart === undefined) return undefined
+    const preview = await this.svn.previewStart(ownerDir)
+    return preview.ok ? preview.value : undefined
   }
 }
 

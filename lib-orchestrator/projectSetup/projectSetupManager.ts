@@ -103,11 +103,20 @@ export class ProjectSetupManager {
     else if (scope !== 'members') throw new Error(`Unknown setup scope: ${scope satisfies never}`)
     const steps: SetupStep[] = []
     const variables: Record<string, string> = {}
-    for (const member of await ProjectSetupManager.membersOf(projectRoot)) {
+    const diagnostics: string[] = []
+    const candidates = await ProjectSetupManager.membersOf(projectRoot)
+    const svnMembers = await SetupPaths.svnGroupMembersOf(projectRoot, candidates)
+    for (const member of candidates) {
       const memberCwd = projectCwd === '' ? member : `${projectCwd}/${member}`
+      if (svnMembers !== null && !svnMembers.committed.has(member)) {
+        if (svnMembers.addedOnly.has(member)
+          || (await this.detectAt(join(projectRoot, member), repositoryRoot, memberCwd)).kind !== 'nothing')
+          diagnostics.push(`Setup skips ${member}: not in the repository`)
+        continue
+      }
       const found = await this.detectAt(join(projectRoot, member), repositoryRoot, memberCwd)
       // Half a group installed is a worktree that is broken quietly, the same as half a project.
-      if (found.kind === 'refused') return { kind: 'none', reason: `member ${member}: ${found.reason}` }
+      if (found.kind === 'refused') return { kind: 'none', reason: `member ${member}: ${found.reason}`, ...diagnostics.length === 0 ? {} : { diagnostics } }
       // Two members of one workspace both answer its root, and installing it twice gains nothing.
       else if (found.kind === 'steps') {
         steps.push(...found.steps.filter((step) =>
@@ -116,8 +125,9 @@ export class ProjectSetupManager {
       }
       else if (found.kind !== 'nothing') throw new Error(`Unknown detection of a member: ${JSON.stringify(found)}`)
     }
-    if (steps.length === 0) return { kind: 'none', reason: ProjectSetupManager.nothingDetectedConst }
-    return { kind: 'setup', origin: 'machine', steps, variables }
+    if (steps.length === 0)
+      return { kind: 'none', reason: ProjectSetupManager.nothingDetectedConst, ...diagnostics.length === 0 ? {} : { diagnostics } }
+    return { kind: 'setup', origin: 'machine', steps, variables, ...diagnostics.length === 0 ? {} : { diagnostics } }
   }
 
   /**

@@ -6,7 +6,7 @@ import { GitFinishWorkflow } from '../../worktrees/worktreeViews'
 import { MainCopyContinuation } from '../continuation/mainCopyContinuation'
 import { MainFinishWorkflow } from './mainFinishWorkflow'
 import { SetupWorkflow } from './setupWorkflow'
-import { SvnActionWorkflow, WorktreeWords, type WorktreeActionEndingOptions } from '../../worktrees/worktreeViews'
+import { SvnActionWorkflow, WorktreeStateCards, WorktreeVocabulary, WorktreeWords, type WorktreeActionEndingOptions } from '../../worktrees/worktreeViews'
 import { WorktreeAgentTasks, type AgentTaskRunReader } from '../../worktrees/worktreeAgentTasks'
 
 export class SessionWorkflows {
@@ -60,8 +60,12 @@ export class SessionWorkflows {
       const workflow = SessionWorkflows.sectionOf(source, runs, undefined, entry.startedAt, tasks)
       if (workflow !== null) {
         const closed = SessionWorkflows.closedOf(workflow, entry, tasks)
-        if (entry.outcome !== undefined && entry.outcome.at === record.worktreeOutcome?.at)
-          closed.actions = SvnActionWorkflow.endedOf(record, entry.outcome).actions
+        if (closed.kind !== 'update-main' && entry.outcome !== undefined && entry.outcome.at === record.worktreeOutcome?.at) {
+          const ended = SvnActionWorkflow.endedOf(record, entry.outcome)
+          closed.actions = ended.actions
+          if (ended.card !== undefined) closed.card = ended.card
+          if (ended.open && record.svnAction === undefined && !record.clearedWorkflowIds?.includes(closed.workflowId)) closed.open = true
+        }
         sections.push(closed)
       }
     }
@@ -93,18 +97,26 @@ export class SessionWorkflows {
     if (state !== undefined && state.phase !== 'active'
       && !((state.phase === 'finishing' || state.phase === 'waiting') && state.execution === undefined)) return null
     // The worker asked for Discard: the section opens on the person's confirmation, its reason in the summary.
-    if (state?.wait?.kind === 'discard-requested')
-      return { kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Discard of ${record.title}`, badge: 'waits for you',
+    if (state?.wait?.kind === 'discard-requested') {
+      const card = WorktreeStateCards.of({ title: record.title, lifecycle: state })
+      return { ...card === null ? {} : { card }, kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Discard of ${record.title}`, badge: 'waits for you',
         summary: `The worker asks to discard this worktree: ${state.wait.reason}`, open: true, rounds: [], actions: [
-          { id: 'discard', label: 'Discard', primary: true, confirm: WorktreeWords.discardConfirm([], undefined, []) },
-          { id: 'prepare-worktree', label: 'Commit & merge', primary: false },
-          { id: 'keep', label: 'Keep worktree', primary: false },
+          { id: 'discard', label: WorktreeVocabulary.discardWorktreeConst, primary: true, confirm: WorktreeWords.discardConfirm([]) },
+          { id: 'prepare-worktree', label: WorktreeVocabulary.finishConst, primary: false },
+          { id: 'keep', label: WorktreeVocabulary.keepWorktreeConst, primary: false },
         ] }
-    return { kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Finish of ${record.title}`, badge: 'not started',
-      summary: 'Commit & merge updates the worktree, runs its checks and opens the commit review. Discard removes the worktree with its changes.',
-      open: false, rounds: [], actions: [
-        { id: 'prepare-worktree', label: 'Commit & merge', primary: true },
-        { id: 'discard', label: 'Discard', primary: false, confirm: WorktreeWords.discardConfirm([], undefined, []) },
+    }
+    const syncedOnly = state !== undefined
+      && (WorktreeWords.syncedOnly(state) || (state.phase === 'active' && state.actionId === null && state.facts.syncedAt !== undefined))
+    const card = WorktreeStateCards.of({
+      title: record.title,
+      lifecycle: state ?? { version: 9, actionId: null, phase: 'active', outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } },
+    })
+    return { ...card === null ? {} : { card }, kind: 'finish', workflowId: `choose:${record.sessionId}`, title: `Finish of ${record.title}`, badge: syncedOnly ? 'synced' : 'not started',
+      summary: syncedOnly ? 'Worktree synced; Finish not started.' : `${WorktreeVocabulary.finishConst} updates the worktree, runs its checks and opens the commit review. ${WorktreeVocabulary.discardWorktreeConst} removes the worktree with its changes.`,
+      open: syncedOnly, rounds: [], actions: [
+        { id: 'prepare-worktree', label: WorktreeVocabulary.finishConst, primary: true },
+        { id: 'discard', label: WorktreeVocabulary.discardWorktreeConst, primary: false, confirm: WorktreeWords.discardConfirm([]) },
       ] }
   }
 
@@ -117,6 +129,10 @@ export class SessionWorkflows {
     if (git !== null) return { ...git, startedAt: record.worktreeMerge?.startedAt ?? record.finishChecks?.startedAt, endedAt: record.worktreeMerge?.endedAt }
     const before = record.pendingSetup === undefined ? null : SetupWorkflow.of(record, record.pendingSetup, runs)
     if (before !== null) return before
+    const unreadable = SvnActionWorkflow.unreadableOf(record)
+    if (unreadable !== null) return unreadable
+    const discardReq = SvnActionWorkflow.discardRequestedOf(record)
+    if (discardReq !== null) return discardReq
     const lost = SvnActionWorkflow.workerLostOf(record)
     if (lost !== null) return lost
     return record.worktreeOutcome === undefined ? null
@@ -128,13 +144,15 @@ export class SessionWorkflows {
     if (c === undefined || c.delivered === true) return null
     const workflowId = `continuation:${record.sessionId}:${c.actionId}`
     if (c.failed !== undefined) {
+      const card = WorktreeStateCards.of({ title: record.title, continuation: c })
       const actions: SessionWorkflowAction[] = [
-        { id: 'continue-main', label: 'Continue in main copy', primary: true, command: { operation: 'sessions.retryContinuation', body: {} } },
+        { id: 'continue-main', label: WorktreeVocabulary.continueInMainCopyConst, primary: true, command: { operation: 'sessions.retryContinuation', body: {} } },
         ...c.failed.fallback === 'linked-session'
-          ? [{ id: 'start-linked-session' as const, label: 'Start linked session', primary: false, command: { operation: 'sessions.startLinkedContinuation' as const, body: {} } }]
+          ? [{ id: 'start-linked-session' as const, label: WorktreeVocabulary.startLinkedSessionConst, primary: false, command: { operation: 'sessions.startLinkedContinuation' as const, body: {} } }]
           : [],
       ]
       return {
+        ...card === null ? {} : { card },
         kind: 'finish',
         workflowId,
         title: 'Continue in main copy',
@@ -155,7 +173,9 @@ export class SessionWorkflows {
       default: throw new Error(`Unknown continuation step: ${JSON.stringify(c.step satisfies never)}`)
     }
     const waitingUpdate = c.step === 'awaiting-update' && record.svnAction?.needs !== undefined
+    const card = WorktreeStateCards.of({ title: record.title, continuation: c })
     return {
+      ...card === null ? {} : { card },
       kind: 'finish',
       workflowId,
       title: 'Continue in main copy',
@@ -179,11 +199,12 @@ export class SessionWorkflows {
       const current = SessionActionHistory.currentOf(record)!
       const start = startedAt ?? current.startedAt
       const update = action.kind === 'update-main' || action.stage === 'main-update'
+      const shownStart = startedAt ?? (update ? (action.stageAt ?? action.needs?.at ?? start) : start)
       const first = action.passes?.findIndex((pass) => pass.stage === 'main-update') ?? -1
       const source = update ? { ...action, kind: 'update-main' as const,
-        passes: first < 0 ? action.kind === 'finish' ? [] : action.passes : action.passes!.slice(first), startedAt: start,
-        ...action.kind === 'finish' && first < 0 ? { stageAt: start } : {} } : action
-      return { ...SvnActionWorkflow.of(record, source, runs, live, endingOptions), workflowId: current.key, startedAt: start }
+        passes: first < 0 ? action.kind === 'finish' ? [] : action.passes : action.passes!.slice(first), startedAt: shownStart,
+        ...action.kind === 'finish' && first < 0 ? { stageAt: shownStart } : {} } : action
+      return { ...SvnActionWorkflow.of(record, source, runs, live, endingOptions), workflowId: current.key, startedAt: shownStart }
     }
     const git = GitFinishWorkflow.sectionOf(record, runs, tasks)
     const workflow = git === null ? SessionWorkflows.of(record, runs, live, tasks, endingOptions) : { ...git,
@@ -201,7 +222,7 @@ export class SessionWorkflows {
       || entry.source.worktreeMerge === undefined && entry.source.finishChecks?.result?.kind === 'passed'
     const stopped = entry.source.svnAction === undefined ? null : SvnActionWorkflow.failureOf(entry.source.svnAction)
     const failed = entry.outcome?.result === 'failed' || entry.source.worktreeMerge?.failure !== undefined || stopped !== null
-    return { ...workflow, workflowId: entry.key, startedAt: entry.startedAt, endedAt: entry.endedAt, open: false,
+    return { ...workflow, card: undefined, workflowId: entry.key, startedAt: entry.startedAt, endedAt: entry.endedAt, open: false,
       badge: failed ? 'failed' : completed ? 'completed' : 'ended',
       summary: entry.outcome?.lines[0] ?? stopped ?? (completed ? 'Action completed' : SessionWorkflows.endedSummaryOf(entry)), actions: [],
       rounds: workflow.rounds.map((round) => ({ ...round, steps: round.steps.map((step) => {

@@ -17,7 +17,7 @@ import type { FileViewerBaselineHint } from "../fileViewer/fileViewerPanel.types
 import type { SnapshotStore } from "../ipc/snapshotStore"
 import type { SessionOpenIntent } from "../views/sessionsTree/sessionsTreeView"
 import { TabsController } from "../widgets/tabs/tabsController"
-import { PanelSplitParams } from "../widgets/tabs/panelSplit"
+import { PanelSplitParams, type PanelSplitItem } from "../widgets/tabs/panelSplit"
 import { PanelSidebarParams } from "../widgets/tabs/panelSidebar"
 import type { UnsavedEditsRegistry } from "../fileViewer/unsavedEditsRegistry"
 import type { ActiveTerminalReading } from "./activeTerminalStore"
@@ -47,7 +47,8 @@ export class WorkspacePanels
             case "commit":
             case "workflow":
             case "todos":
-            case "processes": return []
+            case "processes":
+            case "draft": return []
             default: throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
           }
         })
@@ -70,7 +71,8 @@ export class WorkspacePanels
           case "file":
           case "commit":
           case "todos":
-          case "processes": return []
+          case "processes":
+          case "draft": return []
           default: throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
         }
       })
@@ -197,7 +199,7 @@ export class WorkspacePanels
     return typeof sessionId === "string" && sessionId.length > 0 ? sessionId : null
   }
 
-  /** A file viewer, or a file, sub-agent or shell view active in a terminal split: what Escape closes. */
+  /** A file viewer, or a file, sub-agent, shell, todo or draft view active in a terminal split: what Escape closes. */
   static hasActiveViewer(controller: TabsController): boolean
   {
     const panelId = controller.activePanelId()
@@ -206,7 +208,7 @@ export class WorkspacePanels
     if (key === PanelKeysConst.fileViewer) return true
     if (key !== PanelKeysConst.terminal) return false
     const split = PanelSplitParams.of(controller.transferPayload(panelId).params)
-    return split.items.some((item) => item.key === split.active && (item.kind === "file" || item.kind === "task" || item.kind === "todos"))
+    return split.items.some((item) => item.key === split.active && (item.kind === "file" || item.kind === "task" || item.kind === "todos" || item.kind === "draft"))
   }
 
   /** `workflowOpen` answers whether a session's workflow is open; such an item stays like a pinned one. */
@@ -286,18 +288,75 @@ export class WorkspacePanels
   /** The project todo list in the split of the local terminal in front; a sentence when it cannot open. */
   static openProjectTodos(controller: TabsController): string | null
   {
+    return WorkspacePanels.openBesideLocalTerminal(controller, (sessionId) => PanelSplitParams.todosItemOf(sessionId),
+      "The project todo list opens beside a local terminal; activate one first.")
+  }
+
+  /** The prompt draft in the split of the local terminal in front (opened or brought forward), with the caret in it. */
+  static openPromptDraft(controller: TabsController): string | null
+  {
+    return WorkspacePanels.openBesideLocalTerminal(controller, (sessionId) => PanelSplitParams.draftItemOf(sessionId),
+      "The prompt draft opens beside a local terminal; activate one first.")
+  }
+
+  /** Hides the project todo list of the local terminal in front; see `hideBesideLocalTerminal`. */
+  static hideProjectTodos(controller: TabsController): void
+  {
+    WorkspacePanels.hideBesideLocalTerminal(controller, (sessionId) => PanelSplitParams.todosItemOf(sessionId))
+  }
+
+  /** Hides the prompt draft of the local terminal in front; its text stays in its buffer. */
+  static hidePromptDraft(controller: TabsController): void
+  {
+    WorkspacePanels.hideBesideLocalTerminal(controller, (sessionId) => PanelSplitParams.draftItemOf(sessionId))
+  }
+
+  /**
+   * Closes the item of the local terminal in front and gives the caret back to the terminal. Only
+   * that item goes, never through `tab.close`, which closes the whole tab once the split is empty, so
+   * a repeated press never closes the tab.
+   */
+  private static hideBesideLocalTerminal(controller: TabsController, itemOf: (sessionId: string) => PanelSplitItem): void
+  {
     const active = WorkspacePanels.activeTerminalOf(controller.activePanelId())
-    if (active === null || active.target.kind !== "local") return "The project todo list opens beside a local terminal; activate one first."
-    const sessionId = active.target.sessionId
-    let refusal: string | null = null
-    const applied = controller.applyPanelParameters(active.panelId, (params) =>
+    if (active === null || active.target.kind !== "local") return
+    const key = itemOf(active.target.sessionId).key
+    controller.applyPanelParameters(active.panelId, (params) =>
     {
-      const opened = PanelSplitParams.opened(PanelSplitParams.of(params), PanelSplitParams.todosItemOf(sessionId))
+      const split = PanelSplitParams.of(params)
+      return split.items.some((item) => item.key === key) ? PanelSplitParams.merged(params, PanelSplitParams.closed(split, key)) : params
+    })
+    requestAnimationFrame(() => controller.focusPanelContent(active.panelId, "primary"))
+  }
+
+  /** The prompt draft of a local session, in its own tab (opened or brought forward) with the caret in it. */
+  static async showPromptDraft(controller: TabsController, sessionId: string, title: string): Promise<string | null>
+  {
+    const outcome = await WorkspacePanels.openTerminal(controller, { kind: "local", sessionId }, title)
+    if (outcome.kind === "failed") return outcome.detail
+    return WorkspacePanels.placeInSplit(controller, outcome.panelId, PanelSplitParams.draftItemOf(sessionId))
+  }
+
+  private static openBesideLocalTerminal(controller: TabsController, itemOf: (sessionId: string) => PanelSplitItem,
+    refusalWithoutTerminal: string): string | null
+  {
+    const active = WorkspacePanels.activeTerminalOf(controller.activePanelId())
+    if (active === null || active.target.kind !== "local") return refusalWithoutTerminal
+    return WorkspacePanels.placeInSplit(controller, active.panelId, itemOf(active.target.sessionId))
+  }
+
+  /** `item` made active in the split of `panelId`, with the caret in it; a sentence when it cannot be. */
+  private static placeInSplit(controller: TabsController, panelId: string, item: PanelSplitItem): string | null
+  {
+    let refusal: string | null = null
+    const applied = controller.applyPanelParameters(panelId, (params) =>
+    {
+      const opened = PanelSplitParams.opened(PanelSplitParams.of(params), item)
       if (!opened.ok) { refusal = opened.refusal; return params }
       return PanelSplitParams.merged(params, opened.state)
     })
-    if (!applied) return `Unknown panel: ${active.panelId}`
-    if (refusal === null) requestAnimationFrame(() => controller.focusPanelContent(active.panelId))
+    if (!applied) return `Unknown panel: ${panelId}`
+    if (refusal === null) requestAnimationFrame(() => controller.focusPanelContent(panelId))
     return refusal
   }
 

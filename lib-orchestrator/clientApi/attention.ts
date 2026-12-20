@@ -2,13 +2,15 @@
  * What waits for the person, as the status bar reads it. A name rather than text: the bar words it,
  * and the queue never branches on it.
  */
-export type AttentionKind = 'commit-review' | 'merge-wait' | 'setup-approval' | 'agent-waiting'
+export type AttentionKind = 'commit-review' | 'merge-wait' | 'setup-approval' | 'agent-waiting' | 'wake-blocked'
 
 export interface AttentionItemView {
   key: string
   kind: AttentionKind
   sessionId: string
   title: string
+  /** Worktree state card chip for `merge-wait` items, naming who acts and the state (D12, V7). */
+  chip?: import('../sessionManager/sessionManagerApi.types').WorktreeCardChip
 }
 
 /**

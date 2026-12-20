@@ -25,7 +25,7 @@ import { SvnWorktreeSession } from '../worktrees/worktreeRemoval'
 import { WorktreeLifecycle } from '../worktrees/worktreeLifecycle'
 import { hostname } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 
 import type {
   HostWireConst,
@@ -119,9 +119,11 @@ import { SessionTitle } from './records/sessionTitle'
 import { CommandAgreement } from './scripts/commandAgreement'
 import { CommandTrustStore } from './scripts/commandTrustStore'
 import { WorktreeResultsStore } from '../worktrees/worktreeResults'
+import type { NotifySource } from './notifies/sessionNotifier'
 import { SessionNotifyStore } from './notifies/sessionNotifyStore'
 import { SvnWaitNotices } from '../worktrees/worktreeResults'
 import { WorktreeWords } from '../worktrees/worktreeViews'
+import { WaitHelperLink } from '../worktrees/worktreeFinish'
 import type { SessionChildInfo, SessionErasure, SessionMainFinishChoice, SessionMainFinishOutcome, SessionNotifyDto, SessionProcessPriorityLevel, SessionStepInfo } from './sessionManagerApi.types'
 import type { AgentHistoryEraser } from './purge/agentHistoryEraser.types'
 import { EphemeralSessionFiles } from './purge/ephemeralSessionFiles'
@@ -153,6 +155,7 @@ import type {
   SessionHistoryOpenSpec,
   SessionHistoryReference,
   SessionInfo,
+  SessionParentKind,
   SessionLiveState,
   SessionLocalHistoryEntry,
   SessionOperation,
@@ -198,7 +201,44 @@ import { ScreenTail } from './workState/screenTail'
 import { AgentWorkInspectorAntigravity } from './workState/agentWorkInspectorAntigravity'
 import { WorkStateMonitor } from './workState/workStateMonitor'
 
-export { SessionNotifier, type NotifySource, type PendingNotify, type SessionNotifyPort } from './notifies/sessionNotifier'
+export {
+  SessionNotifier,
+  type NotifyDeferralReason,
+  type NotifySource,
+  type PendingNotify,
+  type SessionBlockedNotifyInfo,
+  type SessionNotifyClearDraftResult,
+  type SessionNotifyComposerState,
+  type SessionNotifyDeliverNowOutcome,
+  type SessionNotifyDeliverResult,
+  type SessionNotifyPort,
+  type SessionNotifyReadDraftResult,
+  type SurfacedDeferralReason,
+} from './notifies/sessionNotifier'
+export {
+  SessionWaitsStore,
+  type SessionWaitCheckNowOutcome,
+  type SessionWaitEvent,
+  type SessionWaitRegisterOutcome,
+  type SessionWaitsStoreDeps,
+} from './notifies/sessionWaitsStore'
+export { SessionWaitText } from './notifies/sessionWaitText'
+export { TicketWaitPoller, type TicketWaitPollerDeps } from './notifies/ticketWaitPoller'
+export { SvnRevWaitPoller, type SvnRevResolveResult, type SvnRevWaitPollerDeps } from './notifies/svnRevWaitPoller'
+export type {
+  PlanAttemptItemsSnapshot,
+  SessionWaitCreateRequest,
+  SessionWaitCreateTrigger,
+  SessionWaitInfo,
+  SessionWaitRegisterResult,
+  SessionWaitStatus,
+  SessionWaitTicketRef,
+  SessionWaitTrigger,
+  TicketWaitReader,
+  TicketWaitReadOutcome,
+  TicketWaitResolveResult,
+  TicketWaitSnapshot,
+} from './notifies/sessionWaits.types'
 
 export interface SessionManagerDeps {
   perf?: import('../perfMonitor/perfSpans').PerfSpans
@@ -213,6 +253,10 @@ export interface SessionManagerDeps {
   childWork?: (sessionId: string) => Promise<import('./workState/workStateMonitor').WorkStateChildren | null>
   /** A session's recovery after a usage limit, drawn by its tab; `limitRecoveryChanged` says when it moved. */
   limitRecovery?: (sessionId: string) => import('../limitRecovery/limitRecoveryApi.types').SessionLimitRecoveryInfo | null
+  /** Surfaced blocked wake-up lines for a session, drawn by its tab; `notifyChanged` says when they moved. */
+  blockedNotifies?: (sessionId: string) => readonly import('./sessionManagerApi.types').SessionBlockedNotifyInfo[]
+  /** Persistent wait subscriptions for a session, drawn by its toolbar; `notifyChanged` says when they moved. */
+  waits?: (sessionId: string) => readonly import('./notifies/sessionWaits.types').SessionWaitInfo[]
   skillRoots?: () => readonly string[]
   /** Passed straight to `HostController`: the directory `app-host` stands in, named by the client. */
   applicationRoot: string
@@ -305,6 +349,10 @@ export interface SessionManagerDeps {
   processPriorityOf?: () => SessionProcessPriorityLevel
   /** This machine's install tier. Absent means the plain install of every family. */
   platformSettingsOf?: () => PlatformSettingsValue
+  /** Backup exclude patterns of the UPDATE backup and setup output hashes. Absent means none. */
+  backupExcludesOf?: () => readonly string[]
+  /** Appends a backup exclude pattern to `worktrees.backupExcludes` for `Leave it out of backups` (D22). */
+  addBackupExclude?: (pattern: string) => { ok: true } | { ok: false; detail: string }
   /**
    * Which model an agent should start on, asked once per founding launch so the setting stays live.
    * A second narrow callback rather than a wider `yoloFor`: one callback, one concern, and a
@@ -469,12 +517,15 @@ export class SessionManager {
   private readonly handoffs: WorkerHandoffs
   /** What the landed rows wait for and how far their main copies are behind; memory only, fed by the poll. */
   private readonly landedRows: LandedRows
+  /** Cached changed-file count per SVN worktree; read off the snapshot path so ended and live rows stay accurate. */
+  private readonly worktreeDiffs = new Map<string, NonNullable<SessionWorktreeInfo['diff']>>()
+  private readonly worktreeDiffScans = new Set<string>()
   /** The Host's memory reading for the status bar; memory only, fed by the poll. */
   private syncStep: SyncStep | null = null
   private ready: WorkerReady | null = null
   private workerLiveness: WorkerLiveness | null = null
   private worktreeRecovery: WorktreeRecovery | null = null
-  private finishDriver: Pick<SessionLifecycle['svnActions'], 'workerIdle'> | null = null
+  private finishDriver: Pick<SessionLifecycle['svnActions'], 'workerIdle' | 'mainCopyUpdateNotices'> | null = null
   private readonly pendingDeliveries = new Map<string, number>()
   private readonly hostGate: HostGate
   private readonly processPriority: SessionProcessPriority
@@ -600,15 +651,20 @@ export class SessionManager {
       // The worker and its tools write svn while it works (for example, by setting svn:externals); only a
       // reviewed or publishing Finish guards the bytes and the svn state it was shown.
       if (record?.worktreeLifecycle === undefined || !WorktreeTransitions.guardsSvnState(record.worktreeLifecycle)) return 'accept'
-      if (record !== undefined && this.records !== null)
-        await this.records.update(record.sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
-          ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1,
-            phase: 'waiting', wait: { kind: 'changed-outside', reason, at: Date.now() } },
+      if (record !== undefined && this.records !== null) {
+        const store = this.records
+        await store.update(record.sessionId, (latest) => {
+          const before = latest.worktreeLifecycle
+          if (before === undefined) return null
+          const next = { ...before, version: before.version + 1,
+            phase: 'waiting' as const, wait: { kind: 'changed-outside' as const, reason, at: Date.now() } }
+          return { ...latest, worktreeLifecycle: WaitHelperLink.relinkLifecycle(before, next, (id) => WaitHelperLink.isLive(store, id)) }
         })
+      }
       this.changed()
       return 'stop'
     })
-    this.svnWorktrees = new SvnWorktreeManager(this.svnCommands, deps.removeTree, deps.svnAssembly)
+    this.svnWorktrees = new SvnWorktreeManager(this.svnCommands, deps.removeTree, deps.svnAssembly, deps.backupExcludesOf)
     this.landedRows = new LandedRows({ svn: this.svnWorktrees, now: () => Date.now() })
     this.tools = new RunTools({
       applicationRoot: deps.applicationRoot,
@@ -643,6 +699,7 @@ export class SessionManager {
       },
       create: (request) => kinds[request.placement.kind].create(request),
       purgeReserved: (worktree) => svnWorktrees.purgeReserved(worktree),
+      previewStart: (ownerDir) => svnWorktrees.previewStart(ownerDir),
     }
     // Built here the way the worktree manager is, and narrowed to `SessionSetupPort` where the
     // lifecycle takes it: this class owns the member, the lifecycle sees one method of it.
@@ -734,6 +791,7 @@ export class SessionManager {
       workflowOf: (record) => this.workflowOf(record),
       actionsOf: (record) => ({ sections: SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record),
         this.scripts?.infoOf(record).scripts?.runs, (runId) => this.taskRunOf(runId)) }),
+      addBackupExclude: deps.addBackupExclude,
     })
     this.starting = null
     this.stopping = false
@@ -1027,7 +1085,7 @@ export class SessionManager {
   async withinSvnWrite<T>(scope: string, paths: readonly string[], work: () => Promise<T>): Promise<T> {
     await this.lifecycle()
     const roots = await this.svnWriteRootsOf(scope, paths)
-    return roots.reduceRight<() => Promise<T>>((inner, root) => () => this.svnCommands.lease.within(root, 'commit', inner), work)()
+    return this.svnCommands.lease.withinAll(roots, 'commit', work)
   }
 
   /**
@@ -1049,10 +1107,20 @@ export class SessionManager {
     if (paths.length === 0 || paths.some((path) => !PathCompare.isInside(scope, path))) throw new Error(owner.detail)
     const roots = new Map<string, string>()
     for (const path of paths) {
-      // The parent, because a deleted or unversioned path is no directory svn or a lease can stand in.
+      // Recognize an existing project or product-group directory target itself before falling back to its parent (WS-CON-05, #60).
+      const targetInfo = await stat(path).catch(() => null)
       const dir = dirname(path)
-      const group = this.ownerDeps.groupScopeOf(dir)
-      const found = (group.ok ? group.ownerDir : null) ?? this.ownerDeps.catalogProjectOf(dir) ?? scope
+      let found: string | null = null
+      if (targetInfo?.isDirectory() === true) {
+        const ownGroup = this.ownerDeps.groupScopeOf(path)
+        const ownProject = this.ownerDeps.catalogProjectOf(path)
+        found = (ownGroup.ok ? ownGroup.ownerDir : null)
+          ?? (ownProject !== null && PathCompare.comparable(ownProject) === PathCompare.comparable(path) ? ownProject : null)
+      }
+      if (found === null) {
+        const group = this.ownerDeps.groupScopeOf(dir)
+        found = (group.ok ? group.ownerDir : null) ?? this.ownerDeps.catalogProjectOf(dir) ?? scope
+      }
       const root = PathCompare.isInside(scope, found) ? found : scope
       roots.set(PathCompare.comparable(root), root)
     }
@@ -1283,6 +1351,16 @@ export class SessionManager {
     return this.waitNotices
   }
 
+  /** Pending changed-files notices for live main-copy sessions after an UPDATE (D21, WS-UPD-03). */
+  mainCopyUpdateNotices(): NotifySource {
+    return {
+      pending: () => this.finishDriver?.mainCopyUpdateNotices().pending() ?? [],
+      note: async (ids, state, at) => {
+        await this.finishDriver?.mainCopyUpdateNotices().note(ids, state, at)
+      },
+    }
+  }
+
   workerHandoffs(): WorkerHandoffs { return this.handoffs }
 
   async notifies(filter: { sessionId?: string }): Promise<SessionsOpResult<{ notifies: SessionNotifyDto[] }>> {
@@ -1368,12 +1446,18 @@ export class SessionManager {
   }
 
   /**
-   * Solve with agent: an interactive agent session in the worktree of a waiting SVN action, briefed
-   * on why it waits. The action keeps waiting; the person presses on once the agent is done.
+   * Solve with agent: opens a visible agent terminal in the worktree of a waiting SVN action (or
+   * reuses the live helper terminal), briefed on why it waits.
    */
   async solveWithAgent(sessionId: string): Promise<SessionsOpResult<SessionCreated>> {
     await this.lifecycle()
     return this.worktreeLifecycle.solveWithAgent(sessionId)
+  }
+
+  /** Records the Solve-with-agent helper terminal's four answers and repeats the waiting step when safe. */
+  async reportWaitHelper(sessionId: string, request: import('./sessionManagerApi.types').SvnWaitHelperReportRequest): Promise<SessionsOpResult<import('./sessionManagerApi.types').SvnWaitHelperReportResult>> {
+    await this.lifecycle()
+    return this.worktreeLifecycle.reportWaitHelper(sessionId, request)
   }
 
   /** Ends a Finish that has published nothing yet; the worktree and its worker go on as they are. */
@@ -1636,6 +1720,16 @@ export class SessionManager {
     if (this.records) this.changed()
   }
 
+  /** A session's surfaced blocked wake-up lines changed. */
+  notifyChanged(): void {
+    if (this.records) this.changed()
+  }
+
+  /** Last recorded human terminal input timestamp for the session, if any. */
+  lastUserInputAt(sessionId: string): number | null {
+    return this.records?.lastUserInputAt(sessionId) ?? null
+  }
+
   async switchAccount(sessionId: string, accountId: string): Promise<SessionsOpResult> {
     if (this.switchingAccounts.has(sessionId)) return { ok: false, code: 'locked', detail: 'An account switch is already in progress' }
     this.switchingAccounts.add(sessionId)
@@ -1739,6 +1833,17 @@ export class SessionManager {
     if (record.life === 'live' || record.life === 'starting')
       return { ok: false, code: 'live-refused', detail: `Session ${sessionId} stopped, but its record has not ended yet; ${notEnded}` }
     return { ok: true, value: record }
+  }
+
+  /**
+   * True once the runtime is gone and no record says it still runs. The Host lists an exit before the
+   * reconcile writes it, and a worktree removal in between read `live` and kept the worktree (worktree 276).
+   */
+  private async awaitRecordEnded(sessionId: string): Promise<boolean> {
+    if (!await this.awaitRuntimeExit(sessionId)) return false
+    await this.refresh('operation')
+    const life = this.records?.get(sessionId)?.life
+    return life !== 'live' && life !== 'starting'
   }
 
   /** A run id no record holds and an agent task does waits for the task's end, cancelled by its consumer (D8). */
@@ -1963,6 +2068,22 @@ export class SessionManager {
   }
 
   /**
+   * Set, change or clear a session's parent link after creation; `null` clears it. On `serialize`
+   * for the reason `setSessionColor` is, and like `setAutomationState` a no-op write announces nothing.
+   */
+  async setSessionParent(
+    sessionId: string,
+    parent: { sessionId: string; kind: SessionParentKind } | null,
+  ): Promise<SessionsOpResult<{ changed: boolean }>> {
+    return this.serialize(async () => {
+      const lifecycle = await this.lifecycle()
+      const result = await lifecycle.setParent(sessionId, parent)
+      if (result.ok && result.value.changed) this.changed()
+      return result
+    })
+  }
+
+  /**
    * The details dialog's Save: whichever of name, note and colour the update carries, as one
    * mutation. On `serialize` rather than `operate` for the reason `setSessionColor` is: this
    * touches the records file and nothing else, and a rename must not cost a round trip to the Host.
@@ -2038,7 +2159,7 @@ export class SessionManager {
    * A worktree press opens Changes or submits the person's selection. Git runs its checks through
    * this manager; SVN owns its asynchronous checks and command chain in the action.
    */
-  async finishWorktreeSession(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null }>> {
+  async finishWorktreeSession(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ sessionId: string; actionId: string | null; joined?: true }>> {
     await this.lifecycle()
     return this.worktreeLifecycle.press(sessionId, press)
   }
@@ -2049,10 +2170,76 @@ export class SessionManager {
    * waiting step. Confirmation must name the live sessions exactly, checked inside the operation
    * queue so sessions created or ended after the displayed list refuse it with `live-sessions`.
    */
-  async updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'])
-    : Promise<SessionsOpResult<{ sessionId: string; actionId: string }>> {
+  async updateMain(sessionId: string, confirmLive: readonly string[] | undefined, requestedBy: SessionFinishPress['requestedBy'], keepWaiting?: true, options?: { deferQueued?: true; excludeFromBackups?: string })
+    : Promise<SessionsOpResult<{ sessionId: string; actionId: string; queuedBehind?: string }>> {
     await this.lifecycle()
-    return this.worktreeLifecycle.updateMain(sessionId, confirmLive, requestedBy)
+    return this.worktreeLifecycle.updateMain(sessionId, confirmLive, requestedBy, keepWaiting, options)
+  }
+
+  /** Restores saved main-copy edits from a recorded UPDATE backup without overwriting newer files (D22). */
+  async restoreBackup(sessionId: string, actionId?: string): Promise<SessionsOpResult<{ restored: string[]; skippedNewer: string[] }>> {
+    await this.lifecycle()
+    return this.worktreeLifecycle.restoreBackup(sessionId, actionId)
+  }
+
+  /**
+   * Accepts an unproven landed row without proving it in the main copy (D23, S13, WS-LND-12):
+   * records `"published, not proven in the main copy"` (`landing: 'accepted'`) on the worktree
+   * result, removes the session row, and keeps the durable result intact.
+   */
+  async acceptLanded(sessionId: string): Promise<SessionsOpResult<{ sessionId: string; landing: 'accepted' }>> {
+    await this.lifecycle()
+    const record = this.records?.get(sessionId) ?? null
+    if (record === null) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    const landing = LandedRows.landingOf(record)
+    if (landing === null || record.worktree !== undefined)
+      return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} is not a landed row` }
+    if (record.svnAction !== undefined && record.svnAction.stage !== 'main-update' && record.svnAction.needs === undefined)
+      return { ok: false, code: 'merge-pending', detail: 'Wait for the running UPDATE to finish before accepting as landed' }
+    const retired = record.retiredWorktree
+    const written = await this.results.acceptLanded(sessionId, retired === undefined ? undefined : {
+      title: record.title,
+      worktreePath: retired.worktreePath,
+      mainCopy: landing.mainCopy,
+      directoryId: retired.directoryId ?? null,
+      revisions: landing.landed,
+      caller: retired.caller,
+    })
+    if (!written) return { ok: false, code: 'records-latched', detail: `Could not record accepted landing for session ${sessionId}` }
+    const removed = await this.operate((lifecycle) => lifecycle.remove(sessionId))
+    if (!removed.ok) return removed
+    this.deps.onRemovedItself?.(sessionId)
+    this.changed()
+    return { ok: true, value: { sessionId, landing: 'accepted' } }
+  }
+
+  /**
+   * Deletes an excluded-only leftover of a deleted landed path in the main copy after re-proving
+   * it removable at press time, without following links, then marks the main copy stale (D23, S13).
+   */
+  async deleteLeftover(
+    sessionId: string,
+    path: string,
+    confirm: readonly string[],
+  ): Promise<SessionsOpResult<{ sessionId: string; deleted: string }>> {
+    await this.lifecycle()
+    const record = this.records?.get(sessionId) ?? null
+    if (record === null) return { ok: false, code: 'not-found', detail: `No session ${sessionId}` }
+    const landing = LandedRows.landingOf(record)
+    if (landing === null || record.worktree !== undefined)
+      return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} is not a landed row` }
+    const removed = await this.svnWorktrees.deleteLeftover(landing.mainCopy, landing.landed, path, confirm)
+    if (!removed.ok)
+      return { ok: false, code: removed.code === 'refused' ? 'invalid-spec' : 'svn-failed', detail: removed.detail }
+    this.landedRows.markStale(landing.mainCopy)
+    await this.records?.update(sessionId, (current) => {
+      if (current.retiredWorktree?.leftover === undefined) return null
+      const retired = { ...current.retiredWorktree }
+      delete retired.leftover
+      return { ...current, retiredWorktree: retired }
+    })
+    this.changed()
+    return { ok: true, value: { sessionId, deleted: removed.value.deleted } }
   }
 
   /**
@@ -2151,9 +2338,9 @@ export class SessionManager {
   }
 
   /**
-   * A landed row whose main copy holds what it waits for goes the way a Remove takes it, whoever
-   * updated the main copy. Local reads at most every 10 s per main copy; the server distance every
-   * 10 minutes, and at once after an ending moved the main copy.
+   * Proves unproven landed rows and records `retiredWorktree.landedAt` once the main copy holds them;
+   * proven rows stay until the person closes them and spawn no svn while idle (D23, I14).
+   * Local reads at most every 10 s per main copy; the server distance every 10 minutes while unproven.
    */
   private async landedOnce(): Promise<void> {
     const byMainCopy = new Map<string, { mainCopy: string; rows: { record: SessionRecord; landed: readonly SvnLabelledRevision[] }[] }>()
@@ -2168,8 +2355,10 @@ export class SessionManager {
     this.landedRows.retain([...byMainCopy.values()].map((group) => group.mainCopy))
     let moved = false
     for (const { mainCopy, rows } of byMainCopy.values()) {
+      const unproven = rows.filter((row) => row.record.retiredWorktree?.landedAt === undefined)
+      if (unproven.length === 0) continue
       if (this.landedRows.claimHolds(mainCopy))
-        for (const row of rows) {
+        for (const row of unproven) {
           // An UPDATE of this row judges the main copy itself once it ends.
           if (row.record.svnAction !== undefined || row.record.worktree !== undefined || row.record.life === 'live' || row.record.life === 'starting') continue
           if (MainCopyContinuation.isOpen(row.record)) {
@@ -2177,9 +2366,34 @@ export class SessionManager {
               this.continuation?.due(row.record.sessionId)
             continue
           }
-          if (await this.landedRows.holds(mainCopy, row.landed) === true) await this.removeEnded(row.record.sessionId, true)
+          const before = this.landedRows.infoOf(mainCopy, row.landed, { keptMine: row.record.retiredWorktree?.keptMine, leftover: row.record.retiredWorktree?.leftover })
+          if (await this.landedRows.holds(mainCopy, row.landed, { keptMine: row.record.retiredWorktree?.keptMine }) === true) {
+            const provenInfo = this.landedRows.infoOf(mainCopy, row.landed, { keptMine: row.record.retiredWorktree?.keptMine, leftover: row.record.retiredWorktree?.leftover })
+            const at = Date.now()
+            await this.records?.update(row.record.sessionId, (current) => {
+              if (current.retiredWorktree === undefined || current.retiredWorktree.landedAt !== undefined) return null
+              return {
+                ...current,
+                retiredWorktree: {
+                  ...current.retiredWorktree,
+                  landedAt: at,
+                  ...provenInfo.keptMine === undefined ? {} : { keptMine: [...provenInfo.keptMine] },
+                  ...provenInfo.leftover === undefined ? {} : { leftover: provenInfo.leftover },
+                },
+              }
+            })
+            for (const res of this.results.list({ sessionId: row.record.sessionId }))
+              if ((res.result === 'committed' || res.result === 'partial') && res.landedAt === undefined)
+                await this.results.landed(res.actionId).catch(() => undefined)
+            moved = true
+          } else {
+            const after = this.landedRows.infoOf(mainCopy, row.landed, { keptMine: row.record.retiredWorktree?.keptMine, leftover: row.record.retiredWorktree?.leftover })
+            if (after.reason !== before.reason || JSON.stringify(after.local) !== JSON.stringify(before.local)
+              || after.sparse !== before.sparse || JSON.stringify(after.pin) !== JSON.stringify(before.pin)) moved = true
+          }
         }
-      if (this.landedRows.behindDue(mainCopy)) moved = await this.landedRows.refreshBehind(mainCopy) || moved
+      const stillUnproven = unproven.some((row) => this.records?.get(row.record.sessionId)?.retiredWorktree?.landedAt === undefined)
+      if (stillUnproven && this.landedRows.behindDue(mainCopy)) moved = await this.landedRows.refreshBehind(mainCopy) || moved
     }
     if (moved) this.changed()
   }
@@ -2418,8 +2632,8 @@ export class SessionManager {
   async worktreePreview(directory: SessionWorktreeDirectory): Promise<SessionsOpResult<SessionWorktreePreview>> {
     const placed = await (await this.lifecycle()).worktreePlacementOf(directory)
     if (!placed.ok) return placed
-    const { countedProject, ...place } = placed.value
-    const token = countedProject === null ? null : await (await this.numbers()).next(countedProject, this.records?.listAll() ?? [])
+    const { countedDirectory, ...place } = placed.value
+    const token = countedDirectory === null ? null : await (await this.numbers()).next(countedDirectory, this.records?.listAll() ?? [])
     return { ok: true, value: { ...place, token } }
   }
 
@@ -2790,6 +3004,28 @@ export class SessionManager {
       if (removals !== null) this.detach(this.results.load().then(() => removals.due()), 'Removing worktrees left by removed sessions')
     }
     this.driveContinuations()
+    this.detach(this.refreshLanded(), 'The landed rows')
+  }
+
+  private scheduleSvnWorktreeDiff(sessionId: string, worktreePath: string): void {
+    if (this.worktreeDiffScans.has(sessionId) || this.worktreeDiffs.has(sessionId) || this.stopping) return
+    this.worktreeDiffScans.add(sessionId)
+    this.detach((async () => {
+      try {
+        const result = await this.svnWorktrees.changes(worktreePath)
+        const next: NonNullable<SessionWorktreeInfo['diff']> = {
+          added: 0,
+          removed: 0,
+          changedFiles: result.ok ? result.value.filter((row) => !(row.deleted === true && row.conflict === true)).length : 0,
+          capturedAt: Date.now(),
+        }
+        const prev = this.worktreeDiffs.get(sessionId)
+        this.worktreeDiffs.set(sessionId, next)
+        if (prev?.changedFiles !== next.changedFiles) this.changed()
+      } finally {
+        this.worktreeDiffScans.delete(sessionId)
+      }
+    })(), `Reading worktree diff for ${sessionId}`)
   }
 
   async retryContinuation(sessionId: string): Promise<SessionsOpResult> {
@@ -2857,7 +3093,10 @@ export class SessionManager {
     if (landing === null) return { kind: 'clean' }
     const holds = await this.landedRows.holds(landing.mainCopy, landing.landed)
     if (holds === true) return { kind: 'clean' }
-    if (record.worktreeOutcome?.main === 'failed') return { kind: 'failed', reason: 'The main copy update failed' }
+    if (record.worktreeOutcome?.main === 'failed') {
+      const detail = [...record.worktreeOutcome.lines].reverse().find((line) => line.startsWith('Main copy update failed: '))
+      return { kind: 'failed', reason: detail ?? 'The main copy update failed' }
+    }
     return { kind: 'running' }
   }
 
@@ -2923,6 +3162,7 @@ export class SessionManager {
       onQueue: (work) => this.serialize(work),
       changed: () => this.changed(),
       steps: this.steps,
+      hostPid: () => this.client.descriptor()?.pid ?? null,
     })
     this.svnRemoval = removal
     this.resultRemovals = new ResultRemovals({ results: this.results, records, svn: this.svnWorktrees, report: this.deps.onError, now: () => Date.now() })
@@ -2955,6 +3195,7 @@ export class SessionManager {
         allocate: async (projectPath, list) => (await this.numbers()).allocate(projectPath, [...list, ...this.records?.archived() ?? []]),
         highestIssued: async (projectPath, list) =>
           (await this.numbers()).highestIssued(projectPath, [...list, ...this.records?.archived() ?? []]),
+        countsAdHoc: (path) => this.catalog.read().bind(path).kind === 'adHoc',
       },
       codexSessions: new CodexSessionFiles({
         directory: OrchestratorPaths.codexSessionsDirectory(this.deps.configIdentity, this.deps.channel),
@@ -2986,7 +3227,7 @@ export class SessionManager {
       scripts,
       finish: { perf: this.deps.perf, commands: this.svnCommands, sync: this.syncStep, handoffs: this.handoffs,
         idle: (id) => this.workerIdle(id), busyReason: (id, evidence) => this.workerBusy(id, evidence), reading: (id) => this.workerReading(id), terminals: this.terminals,
-        awaitExit: (id) => this.awaitRuntimeExit(id), liveness: (id, step) => this.workerLiveness?.run(id, step) ?? Promise.resolve() },
+        awaitExit: (id) => this.awaitRuntimeExit(id), awaitEnded: (id) => this.awaitRecordEnded(id), liveness: (id, step) => this.workerLiveness?.run(id, step) ?? Promise.resolve() },
       activityOf: (sessionId) => { const record = records.get(sessionId); return record === null ? null : this.activityOf(record) },
       svnActions: {
         runner: operations.runner,
@@ -3031,7 +3272,19 @@ export class SessionManager {
     this.continuation = new MainCopyContinuation({
       records,
       conversion,
-      updates: { outcomeOf: (sessionId) => this.continuationUpdateOutcome(sessionId) },
+      updates: {
+        outcomeOf: (sessionId) => this.continuationUpdateOutcome(sessionId),
+        retryUpdate: async (sessionId, continuation) => {
+          const ownerDir = continuation.ownerDir ?? continuation.mainDir
+          if (!ownerDir) return
+          const started = await lifecycle.svnActions.startUpdate(sessionId, ownerDir, 'window', false)
+          if (!started.ok)
+            await records.update(sessionId, (latest) => latest.worktreeOutcome === undefined ? null : {
+              ...latest,
+              worktreeOutcome: { ...latest.worktreeOutcome, main: 'failed', lines: [...latest.worktreeOutcome.lines, `Main copy update failed: ${started.detail}`] },
+            })
+        },
+      },
       move: (sessionId, continuation) => this.continuationPort?.move?.(sessionId, continuation) ?? Promise.resolve({ kind: 'unchanged' }),
       resume: (sessionId) => this.resumeInPlace(sessionId),
       deliver: (sessionId, continuation) => this.continuationPort?.deliver?.(sessionId, continuation) ?? Promise.resolve({ ok: true }),
@@ -3406,6 +3659,10 @@ export class SessionManager {
       }
     const limitRecovery = record.agent ? this.deps.limitRecovery?.(record.sessionId) ?? null : null
     if (limitRecovery !== null) info.limitRecovery = limitRecovery
+    const blockedNotifies = record.agent ? this.deps.blockedNotifies?.(record.sessionId) ?? [] : []
+    if (blockedNotifies.length > 0) info.blockedNotifies = blockedNotifies
+    const waits = this.deps.waits?.(record.sessionId) ?? []
+    if (waits.length > 0) info.waits = waits
     if (record.account) info.account = { ...record.account }
     if (record.worktree) info.worktree = this.worktreeInfoOf(record, record.worktree)
     if (record.worktreeLifecycle) info.worktreeView = WorktreeLifecycle.viewOf(record)
@@ -3422,7 +3679,11 @@ export class SessionManager {
         revisions: record.retiredWorktree.revisions,
       }
       const landing = LandedRows.landingOf(record)
-      if (landing !== null) info.retiredWorktree.landing = this.landedRows.infoOf(landing.mainCopy, landing.landed)
+      if (landing !== null) info.retiredWorktree.landing = this.landedRows.infoOf(landing.mainCopy, landing.landed, {
+        keptMine: record.retiredWorktree.keptMine,
+        leftover: record.retiredWorktree.leftover,
+        provenAt: record.retiredWorktree.landedAt,
+      })
     }
     if (record.continuation !== undefined) {
       info.continuation = {
@@ -3440,10 +3701,11 @@ export class SessionManager {
     const endingOptions = record.worktree?.kind === 'svn' ? {
       continueOffer: ContinueEligibility.of(record, 'local'),
       defaultEnding: this.defaultFinishEndingOf(record),
+      ...(this.worktreeDiffs.get(record.sessionId) === undefined ? {} : { worktreeChangedFiles: this.worktreeDiffs.get(record.sessionId)!.changedFiles }),
     } : undefined
     info.actions = { sections: LandedRows.offerOf(SessionWorkflows.sectionsOf(record, (runId) => this.records?.get(runId) ?? null, this.workflowLiveOf(record), scripts?.scripts?.runs,
       (runId) => this.taskRunOf(runId), endingOptions),
-      info.retiredWorktree?.landing, info.svnAction?.stage) }
+      info.retiredWorktree?.landing, info.svnAction?.stage, record.worktreeOutcome) }
     if (scripts?.script !== undefined) info.script = scripts.script
     if (scripts?.scripts !== undefined) info.scripts = scripts.scripts
     if (record.worktreeMerge !== undefined && record.worktreeMerge.endedAt === undefined && record.worktreeMerge.changes !== true)
@@ -3512,14 +3774,11 @@ export class SessionManager {
    *
    * It is composed here rather than by the surface that opens the tab: the launcher, the sessions
    * tree, a fork and a promotion all open one, and four composers are four names for one session.
-   * The title is drawn per `SessionTitle.displayOf`, so a long reference id follows the name.
    */
   private static tabTitleOf(record: SessionRecord, project: ProjectBinding): string {
     const place = SessionManager.placeOf(record, project)
-    const title = record.title.trim()
-    if (title.length === 0) return place
-    const { lead, reference } = SessionTitle.displayOf(SessionTitle.partsOf(title))
-    return reference === null ? `${place} - ${lead}` : `${place} - ${lead} - ${reference}`
+    const title = SessionTitle.displayOf(record.title.trim())
+    return title.length === 0 ? place : `${place} - ${title}`
   }
 
   private static placeOf(record: SessionRecord, project: ProjectBinding): string {
@@ -3659,6 +3918,9 @@ export class SessionManager {
     record: SessionRecord,
     worktree: SessionRecordWorktree,
   ): SessionWorktreeInfo {
+    const cachedDiff = worktree.kind === 'svn' ? this.worktreeDiffs.get(record.sessionId) ?? null : null
+    if (worktree.kind === 'svn' && cachedDiff === null && !this.worktreeDiffScans.has(record.sessionId))
+      this.scheduleSvnWorktreeDiff(record.sessionId, worktree.worktreePath)
     const info: SessionWorktreeInfo = {
       worktreePath: worktree.worktreePath,
       ...worktree.cwdSubpath === undefined ? {} : { cwdSubpath: worktree.cwdSubpath },
@@ -3666,7 +3928,7 @@ export class SessionManager {
       baseCommit: worktree.baseCommit,
       kind: worktree.kind ?? 'git',
       choices: this.choicesOf({ record, worktree }),
-      diff: null,
+      diff: cachedDiff,
       baseMoved: false,
     }
     const finish = SessionManager.legacyFinishOf(record)

@@ -33,6 +33,10 @@ const sessionSchema = z.object({
   shellRuns: z.array(shellRunSchema).max(SessionClaims.maxShellRunsConst),
 })
 const cacheSchema = z.object({
+  schema: z.literal(3),
+  sessions: z.record(z.string(), sessionSchema),
+})
+const legacyV2CacheSchema = z.object({
   schema: z.literal(2),
   sessions: z.record(z.string(), sessionSchema),
 })
@@ -54,7 +58,7 @@ export type ClaimCacheContent = z.infer<typeof cacheSchema>
  * is written only after a change, at most once per five minutes, and once more on stop.
  */
 export class ClaimCache {
-  static readonly schemaVersionConst = 2
+  static readonly schemaVersionConst = 3
   static readonly writeIntervalMillisecondsConst = 5 * 60_000
   /** The session record archive takes ended records after the same week. */
   static readonly absentMillisecondsConst = 7 * 24 * 60 * 60_000
@@ -97,6 +101,8 @@ export class ClaimCache {
     catch { return this.invalid() }
     if (JsonShape.isRecord(parsed) && parsed['schema'] === 1)
       return this.upgradeV1(parsed)
+    if (JsonShape.isRecord(parsed) && parsed['schema'] === 2)
+      return this.upgradeV2(parsed)
     const value = cacheSchema.safeParse(parsed)
     if (!value.success) return this.invalid()
     this.writtenHash = ClaimCache.hashOf(JSON.stringify(value.data))
@@ -155,7 +161,8 @@ export class ClaimCache {
 
   /**
    * Migrates a schema-1 cache in place: drops Claude cursors with leaked `pending`/`shells` from
-   * `api-request-blob` records so only those files rebuild cleanly, and compacts retained shell runs.
+   * `api-request-blob` records, compacts retained shell runs, and drops status-attributed claims
+   * (re-derived cleanly under the exact ancestor directory matching rule).
    */
   private upgradeV1(parsed: Record<string, unknown>): ClaimCacheContent {
     const legacy = legacyV1CacheSchema.safeParse(parsed)
@@ -168,13 +175,31 @@ export class ClaimCache {
       sessions[sessionId] = {
         nativeIds: session.nativeIds,
         cursors,
-        claims: session.claims,
+        claims: session.claims.filter((claim) => claim.source !== 'status'),
         shellRuns: session.shellRuns
           .slice(-SessionClaims.maxShellRunsConst)
           .map((run) => ({ command: ShellPathNames.compact(run.command), startedAt: run.startedAt, endedAt: run.endedAt })),
         seenAt: session.seenAt,
       }
     }
+    this.writtenHash = null
+    this.upgraded = true
+    return { schema: ClaimCache.schemaVersionConst, sessions }
+  }
+
+  /**
+   * Migrates a schema-2 cache in place: drops `status` claims that earlier ancestor matching could
+   * attribute across sibling subtrees (such as `.aidocs/temp` matching `.aidocs/plans`).
+   */
+  private upgradeV2(parsed: Record<string, unknown>): ClaimCacheContent {
+    const legacy = legacyV2CacheSchema.safeParse(parsed)
+    if (!legacy.success) return this.invalid()
+    const sessions: Record<string, ClaimCacheSession> = {}
+    for (const [sessionId, session] of Object.entries(legacy.data.sessions))
+      sessions[sessionId] = {
+        ...session,
+        claims: session.claims.filter((claim) => claim.source !== 'status'),
+      }
     this.writtenHash = null
     this.upgraded = true
     return { schema: ClaimCache.schemaVersionConst, sessions }

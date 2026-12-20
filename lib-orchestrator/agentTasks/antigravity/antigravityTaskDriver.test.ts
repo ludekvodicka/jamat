@@ -581,6 +581,10 @@ describe('AntigravityTaskDriver', () => {
             jsonrpc: '2.0', method: 'session/update',
             params: { sessionId: recordedSessionConst, update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_canceled_sibling', name: 'edit_file', status: 'failed', kind: 'edit', rawInput: { Path: 'a.ts' } } },
           })}\n`)
+          agy.stdout.write(`${JSON.stringify({
+            jsonrpc: '2.0', method: 'session/update',
+            params: { sessionId: recordedSessionConst, update: { sessionUpdate: 'tool_call_update', toolCallId: 'call_canceled_sibling_msg', name: 'run_command', status: 'failed', kind: 'execute', rawOutput: { error: 'Tool call cancelled' } } },
+          })}\n`)
           await submit(prompt)
           respond({ stopReason: 'end_turn' })
         })
@@ -659,19 +663,46 @@ describe('AntigravityTaskDriver', () => {
     })
   })
 
-  it('fails with driver-crashed and the agy detail when session/fork returns an ACP error', async () => {
+  it('falls back to a new conversation when session/fork reports the source conversation does not exist', async () => {
+    const it_ = setup({
+      onRequest: (method, respond, params, submit, reject) => {
+        if (method === 'session/fork') {
+          reject?.(-32001, 'conversation parent-missing was not found')
+          return true
+        }
+        if (method === 'session/prompt') {
+          const prompt = (params.prompt as { text: string }[])[0]!.text
+          void submit(prompt).then(() => respond({ stopReason: 'end_turn' }))
+          return true
+        }
+        return false
+      },
+    })
+    await it_.tasks.start(spec({ questions: false, result: { kind: 'summary' }, conversation: { mode: 'fork', nativeSessionId: 'parent-missing' } }), { taskId: 't1', env: {} })
+    await it_.tasks.whenEnded('t1')
+    expect(it_.tasks.info('t1')).toMatchObject({
+      state: 'completed',
+      nativeSessionId: recordedSessionConst,
+      outcome: { kind: 'completed', result: { summary: 'resolved' } },
+    })
+    expect(it_.agents).toHaveLength(2)
+    expect(it_.agents[0]!.requests.map((request) => request.method)).toEqual(['initialize', 'session/fork'])
+    expect(it_.agents[1]!.requests.map((request) => request.method)).toContain('session/new')
+  })
+
+  it('fails with driver-crashed and the agy detail when session/fork returns a non-missing ACP error', async () => {
     const it_ = setup({
       onRequest: (method, _respond, _params, _submit, reject) => {
         if (method !== 'session/fork') return false
-        reject?.(-32001, 'conversation parent-missing was not found')
+        reject?.(-32001, 'cannot fork locked conversation')
         return true
       },
     })
-    await it_.tasks.start(spec({ questions: false, conversation: { mode: 'fork', nativeSessionId: 'parent-missing' } }), { taskId: 't1', env: {} })
+    await it_.tasks.start(spec({ questions: false, conversation: { mode: 'fork', nativeSessionId: 'parent-locked' } }), { taskId: 't1', env: {} })
     await it_.tasks.whenEnded('t1')
     expect(it_.tasks.info('t1')).toMatchObject({
       state: 'failed',
-      outcome: { kind: 'failed', error: 'driver-crashed', detail: expect.stringContaining('conversation parent-missing was not found') },
+      outcome: { kind: 'failed', error: 'driver-crashed', detail: expect.stringContaining('cannot fork locked conversation') },
     })
   })
 

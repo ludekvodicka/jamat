@@ -9,6 +9,8 @@ interface ClosePayload { tickets: TicketRef[]; comment: string; attempt?: string
 export interface TicketCloseActionDeps {
   /** The ids applied so far on `attemptId`, for a conditional plan-session close. */
   appliedOf?(attemptId: string): readonly string[] | null
+  /** Invoked with every ticket ref that closed before return (including partial progress before a failure). */
+  onClosed?(refs: readonly TicketRef[], revisions: readonly string[]): void
 }
 
 /**
@@ -25,12 +27,14 @@ export class TicketCloseAction implements CommitActionHandler {
   private readonly trackers: Pick<TrackerRegistry, 'kind' | 'open'>
   private readonly settings: { read(): TicketsSettings }
   private readonly appliedOf: ((attemptId: string) => readonly string[] | null) | undefined
+  private readonly onClosed: ((refs: readonly TicketRef[], revisions: readonly string[]) => void) | undefined
 
   constructor(trackers: Pick<TrackerRegistry, 'kind' | 'open'>, settings: { read(): TicketsSettings }, deps?: TicketCloseActionDeps) {
     this.kind = TicketCloseAction.kindConst
     this.trackers = trackers
     this.settings = settings
     this.appliedOf = deps?.appliedOf
+    this.onClosed = deps?.onClosed
   }
 
   /** Seeds a conditional close for one ticket of a plan session: runs after Apply items. */
@@ -75,11 +79,17 @@ export class TicketCloseAction implements CommitActionHandler {
     }
     const comment = committed.revisions.length === 0 ? parsed.comment
       : `${parsed.comment}\n\nClosed against ${committed.revisions.map((revision) => `r${revision}`).join(', ')}.`
+    const closedRefs: TicketRef[] = []
     for (const { ref, tracker } of opened) {
       const result = await tracker.close(ref, comment, signal)
         .catch((error: unknown) => ({ ok: false as const, error: { detail: ErrorText.of(error) } }))
-      if (!result.ok) return { ok: false, detail: `${ref.project}#${ref.ticket}: ${result.error.detail}` }
+      if (!result.ok) {
+        if (closedRefs.length > 0) this.onClosed?.(closedRefs, committed.revisions)
+        return { ok: false, detail: `${ref.project}#${ref.ticket}: ${result.error.detail}` }
+      }
+      closedRefs.push(ref)
     }
+    if (closedRefs.length > 0) this.onClosed?.(closedRefs, committed.revisions)
     return { ok: true }
   }
 

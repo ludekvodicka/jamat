@@ -122,4 +122,55 @@ describe('VerifyStep', () => {
     expect(await step.run('worker', h.root, 487, h.review, 'disposing', read)).toEqual({ verified: true, differences: [] })
     expect(publicationRows).toHaveBeenCalledTimes(2)
   })
+
+  it('verifies restored original receipt paths without another commit and rejects mismatched bytes or remapped externals (WS-LND-15, #54)', async () => {
+    const h = await fixture()
+    await writeFile(join(h.root, 'b.txt'), 'restored\r\n')
+    await h.records.update('worker', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        corrective: true,
+        verified: [{ root: h.root, revision: 487, repository: 'https://svn.test/app', base: '/trunk', paths: ['a'], at: 1 }],
+        publication: {
+          revisions: [{ repository: 'https://svn.test/app', revision: 487, label: 'receipt', paths: ['/trunk/a', '/trunk/b.txt'] }],
+          verified: [{ repository: 'https://svn.test/app', revision: 487, label: 'receipt', paths: ['/trunk/a'] }],
+          proofs: [{ root: h.root, revision: 487, repository: 'https://svn.test/app', base: '/trunk', paths: ['a'], at: 1 }],
+          savedActions: ['a1'],
+          remaining: [],
+        },
+      },
+    }))
+    let localHash = 'pub-b'
+    const step = new VerifyStep(h.records, {
+      advancePublished: async () => ({ ok: true, value: undefined }),
+      commitHashes: async () => ({ ok: true, value: { 'b.txt': localHash } }),
+      publicationHashes: async () => ({ ok: true, value: { 'b.txt': 'pub-b' } }),
+      publicationRows: async () => ({ ok: true, value: {
+        items: [{ path: 'b.txt', item: 'normal', props: 'none', base: 487, changed: 487 }],
+        changed: [{ path: 'b.txt', revision: 487, action: 'M' }],
+      } }),
+    })
+
+    // Mismatched local bytes fail with published-with-differences.
+    localHash = 'wrong-bytes'
+    expect(await step.verifyRestored('worker', [{ path: h.root, own: '' }], {
+      '': { repository: 'https://svn.test/app', base: '/trunk', rootBase: 487, since: 486 },
+    })).toEqual({ verified: false, differences: ['b.txt'] })
+    expect(h.records.get('worker')?.worktreeLifecycle?.wait?.kind).toBe('published-with-differences')
+
+    // Remapped external repository cannot verify the original receipt.
+    localHash = 'pub-b'
+    expect(await step.verifyRestored('worker', [{ path: h.root, own: '' }], {
+      '': { repository: 'https://svn.test/other', base: '/trunk', rootBase: 487, since: 486 },
+    })).toEqual({ verified: false, differences: ['/trunk/b.txt'] })
+
+    // Matching restored bytes verify the original receipt and complete publication proofs.
+    expect(await step.verifyRestored('worker', [{ path: h.root, own: '' }], {
+      '': { repository: 'https://svn.test/app', base: '/trunk', rootBase: 487, since: 486 },
+    })).toEqual({ verified: true, differences: [] })
+    const saved = (await h.reload()).get('worker')?.worktreeLifecycle
+    expect(saved?.verified?.[0]?.paths).toEqual(['a', 'b.txt'])
+    expect(saved?.publication?.verified[0]?.paths).toEqual(['/trunk/a', '/trunk/b.txt'])
+  })
 })

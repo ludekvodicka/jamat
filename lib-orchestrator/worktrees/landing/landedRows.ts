@@ -1,13 +1,14 @@
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { PathCompare } from '../../shared/pathCompare'
 import type { SessionRecord } from '../../sessionManager/worktreeSessionRecords'
-import type { SvnBehindRoot, SvnLandingLocal } from '../../svn/svn.types'
-import type { SessionLandingInfo, SessionWorkflowInfo, SvnActionStage, SvnLabelledRevision } from '../../sessionManager/sessionManagerApi.types'
+import type { SvnBehindRoot, SvnLandingLeftover, SvnLandingLocal, SvnLandingPin } from '../../svn/svn.types'
+import type { SessionLandingInfo, SessionWorkflowInfo, SessionWorktreeOutcome, SvnActionStage, SvnLabelledRevision } from '../../sessionManager/sessionManagerApi.types'
 import { SvnRevisionLabels } from '../finish/svnRevisionLabels'
+import { WorktreeStateCards } from '../view/worktreeStateCards'
 import { WorktreePublication } from '../worktreePublication'
 
 /** The svn reads of a landed row, named so a test can hand them a scripted set. */
-export type LandedRowsPort = Pick<SvnWorktreeManager, 'landingProof' | 'landingStamp' | 'behind'>
+export type LandedRowsPort = Pick<SvnWorktreeManager, 'landingProof' | 'landingStamp' | 'behind' | 'leftoverBlocker'>
 
 export interface LandedRowsDeps {
   svn: LandedRowsPort
@@ -22,9 +23,16 @@ export class LandedRows {
   private readonly now: () => number
   private readonly behindByMainCopy = new Map<string, { value: SvnBehindRoot[] | null; at: number }>()
   private readonly holdsAt = new Map<string, number>()
-  private readonly reasons = new Map<string, { reason: string; local?: SvnLandingLocal }>()
+  private readonly reasons = new Map<string, {
+    reason?: string
+    local?: SvnLandingLocal
+    sparse?: string
+    pin?: SvnLandingPin
+    keptMine?: readonly string[]
+    leftover?: SvnLandingLeftover
+  }>()
   /** The last answer per proof key with the stamp of the working copies it was proven under; null proves again. */
-  private readonly proofs = new Map<string, { holds: boolean | null; stamp: string | null }>()
+  private readonly proofs = new Map<string, { holds: boolean | null; stamp: string | null; local?: SvnLandingLocal }>()
   private readonly proving = new Map<string, Promise<boolean | null>>()
 
   constructor(deps: LandedRowsDeps) {
@@ -81,32 +89,62 @@ export class LandedRows {
    * Whether the main copy holds the landing. Proven again only after an svn write moved the stamp of
    * its working copies; callers asking while a proof runs share it.
    */
-  async holds(mainCopy: string, landed: readonly SvnLabelledRevision[]): Promise<boolean | null> {
+  async holds(mainCopy: string, landed: readonly SvnLabelledRevision[], options?: { keptMine?: readonly string[] }): Promise<boolean | null> {
     const key = LandedRows.proofKey(mainCopy, landed)
     if (landed.length === 0) { this.reasons.delete(key); return true }
     const running = this.proving.get(key)
     if (running !== undefined) return running
-    const proof = this.prove(key, mainCopy, landed).finally(() => this.proving.delete(key))
+    const proof = this.prove(key, mainCopy, landed, options).finally(() => this.proving.delete(key))
     this.proving.set(key, proof)
     return proof
   }
 
-  private async prove(key: string, mainCopy: string, landed: readonly SvnLabelledRevision[]): Promise<boolean | null> {
+  private async prove(key: string, mainCopy: string, landed: readonly SvnLabelledRevision[], options?: { keptMine?: readonly string[] }): Promise<boolean | null> {
     const before = await this.svn.landingStamp(mainCopy)
     const known = this.proofs.get(key)
-    if (known !== undefined && before !== null && known.stamp === before) return known.holds
-    const proof = await this.svn.landingProof(mainCopy, landed)
+    if (known !== undefined && before !== null && known.stamp === before && !await this.leftoverMoved(mainCopy, known.local))
+      return known.holds
+    const proof = await this.svn.landingProof(mainCopy, landed, options)
     if (!proof.ok) {
       this.reasons.set(key, { reason: proof.detail })
       this.proofs.delete(key)
       return null
     }
-    if (proof.value.reason === undefined) this.reasons.delete(key)
-    else this.reasons.set(key, { reason: proof.value.reason, ...proof.value.local === undefined ? {} : { local: proof.value.local } })
+    const v = proof.value
+    if (v.reason === undefined && v.local === undefined && v.sparse === undefined && v.pin === undefined
+      && (v.keptMine === undefined || v.keptMine.length === 0) && v.leftover === undefined)
+      this.reasons.delete(key)
+    else
+      this.reasons.set(key, {
+        ...v.reason === undefined ? {} : { reason: v.reason },
+        ...v.local === undefined ? {} : { local: v.local },
+        ...v.sparse === undefined ? {} : { sparse: v.sparse },
+        ...v.pin === undefined ? {} : { pin: v.pin },
+        ...v.keptMine === undefined || v.keptMine.length === 0 ? {} : { keptMine: v.keptMine },
+        ...v.leftover === undefined ? {} : { leftover: v.leftover },
+      })
     // A write while the proof read leaves the two stamps apart, and the next ask proves again.
     const after = await this.svn.landingStamp(mainCopy)
-    this.proofs.set(key, { holds: proof.value.holds, stamp: before !== null && before === after ? after : null })
+    this.proofs.set(key, {
+      holds: proof.value.holds,
+      stamp: before !== null && before === after ? after : null,
+      ...proof.value.local === undefined ? {} : { local: proof.value.local },
+    })
     return proof.value.holds
+  }
+
+  private async leftoverMoved(mainCopy: string, local: SvnLandingLocal | undefined): Promise<boolean> {
+    if (local === undefined || local.blocker === undefined) return false
+    const item = local.item
+    switch (item) {
+      case 'unversioned': case 'ignored': {
+        const blocker = await this.svn.leftoverBlocker(mainCopy, local.path)
+        return (blocker ?? undefined) !== local.blocker
+      }
+      case 'added': case 'conflicted': case 'deleted': case 'external': case 'merged':
+      case 'obstructed': case 'replaced': return false
+      default: throw new Error(`Unknown local item: ${JSON.stringify(item satisfies never)}`)
+    }
   }
 
   static proofKey(mainCopy: string, landed: readonly SvnLabelledRevision[]): string {
@@ -114,15 +152,26 @@ export class LandedRows {
   }
 
   /** The landing a row shows; `behind` is null until the server was read, and while it cannot be. */
-  infoOf(mainCopy: string, landed: readonly SvnLabelledRevision[]): SessionLandingInfo {
+  infoOf(
+    mainCopy: string,
+    landed: readonly SvnLabelledRevision[],
+    fallback?: { keptMine?: readonly string[]; leftover?: SvnLandingLeftover; provenAt?: number },
+  ): SessionLandingInfo {
     const roots = this.behindByMainCopy.get(PathCompare.comparable(mainCopy))?.value ?? null
     const behindRoots = (roots ?? []).filter((root) => root.behind > 0).map((root) => ({ root: root.own === '' ? '.' : root.own, behind: root.behind }))
     const known = this.reasons.get(LandedRows.proofKey(mainCopy, landed))
     const local = known?.local
+    const keptMine = known?.keptMine ?? fallback?.keptMine
+    const leftover = known?.leftover ?? fallback?.leftover
     return {
       mainCopy,
-      ...known === undefined ? {} : { reason: known.reason },
+      ...known?.reason === undefined ? {} : { reason: known.reason },
       ...local === undefined ? {} : { local: { ...local, summary: LandedRows.localSummaryOf(local) } },
+      ...known?.sparse === undefined ? {} : { sparse: known.sparse },
+      ...known?.pin === undefined ? {} : { pin: known.pin },
+      ...keptMine === undefined || keptMine.length === 0 ? {} : { keptMine },
+      ...leftover === undefined ? {} : { leftover },
+      ...fallback?.provenAt === undefined ? {} : { provenAt: fallback.provenAt },
       behind: roots === null ? null : roots.reduce((sum, root) => sum + root.behind, 0),
       ...behindRoots.length > 0 ? { behindRoots } : {},
       newest: LandedRows.newestOf(landed).map(SvnRevisionLabels.textOf),
@@ -141,20 +190,77 @@ export class LandedRows {
       case 'merged': state = 'is locally merged'; advice = 'Revert or commit the local merge in an SVN client.'; break
       case 'conflicted': state = 'is in conflict'; advice = 'Resolve the conflict in an SVN client.'; break
       case 'obstructed': state = 'is obstructed'; advice = 'Move what is in its place away, then revert the path in an SVN client.'; break
-      case 'unversioned': state = 'is unversioned'; advice = 'Move the unversioned node away, then update the main copy.'; break
-      case 'ignored': state = 'is unversioned and ignored'; advice = 'Move the unversioned node away, then update the main copy.'; break
+      case 'unversioned': case 'ignored': {
+        state = item === 'ignored' ? 'is unversioned and ignored' : 'is unversioned'
+        if (local.blocker !== undefined) {
+          const detail = local.blocker === local.path
+            ? ', and no backup exclude covers it'
+            : ` and holds ${local.blocker}, which no backup exclude covers`
+          return `${local.path} ${state} in the main copy${detail}, so the landing cannot be proven. `
+            + 'Move that entry away; Jamat checks the landing again by itself. To accept it, choose Accept as landed; the worktree result stays.'
+        }
+        advice = 'Move the unversioned node away, then update the main copy.'
+        break
+      }
       case 'external': state = 'is an external definition'; advice = 'Check the svn:externals of its parent in an SVN client.'; break
       default: throw new Error(`Unknown local item: ${JSON.stringify(item satisfies never)}`)
     }
     return `${local.path} ${state} in the main copy, and an update does not change that, so the landing cannot be proven. `
-      + `${advice} To accept it, Remove this row; the worktree result stays.`
+      + `${advice} To accept it, choose Accept as landed; the worktree result stays.`
   }
 
-  /** The waiting UPDATE offer of a landed row says what of the main copy keeps its landing unproven. */
-  static offerOf(sections: SessionWorkflowInfo[], landing: SessionLandingInfo | undefined, stage: SvnActionStage | undefined): SessionWorkflowInfo[] {
-    const local = landing?.local
-    if (local === undefined || stage !== 'main-update') return sections
-    return sections.map((section) => section.open && section.kind === 'update-main' ? { ...section, summary: local.summary } : section)
+  /** The waiting UPDATE offer or idle landed row shows why the main copy keeps its landing unproven, or shows the retained proven row until Close (D23, U47). */
+  static offerOf(
+    sections: SessionWorkflowInfo[],
+    landing: SessionLandingInfo | undefined,
+    stage: SvnActionStage | undefined,
+    outcome?: SessionWorktreeOutcome,
+  ): SessionWorkflowInfo[] {
+    if (landing === undefined) return sections
+    const blocked = landing.local !== undefined || landing.sparse !== undefined || landing.pin !== undefined
+    if (blocked) {
+      if (stage !== 'main-update' && stage !== undefined) return sections
+      const summary = landing.local?.summary ?? landing.reason ?? 'The landing cannot be proven in the main copy.'
+      if (stage === 'main-update')
+        return sections.map((section) => {
+          if (!section.open || section.kind !== 'update-main') return section
+          const card = WorktreeStateCards.of({ title: section.title, landing, outcome })
+          return { ...section, summary, ...card === null ? {} : { card } }
+        })
+      const card = WorktreeStateCards.of({ title: 'Main copy landing', landing, outcome })
+      if (card === null) return sections
+      const openUpdate = sections.findIndex((section) => section.open && section.kind === 'update-main')
+      if (openUpdate >= 0)
+        return sections.map((section, index) => index === openUpdate ? { ...section, summary, card } : section)
+      return [...sections, {
+        kind: 'update-main',
+        workflowId: `landing:${PathCompare.comparable(landing.mainCopy)}`,
+        title: 'Main copy landing',
+        badge: 'landing blocked',
+        summary,
+        open: true,
+        rounds: [],
+        actions: WorktreeStateCards.legacyActions(card),
+        card,
+      }]
+    }
+    if (stage !== undefined || landing.provenAt === undefined) return sections
+    const card = WorktreeStateCards.of({ title: 'Main copy landing', landing, outcome })
+    if (card === null) return sections
+    const openUpdate = sections.findIndex((section) => section.open && section.kind === 'update-main')
+    if (openUpdate >= 0)
+      return sections.map((section, index) => index === openUpdate ? { ...section, summary: card.happened, badge: 'published', card } : section)
+    return [...sections, {
+      kind: 'update-main',
+      workflowId: `landing:${PathCompare.comparable(landing.mainCopy)}`,
+      title: 'Main copy landing',
+      badge: 'published',
+      summary: card.happened,
+      open: true,
+      rounds: [],
+      actions: WorktreeStateCards.legacyActions(card),
+      card,
+    }]
   }
 
   /** Whether the poll should ask `holds` for this main copy now; a yes holds the next ask off for 10 s. */

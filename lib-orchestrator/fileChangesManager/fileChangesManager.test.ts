@@ -112,9 +112,9 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
     })
     const context = { sessionId: 'session', cwd: root, agent: { agentId: 'codex' as const, nativeSessionId: 'native' } }
 
-    expect(await instance.sessionChanges(context, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts', 'fresh', 'moved.ts'] } })
+    expect(await instance.sessionChanges(context, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts', 'fresh', 'moved.ts'], uncertain: [] } })
     // Without an agent there is no transcript, so nothing is the session's own.
-    expect(await instance.sessionChanges({ ...context, agent: null }, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: [] } })
+    expect(await instance.sessionChanges({ ...context, agent: null }, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: [], uncertain: [] } })
   })
 
   it('counts a file a shell command of the session names and wrote while it ran, not one it only named or one written then by another', async () => {
@@ -154,7 +154,7 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
     })
     const context = { sessionId: 'session', cwd: root, agent: { agentId: 'claude' as const, nativeSessionId: 'native' } }
 
-    expect(await instance.sessionChanges(context, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['src/scripted.ts', 'abs.ts'] } })
+    expect(await instance.sessionChanges(context, 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: [], uncertain: ['src/scripted.ts', 'abs.ts'] } })
   })
 
   it('does not claim a versioned modified directory from a build mtime, child edit or stale claim, while still claiming untracked directories', async () => {
@@ -199,7 +199,7 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
       }),
     }
 
-    expect(await instance.sessionChanges(context, 'svn', staleClaims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['fresh'] } })
+    expect(await instance.sessionChanges(context, 'svn', staleClaims)).toEqual({ ok: true, value: { vcs: 'svn', paths: [], uncertain: ['fresh'] } })
     expect(observed).toEqual([{ root, entries: [{ absolutePath: freshDir, nodeKind: 'directory' }] }])
   })
 
@@ -227,14 +227,14 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
       const root = cwd()
       const instance = instanceOf(root, ['claimed.ts', 'foreign.ts', 'logged.ts'], ['logged.ts'])
       const claims = { claims: async () => ({ touched: [join(root, 'claimed.ts'), join(root, 'committed.ts')], shellRuns: [] }) }
-      expect(await instance.sessionChanges(contextOf(root), 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['claimed.ts'] } })
+      expect(await instance.sessionChanges(contextOf(root), 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['claimed.ts'], uncertain: [] } })
     })
 
     it('reads the transcript as without a port when the port answers null', async () => {
       const root = cwd()
       const instance = instanceOf(root, ['own.ts', 'foreign.ts'], ['own.ts', 'reverted.ts'])
       const today = await instance.sessionChanges(contextOf(root), 'svn')
-      expect(today).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts'] } })
+      expect(today).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts'], uncertain: [] } })
       expect(await instance.sessionChanges(contextOf(root), 'svn', { claims: async () => null })).toEqual(today)
     })
 
@@ -243,9 +243,82 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
       // The transcript still names `shared.ts`; its claim ended when it was committed after that
       // write, so the port's open claims no longer hold it, while the status shows another session's edit.
       const instance = instanceOf(root, ['shared.ts', 'own.ts'], ['shared.ts', 'own.ts'])
-      expect(await instance.sessionChanges(contextOf(root), 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['shared.ts', 'own.ts'] } })
+      expect(await instance.sessionChanges(contextOf(root), 'svn')).toEqual({ ok: true, value: { vcs: 'svn', paths: ['shared.ts', 'own.ts'], uncertain: [] } })
       const claims = { claims: async () => ({ touched: [join(root, 'own.ts')], shellRuns: [] }) }
-      expect(await instance.sessionChanges(contextOf(root), 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts'] } })
+      expect(await instance.sessionChanges(contextOf(root), 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['own.ts'], uncertain: [] } })
+    })
+
+    it('separates uncertain claims from confirmed edits and keeps a confirmed edit out of uncertain', async () => {
+      const root = cwd()
+      const instance = instanceOf(root, ['own.ts', 'script.ts', 'foreign.ts'], [])
+      const claims = {
+        claims: async () => ({
+          touched: [join(root, 'own.ts')],
+          uncertain: [join(root, 'own.ts'), join(root, 'script.ts')],
+          shellRuns: [],
+        }),
+      }
+      expect(await instance.sessionChanges(contextOf(root), 'svn', claims)).toEqual({
+        ok: true,
+        value: { vcs: 'svn', paths: ['own.ts'], uncertain: ['script.ts'] },
+      })
+    })
+
+    it('excludes a foreign unversioned file seen only in tool output even when its mtime overlaps a sibling-subtree shell run (#144)', async () => {
+      const root = cwd()
+      const startedAt = 1_754_400_000_000
+      const foreignPlan = join(root, '.aidocs', 'plans', '2026-12-14-017e-plan.md')
+      mkdirSync(dirname(foreignPlan), { recursive: true })
+      writeFileSync(foreignPlan, '# Plan\n', 'utf8')
+      utimesSync(foreignPlan, (startedAt + 5_000) / 1_000, (startedAt + 5_000) / 1_000)
+      const transcript = join(root, 'native.jsonl')
+      const iso = (ms: number) => new Date(ms).toISOString()
+      const buildCmd = `T=${root.replace(/\\/g, '/')}/.aidocs/temp/run/app; build > .aidocs/temp/run/build.log`
+      const reviewCmd = `bash commit-svn.sh review "${root.replace(/\\/g, '/')}/own.ts" "msg"`
+      const lines = [
+        JSON.stringify({ type: 'user', uuid: 'u1', timestamp: iso(startedAt - 1_000), message: { content: 'work' } }),
+        JSON.stringify({ type: 'assistant', timestamp: iso(startedAt), message: { content: [
+          { type: 'tool_use', id: 'sh1', name: 'Bash', input: { command: buildCmd } }] } }),
+        JSON.stringify({ type: 'user', timestamp: iso(startedAt + 20_000), message: { content: [
+          { type: 'tool_result', tool_use_id: 'sh1', content: 'build=0' }] } }),
+        JSON.stringify({ type: 'assistant', timestamp: iso(startedAt + 60_000), message: { content: [
+          { type: 'tool_use', id: 'sh2', name: 'Bash', input: { command: reviewCmd } }] } }),
+        JSON.stringify({ type: 'user', timestamp: iso(startedAt + 65_000), message: { content: [
+          { type: 'tool_result', tool_use_id: 'sh2', content: `UNSELECTED: .aidocs/plans/2026-12-14-017e-plan.md\nCommitted r595.` }] } }),
+      ]
+      writeFileSync(transcript, `${lines.join('\n')}\n`, 'utf8')
+      const instance = new FileChangesManager({
+        diffExecutor: new FileDiffComputer(),
+        vcsAdapters: [{ ...vcs(root), id: 'svn', async status() {
+          return {
+            ok: true,
+            value: {
+              externalRoots: [],
+              entries: [{
+                absolutePath: foreignPlan,
+                repositoryPath: '.aidocs/plans/2026-12-14-017e-plan.md',
+                nodeKind: 'file' as const,
+                status: 'untracked' as const,
+                previousAbsolutePath: null,
+                previousRepositoryPath: null,
+                gitState: null,
+              }],
+            },
+          }
+        } }],
+        transcriptResolver: {
+          async resolve(input) {
+            const stats = statSync(transcript)
+            return { agentId: input.agentId, nativeSessionId: input.nativeSessionId, file: transcript, mtimeMs: stats.mtimeMs, size: stats.size }
+          },
+          async subagentFiles() { return [] },
+        },
+      })
+      const context = { sessionId: 'session', cwd: root, agent: { agentId: 'claude' as const, nativeSessionId: 'native' } }
+      expect(await instance.sessionChanges(context, 'svn', { claims: async () => null })).toEqual({
+        ok: true,
+        value: { vcs: 'svn', paths: [], uncertain: [] },
+      })
     })
 
     it('counts an edit more than 32 MiB back in a transcript through the claims, which the transcript read misses', async () => {
@@ -275,13 +348,13 @@ describe('lib-orchestrator/fileChangesManager/fileChangesManager', () => {
         }, async subagentFiles() { return [] } },
       })
       const context = { sessionId: 'session', cwd: root, agent: { agentId: 'claude' as const, nativeSessionId: 'native' } }
-      expect(await instance.sessionChanges(context, 'svn', { claims: async () => null })).toEqual({ ok: true, value: { vcs: 'svn', paths: ['late.ts'] } })
+      expect(await instance.sessionChanges(context, 'svn', { claims: async () => null })).toEqual({ ok: true, value: { vcs: 'svn', paths: ['late.ts'], uncertain: [] } })
       // The claims port reads the whole transcript with the extractor the worker's cursor uses.
       const extractor = sessionMutationExtractor('claude', 'session')
       extractor.push(readFileSync(transcript, 'utf8').split('\n').filter((line) => line.length > 0))
       const batch = extractor.drain()
       const claims = { claims: async () => ({ touched: batch.mutations.map((mutation) => mutation.path), shellRuns: batch.shellRuns }) }
-      expect(await instance.sessionChanges(context, 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['early.ts', 'late.ts'] } })
+      expect(await instance.sessionChanges(context, 'svn', claims)).toEqual({ ok: true, value: { vcs: 'svn', paths: ['early.ts', 'late.ts'], uncertain: [] } })
     })
   })
 

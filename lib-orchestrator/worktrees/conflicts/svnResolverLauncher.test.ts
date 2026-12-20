@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import type { SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
 import { SvnResolverLauncher } from './svnResolverLauncher'
+import { SvnResolverTiming } from './svnResolverTiming'
+import { WorktreeStepLimits } from '../finish/worktreeStepLimits'
 
 describe('lib-orchestrator/sessionManager/lifecycle/svnResolverLauncher', () => {
   const rootConst = 'Q:\\Work\\App\\.worktrees\\014-fix-login'
@@ -67,10 +69,17 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnResolverLauncher', () => 
     expect(worktree).not.toContain('\r')
   })
 
-  it('is overdue only past 20 minutes of a resolver nobody judged yet', () => {
+  it('marks an overdue UPDATE resolver with limit.reachedAt and respects keptUntil without stopping (D20)', () => {
     const limit = 1_000 + SvnResolverLauncher.limitMillisecondsConst
-    expect(SvnResolverLauncher.overdue(action(), limit)).toBe(false)
-    expect(SvnResolverLauncher.overdue(action(), limit + 1)).toBe(true)
+    expect(SvnResolverLauncher.overdue(action(), limit - 1)).toBe(false)
+    expect(SvnResolverLauncher.overdue(action(), limit)).toBe(true)
+    const marked = SvnResolverTiming.markReached(action(), limit)
+    expect(marked.limit).toEqual({ role: 'resolver', runId: 'r1', startedAt: 1_000, reachedAt: limit })
+    expect(marked.needs).toBeUndefined()
+    expect(SvnResolverLauncher.overdue(marked, limit + 60_000)).toBe(false)
+    const kept = { ...marked, limit: WorktreeStepLimits.kept(marked.limit!, limit) }
+    expect(SvnResolverLauncher.overdue(kept, limit + SvnResolverLauncher.limitMillisecondsConst - 1)).toBe(false)
+    expect(SvnResolverLauncher.overdue(kept, limit + SvnResolverLauncher.limitMillisecondsConst)).toBe(true)
     expect(SvnResolverLauncher.overdue(action({ verdict: { kind: 'succeeded' } }), limit + 1)).toBe(false)
     expect(SvnResolverLauncher.overdue(action({ needs: { kind: 'conflict', reason: 'x', at: 2 } }), limit + 1)).toBe(false)
     expect(SvnResolverLauncher.overdue(action({ stage: 'verifying' }), limit + 1)).toBe(false)

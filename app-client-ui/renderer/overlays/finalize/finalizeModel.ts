@@ -1,3 +1,4 @@
+import { SessionTitle } from "../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { RemoteControlStepResult } from "../../../../lib-orchestrator/remoteControl/remoteControlApi.types"
 import type { RemoteControlResponse } from "../../../../lib-orchestrator/remoteControl/remoteControlApi.types"
 import type {
@@ -18,6 +19,7 @@ export interface SessionFinalizeChoice {
   note: string | null
   glyph: string
   submitLabel: string | null
+  closeLabel?: string
   danger?: boolean
 }
 
@@ -68,7 +70,7 @@ export class FinalizeAsks
     return {
       target,
       scope,
-      sessionTitle: session.title,
+      sessionTitle: SessionTitle.displayOf(session.title),
       session: {
         glyph: SessionNodeState.glyphOf(session.life, session.kind, session.activity, session.activityDetail, session.compacting, session.shellsRunning, session.script?.scriptId),
         group,
@@ -101,6 +103,7 @@ export class FinalizeAsks
   static submitLabelOf(ask: FinalizeAsk, chosen: ReadonlyMap<string, string>): string
   {
     const labels: string[] = []
+    const closeLabels: string[] = []
     for (const entry of ask.questions)
     {
       const choiceId = chosen.get(entry.specId) ?? entry.question.chosenDefault
@@ -108,8 +111,9 @@ export class FinalizeAsks
       if (choice === undefined)
         throw new Error(`Unknown finalize choice: ${JSON.stringify(choiceId)}`)
       if (choice.submitLabel !== null) labels.push(choice.submitLabel)
+      else if (choice.closeLabel !== undefined) closeLabels.push(choice.closeLabel)
     }
-    if (labels.length === 0) return "Close"
+    if (labels.length === 0) return closeLabels.length === 1 ? closeLabels[0] : "Close"
     else if (labels.length === 1) return labels[0]
     else return "Finish"
   }

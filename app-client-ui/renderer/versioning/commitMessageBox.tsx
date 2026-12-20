@@ -3,8 +3,36 @@ import { VersioningCommitLimits } from "../../shared/versioningCommit"
 
 const firstLineOf = (value: string): string => value.split(/\r?\n/).find((line) => line.trim() !== "")?.trim() ?? ""
 
+/** Formats commit message provenance and optional HH:MM timestamp for single- and multi-repo reviews (U14, V34c). */
+export class CommitMessageProvenance
+{
+  static timeOf(at?: number): string
+  {
+    if (at === undefined || !Number.isFinite(at)) return ""
+    const date = new Date(at)
+    const hours = String(date.getHours()).padStart(2, "0")
+    const minutes = String(date.getMinutes()).padStart(2, "0")
+    return ` at ${hours}:${minutes}`
+  }
+
+  static labelOf(source: CommitMessageSource, at?: number): string
+  {
+    const suffix = CommitMessageProvenance.timeOf(at)
+    switch (source)
+    {
+      case "agent-proposal": return `Proposed by the worker${suffix}`
+      case "person-local": return `Written by you${suffix}`
+      case "person-remote": return `Edited remotely${suffix}`
+      case "restored-draft": return `Restored from earlier draft${suffix}`
+      case "kept-attempt": return `Carried over from kept attempt${suffix}`
+      case "unknown": return `Source unknown${suffix}`
+      default: throw new Error(`Unknown commit message source: ${JSON.stringify(source satisfies never)}`)
+    }
+  }
+}
+
 export function CommitMessageBox(props: {
-  source?: CommitMessageSource; findings?: CommitMessageFindingInfo[]
+  source?: CommitMessageSource; messageAt?: number; findings?: CommitMessageFindingInfo[]
   value: string; disabled: boolean; proposed: boolean; reviewOnly?: boolean
   expanded?: boolean; onExpandedChange?: (open: boolean) => void
   onChange: (message: string) => void
@@ -21,7 +49,8 @@ export function CommitMessageBox(props: {
       <summary className="commit-message-summary">
         <span className="commit-message-label">Commit message{props.proposed ? " (proposed by agent)" : ""}</span>
         {!expanded && preview !== "" && <span className="commit-message-preview" title={props.value}>{preview}</span>}
-        {props.source !== undefined && <span className="commit-message-source">Source: {props.source}</span>}
+        {props.source !== undefined && <span className="commit-message-source" data-message-source={props.source}>
+          {CommitMessageProvenance.labelOf(props.source, props.messageAt)}</span>}
         <span className="commit-message-action">{expanded ? "Hide" : "Edit"}</span>
       </summary>
       <textarea aria-label="Commit message" value={props.value} disabled={props.disabled}

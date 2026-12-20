@@ -1,5 +1,5 @@
 import { RemoteControlRegistry } from '../../../../lib-orchestrator/remoteControl/remoteControlRegistry'
-import type { RemoteControlStepResult } from '../../../../lib-orchestrator/remoteControl/remoteControlApi.types'
+import type { RemoteControlCallerKind, RemoteControlStepResult } from '../../../../lib-orchestrator/remoteControl/remoteControlApi.types'
 import { RemoteControlConst } from '../../../../lib-orchestrator/remoteControl/remoteControlProtocol'
 
 /**
@@ -11,14 +11,14 @@ export class RegistryBench {
   readonly registry = new RemoteControlRegistry({ onError: (message) => this.errors.push(message) })
   private writes = 0
 
-  async call(operation: string, body: unknown = {}): Promise<RemoteControlStepResult<unknown>> {
+  async call(operation: string, body: unknown = {}, callerKind: RemoteControlCallerKind = 'window'): Promise<RemoteControlStepResult<unknown>> {
     const answer = await this.registry.execute({
       protocol: RemoteControlConst.protocol,
       requestId: `bench-${operation}`,
       operation,
       ...(this.registry.isWrite(operation) ? { operationId: `bench-write-${++this.writes}` } : {}),
       body,
-    }, { callerId: 'window:bench', callerKind: 'window', allowedOperations: this.registry.names() })
+    }, { callerId: `${callerKind}:bench`, callerKind, allowedOperations: this.registry.names() })
     return answer.ok ? { ok: true, value: answer.value } : { ok: false, error: answer.error }
   }
 }

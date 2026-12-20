@@ -46,9 +46,10 @@ export class SetupFamilies {
    * stopped the Finish). A flag and not `pnpm_config_confirm_modules_purge`: pnpm 11.15.1 reads from
    * the environment only the settings of its config table, and this one is not in it; measured
    * 2026-11-05, both `pnpm_config_` and `npm_config_` spellings still refused, the flag purged, and
-   * pnpm 12.8.1 accepts the same flag. `CI=true` would also answer it, but turns on a frozen lockfile.
+   * pnpm 12.8.1 accepts the same flag. `--frozen-lockfile` keeps worktree setup reproducible across
+   * every declared pnpm workspace root without drifting lockfiles (WS-CRT-02 / M4-16).
    */
-  static readonly pnpmInstallCommandConst = 'pnpm install --config.confirm-modules-purge=false'
+  static readonly pnpmInstallCommandConst = 'pnpm install --frozen-lockfile --config.confirm-modules-purge=false'
 
   static readonly catalogConst: readonly SetupFamily[] = [
     {

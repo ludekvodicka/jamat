@@ -1121,8 +1121,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/reconciler', () => {
 
         expect(plan([resolving(), resolver({ life: 'ended', binding: null, exitCode: 1, exitReason: 'process-exit', endedAt: start })]))
           .toEqual([{ kind: 'script-failed', sessionId: 'w', gate: 'action', reason: 'the resolver ended with 1' }])
-        expect(due([resolving(), live], start + 20 * 60_000)).toEqual([])
-        expect(due([resolving(), live], start + 20 * 60_000 + 1)).toEqual([{ kind: 'svn-action-due', sessionId: 'w' }])
+        expect(due([resolving(), live], start + 20 * 60_000 - 1)).toEqual([])
+        expect(due([resolving(), live], start + 20 * 60_000)).toEqual([{ kind: 'svn-action-due', sessionId: 'w' }])
         expect(due([resolving(), live], start + 20 * 60_000 + 1, new Set(['w']))).toEqual([])
         expect(due([resolving({ needs: { kind: 'resolver-failed', reason: 'x', at: 2 } }), live], start + 20 * 60_000 + 1)).toEqual([])
       })
@@ -1159,5 +1159,51 @@ describe('lib-orchestrator/sessionManager/lifecycle/reconciler', () => {
           .toBe(false)
       })
     })
+  })
+
+  it('coerces an unknown future exitReason at the wire seam and continues reconciling every session (WS-RCV-05)', () => {
+    const changes = Reconciler.plan(
+      [
+        record('unknown-exit'),
+        record('known-exit'),
+        record('still-live', { binding: { hostInstanceId: 'host-1', generation: 1 } }),
+      ],
+      listing([
+        runtime('unknown-exit', {
+          alive: false,
+          exitCode: 42,
+          exitedAt: 9_000,
+          exitReason: 'future-host-reason' as unknown as RuntimeSessionInfo['exitReason'],
+        }),
+        runtime('known-exit', {
+          alive: false,
+          exitCode: 0,
+          exitedAt: 9_100,
+          exitReason: 'stopped',
+        }),
+        runtime('still-live', { alive: true, generation: 2 }),
+      ]),
+    )
+    expect(forSession(changes, 'unknown-exit')).toEqual([{
+      kind: 'mark-ended',
+      sessionId: 'unknown-exit',
+      binding: { hostInstanceId: 'host-1', generation: 1 },
+      exitCode: 42,
+      exitReason: undefined,
+      endedAt: 9_000,
+    }])
+    expect(forSession(changes, 'known-exit')).toEqual([{
+      kind: 'mark-ended',
+      sessionId: 'known-exit',
+      binding: { hostInstanceId: 'host-1', generation: 1 },
+      exitCode: 0,
+      exitReason: 'stopped',
+      endedAt: 9_100,
+    }])
+    expect(forSession(changes, 'still-live')).toEqual([{
+      kind: 'bind-live',
+      sessionId: 'still-live',
+      binding: { hostInstanceId: 'host-1', generation: 2 },
+    }])
   })
 })

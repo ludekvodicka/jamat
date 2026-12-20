@@ -6,18 +6,22 @@ import { ErrorText } from '../../shared/errorText'
 import { PathCompare } from '../../shared/pathCompare'
 import { SessionWorkingDirectory } from '../../sessionManager/sessionWorkingDirectory'
 import type { WorktreeRemovalPermit } from './worktreeRemovalPermit'
-import { type WorktreeHolderLookup, WorktreeFileHolders } from './worktreeFileHolders'
+import { type WorktreeHolderLookup, type WorktreeHolderStopResult, WorktreeFileHolders } from './worktreeFileHolders'
+import { type WorktreeProcessesStopResult, WorktreeProcesses } from './worktreeProcesses'
 import type { TreeRemovalHeld, TreeRemovalProgress } from '../../shared/treeRemoval'
 import type { SvnRemovalRow, SvnWorktreeLocation } from '../../svn/svn.types'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { SessionRecord, SessionRecordWorktree } from '../../sessionManager/worktreeSessionRecords'
 import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
-import type { SvnFinishWorktreeResult } from '../../sessionManager/sessionManagerApi.types'
+import type { SvnFinishWorktreeResult, WorktreeHolderInfo, WorktreeHolderTarget } from '../../sessionManager/sessionManagerApi.types'
 import type { SessionSteps } from '../../sessionManager/worktreeSessionRuntime'
 import type { SessionStepRemovalPhase } from '../../sessionManager/worktreeSessionRuntime'
+import { WorktreeVocabulary } from '../view/worktreeVocabulary'
+import { WorktreeWords } from '../view/worktreeWords'
 
 /** The disk writes a removal makes, named so a test can hand them a scripted set. */
 export type SvnRemovalPort = Pick<SvnWorktreeManager, 'renameAside' | 'purgeAside' | 'removeEmptyWorktreesDir' | 'removalStatus' | 'removalSource'>
+  & Partial<Pick<SvnWorktreeManager, 'isBackupExcluded'>>
 
 export interface SvnWorktreeRemovalDeps {
   records: SessionRecordsStore
@@ -30,14 +34,22 @@ export interface SvnWorktreeRemovalDeps {
   steps: Pick<SessionSteps, 'at'>
   now?: () => number
   skillRoots: readonly string[]
-  /** Names the programs holding a file when Windows refuses a rename or a delete; Restart Manager by default. */
-  holders?: Pick<WorktreeFileHolders, 'below'>
+  /** Names and stops the programs holding a worktree when Windows refuses a rename or delete. */
+  holders?: Pick<WorktreeFileHolders, 'below'> & Partial<Pick<WorktreeFileHolders, 'stop'>>
+  /** Current Jamat Host PID so Jamat's own Host process is never listed or stopped as a holder. */
+  hostPid?: () => number | null
+  /** Stops processes whose executable image lies inside the worktree before renaming it aside. */
+  processes?: Pick<WorktreeProcesses, 'stopInside'>
 }
 
 export interface SvnWorktreeRemoved {
   state: SvnFinishWorktreeResult
   lines: string[]
   blocked?: true
+  /** Processes detected holding the worktree on a refused rename or delete. */
+  holders?: WorktreeHolderInfo[]
+  /** Unpublished files or other live sessions that blocked removal (D18). */
+  unpublished?: { paths: string[]; sessions: string[] }
 }
 
 /**
@@ -49,7 +61,8 @@ export interface SvnWorktreeRemoved {
  */
 export class SvnWorktreeRemoval {
   private readonly skillRoots: readonly string[]
-  private readonly holders: Pick<WorktreeFileHolders, 'below'>
+  private readonly holders: Pick<WorktreeFileHolders, 'below'> & Partial<Pick<WorktreeFileHolders, 'stop'>>
+  private readonly processes: Pick<WorktreeProcesses, 'stopInside'>
   private readonly records: SessionRecordsStore
   private readonly svn: SvnRemovalPort
   private readonly onQueue: <T>(work: () => Promise<T>) => Promise<T>
@@ -59,7 +72,8 @@ export class SvnWorktreeRemoval {
 
   constructor(deps: SvnWorktreeRemovalDeps) {
     this.skillRoots = deps.skillRoots
-    this.holders = deps.holders ?? new WorktreeFileHolders()
+    this.holders = deps.holders ?? new WorktreeFileHolders({ exclusions: () => WorktreeFileHolders.defaultExclusions(deps.hostPid?.()) })
+    this.processes = deps.processes ?? new WorktreeProcesses()
     this.records = deps.records
     this.svn = deps.svn
     this.onQueue = deps.onQueue
@@ -68,18 +82,38 @@ export class SvnWorktreeRemoval {
     this.now = deps.now ?? (() => Date.now())
   }
 
+  /** Stops the person-confirmed holder PIDs with a birth check before retrying removal. */
+  async stopHolders(sessionId: string, path: string, targets: readonly WorktreeHolderTarget[]): Promise<WorktreeHolderStopResult> {
+    this.steps.at(sessionId, { kind: 'removal', phase: 'stop-holders', path })
+    if (this.holders.stop === undefined)
+      return { stopped: [], skipped: [], failed: ['stopping worktree holder processes is unavailable'] }
+    return this.holders.stop(targets)
+  }
+
   /** `revisions` (`<repository URL>:r<N>`) join those of the last outcome in the tombstone. */
   async remove(sessionId: string, location: SvnWorktreeLocation, revisions: readonly string[], permit: WorktreeRemovalPermit): Promise<SvnWorktreeRemoved> {
     const path = location.worktreePath
     this.steps.at(sessionId, { kind: 'removal', phase: 'queue', path })
     let blocked: string[] = []
+    let unpublishedBlocked: { paths: string[]; sessions: string[] } | undefined
+    const sessionHold: { reason: string | null } = { reason: null }
     let resumed: { resumed?: true } = {}
+    const processState: { outcome: WorktreeProcessesStopResult | null } = { outcome: null }
     const renamed = await this.onQueue(async () => {
       const now = this.records.get(sessionId)
-      if (!now || now.life === 'live' || now.life === 'starting' || now.pendingOperationId !== undefined) return null
+      sessionHold.reason = SvnWorktreeRemoval.sessionHoldOf(now)
+      if (!now || sessionHold.reason !== null) return null
       const holders = this.records.list().filter((record) => (record.life === 'live' || record.life === 'starting')
         && PathCompare.isInside(path, SessionWorkingDirectory.ofRecord(record)))
-      if (holders.length > 0) { blocked = [`live sessions still have their working directory inside: ${holders.map((record) => record.sessionId).join(', ')}`]; return null }
+      if (holders.length > 0) {
+        const excluded = (entry: string): boolean => this.svn.isBackupExcluded?.(entry) ?? false
+        const status = await this.svn.removalStatus(path).catch(() => null)
+        const rows = status?.ok ? status.value : []
+        const other = holders.map((record) => ({ sessionId: record.sessionId, paths: [] as string[] }))
+        unpublishedBlocked = SvnWorktreeRemoval.unpublishedOf(rows, [], excluded, other)
+        blocked = [WorktreeWords.unpublishedFilesText(unpublishedBlocked.paths, unpublishedBlocked.sessions)]
+        return null
+      }
       try {
         const links = await this.linksInto(path)
         if (links.length > 0) { blocked = [`global skill links still target the worktree: ${links.join(', ')}`]; return null }
@@ -92,26 +126,74 @@ export class SvnWorktreeRemoval {
             throw new Error('The worktree changed before its removal identity could be saved')
         }
         // An aside of this identity passed its permit when it was moved there.
+        const excluded = (entry: string): boolean => this.svn.isBackupExcluded?.(entry) ?? false
         if (source.value.aside) resumed = { resumed: true }
         else if (permit.kind === 'clean') {
           const status = await this.svn.removalStatus(source.value.path)
           if (!status.ok) { blocked = [status.detail]; return null }
-          blocked = SvnWorktreeRemoval.leftOf(status.value).map((path) => `changed after the check: ${path}`)
-          if (blocked.length > 0) return null
+          const current = SvnWorktreeRemoval.unpublishedOf(status.value, [], excluded, []).paths
+          blocked = current.map((entry) => `changed after the check: ${entry}`)
+          if (blocked.length > 0) { unpublishedBlocked = { paths: current, sessions: [] }; return null }
+        }
+        else if (permit.kind === 'confirmed-unpublished') {
+          const status = await this.svn.removalStatus(source.value.path)
+          if (!status.ok) { blocked = [status.detail]; return null }
+          const current = SvnWorktreeRemoval.unpublishedOf(status.value, [], excluded, []).paths
+          if (!SvnWorktreeRemoval.samePathList(current, permit.paths)) {
+            unpublishedBlocked = { paths: current, sessions: [] }
+            blocked = [`unpublished files changed after confirmation: ${current.join(', ') || '(none)'}`]
+            return null
+          }
         }
         else if (permit.kind !== 'discard') throw new Error(`Unknown removal permit: ${JSON.stringify(permit satisfies never)}`)
+        if (source.value.present && !source.value.aside) {
+          this.steps.at(sessionId, { kind: 'removal', phase: 'processes', path })
+          const stopped = await this.processes.stopInside(path)
+          processState.outcome = stopped
+          if (stopped.kind === 'refused') return null
+        }
         this.steps.at(sessionId, { kind: 'removal', phase: 'rename', path, ...resumed })
         return await this.svn.renameAside(location)
       } catch (error) { blocked = [ErrorText.of(error)]; return null }
     })
-    if (blocked.length > 0) return { state: 'kept', blocked: true, lines: blocked.map((reason) => `KEPT: ${reason}`) }
-    if (renamed === null) return { state: 'kept', lines: [`KEPT: session ${sessionId} runs again, so ${path} stays`] }
-    if (!renamed.ok) return { state: 'kept', lines: [`ERROR: ${renamed.detail}; the worktree is kept`] }
-    if (typeof renamed.value === 'object')
-      return { state: 'in-use', lines: [`REMOVAL BLOCKED (${renamed.value.blocked}): ${renamed.value.path}. ${renamed.value.detail}`,
-        ...SvnWorktreeRemoval.renameHeldLines(await this.holders.below(renamed.value.path), renamed.value.path)] }
+    let stoppedLines: string[] = []
+    let unavailableLines: string[] = []
+    const processOutcome = processState.outcome
+    if (processOutcome !== null) {
+      if (processOutcome.kind === 'refused')
+        return {
+          state: 'in-use',
+          lines: [
+            `REMOVAL BLOCKED (process-stop): ${path}. ${WorktreeProcesses.refusedSummaryOf(processOutcome.refused)}`,
+            ...WorktreeProcesses.stoppedLinesOf(processOutcome.stopped),
+            ...WorktreeProcesses.refusedLinesOf(processOutcome.refused),
+            `The worktree stays whole at ${path}; publication receipts are retained. Close the programs named above, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`,
+          ],
+        }
+      else if (processOutcome.kind === 'stopped')
+        stoppedLines = WorktreeProcesses.stoppedLinesOf(processOutcome.stopped)
+      else if (processOutcome.kind === 'unavailable')
+        unavailableLines = [`NOTE: Jamat could not check processes running from the worktree (${processOutcome.reason}).`]
+      else throw new Error(`Unknown worktree process stop outcome: ${JSON.stringify(processOutcome satisfies never)}`)
+    }
+    if (blocked.length > 0) return { state: 'kept', blocked: true, lines: blocked.map((reason) => `KEPT: ${reason}`), ...unpublishedBlocked === undefined ? {} : { unpublished: unpublishedBlocked } }
+    if (sessionHold.reason !== null) return { state: 'kept', lines: [`KEPT: session ${sessionId} ${sessionHold.reason}, so ${path} stays`] }
+    if (renamed === null) throw new Error(`The removal of ${path} stopped without a reason`)
+    if (!renamed.ok) return { state: 'kept', lines: [`ERROR: ${renamed.detail}; the worktree is kept`, ...stoppedLines] }
+    if (typeof renamed.value === 'object') {
+      this.steps.at(sessionId, { kind: 'removal', phase: 'holders', path: renamed.value.path })
+      const lookup = await this.holders.below(renamed.value.path, { roots: [renamed.value.path] })
+      const holders = lookup.kind === 'found' ? lookup.processes : []
+      return {
+        state: 'in-use',
+        lines: [`REMOVAL BLOCKED (${renamed.value.blocked}): ${renamed.value.path}. ${renamed.value.detail}`,
+          ...stoppedLines, ...unavailableLines,
+          ...SvnWorktreeRemoval.renameHeldLines(lookup, renamed.value.path)],
+        ...(holders.length > 0 ? { holders } : {}),
+      }
+    }
     else if (renamed.value === 'in-use')
-      return { state: 'in-use', lines: [`IN USE: ${path} (a process has its working directory or an open file there; the worktree is kept)`] }
+      return { state: 'in-use', lines: [`IN USE: ${path} (a process has its working directory or an open file there; the worktree is kept)`, ...stoppedLines, ...unavailableLines] }
     else if (renamed.value !== 'renamed' && renamed.value !== 'absent')
       throw new Error(`Unknown rename result: ${JSON.stringify(renamed.value satisfies never)}`)
     const deleting = `${path}.deleting`
@@ -127,11 +209,16 @@ export class SvnWorktreeRemoval {
       if (refused === undefined) { this.steps.at(sessionId, facts, count); return }
       held = refused
       if (!lookups.has(refused.path)) {
-        const lookup = this.holders.below(refused.path)
+        const lookup = this.holders.below(refused.path, { roots: [path, deleting] })
         lookups.set(refused.path, lookup)
         // The names arrive seconds later; a purge that ended meanwhile owns no step any more.
         void lookup.then((found) => {
-          if (found.kind === 'found') named.set(refused.path, WorktreeFileHolders.holdersOf(found.files.flatMap((file) => file.holders)))
+          if (found.kind === 'found') {
+            const fileHolders = found.files.flatMap((file) => file.holders)
+            const text = fileHolders.length > 0 ? WorktreeFileHolders.holdersOf(fileHolders)
+              : found.processes.length > 0 ? WorktreeFileHolders.holdersOf(found.processes) : null
+            if (text !== null) named.set(refused.path, text)
+          }
           if (purging && held === refused) report(progress)
         })
       }
@@ -142,14 +229,39 @@ export class SvnWorktreeRemoval {
     const purged = await this.svn.purgeAside(location, report).finally(() => { purging = false })
     if (!purged.ok || purged.value === 'undeleted') {
       const last = held as TreeRemovalHeld | null
-      const lookup = last === null ? null : await lookups.get(last.path) ?? null
+      let lookup: WorktreeHolderLookup | null = null
+      if (last !== null) {
+        const pending = lookups.get(last.path)
+        if (pending !== undefined) {
+          this.steps.at(sessionId, { kind: 'removal', phase: 'holders', path: deleting })
+          lookup = await pending
+        }
+      }
+      const holders = lookup?.kind === 'found' ? lookup.processes : []
       return {
         state: 'undeleted',
         lines: [`ERROR: ${deleting} is left half deleted${purged.ok ? '' : ` (${purged.detail})`}.`,
+          ...stoppedLines,
           ...SvnWorktreeRemoval.purgeHeldLines(last, lookup, deleting)],
+        ...(holders.length > 0 ? { holders } : {}),
       }
     }
     const recreated = await SvnWorktreeRemoval.recreatedLines(path)
+    // A path recreated after the rename aside is never declared removed and gets no tombstone (WS-RMV-12, #55).
+    if (recreated.length > 0) {
+      this.steps.at(sessionId, { kind: 'removal', phase: 'holders', path })
+      const lookup = await this.holders.below(path, { roots: [path] })
+      const holders = lookup.kind === 'found' ? lookup.processes : []
+      const holderLines = lookup.kind === 'found'
+        ? [...WorktreeFileHolders.linesOf(lookup, path), ...WorktreeFileHolders.processLinesOf(lookup.processes), ...SvnWorktreeRemoval.lookupNotesOf(lookup)]
+        : []
+      return {
+        state: 'in-use',
+        blocked: true,
+        lines: [...recreated, ...stoppedLines, ...holderLines],
+        ...(holders.length > 0 ? { holders } : {}),
+      }
+    }
     this.steps.at(sessionId, { kind: 'removal', phase: 'tombstone', path })
     await this.svn.removeEmptyWorktreesDir(location.ownerDir)
     await this.onQueue(() => this.records.update(sessionId, (current) => {
@@ -178,7 +290,16 @@ export class SvnWorktreeRemoval {
       return next
     }))
     this.changed()
-    return { state: 'removed', lines: ['   worktree removed', ...recreated] }
+    return { state: 'removed', lines: ['   worktree removed', ...stoppedLines] }
+  }
+
+  /** Why the session itself keeps its worktree now, as the end of a sentence about it; null when it has ended. */
+  private static sessionHoldOf(record: SessionRecord | null): string | null {
+    if (record === null) return 'has no record any more'
+    else if (record.pendingOperationKind === 'reopen') return 'is being reopened'
+    else if (record.life === 'live') return 'is still recorded as running'
+    else if (record.life === 'starting' || record.pendingOperationId !== undefined) return 'is starting'
+    else return null
   }
 
   /**
@@ -192,37 +313,108 @@ export class SvnWorktreeRemoval {
       .map((row) => row.path)
   }
 
+  /**
+   * Files and live sessions that removal must present to the person before deleting the worktree (D18).
+   * Ignored files, build/dependency waste, and backup-excluded paths never count.
+   */
+  static unpublishedOf(
+    rows: readonly SvnRemovalRow[],
+    unchecked: readonly string[],
+    excluded: (path: string) => boolean,
+    otherSessions: readonly { sessionId: string; paths: string[] }[],
+  ): { paths: string[]; sessions: string[] } {
+    const normalize = (entry: string): string => entry.replace(/\\/g, '/')
+    const keptRows = SvnWorktreeRemoval.leftOf(rows)
+      .map(normalize)
+      .filter((entry) => !excluded(entry))
+    const keptUnchecked = unchecked
+      .map(normalize)
+      .filter((entry) => entry !== '' && !SvnWorktreeRemoval.waste(entry) && !excluded(entry))
+    const sessionPaths = otherSessions
+      .flatMap((other) => other.paths)
+      .map(normalize)
+      .filter((entry) => entry !== '' && !SvnWorktreeRemoval.waste(entry) && !excluded(entry))
+    const paths = [...new Set([...keptRows, ...keptUnchecked, ...sessionPaths])].sort()
+    const sessions = [...new Set(otherSessions.map((other) => other.sessionId))].sort()
+    return { paths, sessions }
+  }
+
+  /** Other live or starting non-helper user/agent sessions working inside `root` (excludes script runs stopped during worker stop). */
+  static otherLiveSessionsOf(records: SessionRecordsStore, sessionId: string, root: string): SessionRecord[] {
+    return records.list().filter((other) => other.sessionId !== sessionId
+      && (other.life === 'live' || other.life === 'starting')
+      && other.parent?.sessionId !== sessionId
+      && other.scriptOf === undefined
+      && PathCompare.isInside(root, SessionWorkingDirectory.ofRecord(other)))
+  }
+
+  /** Exact order-independent equality of two normalized path lists. */
+  static samePathList(left: readonly string[], right: readonly string[]): boolean {
+    const norm = (list: readonly string[]): string[] => [...new Set(list.map((entry) => entry.replace(/\\/g, '/')))].sort()
+    const a = norm(left)
+    const b = norm(right)
+    return a.length === b.length && a.every((item, index) => item === b[index])
+  }
+
   /** Dependency and build output that a clean removal deletes with the worktree. */
   static waste(path: string): boolean {
     return path.split(/[\\/]/).some((part) => ['node_modules', '.next', '.next-build', '.turbo', '.vite', '.cache'].includes(part))
   }
 
-  /** The lines a durable result keeps of a removal: an original path written again. */
+  /** The lines a durable result keeps of a removal: stopped worktree processes and an original path written again. */
   static resultLinesOf(lines: readonly string[]): string[] {
-    return lines.filter((line) => line.startsWith('RECREATED:'))
+    return lines.filter((line) => line.startsWith('RECREATED:') || line.startsWith('STOPPED:'))
   }
 
   private static renameHeldLines(lookup: WorktreeHolderLookup, worktree: string): string[] {
     const kept = `The worktree stays whole at ${worktree}; publication receipts are retained.`
     const kind = lookup.kind
-    if (kind === 'found') return [...WorktreeFileHolders.linesOf(lookup, worktree), `${kept} Close the programs named above, then press Try again.`]
-    else if (kind === 'none')
+    if (kind === 'found') {
+      const stoppable = lookup.processes.filter((holder) => holder.startedAt !== null).map((holder) => holder.name)
+      const notes = SvnWorktreeRemoval.lookupNotesOf(lookup)
+      const action = stoppable.length > 0
+        ? `Press ${WorktreeVocabulary.stopHoldersOf(stoppable)}, or close them yourself and press ${WorktreeVocabulary.tryRemovalAgainConst}.`
+        : `Close the programs named above, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`
+      return [...WorktreeFileHolders.linesOf(lookup, worktree), ...WorktreeFileHolders.processLinesOf(lookup.processes), ...notes, `${kept} ${action}`]
+    }
+    else if (kind === 'none') {
+      if (lookup.restartManagerError !== undefined)
+        return [`No running process matched the worktree path; Restart Manager did not finish (${lookup.restartManagerError}). Close dev servers, terminals or other programs using the worktree, then press ${WorktreeVocabulary.tryRemovalAgainConst}. ${kept}`]
       return ['Windows names no program with a file open in the worktree; a terminal, dev server or editor may have its working directory there. '
-        + `Close it, then press Try again. ${kept}`]
+        + `Close it, then press ${WorktreeVocabulary.tryRemovalAgainConst}. ${kept}`]
+    }
     else if (kind === 'unavailable')
-      return [`Jamat could not name the program (${lookup.reason}). Close dev servers, terminals or other programs using the worktree, then press Try again. ${kept}`]
+      return [`Jamat could not name the program (${lookup.reason}). Close dev servers, terminals or other programs using the worktree, then press ${WorktreeVocabulary.tryRemovalAgainConst}. ${kept}`]
     else throw new Error(`Unknown holder lookup: ${JSON.stringify(kind satisfies never)}`)
   }
 
   private static purgeHeldLines(held: TreeRemovalHeld | null, lookup: WorktreeHolderLookup | null, deleting: string): string[] {
-    if (held === null || lookup === null) return ['Close the programs holding files there, then press Try again.']
+    if (held === null || lookup === null) return [`Close the programs holding files there, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`]
     const file = WorktreeFileHolders.nameOf(held.path, deleting)
     const kind = lookup.kind
-    if (kind === 'found') return [...WorktreeFileHolders.linesOf(lookup, deleting), 'Close the programs named above, then press Try again.']
-    else if (kind === 'none') return [`HELD: ${file} (${held.code}); Windows names no program holding it.`, 'Close the program using it, then press Try again.']
+    if (kind === 'found') {
+      const stoppable = lookup.processes.filter((holder) => holder.startedAt !== null).map((holder) => holder.name)
+      const notes = SvnWorktreeRemoval.lookupNotesOf(lookup)
+      const action = stoppable.length > 0
+        ? `Press ${WorktreeVocabulary.stopHoldersOf(stoppable)}, or close them yourself and press ${WorktreeVocabulary.tryRemovalAgainConst}.`
+        : `Close the programs named above, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`
+      return [...WorktreeFileHolders.linesOf(lookup, deleting), ...WorktreeFileHolders.processLinesOf(lookup.processes), ...notes, action]
+    }
+    else if (kind === 'none') {
+      if (lookup.restartManagerError !== undefined)
+        return [`HELD: ${file} (${held.code}); no running process matched the worktree path and Restart Manager did not finish (${lookup.restartManagerError}).`, `Close the program using it, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`]
+      return [`HELD: ${file} (${held.code}); Windows names no program holding it.`, `Close the program using it, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`]
+    }
     else if (kind === 'unavailable')
-      return [`HELD: ${file} (${held.code}); Jamat could not name the program (${lookup.reason}).`, 'Close the program using it, then press Try again.']
+      return [`HELD: ${file} (${held.code}); Jamat could not name the program (${lookup.reason}).`, `Close the program using it, then press ${WorktreeVocabulary.tryRemovalAgainConst}.`]
     else throw new Error(`Unknown holder lookup: ${JSON.stringify(kind satisfies never)}`)
+  }
+
+  private static lookupNotesOf(lookup: Extract<WorktreeHolderLookup, { kind: 'found' }>): string[] {
+    const notes: string[] = []
+    if (lookup.restartManagerError !== undefined) notes.push(`NOTE: ${lookup.restartManagerError}.`)
+    if (lookup.processQueryError !== undefined) notes.push(`NOTE: ${lookup.processQueryError}.`)
+    return notes
   }
 
   /**

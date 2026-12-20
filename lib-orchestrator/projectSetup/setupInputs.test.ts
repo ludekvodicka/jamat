@@ -18,4 +18,14 @@ describe('SetupInputs', () => {
     expect(SetupInputs.changed(after, after.hashes)).toEqual([])
     expect(SetupInputs.changed(after, undefined)).toEqual(['package.json', 'pnpm-lock.yaml'])
   })
+
+  it('builds a main-copy install notice naming changed dependency inputs and the install command (WS-UPD-17)', () => {
+    expect(SetupInputs.installNoticeOf(['src/index.ts'])).toBeNull()
+    expect(SetupInputs.installNoticeOf(['pnpm-lock.yaml', 'package.json', 'src/index.ts']))
+      .toBe('Dependency inputs changed: package.json, pnpm-lock.yaml (run pnpm install in the main copy)')
+    expect(SetupInputs.installNoticeOf(['package.json']))
+      .toBe('Dependency inputs changed: package.json (run npm install in the main copy)')
+    expect(SetupInputs.installNoticeOf(['requirements-dev.txt']))
+      .toBe('Dependency inputs changed: requirements-dev.txt (run pip install in the main copy)')
+  })
 })

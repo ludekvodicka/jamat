@@ -1,4 +1,4 @@
-import type { VersioningCommitOpenResult } from '../../../lib-orchestrator/versioning/versioningCommit'
+import type { VersioningCommitDraftDto, VersioningCommitOpenResult } from '../../../lib-orchestrator/versioning/versioningCommit'
 import { VersioningCommitPaths, VersioningCommitReceipts } from '../../../lib-orchestrator/versioning/versioningCommit'
 import type { FileViewerDocumentSource } from '../../../lib-orchestrator/fileViewer/fileViewerApi.types'
 import type { RemoteReviewRequest } from '../../../lib-orchestrator/remoteControl/remoteReviewApi.types'
@@ -73,18 +73,17 @@ export class RemoteReviewAccess {
       } finally { if (this.creating.get(key) === pending) this.creating.delete(key) }
     }
     else if (request.kind === 'list') return this.manager.catalog(view.sessionId)
-      .map((draft) => view.commitReceipts ? draft : VersioningCommitReceipts.forLegacyPeer(draft))
+      .map((draft) => RemoteReviewAccess.draftForPeer(draft, view))
     else if (request.kind === 'workflow') return this.manager.openWorkflow(view.sessionId, request.vcs, request.scopeRoot, owner)
     else if (request.kind === 'open') return this.manager.openReview(view.sessionId, request.reviewId, owner)
     const id = request.kind === 'edit' ? request.edit.draftId : request.kind === 'decide' ? request.decision.draftId : request.reviewId
     const draft = this.manager.read(owner, id)
     if (!draft || draft.sessionId !== view.sessionId) throw new Error('The review is not attached to this source view')
-    if (request.kind === 'read') return view.commitReceipts ? draft : VersioningCommitReceipts.forLegacyPeer(draft)
+    if (request.kind === 'read') return RemoteReviewAccess.draftForPeer(draft, view)
     else if (request.kind === 'edit') {
       const result = await this.manager.edit(owner, request.edit)
-      if (view.commitReceipts) return result
-      return result.ok ? { ...result, value: VersioningCommitReceipts.forLegacyPeer(result.value) }
-        : { ...result, ...(result.current === undefined ? {} : { current: VersioningCommitReceipts.forLegacyPeer(result.current) }) }
+      return result.ok ? { ...result, value: RemoteReviewAccess.draftForPeer(result.value, view) }
+        : { ...result, ...(result.current === undefined ? {} : { current: RemoteReviewAccess.draftForPeer(result.current, view) }) }
     }
     else if (request.kind === 'decide') {
       const result = await this.manager.decide(this.interactions.peer(view, owner, () => this.active(view)), request.decision)
@@ -102,5 +101,11 @@ export class RemoteReviewAccess {
       const checkedPaths = this.manager.checkedPaths(owner, id, snapshot)
       return { ok: true, value: snapshot, ...(checkedPaths === null ? {} : { checkedPaths }) }
     } else throw new Error(`Unknown review request: ${JSON.stringify(request satisfies never)}`)
+  }
+
+  /** Strips commit receipts and draft identity independently per peer capabilities (D14, V11). */
+  private static draftForPeer(draft: VersioningCommitDraftDto, view: RemoteSessionInteraction): VersioningCommitDraftDto {
+    const receipts = view.commitReceipts ? draft : VersioningCommitReceipts.forLegacyPeer(draft)
+    return view.stateCards ? receipts : VersioningCommitReceipts.withoutIdentity(receipts)
   }
 }

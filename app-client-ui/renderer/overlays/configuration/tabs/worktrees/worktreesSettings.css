@@ -6,7 +6,8 @@
   font-family: var(--font-ui);
 }
 
-.jamat-configuration-worktrees__setup {
+.jamat-configuration-worktrees__setup,
+.jamat-configuration-worktrees__excludes {
   font-family: var(--font-mono);
 }
 

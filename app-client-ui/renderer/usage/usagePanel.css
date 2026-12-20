@@ -148,6 +148,9 @@
 .jamat-usage__account > * { padding: var(--space-1) 0; border-bottom: 1px solid var(--color-border-hairline); }
 
 .jamat-usage__account--off > * { opacity: .55; }
+.jamat-usage__account--total > * { border-bottom: none; }
+.jamat-usage__account--total .jamat-usage__account-name,
+.jamat-usage__account--total .jamat-usage__window-value { font-weight: 600; }
 .jamat-usage__account-name { color: var(--color-text-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .jamat-usage__window { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; white-space: nowrap; }

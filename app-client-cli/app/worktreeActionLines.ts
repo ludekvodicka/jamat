@@ -7,12 +7,19 @@ type Operation = SessionWorkflowCommand['operation']
  * The CLI line of every action in a `sessions worktree` answer, written beside the press the library
  * gave it (`command`) as `cli`: the arguments after the wrapper the caller already runs. An action no
  * CLI flag can send gets none; the person decides it in Session actions. A worker that read only the
- * label "Inspect and resume saved operation" reported that no command existed (027-i111).
+ * label "Retry" or an unknown label reported that no command existed (027-i111).
  */
 export class WorktreeActionLines {
   private static readonly operationsConst: readonly string[] = ['sessions.retrySetup', 'sessions.discardWorktree', 'sessions.finishWorktree',
-    'sessions.updateMain', 'sessions.solveWithAgent', 'sessions.backToWork', 'sessions.finalize', 'sessions.remove', 'sessions.reopen',
+    'sessions.updateMain', 'sessions.restoreBackup', 'sessions.acceptLanded', 'sessions.deleteLeftover', 'sessions.solveWithAgent', 'sessions.backToWork', 'sessions.finalize', 'sessions.remove', 'sessions.reopen',
     'sessions.finishMain', 'sessions.retryContinuation', 'sessions.startLinkedContinuation'] satisfies readonly Operation[]
+
+  /** Message printed by the CLI when a second Finish press joined an already running Finish (WS-CON-03, D24). */
+  static joinedMessageOf(value: Record<string, unknown>): string | null {
+    return value.joined === true && typeof value.actionId === 'string' && value.actionId.length > 0
+      ? `joined the running Finish ${value.actionId}`
+      : null
+  }
 
   /** `self` is the caller's own session id, so its own buttons read `--self`. */
   static annotate(value: Record<string, unknown>, self: string | null): Record<string, unknown> {
@@ -46,15 +53,18 @@ export class WorktreeActionLines {
     const operation = command.operation
     switch (operation) {
       case 'sessions.finishWorktree':
-        // Accept failed checks, a corrective review and the environment confirmation are the person's, in the window.
-        if (body.choice === undefined || body.overrideChecks || body.reviewCorrection || body.confirmEnvironment) return null
+        // Publish despite failed checks, a corrective review, environment confirmation and stopping holder processes are the person's, in the window.
+        if (body.choice === undefined || body.choice === 'remove' || body.overrideChecks || body.reviewCorrection || body.confirmEnvironment || body.repairLock || body.keepWaiting || body.stopStep !== undefined || body.stopHolders !== undefined || body.confirmUnpublished !== undefined || body.dropExternalEdits !== undefined) return null
         return ['sessions finish-worktree', selector(true), `--choice ${body.choice}`, ...acknowledge, ...body.refreshPreparation ? ['--refresh-preparation'] : [],
           ...body.confirmWorking ? ['--confirm-working'] : [], ...body.agent ? ['--agent'] : []].join(' ')
       case 'sessions.backToWork': return body.confirmStoppedRunId === undefined ? `sessions back-to-work ${selector(true)}` : null
       case 'sessions.retrySetup': return ['sessions retry-setup', selector(false), ...acknowledge].join(' ')
       case 'sessions.discardWorktree': return `sessions discard-worktree ${selector(false)}`
-      case 'sessions.updateMain': return ['sessions update-main', selector(true),
+      case 'sessions.updateMain': return body.keepWaiting || body.deferQueued || body.excludeFromBackups !== undefined ? null : ['sessions update-main', selector(true),
         ...(body.confirmLive?.length ?? 0) === 0 ? [] : [`--confirm-live ${body.confirmLive!.map(WorktreeActionLines.word).join(',')}`]].join(' ')
+      case 'sessions.restoreBackup':
+      case 'sessions.acceptLanded':
+      case 'sessions.deleteLeftover': return null
       case 'sessions.solveWithAgent': return `sessions solve-with-agent ${selector(false)}`
       case 'sessions.finalize': return ['sessions finalize', selector(false), ...body.expect === 'stop' ? ['--expect stop'] : []].join(' ')
       case 'sessions.remove': return `sessions remove ${selector(false)}`

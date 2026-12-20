@@ -37,6 +37,35 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(await f.manager.prepare('session', 'svn', null, null)).toMatchObject({ ok: false, code: 'use-finish' })
   })
 
+  // 224, 2026-12-16: one failed read gave a Finish review the main copy as its scope, with the
+  // worktree as its only path, and every later open of the review took that draft again.
+  it('opens a whole-scope review in its own working copy, never a restricted draft that names the same directory', async () => {
+    const f = await fixture()
+    const nested = join(f.root, 'nested')
+    await mkdir(nested)
+    let nestedReadable = false
+    f.deps.vcsStatus.detect = async (cwd, id) => cwd === nested && !nestedReadable ? null
+      : { id, root: cwd === nested ? nested : f.root, cwd, scopeRelativePath: '.', scopeUrl: null, repositoryPathPrefix: null }
+    const restricted = await f.manager.prepare('session', 'svn', null, null, [nested])
+    if (!restricted.ok) throw new Error(restricted.detail)
+    expect(restricted.value.scopeRoot).toBe(f.root)
+    nestedReadable = true
+    const review = await f.manager.prepare('session', 'svn', nested, null, undefined, { reviewOnly: true })
+    if (!review.ok) throw new Error(review.detail)
+    expect(review.value).toMatchObject({ scopeRoot: nested })
+    expect(review.value.draftId).not.toBe(restricted.value.draftId)
+  })
+
+  it('never takes the main copy for a worktree whose own working copy cannot be read', async () => {
+    const f = await fixture()
+    const worktree = join(f.root, '.worktrees', 'unreadable')
+    await mkdir(worktree, { recursive: true })
+    f.deps.sessions.worktreeAt = async (path) => path.startsWith(worktree) ? { sessionId: 'session', kind: 'svn', path: worktree, repositoryRoot: f.root } : null
+    f.deps.vcsStatus.detect = async (cwd, id) => cwd.startsWith(worktree) ? null
+      : { id, root: f.root, cwd, scopeRelativePath: '.', scopeUrl: null, repositoryPathPrefix: null }
+    expect(await f.manager.prepare('session', 'svn', worktree, null, undefined, { reviewOnly: true })).toMatchObject({ ok: false, code: 'no-working-copy' })
+  })
+
   it('refuses a restored main-root draft selecting a nested SVN worktree for publication or Tortoise', async () => {
     const f = await fixture()
     f.snapshot.entries[0].path = join(f.root, '.worktrees', 'foreign', 'a.txt')
@@ -1140,6 +1169,47 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
 
     expect(fresh.ok && fresh.value.draftId).not.toBe(f.draftId)
     expect(f.manager.status(f.draftId)).toMatchObject({ state: 'external-closed', closed: true })
+  })
+
+  it('replaces a committed review still on screen for a fresh CLI open without re-emitting its close line, and keeps pending reviews under the same UUID', async () => {
+    const f = await fixture()
+    const source = f.manager.notifySource()
+    expect(await f.manager.prepare('session', 'svn', null, null, undefined, { fresh: true, wakeOnClose: true }))
+      .toMatchObject({ ok: true, value: { draftId: f.draftId } })
+    // A pending failed review stays under the same UUID until its pane closes.
+    f.deps.svn.commit = async () => ({ ok: false, code: 'locked', detail: 'locked' })
+    expect(await f.manager.run('window', f.request)).toMatchObject({ ok: false })
+    expect(f.manager.status(f.draftId)).toMatchObject({ state: 'failed', closed: false })
+    expect(await f.manager.prepare('session', 'svn', null, 'Still failed', undefined, { fresh: true, wakeOnClose: true }))
+      .toMatchObject({ ok: true, value: { draftId: f.draftId } })
+    // A running review also stays under the same UUID.
+    let commitStarted!: () => void
+    const enteredCommit = new Promise<void>((resolve) => { commitStarted = resolve })
+    let finishCommit!: () => void
+    const commitGate = new Promise<void>((resolve) => { finishCommit = resolve })
+    f.deps.svn.commit = async () => {
+      commitStarted()
+      await commitGate
+      return { ok: true, value: { committedPaths: [f.path], revision: '42', output: 'Committed revision 42.' } }
+    }
+    const running = f.manager.run('window', f.request)
+    await enteredCommit
+    expect(f.manager.status(f.draftId)).toMatchObject({ state: 'running', closed: false })
+    expect(await f.manager.prepare('session', 'svn', null, 'While running', undefined, { fresh: true, wakeOnClose: true }))
+      .toMatchObject({ ok: true, value: { draftId: f.draftId } })
+    finishCommit()
+    expect(await running).toMatchObject({ ok: true })
+    expect(f.manager.status(f.draftId)).toMatchObject({ state: 'committed', closed: false, revision: '42' })
+    expect(source.pending()).toMatchObject([{ id: f.draftId, text: expect.stringContaining('committed revision 42') }])
+    await source.note([f.draftId], 'delivered', 2_000)
+    expect(source.pending()).toEqual([])
+
+    const fresh = await f.manager.prepare('session', 'svn', null, 'Second commit', undefined, { fresh: true, wakeOnClose: true })
+    if (!fresh.ok) throw new Error(fresh.detail)
+    expect(fresh.value.draftId).not.toBe(f.draftId)
+    expect(f.manager.status(fresh.value.draftId)).toMatchObject({ state: 'editing', closed: true })
+    expect(f.manager.status(f.draftId)).toMatchObject({ state: 'committed', closed: true, revision: '42' })
+    expect(source.pending()).toEqual([])
   })
 
   it('retains a failed commit after closing and allows a retry while still open', async () => {
@@ -2829,6 +2899,88 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
       expect(await f.manager.propose('session', f.root, '[App] Fix')).toMatchObject({ ok: true })
       expect(await f.manager.run('window', f.request)).toEqual({ ok: true, revision: '42' })
       expect(f.runner.runs('session')).toEqual([])
+    })
+  })
+
+  describe('Finish review draft identity (D15, V10)', () => {
+    const id1 = {
+      worktree: '312-fix',
+      attempt: 'a1',
+      base: 2704,
+      fingerprint: 'fp-1',
+      repositories: [{ mount: '', repository: 'https://svn.example.test/repos/app' }],
+    }
+    const id2 = { ...id1, attempt: 'a2', base: 2705, fingerprint: 'fp-2' }
+
+    it('reuses a draft only on equal identity, marks mismatched and unidentified drafts stale, and refuses approval with review-stale', async () => {
+      const f = await fixture()
+      let currentIdentity = id1
+      const startSpy = vi.fn(async () => ({ ok: true as const, revision: '' }))
+      f.deps.workflow = {
+        offers: () => true,
+        owns: () => true,
+        identity: () => currentIdentity,
+        check: () => null,
+        start: startSpy,
+        state: () => ({ kind: 'running' }),
+        changed: (paths) => paths.join(', '),
+      }
+
+      // A pre-existing draft without identity (from fixture()) must NEVER attach to a Finish review with identity.
+      const legacyId = f.draftId
+      const opened1 = await f.manager.prepare('session', 'svn', f.root, null, undefined, { reviewOnly: true })
+      if (!opened1.ok) throw new Error(opened1.detail)
+      expect(opened1.value.draftId).not.toBe(legacyId)
+      expect(f.manager.read('window', legacyId)?.stale).toBe(true)
+
+      f.manager.attach(opened1.value.draftId, 'window')
+      expect(f.manager.read('window', opened1.value.draftId)?.identity).toEqual(id1)
+      f.manager.setMessage('window', opened1.value.draftId, '[App] Attempt 1 edit')
+
+      // Reopen with same identity attaches the exact same draft and keeps the edited message.
+      const reopened = await f.manager.prepare('session', 'svn', f.root, null, undefined, { reviewOnly: true })
+      if (!reopened.ok) throw new Error(reopened.detail)
+      expect(reopened.value.draftId).toBe(opened1.value.draftId)
+      expect(f.manager.read('window', reopened.value.draftId)?.message).toBe('[App] Attempt 1 edit')
+
+      // Resync to attempt 2: reopening marks attempt 1 stale and creates a fresh draft with id2.
+      currentIdentity = id2
+      const opened2 = await f.manager.prepare('session', 'svn', f.root, null, undefined, { reviewOnly: true })
+      if (!opened2.ok) throw new Error(opened2.detail)
+      expect(opened2.value.draftId).not.toBe(opened1.value.draftId)
+      expect(f.manager.read('window', opened1.value.draftId)?.stale).toBe(true)
+      f.manager.attach(opened2.value.draftId, 'window')
+      expect(f.manager.read('window', opened2.value.draftId)?.identity).toEqual(id2)
+
+      // Approving the stale attempt 1 draft refuses with review-stale and publishes nothing.
+      f.manager.files('window', opened1.value.draftId, f.snapshot)
+      const staleRun = await f.manager.run('window', {
+        draftId: opened1.value.draftId,
+        snapshotId: f.snapshot.snapshotId,
+        fileIds: [f.snapshot.entries[0].fileId],
+        message: '[App] Attempt 1 edit',
+      }, () => null, { workflowId: 'a1', actionId: 'finish-again', revision: 1, agreement: {} })
+      expect(staleRun).toMatchObject({ ok: false, code: 'review-stale' })
+      expect(startSpy).not.toHaveBeenCalled()
+    })
+
+    it('does not reuse a stored message when an external mount is remapped to another repository (#64)', async () => {
+      const f = await fixture()
+      const store = new VersioningCommitMessageStore(f.messageFile, () => {})
+      store.save({
+        sessionId: 'remap', vcs: 'svn', scopeRoot: f.root,
+        repository: 'https://svn.example.test/repos/old-lib',
+        message: '[OldLib] Old message', editedByPerson: true, proposedByAgent: false,
+        messageSource: 'person-local', messageAt: 100,
+      })
+      expect(store.read({
+        sessionId: 'remap', vcs: 'svn', scopeRoot: f.root,
+        repository: 'https://svn.example.test/repos/old-lib',
+      })?.message).toBe('[OldLib] Old message')
+      expect(store.read({
+        sessionId: 'remap', vcs: 'svn', scopeRoot: f.root,
+        repository: 'https://svn.example.test/repos/new-lib',
+      })).toBeUndefined()
     })
   })
 })

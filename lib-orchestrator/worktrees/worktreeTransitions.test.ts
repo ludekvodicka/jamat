@@ -34,7 +34,7 @@ function at(key: string, event: WorktreeEvent): WorktreeLifecycle {
 const destinations: Partial<Record<WorktreeEvent['kind'], string>> = {
   finish: 'syncing', synced: 'checking', resolved: 'checking', 'checks-passed': 'reviewing', 'review-opened': 'reviewing',
   approve: 'awaiting-idle', correct: 'worker-resolving', idle: 'committing', 'confirm-busy': 'committing',
-  committed: 'verifying', 'out-of-date': 'waiting', verified: 'disposing', disposed: 'stopping-worker',
+  committed: 'verifying', 'out-of-date': 'syncing', verified: 'disposing', disposed: 'stopping-worker',
   'worker-stopped': 'removing', removed: 'recording', recorded: 'landed', keep: 'kept', discard: 'stopping-worker',
   wait: 'waiting', retry: 'syncing', 'worker-resumed': 'syncing', 'resume-failed': 'waiting', 'back-to-work': 'active',
   'request-discard': 'waiting',
@@ -139,16 +139,51 @@ describe('WorktreeTransitions', () => {
     expect(WorktreeTransitions.next({ ...at('reviewing', events.approve), review: undefined }, events.approve, 'person').ok).toBe(false)
   })
 
-  it('waits repository-busy on every out-of-date event', () => {
-    let state = at('committing', events['out-of-date'])
+  it('retries up to 3 out-of-date rounds automatically and waits repository-busy on the fourth (D16)', () => {
+    let state: WorktreeLifecycle = { ...at('committing', events['out-of-date']), approvedAt: 1 }
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const result = WorktreeTransitions.next({ ...state, phase: 'finishing', step: 'committing' }, events['out-of-date'], 'jamat')
       if (!result.ok) throw new Error(result.refusal)
       state = result.state
       expect(state.outOfDate).toBe(attempt)
       expect(state.version).toBe(4 + attempt)
+      expect(state).toMatchObject({ phase: 'finishing', step: 'syncing', approvedAt: 1, rebase: { approvedAt: 1, reviewVersion: 4 } })
     }
-    expect(state).toMatchObject({ phase: 'waiting', wait: { kind: 'repository-busy' } })
+    const fourth = WorktreeTransitions.next({ ...state, phase: 'finishing', step: 'committing' }, events['out-of-date'], 'jamat')
+    expect(fourth).toMatchObject({
+      ok: true,
+      state: { phase: 'waiting', step: 'syncing', outOfDate: 4, approvedAt: undefined, rebase: undefined, wait: { kind: 'repository-busy' } },
+    })
+  })
+
+  it('keeps approval on a disjoint clean rebase sync and invalidates on overlap (D16)', () => {
+    const rebasing: WorktreeLifecycle = { ...at('syncing', events.synced), approvedAt: 1, outOfDate: 1, rebase: { approvedAt: 1, reviewVersion: 4 } }
+    const disjoint = WorktreeTransitions.next(rebasing, { kind: 'synced', at: 5, revision: 3, conflicts: 0, incomingPaths: ['b'] }, 'jamat')
+    expect(disjoint).toMatchObject({ ok: true, state: { phase: 'finishing', step: 'checking', approvedAt: 1, rebase: { approvedAt: 1, reviewVersion: 4 } } })
+    if (!disjoint.ok) throw new Error(disjoint.refusal)
+    const afterChecks = WorktreeTransitions.next(disjoint.state, { kind: 'checks-passed', review }, 'jamat')
+    expect(afterChecks).toMatchObject({ ok: true, state: { phase: 'finishing', step: 'awaiting-idle', approvedAt: 1, rebase: undefined } })
+
+    const overlap = WorktreeTransitions.next(rebasing, { kind: 'synced', at: 5, revision: 3, conflicts: 0, incomingPaths: ['a'] }, 'jamat')
+    expect(overlap).toMatchObject({
+      ok: true,
+      state: { phase: 'waiting', step: 'reviewing', approvedAt: undefined, rebase: undefined, wait: { kind: 'review', reason: expect.stringContaining('base changed, these files differ: a') } },
+    })
+  })
+
+  it('admits request-discard (even with kept execution) and worker-died in kept, and preserves kept on worker-resumed (WS-AGT-21)', () => {
+    const keptWithExecution: WorktreeLifecycle = { ...initial(), phase: 'kept', step: undefined,
+      execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1, ending: 'keep' } }
+    const req = WorktreeTransitions.next(keptWithExecution, { kind: 'request-discard', reason: 'no longer needed', at: 10 }, 'agent')
+    expect(req).toMatchObject({ ok: true, state: { phase: 'waiting', step: undefined, execution: undefined,
+      wait: { kind: 'discard-requested', reason: 'no longer needed', at: 10 } } })
+    const died = WorktreeTransitions.next(keptWithExecution, { kind: 'worker-died', at: 11 }, 'jamat')
+    expect(died).toMatchObject({ ok: true, state: { phase: 'kept', facts: { worker: { liveness: 'dead', diedAt: 11 } } } })
+    const keptLost: WorktreeLifecycle = { ...keptWithExecution, phase: 'waiting',
+      wait: { kind: 'worker-lost', reason: 'lost', at: 12 },
+      facts: { worker: { liveness: 'dead', resumeFailures: 2, lostAt: 12, lostReason: 'lost', lostPhase: 'kept' } } }
+    expect(WorktreeTransitions.next(keptLost, { kind: 'worker-resumed', at: 15 }, 'jamat')).toMatchObject({ ok: true,
+      state: { phase: 'kept', wait: undefined, facts: { worker: { liveness: 'alive', resumeFailures: 0, lostAt: undefined, lostReason: undefined, lostPhase: undefined } } } })
   })
 
   it('requires confirmation before ready and a permit before removal', () => {

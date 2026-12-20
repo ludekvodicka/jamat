@@ -1,6 +1,7 @@
 import { useCallback, useRef, useSyncExternalStore } from "react"
 
 import type { RemoteConnectionsSnapshot } from "../../../lib-orchestrator/remoteControl/remoteConnectionsApi.types"
+import { SessionTitle } from "../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { SessionsSnapshot, SessionTitleParts } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { TerminalTargetCodec } from "../../shared/terminalTarget"
 import type { SnapshotStore } from "../ipc/snapshotStore"
@@ -54,7 +55,8 @@ export function useCurrentProject(
 
 export function CurrentProjectItem(props: { current: CurrentProject }): React.JSX.Element
 {
-  const { category, project, number, name } = props.current
+  const { category, project, name } = props.current
+  const number = SessionTitle.displayNumberOf(props.current)
   const prefix = category ? `${category} / ` : ""
   const emphasis = `${project ? `${project} / ` : ""}${number ?? ""}`
   const suffix = `${number !== null && name ? " - " : ""}${name}`

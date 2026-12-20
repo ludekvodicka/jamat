@@ -99,7 +99,24 @@ export class AttentionStatusText
 
   static tooltipOf(items: readonly AttentionItemView[]): string
   {
-    return ["Click to cycle through waiting items:", ...items.map((item) => `${AttentionStatusText.kindOf(item.kind)}: ${item.title}`)].join("\n")
+    return ["Click to cycle through waiting items:", ...items.map((item) => `${AttentionStatusText.labelOf(item)}: ${item.title}`)].join("\n")
+  }
+
+  static labelOf(item: Pick<AttentionItemView, "kind" | "chip">): string
+  {
+    if (item.chip !== undefined)
+    {
+      const who = item.chip.who
+      switch (who)
+      {
+        case "you": return `YOU · ${item.chip.state}`
+        case "jamat": return `JAMAT · ${item.chip.state}`
+        case "agent": return `AGENT · ${item.chip.state}`
+        case null: return item.chip.state
+        default: throw new Error(`Unknown attention chip actor: ${JSON.stringify(who satisfies never)}`)
+      }
+    }
+    return AttentionStatusText.kindOf(item.kind)
   }
 
   static kindOf(kind: AttentionKind): string
@@ -108,6 +125,7 @@ export class AttentionStatusText
     else if (kind === "merge-wait") return "Merge / Finish waits"
     else if (kind === "setup-approval") return "Setup approval"
     else if (kind === "agent-waiting") return "Agent waiting"
+    else if (kind === "wake-blocked") return "Wake blocked"
     else throw new Error(`Unknown attention kind: ${JSON.stringify(kind satisfies never)}`)
   }
 }

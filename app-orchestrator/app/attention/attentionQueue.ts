@@ -585,7 +585,13 @@ export class AttentionQueue {
   }
 
   private views(): AttentionSnapshot['items'] {
-    return this.items.map((item) => ({ key: item.key, kind: item.kind, sessionId: item.sessionId, title: item.title }))
+    return this.items.map((item) => ({
+      key: item.key,
+      kind: item.kind,
+      sessionId: item.sessionId,
+      title: item.title,
+      ...item.chip === undefined ? {} : { chip: item.chip },
+    }))
   }
 
   /** Timing counts in whole seconds, so a run of keys sends at most one change per second. */

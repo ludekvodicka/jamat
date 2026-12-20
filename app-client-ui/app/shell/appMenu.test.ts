@@ -127,12 +127,13 @@ describe("app-client-ui/app/shell/appMenu", () =>
       "Toggle File Tools",
       "File Changes",
       "Project Todo",
+      "Prompt Draft",
       "Maximize Group",
       "separator",
       "Toggle DevTools",
     ])
     expect(readOut(submenuOf(template, "File")))
-      .toEqual(["New Session", "Historic sessions", "Favorite sessions", "New Remote Session", "Settings", "separator", "Quit"])
+      .toEqual(["New Session", "New Session in Same Project", "New Linked Session", "Historic sessions", "Favorite sessions", "New Remote Session", "Settings", "separator", "Quit"])
     expect(readOut(submenuOf(template, "Tools")))
       .toEqual(["Usage", "Timed sessions", "Remarkable", "Memory files", "separator", "Check for Updates…", "separator", "Tickets", "Review todos", "Perf stalls"])
     expect(readOut(submenuOf(template, "Window"))).toEqual(["New Window", "Window Settings"])
@@ -187,6 +188,8 @@ describe("app-client-ui/app/shell/appMenu", () =>
       .map((item) => [item.label, item.accelerator])
     expect(accelerators).toEqual([
       ["New Session", "Ctrl+T"],
+      ["New Session in Same Project", "F3"],
+      ["New Linked Session", "Shift+F3"],
       ["Historic sessions", "Ctrl+H"],
       ["Favorite sessions", "Ctrl+Shift+H"],
       ["New Remote Session", "Ctrl+N"],
@@ -206,7 +209,8 @@ describe("app-client-ui/app/shell/appMenu", () =>
       ["Toggle Left Sidebar", "Ctrl+B"],
       ["Toggle Right Sidebar", "Ctrl+Alt+B"],
       ["Toggle File Tools", "Ctrl+G"],
-      ["Project Todo", "Ctrl+D"],
+      ["Project Todo", "Ctrl+E"],
+      ["Prompt Draft", "Ctrl+D"],
       ["Maximize Group", "F11"],
       ["New Window", "Ctrl+Shift+N"],
       ["Debug", "Ctrl+Shift+D"],
@@ -221,6 +225,8 @@ describe("app-client-ui/app/shell/appMenu", () =>
         click(item)
     expect(dispatched.renderer).toEqual([
       "session.new",
+      "session.newInProject",
+      "session.newLinked",
       "session.history",
       "session.favorites",
       "session.newRemote",
@@ -240,6 +246,7 @@ describe("app-client-ui/app/shell/appMenu", () =>
       "view.toggleTabSidebar",
       "view.fileChanges",
       "view.projectTodos",
+      "view.promptDraft",
       "view.maximizeToggle",
       "tools.usage",
       "tools.timedSessions",

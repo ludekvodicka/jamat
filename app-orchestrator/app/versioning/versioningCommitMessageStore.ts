@@ -5,11 +5,15 @@ import { PathCompare } from '../../../lib-orchestrator/shared/pathCompare'
 import { CommitActions, type CommitAction, type StoredCommitAction } from '../../../lib-orchestrator/versioning/commitActions'
 import type { FinishEnding } from '../../../lib-orchestrator/worktrees/worktreeExecution'
 import { VersioningCommitLimits, VersioningCommitPaths, type VersioningCommitDraftDto } from '../../../lib-orchestrator/versioning/versioningCommit'
+import { VersioningDraftIdentities, type VersioningDraftIdentity } from '../../../lib-orchestrator/versioning/versioningDraftIdentity'
 
-type CommitScope = Pick<VersioningCommitDraftDto, 'sessionId' | 'vcs' | 'scopeRoot' | 'paths'>
+type CommitScope = Pick<VersioningCommitDraftDto, 'sessionId' | 'vcs' | 'scopeRoot' | 'paths'> & {
+  repository?: string
+  identity?: VersioningDraftIdentity
+}
 /** `actions` and `ending` belong to a worker's proposal, the entry of the whole working copy (no paths). */
 type CommitMessage = Pick<VersioningCommitDraftDto, 'message' | 'editedByPerson' | 'proposedByAgent'> & { source: CommitMessageSource; at: number
-  actions?: StoredCommitAction[]; ending?: FinishEnding }
+  repository?: string; actions?: StoredCommitAction[]; ending?: FinishEnding }
 type DraftMessage = Pick<VersioningCommitDraftDto, 'message' | 'editedByPerson' | 'proposedByAgent' | 'messageSource' | 'messageAt'>
 /** Actions a session's Finish starts with, before any proposal: shown for the root that holds `directory`. */
 interface Seed { directory: string; at: number; actions: StoredCommitAction[] }
@@ -32,7 +36,11 @@ export class VersioningCommitMessageStore extends JsonDocumentStore<MessageDocum
 
   read(scope: CommitScope): DraftMessage | undefined {
     const message = this.document.messages[VersioningCommitMessageStore.key(scope)]
-    return message === undefined ? undefined : { message: message.message, editedByPerson: message.editedByPerson,
+    if (message === undefined) return undefined
+    const expectedRepository = VersioningCommitMessageStore.repositoryOf(scope)
+    if (expectedRepository !== undefined && message.repository !== undefined && message.repository !== expectedRepository)
+      return undefined
+    return { message: message.message, editedByPerson: message.editedByPerson,
       proposedByAgent: message.proposedByAgent, messageSource: message.source, messageAt: message.at }
   }
 
@@ -42,9 +50,10 @@ export class VersioningCommitMessageStore extends JsonDocumentStore<MessageDocum
     const existing = this.document.messages[key]
     const actions = existing?.actions
     const ending = existing?.ending
+    const repository = VersioningCommitMessageStore.repositoryOf(draft) ?? existing?.repository
     const message: CommitMessage = { message: draft.message, editedByPerson: draft.editedByPerson, proposedByAgent: draft.proposedByAgent,
-      source: draft.messageSource ?? 'unknown', at: draft.messageAt ?? Date.now(), ...(actions === undefined ? {} : { actions }),
-      ...(ending === undefined ? {} : { ending }) }
+      source: draft.messageSource ?? 'unknown', at: draft.messageAt ?? Date.now(), ...(repository === undefined ? {} : { repository }),
+      ...(actions === undefined ? {} : { actions }), ...(ending === undefined ? {} : { ending }) }
     if (JSON.stringify(this.document.messages[key]) === JSON.stringify(message)) return true
     return this.saveDocument({ ...this.document, messages: { ...this.document.messages, [key]: message } })
   }
@@ -181,9 +190,11 @@ export class VersioningCommitMessageStore extends JsonDocumentStore<MessageDocum
         throw new Error('Invalid saved commit message')
       const actions = VersioningCommitMessageStore.actionsIn(value.actions)
       const ending = value.ending === 'remove' || value.ending === 'keep' || value.ending === 'continue' ? value.ending : undefined
+      const repository = typeof value.repository === 'string' && value.repository.length > 0 ? value.repository : undefined
       messages[key] = { message: value.message, editedByPerson: value.editedByPerson, proposedByAgent: value.proposedByAgent,
         source: ['agent-proposal', 'person-local', 'person-remote', 'restored-draft', 'kept-attempt', 'unknown'].includes(String(value.source))
           ? value.source as CommitMessageSource : 'unknown', at: typeof value.at === 'number' && Number.isFinite(value.at) ? value.at : 0,
+        ...(repository === undefined ? {} : { repository }),
         ...(actions === undefined ? {} : { actions }), ...(ending === undefined ? {} : { ending }) }
     }
     return { document: { version: 1, messages, ...VersioningCommitMessageStore.seedsIn(parsed.seeds) }, damaged: false }
@@ -216,6 +227,11 @@ export class VersioningCommitMessageStore extends JsonDocumentStore<MessageDocum
       const choices = CommitActions.choicesIn(value[index].choices)
       return { action, checked: value[index].checked as boolean, ...(choices === undefined ? {} : { choices }) }
     }) : undefined
+  }
+
+  private static repositoryOf(scope: CommitScope): string | undefined {
+    const raw = scope.repository ?? VersioningDraftIdentities.repositoryFor(scope.identity, '')
+    return raw === undefined ? undefined : raw.replace(/\/+$/, '')
   }
 
   private static proposalKey(sessionId: string, scopeRoot: string): string {

@@ -1,5 +1,6 @@
 import { spawn, type SpawnOptions } from 'node:child_process'
 import { stat } from 'node:fs/promises'
+import { basename } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
 import type { CommandFailure, CommandInvocation, CommandOutcome } from './commandInvoker.types'
@@ -57,6 +58,13 @@ export class CommandInvoker {
         failure: 'cwd-missing',
       }
     if (invocation.signal?.aborted) return CommandInvoker.abortedOutcome()
+    if (this.platform === 'win32' && invocation.cwd.length >= 260)
+      return {
+        code: -1,
+        stdout: '',
+        stderr: `${basename(invocation.command)} cannot use paths over 260 characters: ${invocation.cwd}`,
+        failure: 'spawn-failed',
+      }
     return this.perf ? this.perf.operation(invocation.perfName ?? 'other', () => this.spawn(invocation)) : this.spawn(invocation)
   }
 
@@ -197,6 +205,8 @@ export class CommandInvoker {
           if (text) CommandInvoker.reportStderr(invocation, text)
         } else throw new Error(`Unknown stream: ${stream}`)
       }
+      child.stdout?.on('error', () => {})
+      child.stderr?.on('error', () => {})
       child.stdout?.on('data', collect('stdout'))
       child.stderr?.on('data', collect('stderr'))
       child.once('error', (error) => {

@@ -67,6 +67,7 @@ const viewRequest = z.discriminatedUnion('operation', [
   }), z.strictObject({ kind: z.literal('clear-history'), revision: index }),
   z.strictObject({ kind: z.literal('resolve-conflict'), revision: index, path: z.string().min(1).max(4096),
     conflictKind: z.enum(['text', 'property', 'tree', 'diverged']).optional(),
+    occurrenceId: z.string().uuid().optional(),
     option: z.enum(['merged', 'take-incoming', 'keep-mine', 'keep-both', 'union']), confirm: z.literal(true).optional() })]) }),
 ])
 const viewResponse = z.strictObject({ requestId: text, operation: z.enum(['sidebar.request', 'sidebar.page', 'views.open', 'views.close', 'actions.press', 'files.request', 'files.page', 'changes.request', 'changes.page', 'items.request', 'items.page', 'items.open', 'tasks.request', 'tasks.page', 'reviews.request', 'reviews.page']),
@@ -138,10 +139,11 @@ export class RemoteSessionSchemas {
       if (value.kind === 'sessions') {
         if (snapshot.categories.length !== 0) return false
         for (const session of snapshot.sessions) {
-          const summary = session as Partial<{ pending: boolean; hasResult: boolean; reviewPending: boolean; uncommittedFiles: unknown }>
+          const summary = session as Partial<{ pending: boolean; hasResult: boolean; reviewPending: boolean; uncommittedFiles: unknown; chip: unknown }>
           if (summary.reviewPending !== undefined && typeof summary.reviewPending !== 'boolean') return false
           if (summary.uncommittedFiles !== undefined
             && !(Number.isInteger(summary.uncommittedFiles) && (summary.uncommittedFiles as number) > 0)) return false
+          if (summary.chip !== undefined && !RemoteSessionSchemas.validChip(summary.chip)) return false
           if (typeof summary.pending !== 'boolean' || typeof summary.hasResult !== 'boolean') return false
           if (session.workflow || session.actions || session.scripts || session.svnAction || session.note || session.step) return false
         }
@@ -151,5 +153,16 @@ export class RemoteSessionSchemas {
       const count = value.kind === 'sessions' ? snapshot.sessions.length : snapshot.categories.length
       return value.next === null || value.next === value.offset + count
     } else throw new Error(`Unknown state page: ${JSON.stringify(value)}`)
+  }
+
+  private static validChip(value: unknown): boolean {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
+    const chip = value as Record<string, unknown>
+    const allowedKeys = Object.keys(chip).every((key) => key === 'who' || key === 'state' || key === 'primary')
+    if (!allowedKeys) return false
+    if (chip.who !== null && chip.who !== 'you' && chip.who !== 'jamat' && chip.who !== 'agent') return false
+    if (typeof chip.state !== 'string' || chip.state.length === 0 || chip.state.length > 256) return false
+    if (chip.primary !== undefined && (typeof chip.primary !== 'string' || chip.primary.length > 256)) return false
+    return true
   }
 }

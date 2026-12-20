@@ -153,6 +153,7 @@ describe('app-gateway/app/peers/remoteControlPeerServer', () => {
     try {
       for (let index = 0; index < 8; index += 1)
         silent.push(await RemoteControlPeerServerTest.upgrade(port))
+      expect(harness.server.pendingHandshakeCount()).toBe(8)
 
       // The allowance is spent, so the next upgrade is refused rather than queued behind a timeout.
       const refused = connect(port, '127.0.0.1')
@@ -171,7 +172,7 @@ describe('app-gateway/app/peers/remoteControlPeerServer', () => {
     }
 
     // And a real peer gets in the moment the silent ones let go.
-    await harness.waitUntil(() => true)
+    await harness.waitUntil(() => harness.server.pendingHandshakeCount() === 0)
     const connection = await harness.connect()
     expect(connection.ok).toBe(true)
     if (connection.ok) connection.value.close()
@@ -289,7 +290,7 @@ class RemoteControlPeerServerTest {
   }
 
   async waitUntil(condition: () => boolean): Promise<void> {
-    const deadline = Date.now() + 2_000
+    const deadline = Date.now() + 10_000
     while (Date.now() < deadline) {
       if (condition()) return
       await RemoteControlPeerServerTest.sleep(10)

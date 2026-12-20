@@ -50,8 +50,12 @@ export class SessionsFavoritesModel
   ): FavoriteSessionItem[]
   {
     const liveById = new Map<string, SessionInfo>()
+    const waited = new Set<string>()
     for (const session of snapshot?.sessions ?? [])
+    {
       liveById.set(session.sessionId, session)
+      for (const parentId of SessionNodeState.waitedForBy(session)) waited.add(parentId)
+    }
     const recordById = new Map<string, SessionFavoriteRecord>()
     for (const record of records)
       recordById.set(record.sessionId, record)
@@ -88,6 +92,8 @@ export class SessionsFavoritesModel
                 live.activityDetail,
                 live.compacting,
                 live.shellsRunning,
+                undefined,
+                waited.has(sessionId),
               )
             : null,
           marked,

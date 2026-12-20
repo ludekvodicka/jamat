@@ -58,6 +58,7 @@ describe('TimedSessionsOperations', () => {
       'timedSessions.delete',
       'timedSessions.setEnabled',
       'timedSessions.runNow',
+      'timedSessions.close',
       'timedSessions.history',
     ]
     for (const opName of expectedOps) {
@@ -129,5 +130,25 @@ describe('TimedSessionsOperations', () => {
       expect(value.runs).toHaveLength(1)
       expect(value.runs[0]?.status).toBe('started')
     }
+
+    const closeMissing = await registry.execute({
+      protocol: 'appjamat-v3-control.v1',
+      requestId: 'r6',
+      operationId: 'op-close-1',
+      operation: 'timedSessions.close',
+      body: { sessionId: 'unknown-session' },
+    }, cliContext)
+    expect(closeMissing.ok).toBe(false)
+    if (!closeMissing.ok) expect(closeMissing.error.code).toBe('not-found')
+
+    const closeExtraKey = await registry.execute({
+      protocol: 'appjamat-v3-control.v1',
+      requestId: 'r7',
+      operationId: 'op-close-2',
+      operation: 'timedSessions.close',
+      body: { sessionId: 's1', extra: 1 },
+    }, cliContext)
+    expect(closeExtraKey.ok).toBe(false)
+    if (!closeExtraKey.ok) expect(closeExtraKey.error.code).toBe('invalid-request')
   })
 })

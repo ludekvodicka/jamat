@@ -146,6 +146,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
      * it to what the project has really spent.
      */
     issued: number
+    /** Whether an ad-hoc directory lies outside the catalog and counts its own sessions. */
+    adHoc: boolean
     calls: { projectPath: string }[]
     port: SessionNumbersPort
   }
@@ -246,6 +248,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
     const fake: FakeNumbers = {
       token: '007',
       issued: 999,
+      adHoc: false,
       calls,
       port: {
         async allocate(projectPath) {
@@ -255,6 +258,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         async highestIssued() {
           return fake.issued
         },
+        countsAdHoc: () => fake.adHoc,
       },
     }
     return fake
@@ -671,7 +675,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         finish: { commands: { lease, accept: async () => {}, verify: async () => {}, acceptInterrupted: async () => {} },
           sync: { recover: async () => false, withControl: async (_id, work) => work(), run: async (id) => { svnAction.syncs.push(id); await store.update(id, (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, version: record.worktreeLifecycle!.version + 1, step: 'checking', phase: 'finishing', wait: undefined } })); return { ok: true, value: { revision: 1, conflicts: [] } } }, resolve: async () => ({ ok: false, code: 'invalid-spec', detail: 'No conflict' }) },
           handoffs: { checksFailed: async () => {}, conflicts: async () => {}, notifyCaller: async () => {}, messageWanted: async () => {} }, idle: () => true, busyReason: () => null, reading: async () => {},
-          terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, awaitExit: async () => true, liveness: async () => {} },
+          terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, awaitExit: async () => true, awaitEnded: async () => true, liveness: async () => {} },
 
 
           activityOf: () => null,
@@ -1629,7 +1633,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       context.worktrees.placing = { ok: true, value: { kind: 'svn', ownerDir: projectRoot, cwdSubpath: 'src', catalogProject: projectRoot, setupScope: 'project' } }
 
       expect(await context.lifecycle.worktreePlacementOf({ mode: 'adHoc', path: picked }))
-        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectRoot, owner: 'project', countedProject: projectRoot } })
+        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectRoot, owner: 'project', countedDirectory: projectRoot } })
       expect(context.worktrees.places).toEqual([{ directory: picked, projectRoot: null }])
       expect(context.worktrees.calls).toEqual([])
       expect(context.numbers.calls).toEqual([])
@@ -1639,11 +1643,11 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       const context = await harness()
       context.worktrees.placing = { ok: true, value: { kind: 'svn', ownerDir: projectParent, cwdSubpath: 'one', catalogProject: projectRoot, setupScope: 'members' } }
       expect(await context.lifecycle.worktreePlacementOf({ mode: 'project', categoryId: 'nodejs', projectPath: projectRoot }))
-        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectParent, owner: 'product', countedProject: projectRoot } })
+        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectParent, owner: 'product', countedDirectory: projectRoot } })
 
       context.worktrees.placing = { ok: true, value: { kind: 'svn', ownerDir: projectParent, cwdSubpath: '', catalogProject: null, setupScope: 'project' } }
       expect(await context.lifecycle.worktreePlacementOf({ mode: 'adHoc', path: projectParent }))
-        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectParent, owner: 'directory', countedProject: null } })
+        .toEqual({ ok: true, value: { kind: 'svn', ownerDir: projectParent, owner: 'directory', countedDirectory: null } })
 
       context.worktrees.placing = { ok: false, code: 'invalid-spec', detail: 'a collection of independent projects' }
       expect(await context.lifecycle.worktreePlacementOf({ mode: 'adHoc', path: projectParent }))
@@ -1893,6 +1897,42 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       expect(context.store.get(uncounted.sessionId)?.title).toBe('i34 - watch the build')
       expect(context.store.get(adHoc.sessionId)?.title).toBe('i35 - look around')
       expect(context.numbers.calls).toEqual([{ projectPath: projectRoot }])
+    })
+
+    it('numbers an ad-hoc directory outside the catalog by its own count, beside a reference id too', async () => {
+      const context = await harness()
+      context.numbers.adHoc = true
+      context.numbers.token = '004'
+      const directory = { mode: 'adHoc', path: context.workDirectory } as const
+
+      const handoff = successOf(await context.lifecycle.create({ kind: 'shell', directory, title: 'Sedlackova P2', number: '001e.H31' }))
+      expect(context.store.get(handoff.sessionId)?.title).toBe('004-001e.H31 - Sedlackova P2')
+      const plain = successOf(await context.lifecycle.create({ kind: 'shell', directory, title: 'look around' }))
+      expect(context.store.get(plain.sessionId)?.title).toBe('004 - look around')
+      expect(context.numbers.calls).toEqual([{ projectPath: context.workDirectory }, { projectPath: context.workDirectory }])
+    })
+
+    it('reads digits above an ad-hoc count as a name and keeps a number the directory has spent', async () => {
+      const context = await harness()
+      context.numbers.adHoc = true
+      context.numbers.issued = 4
+      context.numbers.token = '005'
+      const directory = { mode: 'adHoc', path: context.workDirectory } as const
+
+      const year = successOf(await context.lifecycle.create({ kind: 'shell', directory, title: '2026 plan' }))
+      expect(context.store.get(year.sessionId)?.title).toBe('005 - 2026 plan')
+      const continued = successOf(await context.lifecycle.create({ kind: 'shell', directory, title: '004 - work (continued)' }))
+      expect(context.store.get(continued.sessionId)?.title).toBe('004 - work (continued)')
+      expect(context.numbers.calls).toHaveLength(1)
+    })
+
+    it('keeps the title of a command terminal Jamat opens in an ad-hoc directory', async () => {
+      const context = await harness()
+      context.numbers.adHoc = true
+      const created = successOf(await context.lifecycle.createCommandSession(
+        { directory: { mode: 'adHoc', path: context.workDirectory }, title: 'Claude login' }, 'claude login'))
+      expect(context.store.get(created.sessionId)?.title).toBe('Claude login')
+      expect(context.numbers.calls).toEqual([])
     })
 
     /*
@@ -2190,6 +2230,34 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       life: 'live',
       pendingOperationId: undefined,
       binding: { hostInstanceId: 'host-1', generation: 1 },
+    }))
+  })
+
+  it('ends a starting worktree session with the launch error when replayLaunch fails to plan its launch', async () => {
+    const context = await harness()
+    context.tools.set('svn', { ok: false, detail: 'svn.exe was not found on PATH; install the Subversion command-line client' })
+    await context.store.put(record('s1', {
+      kind: 'agent',
+      agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1' },
+      life: 'starting',
+      binding: null,
+      pendingOperationId: 'op-7',
+      pendingOperationKind: 'create',
+      worktree: {
+        kind: 'svn',
+        repositoryRoot: projectRoot,
+        worktreePath: join(projectRoot, '.worktrees', 'fix'),
+        branch: 'https://svn.example/trunk',
+        baseCommit: 'r1',
+      },
+    }))
+    const applied = await context.lifecycle.reconcile(context.host.listing())
+    expect(applied).toEqual([])
+    expect(context.store.get('s1')).toEqual(expect.objectContaining({
+      life: 'ended',
+      pendingOperationId: undefined,
+      pendingOperationKind: undefined,
+      endedReason: 'svn.exe was not found on PATH; install the Subversion command-line client',
     }))
   })
 
@@ -3097,41 +3165,21 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
    * fails the first. Everything else is the real store: the same validation, the same commit, the
    * same `false`.
    */
-  it('says where the session stands when only its install could not be written', async () => {
+  it('writes the waiting session and its install atomically so a failed records write leaves neither on disk (WS-CRT-06)', async () => {
     const context = await harness()
     context.setup.resolution = installing([{ command: 'pnpm install', cwd: '' }])
-    const original = AtomicJsonFile.writeAsync
     const write = vi.spyOn(AtomicJsonFile, 'writeAsync')
-    // The queue is read in call order: the waiting session's write lands, the install's does not.
-    write.mockImplementationOnce(original)
     write.mockImplementationOnce(() => Promise.reject(new Error('EBUSY: the records file is locked')))
 
     const refused = failureOf(await context.lifecycle.create(worktreeSpec())
       .finally(() => write.mockRestore()))
 
     expect(refused.code).toBe('records-latched')
-    expect(refused.detail).toContain('id-1')
     expect(refused.detail).toContain(worktreePath)
-    expect(refused.detail).not.toMatch(/nothing (here )?changed/)
-    // The session is on disk and names the worktree itself; the install is not on disk at all.
-    expect(context.store.get('id-1')).toEqual(expect.objectContaining({
-      life: 'starting',
-      pendingSetup: expect.objectContaining({ setupSessionId: 'id-3' }),
-    }))
-    expect(context.store.get('id-1')?.worktree?.branch).toBe('jamat/fix')
+    // Atomic putMany([parent, run]) leaves neither record on disk on failure.
+    expect(context.store.get('id-1')).toBeNull()
     expect(context.store.get('id-3')).toBeNull()
     expect(context.host.calls).toEqual([])
-
-    // What the refusal promises, carried out: the pass reads the missing install for what it is and
-    // ends the session, naming the worktree a retry needs exactly where it is.
-    expect(await context.lifecycle.reconcile(context.host.listing())).toEqual([{
-      kind: 'script-failed',
-      sessionId: 'id-1',
-      gate: 'before',
-      reason: expect.stringContaining('setup session record is gone'),
-    }])
-    expect(context.store.get('id-1')?.life).toBe('ended')
-    expect(context.reports.at(-1)).toContain('jamat/fix')
   })
 
   /*
@@ -5414,6 +5462,23 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       expect(context.store.get(forked.sessionId)?.title).toBe('015 - AppJamatV3')
     })
 
+    it('numbers a fork in an ad-hoc directory that counts its own sessions', async () => {
+      const context = await harness()
+      context.numbers.adHoc = true
+      context.numbers.token = '005'
+      await context.store.put(record('s1', {
+        kind: 'agent',
+        title: '004-001e.H31 - Sedlackova P2',
+        agent: { agentId: 'claude', launchMode: 'new', nativeSessionId: 'native-1' },
+        directory: { mode: 'adHoc', path: context.workDirectory },
+      }))
+
+      const forked = successOf(await context.lifecycle.forkFrom('s1'))
+
+      expect(context.store.get(forked.sessionId)?.title).toBe('004-005-001e.H31 - Sedlackova P2')
+      expect(context.numbers.calls).toEqual([{ projectPath: context.workDirectory }])
+    })
+
     // The one thing a client could never do for itself, which is the argument for the operation
     // living here at all.
     it('reads a Codex identity receipt before forking', async () => {
@@ -7630,8 +7695,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
       else {
         expect(FinishProjection.action(context.store.get('s1')!)).toMatchObject({ rounds: { outOfDate: 1 } })
         while (context.svnAction.detached.length > 0) await Promise.all(context.svnAction.detached.splice(0))
-        expect(context.svnAction.syncs).toEqual([])
-        expect(context.store.get('s1')?.worktreeLifecycle?.wait?.kind).toBe('repository-busy')
+        expect(context.svnAction.syncs).toEqual(['s1'])
+        expect(context.store.get('s1')?.worktreeLifecycle?.step).toBe('reviewing')
         expect(callsNamed(context.host, 'runtime.create')).toEqual([])
       }
     })
@@ -8400,6 +8465,165 @@ describe('lib-orchestrator/sessionManager/lifecycle/sessionLifecycle', () => {
         link: { parentSessionId: null, terminal: {} },
       }, 'bg-5'))).toEqual({ sessionId: 'bg-5' })
       expect(startedSpecs[3]?.spec.agent.model).toBeUndefined()
+    })
+  })
+
+  describe('changing a session parent after creation', () => {
+    it('sets, changes and clears the parent link and persists across reload', async () => {
+      const context = await harness()
+      await context.store.put(record('p1'))
+      await context.store.put(record('p2'))
+      await context.store.put(record('c1'))
+
+      expect(await context.lifecycle.setParent('c1', { sessionId: 'p1', kind: 'subsession' }))
+        .toEqual({ ok: true, value: { changed: true } })
+      expect(context.store.get('c1')?.parent).toEqual({ sessionId: 'p1', kind: 'subsession' })
+
+      // Repeated write with the same parent and kind reports no change and avoids rewriting.
+      const updates = vi.spyOn(context.store, 'update')
+      expect(await context.lifecycle.setParent('c1', { sessionId: 'p1', kind: 'subsession' }))
+        .toEqual({ ok: true, value: { changed: false } })
+      expect(updates).not.toHaveBeenCalled()
+      updates.mockRestore()
+
+      // Moving to another parent and kind updates the record on disk.
+      expect(await context.lifecycle.setParent('c1', { sessionId: 'p2', kind: 'worker' }))
+        .toEqual({ ok: true, value: { changed: true } })
+      const reloaded = await SessionRecordsStore.load(context.recordsFile, { snapshotsDirectory: context.snapshotsDirectory })
+      expect(reloaded.get('c1')?.parent).toEqual({ sessionId: 'p2', kind: 'worker' })
+
+      // Clearing removes the parent link and a second clear is a no-op.
+      expect(await context.lifecycle.setParent('c1', null)).toEqual({ ok: true, value: { changed: true } })
+      expect(context.store.get('c1')?.parent).toBeUndefined()
+      expect(await context.lifecycle.setParent('c1', null)).toEqual({ ok: true, value: { changed: false } })
+
+      const reloadedCleared = await SessionRecordsStore.load(context.recordsFile, { snapshotsDirectory: context.snapshotsDirectory })
+      expect(reloadedCleared.get('c1')?.parent).toBeUndefined()
+    })
+
+    it('refuses self-parenting, direct and transitive cycles, missing parents, script runs and invalid kinds', async () => {
+      const context = await harness()
+      await context.store.put(record('a'))
+      await context.store.put(record('b', { parent: { sessionId: 'a', kind: 'subsession' } }))
+      await context.store.put(record('c', { parent: { sessionId: 'b', kind: 'subsession' } }))
+      await context.store.put(record('script-run', {
+        scriptOf: { sessionId: 'a', phase: 'inner', scriptId: 'requested', name: 'build' },
+      }))
+
+      // Self-parenting
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'a', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('own parent') })
+      // Direct cycle: a -> b -> a
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'b', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('cycle') })
+      // Transitive cycle: a -> b -> c -> a
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'c', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('cycle') })
+      // Missing parent (e.g. a session on another computer)
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'remote-session', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('does not have') })
+      // Script run as parent or as child
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'script-run', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('script run') })
+      expect(failureOf(await context.lifecycle.setParent('script-run', { sessionId: 'b', kind: 'subsession' })))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('script run') })
+      expect(failureOf(await context.lifecycle.setParent('script-run', null)))
+        .toMatchObject({ code: 'invalid-spec', detail: expect.stringContaining('script run') })
+      // Unknown kind and unknown child
+      expect(failureOf(await context.lifecycle.setParent('a', { sessionId: 'b', kind: 'child' as never })).code).toBe('invalid-spec')
+      expect(failureOf(await context.lifecycle.setParent('nobody', { sessionId: 'a', kind: 'subsession' })).code).toBe('not-found')
+      expect(context.store.get('a')?.parent).toBeUndefined()
+    })
+  })
+
+  describe('startWaitHelper (Solve with agent visible terminal)', () => {
+    it('creates a worker child terminal with ordinary settings, forks when conversation exists, falls back to new when missing, and records launch failure', async () => {
+      const context = await harness()
+      const wtDir = join(context.workDirectory, 'wt')
+      mkdirSync(wtDir, { recursive: true })
+      const claudeHome = join(context.workDirectory, 'claude-home')
+      const projectKey = wtDir.replace(/[^A-Za-z0-9]/g, '-')
+      mkdirSync(join(claudeHome, 'projects', projectKey), { recursive: true })
+      const nativeId = '11111111-2222-4333-8444-555555555555'
+      writeFileSync(join(claudeHome, 'projects', projectKey, `${nativeId}.jsonl`), '{"type":"user","message":{"content":"hi"}}\n')
+
+      // Parent with confirmed conversation on disk -> forks cleanly without permission overrides
+      await context.store.put(record('worker-fork', {
+        kind: 'agent',
+        directory: { mode: 'adHoc', path: wtDir },
+        agent: { agentId: 'claude', accountId: 'main', launchMode: 'new', nativeSessionId: nativeId, nativeSessionIdSource: 'claude-statusline' },
+      }))
+      const forked = await context.lifecycle.startWaitHelper({
+        parentSessionId: 'worker-fork',
+        cwd: wtDir,
+        title: 'Solve wt',
+        prompt: 'Read brief and fix',
+      })
+      expect(forked.ok).toBe(true)
+      if (!forked.ok) throw new Error(forked.detail)
+      const helperRecord = context.store.get(forked.value.sessionId)!
+      expect(helperRecord.parent).toEqual({ sessionId: 'worker-fork', kind: 'worker' })
+      expect(helperRecord.directory).toEqual({ mode: 'adHoc', path: wtDir })
+      expect(helperRecord.agent?.permission).toBeUndefined()
+      expect(helperRecord.agent?.oneShot).toBeUndefined()
+
+      // Parent whose conversation does not exist on disk -> starts a new conversation instead of failing
+      await context.store.put(record('worker-missing', {
+        kind: 'agent',
+        directory: { mode: 'adHoc', path: wtDir },
+        agent: { agentId: 'claude', accountId: 'main', launchMode: 'new', nativeSessionId: '99999999-9999-4999-8999-999999999999', nativeSessionIdSource: 'claude-statusline' },
+      }))
+      const fresh = await context.lifecycle.startWaitHelper({
+        parentSessionId: 'worker-missing',
+        cwd: wtDir,
+        title: 'Solve wt',
+        prompt: 'Read brief and fix',
+      })
+      expect(fresh.ok).toBe(true)
+      if (!fresh.ok) throw new Error(fresh.detail)
+      expect(context.store.get(fresh.value.sessionId)?.agent?.launchMode).toBe('new')
+
+      // Launch failure ends the helper terminal with a visible reason and returns refusal
+      context.host.launchFailure = { ok: false, code: 'op-rejected', status: 400, detail: 'binary missing' }
+      const failed = await context.lifecycle.startWaitHelper({
+        parentSessionId: 'worker-missing',
+        cwd: wtDir,
+        title: 'Solve wt',
+        prompt: 'Read brief and fix',
+      })
+      expect(failed.ok).toBe(false)
+      const failedRecord = context.store.list().find((row) => row.parent?.sessionId === 'worker-missing' && row.life === 'ended')
+      expect(failedRecord?.endedReason).toContain('binary missing')
+    })
+
+    it('starts an interactive Antigravity helper with writeRoot without acp-only --gemini-dir or --app-data-dir flags', async () => {
+      const context = await harness()
+      context.yolo.add('antigravity')
+      context.antigravityStatusLine.file = join(context.workDirectory, 'agy-helper-settings.json')
+      const wtDir = join(context.workDirectory, 'wt-agy')
+      mkdirSync(wtDir, { recursive: true })
+      await context.store.put(record('worker-agy', {
+        kind: 'agent',
+        directory: { mode: 'adHoc', path: wtDir },
+        agent: { agentId: 'antigravity', accountId: 'main', launchMode: 'new' },
+      }))
+
+      const started = await context.lifecycle.startWaitHelper({
+        parentSessionId: 'worker-agy',
+        cwd: wtDir,
+        writeRoot: wtDir,
+        title: 'Solve wt-agy',
+        prompt: 'Read brief and fix',
+      })
+      expect(started.ok).toBe(true)
+      const launch = launchOf(callsNamed(context.host, 'runtime.create').at(-1)!)
+      const args = launch.args[0] === '/d' ? launch.args.slice(4) : launch.args
+      expect(args).toContain('--dangerously-skip-permissions')
+      expect(args).toContain('--settings')
+      expect(args).toContain(context.antigravityStatusLine.file)
+      expect(args).not.toContain('--gemini-dir')
+      expect(args).not.toContain('--app-data-dir')
+      expect(launch.env['JAMAT_V3_AGY_POLICY_FILE']).toBeUndefined()
     })
   })
 })

@@ -321,4 +321,61 @@ describe("TimedSessionsPanel", () =>
     const updated = env.calls.find((c) => c.operation === "timedSessions.update")!.body as { schedule: { policies: { onOverlap: string } } }
     expect(updated.schedule.policies.onOverlap).toBe("replace-completed")
   })
+
+  it("round-trips Allow auto close in editor, shows it in detail, and renders auto-closed history row with note", async () =>
+  {
+    const base = makeView()
+    const view = makeView({
+      schedule: {
+        ...base.schedule,
+        policies: { ...base.schedule.policies, autoClose: true },
+      },
+    })
+    const closedRun: TimedSessionRunRecord = {
+      ...base.lastRun!,
+      runId: "r-closed",
+      autoClosed: {
+        at: "2026-12-11T06:34:00.000Z",
+        note: "Checked Jenkins: all green, nothing needs a person.",
+      },
+    }
+    const env = mockClient({
+      list: { revision: 1, pausedAll: false, localTimezone: "Europe/Prague", lastCatchUpNotice: null, schedules: [view] },
+      history: [closedRun],
+    })
+
+    render(<TimedSessionsPanel />)
+    expect(await screen.findByText(/Auto close: Allowed/)).toBeTruthy()
+    expect(await screen.findByText("auto-closed")).toBeTruthy()
+    expect(screen.getByText("Checked Jenkins: all green, nothing needs a person.")).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    const checkbox = screen.getByLabelText<HTMLInputElement>("Allow auto close")
+    expect(checkbox.checked).toBe(true)
+
+    fireEvent.click(checkbox)
+    expect(checkbox.checked).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
+
+    await waitFor(() => expect(env.calls.some((c) => c.operation === "timedSessions.update")).toBe(true))
+    const updatedOff = env.calls.find((c) => c.operation === "timedSessions.update")!.body as { schedule: { policies: Record<string, unknown> } }
+    expect("autoClose" in updatedOff.schedule.policies).toBe(false)
+
+    // Re-open editor on a schedule without autoClose, turn it on, and save.
+    cleanup()
+    const envOn = mockClient({
+      list: { revision: 2, pausedAll: false, localTimezone: "Europe/Prague", lastCatchUpNotice: null, schedules: [base] },
+    })
+    render(<TimedSessionsPanel />)
+    expect(await screen.findByText(/Auto close: Off/)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+    const checkboxOff = screen.getByLabelText<HTMLInputElement>("Allow auto close")
+    expect(checkboxOff.checked).toBe(false)
+    fireEvent.click(checkboxOff)
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
+
+    await waitFor(() => expect(envOn.calls.some((c) => c.operation === "timedSessions.update")).toBe(true))
+    const updatedOn = envOn.calls.find((c) => c.operation === "timedSessions.update")!.body as { schedule: { policies: Record<string, unknown> } }
+    expect(updatedOn.schedule.policies.autoClose).toBe(true)
+  })
 })

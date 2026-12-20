@@ -53,6 +53,8 @@ describe("app-client-ui/shared/commands", () =>
     const accelerators = AppCommands.all().map(({ id, accelerator }) => [id, accelerator ?? null])
     expect(accelerators).toEqual([
       ["session.new", "Ctrl+T"],
+      ["session.newInProject", "F3"],
+      ["session.newLinked", "Shift+F3"],
       ["session.history", "Ctrl+H"],
       ["session.favorites", "Ctrl+Shift+H"],
       ["session.newRemote", "Ctrl+N"],
@@ -70,6 +72,7 @@ describe("app-client-ui/shared/commands", () =>
       ["session.newReferenceInClaude", null],
       ["session.newReferenceInCodex", null],
       ["session.newReferenceInAntigravity", null],
+      ["session.newLinkedBeside", null],
       ["session.fork", null],
       ["session.resume", null],
       ["session.restart", null],
@@ -78,6 +81,7 @@ describe("app-client-ui/shared/commands", () =>
       ["session.showActions", null],
       ["session.showTodos", null],
       ["session.showProcesses", null],
+      ["session.showDraft", null],
       ["session.commitGit", null],
       ["session.commitSvn", null],
       ["tab.openProjectFolder", null],
@@ -104,7 +108,8 @@ describe("app-client-ui/shared/commands", () =>
       ["view.toggleRightSidebar", "Ctrl+Alt+B"],
       ["view.toggleTabSidebar", "Ctrl+G"],
       ["view.fileChanges", null],
-      ["view.projectTodos", "Ctrl+D"],
+      ["view.projectTodos", "Ctrl+E"],
+      ["view.promptDraft", "Ctrl+D"],
       ["view.fileBack", null],
       ["view.fileForward", null],
       ["view.maximizeToggle", "F11"],
@@ -128,6 +133,21 @@ describe("app-client-ui/shared/commands", () =>
       .map((descriptor) => descriptor.accelerator)
       .filter((accelerator): accelerator is string => accelerator !== undefined)
     expect(new Set(accelerators).size).toBe(accelerators.length)
+  })
+
+  // The context menus print the key beside an item: its own, or the one of the key command aimed at it.
+  it("names the key of a context item, including the one a key command delivers for it", () =>
+  {
+    expect(AppCommands.shortcutOf("session.details")).toBe("F2")
+    expect(AppCommands.shortcutOf("session.newBeside")).toBe("F3")
+    expect(AppCommands.shortcutOf("session.newLinkedBeside")).toBe("Shift+F3")
+    expect(AppCommands.shortcutOf("session.fork")).toBeUndefined()
+    expect(AppCommands.shortcutOf("session.showTodos")).toBe("Ctrl+E")
+    expect(AppCommands.shortcutOf("session.showDraft")).toBe("Ctrl+D")
+    const targets = AppCommands.all().flatMap((descriptor) => descriptor.keyFor === undefined ? [] : [descriptor.keyFor])
+    expect(new Set(targets).size).toBe(targets.length)
+    for (const target of targets)
+      expect(AppCommands.byId(target).accelerator, target).toBeUndefined()
   })
 
   /*
@@ -242,6 +262,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.newReferenceInClaude",
         "session.newReferenceInCodex",
         "session.newReferenceInAntigravity",
+        "session.newLinkedBeside",
         "session.fork",
         "session.resume",
         "session.restart",
@@ -250,6 +271,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.showActions",
         "session.showTodos",
         "session.showProcesses",
+        "session.showDraft",
         "session.commitGit",
         "session.commitSvn",
         "tab.openProjectFolder",
@@ -371,6 +393,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.newReferenceInClaude",
         "session.newReferenceInCodex",
         "session.newReferenceInAntigravity",
+        "session.newLinkedBeside",
         "session.fork",
         "session.resume",
         "session.restart",
@@ -378,6 +401,7 @@ describe("app-client-ui/shared/commands", () =>
         "session.showActions",
         "session.showTodos",
         "session.showProcesses",
+        "session.showDraft",
         "session.commitGit",
         "session.commitSvn",
         "tab.openProjectFolder",

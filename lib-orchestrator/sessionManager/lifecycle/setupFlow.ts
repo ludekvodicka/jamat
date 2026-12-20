@@ -1,5 +1,6 @@
 import type { HostGate } from '../hostGate'
 import { existsSync } from 'node:fs'
+import { readdir } from 'node:fs/promises'
 import { isAbsolute, join, normalize, sep } from 'node:path'
 
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
@@ -40,13 +41,13 @@ import { WorktreeCleanupPacing } from '../../worktrees/worktreeRemoval'
 
 /** What the setup resolution means for one worktree: run these commands, or install nothing. */
 type SetupPlan =
-  | { kind: 'run'; commands: SessionRecordSetupCommand[]; variables: Record<string, string> }
+  | { kind: 'run'; commands: SessionRecordSetupCommand[]; variables: Record<string, string>; diagnostics?: readonly string[] }
   /**
    * `reason` is what the record keeps and what a refusal quotes; `announcement` is the sentence for
    * the user, and it is null only where the project itself already said it needs nothing. They are
    * two strings rather than one because only some of these have anything to advise.
    */
-  | { kind: 'skip'; reason: string; announcement: string | null }
+  | { kind: 'skip'; reason: string; announcement: string | null; diagnostics?: readonly string[] }
 
 export type SetupSkip = Extract<SetupPlan, { kind: 'skip' }>
 
@@ -56,7 +57,7 @@ export type SetupSkip = Extract<SetupPlan, { kind: 'skip' }>
  * `variables` is what the setup step needs, and what the worktree record freezes from it.
  */
 export type BeforePlan =
-  | { kind: 'run'; steps: SessionRecordScriptStep[]; skipped: SetupSkip | null; variables: Record<string, string> }
+  | { kind: 'run'; steps: SessionRecordScriptStep[]; skipped: SetupSkip | null; variables: Record<string, string>; diagnostics?: readonly string[] }
   | SetupSkip
 
 /**
@@ -161,14 +162,11 @@ export class SetupFlow {
       return { ok: true, value: { sessionId: record.sessionId } }
     }
     const run = this.runOf(record.sessionId, steps, 0, facts.worktreePath)
-    // Two writes, two different things left behind, so two different answers. The first one failing
-    // is `create`'s own case: the worktree is on disk and no record names it. The second one failing
-    // leaves the waiting session recorded - it names the worktree itself - and only the run missing,
-    // which is the shape the ladder already reads as a setup that is gone.
-    if (!await this.records.put({ ...record, pendingSetup: { setupSessionId: run.sessionId, steps, cursor: 0 } }))
+    // Parent and initial setup run land together in one atomic write so no reconcile pass between
+    // writes can observe a waiting parent without its run record or an orphaned run (WS-CRT-06 / #70).
+    const parent: SessionRecord = { ...record, pendingSetup: { setupSessionId: run.sessionId, steps, cursor: 0 } }
+    if (!await this.records.putMany([parent, run]))
       return this.launch.unrecordedWorktree(facts)
-    if (!await this.records.put(run))
-      return SetupFlow.unrecordedSetup(record.sessionId, facts)
     // Only the run's own record answers for its launch, exactly as every other create does. The
     // waiting session needs no special case either way: the next reconcile judges it by what the run
     // record then says.
@@ -204,6 +202,7 @@ export class SetupFlow {
     const agreement = this.agreement.gate(project, read, undefined)
     if (agreement !== null) throw new Error(agreement.ok ? 'Setup agreement changed' : agreement.detail)
     const plan = await this.beforePlanOf(read, project, worktree.repositoryRoot, worktree.worktreePath, SetupFlow.setupScopeOf(worktree), true)
+    this.reportDiagnostics(sessionId, plan.diagnostics)
     const completed = record.pendingSetup.steps!.slice(0, (record.pendingSetup.cursor ?? 0) + 1)
     const steps = [...completed, ...plan.kind === 'run' ? plan.steps : []]
     const skipped = plan.kind === 'skip' ? plan : plan.skipped
@@ -254,6 +253,7 @@ export class SetupFlow {
     resolution: SetupResolution,
     worktreePath: string,
     projectRoot: string,
+    checkedOut = false,
   ): SetupPlan {
     if (resolution.kind === 'empty')
       return {
@@ -267,8 +267,10 @@ export class SetupFlow {
         reason: resolution.reason,
         announcement: `${SetupFlow.installedNothing(worktreePath, resolution.reason)}; the `
           + `file that decides what does is ${join(projectRoot, '.worktree.json')}`,
+        ...resolution.diagnostics === undefined ? {} : { diagnostics: resolution.diagnostics },
       }
     else if (resolution.kind === 'setup') {
+      const diagnostics = [...resolution.diagnostics ?? []]
       // An empty step list would be planned as a shell with no script, which is an interactive
       // terminal that never exits - and a session waiting for it would wait for ever.
       if (resolution.steps.length === 0) {
@@ -277,6 +279,7 @@ export class SetupFlow {
           kind: 'skip',
           reason,
           announcement: SetupFlow.installedNothing(worktreePath, reason),
+          ...diagnostics.length === 0 ? {} : { diagnostics },
         }
       }
       const outside = resolution.steps.find((step) => SetupFlow.escapesRepository(step.cwd))
@@ -290,15 +293,33 @@ export class SetupFlow {
           reason,
           announcement: `${SetupFlow.installedNothing(worktreePath, reason)}; ${projectRoot} `
             + 'is not inside the repository the worktree was cut from',
+          ...diagnostics.length === 0 ? {} : { diagnostics },
+        }
+      }
+      const commands: SessionRecordSetupCommand[] = []
+      for (const step of resolution.steps) {
+        const cwd = join(worktreePath, step.cwd)
+        if (checkedOut && resolution.origin === 'machine' && step.cwd !== '' && existsSync(join(worktreePath, '.svn')) && !existsSync(cwd)) {
+          const notice = `Setup skips ${step.cwd}: not in the repository`
+          if (!diagnostics.includes(notice)) diagnostics.push(notice)
+          continue
+        }
+        commands.push({ command: step.command, cwd })
+      }
+      if (commands.length === 0) {
+        const reason = 'no checked-out directory matched the resolved setup'
+        return {
+          kind: 'skip',
+          reason,
+          announcement: SetupFlow.installedNothing(worktreePath, reason),
+          ...diagnostics.length === 0 ? {} : { diagnostics },
         }
       }
       return {
         kind: 'run',
-        commands: resolution.steps.map((step) => ({
-          command: step.command,
-          cwd: join(worktreePath, step.cwd),
-        })),
+        commands,
         variables: resolution.variables,
+        ...diagnostics.length === 0 ? {} : { diagnostics },
       }
     }
     else
@@ -378,25 +399,28 @@ export class SetupFlow {
     // again - there is a caller here who can answer, and the fix for a refused install is often the
     // very edit that moved the hash. A damaged `scripts` key is refused here as `invalid-spec`. One
     // read answers both the question and what runs, so nothing can change the file in between.
+    const expectedRunId = record.pendingSetup.setupSessionId
     const read = await this.agreement.declared(projectRoot)
     const agreement = this.agreement.gate(projectRoot, read, acknowledgeSetup)
     if (agreement) {
       if (!agreement.ok && agreement.setup !== undefined)
-        await this.records.put({ ...record, pendingSetup: { ...record.pendingSetup, agreement: agreement.setup } })
+        await this.records.update(sessionId, (latest) =>
+          latest.pendingSetup?.setupSessionId === expectedRunId
+            ? { ...latest, pendingSetup: { ...latest.pendingSetup, agreement: agreement.setup } }
+            : null)
       return agreement
     }
     const checkedOut = record.pendingSetup.steps?.[0]?.scriptId === 'svn'
       && ScriptChain.firstDue(record.pendingSetup.steps.slice(0, 1), this.chainEvidenceOf(record)) === 1
     const plan = await this.beforePlanOf(read, projectRoot, worktree.repositoryRoot, worktree.worktreePath, SetupFlow.setupScopeOf(worktree), checkedOut)
-    // A create that waited for the agreement planned nothing, so this is its first plan.
-    const planned = { ...record, worktree: SetupFlow.withSetupVariables(worktree, plan) }
+    this.reportDiagnostics(sessionId, plan.diagnostics)
     // The checkout is no resolution of the file: the one the chain was created with leads it again.
     const first = record.pendingSetup.steps?.[0]
     const lead = first?.scriptId === 'svn' ? [first] : []
     let steps: SessionRecordScriptStep[]
     let skipped: SetupSkip | null
     if (plan.kind === 'skip') {
-      if (lead.length === 0) return this.startWithoutSetup(planned, plan, plan)
+      if (lead.length === 0) return this.startWithoutSetup(sessionId, expectedRunId, plan, plan, plan)
       steps = lead
       skipped = plan
     }
@@ -407,13 +431,13 @@ export class SetupFlow {
     else throw new Error(`Unknown before plan: ${JSON.stringify(plan satisfies never)}`)
     const cursor = ScriptChain.firstDue(steps, this.chainEvidenceOf(record))
     // Every step already succeeded: what failed was a run whose step a later attempt had passed.
-    if (cursor === steps.length) return this.startWithoutSetup(planned, skipped, plan.kind === 'skip' ? plan : null)
+    if (cursor === steps.length) return this.startWithoutSetup(sessionId, expectedRunId, plan, skipped, plan.kind === 'skip' ? plan : null)
     // A failed checkout may leave half a working copy, which a second checkout cannot take.
     if (steps[cursor].scriptId === 'svn' && record.pendingSetup.local !== true) {
       const purged = await this.worktrees.purgeReserved(worktree)
       if (!purged.ok) return purged
     }
-    return this.restart(planned, worktree, steps, cursor, skipped)
+    return this.restart(sessionId, expectedRunId, worktree, plan, steps, cursor, skipped)
   }
 
   /**
@@ -443,53 +467,72 @@ export class SetupFlow {
    * the wait and a fresh create is refused the slug.
    */
   private async startWithoutSetup(
-    record: SessionRecord,
+    sessionId: string,
+    expectedRunId: string,
+    plan: BeforePlan,
     skipped: SetupSkip | null,
     announced: SetupSkip | null,
   ): Promise<SessionsOpResult> {
-    if (!await this.records.put({
-      ...this.rearmed(record, this.newId()),
-      pendingSetup: undefined,
-      setupSkipped: skipped === null ? undefined : { reason: skipped.reason },
+    if (!await this.records.update(sessionId, (latest) => {
+      if (latest.pendingSetup?.setupSessionId !== expectedRunId
+        || (latest.life !== 'ended' && latest.life !== 'lost')) return null
+      return {
+        ...this.rearmed(latest, this.newId()),
+        worktree: latest.worktree === undefined ? undefined : SetupFlow.withSetupVariables(latest.worktree, plan),
+        pendingSetup: undefined,
+        setupSkipped: skipped === null ? undefined : { reason: skipped.reason },
+      }
     }))
       return OperationOutcomes.latched()
     // The result says the retry was accepted and nothing more, so what did not happen is said here,
     // for the same reason and in the same words `create` says it.
-    if (announced?.announcement) this.report(`Session ${record.sessionId}: ${announced.announcement}`)
+    if (announced?.announcement) this.report(`Session ${sessionId}: ${announced.announcement}`)
     return { ok: true, value: undefined }
   }
 
   /**
    * The retry: the step it resumes at is built again from what the fresh resolution says, and the
-   * wait is pointed at the new run. It is the create path in the other order - the run first, the
-   * session that waits for it second - because the gap between the two writes is a state a reconcile
-   * pass reads: a session armed over the OLD run, still `ended` with the exit code that failed, would
-   * be condemned on it, while a run that is `starting` and named by nobody yet is marked lost by the
-   * orphan rule. The Host can hold nothing under an id minted a line ago.
+   * run and updated parent gate land in one atomic write (`putWith`), re-reading the latest parent
+   * record inside the store turn so a reconcile pass never collapses the run as `neverLaunched` and
+   * concurrent title or group edits survive (WS-CRT-06 / #70).
    */
   private async restart(
-    record: SessionRecord,
+    sessionId: string,
+    expectedRunId: string,
     worktree: SessionRecordWorktree,
+    plan: BeforePlan,
     steps: SessionRecordScriptStep[],
     cursor: number,
     skipped: SetupSkip | null,
   ): Promise<SessionsOpResult> {
     if (this.localBefore.accepts(steps[cursor])) {
-      if (!await this.records.put({ ...this.rearmed(record, this.newId()),
-        pendingSetup: { local: true, setupSessionId: this.newId(), steps, cursor },
-        setupSkipped: skipped === null ? undefined : { reason: skipped.reason } })) return OperationOutcomes.latched()
-      this.detach(this.localRun(record.sessionId, true), `Retry before step of ${record.sessionId}`)
+      const updated = await this.records.update(sessionId, (latest) => {
+        if (latest.pendingSetup?.setupSessionId !== expectedRunId
+          || (latest.life !== 'ended' && latest.life !== 'lost')) return null
+        return {
+          ...this.rearmed(latest, this.newId()),
+          worktree: latest.worktree === undefined ? undefined : SetupFlow.withSetupVariables(latest.worktree, plan),
+          pendingSetup: { local: true, setupSessionId: this.newId(), steps, cursor },
+          setupSkipped: skipped === null ? undefined : { reason: skipped.reason },
+        }
+      })
+      if (!updated) return OperationOutcomes.latched()
+      this.detach(this.localRun(sessionId, true), `Retry before step of ${sessionId}`)
       return { ok: true, value: undefined }
     }
-    const run = this.runOf(record.sessionId, steps, cursor, worktree.worktreePath)
-    if (!await this.records.put(run)) return OperationOutcomes.latched()
-    if (!await this.records.put({
-      ...this.rearmed(record, this.newId()),
-      pendingSetup: { setupSessionId: run.sessionId, steps, cursor },
-      setupSkipped: skipped === null ? undefined : { reason: skipped.reason },
-    }))
-      return OperationOutcomes.latched()
-    if (skipped?.announcement) this.report(`Session ${record.sessionId}: ${skipped.announcement}`)
+    const run = this.runOf(sessionId, steps, cursor, worktree.worktreePath)
+    const landed = await this.records.putWith(run, sessionId, (latest) => {
+      if (latest.pendingSetup?.setupSessionId !== expectedRunId
+        || (latest.life !== 'ended' && latest.life !== 'lost')) return null
+      return {
+        ...this.rearmed(latest, this.newId()),
+        worktree: latest.worktree === undefined ? undefined : SetupFlow.withSetupVariables(latest.worktree, plan),
+        pendingSetup: { setupSessionId: run.sessionId, steps, cursor },
+        setupSkipped: skipped === null ? undefined : { reason: skipped.reason },
+      }
+    })
+    if (!landed) return OperationOutcomes.latched()
+    if (skipped?.announcement) this.report(`Session ${sessionId}: ${skipped.announcement}`)
     const launched = await this.runs.launch(run)
     return launched.ok || ScriptRunLauncher.replayArmed(this.records.get(run.sessionId))
       ? { ok: true, value: undefined }
@@ -543,7 +586,8 @@ export class SetupFlow {
     const next = (gate.cursor ?? 0) + 1
     if (gate.steps !== undefined && next < gate.steps.length)
       return this.startStep(record, gate.setupSessionId, gate.steps, next)
-    let worktree = record.worktree
+    let setupBaseline: SessionRecordWorktree['setupBaseline']
+    const worktree = record.worktree
     if (worktree?.kind === 'svn') {
       try {
         const changed = await this.svn.changes(worktree.worktreePath)
@@ -553,21 +597,31 @@ export class SetupFlow {
         const assembly = await this.svn.assembly(worktree.worktreePath)
         if (!assembly.ok) throw new Error(assembly.detail)
         const inputs = SetupInputs.of(assembly.value.nodes)
-        worktree = { ...worktree, setupBaseline: { at: this.now(), hashes: hashes.value, inputs: inputs.digest, inputHashes: inputs.hashes,
-          commands: SetupInputs.commands(gate.steps ?? []) } }
+        setupBaseline = { at: this.now(), hashes: hashes.value, inputs: inputs.digest, inputHashes: inputs.hashes,
+          commands: SetupInputs.commands(gate.steps ?? []) }
       }
       catch (error) {
         await this.applyBeforeFailed(sessionId, `Setup baseline could not be saved: ${ErrorText.of(error)}`)
         return null
       }
     }
-    if (!await this.records.put({ ...record, worktree, pendingSetup: undefined })) return null
-    return this.launch.replayLaunch({
-      kind: 'retry-launch',
-      sessionId,
-      operationId: record.pendingOperationId,
-      operation: record.pendingOperationKind,
+    let replay: Extract<ReconcileChange, { kind: 'retry-launch' }> | null = null
+    const updated = await this.records.update(sessionId, (latest) => {
+      if (latest.pendingSetup?.setupSessionId !== gate.setupSessionId
+        || latest.pendingOperationId === undefined || latest.pendingOperationKind === undefined) return null
+      replay = {
+        kind: 'retry-launch',
+        sessionId,
+        operationId: latest.pendingOperationId,
+        operation: latest.pendingOperationKind,
+      }
+      const nextWorktree = setupBaseline === undefined || latest.worktree === undefined
+        ? latest.worktree
+        : { ...latest.worktree, setupBaseline }
+      return { ...latest, worktree: nextWorktree, pendingSetup: undefined }
     })
+    if (!updated || replay === null) return null
+    return this.launch.replayLaunch(replay)
   }
 
   /**
@@ -604,23 +658,28 @@ export class SetupFlow {
    * never ran, which is what lets the cleanup of a `removeWhenEnded` worktree judge it.
    */
   async applyBeforeFailed(sessionId: string, reason: string): Promise<boolean> {
-    const record = this.records.get(sessionId)
-    const gate = record?.pendingSetup
-    if (!record || !gate || record.life === 'ended') return false
-    const done = await this.records.put({
-      ...record,
-      life: 'ended',
-      binding: null,
-      pendingOperationId: undefined,
-      pendingOperationKind: undefined,
-      endedAt: this.now(),
-      endedReason: `setup failed: ${reason}`,
+    let failedWorktree: SessionRecordWorktree | undefined
+    let failedStep: SessionRecordScriptStep | undefined
+    const done = await this.records.update(sessionId, (latest) => {
+      const gate = latest.pendingSetup
+      if (gate === undefined || latest.life === 'ended') return null
+      failedWorktree = latest.worktree
+      failedStep = gate.steps?.[gate.cursor ?? 0]
+      return {
+        ...latest,
+        life: 'ended',
+        binding: null,
+        pendingOperationId: undefined,
+        pendingOperationKind: undefined,
+        endedAt: this.now(),
+        endedReason: `setup failed: ${reason}`,
+      }
     })
-    const failed = SetupFlow.failedStepOf(gate.steps?.[gate.cursor ?? 0])
-    if (done && record.worktree)
+    const failed = SetupFlow.failedStepOf(failedStep)
+    if (done && failedWorktree)
       this.report(
         `Session ${sessionId}: ${failed} failed (${reason}); `
-        + `${OperationOutcomes.leftBehindOf(record.worktree)} for a retry or for you to remove`,
+        + `${OperationOutcomes.leftBehindOf(failedWorktree)} for a retry or for you to remove`,
       )
     return done
   }
@@ -701,8 +760,14 @@ export class SetupFlow {
   ): Promise<BeforePlan> {
     const projectPath = SetupPaths.relativeOf(repositoryRoot, projectRoot)
     if (projectPath === null) return SetupFlow.skipOf(worktreePath, 'The setup project is outside its repository')
-    const resolution = await this.setup.resolve(checkedOut ? join(worktreePath, projectPath) : projectRoot,
+    const resolvedProjectRoot = checkedOut ? join(worktreePath, projectPath) : projectRoot
+    const resolution = await this.setup.resolve(resolvedProjectRoot,
       checkedOut ? worktreePath : repositoryRoot, read.config, scope)
+    const diagnostics = [...resolution.kind === 'empty' ? [] : resolution.diagnostics ?? []]
+    if (checkedOut && scope === 'members') {
+      for (const notice of await SetupFlow.omittedMainMembersOf(projectRoot, resolvedProjectRoot))
+        if (!diagnostics.includes(notice)) diagnostics.push(notice)
+    }
     const declared = read.value?.scripts.before ?? []
     const runsAnything = resolution.kind === 'setup' || declared.length > 0
     if (runsAnything && !this.agreement.agreed(projectRoot, read)) {
@@ -712,14 +777,19 @@ export class SetupFlow {
         + 'not agreed to run'
       return SetupFlow.skipOf(worktreePath, reason)
     }
-    const setup = SetupFlow.setupPlanOf(resolution, worktreePath, projectRoot)
+    const setup = SetupFlow.setupPlanOf(resolution, worktreePath, projectRoot, checkedOut)
+    for (const notice of setup.diagnostics ?? [])
+      if (!diagnostics.includes(notice)) diagnostics.push(notice)
     const before = DeclaredScripts.stepsOf(declared, { projectRoot, repositoryRoot, worktreePath })
     if (!before.ok) return SetupFlow.skipOf(worktreePath, before.problem)
+    const withDiagnostics = diagnostics.length === 0 ? {} : { diagnostics }
     if (setup.kind === 'run')
-      return { kind: 'run', steps: [SetupFlow.setupStepOf(setup.commands), ...before.steps], skipped: null, variables: setup.variables }
+      return { kind: 'run', steps: [SetupFlow.setupStepOf(setup.commands), ...before.steps], skipped: null, variables: setup.variables, ...withDiagnostics }
     else if (setup.kind === 'skip')
       // A skipped setup with declared steps still runs them, and keeps saying why nothing installed.
-      return before.steps.length === 0 ? setup : { kind: 'run', steps: before.steps, skipped: setup, variables: {} }
+      return before.steps.length === 0
+        ? { ...setup, ...withDiagnostics }
+        : { kind: 'run', steps: before.steps, skipped: setup, variables: {}, ...withDiagnostics }
     else throw new Error(`Unknown setup plan: ${JSON.stringify(setup satisfies never)}`)
   }
 
@@ -789,25 +859,27 @@ export class SetupFlow {
     else throw new Error(`Unknown worktree kind: ${kind satisfies never}`)
   }
 
-  /**
-   * The waiting session was recorded and the install it waits for was not. Nothing is orphaned here
-   * - that record names the worktree - so this only has to be true about where the session stands,
-   * and where it stands is where a setup that failed leaves it: the missing setup record is what
-   * `setupJudgement` reads as `its setup session record is gone`, which ends the session naming the
-   * worktree, and `retrySetup` mints the install afresh from there. All of it waits on the file
-   * becoming writable again, which is the one thing this call can do nothing about.
-   */
-  private static unrecordedSetup(
-    sessionId: string,
-    facts: WorktreeFacts,
-  ): { ok: false; code: SessionsOpErrorCode; detail: string } {
-    return {
-      ok: false,
-      code: 'records-latched',
-      detail: `Session ${sessionId} was recorded in the worktree ${facts.worktreePath}, but the `
-        + 'install it waits for could not be written, so nothing will install there; once the '
-        + 'session records can be written again a reconcile pass ends the session for the missing '
-        + 'install and retrySetup runs it again. Why the write failed is on the error channel',
+  private reportDiagnostics(sessionId: string, diagnostics: readonly string[] | undefined): void {
+    if (diagnostics === undefined) return
+    for (const notice of diagnostics) this.report(`Session ${sessionId}: ${notice}`)
+  }
+
+  /** Group members present in the main copy as SVN-added-only directories that are absent from the checkout (WS-CRT-07 / #41). */
+  private static async omittedMainMembersOf(mainRoot: string, checkedOutRoot: string): Promise<string[]> {
+    let entries
+    try { entries = await readdir(mainRoot, { withFileTypes: true }) }
+    catch { return [] }
+    const candidates = entries
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+      .map((entry) => entry.name)
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+    const svnMembers = await SetupPaths.svnGroupMembersOf(mainRoot, candidates)
+    const notices: string[] = []
+    for (const member of candidates) {
+      if (existsSync(join(checkedOutRoot, member))) continue
+      if (svnMembers === null || svnMembers.addedOnly.has(member))
+        notices.push(`Setup skips ${member}: not in the repository`)
     }
+    return notices
   }
 }

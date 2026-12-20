@@ -201,4 +201,40 @@ describe('ClaudeTaskDriver', () => {
       report: () => undefined, command: async () => null })
     expect(await driver.availability(spec())).toEqual({ error: 'cli-missing', detail: 'claude was not found on PATH' })
   })
+
+  it('falls back to a new conversation when a Claude fork target does not exist', async () => {
+    const calls: Options[] = []
+    const query = (params: { prompt: string | AsyncIterable<SDKUserMessage>; options?: Options }): Query => {
+      const options = params.options ?? {}
+      calls.push(options)
+      const prompt = params.prompt as AsyncIterable<SDKUserMessage>
+      async function* messages(): AsyncGenerator<SDKMessage, void> {
+        for await (const message of prompt) {
+          if (options.forkSession) {
+            yield result({ subtype: 'error_during_execution', startup_failure_reason: 'resume_target_not_found', errors: ['No conversation found with session ID: missing-1'] })
+            return
+          }
+          yield init('none')
+          yield result({ structured_output: { summary: 'recovered', turnNonce: nonceOf(message) } })
+        }
+      }
+      return Object.assign(messages(), { interrupt: async () => undefined, close: () => undefined }) as unknown as Query
+    }
+    const directory = mkdtempSync(join(tmpdir(), 'claude-task-fork-fallback-'))
+    const driver = new ClaudeTaskDriver({ register: new DriverRegister(join(directory, DriverRegister.fileNameConst), () => undefined),
+      environment: {}, report: () => undefined, query, command: async () => ({ path: 'claude.exe', command: 'claude.exe', prefixArgs: [] }) })
+    const results = new AgentTaskResults()
+    results.register('summary', z.object({ summary: z.string() }))
+    const tasks = new AgentTasks({ drivers: { of: (agentId) => agentId === 'claude' ? driver : null }, results,
+      store: new AgentTaskStore(join(directory, 'tasks'), () => undefined), jamatMcp: FakeDriver.jamatMcp,
+      onChanged: () => undefined, report: () => undefined })
+
+    await tasks.start(spec({ result: { kind: 'summary' }, conversation: { mode: 'fork', nativeSessionId: 'missing-1' } }), { taskId: 't1', env: {} })
+    await tasks.whenEnded('t1')
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toMatchObject({ resume: 'missing-1', forkSession: true })
+    expect(calls[1]?.resume).toBeUndefined()
+    expect(calls[1]?.forkSession).toBeUndefined()
+    expect(tasks.info('t1')).toMatchObject({ state: 'completed', outcome: { kind: 'completed', result: { summary: 'recovered' } } })
+  })
 })

@@ -16,7 +16,7 @@ export interface WorktreeFinisher {
   /** A review gate before this manager stops the session or starts checks; `deferAccept` withholds clearing `changes` until gates pass. */
   prepare?(sessionId: string, press: SessionFinishPress, options?: { deferAccept?: boolean }): Promise<SessionsOpResult<{ ready: boolean; accept?: () => Promise<SessionsOpResult> }>>
   /** The press; `actionId` names an action that goes on after the answer, null for an ending already done. */
-  finish(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null }>>
+  finish(sessionId: string, press: SessionFinishPress): Promise<SessionsOpResult<{ actionId: string | null; joined?: true }>>
   /**
    * What refuses every Finish of this client before the worktree is asked anything, or null. Asked
    * before a Finish runs the project's checks, so nobody waits for checks no Finish can follow.

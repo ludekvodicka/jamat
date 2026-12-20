@@ -73,3 +73,19 @@ describe('commit target limit', () => {
     expect(approve(max + 1)).toBe(false)
   })
 })
+
+describe('review schema and legacy peer stripping for state-cards fields (WS-REV-03, WS-CHK-06)', () => {
+  it('accepts proposalReason and changedBy on versioningReviewSchema and strips them for legacy peers', () => {
+    const draft: VersioningCommitDraftDto = {
+      draftId: 'draft', sessionId: 'session', vcs: 'svn', source: 'svn', scopeRoot: 'C:/app', scopeTooltip: '',
+      message: '', editedByPerson: false, proposedByAgent: false, revision: 1,
+      phase: { kind: 'editing' },
+      proposalReason: 'the worker did not answer the commit message request',
+      changedBy: { 'a.test.ts': 'helper', 'b.ts': 'merger' },
+    }
+    expect(versioningReviewSchema.safeParse(draft).success).toBe(true)
+    const stripped = VersioningCommitReceipts.withoutIdentity(draft)
+    expect(stripped.proposalReason).toBeUndefined()
+    expect(stripped.changedBy).toBeUndefined()
+  })
+})

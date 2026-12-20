@@ -87,6 +87,15 @@ describe("app-client-ui/renderer/overlays/launcher/create/launcherCreateScreen",
     expect(document.activeElement).toBe(nameField(view))
   })
 
+  it("selects a proposed name on open, so typing replaces it and Enter keeps it", () =>
+  {
+    const view = draw(opened({ field: "name", token: "382", name: "improve" }))
+    const field = nameField(view)
+
+    expect(document.activeElement).toBe(field)
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, "improve".length])
+  })
+
   it("leaves the caret alone while another row is the one", () =>
   {
     const view = draw(opened({ field: "type" }))

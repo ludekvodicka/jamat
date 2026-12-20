@@ -21,6 +21,8 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
       now: 1_000,
       /** The stamps of the main copy's working copies, one per read; the last one repeats. */
       stamps: [null] as (string | null)[],
+      blocker: null as string | null,
+      blockerCalls: [] as { main: string; local: string }[],
     }
     const svn: LandedRowsPort = {
       landingProof: async (path, receipts) => { log.push(JSON.stringify({ path, receipts })); return state.proof },
@@ -28,6 +30,10 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
       behind: async (path) => {
         log.push(`behind ${path}`)
         return state.behind
+      },
+      leftoverBlocker: async (main, local) => {
+        state.blockerCalls.push({ main, local })
+        return state.blocker
       },
     }
     return { rows: new LandedRows({ svn, now: () => state.now }), log, state }
@@ -76,7 +82,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
     expect(h.rows.infoOf(ownerConst, receipts).local).toEqual({ path: 'docs/gone.txt', item: 'deleted',
       summary: 'docs/gone.txt is locally deleted in the main copy, and an update does not change that, so the landing cannot be proven. '
-        + 'Revert or commit the local delete in an SVN client. To accept it, Remove this row; the worktree result stays.' })
+        + 'Revert or commit the local delete in an SVN client. To accept it, choose Accept as landed; the worktree result stays.' })
     h.state.proof = { ok: true, value: { holds: false, reason: 'docs/gone.txt still at r40 (normal)' } }
     expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
     expect(h.rows.infoOf(ownerConst, receipts).local).toBeUndefined()
@@ -92,8 +98,11 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     const local = { path: 'docs/gone.txt', item: 'deleted' as const, summary: 'docs/gone.txt is locally deleted in the main copy.' }
     const landing = { mainCopy: ownerConst, behind: 0, newest: [], local }
     const sections = [section('update-main', false), section('script'), section('update-main')]
-    expect(LandedRows.offerOf(sections, landing, 'main-update').map((entry) => entry.summary))
+    const offered = LandedRows.offerOf(sections, landing, 'main-update')
+    expect(offered.map((entry) => entry.summary))
       .toEqual(['Update the main copy now or leave this step for later', 'Update the main copy now or leave this step for later', local.summary])
+    expect(offered[2]?.card).toMatchObject({ state: 'landing-blocked', who: 'you', happened: local.summary })
+    expect(offered[0]?.card).toBeUndefined()
     expect(LandedRows.offerOf(sections, landing, 'updating')).toBe(sections)
     expect(LandedRows.offerOf(sections, { ...landing, local: undefined }, 'main-update')).toBe(sections)
     expect(LandedRows.offerOf(sections, undefined, undefined)).toBe(sections)
@@ -115,6 +124,28 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     expect(summary).not.toMatch(/[–—]/)
   })
 
+  it('names the blocking entry for an unversioned or ignored leftover and keeps the update wording when blocker is absent', () => {
+    const nested = LandedRows.localSummaryOf({ path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/notes.md' })
+    expect(nested).toContain('App/.aidocs is unversioned in the main copy and holds App/.aidocs/notes.md, which no backup exclude covers')
+    expect(nested).toContain('Jamat checks the landing again by itself')
+    expect(nested).not.toContain('then update the main copy')
+    expect(nested).not.toMatch(/[–—]/)
+
+    const ignored = LandedRows.localSummaryOf({ path: 'App/.aidocs', item: 'ignored', blocker: 'App/.aidocs/notes.md' })
+    expect(ignored).toContain('App/.aidocs is unversioned and ignored in the main copy and holds App/.aidocs/notes.md, which no backup exclude covers')
+    expect(ignored).toContain('Jamat checks the landing again by itself')
+
+    const selfBlocker = LandedRows.localSummaryOf({ path: 'App/left.txt', item: 'unversioned', blocker: 'App/left.txt' })
+    expect(selfBlocker).toContain('App/left.txt is unversioned in the main copy, and no backup exclude covers it')
+    expect(selfBlocker).not.toContain('holds App/left.txt')
+    expect(selfBlocker).toContain('Jamat checks the landing again by itself')
+
+    const nonDelete = LandedRows.localSummaryOf({ path: 'App/.aidocs', item: 'unversioned' })
+    expect(nonDelete).toContain('App/.aidocs is unversioned in the main copy')
+    expect(nonDelete).toContain('Move the unversioned node away, then update the main copy.')
+    expect(nonDelete).not.toContain('backup exclude')
+  })
+
   it('proves again only after an svn write moved the stamp of the working copies', async () => {
     const h = world()
     const receipts = [revision(appConst, 51)]
@@ -131,6 +162,56 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     h.rows.markStale(ownerConst)
     expect(await h.rows.holds(ownerConst, receipts)).toBe(true)
     expect(h.log).toHaveLength(3)
+  })
+
+  it('re-proves a cached blocked leftover when its blocker changes or clears, without re-proving other local states', async () => {
+    const h = world()
+    const receipts = [revision(appConst, 51)]
+    h.state.stamps = ['s1']
+    h.state.blocker = 'App/.aidocs/notes.md'
+    h.state.proof = { ok: true, value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned)', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/notes.md' } } }
+
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
+    expect(h.log).toHaveLength(1)
+    expect(h.state.blockerCalls).toHaveLength(0)
+
+    // Same blocker on disk: cached negative answer is reused with no second landingProof call.
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
+    expect(h.log).toHaveLength(1)
+    expect(h.state.blockerCalls).toEqual([{ main: ownerConst, local: 'App/.aidocs' }])
+
+    // Another entry is now first: re-proves and stores the new blocker and reason.
+    h.state.blocker = 'App/.aidocs/other.md'
+    h.state.proof = { ok: true, value: { holds: false, reason: 'App/.aidocs still at r0 (unversioned) #2', local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/other.md' } } }
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
+    expect(h.log).toHaveLength(2)
+    expect(h.rows.infoOf(ownerConst, receipts)).toMatchObject({
+      reason: 'App/.aidocs still at r0 (unversioned) #2',
+      local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/other.md' },
+    })
+
+    // Leftover cleared on disk: re-proves and returns holds: true.
+    h.state.blocker = null
+    h.state.proof = { ok: true, value: { holds: true } }
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(true)
+    expect(h.log).toHaveLength(3)
+    expect(h.rows.infoOf(ownerConst, receipts).local).toBeUndefined()
+
+    // Other local states (`added`) and non-D unversioned paths (no `blocker`) never call leftoverBlocker.
+    const addedReceipts = [revision(appConst, 52)]
+    h.state.blockerCalls.length = 0
+    h.state.proof = { ok: true, value: { holds: false, reason: 'a', local: { path: 'App/a.ts', item: 'added' } } }
+    expect(await h.rows.holds(ownerConst, addedReceipts)).toBe(false)
+    expect(await h.rows.holds(ownerConst, addedReceipts)).toBe(false)
+    expect(h.state.blockerCalls).toEqual([])
+    expect(h.log).toHaveLength(4)
+
+    const nonDeleteReceipts = [revision(appConst, 53)]
+    h.state.proof = { ok: true, value: { holds: false, reason: 'b', local: { path: 'App/foo.ts', item: 'unversioned' } } }
+    expect(await h.rows.holds(ownerConst, nonDeleteReceipts)).toBe(false)
+    expect(await h.rows.holds(ownerConst, nonDeleteReceipts)).toBe(false)
+    expect(h.state.blockerCalls).toEqual([])
+    expect(h.log).toHaveLength(5)
   })
 
   it('keeps no answer proven while svn wrote, outside a working copy, or that failed', async () => {
@@ -163,6 +244,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
       landingProof: async () => { proofs.push('proof'); await blocked; return { ok: true, value: { holds: false } } },
       landingStamp: async () => null,
       behind: async () => ({ ok: true, value: [] }),
+      leftoverBlocker: async () => null,
     } })
     const asks = [rows.holds(ownerConst, receipts), rows.holds(ownerConst, receipts)]
     release()
@@ -228,5 +310,53 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     it_.state.behind = { ok: true, value: [{ own: '', behind: 0 }, { own: 'lib/ea', behind: 0 }] }
     expect(await it_.rows.refreshBehind(ownerConst)).toBe(true)
     expect(it_.rows.infoOf(ownerConst, landed)).toEqual({ mainCopy: ownerConst, behind: 0, newest: [`${sharedConst}:r4`] })
+  })
+
+  it('surfaces sparse, pin, keptMine, and leftover details and builds an idle landing-blocked card naming Accept as landed', async () => {
+    const h = world()
+    const receipts = [revision(appConst, 51)]
+    h.state.proof = {
+      ok: true,
+      value: {
+        holds: false,
+        reason: 'dir/x.txt is missing under a sparse main-copy directory (dir)',
+        sparse: 'dir/x.txt',
+      },
+    }
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
+    const sparseInfo = h.rows.infoOf(ownerConst, receipts)
+    expect(sparseInfo.sparse).toBe('dir/x.txt')
+    const sparseOffered = LandedRows.offerOf([], sparseInfo, undefined)
+    expect(sparseOffered).toHaveLength(1)
+    expect(sparseOffered[0]?.card).toMatchObject({
+      state: 'landing-blocked',
+      who: 'you',
+      primary: { id: 'open-in-vscode', label: 'Open in VS Code' },
+      alternatives: [{ id: 'accept-landed', label: 'Accept as landed' }],
+    })
+
+    h.state.proof = {
+      ok: true,
+      value: {
+        holds: false,
+        reason: 'front is pinned at r1 in the main copy (published r2)',
+        pin: { mount: 'front', pinned: 1, published: 2 },
+      },
+    }
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(false)
+    const pinInfo = h.rows.infoOf(ownerConst, receipts)
+    expect(pinInfo.pin).toEqual({ mount: 'front', pinned: 1, published: 2 })
+    const pinOffered = LandedRows.offerOf([], pinInfo, undefined)
+    expect(pinOffered[0]?.card?.happened).toContain('front is pinned at r1')
+    expect(pinOffered[0]?.card?.alternatives).toContainEqual(expect.objectContaining({ id: 'accept-landed', label: 'Accept as landed' }))
+
+    h.state.proof = {
+      ok: true,
+      value: { holds: true, keptMine: ['a.txt'], leftover: { path: 'X', removable: true } },
+    }
+    expect(await h.rows.holds(ownerConst, receipts)).toBe(true)
+    const keptInfo = h.rows.infoOf(ownerConst, receipts)
+    expect(keptInfo.keptMine).toEqual(['a.txt'])
+    expect(keptInfo.leftover).toEqual({ path: 'X', removable: true })
   })
 })

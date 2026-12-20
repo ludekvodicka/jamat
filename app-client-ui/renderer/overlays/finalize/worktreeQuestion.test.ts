@@ -68,6 +68,7 @@ describe("app-client-ui/renderer/overlays/finalize/worktreeQuestion", () =>
           note: "decide later; the row keeps Finish…",
           glyph: "—",
           submitLabel: null,
+          closeLabel: "Keep worktree",
         },
         {
           id: "discard",

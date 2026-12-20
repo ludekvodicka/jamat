@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { SessionTitle } from "../../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { SessionHistoryOpenSpec } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { ErrorText } from "../../../../shared/errorText"
 import { SessionsGroupsState } from "../../../../shared/sessionsGroupsState"
@@ -271,9 +272,9 @@ export function HistoricSessionsOverlay(props: {
                 <span title={row.project.path}>{row.project.name}</span>
                 {/* The id on the hover, because it is what a search by id was typed from: a row
                     found that way has to be confirmable as the right one without opening it. */}
-                <span title={`${row.label}\n${row.nativeSessionId}`}>
+                <span title={`${SessionTitle.displayOf(row.label)}\n${row.nativeSessionId}`}>
                   {row.sessionId !== undefined && favoriteIds.has(row.sessionId) && <span className="jamat-launcher-history__star" aria-label="Favorite">★ </span>}
-                  {row.label}
+                  {SessionTitle.displayOf(row.label)}
                 </span>
                 <span title={displayedSource === "AppJamat" || displayedSource === "Favorites" ? `Model saved at launch: ${row.model ?? "Unknown"}` : row.model ?? "Model was not recorded"}>{row.model ?? "Unknown"}<small>{row.agentId === "claude" ? "Claude" : row.agentId === "codex" ? "Codex" : "Antigravity"}</small></span>
                 <time dateTime={new Date(row.createdAt).toISOString()}>{row.createdLabel}</time>
@@ -287,7 +288,7 @@ export function HistoricSessionsOverlay(props: {
         {failure && <p className="jamat-launcher__error" role="alert">{failure}</p>}
         {notice.length > 0 && <div className="jamat-launcher-history__notice" role="status">{notice.map((line, i) => <p key={i}>{line}</p>)}</div>}
         {pruning !== null && <div className="jamat-launcher-history__prune" role="alertdialog" aria-label="Purge session">
-          <span>Purge <strong>{pruning.label}</strong>? Its transcript, prompt history and Jamat records are deleted from this computer for good.</span>
+          <span>Purge <strong>{SessionTitle.displayOf(pruning.label)}</strong>? Its transcript, prompt history and Jamat records are deleted from this computer for good.</span>
           <button type="button" className="jamat-launcher-history__danger" disabled={busy} onClick={() => { void prune(pruning) }}>{busy ? "Purging…" : "Purge"}</button>
           <button type="button" disabled={busy} onClick={() => { setPruning(null); filter.current?.focus() }}>Cancel</button>
         </div>}

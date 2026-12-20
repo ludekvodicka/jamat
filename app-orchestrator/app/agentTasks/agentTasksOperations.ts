@@ -132,7 +132,7 @@ export class AgentTasksOperations {
     return this.tasks.info(taskId) !== null
   }
 
-  /** The task's pane in its parent's split, answered as a tab open: Solve with agent shows its task there (V14). */
+  /** The task's pane in its parent's split, answered as a tab open: Fix with helper shows its task there (V14). */
   async openPane(taskId: string, intentId: string): Promise<RemoteControlStepResult<RemoteControlTabCommandDto>> {
     const opened = await this.paneOf(taskId, intentId)
     return opened.ok ? { ok: true, value: { kind: 'opened', panelId: opened.value.panelId, windowId: opened.value.windowId } } : opened

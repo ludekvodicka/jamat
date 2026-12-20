@@ -1,4 +1,4 @@
-import { realpath } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 import type { AppOperationMap } from '../../../lib-orchestrator/clientApi/appOperationMap'
@@ -8,14 +8,14 @@ import type { RemoteControlRegistry } from '../../../lib-orchestrator/remoteCont
 import { RemoteControlZod } from '../../../lib-orchestrator/remoteControl/remoteControlSchemas'
 import { SessionLimits } from '../../../lib-orchestrator/sessionManager/sessionLimits'
 import { SessionTitle } from '../../../lib-orchestrator/sessionManager/records/sessionTitle'
-import type { SessionInfo, SessionsOpResult, SvnActionNeed, WorktreeResultDto, WorktreeResultsFilter } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionInfo, SessionsOpResult, WorktreeResultDto, WorktreeResultsFilter } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import { SessionTreeHierarchy } from '../../../lib-orchestrator/sessionManager/sessionTreeHierarchy'
 import { PathCompare } from '../../../lib-orchestrator/shared/pathCompare'
 import type { PlanSourceLookup, PlanWatch, PlanWatchesPort, SourceOpener } from '../../../lib-orchestrator/snapins/builtInSnapinsView'
-import type { AttemptRecord } from '../../../lib-orchestrator/snapins/shared/snapinContract'
-import type { PlanAttemptAfterCommit, PlanAttemptDto, PlanAttemptPhase, PlanAttemptResult, PlanAttemptsAnswer, PlanAttemptTicketClose, PlanWatchAnswer, PlanWatchDto, PlanWatchRequest } from '../../../lib-orchestrator/snapins/snapinsApi.types'
+import type { AttemptPhase, PlanAttemptAfterCommit, PlanAttemptDto, PlanAttemptsAnswer, PlanAttemptTicketClose, PlanWatchAnswer, PlanWatchDto, PlanWatchPhase, PlanWatchRequest } from '../../../lib-orchestrator/snapins/snapinsApi.types'
 import type { PlanFileAttempt } from '../../../lib-orchestrator/snapins/snapinsManager'
 import type { CommitActionRunRow, CommitActionRunState } from '../../../lib-orchestrator/versioning/commitActions'
+import { AttemptProjection } from './attemptProjection'
 
 export interface PlansOperationsDeps {
   opener: SourceOpener
@@ -28,6 +28,7 @@ export interface PlansOperationsDeps {
   watches: Pick<PlanWatchesPort, 'set' | 'clear' | 'get'>
   sessions(): readonly Pick<SessionInfo, 'sessionId' | 'kind' | 'title'>[]
   watchSeen?(path: string): readonly string[]
+  watchPhases?(path: string): Readonly<Record<string, AttemptPhase>>
 }
 
 /**
@@ -60,13 +61,15 @@ export class PlansOperations {
     })
     op('plans.watch', {
       kind: 'write',
-      description: 'Register, replace or clear the one wake line of a plan or task file (local only). Setting replaces any prior watch and carries its pending wakes forward.',
+      description: 'Register, replace or clear the one wake line of a plan or task file (local only). Setting replaces any prior watch and carries its pending wakes forward; optional onPhases also wakes when an attempt enters review, waiting or blocked.',
       input: z.strictObject({
         path: RemoteControlZod.text(4_096),
         sessionId: RemoteControlZod.text(128).optional(),
         text: RemoteControlZod.text(SessionLimits.worktreeNotifyCharacters)
           .regex(/^[^\x00-\x1f\x7f\u2028\u2029]+$/, { error: 'text must be one line without control characters' })
           .optional(),
+        onPhases: z.array(z.enum(['review', 'waiting', 'blocked'] satisfies PlanWatchPhase[],
+          { error: 'phase must be review, waiting or blocked' })).max(3, { error: 'onPhases names at most 3 phases' }).optional(),
         clear: z.literal(true).optional(),
       }),
       run: async (body) => this.watch(body),
@@ -87,6 +90,7 @@ export class PlansOperations {
         title: RemoteControlZod.text(200),
         isolation: z.enum(['wt', 'wc'], { error: 'isolation must be wt or wc' }).optional(),
         caller: RemoteControlZod.text(128).optional(),
+        parentSessionId: RemoteControlZod.text(128).optional(),
         agent: z.enum(['claude', 'codex', 'antigravity'], { error: 'agent must be claude, codex or antigravity' }).optional(),
         model: RemoteControlZod.text(200).optional(),
         effort: RemoteControlZod.text(40).optional(),
@@ -116,12 +120,9 @@ export class PlansOperations {
         ? wtResultAnswer.value.results.filter((row) => row.tag === record.attemptId).sort((a, b) => a.at - b.at)
         : []
       const runs = sessionId === null ? [] : this.deps.commitRuns(sessionId)
-      const phase = PlansOperations.phaseOf(record, session, holds, wtResults)
-      const result = PlansOperations.resultOf(record, session, wtResults, runs)
-      const revisions = [...new Set([
-        ...wtResults.flatMap((row) => row.revisions.map((rev) => String(rev.revision))),
-        ...runs.flatMap((run) => run.revisions),
-      ])]
+      const phase = AttemptProjection.phaseOf(record, session, holds, wtResults)
+      const result = AttemptProjection.resultOf(record, session, wtResults, runs)
+      const revisions = AttemptProjection.revisionsOf(wtResults, runs)
       const afterCommitAction = [...runs].reverse().flatMap((run) => [...run.actions].reverse())
         .find((action) => action.kind === 'afterCommit.command')
       const afterCommit = afterCommitAction === undefined ? 'none' : PlansOperations.afterCommitStateOf(afterCommitAction.state)
@@ -150,9 +151,9 @@ export class PlansOperations {
         afterCommitDetail: afterCommitAction?.detail ?? null,
         tickets,
         trail: record.trail ?? null,
-        detail: PlansOperations.detailOf(phase, record, session, wtResults),
+        detail: AttemptProjection.detailOf(phase, record, session, wtResults),
         createdAt: record.createdAt,
-        settledAt: phase === 'settled' ? (record.completedAt ?? record.endedAt ?? wtResults.at(-1)?.at ?? record.goneObservedAt ?? null) : null,
+        settledAt: AttemptProjection.settledAtOf(phase, record, wtResults),
       })
     }
     const watch = this.deps.watches.get(file)
@@ -161,36 +162,50 @@ export class PlansOperations {
 
   private async watch(body: PlanWatchRequest): Promise<RemoteControlStepResult<PlanWatchAnswer>> {
     const clear = body.clear === true
-    if (clear && (body.sessionId !== undefined || body.text !== undefined))
-      return { ok: false, error: { code: 'invalid-request', detail: 'clear cannot be combined with sessionId or text' } }
+    if (clear && (body.sessionId !== undefined || body.text !== undefined || body.onPhases !== undefined))
+      return { ok: false, error: { code: 'invalid-request', detail: 'clear cannot be combined with sessionId, text or onPhases' } }
     if (!clear && (body.sessionId === undefined || body.text === undefined))
       return { ok: false, error: { code: 'invalid-request', detail: 'sessionId and text are required unless clear is true' } }
-    const file = await realpath(body.path).catch(() => resolve(body.path))
-    const projects = await this.deps.projects()
-    if (!projects.some((project) => PathCompare.isInside(project.projectPath, file)))
-      return RemoteControlOutcome.of<PlanWatchAnswer>({ ok: false, code: 'outside-catalog', detail: `${file} lies in no catalog project` })
     if (clear) {
+      const file = await realpath(body.path).catch(() => resolve(body.path))
+      const projects = await this.deps.projects()
+      if (!projects.some((project) => PathCompare.isInside(project.projectPath, file)))
+        return RemoteControlOutcome.of<PlanWatchAnswer>({ ok: false, code: 'outside-catalog', detail: `${file} lies in no catalog project` })
       const removed = this.deps.watches.clear(file)
       return { ok: true, value: { path: file, watch: null, replaced: removed === null ? null : this.replacedDto(removed) } }
     }
+    const file = await PlansOperations.realFile(body.path)
+    if (file === null)
+      return RemoteControlOutcome.of<PlanWatchAnswer>({ ok: false, code: 'not-a-file', detail: `${body.path} is no file` })
+    const projects = await this.deps.projects()
+    if (!projects.some((project) => PathCompare.isInside(project.projectPath, file)))
+      return RemoteControlOutcome.of<PlanWatchAnswer>({ ok: false, code: 'outside-catalog', detail: `${file} lies in no catalog project` })
     const target = this.deps.sessions().find((session) => session.sessionId === body.sessionId)
     if (target === undefined)
       return { ok: false, error: { code: 'invalid-request', detail: `Session ${body.sessionId} does not exist` } }
     if (target.kind !== 'agent')
       return { ok: false, error: { code: 'invalid-request', detail: `Session ${target.title} is not an agent session` } }
-    const { watch, replaced } = this.deps.watches.set(file, { sessionId: body.sessionId!, text: body.text! }, this.deps.watchSeen?.(file) ?? [])
+    const onPhases = body.onPhases === undefined ? [] : [...new Set(body.onPhases)]
+    const seenPhases = this.deps.watchPhases?.(file)
+      ?? Object.fromEntries(this.deps.attempts(file).map((row) => [row.record.attemptId, row.record.phase]))
+    const { watch, replaced } = this.deps.watches.set(
+      file,
+      { sessionId: body.sessionId!, text: body.text!, onPhases },
+      this.deps.watchSeen?.(file) ?? [],
+      seenPhases,
+    )
     return { ok: true, value: { path: file, watch: this.watchDto(watch), replaced: replaced === null ? null : this.replacedDto(replaced) } }
   }
 
+  private static async realFile(path: string): Promise<string | null> {
+    try {
+      const real = await realpath(path)
+      return (await stat(real)).isFile() ? real : null
+    } catch { return null }
+  }
+
   private watchDto(watch: PlanWatch): PlanWatchDto {
-    return {
-      sessionId: watch.sessionId,
-      title: this.sessionTitle(watch.sessionId),
-      text: watch.text,
-      since: watch.since,
-      pending: watch.events.filter((event) => event.state === 'pending').length,
-      expired: watch.events.filter((event) => event.state === 'expired').length,
-    }
+    return AttemptProjection.watchDtoOf(watch, this.deps.sessions())
   }
 
   private replacedDto(watch: PlanWatch): { sessionId: string; title: string | null } {
@@ -199,57 +214,6 @@ export class PlansOperations {
 
   private sessionTitle(sessionId: string): string | null {
     return this.deps.sessions().find((session) => session.sessionId === sessionId)?.title ?? null
-  }
-
-  private static phaseOf(record: AttemptRecord, session: SessionInfo | undefined, holds: boolean, wtResults: readonly WorktreeResultDto[]): PlanAttemptPhase {
-    if (!holds) return 'settled'
-    if (record.mode === 'wt' && session?.worktreeView?.phase === 'kept') return 'kept'
-    if (record.mode === 'wt' && (wtResults.at(-1)?.result === 'failed' || PlansOperations.finishFailedNeed(session?.svnAction?.needsKind ?? null)))
-      return 'finish-failed'
-    if (record.phase === 'pending') return 'starting'
-    if (record.phase === 'review'
-      || (record.mode === 'wt' && (session?.worktreeView?.phase === 'finishing' || session?.worktreeView?.phase === 'waiting'))) return 'review'
-    return 'working'
-  }
-
-  private static finishFailedNeed(need: SvnActionNeed | null): boolean {
-    if (need === null) return false
-    switch (need) {
-      case 'check-failed': case 'resolver-failed': case 'svn-failed': case 'partial':
-      case 'removal-blocked': case 'pinned-external': case 'locked': return true
-      case 'conflict': case 'incoming': case 'out-of-date': case 'review-cancelled':
-      case 'review-interrupted': case 'not-stopped': case 'worker-busy': return false
-      default: throw new Error(`Unknown SVN action need ${need satisfies never}`)
-    }
-  }
-
-  private static resultOf(record: AttemptRecord, session: SessionInfo | undefined, wtResults: readonly WorktreeResultDto[],
-    runs: readonly CommitActionRunRow[]): PlanAttemptResult | null {
-    if (record.mode === 'wt') {
-      if (wtResults.some((row) => row.result === 'committed')) return 'published'
-      for (let index = wtResults.length - 1; index >= 0; index -= 1) {
-        const kind = wtResults[index]!.result
-        switch (kind) {
-          case 'partial': case 'not-committed': case 'discarded': case 'nothing': case 'never-started': return kind
-          case 'kept': case 'failed': case 'committed': break
-          default: throw new Error(`Unknown worktree result ${kind satisfies never}`)
-        }
-      }
-      if (record.phase === 'completed') return 'published'
-      if (record.phase === 'ended') {
-        if (record.endedReason === 'never-created' || record.endedReason?.startsWith('create-refused:')) return 'never-started'
-        if (record.endedReason === 'discarded') return 'discarded'
-        if (record.endedReason === 'partial' || record.endedReason === 'not-committed') return record.endedReason
-      }
-      return null
-    } else if (record.mode === 'wc') {
-      if (record.phase === 'completed' || runs.some((run) => run.revisions.length > 0)
-        || record.outcome?.kind === 'closed' || record.outcome?.kind === 'published') return 'published'
-      if (record.phase === 'ended' || (record.phase === 'review'
-        && (record.attention === 'not-published' || session?.life === 'ended' || session?.life === 'lost')))
-        return record.startedAt === undefined ? 'never-started' : 'not-committed'
-      return null
-    } else throw new Error(`Unknown attempt mode ${record.mode satisfies never}`)
   }
 
   private static afterCommitStateOf(state: CommitActionRunState): PlanAttemptAfterCommit {
@@ -271,13 +235,5 @@ export class PlansOperations {
       case 'failed': case 'unknown-kind': return 'failed'
       default: throw new Error(`Unknown commit action state ${state satisfies never}`)
     }
-  }
-
-  private static detailOf(phase: PlanAttemptPhase, record: AttemptRecord, session: SessionInfo | undefined,
-    wtResults: readonly WorktreeResultDto[]): string | null {
-    if (phase === 'finish-failed') return session?.svnAction?.needs ?? wtResults.at(-1)?.lines.at(-1) ?? record.outcome?.detail ?? null
-    if (record.phase === 'blocked') return record.outcome?.detail ?? null
-    if (record.phase === 'ended') return record.endedReason ?? record.outcome?.detail ?? null
-    return record.attention ?? record.outcome?.detail ?? session?.svnAction?.needs ?? null
   }
 }

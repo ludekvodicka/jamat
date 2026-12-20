@@ -44,7 +44,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
 
     const session = valueOf(await client.manager.createSession({ kind: 'shell', directory: { mode: 'adHoc', path: directory }, worktree: { slug: 'fix' } }))
     const stored = storedRecord(context, session.sessionId)
-    const worktreePath = join(group, '.worktrees', 'fix')
+    const worktreePath = join(group, '.worktrees', '001-fix')
     expect(stored?.worktree).toMatchObject({ worktreePath, branch: `${url}/Group`, baseCommit: 'r1', repositoryRoot: group, kind: 'svn', cwdSubpath: 'Member/src' })
     await vi.waitFor(() => expect(storedRecord(context, session.sessionId)?.worktreeLifecycle?.journal).toContainEqual(expect.objectContaining({
       kind: 'checkout', targetRevision: 1, outcome: 'ok', args: ['--non-interactive', 'checkout', '--', `${url}/Group@1`, '.'],
@@ -1486,7 +1486,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const status = client.manager.debugStatus()
     const rows = new Map(status.runtimes.map((row) => [row.runtimeSessionId, row]))
     expect(rows.get(created.sessionId)).toMatchObject({
-      sessionTitle: 'A recorded session',
+      sessionTitle: '001 - A recorded session',
       orphan: false,
       alive: true,
     })

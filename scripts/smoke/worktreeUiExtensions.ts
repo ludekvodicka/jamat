@@ -8,6 +8,7 @@ import { ConfigIdentityStore } from '../../lib-orchestrator/shared/configIdentit
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths.js'
 import { WorktreeResultsStore } from '../../lib-orchestrator/worktrees/worktreeResults.js'
 import { ScriptLogStore } from '../../lib-orchestrator/sessionManager/worktreeSessionScripts.js'
+import { VersioningSettingsSection } from '../../app-orchestrator/app/versioning/versioningSettingsSection.js'
 import { RemoteUiScenarios, WorkspaceCdp } from './remoteUiScenarios.js'
 
 export class WorktreeUiExtensions {
@@ -24,6 +25,12 @@ export class WorktreeUiExtensions {
     }
     try {
       const source = await RemoteUiScenarios.seed(root, 'extensions')
+      // HiddenWindow runs unfocused with synthetic clicks that never reset AttentionQueue's 30 s idle timer;
+      // disable auto-switch so Scenario 2's open review cannot steal the active tab during Scenario 3.
+      assert(source.config.saveSection(VersioningSettingsSection.spec, {
+        ...source.config.readSection(VersioningSettingsSection.spec),
+        activateSessionOnCommit: false,
+      }).ok)
       const identity = ConfigIdentityStore.loadOrCreate(source.configDir, 'development').configIdentity
       process.env.JAMAT_V3_LOCAL_STATE_DIR = source.stateRoot
       const results = new WorktreeResultsStore(OrchestratorPaths.worktreeResultsDirectory(identity, 'development'), {
@@ -112,7 +119,7 @@ export class WorktreeUiExtensions {
         const point = await ui!.evaluate<{ x: number; y: number }>(`(() => { const e = document.querySelector('[data-session="${id}"] .jamat-sessions__row'); e.scrollIntoView({block:'nearest'}); const r=e.getBoundingClientRect(); return {x:r.x+r.width/2,y:r.y+r.height/2} })()`)
         await ui!.call('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
         await click(`[data-session="${id}"] button`, 'Finish…')
-        await click('.session-actions button', 'Commit & merge')
+        await click('.session-actions button', 'Finish')
       }
       const fixture = async (name: string, files: Record<string, string>) => {
         const directory = join(root, name), repository = join(directory, 'repository'), main = join(directory, 'main')
@@ -194,15 +201,15 @@ export class WorktreeUiExtensions {
         await run('svn', join(locked.tree, name), ['update', '--ignore-externals', '--accept', 'postpone'])
       }
       await finish(locked.id)
-      await click('.session-actions button', 'Check again')
+      await click('.session-actions button', 'Check conflicts')
       // Open conflicts show inline in Session actions, without a details toggle (r1595).
       const conflict = (path: string) => `Array.from(document.querySelectorAll('li.workflow__conflict')).find(e => e.querySelector('.workflow__conflict-path')?.textContent.trim() === ${JSON.stringify(path)})`
       await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`Boolean(${conflict('EA/limit.txt')}) && Boolean(${conflict('EB/limit.txt')})`), 'Both external conflicts visible')
       // Settled conflicts fold under `Show N fixed` below the open ones (r1595); unfold them to read a row's state.
       const stateOf = (path: string) => `(() => { const fixed = Array.from(document.querySelectorAll('.session-actions button')).find(e => e.getBoundingClientRect().height > 0 && /^Show \\d+ fixed/.test(e.textContent.trim())); if (fixed) fixed.click(); return (${conflict(path)})?.dataset.state })()`
-      const choose = async (path: string, label: string): Promise<void> => {
-        await ui!.evaluate(`(() => { const row=${conflict(path)}; const button=Array.from(row.querySelectorAll('button')).find(e=>e.textContent.trim()===${JSON.stringify(label)}&&!e.disabled); if(!button)throw new Error('No conflict choice'); button.click() })()`)
-      }
+      // ConflictList became status-only in r2159; settle through the control operation the UI and agents share.
+      const settle = async (path: string, option: 'take-incoming'): Promise<{ ok: boolean; error?: { code: string; detail: string } }> =>
+        ui!.bridge(`window.appClient.control.call('sessions.resolveConflict', ${JSON.stringify({ session: { kind: 'sessionId', sessionId: locked.id }, path, option, confirm: true })})`)
       const holders = new Map<string, { process: ChildProcess; closed: Promise<void> }>()
       for (const name of ['EA', 'EB']) {
         const process = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
@@ -215,14 +222,13 @@ export class WorktreeUiExtensions {
           process.once('error', (error) => { clearTimeout(timer); reject(error) })
           process.stdout!.on('data', (bytes) => { if (String(bytes).includes('HELD')) { clearTimeout(timer); resolve() } })
         })
-        await choose(`${name}/limit.txt`, 'Take incoming')
-        await choose(`${name}/limit.txt`, 'Take incoming?')
+        const settled = await settle(`${name}/limit.txt`, 'take-incoming')
+        assert(!settled.ok, `${name} settlement unexpectedly succeeded while limit.txt.mine was held: ${JSON.stringify(settled)}`)
         await RemoteUiScenarios.until(async () => (await run('svn', join(locked.tree, name), ['status', '--xml'])).includes('wc-locked="true"'), `${name} native write queue remains locked`)
-        await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`(${conflict(`${name}/limit.txt`)})?.innerText.includes('Settle failed:')`), `${name} settlement returned its held-file result`)
       }
       await writeFile(join(locked.tree, 'EA/limit.txt'), '25\n')
       holders.get('EA')!.process.stdin!.end('\n'); await holders.get('EA')!.closed
-      await click('.session-actions button', 'Check again')
+      await click('.session-actions button', 'Check conflicts')
       await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`${stateOf('EA/limit.txt')} === 'settled' && ${stateOf('EB/limit.txt')} !== 'settled'`), 'First root settles independently')
       assert.equal(await readFile(join(locked.tree, 'EA/limit.txt'), 'utf8'), '25\n')
       await screenshot('one-root-held')
@@ -235,7 +241,7 @@ export class WorktreeUiExtensions {
       assert.equal(await readFile(join(locked.tree, 'EA/limit.txt'), 'utf8'), '25\n')
       await writeFile(join(locked.tree, 'EB/limit.txt'), '35\n')
       holders.get('EB')!.process.stdin!.end('\n'); await holders.get('EB')!.closed
-      await click('.session-actions button', 'Check again')
+      await click('.session-actions button', 'Check conflicts')
       await RemoteUiScenarios.until(async () => ui!.evaluate<boolean>(`${stateOf('EA/limit.txt')} === 'settled' && ${stateOf('EB/limit.txt')} === 'settled'`), 'Both roots settled after restart')
       for (const [name, expected] of [['EA', '25\n'], ['EB', '35\n']]) {
         assert.equal(await readFile(join(locked.tree, name, 'limit.txt'), 'utf8'), expected)

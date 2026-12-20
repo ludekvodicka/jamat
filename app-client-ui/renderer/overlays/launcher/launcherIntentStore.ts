@@ -31,6 +31,20 @@ export interface LauncherPrefill {
    * context and reads what was done there.
    */
   reference?: LauncherReferencePrefill
+  /** The account the clicked session runs on; the card keeps it while that account is still offered. */
+  accountId?: string
+  /**
+   * Where the clicked session runs when that is a worktree: the directory a second session may
+   * start in, preselected on the Isolation row. Local cards only.
+   */
+  worktreePath?: string
+  /** The session the new one is linked under in the tree (`subsession`). Local cards only. */
+  parent?: LauncherParentPrefill
+}
+
+export interface LauncherParentPrefill {
+  sessionId: string
+  title: string
 }
 
 export interface LauncherReferencePrefill {

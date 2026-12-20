@@ -2,6 +2,13 @@ import { z } from 'zod'
 import { worktreeRepositoryReviewSchema } from '../sessionManager/worktreeReviewSchema'
 
 const literal = z.string().min(1).max(32_768)
+export const versioningDraftIdentitySchema = z.strictObject({
+  worktree: literal,
+  attempt: literal,
+  base: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  fingerprint: literal,
+  repositories: z.array(z.strictObject({ mount: z.string().max(32_768), repository: literal })).max(1024),
+})
 const phase = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('editing') }).strict(),
   z.object({ kind: z.literal('cancelled') }).strict(),
@@ -26,8 +33,12 @@ export const versioningReviewSchema = z.object({
   externalReview: z.enum(['running', 'closed']).optional(), externalDiffAvailable: z.boolean().optional(),
   published: z.array(z.strictObject({ scopeRoot: literal, revision: literal, paths: z.array(literal).max(65_536).optional(), omittedPaths: z.array(literal).max(65_536).optional() })).max(4_096).optional(),
   epoch: literal.optional(), selection: z.object({ paths: z.array(literal).max(5_000), snapshotId: literal }).strict().optional(),
+  identity: versioningDraftIdentitySchema.optional(),
+  stale: z.literal(true).optional(),
+  proposalReason: z.string().max(4_096).optional(),
+  changedBy: z.record(z.string(), z.enum(['helper', 'merger'])).optional(),
 }).strict()
 
 export const decisionResult = z.union([z.object({ ok: z.literal(true), revision: z.string().max(32_768), reviewId: z.string().min(1).max(256).optional() }).strict(),
-  z.object({ ok: z.literal(false), code: z.enum(['unknown-draft', 'busy', 'stale', 'no-targets', 'invalid-target', 'external-target', 'message-too-long', 'vcs-failed', 'forbidden', 'conflict', 'uncertain']), detail: z.string().max(8_388_608), reloadRequired: z.literal(true).optional(),
+  z.object({ ok: z.literal(false), code: z.enum(['unknown-draft', 'busy', 'stale', 'review-stale', 'no-targets', 'invalid-target', 'external-target', 'message-too-long', 'vcs-failed', 'forbidden', 'conflict', 'uncertain']), detail: z.string().max(8_388_608), reloadRequired: z.literal(true).optional(),
     setup: z.strictObject({ commands: z.array(z.string()).max(256), hash: literal }).optional(), working: z.literal(true).optional() }).strict()])

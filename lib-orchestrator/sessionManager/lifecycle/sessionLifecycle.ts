@@ -10,9 +10,11 @@ import type { AccountBroker } from '../../agentAccounts/accountBroker'
 import type { AgentTaskTerminalResume } from '../../agentTasks/agentTasks'
 import type { AgentTaskAgentId, AgentTaskBackgroundSpec, AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
+import { ProviderTranscriptView } from '../../projectManager/providerTranscriptView'
+import { AntigravityConfigHome } from '../../shared/antigravityConfigHome'
 
 import type {
   RuntimeLaunchSpec,
@@ -80,6 +82,7 @@ import type {
   SessionDetailsUpdate,
   SessionHistoryOpenSpec,
   SessionHistoryReference,
+  SessionParentKind,
   SessionScriptRequest,
   SessionScriptStart,
   SessionTitleParts,
@@ -131,6 +134,14 @@ export interface SessionNumbersPort {
   allocate(projectPath: string, records: readonly SessionRecord[]): Promise<string | null>
   /** The highest number this project has already spent, which is what a title may claim. */
   highestIssued(projectPath: string, records: readonly SessionRecord[]): Promise<number>
+  /** Whether an ad-hoc directory counts its own sessions: true only when no catalog project holds it. */
+  countsAdHoc(path: string): boolean
+}
+
+/** Whose count numbers a session. The scopes differ in what digits typed into a title mean. */
+interface SessionCounter {
+  scope: 'project' | 'adHoc'
+  directory: string
 }
 
 /**
@@ -218,7 +229,7 @@ export interface SessionLifecycleDeps {
 }
 
 /** The internal marks, where the hand-off terminal of an agent task may lack a run link: its consumer named none. */
-type SessionLaunchMarks = Omit<SessionInternalMarks, 'scriptOf'> & Partial<Pick<SessionInternalMarks, 'scriptOf'>>
+type SessionLaunchMarks = Omit<SessionInternalMarks, 'scriptOf' | 'sessionId'> & Partial<Pick<SessionInternalMarks, 'scriptOf' | 'sessionId'>>
 
 /** A worktree a session can no longer be started in, and where its work went. */
 interface GoneWorktree {
@@ -413,9 +424,9 @@ export class SessionLifecycle {
       records: this.records,
       runs: this.runs,
       startRun: (spec, runId) => this.startRun(spec, runId),
+      startWaitHelper: (request) => this.startWaitHelper(request),
       taskChoice: () => this.taskChoice(),
       taskRunOf: (runId) => this.taskRunOf(runId),
-      helperTasksOf: (parentId) => WorktreeAgentTasks.helpersOf(this.agentTasks(), parentId),
       stopRun: async (runId, manuallyStopped) => await this.cancelTaskRun(runId) ?? this.scripts.confirmStopped(runId, manuallyStopped),
       stopRefusal: (runId) => this.scripts.stopRefusalOf(runId),
       checks: this.finishScripts,
@@ -498,8 +509,29 @@ export class SessionLifecycle {
       capabilitiesOf: (agentId) => tasks?.capabilitiesOf(agentId) ?? null,
       effortFor: (agentId) => this.effortFor(agentId),
       yoloFor: (agentId) => this.yoloFor(agentId),
+      hasConversation: (input) => this.hasConversation(input),
       fallbacks: () => this.taskFallbacks(),
     }
+  }
+
+  /** Whether a conversation id has a stored transcript or database on disk that a fork can read (#109). */
+  private async hasConversation(input: { agentId: AgentTaskAgentId; accountId: string; cwd: string; nativeSessionId: string }): Promise<boolean> {
+    if (input.agentId === 'claude') {
+      const claudeHome = this.accounts?.homeOf?.('claude', input.accountId)
+      return await new ProviderTranscriptView({ claudeHome }).resolve({
+        agentId: 'claude', cwd: input.cwd, nativeSessionId: input.nativeSessionId,
+      }) !== null
+    } else if (input.agentId === 'codex') {
+      const codexHome = this.accounts?.homeOf?.('codex', input.accountId)
+      return await new ProviderTranscriptView({ codexHome }).resolve({
+        agentId: 'codex', cwd: input.cwd, nativeSessionId: input.nativeSessionId,
+      }) !== null
+    } else if (input.agentId === 'antigravity') {
+      if (existsSync(AntigravityConfigHome.conversationDbFile(undefined, input.nativeSessionId))) return true
+      return await new ProviderTranscriptView().resolve({
+        agentId: 'antigravity', cwd: input.cwd, nativeSessionId: input.nativeSessionId,
+      }) !== null
+    } else throw new Error(`Unknown agent id: ${JSON.stringify(input.agentId satisfies never)}`)
   }
 
   /**
@@ -676,7 +708,8 @@ export class SessionLifecycle {
       const cwd = LaunchPlanner.cwdOf(record)
       const claudeSettingsFile = agentId === 'claude' && !record.agent?.oneShot
         ? this.claudeStatusLine.settingsFileFor(cwd,
-          launchId === undefined ? undefined : { sessionId: record.sessionId, launchId }) ?? undefined
+          launchId === undefined ? undefined : { sessionId: record.sessionId, launchId },
+          record.agent?.writeRoot === undefined ? undefined : { writeRoot: record.agent.writeRoot }) ?? undefined
         : agentId === 'antigravity'
           ? this.antigravityStatusLine?.settingsFileFor(
             record.agent?.oneShot || launchId === undefined ? undefined : { sessionId: record.sessionId, launchId },
@@ -688,7 +721,8 @@ export class SessionLifecycle {
           : undefined
       const claudeAddDirs = this.claudeAddDirsOf(record, parent)
       const taskTools = this.taskToolsOf(record)
-      const effective = { ...options, yolo, model, effort, claudeAddDirs, claudeSettingsFile, jamatCli: this.agentCli(), workerCli: this.workerCli(record),
+      const effective = { ...options, yolo, model, effort, claudeAddDirs, claudeSettingsFile,
+        jamatCli: this.agentCli(), workerCli: this.workerCli(record),
         ...taskTools === undefined ? {} : { taskTools } }
       return LaunchPlanner.plan(record, { ...effective,
         codexBridge: (native, args) => this.codexSessions.launch(record, native, args, effective),
@@ -865,6 +899,60 @@ export class SessionLifecycle {
       if (landed && target.holds) await this.svnActions.foreignCommit(sessionId, target.entries)
     }
     return latched ? OperationOutcomes.latched() : { ok: true, value: undefined }
+  }
+
+  /**
+   * Launches a visible Solve-with-agent helper terminal as a `worker` child of the waiting session
+   * in `request.cwd`, with the person's ordinary agent settings and the SVN write shim. Forks the
+   * worker's conversation when the agent supports it and the conversation exists on disk; otherwise
+   * starts a new conversation without changing the worker's conversation.
+   */
+  async startWaitHelper(request: { parentSessionId: string; cwd: string; writeRoot?: string; title: string; prompt: string }): Promise<SessionsOpResult<{ sessionId: string; title: string }>> {
+    const parent = this.records.get(request.parentSessionId)
+    if (parent === null) return OperationOutcomes.notFound(request.parentSessionId)
+    const agent = await this.waitHelperAgentOf(parent, request.cwd, request.prompt)
+    const spec: SessionCreateSpec = {
+      kind: 'agent',
+      directory: { mode: 'adHoc', path: request.cwd },
+      title: request.title,
+      parent: { sessionId: parent.sessionId, kind: 'worker' },
+      agent,
+    }
+    const created = await this.createWith(spec, {
+      titleFinal: true,
+      ...request.writeRoot === undefined ? {} : { marks: { writeRoot: request.writeRoot } },
+    })
+    if (!created.ok) return created
+    const title = this.records.get(created.value.sessionId)?.title ?? request.title
+    return { ok: true, value: { sessionId: created.value.sessionId, title } }
+  }
+
+  private async waitHelperAgentOf(parent: SessionRecord, cwd: string, prompt: string): Promise<NonNullable<SessionCreateSpec['agent']>> {
+    const parentAgent = parent.kind === 'agent' ? parent.agent : undefined
+    if (parentAgent !== undefined) {
+      const agentId = parentAgent.agentId
+      const accountId = parentAgent.accountId ?? 'main'
+      const nativeId = parentAgent.nativeSessionId
+      const sameCwd = PathCompare.comparable(LaunchPlanner.cwdOf(parent)) === PathCompare.comparable(cwd)
+      const confirmed = AgentPresets.identityConfirmed(parentAgent)
+      const canFork = nativeId !== undefined && nativeId.trim() !== '' && sameCwd && confirmed
+        && await this.hasConversation({ agentId, accountId, cwd, nativeSessionId: nativeId })
+      if (canFork) {
+        if (AgentPresets.forksInCli(agentId))
+          return { agentId, accountId, mode: 'fork', forkParentId: nativeId, initialPrompt: prompt }
+        const tasks = this.agentTasks()
+        if (tasks !== null) {
+          const forked = await tasks.forkStored(agentId, { nativeSessionId: nativeId, cwd })
+          if (forked.ok)
+            return { agentId, accountId, mode: 'resume', nativeSessionId: forked.nativeSessionId, forkParentId: nativeId, initialPrompt: prompt }
+          this.report(`Session ${parent.sessionId}: Fix with helper could not fork ${agentId} conversation ${nativeId} (${forked.detail}); starting a new conversation`)
+        }
+      }
+      return { agentId, accountId, mode: 'new', initialPrompt: prompt }
+    }
+    const fallbacks = await this.taskFallbacks()
+    const chosen = fallbacks[0] ?? { agentId: 'claude' as const, accountId: 'main' }
+    return { agentId: chosen.agentId, accountId: chosen.accountId, mode: 'new', initialPrompt: prompt }
   }
 
   /** One receipt per scope, in commit order; a path belongs to the deepest scope that holds it. */
@@ -1122,7 +1210,8 @@ export class SessionLifecycle {
     const placed = await this.placeWorktree(spec)
     if (!placed.ok) return { ok: false, code: placed.code, detail: placed.detail }
     const placement = placed.value
-    const counted = SessionLifecycle.countedProjectOf(spec, placement)
+    // A terminal Jamat opens for itself (an account login, an agent task's hand-off) keeps its title.
+    const counted = this.counterOf(spec, placement, options?.marks === undefined && options?.command === undefined)
     // Before the worktree for the same reason as the agreement below: a refused create leaves
     // nothing behind, neither a checkout nor a number.
     const claim = await this.numberClaimProblem(spec, counted)
@@ -1155,6 +1244,7 @@ export class SessionLifecycle {
       if (setupProject === null) throw new Error(`Session ${sessionId}: a worktree was placed with no project to set it up from`)
       const checkout = provision.value?.checkout ?? null
       const plan = await this.setupFlow.beforePlanFor(setupProject, facts.repositoryRoot, facts.worktreePath, SetupFlow.setupScopeOf(facts), checkout === null)
+      for (const notice of plan.diagnostics ?? []) this.report(`Session ${sessionId}: ${notice}`)
       record.worktree = SetupFlow.withSetupVariables(record.worktree!, plan)
       const lead = checkout === null ? [] : [ScriptChain.processStepOf('svn', 'checkout', checkout)]
       if (plan.kind === 'run') {
@@ -1180,7 +1270,11 @@ export class SessionLifecycle {
     const agentArgs = record.agent ? AgentPresets.replayArgs(record.agent, this.agentCli()) : undefined
     let launch: RuntimeLaunchSpec
     try { launch = await this.plannedLaunch(record, 'create', { agentArgs }, options?.prepareAccount) }
-    catch (error) { return { ok: false, code: 'invalid-spec', detail: `Account launch failed: ${ErrorText.of(error)}`, recordedSessionId: sessionId } }
+    catch (error) {
+      const detail = ErrorText.of(error)
+      await this.endRefused(record, detail)
+      return { ok: false, code: 'invalid-spec', detail: `Launch failed: ${detail}`, recordedSessionId: sessionId }
+    }
     const created = await this.host.runtimeCreate({
       operationId,
       runtimeSessionId: sessionId,
@@ -1469,7 +1563,11 @@ export class SessionLifecycle {
     const pending = this.records.get(sessionId)!
     let launch: RuntimeLaunchSpec
     try { launch = await this.plannedLaunch(pending, 'reopen') }
-    catch (error) { return { ok: false, code: 'invalid-spec', detail: `Account launch failed: ${ErrorText.of(error)}` } }
+    catch (error) {
+      const detail = ErrorText.of(error)
+      await this.endRefused(pending, detail)
+      return { ok: false, code: 'invalid-spec', detail: `Launch failed: ${detail}` }
+    }
     let result: HostCallResult<RuntimeResult>
     if (route.kind === 'replace')
       result = await this.host.runtimeReplace({ target: route.target, operationId, launch })
@@ -1762,18 +1860,14 @@ export class SessionLifecycle {
       agent = { agentId, mode: 'resume', nativeSessionId: forked.nativeSessionId, forkParentId: parentId }
     }
     else agent = { agentId, mode: 'fork', forkParentId: parentId }
-    let title: string
-    if (directory.mode === 'project') {
-      const token = await this.numbers.allocate(
-        directory.projectPath,
-        this.records.list(),
+    const counted = this.counterOf({ directory }, null)
+    const title = counted === null
+      ? unnumberedTitle
+      : SessionTitle.composeFork(
+        parentTitle.number,
+        await this.numbers.allocate(counted.directory, this.records.list()),
+        parentTitle.name,
       )
-      title = SessionTitle.composeFork(parentTitle.number, token, parentTitle.name)
-    }
-    else if (directory.mode === 'adHoc' || directory.mode === 'default')
-      title = unnumberedTitle
-    else
-      throw new Error(`Unknown session directory: ${JSON.stringify(directory)}`)
     return this.createComposed({
       kind: 'agent',
       directory,
@@ -1834,6 +1928,56 @@ export class SessionLifecycle {
       const next = { ...current }
       if (state === null) delete next.automationState
       else next.automationState = state
+      return next
+    })) return OperationOutcomes.latched()
+    return { ok: true, value: { changed: true } }
+  }
+
+  /**
+   * Set, change or clear a session's parent link after creation; `null` clears it.
+   * Refuses script runs (as child or parent), self-parenting, parents missing from this computer,
+   * and links that would form a cycle. A repeated write changes nothing and announces nothing.
+   */
+  async setParent(
+    sessionId: string,
+    parent: { sessionId: string; kind: SessionParentKind } | null,
+  ): Promise<SessionsOpResult<{ changed: boolean }>> {
+    if (parent !== null) {
+      const problem = SessionLifecycle.parentProblem(parent)
+      if (problem !== null) return { ok: false, code: 'invalid-spec', detail: problem }
+    }
+    const record = this.records.get(sessionId)
+    if (!record) return OperationOutcomes.notFound(sessionId)
+    if (record.scriptOf !== undefined)
+      return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} is a script run and cannot change its parent` }
+    if (parent !== null) {
+      if (parent.sessionId === sessionId)
+        return { ok: false, code: 'invalid-spec', detail: `Session ${sessionId} cannot be its own parent` }
+      const target = this.records.get(parent.sessionId)
+      if (target === null)
+        return { ok: false, code: 'invalid-spec', detail: `The parent names session ${parent.sessionId}, which this computer does not have` }
+      if (target.scriptOf !== undefined)
+        return { ok: false, code: 'invalid-spec', detail: `Session ${parent.sessionId} is a script run and cannot be a parent` }
+      const visited = new Set<string>()
+      for (let cursor: SessionRecord | null = target; cursor !== null && !visited.has(cursor.sessionId);) {
+        if (cursor.sessionId === sessionId)
+          return {
+            ok: false,
+            code: 'invalid-spec',
+            detail: `Session ${parent.sessionId} is a descendant of session ${sessionId}; a parent link cannot form a cycle`,
+          }
+        visited.add(cursor.sessionId)
+        cursor = cursor.parent === undefined ? null : this.records.get(cursor.parent.sessionId)
+      }
+      if (record.parent?.sessionId === parent.sessionId && record.parent.kind === parent.kind)
+        return { ok: true, value: { changed: false } }
+    } else if (record.parent === undefined)
+      return { ok: true, value: { changed: false } }
+    if (this.records.latched) return OperationOutcomes.latched()
+    if (!await this.records.update(sessionId, (current) => {
+      const next = { ...current }
+      if (parent === null) delete next.parent
+      else next.parent = { sessionId: parent.sessionId, kind: parent.kind }
       return next
     })) return OperationOutcomes.latched()
     return { ok: true, value: { changed: true } }
@@ -2329,7 +2473,10 @@ export class SessionLifecycle {
       : undefined
     let launch: RuntimeLaunchSpec
     try { launch = await this.plannedLaunch(record, change.operation, { agentArgs }) }
-    catch { return null }
+    catch (error) {
+      await this.endRefused(record, ErrorText.of(error))
+      return null
+    }
     const created = await this.host.runtimeCreate({
       operationId: change.operationId,
       runtimeSessionId: change.sessionId,
@@ -2421,14 +2568,23 @@ export class SessionLifecycle {
    * its preview from this rather than guessing the owner.
    */
   async worktreePlacementOf(directory: SessionWorktreeDirectory):
-    Promise<SessionsOpResult<Omit<SessionWorktreePreview, 'token'> & { countedProject: string | null }>> {
+    Promise<SessionsOpResult<Omit<SessionWorktreePreview, 'token'> & { countedDirectory: string | null }>> {
     const spec = { directory, worktree: { slug: '' } }
     const placed = await this.placeWorktree(spec)
     if (!placed.ok) return { ok: false, code: placed.code, detail: placed.detail }
     const placement = placed.value
     if (placement === null) throw new Error('A worktree spec placed no worktree')
-    return { ok: true, value: { kind: placement.kind, ownerDir: placement.ownerDir, owner: SessionLifecycle.ownerOf(placement),
-      countedProject: SessionLifecycle.countedProjectOf(spec, placement) } }
+    const start = placement.kind === 'svn' ? await this.worktrees.previewStart?.(placement.ownerDir) : undefined
+    return {
+      ok: true,
+      value: {
+        kind: placement.kind,
+        ownerDir: placement.ownerDir,
+        owner: SessionLifecycle.ownerOf(placement),
+        ...start === undefined ? {} : { start },
+        countedDirectory: this.counterOf(spec, placement)?.directory ?? null,
+      },
+    }
   }
 
   /** A product shares its worktree among its members; otherwise its catalog project owns it, else the directory itself. */
@@ -2452,12 +2608,24 @@ export class SessionLifecycle {
   }
 
   /**
-   * The project whose counter numbers the session: the catalog project it was opened on, or for a
-   * worktree of an ad-hoc directory the catalog project that holds it. Null counts nothing.
+   * The counter that numbers the session: the catalog project it was opened on, for a worktree of an
+   * ad-hoc directory the catalog project that holds it, else the ad-hoc directory itself when it lies
+   * outside the catalog. An ad-hoc directory inside a catalog project without a worktree counts
+   * nothing: a count of its own would repeat the numbers of the project the tree draws it under.
    */
-  private static countedProjectOf(spec: Pick<SessionCreateSpec, 'directory'>, placement: WorktreePlacement | null): string | null {
-    if (spec.directory.mode === 'project') return spec.directory.projectPath
-    return placement?.catalogProject ?? null
+  private counterOf(
+    spec: Pick<SessionCreateSpec, 'directory'>,
+    placement: WorktreePlacement | null,
+    adHocCounts = true,
+  ): SessionCounter | null {
+    const directory = spec.directory
+    if (directory.mode === 'project') return { scope: 'project', directory: directory.projectPath }
+    const holder = placement?.catalogProject ?? null
+    if (holder !== null) return { scope: 'project', directory: holder }
+    if (directory.mode === 'adHoc')
+      return adHocCounts && this.numbers.countsAdHoc(directory.path) ? { scope: 'adHoc', directory: directory.path } : null
+    else if (directory.mode === 'default') return null
+    else throw new Error(`Unknown session directory: ${JSON.stringify(directory satisfies never)}`)
   }
 
   /**
@@ -2465,19 +2633,25 @@ export class SessionLifecycle {
    * with a caller-supplied reference id (`i34`, `F1-9`) in the fork slot (`218-i34`, `148-F1-9`).
    *
    * Asked after every refusal that reads the spec and the project alone, and before the worktree is
-   * cut, whose folder carries it. Inside a catalog project, a reference id still allocates the
-   * project's next session number so the session keeps both identities (`218-i34`, `148-F1-9`);
-   * outside one (`counted === null`, or when the counter cannot answer), the reference id stands
+   * cut, whose folder carries it. With a counter, a reference id still allocates the next session
+   * number so the session keeps both identities (`218-i34`, `148-F1-9`);
+   * without one (`counted === null`, or when the counter cannot answer), the reference id stands
    * alone (`i34`, `F1-9`). Without a reference id, a title that already carries an allocated
    * `sessionNumber` is left alone so the launcher's pre-allocated number is not spent twice; a
    * title merely starting with a reference-shaped word (`F1 ...`) still allocates the project
    * number so catalog sessions never lose their sequential index.
+   *
+   * An ad-hoc title keeps its digits only when its directory has spent that number; digits above the
+   * count are part of the name (`001 - 2026 plan`), because nothing allocates one ahead of the create.
    */
-  private async numberFor(spec: SessionCreateSpec, counted: string | null): Promise<string | null> {
+  private async numberFor(spec: SessionCreateSpec, counted: SessionCounter | null): Promise<string | null> {
     const reference = spec.number ?? null
     if (counted === null) return reference
-    if (reference === null && SessionTitle.partsOf(spec.title?.trim() ?? '').sessionNumber !== null) return null
-    const allocated = await this.numbers.allocate(counted, this.records.list())
+    const carried = SessionTitle.allocatedNumberOf(spec.title?.trim() ?? '')
+    if (reference === null && carried !== null
+      && (counted.scope === 'project' || carried <= await this.numbers.highestIssued(counted.directory, this.records.list())))
+      return null
+    const allocated = await this.numbers.allocate(counted.directory, this.records.list())
     return SessionTitle.composeNumber(allocated, reference)
   }
 
@@ -2499,15 +2673,15 @@ export class SessionLifecycle {
    * caller that typed digits, which is the caller the sentence is for - the one `setDetails` already
    * refuses a rename with, for the same reason on the other side of the record's life.
    *
-   * Only a catalog project is asked, because only a project has a count: the seed ignores every
-   * other binding, and a fork into an ad-hoc directory deliberately keeps the number of the session
-   * it came out of. A worktree of an ad-hoc directory is counted by the catalog project holding it.
+   * Only a catalog project is asked. In an ad-hoc directory such a title is a name and gets a number
+   * in front (`numberFor`), so it cannot move the count. A worktree of an ad-hoc directory is counted
+   * by the catalog project holding it.
    */
-  private async numberClaimProblem(spec: SessionCreateSpec, counted: string | null): Promise<string | null> {
-    if (counted === null) return null
+  private async numberClaimProblem(spec: SessionCreateSpec, counted: SessionCounter | null): Promise<string | null> {
+    if (counted?.scope !== 'project') return null
     const claimed = SessionTitle.allocatedNumberOf(spec.title?.trim() ?? '')
     if (claimed === null) return null
-    const issued = await this.numbers.highestIssued(counted, this.records.list())
+    const issued = await this.numbers.highestIssued(counted.directory, this.records.list())
     if (claimed <= issued) return null
     return 'A title must not begin like a session number'
   }
@@ -2588,6 +2762,7 @@ export class SessionLifecycle {
     if (agent.effort) stored.effort = agent.effort
     if (marks?.oneShot) stored.oneShot = marks.oneShot
     if (marks?.permission !== undefined) stored.permission = marks.permission
+    if (marks?.writeRoot !== undefined) stored.writeRoot = marks.writeRoot
     return stored
   }
 
@@ -2730,7 +2905,7 @@ export class SessionLifecycle {
     if (parent === undefined) return null
     if (!parent || typeof parent !== 'object' || !SessionLifecycle.filled(parent.sessionId))
       return 'a parent needs the id of the session that starts this one'
-    if (parent.kind !== 'worktree' && parent.kind !== 'ticket' && parent.kind !== 'worker')
+    if (parent.kind !== 'worktree' && parent.kind !== 'ticket' && parent.kind !== 'worker' && parent.kind !== 'subsession')
       return `unknown parent kind ${JSON.stringify(parent.kind)}`
     return null
   }
@@ -2749,8 +2924,8 @@ export class SessionLifecycle {
     if (!SessionTitle.isCustomNumber(spec.number))
       return `${JSON.stringify(spec.number)} is not a custom session number: one to three letters `
         + 'then up to six digits, optionally followed by a hyphenated sub-unit (1-2 digits and up '
-        + 'to 2 letters), such as "i34" or "F1-9", or a dated source id such as "p261208-003e", '
-        + '"p261208-003e.T2" or "t261208-002e". A number of digits alone is the project\'s to '
+        + 'to 2 letters), such as "i34" or "F1-9", or a plan or task id such as "011e", '
+        + '"011e.H1" or "011e.U3". A number of digits alone is the project\'s to '
         + 'hand out, and a title may claim one the project has already issued'
     // Both say what the prefix is, and the title wins wherever it is parsed back. Refused rather
     // than ordered, because a caller holding two answers has not decided which one it meant.

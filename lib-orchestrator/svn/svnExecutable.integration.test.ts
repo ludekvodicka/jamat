@@ -62,6 +62,17 @@ describe('lib-orchestrator/svn/svnExecutable', () => {
     })
   })
 
+  it.runIf(process.platform === 'win32')('skips Jamat own svn-shim directory on PATH to find real svn.exe behind it', async () => {
+    const shim = await mkdtemp(join(tmpdir(), 'jamat-v3-svn-own-shim-'))
+    const bin = await mkdtemp(join(tmpdir(), 'jamat-v3-svn-real-bin-'))
+    roots.push(shim, bin)
+    await writeFile(join(shim, 'svn-shim.cjs'), '// shim\n', 'utf8')
+    await writeFile(join(shim, 'svn.cmd'), '@echo off\r\n', 'utf8')
+    await writeFile(join(bin, 'svn.exe'), 'not-a-pe', 'utf8')
+    const resolved = SvnExecutable.resolve({ PATH: `${shim};${bin}`, PATHEXT: '.COM;.EXE;.BAT;.CMD' })
+    expect(resolved.command).toBe(join(bin, 'svn.exe'))
+  })
+
   // Jamat worktree shells prepend a .cmd svn-shim on PATH; SvnExecutable intentionally declines to
   // copy/strip a .cmd wrapper, so the live process.env UTF-8 manifest check runs outside a worktree.
   it.runIf(process.platform === 'win32' && !process.env.JAMAT_V3_SVN_SHIM_WORKTREE)(

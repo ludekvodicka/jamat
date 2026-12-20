@@ -1,5 +1,5 @@
 import type { AgentTaskInfo } from '../../../lib-orchestrator/agentTasks/agentTasksApi.types'
-import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type { SessionInfo, SessionsSnapshot, WorktreeCardChip } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import type { TabRequestPort } from '../../../lib-orchestrator/shared/tabRequestPort.types'
 import { FinishAttention } from '../sessions/finishAttention'
 import type { AttentionItem, AttentionSource } from './attentionSource.types'
@@ -42,6 +42,7 @@ export class MergeAttentionSource implements AttentionSource {
         continue
       }
       if (MergeAttentionSource.hasWaitingMergeAction(session)) {
+        const chip = MergeAttentionSource.chipOf(session)
         items.push({
           key: `merge:${session.sessionId}:actions`,
           kind: 'merge-wait',
@@ -49,6 +50,7 @@ export class MergeAttentionSource implements AttentionSource {
           panelId: this.panelIdOf(session.sessionId),
           title: session.tabTitle,
           endsByPersonOnly: true,
+          ...chip === undefined ? {} : { chip },
           show: () => this.ports.openWorkflow(session.sessionId, session.tabTitle),
         })
       }
@@ -70,6 +72,7 @@ export class MergeAttentionSource implements AttentionSource {
           show: () => this.ports.showSession(merger.sessionId, merger.tabTitle),
         }
     }
+    const chip = MergeAttentionSource.chipOf(session)
     return {
       key: `merge:${session.sessionId}:${finishKey}`,
       kind: 'merge-wait',
@@ -77,6 +80,7 @@ export class MergeAttentionSource implements AttentionSource {
       panelId: this.panelIdOf(session.sessionId),
       title: session.tabTitle,
       endsByPersonOnly: true,
+      ...chip === undefined ? {} : { chip },
       show: () => this.ports.openWorkflow(session.sessionId, session.tabTitle),
     }
   }
@@ -114,6 +118,13 @@ export class MergeAttentionSource implements AttentionSource {
 
   private panelIdOf(sessionId: string): string | null {
     return this.ports.tabs.panelsOfSession(sessionId)[0]?.panel.panelId ?? null
+  }
+
+  private static chipOf(session: SessionInfo): WorktreeCardChip | undefined {
+    const open = (session.actions?.sections ?? []).filter((section) => section.open).reverse()
+    const waiting = open.find((section) => section.card?.who === 'you')
+      ?? open.find((section) => section.card !== undefined)
+    return waiting?.card?.chip ?? session.workflow?.card?.chip
   }
 
   private static hasWaitingMergeAction(session: SessionInfo): boolean {

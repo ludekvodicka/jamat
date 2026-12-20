@@ -350,4 +350,29 @@ describe("app-client-ui/renderer/workflow/workflowPane", () =>
     act(() => { vi.advanceTimersByTime(1_000) })
     expect(running()).toBe("6 s")
   })
+
+  it("ignores a second quick press on Solve with agent while the helper terminal starts and shows progress", async () =>
+  {
+    let settle!: (answer: { kind: "done" }) => void
+    const press = vi.fn<WorkflowPorts["press"]>(() => new Promise((resolve) => { settle = resolve }))
+    const waiting = workflowOf({
+      rounds: [{ title: "Finish", steps: [step("1:check:tests", "tests", "waits", { detail: "check failed" })] }],
+      actions: [
+        { id: "finish-again", label: "Retry checks", primary: true, place: "step" },
+        { id: "solve-with-agent", label: "Solve with agent", primary: false, place: "step" },
+      ],
+    })
+    render(<WorkflowPane session={session(waiting)} sessions={storeOf([])} visible ports={{ ...portsOf(), press }} />)
+    const button = screen.getByRole("button", { name: "Solve with agent" })
+    fireEvent.click(button)
+    fireEvent.click(button)
+    expect(press).toHaveBeenCalledTimes(1)
+    expect(button).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("Solve with agent: sent, Jamat works on it")
+    fireEvent.click(button)
+    expect(press).toHaveBeenCalledTimes(1)
+    await act(() => Promise.resolve(settle({ kind: "done" })))
+    expect(button).toBeEnabled()
+    expect(screen.queryByRole("status")).toBeNull()
+  })
 })

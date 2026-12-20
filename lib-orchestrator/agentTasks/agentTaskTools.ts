@@ -1,6 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { AgentTasks, AgentTaskToolHolder } from './agentTasks'
-import { AgentTaskStates } from './agentTaskStates'
 import type { AgentTaskDecision, AgentTaskOverrideOption, AgentTaskSpec, AgentTaskToolAnswer, AgentTaskToolRequest } from './agentTasksApi.types'
 import { JamatTools, type JamatConflictDecideInput } from './jamatTools'
 
@@ -60,7 +59,14 @@ export class AgentTaskTools {
   }
 
   private mayAct(task: AgentTaskToolHolder): boolean {
-    return AgentTaskStates.live(task.state) || (task.state === 'handed-off' && this.options.terminalLive(task.taskId))
+    const state = task.state
+    switch (state) {
+      case 'starting': case 'running': case 'waiting-person': return true
+      case 'handed-off': return this.options.terminalLive(task.taskId)
+      case 'cancelling': case 'handing-off': case 'completed': case 'result-invalid':
+      case 'failed': case 'cancelled': case 'interrupted': return false
+      default: throw new Error(`Unknown agent task state: ${JSON.stringify(state satisfies never)}`)
+    }
   }
 
   private ask(task: AgentTaskToolHolder, question: string): AgentTaskToolAnswer {

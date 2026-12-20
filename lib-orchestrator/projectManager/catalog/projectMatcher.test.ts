@@ -127,4 +127,22 @@ describe('lib-orchestrator/projectManager/catalog/projectMatcher', () => {
     expect(matcher.bind(resolve('Q:/Projects/AutomationBots/components/logger'))).toEqual(group)
     expect(matcher.bind(resolve('Q:/Projects/AutomationBots/.private/notes'))).toEqual(group)
   })
+
+  it('never names .worktrees for a worktree inside a catalog, flattened subfolder, or ad-hoc project (WS-UI-16)', () => {
+    const flattened = matcher.bind(
+      resolve('Q:/Projects/AutomationBots/SrvTaskBot/.worktrees/014-fix/app'),
+      resolve('Q:/Projects/AutomationBots/SrvTaskBot'),
+    )
+    expect(flattened).toEqual({
+      kind: 'project',
+      categoryId: 'applications',
+      projectName: 'AutomationBots/SrvTaskBot',
+      projectPath: join(applications.path, 'AutomationBots', 'SrvTaskBot'),
+    })
+    const adHoc = matcher.bind(
+      resolve('Q:/Elsewhere/Standalone/.worktrees/015-task'),
+      resolve('Q:/Elsewhere/Standalone'),
+    )
+    expect(adHoc).toEqual({ kind: 'adHoc', path: resolve('Q:/Elsewhere/Standalone').replace(/\\/g, '/') })
+  })
 })

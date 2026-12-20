@@ -32,6 +32,7 @@ export function SessionsTreeContextMenu(props: {
   facts: TabSessionFacts
   actions: readonly SessionAction[]
   groupItem?: ContextMenuEntry
+  parentItems?: readonly ContextMenuEntry[]
   timedSession?: SessionTimedFacet | null
   onAction: (action: SessionAction) => void
   onSwitchAccount: (accounts: readonly AccountView[]) => void
@@ -79,7 +80,7 @@ export function SessionsTreeContextMenu(props: {
       ).flatMap((item) => item.key === "session.setColor" && props.groupItem !== undefined ? [item, props.groupItem]
         // Another account continues the conversation, so it stands with Restart and Resume.
         : item.key === "session.restart" || item.key === "session.resume" ? [item, ...switchItems]
-          : item.key === "session.details" && timedItems.length > 0 ? [item, ...timedItems]
+          : item.key === "session.details" ? [item, ...timedItems, ...(props.parentItems ?? [])]
             : [item])}
       onClose={props.onClose}
     />
@@ -98,7 +99,8 @@ export class SessionsTreeMenuItems
    * remote row draws its own Session actions and copy items, gated on what the peer offers.
    */
   private static readonly localOnlyConst: ReadonlySet<CommandId> = new Set<CommandId>([
-    "session.toggleFavorite", "session.openInVsCode", "session.showTodos", "session.showProcesses", "session.showActions", "session.copyReference",
+    "session.toggleFavorite", "session.openInVsCode", "session.showTodos", "session.showProcesses", "session.showDraft", "session.showActions", "session.copyReference",
+    "session.newLinkedBeside",
   ])
 
   static forNode(
@@ -236,6 +238,7 @@ export class SessionsTreeMenuItems
         || placed && admits("newBeside") && facts.agentId !== null && facts.agentId !== "codex")
       .filter((descriptor) => descriptor.id !== "session.newReferenceInAntigravity"
         || placed && admits("newBeside") && facts.agentId !== null && facts.agentId !== "antigravity")
+      .filter((descriptor) => descriptor.id !== "session.newLinkedBeside" || placed && admits("newBeside"))
       .filter((descriptor) => descriptor.id !== "session.fork"
         || placed && admits("fork"))
       // Resume uses the selected record directly; only creation commands need a launcher binding.

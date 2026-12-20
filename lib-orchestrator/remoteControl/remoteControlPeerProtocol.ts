@@ -19,8 +19,8 @@ export class RemoteControlPeerConst {
     'sessions.create',
     'sessions.reopen',
     'sessions.restart', 'sessions.switchAccount', 'sessions.fork', 'sessions.remove', 'sessions.setDetails',
-    'sessions.worktree', 'sessions.children', 'sessions.conflicts', 'sessions.resolveConflict',
-    'sessions.finishWorktree', 'sessions.backToWork', 'sessions.discardWorktree', 'sessions.cleanupWorktree', 'sessions.updateMain',
+    'sessions.worktree', 'sessions.children', 'sessions.parent', 'sessions.conflicts', 'sessions.resolveConflict',
+    'sessions.finishWorktree', 'sessions.backToWork', 'sessions.discardWorktree', 'sessions.cleanupWorktree', 'sessions.updateMain', 'sessions.restoreBackup', 'sessions.acceptLanded', 'sessions.deleteLeftover',
     'sessions.retrySetup', 'sessions.transcript', 'sessions.scripts',
     'sessions.worktreeResults', 'sessions.acknowledgeWorktreeResult', 'sessions.clearActions',
     'sessions.finalize',
@@ -99,7 +99,7 @@ export class RemoteControlPeerConst {
     'session-workspace.actions', 'session-workspace.metadata', 'session-workspace.notes',
     'session-workspace.model', 'session-workspace.finish', 'session-workspace.conflicts', 'session-workspace.history', 'session-workspace.sidebar', 'session-workspace.commands',
     'session-workspace.commit-receipts', 'session-workspace.processes', 'session-workspace.edit',
-    'session-workspace.server-shells',
+    'session-workspace.server-shells', 'session-workspace.state-cards',
   ] as const
   static readonly capabilities = [
     'agents.accounts',

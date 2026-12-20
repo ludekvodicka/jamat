@@ -107,6 +107,26 @@ describe('lib-orchestrator/sessionUncommitted/claims/sessionClaims', () => {
     expect(other.all()).toEqual([])
   })
 
+  it('does not take a status claim for a sibling subtree when a command only names another child under a shared ancestor', () => {
+    const foreignPlan = file('.aidocs/plans/2026-12-14-017e-plan.md', t0 + 500)
+    const claims = new SessionClaims({ cwd, root })
+    claims.addShellRuns([{
+      command: `T=${cwd.replace(/\\/g, '/')}/.aidocs/temp/run/app && build > .aidocs/temp/run/build.log`,
+      startedAt: t0,
+      endedAt: t0 + 5_000,
+    }])
+    claims.observeStatus(root, [{ absolutePath: foreignPlan, nodeKind: 'file' }], new Map([[foreignPlan, t0 + 500]]))
+    expect(claims.all()).toEqual([])
+  })
+
+  it('keeps an open tool claim confirmed when a later shell run touches the same file', () => {
+    const path = file('app/a.ts', t0 + 5_000)
+    const claims = new SessionClaims({ cwd, root })
+    claims.addMutations([{ path, previousPath: null, createdAt: t0 }])
+    claims.addShellRuns([{ command: 'prettier app/a.ts', startedAt: t0 + 4_000, endedAt: t0 + 6_000 }])
+    expect(claims.all()).toEqual([{ path, source: 'tool', lastWriteAt: t0 + 5_000, settledAt: null }])
+  })
+
   it('ends a claim on a commit a minute after the last write, renews it on a later edit, keeps it on an older commit', () => {
     const path = join(cwd, 'a.ts')
     const claims = new SessionClaims({ cwd, root })

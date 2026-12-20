@@ -132,7 +132,7 @@ describe("app-client-ui/renderer/overlays/finalize/finalizeModel", () =>
     if (ask === null) throw new Error("The worktree ask was not built")
 
     expect(FinalizeAsks.submitLabelOf(ask, new Map([["worktree", "merge"]]))).toBe("Merge")
-    expect(FinalizeAsks.submitLabelOf(ask, new Map([["worktree", "keep"]]))).toBe("Close")
+    expect(FinalizeAsks.submitLabelOf(ask, new Map([["worktree", "keep"]]))).toBe("Keep worktree")
 
     const two = FinalizeAsks.of(
       session,

@@ -163,6 +163,37 @@ export class CliArguments {
     },
     'sessions worktree-results': { options: [CliArguments.remoteComputerOptionConst, '--tag', '--session-id'], flags: ['--unacknowledged'], mutation: false },
     'sessions notifies': { options: ['--session-id'], flags: [], mutation: false },
+    /* Persistent local-only wait subscriptions (`sessions.wait`, `sessions.waits`, `sessions.unwait`). */
+    'sessions wait': {
+      options: [
+        '--session-id',
+        '--number',
+        '--working-directory',
+        '--on-ticket',
+        '--on-session',
+        '--on-state',
+        '--on-svn-rev',
+        '--after',
+        '--on-plan',
+        '--items',
+        '--at',
+        '--every',
+        '--max-attempts',
+        '--note',
+      ],
+      flags: ['--self', '--on-end'],
+      mutation: true,
+    },
+    'sessions waits': {
+      options: ['--session-id', '--number', '--working-directory'],
+      flags: ['--self'],
+      mutation: false,
+    },
+    'sessions unwait': {
+      options: ['--session-id', '--number', '--working-directory', '--id'],
+      flags: ['--self', '--all'],
+      mutation: true,
+    },
     'sessions sync': { options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'], flags: ['--self'], mutation: true },
     'sessions conflicts': { options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'], flags: ['--self'], mutation: false },
     /*
@@ -176,7 +207,24 @@ export class CliArguments {
       flags: [],
       mutation: true,
     },
+    'sessions helper-done': {
+      options: ['--session-id', '--number', '--working-directory', '--helper-session-id', '--action-id', '--wait-at', '--cause', '--changed', '--next-press', '--avoidance'],
+      flags: [],
+      mutation: true,
+    },
     'sessions children': { options: [CliArguments.remoteComputerOptionConst, '--session-id'], flags: [], mutation: false },
+    'sessions parent': {
+      options: [
+        '--session-id',
+        '--number',
+        '--working-directory',
+        '--parent-session',
+        '--parent-kind',
+        CliArguments.remoteComputerOptionConst,
+      ],
+      flags: ['--self', '--clear'],
+      mutation: true,
+    },
     'sessions acknowledge-worktree-result': { options: [CliArguments.remoteComputerOptionConst, '--action-id'], flags: [], mutation: true },
     'sessions transcript': {
       options: [CliArguments.remoteComputerOptionConst, '--session-id', '--number', '--working-directory'],
@@ -320,13 +368,15 @@ export class CliArguments {
     /* Debug → Restart App: a dev client builds the current code in a new pipeline; every PTY survives. */
     'app restart': { options: [], flags: [], mutation: true },
     /* The `tickets.open` operation: a ticket session by its ticket URL; --mode is the isolation, wt or wc. */
-    'tickets open': { options: ['--url', '--stage', '--mode', '--agent', '--model', '--effort'], flags: [], mutation: true },
+    'tickets open': { options: ['--url', '--stage', '--mode', '--agent', '--model', '--effort', '--parent-session'], flags: ['--no-wake'], mutation: true },
+    /* The `tickets.attempts` operation: list every attempt of a ticket by URL, plus its active wake watch. */
+    'tickets attempts': { options: ['--url'], flags: [], mutation: false },
     /* The `tickets.close` operation: run a continued ticket session's pending close after test confirmation. */
     'tickets close': { options: ['--session-id', '--number'], flags: ['--self'], mutation: true },
-    'plans open': { options: ['--path', '--kind', '--owner', '--items', '--label', '--number', '--title', '--mode', '--agent', '--model', '--effort', '--ticket'],
+    'plans open': { options: ['--path', '--kind', '--owner', '--items', '--label', '--number', '--title', '--mode', '--agent', '--model', '--effort', '--ticket', '--parent-session'],
       flags: ['--exclude-self'], repeatable: ['--ticket'], mutation: true },
     'plans attempts': { options: ['--path'], flags: [], mutation: false },
-    'plans watch': { options: ['--path', '--notify-session', '--notify-text'], flags: ['--clear'], mutation: true },
+    'plans watch': { options: ['--path', '--notify-session', '--notify-text', '--notify-on-phase'], flags: ['--clear'], mutation: true },
     /*
      * The project todo list (`projectTodos.*`). A list is named by a session (its catalog project,
      * the main copy for a worktree) or by --project, any directory inside a catalog project.
@@ -378,7 +428,7 @@ export class CliArguments {
         '--missed-policy',
         '--missed-window-hours',
       ],
-      flags: ['--from-self', '--daily', '--open-tab', '--disabled'],
+      flags: ['--from-self', '--daily', '--open-tab', '--disabled', '--auto-close', '--no-auto-close'],
       mutation: true,
     },
     'timed-sessions update': {
@@ -412,7 +462,7 @@ export class CliArguments {
         '--missed-policy',
         '--missed-window-hours',
       ],
-      flags: ['--daily', '--open-tab', '--disabled'],
+      flags: ['--daily', '--open-tab', '--disabled', '--auto-close', '--no-auto-close'],
       mutation: true,
     },
     'timed-sessions delete': { options: ['--id'], flags: [], mutation: true },
@@ -421,6 +471,7 @@ export class CliArguments {
     'timed-sessions pause-all': { options: [], flags: [], mutation: true },
     'timed-sessions resume-all': { options: [], flags: [], mutation: true },
     'timed-sessions run': { options: ['--id'], flags: [], mutation: true },
+    'timed-sessions close': { options: ['--session-id'], flags: ['--self'], mutation: true },
     'timed-sessions history': { options: ['--id', '--limit'], flags: [], mutation: false },
     'events poll': { options: ['--after', '--wait-ms'], flags: [], mutation: false },
     'remote computers list': { options: [], flags: [], mutation: false },

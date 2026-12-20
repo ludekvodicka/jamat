@@ -1,5 +1,5 @@
 import { SessionTreeHierarchy, type SessionTreePlanRef } from "../../../../../lib-orchestrator/sessionManager/sessionTreeHierarchy"
-import type { SessionInfo, SessionTicketStage } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
+import type { SessionInfo, SessionTicketStage, SessionWaitInfo } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type { SessionDocument, SessionDocumentPlanSource, SessionDocuments } from "../../../../../lib-orchestrator/sessionDocuments/sessionDocumentsApi.types"
 import type { CommandDescriptor } from "../../../../shared/commands"
 
@@ -41,6 +41,22 @@ export interface SessionToolbarTicket {
   stage: string
 }
 
+export interface SessionToolbarWaitItem {
+  id: string
+  label: string
+  detail: string
+  title: string
+  isTimer: boolean
+  degraded: boolean
+  error: string | null
+}
+
+export interface SessionToolbarWaits {
+  count: number
+  degraded: boolean
+  items: readonly SessionToolbarWaitItem[]
+}
+
 /**
  * The toolbar above a session's terminal, as data: which context it shows for the session and which
  * catalog commands go into which of its menus. The catalog stays the source of every item; the tab
@@ -50,7 +66,7 @@ export class SessionToolbarModel
 {
   private static readonly manageGroupsConst: ReadonlySet<number> = new Set([0, 1, 2])
   /** Commands the toolbar draws as their own buttons, or leaves to `⋯` only. */
-  private static readonly ownButtonsConst: ReadonlySet<string> = new Set(["session.finish", "session.showActions", "session.setColor"])
+  private static readonly ownButtonsConst: ReadonlySet<string> = new Set(["session.finish", "session.showActions", "session.showDraft", "session.setColor"])
   /** The `.aidocs` workflow folders, in the order a session makes them, with their menu labels. */
   private static readonly folderOrderConst: readonly (readonly [string, string])[] = [
     ["plans", "Plans"],
@@ -210,5 +226,108 @@ export class SessionToolbarModel
   ): ReadonlyMap<string, { closed: number; total: number }>
   {
     return new Map([...tickets, ...plans].map(({ key, closed, total }) => [key, { closed, total }]))
+  }
+
+  /** Active and degraded wait subscriptions formatted for the toolbar's `Waiting (N) ▾` menu chip. */
+  static waitsOf(info: Pick<SessionInfo, "waits"> | null, now = Date.now()): SessionToolbarWaits | null
+  {
+    const waits = info?.waits
+    if (waits === undefined || waits.length === 0) return null
+    const items = waits.map((wait) => SessionToolbarModel.waitItemOf(wait, now))
+    return {
+      count: items.length,
+      degraded: items.some((item) => item.degraded),
+      items,
+    }
+  }
+
+  private static waitItemOf(wait: SessionWaitInfo, now: number): SessionToolbarWaitItem
+  {
+    const trigger = wait.trigger
+    let label: string
+    let targetSummary: string
+    if (trigger.kind === "ticket")
+    {
+      label = `Ticket: ${trigger.displayRef}`
+      targetSummary = trigger.url
+    }
+    else if (trigger.kind === "session")
+    {
+      const parts: string[] = []
+      if (trigger.onEnd) parts.push("end")
+      if (trigger.onStates.length > 0) parts.push(trigger.onStates.join(", "))
+      label = `Session: ${trigger.watchedSessionId.slice(0, 8)} (${parts.join(", ") || "end"})`
+      targetSummary = `Session ${trigger.watchedSessionId}`
+    }
+    else if (trigger.kind === "svn-rev")
+    {
+      const tail = trigger.url.split("/").filter(Boolean).slice(-2).join("/") || trigger.url
+      label = `SVN: ${tail} (> r${trigger.afterRevision})`
+      targetSummary = `${trigger.url} after r${trigger.afterRevision}`
+    }
+    else if (trigger.kind === "plan")
+    {
+      const file = trigger.path.replace(/\\/g, "/").split("/").at(-1) ?? trigger.path
+      const scope = trigger.items !== undefined && trigger.items.length > 0 ? ` (${trigger.items.join(", ")})` : ""
+      label = `Plan: ${file}${scope}`
+      targetSummary = `${trigger.path}${scope}`
+    }
+    else if (trigger.kind === "timer")
+    {
+      if (trigger.mode === "every")
+      {
+        const interval = SessionToolbarModel.durationLabelOf(trigger.intervalMs ?? 0)
+        label = `Timer: every ${interval} (${trigger.attempt}/${trigger.maxAttempts})`
+        targetSummary = `Every ${interval}, attempt ${trigger.attempt} of ${trigger.maxAttempts}`
+      }
+      else if (trigger.mode === "after")
+      {
+        label = `Timer: ${SessionToolbarModel.relativeLabelOf(trigger.nextAt - now)}`
+        targetSummary = `One-shot timer (${new Date(trigger.nextAt).toLocaleString()})`
+      }
+      else if (trigger.mode === "at")
+      {
+        label = `Timer: at ${new Date(trigger.nextAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+        targetSummary = `Scheduled at ${new Date(trigger.nextAt).toLocaleString()}`
+      }
+      else
+        throw new Error(`Unknown timer mode: ${JSON.stringify(trigger.mode satisfies never)}`)
+    }
+    else
+      throw new Error(`Unknown wait trigger: ${JSON.stringify(trigger satisfies never)}`)
+
+    const detailParts: string[] = []
+    if (trigger.kind === "timer") detailParts.push(`next ${SessionToolbarModel.relativeLabelOf(trigger.nextAt - now)}`)
+    if (wait.note !== undefined && wait.note.length > 0) detailParts.push(wait.note)
+    const detail = detailParts.join(" · ")
+    const titleLines = [label, targetSummary]
+    if (wait.note !== undefined && wait.note.length > 0) titleLines.push(`Note: ${wait.note}`)
+    if (wait.lastError !== undefined) titleLines.push(`Error: ${wait.lastError}`)
+    return {
+      id: wait.id,
+      label,
+      detail,
+      title: titleLines.join("\n"),
+      isTimer: trigger.kind === "timer",
+      degraded: wait.status === "degraded",
+      error: wait.lastError ?? null,
+    }
+  }
+
+  private static durationLabelOf(ms: number): string
+  {
+    const seconds = Math.max(0, Math.round(ms / 1_000))
+    if (seconds < 60) return `${seconds}s`
+    const minutes = Math.round(seconds / 60)
+    if (minutes < 60) return `${minutes}m`
+    const hours = Math.floor(minutes / 60)
+    const remMinutes = minutes % 60
+    return remMinutes === 0 ? `${hours}h` : `${hours}h${remMinutes}m`
+  }
+
+  private static relativeLabelOf(deltaMs: number): string
+  {
+    if (deltaMs <= 0) return "due now"
+    return `in ${SessionToolbarModel.durationLabelOf(deltaMs)}`
   }
 }

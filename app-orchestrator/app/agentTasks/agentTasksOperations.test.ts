@@ -105,7 +105,7 @@ describe('AgentTasksOperations', () => {
     expect(await operations.openRun('missing', 'intent-3')).toMatchObject({ ok: false, error: { code: 'not-found' } })
   })
 
-  /** V14: Solve with agent shows its task as a tab open answer, so `sessions.solveWithAgent` keeps its `tabOpen` shape. */
+  /** V14: Fix with helper shows its task as a tab open answer, so `sessions.solveWithAgent` keeps its `tabOpen` shape. */
   it('tells a task id from any other and opens the task pane as a tab open', async () => {
     const { operations, tasks, opened } = setup()
     await tasks.start(FakeDriver.spec({ title: 'Solve tree', link: { parentSessionId: 'parent-1', terminal: {} } }), { taskId: 'solve-1', env: {} })

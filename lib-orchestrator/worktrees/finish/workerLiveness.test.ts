@@ -6,7 +6,7 @@ import type { FinishStep } from '../worktreeState'
 import { WorkerResumePolicy } from '../worktreeState'
 
 describe('WorkerLiveness', () => {
-  it.each(['checks-failed', 'worker-busy', 'waiting-for-review'] as const)('replaces an older %s wait after two failed resumes and retains it across reload', async (kind) => {
+  it.each(['checks-failed', 'worker-busy', 'waiting-for-review'] as const)('keeps an earlier %s wait after two failed resumes, records lost worker facts across reload, and clears them on reopen without mutating the wait', async (kind) => {
     const h = await fixture('checking')
     await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!,
       phase: 'waiting', wait: { kind, reason: 'Previous wait', at: 1 } } }))
@@ -14,8 +14,18 @@ describe('WorkerLiveness', () => {
     await h.die()
     await h.worker.run('worker')
     await h.worker.run('worker')
-    expect(h.records.get('worker')?.worktreeLifecycle?.wait?.kind).toBe('worker-lost')
-    expect((await h.reload()).get('worker')?.worktreeLifecycle?.wait?.kind).toBe('worker-lost')
+    const afterLoss = h.records.get('worker')?.worktreeLifecycle
+    expect(afterLoss?.wait?.kind).toBe(kind)
+    expect(afterLoss?.facts.worker.lostAt).toBe(42)
+    expect(afterLoss?.facts.worker.lostReason).toMatch(/Conversation missing/)
+    const reloaded = (await h.reload()).get('worker')?.worktreeLifecycle
+    expect(reloaded?.wait?.kind).toBe(kind)
+    expect(reloaded?.facts.worker.lostAt).toBe(42)
+    await h.worker.reopened('worker')
+    const afterReopen = h.records.get('worker')?.worktreeLifecycle
+    expect(afterReopen?.phase).toBe('waiting')
+    expect(afterReopen?.wait?.kind).toBe(kind)
+    expect(afterReopen?.facts.worker).toMatchObject({ liveness: 'alive', resumeFailures: 0, lostAt: undefined, lostReason: undefined })
   })
   it.each<[FinishStep | undefined, string]>([
     [undefined, 'resume-and-redeliver'], ['syncing', 'resume-and-redeliver'], ['checking', 'resume-and-redeliver'], ['worker-resolving', 'resume-and-redeliver'],
@@ -228,6 +238,31 @@ describe('WorkerLiveness', () => {
     expect(report).toHaveBeenCalledWith(expect.stringMatching(/^Session worker: the worker liveness check failed: Refusing to store/))
     expect(resume).toHaveBeenCalledWith('other')
     expect(h.records.get('other')?.worktreeLifecycle?.facts.worker).toMatchObject({ liveness: 'alive', resumedAt: 42 })
+  })
+
+  it('opens kept worktrees only when the worker is alive or actively resuming, and restores kept on reopen (WS-AGT-21)', async () => {
+    const h = await finishTestRecords({ phase: 'kept', step: undefined, actionId: 'finish-1' })
+    expect(WorkerLiveness.open(h.records.get('worker')!)).toBe(true)
+    const stoppedRecord = { ...h.records.get('worker')!, worktreeLifecycle: { ...h.records.get('worker')!.worktreeLifecycle!,
+      facts: { worker: { liveness: 'stopped' as const, resumeFailures: 0 } } } }
+    expect(WorkerLiveness.open(stoppedRecord)).toBe(false)
+    const deadEndedRecord = { ...h.records.get('worker')!, worktreeLifecycle: { ...h.records.get('worker')!.worktreeLifecycle!,
+      facts: { worker: { liveness: 'dead' as const, resumeFailures: 0 } } } }
+    expect(WorkerLiveness.open(deadEndedRecord)).toBe(false)
+
+    const clock = { now: 100 }
+    const resume = vi.fn(async () => ({ ok: false as const, code: 'invalid-spec' as const, detail: 'spawn failed' }))
+    const worker = new WorkerLiveness({ records: h.records, resume, redeliver: vi.fn(async () => {}), notify: vi.fn(async () => {}), now: () => clock.now })
+    await h.records.update('worker', (record) => ({ ...record, life: 'ended', exitReason: 'process-exit', endedAt: clock.now }))
+    await worker.observe(h.records.list(), () => {})
+    await worker.observe(h.records.list(), () => {})
+    expect(resume).toHaveBeenCalledTimes(2)
+    expect(h.records.get('worker')?.worktreeLifecycle).toMatchObject({ phase: 'waiting', wait: { kind: 'worker-lost' },
+      facts: { worker: { liveness: 'dead', resumeFailures: 2, lostPhase: 'kept' } } })
+    await h.records.update('worker', (record) => ({ ...record, life: 'live', endedAt: undefined }))
+    await worker.reopened('worker')
+    expect(h.records.get('worker')?.worktreeLifecycle).toMatchObject({ phase: 'kept', step: undefined, wait: undefined,
+      facts: { worker: { liveness: 'alive', resumeFailures: 0, lostAt: undefined, lostReason: undefined, lostPhase: undefined } } })
   })
 
   it.each<FinishStep>(['stopping-worker', 'removing', 'recording'])('does not resume deferred death after reaching %s', async (step) => {

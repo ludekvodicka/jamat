@@ -80,7 +80,7 @@ export class SessionUncommittedWorker {
     if (this.worker === null && !this.refusing) return null
     const answer = await this.ask((requestId) => ({ kind: 'claims', requestId, sessionId }), 'claims')
     if (answer.kind !== 'claims') throw new Error(`Unexpected session uncommitted answer: ${answer.kind}`)
-    return answer.touched === null ? null : { touched: answer.touched, shellRuns: answer.shellRuns }
+    return answer.touched === null ? null : { touched: answer.touched, uncertain: answer.uncertain, shellRuns: answer.shellRuns }
   }
 
   /** Refuses every later request; what the thread holds still finishes. */

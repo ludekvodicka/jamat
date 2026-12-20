@@ -2,7 +2,7 @@ import type { VersioningMode } from '../git/git.types'
 import type { AutomationState, SessionAgentId, SessionCreateOrigin, SessionCreateSpec, SessionCreated, SessionsOpResult,
   SessionsSnapshot, WorktreeResultDto, WorktreeResultsFilter } from '../sessionManager/sessionManagerApi.types'
 import type { SvnResult } from '../svn/svn.types'
-import type { CommitAction } from '../versioning/commitActions'
+import type { CommitAction, CommitActionRunState } from '../versioning/commitActions'
 
 export type AttemptPhase = 'pending' | 'working' | 'waiting' | 'blocked' | 'review' | 'completed' | 'ended'
 export type DoneOutcome = 'closed' | 'published' | 'analysis' | 'blocked' | 'ready'
@@ -45,10 +45,12 @@ export interface PlanAttemptDto {
   createdAt: number
   settledAt: number | null
 }
+export type PlanWatchPhase = Extract<AttemptPhase, 'review' | 'waiting' | 'blocked'>
 export interface PlanWatchDto {
   sessionId: string
   title: string | null
   text: string
+  onPhases: PlanWatchPhase[]
   since: number
   pending: number
   expired: number
@@ -62,12 +64,45 @@ export interface PlanWatchRequest {
   path: string
   sessionId?: string
   text?: string
+  onPhases?: PlanWatchPhase[]
   clear?: true
 }
 export interface PlanWatchAnswer {
   path: string
   watch: PlanWatchDto | null
   replaced: { sessionId: string; title: string | null } | null
+}
+export interface TicketAttemptActionDto {
+  id: string
+  kind: string
+  title: string
+  state: CommitActionRunState
+  detail?: string
+}
+export interface TicketAttemptDto {
+  attemptId: string
+  sessionId: string | null
+  title: string
+  number: string | null
+  mode: PassMode
+  phase: PlanAttemptPhase
+  attemptPhase: AttemptPhase
+  result: PlanAttemptResult | null
+  waiting: string | null
+  blocked: string | null
+  revisions: string[]
+  mainUpdating: boolean
+  actions: TicketAttemptActionDto[]
+  trail: string | null
+  detail: string | null
+  createdAt: number
+  settledAt: number | null
+}
+export interface TicketAttemptsAnswer {
+  url: string
+  ticket: string | null
+  watch: PlanWatchDto | null
+  attempts: TicketAttemptDto[]
 }
 export type SnapinResult<T> = { ok: true; value: T } | { ok: false; code: SnapinRefusalCode; detail: string }
 /** A press is accepted, or the source asks the person for values first. */

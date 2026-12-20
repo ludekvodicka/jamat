@@ -156,7 +156,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
       if (!answer.ok) return answer
       return answer.value.ok ? { ok: true, value: undefined } : { ok: false, error: answer.value.error.detail }
     }
-    catch (error) { return { ok: false, error: String(error) } }
+    catch (error) { return { ok: false, error: error instanceof RemoteRequestError ? `${error.code}: ${error.message}` : String(error) } }
   }
   get items(): SharedSessionViewPorts | null
   {
@@ -180,7 +180,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
           })
           return { ok: true, value: sessionOpenPageSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))) }
         }
-        catch (error) { return { ok: false, error: String(error) } }
+        catch (error) { return { ok: false, error: error instanceof RemoteRequestError ? `${error.code}: ${error.message}` : String(error) } }
       },
     }
   }
@@ -264,7 +264,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
       return { ok: true, value: RemoteTaskResults.parse(this.target.sessionId, request,
         JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes))) as RemoteControlStepResult<T> }
     }
-    catch (error) { return { ok: false, error: String(error) } }
+    catch (error) { return { ok: false, error: error instanceof RemoteRequestError ? `${error.code}: ${error.message}` : String(error) } }
   }
   readonly sessions: SnapshotStore<SessionsSnapshot>
   private readonly target: Extract<SessionTarget, { kind: "remote" }>
@@ -471,7 +471,10 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
         if (reason) return { kind: "refused", sentence: reason }
         const detail = this.detail
         const sections = detail?.session.actions?.sections ?? (detail?.session.workflow ? [detail.session.workflow] : [])
-        const section = sections.find((candidate) => candidate.actions.includes(action))
+        const section = sections.find((candidate) => candidate.actions.includes(action)
+          || candidate.card?.primary === action
+          || candidate.card?.alternatives.includes(action) === true
+          || candidate.card?.more.includes(action) === true)
         if (!detail || !section) return { kind: "refused", sentence: "Session actions changed. Read them again." }
         try
         {
@@ -504,7 +507,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
           if (!answer.value.ok) return { kind: "refused", sentence: answer.value.error.detail }
           return { kind: "done" }
         }
-        catch (error) { return { kind: "refused", sentence: String(error) } }
+        catch (error) { return { kind: "refused", sentence: error instanceof RemoteRequestError ? `${error.code}: ${error.message}` : String(error) } }
       },
     }
   }
@@ -581,7 +584,7 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
       const answer = await window.appClient.remote.readView(this.target.remoteEndpointId, view.viewId)
       if (generation !== this.generation) return { ok: false, error: "Remote session view closed" }
       if (!answer.ok) return answer
-      if (!answer.value.ok) return { ok: false, error: answer.value.error.detail }
+      if (!answer.value.ok) return { ok: false, error: `${answer.value.error.code}: ${answer.value.error.detail}` }
       const detailKey = JSON.stringify([view.epoch, answer.value.value])
       if (detailKey !== this.detailKey || this.detail === null)
       {
@@ -595,6 +598,6 @@ class RemoteSessionWorkspace implements SessionWorkspacePorts
       return { ok: true, value: { ...snapshot, revision: this.revision,
         sessions: snapshot.sessions.map((session) => session.sessionId === this.target.sessionId ? detail.session : session) } }
     }
-    catch (error) { return { ok: false, error: String(error) } }
+    catch (error) { return { ok: false, error: error instanceof RemoteRequestError ? `${error.code}: ${error.message}` : String(error) } }
   }
 }

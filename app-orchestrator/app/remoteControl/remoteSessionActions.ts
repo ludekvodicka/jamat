@@ -31,15 +31,29 @@ export class RemoteSessionActions {
           && (request.conflictKind === undefined || entry.kind === request.conflictKind) && entry.state !== 'settled')
         if (!entry || !entry.options.some((option) => option.id === request.option) || entry.state === 'rule')
           return { ok: false, error: { code: 'conflict', detail: 'Conflict options changed. Read the current source conflicts again.' } }
+        if (request.occurrenceId !== undefined && entry.occurrenceId !== request.occurrenceId)
+          return { ok: false, error: { code: 'conflict', detail: 'Conflict occurrence changed. Read the current source conflicts again.' } }
+        const occurrenceId = request.occurrenceId ?? entry.occurrenceId
         return this.execute(view, 'sessions.resolveConflict', { session: { kind: 'sessionId', sessionId: view.sessionId },
-          path: request.path, ...(request.conflictKind === undefined ? {} : { kind: request.conflictKind }), option: request.option,
+          path: request.path, ...(request.conflictKind === undefined ? {} : { kind: request.conflictKind }),
+          ...(occurrenceId === undefined ? {} : { occurrenceId }), option: request.option,
           ...(request.confirm ? { confirm: true } : {}) }, operationId)
       } else throw new Error(`Unknown session command: ${JSON.stringify(request satisfies never)}`)
     }
     const sections = info?.actions?.sections ?? (info?.workflow ? [info.workflow] : [])
     const section = sections.find((candidate) => candidate.workflowId === request.workflowId)
-    const action = section?.actions.find((candidate) => candidate.id === request.actionId)
+    if (RemoteSessionActions.isLocalOnlyAction(request.actionId, view))
+      return { ok: false, error: { code: 'unavailable', detail: 'This action is only available on the source computer.' } }
+    const cardPresses = view.stateCards === true && section?.card !== undefined
+      ? [...section.card.primary === null ? [] : [section.card.primary], ...section.card.alternatives, ...section.card.more]
+      : []
+    const matchedCardPress = cardPresses.find((candidate) => candidate.id === request.actionId)
+    if (matchedCardPress?.localOnly === true)
+      return { ok: false, error: { code: 'unavailable', detail: 'This action is only available on the source computer.' } }
+    const action = section?.actions.find((candidate) => candidate.id === request.actionId) ?? matchedCardPress
     if (!action) return { ok: false, error: { code: 'conflict', detail: 'This session action is no longer available.' } }
+    if (action.disabledReason !== undefined)
+      return { ok: false, error: { code: 'unavailable', detail: action.disabledReason } }
     // A commit selection needs the source review's revision/claim contract, never a raw action payload.
     if (request.commit || action.requiresCommit)
       return { ok: false, error: { code: 'unavailable', detail: 'Open the source commit review to approve this selection.' } }
@@ -60,5 +74,12 @@ export class RemoteSessionActions {
       callerKind: 'window', allowedOperations: [operation],
     })
     return result.ok ? { ok: true, value: null } : { ok: false, error: result.error }
+  }
+
+  private static isLocalOnlyAction(actionId: string, view: RemoteSessionInteraction): boolean {
+    if (actionId === 'open-in-vscode' || actionId === 'open-folder' || actionId === 'open-worker'
+      || actionId === 'show-saved-copies' || actionId === 'solve-with-agent') return true
+    if (actionId === 'resolve-in-editor' && view.conflicts !== true) return true
+    return false
   }
 }

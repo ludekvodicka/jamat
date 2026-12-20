@@ -1,6 +1,7 @@
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { finishTestRecords } from '../../worktrees/worktreeTesting'
+import { SessionNotifier } from './sessionNotifier'
 import { WorkerHandoffs } from './workerHandoffs'
 
 const call = (_record: unknown, args: readonly string[]) => WorkerHandoffs.lineOf('node', ['/custom/cli.mjs'], args, 'posix')
@@ -43,6 +44,114 @@ describe('WorkerHandoffs', () => {
     await source.note([id], 'delivered', 7)
     expect(source.pending()).toHaveLength(1)
     await source.note([source.pending()[0].id], 'delivered', 8)
+    expect(source.pending()).toEqual([])
+  })
+
+  it('delivers waitHelper.handoff to a live helper terminal, retries over drafts, survives reload, and filters once wait changes or helper ends', async () => {
+    const h = await finishTestRecords({
+      actionId: 'act-1',
+      phase: 'waiting',
+      step: 'checking',
+      wait: { kind: 'checks-failed', reason: 'lint failed', at: 200 },
+      waitHelper: {
+        sessionId: 'helper-1',
+        actionId: 'act-1',
+        waitAt: 200,
+        originWaitAt: 100,
+        briefWaitAt: 200,
+        briefWaitKind: 'checks-failed',
+        waitKind: 'checks-failed',
+        handoff: { id: 'wh-1', key: 'wait-helper:act-1:200', text: 'Read updated brief', at: 200, attempts: 0, state: 'pending' },
+      },
+    })
+    await h.records.put({
+      sessionId: 'helper-1',
+      kind: 'agent',
+      title: 'Solve wt',
+      createdAt: 100,
+      life: 'live',
+      binding: null,
+      directory: { mode: 'adHoc', path: h.records.get('worker')!.worktree!.worktreePath },
+      parent: { sessionId: 'worker', kind: 'worker' },
+      agent: { agentId: 'antigravity', launchMode: 'new' },
+    })
+    const source = new WorkerHandoffs(() => h.records, call)
+    expect(source.pending()).toEqual([{ id: 'wh-1', key: 'wait-helper:act-1:200', text: 'Read updated brief', at: 200, attempts: 0, state: 'pending', sessionId: 'helper-1' }])
+    // Draft refusal increments attempts without losing the pending handoff, and survives reload.
+    await source.note(['wh-1'], 'attempted', 210)
+    const reloaded = await h.reload()
+    expect(new WorkerHandoffs(() => reloaded, call).pending()).toMatchObject([{ id: 'wh-1', sessionId: 'helper-1', attempts: 1 }])
+    // Settling marks it delivered.
+    await source.note(['wh-1'], 'delivered', 220)
+    expect(source.pending()).toEqual([])
+
+    // Pending handoff stops applying when helper ends or wait moves on.
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!,
+      waitHelper: { ...record.worktreeLifecycle!.waitHelper!, handoff: { id: 'wh-2', key: 'wait-helper:act-1:200', text: 'Read again', at: 230, attempts: 0, state: 'pending' } } } }))
+    expect(source.pending()).toHaveLength(1)
+    await h.records.update('helper-1', (record) => ({ ...record, life: 'ended' }))
+    expect(source.pending()).toEqual([])
+    await h.records.update('helper-1', (record) => ({ ...record, life: 'live' }))
+    expect(source.pending()).toHaveLength(1)
+    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!, phase: 'finishing', wait: undefined } }))
+    expect(source.pending()).toEqual([])
+  })
+
+  it('delivers waitHelper.handoff through SessionNotifier only when the composer is empty, retrying over a user draft', async () => {
+    const h = await finishTestRecords({
+      actionId: 'act-1',
+      phase: 'waiting',
+      step: 'checking',
+      wait: { kind: 'checks-failed', reason: 'lint failed', at: 1_000 },
+      waitHelper: {
+        sessionId: 'helper-1',
+        actionId: 'act-1',
+        waitAt: 1_000,
+        originWaitAt: 500,
+        briefWaitAt: 1_000,
+        briefWaitKind: 'checks-failed',
+        waitKind: 'checks-failed',
+        handoff: { id: 'wh-draft', key: 'wait-helper:act-1:1000', text: 'Read updated brief', at: 1_000, attempts: 0, state: 'pending' },
+      },
+    })
+    await h.records.put({
+      sessionId: 'helper-1', kind: 'agent', title: 'Solve wt', createdAt: 500, life: 'live', binding: null,
+      directory: { mode: 'adHoc', path: h.records.get('worker')!.worktree!.worktreePath },
+      parent: { sessionId: 'worker', kind: 'worker' }, agent: { agentId: 'antigravity', launchMode: 'new' },
+    })
+    let now = 1_000
+    let hasUserDraft = true
+    const delivered: Array<{ sessionId: string; text: string }> = []
+    const source = new WorkerHandoffs(() => h.records, call)
+    const notifier = new SessionNotifier({
+      sources: [source],
+      watch: { watched: () => [], observe: async () => {} },
+      sessions: () => [],
+      groups: () => new Map(),
+      port: {
+        deliver: async (sessionId, text) => {
+          if (hasUserDraft) return { kind: 'deferred', reason: 'transient' }
+          delivered.push({ sessionId, text })
+          return 'delivered'
+        },
+        taken: async () => true,
+        holding: vi.fn(),
+        composerState: async () => hasUserDraft ? 'text' : 'empty',
+        readDraft: async () => ({ ok: true, draft: hasUserDraft ? 'draft' : null }),
+        clearDraft: async () => ({ ok: true }),
+      },
+      now: () => now,
+      report: () => {},
+    })
+    // First pass sees a half-typed user draft: does not submit, records attempt 1.
+    await notifier.tick()
+    expect(delivered).toEqual([])
+    expect(source.pending()).toMatchObject([{ id: 'wh-draft', sessionId: 'helper-1', attempts: 1 }])
+    // After the retry interval with an empty composer, delivers once and settles.
+    hasUserDraft = false
+    now += 60_000
+    await notifier.tick()
+    expect(delivered).toEqual([{ sessionId: 'helper-1', text: 'Read updated brief' }])
     expect(source.pending()).toEqual([])
   })
 

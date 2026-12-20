@@ -37,16 +37,18 @@ describe('app-client-ui/shared/worktreeSettings', () => {
       node: { deno: 2, pnpm: { strict: 3, globalVirtualStore: false } },
       finishEnding: 'remove',
       continuePrompt: WorktreeSettings.defaultContinuePromptConst,
+      backupExcludes: ['**/.aidocs/temp'],
     })
     expect(read.messages).toEqual([])
   })
 
   it('accepts a flag, ending and prompt that are there and reads them as written', () => {
-    const read = reported({ node: { pnpm: { globalVirtualStore: true } }, finishEnding: 'continue', continuePrompt: 'Check {revisions} at {path}' })
+    const read = reported({ node: { pnpm: { globalVirtualStore: true } }, finishEnding: 'continue', continuePrompt: 'Check {revisions} at {path}', backupExcludes: [] })
     expect(read.value).toEqual({
       node: { pnpm: { globalVirtualStore: true } },
       finishEnding: 'continue',
       continuePrompt: 'Check {revisions} at {path}',
+      backupExcludes: [],
     })
     expect(read.messages).toEqual([])
   })
@@ -66,5 +68,15 @@ describe('app-client-ui/shared/worktreeSettings', () => {
     expect(WorktreeSettings.isValid({ ...defaults, finishEnding: 'other' })).toBe(false)
     expect(WorktreeSettings.isValid({ ...defaults, continuePrompt: '   ' })).toBe(false)
     expect(WorktreeSettings.problem({ ...defaults, continuePrompt: 'Check {unknown} at {path}' })).toContain('{unknown}')
+    expect(WorktreeSettings.isValid({ ...defaults, backupExcludes: ['**/temp', ''] })).toBe(false)
+    expect(WorktreeSettings.isValid({ ...defaults, backupExcludes: [' temp'] })).toBe(false)
+    expect(WorktreeSettings.isValid({ ...defaults, backupExcludes: '**/temp' })).toBe(false)
+  })
+
+  it('reads unusable backup excludes as the default .aidocs/temp, and names what it found', () => {
+    const read = reported({ ...defaults, backupExcludes: [3] })
+    expect(read.value).toEqual(defaults)
+    expect(defaults.backupExcludes).toEqual(['**/.aidocs/temp'])
+    expect(read.messages[0]).toContain('[3]')
   })
 })

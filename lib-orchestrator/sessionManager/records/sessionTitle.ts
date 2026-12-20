@@ -18,24 +18,28 @@ export class SessionTitle {
    * unambiguous with legacy standalone forks (`i34-015`, `F1-9-015`): a sub-unit carries at most
    * two digits, so a three-digit tail is always an allocated fork segment.
    *
-   * A dated source id comes first: `p<YYMMDD>-<NNN>e` for a plan, with `.H<n>` for one handoff of it (`.T<n>` in a legacy plan), and
-   * `t<YYMMDD>-<NNN>e` for a task brief, after the file prefix those documents carry. The `e` and the
-   * dot keep it apart from a legacy fork such as `p261208-003`.
+   * A source id comes first: `<NNN>e` for a plan or a task brief, the daily number in the file's name, with
+   * `.H<n>` for one handoff of the plan (`.T<n>` in a legacy plan) or `.U<n>` for one unit of it. The number
+   * repeats on another day, so the session number beside it is what tells two sessions apart. The
+   * `e` and the dot keep it apart from a fork such as `014-015`. Titles written before 2026-12-15 carry the
+   * date too (`p<YYMMDD>-<NNN>e`, `t<YYMMDD>-<NNN>e`); they stay readable.
    */
-  static readonly customNumberConst = /^(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)$/
+  private static readonly referenceConst =
+    String.raw`(?:[pt]\d{6}-)?\d{3,4}e(?:\.[HTU]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?`
+  static readonly customNumberConst = new RegExp(String.raw`^(?:${SessionTitle.referenceConst})$`)
   /**
    * `014 - feature name`, `218-i34 - ticket work`, `148-F1-9 - wave work`, the fork forms
    * `014-015`, `218-219-i34`, `148-149-F1-9`, standalone ad-hoc/legacy `i34` / `F1-9` and their
    * forks `i34-015` / `F1-9-015`, and any of those tokens alone when there is no name.
    */
   static readonly titlePrefixConst =
-    /^((?:(\d{3,}(?:-\d{3,})?)(?:-([pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?))?|([pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)(?:-(\d{3,}))?))(?:\s|$)/
+    new RegExp(String.raw`^((?:(\d{3,}(?:-\d{3,})?)(?:-(${SessionTitle.referenceConst}))?|(${SessionTitle.referenceConst})(?:-(\d{3,}))?))(?:\s|$)`)
   /**
    * What a caller may name a session by. The exact same shapes the prefix holds, anchored whole, so
    * the selector and the title cannot drift apart.
    */
   static readonly selectorConst =
-    /^(?:\d{3,}(?:-\d{3,})?(?:-(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?))?|(?:[pt]\d{6}-\d{3,4}e(?:\.[HT]\d{1,4})?|[A-Za-z]{1,3}\d{1,6}(?:-\d{1,2}[A-Za-z]{0,2})?)(?:-\d{3,})?)$/
+    new RegExp(String.raw`^(?:\d{3,}(?:-\d{3,})?(?:-(?:${SessionTitle.referenceConst}))?|(?:${SessionTitle.referenceConst})(?:-\d{3,})?)$`)
   /** Bounds every wire that carries one: `999999-999999-p261208-9999e.T9999` is 33 characters. */
   static readonly numberCharactersConst = 33
   /** What sits between the number and the name: spaces, at most one dash. */
@@ -78,29 +82,34 @@ export class SessionTitle {
   ): boolean {
     if (parts.number === null) return false
     if (parts.number === selector) return true
-    const parsed = parts.sessionNumber === undefined && parts.reference === undefined
-      ? SessionTitle.partsOf(parts.number)
-      : parts
-    return parsed.sessionNumber === selector || parsed.reference === selector
+    const ids = SessionTitle.idsOf(parts)
+    return ids.sessionNumber === selector || ids.reference === selector
   }
 
   /**
-   * How a surface draws a title. A dual-id prefix (`332-t261210-001e`) moves its reference behind the
-   * name, so a narrow row shows `332 - name` and cuts the reference first; every other prefix stays in
-   * front. The stored title keeps its canonical spelling. Older peers omit `sessionNumber` and
-   * `reference`, so `number` is reparsed then.
+   * What a person reads in front of the name: the session number and the reference id apart
+   * (`280 - 001e.H29`). `parts.number` keeps them in one token (`280-001e.H29`), because that token
+   * selects the session and names its worktree.
    */
-  static displayOf(parts: Pick<SessionTitleParts, 'number' | 'sessionNumber' | 'reference' | 'name'>)
-    : { lead: string; reference: string | null } {
-    if (parts.number === null) return { lead: parts.name, reference: null }
-    const parsed = parts.sessionNumber === undefined && parts.reference === undefined
-      ? SessionTitle.partsOf(parts.number)
-      : parts
-    const sessionNumber = parsed.sessionNumber ?? null
-    const reference = parsed.reference ?? null
-    if (sessionNumber === null || reference === null || parts.number !== `${sessionNumber}-${reference}`)
-      return { lead: SessionTitle.compose(parts.number, parts.name), reference: null }
-    return { lead: SessionTitle.compose(sessionNumber, parts.name), reference }
+  static displayNumberOf(parts: Pick<SessionTitleParts, 'number' | 'sessionNumber' | 'reference'>): string | null {
+    const ids = SessionTitle.idsOf(parts)
+    if (!ids.sessionNumber || !ids.reference) return parts.number
+    return `${ids.sessionNumber} - ${ids.reference}`
+  }
+
+  /** A stored title as a person reads it; never store it or select a session by it. */
+  static displayOf(title: string): string {
+    const parts = SessionTitle.partsOf(title)
+    if (parts.number === null) return title
+    return `${SessionTitle.displayNumberOf(parts)}${title.slice(parts.number.length)}`
+  }
+
+  /** Both ids of a title, reparsed from `number` for a snapshot of an older peer that omits them. */
+  private static idsOf(
+    parts: Pick<SessionTitleParts, 'number' | 'sessionNumber' | 'reference'>,
+  ): Pick<SessionTitleParts, 'sessionNumber' | 'reference'> {
+    if (parts.number === null || parts.sessionNumber !== undefined || parts.reference !== undefined) return parts
+    return SessionTitle.partsOf(parts.number)
   }
 
   /** The inverse of `partsOf`, always in the canonical `${number} - ${name}` spelling. */

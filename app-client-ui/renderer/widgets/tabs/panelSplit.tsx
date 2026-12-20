@@ -87,7 +87,18 @@ export interface PanelSplitProcessesItem {
   sessionId: string
 }
 
-export type PanelSplitItem = PanelSplitFileItem | PanelSplitCommitItem | PanelSplitTaskItem | PanelSplitWorkflowItem | PanelSplitTodosItem | PanelSplitProcessesItem
+/** The prompt draft of the tab's session: local only, one per tab, never pinned. Its text lives in
+ *  `PromptDraftBuffer`, so closing the item keeps what was written. */
+export interface PanelSplitDraftItem {
+  /** Never set: the draft is pasted into a local terminal, so a remote tab holds no draft item. */
+  target?: undefined
+  kind: "draft"
+  key: `draft:${string}`
+  title: string
+  sessionId: string
+}
+
+export type PanelSplitItem = PanelSplitFileItem | PanelSplitCommitItem | PanelSplitTaskItem | PanelSplitWorkflowItem | PanelSplitTodosItem | PanelSplitProcessesItem | PanelSplitDraftItem
 
 export interface PanelSplitState {
   ratio: number
@@ -171,6 +182,7 @@ export class PanelSplitParams
     else if (item.kind === "workflow") return item.title
     else if (item.kind === "todos") return "Todo list of the project"
     else if (item.kind === "processes") return "Processes of the session"
+    else if (item.kind === "draft") return "Draft of the next prompt"
     else throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
   }
 
@@ -182,7 +194,7 @@ export class PanelSplitParams
   {
     if (item.kind === "workflow")
       return openOf(item.sessionId) ? "The workflow stays open while its action runs or waits for you." : null
-    else if (item.kind === "file" || item.kind === "commit" || item.kind === "task" || item.kind === "todos" || item.kind === "processes") return null
+    else if (item.kind === "file" || item.kind === "commit" || item.kind === "task" || item.kind === "todos" || item.kind === "processes" || item.kind === "draft") return null
     else throw new Error(`Unknown split item: ${JSON.stringify(item satisfies never)}`)
   }
 
@@ -199,6 +211,11 @@ export class PanelSplitParams
   static processesItemOf(sessionId: string): PanelSplitProcessesItem
   {
     return { kind: "processes", key: `processes:${sessionId}`, title: "Processes", sessionId }
+  }
+
+  static draftItemOf(sessionId: string): PanelSplitDraftItem
+  {
+    return { kind: "draft", key: `draft:${sessionId}`, title: "Draft", sessionId }
   }
 
   /**
@@ -438,6 +455,12 @@ export class PanelSplitParams
         return { ok: false, refusal: "The split already holds the processes of another session." }
       return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
     }
+    else if (item.kind === "draft")
+    {
+      if (state.items.some((candidate) => candidate.kind === "draft"))
+        return { ok: false, refusal: "The split already holds the draft of another session." }
+      return { ok: true, state: { ...state, items: [...state.items, item], active: item.key } }
+    }
     else if (item.kind === "workflow")
     {
       if (state.items.some((candidate) => candidate.kind === "workflow"))
@@ -599,6 +622,7 @@ export class PanelSplitParams
       if (item.kind === "workflow" && items.some((held) => held.kind === "workflow")) continue
       if (item.kind === "todos" && items.some((held) => held.kind === "todos")) continue
       if (item.kind === "processes" && items.some((held) => held.kind === "processes")) continue
+      if (item.kind === "draft" && items.some((held) => held.kind === "draft")) continue
       items.push(item)
     }
     return items
@@ -626,8 +650,8 @@ export class PanelSplitParams
     if (candidate.target !== undefined && target === undefined) return null
     const item = PanelSplitParams.contentItem(value, target)
     if (item === null) return null
-    // contentItem refuses a todo or processes item with a target, so only the other kinds take one here.
-    return item.kind === "todos" || item.kind === "processes" || target === undefined ? item : { ...item, target }
+    // contentItem refuses a todo, processes or draft item with a target, so only the other kinds take one here.
+    return item.kind === "todos" || item.kind === "processes" || item.kind === "draft" || target === undefined ? item : { ...item, target }
   }
 
   private static contentItem(value: unknown, target?: TerminalTarget): PanelSplitItem | null
@@ -664,6 +688,12 @@ export class PanelSplitParams
     {
       if (target !== undefined || typeof candidate.sessionId !== "string" || !candidate.sessionId) return null
       const item = PanelSplitParams.processesItemOf(candidate.sessionId)
+      return candidate.key === item.key ? item : null
+    }
+    else if (kind === "draft")
+    {
+      if (target !== undefined || typeof candidate.sessionId !== "string" || !candidate.sessionId) return null
+      const item = PanelSplitParams.draftItemOf(candidate.sessionId)
       return candidate.key === item.key ? item : null
     }
     else if (kind !== "file") return null
@@ -1163,7 +1193,7 @@ class PanelSplitMenu
   }): readonly ContextMenuEntry[]
   {
     const close: ContextMenuEntry = { key: "split.close", label: "Close", onSelect: actions.close }
-    if (item.kind === "commit" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes") return [close]
+    if (item.kind === "commit" || item.kind === "workflow" || item.kind === "todos" || item.kind === "processes" || item.kind === "draft") return [close]
     else if (item.kind === "task") return [
       { key: "split.copyId", label: "Copy id", onSelect: actions.copyId },
       { kind: "separator", key: "split.separator.task" },

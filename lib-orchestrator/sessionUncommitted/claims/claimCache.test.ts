@@ -27,7 +27,7 @@ describe('lib-orchestrator/sessionUncommitted/claims/claimCache', () => {
   })
 
   function content(claimPath: string, nativeIds = ['native-a']): ClaimCacheContent {
-    return { schema: 2, sessions: { 'session-1': { nativeIds, cursors: {}, shellRuns: [], seenAt: now,
+    return { schema: 3, sessions: { 'session-1': { nativeIds, cursors: {}, shellRuns: [], seenAt: now,
       claims: [{ path: claimPath, source: 'tool', lastWriteAt: now, settledAt: null }] } } }
   }
 
@@ -112,7 +112,7 @@ describe('lib-orchestrator/sessionUncommitted/claims/claimCache', () => {
     writeFileSync(file, JSON.stringify(legacy))
     const cache = new ClaimCache(file, () => now)
     const upgraded = cache.load()
-    expect(upgraded.schema).toBe(2)
+    expect(upgraded.schema).toBe(3)
     expect(cache.needsWrite()).toBe(true)
     expect(existsSync(join(root, 'orchestrator', 'session-claims.invalid.json'))).toBe(false)
     const session = upgraded.sessions['session-1']!
@@ -124,13 +124,43 @@ describe('lib-orchestrator/sessionUncommitted/claims/claimCache', () => {
     cache.scheduleWrite(() => upgraded)
     await cache.flush()
     expect(cache.needsWrite()).toBe(false)
-    expect(JSON.parse(readFileSync(file, 'utf8')).schema).toBe(2)
+    expect(JSON.parse(readFileSync(file, 'utf8')).schema).toBe(3)
+  })
+
+  it('upgrades a schema-2 cache in place: drops status claims while keeping tool and shell claims', async () => {
+    const { mkdirSync } = await import('node:fs')
+    mkdirSync(join(root, 'orchestrator'), { recursive: true })
+    const legacy = {
+      schema: 2,
+      sessions: {
+        'session-1': {
+          nativeIds: ['native-a'],
+          cursors: {},
+          claims: [
+            { path: 'Q:/P/own.ts', source: 'tool', lastWriteAt: now, settledAt: null },
+            { path: 'Q:/P/script.ts', source: 'shell', lastWriteAt: now, settledAt: null },
+            { path: 'Q:/P/.aidocs/plans/foreign.md', source: 'status', lastWriteAt: now, settledAt: null },
+          ],
+          shellRuns: [],
+          seenAt: now,
+        },
+      },
+    }
+    writeFileSync(file, JSON.stringify(legacy))
+    const cache = new ClaimCache(file, () => now)
+    const upgraded = cache.load()
+    expect(upgraded.schema).toBe(3)
+    expect(cache.needsWrite()).toBe(true)
+    expect(upgraded.sessions['session-1']!.claims.map((claim) => [claim.path, claim.source])).toEqual([
+      ['Q:/P/own.ts', 'tool'],
+      ['Q:/P/script.ts', 'shell'],
+    ])
   })
 
   it.each([
-    ['truncated', '{"schema":2,"sessions":{"s'],
-    ['schema-invalid', JSON.stringify({ schema: 2, sessions: { s: { nativeIds: 'a' } } })],
-    ['another schema', JSON.stringify({ schema: 3, sessions: {} })],
+    ['truncated', '{"schema":3,"sessions":{"s'],
+    ['schema-invalid', JSON.stringify({ schema: 3, sessions: { s: { nativeIds: 'a' } } })],
+    ['another schema', JSON.stringify({ schema: 4, sessions: {} })],
   ])('reads a %s file as empty, keeps one bad copy and does not throw', async (_name, text) => {
     const cache = new ClaimCache(file, () => now)
     const { mkdirSync } = await import('node:fs')

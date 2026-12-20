@@ -128,7 +128,7 @@ export function PlansSettingsPage(props: ConfigurationTabProps): React.JSX.Eleme
             <div className="snapins-settings__preview">
               <span className="snapins-settings__preview-label">Preview</span>
               <output aria-label="Session name preview">
-                {SessionTitle.compose(SessionTitle.composeNumber("281", "p261208-003e.T2"), "System articles")}
+                {SessionTitle.displayOf(SessionTitle.compose(SessionTitle.composeNumber("281", "003e.H2"), "System articles"))}
               </output>
             </div>
           )}

@@ -90,7 +90,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictWords', () => {
     expect(SvnConflictWords.settledOf(set([entry('text-overlap', { state: 'settled', by: 'person' }), entry('binary', { state: 'settled', by: 'person' }),
       entry('text-overlap', { state: 'settled', by: 'jamat' })]), 'Try again'))
       .toBe('3 conflicts: Jamat fixed 1, you fixed 2; all are settled, press Try again to go on')
-    expect(SvnConflictWords.checkAgainConst).toBe('Check again')
+    expect(SvnConflictWords.checkAgainConst).toBe('Check conflicts')
   })
 
   it('summarizes the set by who works on it', () => {

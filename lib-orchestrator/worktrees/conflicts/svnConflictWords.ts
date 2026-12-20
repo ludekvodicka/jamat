@@ -4,6 +4,7 @@ import type { SvnActionConflictEntry, SvnActionConflictSet, SvnActionFixed } fro
 import type { SvnConflictActor } from '../worktreeContracts'
 import type { SessionSvnConflictInfo, SessionSvnConflictOptionInfo } from '../../sessionManager/sessionManagerApi.types'
 import type { SvnGuardFinding } from './svnConflictGuard'
+import { WorktreeVocabulary } from '../view/worktreeVocabulary'
 
 /**
  * Whose work the local side of a conflict is: a session's in its worktree, or the person's own in a
@@ -30,9 +31,9 @@ export class SvnConflictWords {
   private static readonly fixedShownConst = 3
 
   /** The label of the press that reads the conflicts again while one is open; every reason asking for it names this. */
-  static readonly checkAgainConst = 'Check again'
+  static readonly checkAgainConst = WorktreeVocabulary.checkConflictsConst
   /** The label of the press that goes on from a waiting main-copy UPDATE. */
-  static readonly updateConst = 'Update'
+  static readonly updateConst = WorktreeVocabulary.updateMainCopyConst
 
   /**
    * "3 conflicts need you", "3 conflicts: Jamat fixed 1, merger on 2", "1 conflict needs you"; while the
@@ -139,7 +140,7 @@ export class SvnConflictWords {
     const paths = set.entries.filter((entry) => entry.state !== 'settled').map((entry) => entry.path)
     const shown = paths.slice(0, SvnConflictWords.listedPathsConst)
     const rest = paths.length - shown.length + set.more
-    return `${SvnConflictWords.summaryOf(set)}: ${shown.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}; Resolve with agent merges them and checks them again`
+    return `${SvnConflictWords.summaryOf(set)}: ${shown.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}; ${WorktreeVocabulary.mergeWithAgentConst} merges them and checks them again`
   }
 
   /** The conflicts a main copy held before its UPDATE, named apart from the UPDATE's own, at most 20. */
@@ -194,6 +195,7 @@ export class SvnConflictWords {
 
   static infoOf(entry: SvnActionConflictEntry, side: SvnConflictSide = 'worktree'): SessionSvnConflictInfo {
     return {
+      ...entry.occurrenceId === undefined ? {} : { occurrenceId: entry.occurrenceId },
       path: entry.path,
       kind: entry.kind,
       state: entry.state,
@@ -283,7 +285,7 @@ export class SvnConflictWords {
       case 'text-same': return `${who} and ${revision} wrote the same text; only the line ends differ.`
       case 'binary': return `${who} and ${revision} both changed this binary file.`
       case 'text-unreadable': return `${who} and ${revision} both changed this file, which is not UTF-8 text.`
-      case 'name-unsafe': return 'svn cannot take this name as an argument, so Jamat writes nothing for it; resolve it in an SVN client such as TortoiseSVN, then check again.'
+      case 'name-unsafe': return 'svn cannot take this name as an argument, so Jamat writes nothing for it; resolve it in an SVN client such as TortoiseSVN, then press Check conflicts.'
       case 'mergeinfo': return `${who} and ${revision} both changed svn:mergeinfo.`
       case 'property-unknown': return 'SVN reports a property conflict whose values could not be compared. Inspect the properties before choosing a resolution.'
       case 'line-list-property': case 'property-value':
@@ -318,7 +320,7 @@ export class SvnConflictWords {
         return facts.dropped === undefined || facts.dropped === 0
           ? `The commit would drop what ${revision} brought in.`
           : `The commit would delete ${SvnConflictWords.files(facts.dropped)} ${revision} ${SvnConflictWords.broughtOf(entry)}.`
-      case 'unrecognized': return 'svn reports a conflict Jamat does not know; resolve it in an SVN client, then check again.'
+      case 'unrecognized': return 'svn reports a conflict Jamat does not know; resolve it in an SVN client, then press Check conflicts.'
       default: throw new Error(`Unknown conflict shape: ${JSON.stringify(shape satisfies never)}`)
     }
   }

@@ -108,6 +108,15 @@ export class TimedSessionsOperations {
       run: async (body) => RemoteControlOutcome.of(await this.manager.runNow(body.scheduleId), TimedSessionsOperations.errorCodeOf),
     })
 
+    op('timedSessions.close', {
+      kind: 'write',
+      description: 'Queue auto-close for a timed session once it becomes idle while still completed.',
+      input: z.strictObject({
+        sessionId: RemoteControlZod.text(),
+      }),
+      run: async (body) => RemoteControlOutcome.of(this.manager.requestClose(body.sessionId), TimedSessionsOperations.errorCodeOf),
+    })
+
     op('timedSessions.history', {
       kind: 'read',
       description: 'Read recent execution history for all timed sessions or one scheduleId.',
@@ -122,6 +131,7 @@ export class TimedSessionsOperations {
   private static errorCodeOf(code: string): RemoteControlError['code'] {
     if (code === 'not-found') return 'not-found'
     else if (code === 'conflict') return 'conflict'
+    else if (code === 'not-allowed') return 'forbidden'
     else if (code === 'invalid-schedule' || code === 'invalid-target' || code === 'invalid-agent') return 'invalid-request'
     else return 'operation-failed'
   }

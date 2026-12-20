@@ -1,10 +1,8 @@
 import { SvnAuditScenarios } from './svnAuditScenarios.js'
 import assert from 'node:assert/strict'
-import { randomUUID } from 'node:crypto'
 import { WorktreeRecovery } from '../../lib-orchestrator/worktrees/worktreeRecovery.js'
 import { WorktreeTransitions } from '../../lib-orchestrator/worktrees/worktreeTransitions.js'
 import { SvnScriptedWorker } from './svnScriptedWorker.js'
-import { WorkerHandoffs } from '../../lib-orchestrator/sessionManager/notifies/workerHandoffs.js'
 import { WorkerReady } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
 import { SvnWriterCrash } from './svnWriterCrash.js'
 import { SvnUpdateScenarios } from './svnUpdateScenarios.js'
@@ -13,55 +11,35 @@ import { SvnPreparationScenarios } from './svnPreparationScenarios.js'
 import { SetupInputs } from '../../lib-orchestrator/projectSetup/setupInputs.js'
 import { SvnBranchConflicts } from './svnBranchConflicts.js'
 import { SvnFinishContractCases } from './svnFinishContractCases.js'
-import { SvnStepRunner } from '../../lib-orchestrator/worktrees/svnStepRunner.js'
-import { SessionScriptsManager } from '../../lib-orchestrator/sessionManager/scripts/sessionScriptsManager.js'
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises'
 import { hostname, tmpdir, userInfo } from 'node:os'
-import { dirname, join, resolve, sep } from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { dirname, join, resolve } from 'node:path'
 
 import { FileDiffComputer } from '../../lib-orchestrator/fileChangesManager/diff/fileDiffComputer.js'
 import { FileChangesManager } from '../../lib-orchestrator/fileChangesManager/fileChangesManager.js'
-import type { FileChangeEntry } from '../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types.js'
-import { CommitTargets } from '../../lib-orchestrator/clientApi/commitTargets.js'
 import { LandedRows } from '../../lib-orchestrator/worktrees/worktreeLanding.js'
 import { Reconciler } from '../../lib-orchestrator/sessionManager/lifecycle/reconciler.js'
 import type { WorktreePlaceRequest } from '../../lib-orchestrator/worktrees/worktreeLifecycle.types.js'
-import type { AgentTaskRunRead, WorktreeAgentTaskChoice } from '../../lib-orchestrator/worktrees/worktreeAgentTasks.js'
-import type { AgentTaskSpec } from '../../lib-orchestrator/agentTasks/agentTasksApi.types.js'
 import { SessionSteps } from '../../lib-orchestrator/sessionManager/lifecycle/sessionSteps.js'
 import { SessionWorkflows } from '../../lib-orchestrator/sessionManager/lifecycle/sessionWorkflows.js'
-import type { SvnActionFlowDeps } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
-import { FinishDriver } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
 import { FinishProjection } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
-import { MainCopyUpdate } from '../../lib-orchestrator/worktrees/worktreeLanding.js'
-import { SyncStep } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
-import { SvnConflictFlow } from '../../lib-orchestrator/worktrees/worktreeConflicts.js'
-import { WorktreeLease } from '../../lib-orchestrator/worktrees/worktreeLease.js'
-import { WorktreeSvnCommands } from '../../lib-orchestrator/worktrees/worktreeSvnCommands.js'
 import { SvnActionStages } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
-import { SvnResolverLauncher } from '../../lib-orchestrator/worktrees/worktreeConflicts.js'
 import { SvnRevisionLabels } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
 import { SvnWorktreeFinishFlow } from '../../lib-orchestrator/worktrees/worktreeFinish.js'
 import { SvnWorktreeRemoval } from '../../lib-orchestrator/worktrees/worktreeRemoval.js'
 import { WorktreeCleanupPacing } from '../../lib-orchestrator/worktrees/worktreeRemoval.js'
 import { SvnWorktreeProvisioner } from '../../lib-orchestrator/worktrees/worktreeProvision.js'
 import type { WorktreeOwnerDeps } from '../../lib-orchestrator/worktrees/worktreeProvision.js'
-import type { SessionRecord, SessionRecordProcess, SessionRecordScriptStep, SessionRecordWorktree } from '../../lib-orchestrator/sessionManager/records/sessionRecord.types.js'
+import type { SessionRecord, SessionRecordProcess, SessionRecordWorktree } from '../../lib-orchestrator/sessionManager/records/sessionRecord.types.js'
 import { SessionRecordsStore } from '../../lib-orchestrator/sessionManager/records/sessionRecordsStore.js'
 import { WorktreeResultsStore } from '../../lib-orchestrator/worktrees/worktreeResults.js'
-import { ScriptChain } from '../../lib-orchestrator/sessionManager/scripts/scriptChain.js'
 import { ScriptLogStore } from '../../lib-orchestrator/sessionManager/scripts/scriptLogStore.js'
-import type { SessionFinishPress, SessionsOpResult, SvnLabelledRevision } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types.js'
-import { CommandInvoker } from '../../lib-orchestrator/shared/commandInvoker.js'
-import { ErrorText } from '../../lib-orchestrator/shared/errorText.js'
+import type { SessionFinishPress, SvnLabelledRevision } from '../../lib-orchestrator/sessionManager/sessionManagerApi.types.js'
 import { PathCompare } from '../../lib-orchestrator/shared/pathCompare.js'
 import { ProductGroup } from '../../lib-orchestrator/shared/productGroup.js'
 import { SvnConflictFacts } from '../../lib-orchestrator/svn/svnConflictFacts.js'
-import { SvnConflictResolutions } from '../../lib-orchestrator/svn/svnConflictResolutions.js'
-import { SvnCommitGate } from '../../lib-orchestrator/svn/svnCommitGate.js'
 import { SvnInvoker } from '../../lib-orchestrator/svn/svnInvoker.js'
 import { SvnWorktreeEvidence } from '../../lib-orchestrator/svn/svnWorktreeEvidence.js'
 import { SvnWorktreeManager } from '../../lib-orchestrator/svn/svnWorktreeManager.js'
@@ -69,415 +47,10 @@ import { ConflictTestbed } from '../dev/make-conflict-testbed.js'
 import { SmokeHarness, SmokeRun } from './smokeHarness.js'
 import { SvnSmokeIsolation } from './svnSmokeIsolation.js'
 import { type ConflictSpikeCapture, ConflictShapesSpike } from './svnConflictShapes.js'
+import { type Capture, SmokeSvnActions, SvnFixtureRepository } from './svnWorktreeHarness.js'
 
 const fixtureDirectory = join(import.meta.dirname, '..', '..', 'lib-orchestrator', 'svn', 'fixtures', 'worktree')
 const conflictFixtureDirectory = join(fixtureDirectory, 'conflicts')
-
-/**
- * A disposable svnadmin repository below one temporary directory, and the working copies a case
- * checks out of it. Nothing here reaches a working copy outside that directory, and the root sets
- * `svn:global-ignores` itself, so no case depends on the SVN config of the PC.
- */
-class SvnFixtureRepository {
-  readonly directory: string
-  readonly url: string
-  private readonly svn: SvnInvoker
-
-  private constructor(directory: string, svn: SvnInvoker) {
-    this.directory = directory
-    this.url = pathToFileURL(directory).href
-    this.svn = svn
-  }
-
-  /** A repository something else made, such as the conflict testbed's. */
-  static at(directory: string, svn: SvnInvoker): SvnFixtureRepository {
-    return new SvnFixtureRepository(directory, svn)
-  }
-
-  static async create(directory: string, svn: SvnInvoker): Promise<SvnFixtureRepository> {
-    const created = await new CommandInvoker().run({ command: 'svnadmin', args: ['create', directory], cwd: join(directory, '..'), env: process.env })
-    if (created.failure !== null || created.code !== 0) throw new Error(created.stderr || JSON.stringify(created))
-    return new SvnFixtureRepository(directory, svn)
-  }
-
-  /** stdout of a command that must succeed. Commits carry a fixed author, so no fixture names the PC's user. */
-  async run(cwd: string, args: string[]): Promise<string> {
-    const author = args[0] === 'commit' || args[0] === 'mkdir' ? ['--username', 'fixture'] : []
-    const result = await this.svn.run(cwd, [args[0], '--non-interactive', ...author, ...args.slice(1)])
-    if (result.failure !== null || result.code !== 0)
-      throw new Error(`svn ${args.join(' ')}: ${result.stderr || result.failure || result.code}`)
-    return result.stdout
-  }
-}
-
-interface Capture {
-  name: string
-  text: string
-}
-
-/** Real SVN writes use the same leased lifecycle as production; only checks and agent delivery are scripted. */
-class SmokeSvnActions {
-  /** Every harness of this process, so the test root outlives the detached work that writes into it. */
-  private static readonly instances = new Set<SmokeSvnActions>()
-  readonly flow: FinishDriver
-  readonly commands: WorktreeSvnCommands
-  readonly finisher: SvnWorktreeFinishFlow
-  /** Where every ending of this harness writes its durable result. */
-  readonly results: WorktreeResultsStore
-  /** The roots actually published, in order. */
-  readonly opened: string[] = []
-  /** The workflow of the parent as each run starts: its badge, then each step as `title: state`. */
-  readonly workflows: string[][] = []
-  readonly ended = new Set<string>()
-  /** The main copies a committed ending or an UPDATE asked the manager to read again. */
-  readonly landedDue: string[] = []
-  decision: { of: (scopeRoot: string) => 'commit' | 'cancel' } = { of: () => 'commit' }
-  /** What the resolver or merger task does in the directory it runs in; null: no agent task can run here. */
-  resolve: ((cwd: string) => Promise<void>) | null = null
-  /** The prompt of every resolver and merger task started, in order. */
-  readonly prompts: string[] = []
-  /** The agent task runs this harness started, as the task-run reader answers them. */
-  private readonly tasks = new Map<string, AgentTaskRunRead>()
-  /** The agreed install a Finish runs by itself when dependency inputs changed (`after/setup`); null: none. */
-  install: SessionRecordScriptStep | null = null
-  /** The `scripts.after` checks a press freezes, as name and one shell command in the worktree. */
-  checksOf: () => { name: string; command: string }[] = () => []
-  /** Runs inside each check before its command, with the count of checks run so far. */
-  onCheck: ((count: number) => Promise<void>) | null = null
-  onCheckEnded: ((parentId: string) => Promise<void>) | null = null
-  /** How many check runs ended. */
-  checkRuns = 0
-  idleFallback = false
-  private clockOffset = 0
-  private readonly pendingMergers: (() => Promise<void>)[] = []
-  beforePublication: ((cwd: string) => Promise<void>) | null = null
-  lostPublicationResponse = false
-  afterPublication: ((cwd: string) => Promise<void>) | null = null
-  private readonly records: SessionRecordsStore
-  private readonly manager: SvnWorktreeManager
-  readonly leasedManager: SvnWorktreeManager
-  private readonly logs: ScriptLogStore
-  private readonly svn: SvnInvoker
-  /** Each detached continuation, handled when it is detached: a failure lands in `failures`, never unhandled. */
-  private readonly detached: Promise<void>[] = []
-  private readonly failures: string[] = []
-  private readonly pendingRuns: SessionRecord[] = []
-  private minted = 0
-  private readonly runPrefix = randomUUID()
-
-  constructor(records: SessionRecordsStore, manager: SvnWorktreeManager, svn: SvnInvoker, logs: string) {
-    this.records = records
-    this.manager = manager
-    this.logs = new ScriptLogStore(logs)
-    this.svn = svn
-    SmokeSvnActions.instances.add(this)
-    this.results = new WorktreeResultsStore(`${logs}-results`, { now: () => Date.now(), logs: new ScriptLogStore(logs), report: () => undefined })
-    const steps = new SessionSteps({ changed: () => undefined, now: () => Date.now() })
-    const removal = new SvnWorktreeRemoval({ records, skillRoots: [], svn: manager, onQueue: (work) => work(), changed: () => undefined, steps })
-    const ended = (sessionId: string): void => { this.ended.add(sessionId) }
-    const unavailable = async (): Promise<never> => { throw new Error('SVN smoke does not use the Host') }
-    const scripts = new SessionScriptsManager({ records, logs: this.logs,
-      host: { runtimeInspect: unavailable, runtimeRemove: unavailable, runtimeStop: unavailable },
-      onCollapsed: () => {}, report: () => {}, now: () => Date.now() })
-    const lease = new WorktreeLease('svn-smoke', () => [])
-    const commands = new WorktreeSvnCommands(svn, lease, async (root, reason) => {
-      for (const record of records.list())
-        if (record.worktreeLifecycle !== undefined && record.worktree?.worktreePath === root)
-          await records.update(record.sessionId, (latest) => ({ ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle!, phase: 'waiting',
-            version: latest.worktreeLifecycle!.version + 1, wait: { kind: 'changed-outside', reason, at: Date.now() } } }))
-      return 'stop'
-    })
-    this.commands = commands
-    manager = new SvnWorktreeManager(commands)
-    this.leasedManager = manager
-    const deps: SvnActionFlowDeps = {
-      runner: new SvnStepRunner({ records, scripts, lease, svn: { run: async (cwd, args, options) => { if (args[0] === 'commit') await this.beforePublication?.(cwd); const result = await commands.run(cwd, args, options); if (args[0] === 'commit' && result.code === 0) { this.opened.push(cwd); await this.afterPublication?.(cwd); if (this.lostPublicationResponse) { this.lostPublicationResponse = false; return { ...result, code: 1, stdout: '', stderr: 'SVN E170013: fixture lost response after server publication' } } } return result } }, now: () => Date.now(), newId: () => `smoke-${this.runPrefix}-${++this.minted}`, changed: () => {} }),
-      logs: new ScriptLogStore(logs),
-      records,
-      svn: manager,
-      labels: new SvnRevisionLabels(manager),
-      removal,
-      resolver: {
-        briefs: new ScriptLogStore(logs),
-        withMarkers: (root, paths) => SvnResolverLauncher.markersIn(root, paths),
-        cli: () => ({ ok: true as const, command: 'jamat-v3' }),
-        instance: { configIdentity: 'smoke', channel: 'development' },
-      },
-      resolutions: new SvnConflictResolutions({ svn: commands, afterFilesChanged: (root) => commands.accept(root), markersIn: (root, paths) => SvnResolverLauncher.markersIn(root, paths), now: () => Date.now() }),
-      results: this.results,
-      startRun: (spec, runId) => this.startTask(spec, runId),
-      taskChoice: async () => this.taskChoice(),
-      taskRunOf: (runId) => this.tasks.get(runId) ?? null,
-      stopRun: (id) => scripts.confirmStopped(id),
-
-      ended,
-      landedDue: (mainCopy) => { this.landedDue.push(mainCopy) },
-      proposalsSpent: () => undefined,
-      detach: (work, what) => { this.detached.push(work.then(() => undefined, (error: unknown) => { this.failures.push(`${what}: ${ErrorText.of(error)}`) })) },
-      changed: () => undefined,
-      steps,
-      runs: { launch: async (run) => { this.pendingRuns.push(run); return { ok: true, value: undefined } } },
-      checks: { declaredAfter: async (record) => ({ ok: true, steps: this.checkStepsOf(record), ...this.install === null ? {} : { install: this.install } }) },
-      stop: async (id) => { await records.update(id, (record) => ({ ...record, life: 'ended', exitReason: 'stopped', endedAt: Date.now() })); return { ok: true, value: undefined } },
-      report: () => undefined,
-      newId: () => `smoke-${this.runPrefix}-${++this.minted}`,
-      now: () => Date.now() + this.clockOffset,
-    }
-    const conflicts = new SvnConflictFlow({ svn: manager, briefs: this.logs, handover: this.results, resolutions: deps.resolutions,
-      savedDirectoryOf: (id) => this.results.savedDirectoryOf(id), withMarkers: deps.resolver.withMarkers, now: deps.now })
-    const handoffs = new WorkerHandoffs(() => records, (_record, args) => WorkerHandoffs.lineOf('jamat-v3', [], args, 'posix'))
-    const sync = new SyncStep({ records, svn: manager, runner: deps.runner, commands, conflicts, handoffs, ready: { current: async () => true },
-      busyReason: () => null, reading: async () => {}, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, changed: () => {} })
-    this.flow = new FinishDriver({ ...deps, commands, sync, update: new MainCopyUpdate({ ...deps, lease, commands }),
-      handoffs,
-      idle: () => true, busyReason: () => null, reading: async () => {}, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 }, awaitExit: async () => true, liveness: async () => {} })
-    // A press answers before its steps run (2026-10-30); the scenarios judge what the steps left behind.
-    const press = this.flow.start.bind(this.flow)
-    this.flow.start = async (sessionId, finishPress) => {
-      const answer = await press(sessionId, finishPress)
-      await this.flow.settled(sessionId)
-      return answer
-    }
-    this.finisher = new SvnWorktreeFinishFlow({
-      records,
-      svn: manager,
-      removal,
-      actions: { start: (sessionId, press) => this.flow.start(sessionId, press), settled: (sessionId) => this.flow.settled(sessionId) },
-      labels: new SvnRevisionLabels(manager),
-      results: this.results,
-      changed: () => undefined,
-      steps,
-      ended,
-      landedDue: (mainCopy) => { this.landedDue.push(mainCopy) },
-      report: () => undefined,
-    })
-  }
-
-  /** A landed row: the worktree went after a commit, the session stays, not completed, and nothing removed it. */
-  landed(sessionId: string, mainCopy: string): boolean {
-    const record = this.records.get(sessionId)
-    const landing = record === null ? null : LandedRows.landingOf(record)
-    return record !== null && record.worktree === undefined && record.completed === undefined && landing !== null
-      && landing.mainCopy === mainCopy && !this.ended.has(sessionId) && this.landedDue.includes(mainCopy)
-  }
-
-  /** A press of Commit, answered once the action is written, then every stage until it waits or ended. */
-  async finish(sessionId: string, options: { select?: (rows: FileChangeEntry[]) => readonly FileChangeEntry[]; message?: string;
-    messageSource?: SessionFinishPress['messageSource']; acknowledgedFindings?: SessionFinishPress['acknowledgedFindings'] } = {}): Promise<{ answer: SessionsOpResult<{ actionId: string | null }>; outcome: SessionRecord['worktreeOutcome']; action: SessionRecord['svnAction'] }> {
-    const beforeStart = this.records.get(sessionId)?.worktreeLifecycle
-    const resolving = beforeStart?.step === 'worker-resolving'
-    const hadMerger = beforeStart?.execution?.merger !== undefined
-    const started = await this.flow.start(sessionId, { choice: 'commit', requestedBy: 'window' })
-    await this.settled()
-    const afterStart = this.records.get(sessionId)?.worktreeLifecycle
-    const mergerRan = !hadMerger && afterStart?.execution?.merger !== undefined
-    if (this.idleFallback && (afterStart?.wait?.kind === 'conflict-person' || mergerRan || await this.fallback(sessionId) || resolving && afterStart?.step === 'reviewing')) {
-      const record = this.records.get(sessionId)
-      return { answer: started, outcome: record?.worktreeOutcome, action: record === null ? undefined : FinishProjection.action(record) }
-    }
-    const before = this.records.get(sessionId)
-    const root = before?.worktree?.worktreePath
-    if (!started.ok || root === undefined)
-      return { answer: started, outcome: before?.worktreeOutcome, action: before === null ? undefined : FinishProjection.action(before) }
-    const changes = root === undefined ? null : await this.manager.reviewRoots(root)
-    if (changes !== null && !changes.ok) throw new Error(changes.detail)
-    const selection: string[] = []
-    const baseline = before?.worktree?.setupBaseline
-    const hashes = root !== undefined && baseline !== undefined ? await this.manager.commitHashes(root, Object.keys(baseline.hashes)) : null
-    const setup = new Set(hashes?.ok && baseline !== undefined ? Object.keys(baseline.hashes)
-      .filter((path) => hashes.value[path] === baseline.hashes[path]).map((path) => join(root!, path)) : [])
-    for (const scope of changes?.value ?? []) {
-      if (this.decision.of(scope.path) === 'cancel') continue
-      const view = await new FileChangesManager({ diffExecutor: new FileDiffComputer() }).workingTree({ sessionId, cwd: scope.path, agent: null, worktree: null }, 'svn', true)
-      if (!view.ok) throw new Error(view.detail)
-      const rows = CommitTargets.eligible(view.value).filter((entry) =>
-        !(changes?.value ?? []).some((other) => other.path.startsWith(scope.path + sep)
-          && (entry.path === other.path || entry.path.startsWith(other.path + sep))))
-        .map((entry) => setup.has(entry.path) ? { ...entry, origin: 'setup' as const } : entry)
-      selection.push(...(options.select?.(rows) ?? rows.filter((row) => !SvnCommitGate.sidecarPattern.test(row.displayPath)))
-        .map((entry) => entry.path))
-    }
-    const state = this.records.get(sessionId)?.worktreeLifecycle
-    const approve = state?.step === 'reviewing'
-    const answer = await this.finisher.finish(sessionId, { choice: 'commit', requestedBy: 'window', reviewVersion: state?.version,
-      ...approve && selection.length > 0 ? { selection, message: options.message ?? '[Smoke] Apply selected changes',
-        messageSource: options.messageSource ?? 'person-local', acknowledgedFindings: options.acknowledgedFindings,
-        ...state?.review?.repositories && state.review.repositories.length > 1 ? { repositories: state.review.repositories.map((row) => ({ ...row, message: `${row.expectedPrefix} Apply selected changes`, source: options.messageSource ?? 'person-local', acknowledged: options.acknowledgedFindings ?? [] })) } : {} }
-        : approve && (changes?.value.every((scope) => scope.changed.length === 0) ?? false) ? { selection: [], message: '' } : {} })
-    await this.settled()
-    const record = this.records.get(sessionId)
-    return { answer, outcome: record?.worktreeOutcome, action: record === null ? undefined : FinishProjection.action(record) }
-  }
-
-  async discard(sessionId: string) {
-    const result = await this.flow.start(sessionId, { choice: 'discard', requestedBy: 'window' })
-    await this.settled()
-    return result
-  }
-
-  async settled(): Promise<void> {
-    for (let round = 0; round < 100; round += 1) {
-      if (this.detached.length === 0 && this.pendingRuns.length === 0 && this.pendingMergers.length === 0) return
-      await this.joined()
-      for (const run of this.pendingRuns.splice(0)) await this.launch(run)
-      for (const merger of this.pendingMergers.splice(0)) await merger()
-    }
-    throw new Error('The smoke action did not settle within 100 continuations')
-  }
-
-  /**
-   * Awaits the detached work of every harness, including what a scenario left running when it threw,
-   * and names each failure. The runner calls this before it removes the test root.
-   */
-  static async drained(): Promise<string[]> {
-    const failures: string[] = []
-    for (const actions of SmokeSvnActions.instances) {
-      for (let round = 0; round < 100 && actions.detached.length > 0; round += 1) await Promise.all(actions.detached.splice(0))
-      if (actions.detached.length > 0) failures.push('Detached work did not settle within 100 continuations')
-      failures.push(...actions.failures.splice(0))
-    }
-    return failures
-  }
-
-  private async joined(): Promise<void> {
-    await Promise.all(this.detached.splice(0))
-    if (this.failures.length > 0) throw new Error(`FAILED: detached work: ${this.failures.splice(0).join('; ')}`)
-  }
-
-  private async fallback(sessionId: string): Promise<boolean> {
-    const state = this.records.get(sessionId)?.worktreeLifecycle
-    if (state?.step !== 'worker-resolving' || state.wait !== undefined || state.execution?.merger !== undefined) return false
-    // Each observation is fresh; a single twenty-minute clock jump is intentionally not idle proof.
-    for (let round = 0; round < 140; round += 1) {
-      this.clockOffset += 9_000
-      await this.flow.drive(sessionId)
-      await this.settled()
-      const current = this.records.get(sessionId)?.worktreeLifecycle
-      if (current?.step !== 'worker-resolving' || current.wait !== undefined || current.execution?.merger !== undefined) return true
-    }
-    throw new Error('The worker idle fallback did not settle within twenty-one simulated minutes')
-  }
-
-  /**
-   * What the reconcile pass does for a relaunch on the lock pace: once its wait is over, the action
-   * is driven again, until it no longer waits for one.
-   */
-  async relaunches(sessionId: string): Promise<number> {
-    let relaunched = 0
-    for (let round = 0; round < 10; round += 1) {
-      const retryAt = this.records.get(sessionId)?.svnAction?.retryAt
-      if (retryAt === undefined) return relaunched
-      await new Promise((resolve) => setTimeout(resolve, Math.max(0, retryAt - Date.now()) + 50))
-      await this.flow.drive(sessionId)
-      await this.settled()
-      relaunched += 1
-    }
-    throw new Error(`The action of ${sessionId} kept waiting for a relaunch`)
-  }
-
-  private checkStepsOf(record: SessionRecord): SessionRecordScriptStep[] {
-    const cwd = record.worktree?.worktreePath ?? ''
-    return this.checksOf().map(({ name, command }) => {
-      const step = { scriptId: 'declared' as const, name, commands: [{ command, cwd }] }
-      return { ...step, key: ScriptChain.keyOf(step) }
-    })
-  }
-
-  private async launch(run: SessionRecord): Promise<SessionsOpResult> {
-    const cwd = run.directory.mode === 'adHoc' ? run.directory.path : ''
-    const parent = this.records.get(run.scriptOf?.sessionId ?? '')
-    const workflow = parent === null ? null : SessionWorkflows.of(parent, (runId) => this.records.get(runId))
-    if (workflow !== null)
-      this.workflows.push([workflow.badge, ...workflow.rounds.flatMap((round) => round.steps.map((step) => `${step.title}: ${step.state}`))])
-    const process = run.process
-    let exitCode: number
-    if (process === undefined) {
-      exitCode = await this.check(run)
-      await this.saveRun(run, exitCode, `Declared check exited with ${exitCode}`)
-    }
-    else if (process.tool === 'svn') {
-      const outcome = await this.svn.run(cwd, process.args)
-      exitCode = outcome.failure === null ? outcome.code ?? 1 : 1
-      await this.saveRun(run, exitCode, outcome.stdout + outcome.stderr)
-      if (process.args[0] === 'commit' && exitCode === 0) this.opened.push(cwd)
-    }
-    else if (process.tool === 'jamat-cli') throw new Error('Retired review runs must not be launched')
-    else throw new Error(`Unknown run tool: ${JSON.stringify(process.tool satisfies never)}`)
-    const parentId = run.scriptOf?.sessionId ?? ''
-    await this.records.put({ ...this.records.get(run.sessionId) ?? run, life: 'ended', binding: null, pendingOperationId: undefined,
-      pendingOperationKind: undefined, exitCode, exitReason: 'process-exit', endedAt: Date.now() })
-    if (process === undefined) await this.onCheckEnded?.(parentId)
-    await this.flow.noteVerdict(parentId, exitCode === 0 ? { kind: 'succeeded' } : { kind: 'failed', reason: `the run exited with ${exitCode}` })
-    return { ok: true, value: undefined }
-  }
-
-  /** A declared check: each command in a shell in its own directory, as the Host runs it through cmd.exe. */
-  private async check(run: SessionRecord): Promise<number> {
-    const commands = run.commands ?? []
-    if (commands.length === 0) throw new Error(`The smoke runs no run without a command: ${run.title}`)
-    this.checkRuns += 1
-    await this.onCheck?.(this.checkRuns)
-    for (const { command, cwd } of commands) {
-      const outcome = spawnSync(command, { cwd, shell: true, stdio: 'ignore' })
-      if (outcome.status !== 0) return outcome.status ?? 1
-    }
-    return 0
-  }
-
-  private async saveRun(run: SessionRecord, exitCode: number, text: string): Promise<void> {
-    const saved = await this.logs.write(run.scriptOf!.sessionId, run.sessionId, text)
-    if (!saved.ok) throw new Error(saved.detail)
-    await this.records.update(run.scriptOf!.sessionId, (parent) => ({ ...parent, scriptRuns: [...parent.scriptRuns ?? [], {
-      runId: run.sessionId, phase: run.scriptOf!.phase, scriptId: run.scriptOf!.scriptId, name: run.scriptOf!.name,
-      title: run.title, commands: [], startedAt: run.createdAt, endedAt: Date.now(),
-      outcome: exitCode === 0 ? 'succeeded' : 'failed', exitCode, log: { state: 'saved', bytes: saved.bytes, truncated: false },
-    }] }))
-  }
-
-  /** Every driver enforces every rule here; with no scripted resolver no driver runs, and the proposal names why. */
-  private taskChoice(): WorktreeAgentTaskChoice {
-    const capabilities = { efforts: [], result: 'native' as const, fork: true, forkStored: false, terminalTools: true,
-      enforces: { shellDeny: true, shellAsk: true, writesNone: true, writePaths: true } }
-    return { capabilitiesOf: () => this.resolve === null ? null : capabilities, effortFor: () => undefined, yoloFor: () => false, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }
-  }
-
-  /**
-   * The resolver (an UPDATE) or the merger (a worktree Finish) as a fake agent task: the scripted edit
-   * in its directory, then its end as a completed task, judged like a task run. The merger here settles
-   * what it merged as `conflict_decide` does, by the merger, and the check after it settles the rest.
-   */
-  private async startTask(spec: AgentTaskSpec, runId: string): Promise<SessionsOpResult<{ sessionId: string }>> {
-    const resolve = this.resolve
-    if (resolve === null) throw new Error('A resolver task was started with no driver')
-    const parentId = spec.link.parentSessionId
-    if (parentId === null) throw new Error('A resolver task needs a parent session')
-    this.prompts.push(spec.prompt)
-    this.tasks.set(runId, { life: 'live', confirmed: true, createdAt: Date.now(), endedAt: null })
-    const ended = async (): Promise<void> => {
-      this.tasks.set(runId, { life: 'ended', confirmed: true, createdAt: this.tasks.get(runId)!.createdAt, endedAt: Date.now() })
-      await this.flow.noteVerdict(parentId, { kind: 'succeeded' })
-    }
-    if (spec.kind === 'svn-merger') {
-      this.pendingMergers.push(async () => {
-        await resolve(spec.cwd)
-        const set = this.records.get(parentId)?.worktreeLifecycle?.syncConflictSet
-        for (const entry of set?.entries ?? []) {
-          if (entry.state === 'settled' || entry.kind !== 'text' || (await SvnResolverLauncher.markersIn(spec.cwd, [entry.path])).length > 0) continue
-          const settled = await this.flow.resolveConflict(parentId, { path: entry.path, option: 'merged', confirm: false, requestedBy: 'cli', by: 'merger' })
-          if (!settled.ok) throw new Error(`The scripted merger could not settle ${entry.path}: ${settled.detail}`)
-        }
-        await ended()
-        await this.flow.drive(parentId)
-      })
-      return { ok: true, value: { sessionId: runId } }
-    }
-    await resolve(spec.cwd)
-    await ended()
-    return { ok: true, value: { sessionId: runId } }
-  }
-
-}
-
 class SmokeSvnWorktree extends SmokeHarness {
   private readonly svn = new SvnInvoker()
   private readonly root: string
@@ -723,7 +296,7 @@ class SmokeSvnWorktree extends SmokeHarness {
     const approve = async () => {
       const state = records.get(id)!.worktreeLifecycle!
       const answer = await actions.flow.start(id, { choice: 'commit', requestedBy: 'window', reviewVersion: state.version,
-        selection: state.review!.selection.map((path) => resolve(tree, path)), message: '[two-phase-repo] Publish verified changes', messageSource: 'person-local' })
+        selection: state.review!.selection.map((path) => resolve(tree, path)), message: '[two-phase-repo] Publish and remove worktree', messageSource: 'person-local' })
       await actions.settled()
       return answer
     }
@@ -1083,11 +656,27 @@ class SmokeSvnWorktree extends SmokeHarness {
         await actions.finish(id)
         assert.equal(actions.opened.length, 2)
         assert.equal(records.get(id)?.worktreeLifecycle?.wait?.kind, 'partially-landed')
-        assert((await actions.flow.start(id, { choice: id === 'NF33' ? 'keep' : 'discard', requestedBy: 'window' })).ok)
-        await actions.settled()
-        this.check(`${id} two published externals plus a rejected owner remain partial after ${id === 'NF33' ? 'Keep' : 'Discard'}`,
-          records.get(id)?.worktreeOutcome?.result === 'partial' && actions.results.list({ sessionId: id }).every((row) => row.result === 'partial')
-          && LandedRows.landingOf(records.get(id)!)?.landed.length === 2)
+        if (id === 'NF33') {
+          assert((await actions.flow.start(id, { choice: 'keep', requestedBy: 'window' })).ok)
+          await actions.settled()
+          this.check(`${id} two published externals plus a rejected owner remain partial after Keep`,
+            records.get(id)?.worktreeOutcome?.result === 'partial' && actions.results.list({ sessionId: id }).every((row) => row.result === 'partial')
+            && LandedRows.landingOf(records.get(id)!)?.landed.length === 2)
+        } else {
+          const refusedWindow = await actions.flow.start(id, { choice: 'discard', requestedBy: 'window' })
+          const refusedCli = await actions.flow.start(id, { choice: 'discard', requestedBy: 'cli' })
+          this.check('NF34 Discard is refused with code published once externals committed',
+            !refusedWindow.ok && refusedWindow.code === 'published' && !refusedCli.ok && refusedCli.code === 'published' && existsSync(tree))
+          assert((await actions.flow.start(id, { choice: 'remove', requestedBy: 'window' })).ok)
+          await actions.settled()
+          const listed = records.get(id)?.worktreeLifecycle?.execution?.unpublished?.paths ?? []
+          assert(listed.length > 0 && existsSync(tree))
+          assert((await actions.flow.start(id, { choice: 'remove', confirmUnpublished: listed, requestedBy: 'window' })).ok)
+          await actions.settled()
+          this.check('NF34 Remove worktree lists unpublished owner files, removes after confirm, and retains both published externals',
+            !existsSync(tree) && records.get(id)?.worktreeOutcome?.result === 'partial'
+            && LandedRows.landingOf(records.get(id)!)?.landed.length === 2)
+        }
         continue
       }
       if (id === 'NF11') await writeFile(hook, process.platform === 'win32' ? '@echo off\r\necho SVN E170013 fixture rejected before publication 1>&2\r\nexit /b 1\r\n' : '#!/bin/sh\necho fixture rejected >&2\nexit 1\n', { mode: 0o755 })
@@ -1915,7 +1504,8 @@ class SmokeSvnWorktree extends SmokeHarness {
    * place wait for Resolve with agent, and a press after a resolver that left the conflict runs it
    * again. I3: the review expects [Jamat], so an agent message with it publishes. I4: a changed
    * dependency input runs the agreed install by itself. I5: without an install, the wait names only the
-   * input that changed. I6: each UPDATE starts after its Finish with no press and no list of sessions.
+   * input that changed, and I7 a second preparation of that wait too; I8: the Solve with agent brief of
+   * that wait names its button. I6: each UPDATE starts after its Finish with no press and no list of sessions.
    */
   private async checkIncident072(): Promise<void> {
     const base = join(this.root, 'incident-072')
@@ -2010,15 +1600,41 @@ class SmokeSvnWorktree extends SmokeHarness {
       existsSync(marker) && installed.outcome?.result === 'committed'
       && records.get('074-install')?.worktreeLifecycle?.environment?.source === 'setup' && updated('074-install'))
 
-    // I5
+    // I5: without an install or checks, a changed dependency input does not wait; review names only the input that changed (Proposal 1 A).
     const fourth = await session('075-inputs')
     await baseline('075-inputs', fourth)
     await writeFile(join(fourth, 'package.json'), '{ "version": "2.0.0" }\n')
     await actions.flow.start('075-inputs', { choice: 'commit', requestedBy: 'window' })
     await actions.settled()
-    const environment = records.get('075-inputs')?.worktreeLifecycle?.environment
-    this.check('I5 without an install the environment wait names only the input that changed, not every input of the project',
-      environment?.pending === true && JSON.stringify(environment.paths) === '["package.json"]')
+    const fourthRecord = records.get('075-inputs')
+    const fourthWorkflow = fourthRecord === null ? null : SessionWorkflows.of(fourthRecord, (runId) => records.get(runId))
+    this.check('I5 without an install or checks a changed dependency input goes to review naming only the input that changed',
+      fourthRecord?.worktreeLifecycle?.step === 'reviewing' && fourthRecord.worktreeLifecycle.wait === undefined
+      && JSON.stringify(fourthWorkflow?.validation?.unverifiedEnvironmentInputs) === '["package.json"]')
+
+    // I7, I8: a changed check policy in .worktree.json keeps its environment wait; a second preparation of
+    // that same wait still names the changed input, and Fix with helper names Environment is ready.
+    await writeFile(join(fourth, '.worktree.json'), `${JSON.stringify({ scripts: { after: [{ name: 'lint', commands: ['echo lint'] }] } }, null, 2)}\n`)
+    await actions.flow.start('075-inputs', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })
+    await actions.settled()
+    const policyWait = records.get('075-inputs')?.worktreeLifecycle
+    this.check('I7a a changed check policy keeps its environment wait and names package.json and .worktree.json (checks changed)',
+      policyWait?.environment?.pending === true && policyWait.wait?.kind === 'review'
+      && policyWait.environment.paths.includes('package.json')
+      && policyWait.environment.paths.includes('.worktree.json (checks changed)'))
+    await actions.flow.start('075-inputs', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })
+    await actions.settled()
+    const again = records.get('075-inputs')?.worktreeLifecycle
+    this.check('I7 a second preparation of the same environment wait still names the input that changed, never an empty list',
+      again?.environment?.pending === true && again.wait?.kind === 'review'
+      && again.environment.paths.includes('package.json')
+      && again.environment.paths.includes('.worktree.json (checks changed)'))
+    actions.resolve = async () => {}
+    const helped = await actions.flow.solveWithAgent('075-inputs')
+    actions.resolve = null
+    const brief = helped.ok ? await readFile(new ScriptLogStore(join(base, 'logs')).helpBriefPathOf('075-inputs', again?.actionId ?? ''), 'utf8') : ''
+    this.check('I8 the Fix with helper brief of an environment wait names the changed input and its confirm button, not an interrupted review',
+      brief.includes('Confirm checks policy…') && brief.includes('package.json') && !brief.includes('The review ended without committing everything'))
     await actions.discard('075-inputs')
     await records.settled()
   }
@@ -2154,10 +1770,10 @@ class SmokeSvnWorktree extends SmokeHarness {
       guarded.answer.ok && guarded.action?.needs?.kind === 'conflict'
       && guarded.action.needs.reason.startsWith('changed outside the conflicts while the merger ran: notes.txt;'))
     const changedSelection = await finished('guarded-session')
-    this.check('F25 Check again returns the changed selection for review', changedSelection.action?.stage === 'changes')
+    this.check('F25 Check conflicts returns the changed selection for review', changedSelection.action?.stage === 'changes')
     const accepted = await finished('guarded-session')
     await repository.run(other, ['update'])
-    this.check('F25 Check again accepts it: the review commits the edit with the merge',
+    this.check('F25 Check conflicts accepts it: the review commits the edit with the merge',
       accepted.answer.ok && accepted.outcome?.result === 'committed' && opened.length === reviewsBefore + 2
       && (await readFile(join(other, 'notes.txt'), 'utf8')).includes('while the merger ran')
       && await readFile(join(other, 'a.txt'), 'utf8') === guardedMerged)
@@ -2618,8 +2234,8 @@ class SmokeSvnWorktree extends SmokeHarness {
     const changedPaths = changed.ok ? changed.value.flatMap((root) => root.changed.map((row) => row.path)) : []
     const after = records.get('incident-session')
     const rounds = after === null ? [] : SessionWorkflows.of(after, (runId) => records.get(runId))?.rounds ?? []
-    console.log(`  info: after Check again the review lists ${changedPaths.join(', ')}; rounds ${rounds.map((round) => `${round.title} [${round.steps.map((step) => `${step.title}: ${step.state}`).join(', ')}]`).join(' / ')}`)
-    this.check('F15 Check again settles the repaired conflicts, rechecks HEAD and opens the review of the session\'s changes, not r2\'s',
+    console.log(`  info: after Check conflicts the review lists ${changedPaths.join(', ')}; rounds ${rounds.map((round) => `${round.title} [${round.steps.map((step) => `${step.title}: ${step.state}`).join(', ')}]`).join(' / ')}`)
+    this.check('F15 Check conflicts settles the repaired conflicts, rechecks HEAD and opens the review of the session\'s changes, not r2\'s',
       checked.answer.ok && checked.answer.value.actionId === action?.actionId && reviewing?.stage === 'changes' && !actions.opened.includes(worktreePath)
       && ['src/catalog.ts', 'src/wallets.ts'].every((path) => changedPaths.includes(path))
       && changedPaths.some((path) => path.startsWith('.aidocs/engines/t1'))
@@ -2713,8 +2329,8 @@ class SmokeSvnWorktree extends SmokeHarness {
     const caught = await actions.finish('guard-session')
     const info = caught.action === undefined ? null : SvnActionStages.infoOf(caught.action)
     const engines = info?.conflicts?.entries.find((entry) => entry.path === '.aidocs/engines')
-    console.log(`  info: Check again after deleting r2's folder: ${caught.action?.needs?.reason ?? 'no wait'}; ${engines?.description ?? ''}`)
-    this.check('F19 Check again after the person deleted what r2 added below the fixed folder waits again: the folder needs you, the commit would drop r2\'s files',
+    console.log(`  info: Check conflicts after deleting r2's folder: ${caught.action?.needs?.reason ?? 'no wait'}; ${engines?.description ?? ''}`)
+    this.check('F19 Check conflicts after the person deleted what r2 added below the fixed folder waits again: the folder needs you, the commit would drop r2\'s files',
       caught.action?.needs?.kind === 'conflict' && caught.action.stage === 'fixing' && engines?.state === 'person'
       && caught.action.needs.reason.startsWith(`the commit would drop what r${landed} brought in below .aidocs/engines`)
       && JSON.stringify(engines.options.map((option) => option.id)) === JSON.stringify(['keep-both', 'keep-mine']))
@@ -2730,8 +2346,8 @@ class SmokeSvnWorktree extends SmokeHarness {
     const changedRoots = await manager.reviewRoots(worktreePath)
     const changed = changedRoots.ok ? changedRoots.value.flatMap((root) => root.changed.map((row) => row.path)) : []
     console.log(`  info: repeated keep-both: ${JSON.stringify(settled)}; journal ${JSON.stringify(records.get('guard-session')?.worktreeLifecycle?.syncConflictSet?.entries.find((entry) => entry.path === '.aidocs/engines')?.journal)}`)
-    console.log(`  info: after keep-both and Check again the review lists ${changed.join(', ')}`)
-    this.check('F19 keep-both, the markers removed by hand and Check again open the review of the session\'s changes; r2\'s files are not in it',
+    console.log(`  info: after keep-both and Check conflicts the review lists ${changed.join(', ')}`)
+    this.check('F19 keep-both, the markers removed by hand and Check conflicts open the review of the session\'s changes; r2\'s files are not in it',
       settled.ok && settled.value.state === 'settled' && checked.action?.stage === 'changes' && !actions.opened.includes(worktreePath)
       && ['src/catalog.ts', 'src/wallets.ts'].every((path) => changed.includes(path))
       && changed.some((path) => path.startsWith('.aidocs/engines/t1')) && !changed.some((path) => path.startsWith('.aidocs/engines/t2')))
@@ -3260,3 +2876,4 @@ class SmokeSvnWorktree extends SmokeHarness {
 }
 
 void SmokeSvnWorktree.run().catch((error) => SmokeRun.failed('smoke-svn-worktree', error))
+

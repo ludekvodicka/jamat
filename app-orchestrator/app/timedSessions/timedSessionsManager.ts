@@ -12,6 +12,7 @@ import type { TimedSessionsStore } from '../../../lib-orchestrator/timedSessions
 import type {
   TimedRunTrigger,
   TimedSchedulePreview,
+  TimedSessionCloseResult,
   TimedSessionCreateRequest,
   TimedSessionDraft,
   TimedSessionGetRequest,
@@ -65,6 +66,12 @@ export class TimedSessionsManager {
   static readonly defaultTickIntervalMsConst = 15_000
   /** Slots within 90 s of `now` count as on-time scheduled fires rather than wake catch-up. */
   static readonly onTimeGraceMsConst = 90_000
+  /** Appended to the launched prompt (never stored in the schedule) when `policies.autoClose` is true. */
+  static readonly autoClosePromptConst =
+    'This scheduled run may close itself. When the task is finished and nothing needs a person, '
+    + 'report the bot state `completed` with a note stating the result, then run '
+    + '`timed-sessions close --self` through the `appjamat-v3` skill as the last command and end the reply. '
+    + 'When something needs a person, do not run it and the session stays open.'
 
   private readonly deps: TimedSessionsManagerDeps
   private readonly now: () => number
@@ -77,6 +84,8 @@ export class TimedSessionsManager {
   private queue: Promise<void>
   /** Due runs the Host could not take, by schedule id. The held `lastEvaluatedAt` is what survives a restart. */
   private waiting: ReadonlyMap<string, TimedSessionWaiting>
+  /** In-memory only: sessions that asked to close once idle while still `completed`. Lost on restart by design. */
+  private readonly pendingAutoClose: Map<string, { scheduleId: string; runId: string }>
 
   constructor(deps: TimedSessionsManagerDeps) {
     this.deps = deps
@@ -89,6 +98,7 @@ export class TimedSessionsManager {
     this.lastCatchUpNotice = null
     this.queue = Promise.resolve()
     this.waiting = new Map()
+    this.pendingAutoClose = new Map()
   }
 
   start(): void {
@@ -160,7 +170,7 @@ export class TimedSessionsManager {
         target: target.value,
         isolation: request.schedule.isolation,
         launch: this.normalizeLaunch(request.schedule.launch),
-        policies: request.schedule.policies,
+        policies: TimedSessionsSection.normalizePolicies(request.schedule.policies),
         origin: request.schedule.origin ?? {
           kind: callerOriginKind,
           ...(request.fromSessionId === undefined ? {} : { sessionId: request.fromSessionId }),
@@ -202,7 +212,7 @@ export class TimedSessionsManager {
         target,
         isolation: request.schedule.isolation,
         launch: this.normalizeLaunch(request.schedule.launch),
-        policies: request.schedule.policies,
+        policies: TimedSessionsSection.normalizePolicies(request.schedule.policies),
         ...(request.schedule.origin !== undefined
           ? { origin: request.schedule.origin }
           : existing.origin !== undefined
@@ -279,6 +289,44 @@ export class TimedSessionsManager {
     })
   }
 
+  /**
+   * Record a session's wish to close itself once idle while still `completed`. Answers immediately
+   * because the caller runs inside the session that will stop on a later scheduler tick.
+   */
+  requestClose(sessionId: string): TimedSessionsOpResult<TimedSessionCloseResult> {
+    const session = this.deps.sessions.snapshot().sessions.find((entry) => entry.sessionId === sessionId)
+    if (session === undefined)
+      return { ok: false, code: 'not-found', detail: `No session ${JSON.stringify(sessionId)}` }
+    const timed = session.timedSession
+    if (timed === undefined)
+      return { ok: false, code: 'not-allowed', detail: `Session ${JSON.stringify(sessionId)} was not started by a timed session schedule` }
+    const config = this.readConfig(true)
+    const schedule = config.schedules.find((entry) => entry.id === timed.scheduleId)
+    if (schedule === undefined)
+      return { ok: false, code: 'not-found', detail: `Timed session schedule ${JSON.stringify(timed.scheduleId)} no longer exists` }
+    if (schedule.policies.autoClose !== true)
+      return { ok: false, code: 'not-allowed', detail: `Timed session schedule ${JSON.stringify(schedule.id)} does not allow auto close` }
+    if (session.automationState !== 'completed')
+      return {
+        ok: false,
+        code: 'conflict',
+        detail: `Session ${JSON.stringify(sessionId)} must have bot state "completed" before auto close (current: ${session.automationState ?? 'none'})`,
+      }
+    this.pendingAutoClose.set(sessionId, {
+      scheduleId: timed.scheduleId,
+      runId: timed.runId,
+    })
+    return {
+      ok: true,
+      value: {
+        sessionId,
+        scheduleId: timed.scheduleId,
+        runId: timed.runId,
+        queued: true,
+      },
+    }
+  }
+
   async history(request: TimedSessionHistoryRequest): Promise<TimedSessionHistoryResult> {
     await this.deps.store.load()
     const runs = await this.deps.store.readHistory({
@@ -293,6 +341,8 @@ export class TimedSessionsManager {
     const nowIso = new Date(nowMs).toISOString()
     const state = await this.deps.store.load()
     const config = this.readConfig()
+
+    await this.processPendingAutoCloses(config, nowIso)
 
     if (state.lastEvaluatedAt === null) {
       await this.deps.store.updateState((draft) => { draft.lastEvaluatedAt = nowIso })
@@ -562,7 +612,7 @@ export class TimedSessionsManager {
       .replaceAll('{project}', projectLabel)
 
     const title = substitute(schedule.launch.titleTemplate ?? `${schedule.name} {date}`)
-    const prompt = substitute(schedule.launch.prompt)
+    const prompt = TimedSessionsManager.launchedPromptOf(substitute(schedule.launch.prompt), schedule.policies.autoClose)
 
     const spec: SessionCreateSpec = {
       kind: 'agent',
@@ -837,6 +887,57 @@ export class TimedSessionsManager {
     if (result.code === 'config-latched') return { ok: false, code: 'config-latched', detail: result.detail }
     else if (result.code === 'invalid-section') return { ok: false, code: 'invalid-schedule', detail: result.detail }
     else throw new Error(`Unexpected config save result: ${JSON.stringify(result)}`)
+  }
+
+  private async processPendingAutoCloses(config: TimedSessionsConfig, nowIso: string): Promise<void> {
+    if (this.pendingAutoClose.size === 0) return
+    const schedulesById = new Map(config.schedules.map((schedule) => [schedule.id, schedule]))
+    for (const [sessionId, wish] of [...this.pendingAutoClose.entries()]) {
+      if (this.stopped) break
+      const session = this.deps.sessions.snapshot().sessions.find((entry) => entry.sessionId === sessionId)
+      if (session === undefined || session.timedSession?.scheduleId !== wish.scheduleId) {
+        this.pendingAutoClose.delete(sessionId)
+        continue
+      }
+      const schedule = schedulesById.get(wish.scheduleId)
+      if (schedule === undefined || schedule.policies.autoClose !== true) {
+        this.pendingAutoClose.delete(sessionId)
+        continue
+      }
+      if (session.automationState !== 'completed') {
+        this.pendingAutoClose.delete(sessionId)
+        continue
+      }
+      if (session.activity !== 'idle') continue
+
+      // Drop the wish before awaiting close so a refused close is reported once and never retried forever.
+      this.pendingAutoClose.delete(sessionId)
+      const note = session.note
+      let closed: SessionsOpResult
+      try { closed = await this.deps.sessions.closeSession(sessionId) }
+      catch (error) { closed = { ok: false, code: 'host-unreachable', detail: ErrorText.of(error) } }
+      if (!closed.ok) {
+        this.deps.report(`Timed session ${schedule.id} could not auto-close session ${session.tabTitle}: ${closed.detail}`)
+        continue
+      }
+      await this.deps.store.appendRunAutoClose({
+        runId: wish.runId,
+        scheduleId: wish.scheduleId,
+        at: nowIso,
+        ...(note === undefined ? {} : { note }),
+      })
+      this.notifyChanged()
+    }
+  }
+
+  private static launchedPromptOf(substitutedPrompt: string, autoClose: boolean | undefined): string {
+    if (autoClose !== true) return substitutedPrompt
+    const suffix = `\n\n${TimedSessionsManager.autoClosePromptConst}`
+    const limit = TimedSessionsSection.maxPromptCharactersConst
+    if (substitutedPrompt.length + suffix.length <= limit)
+      return `${substitutedPrompt}${suffix}`
+    const bodyLimit = Math.max(0, limit - suffix.length)
+    return `${substitutedPrompt.slice(0, bodyLimit)}${suffix}`
   }
 
   private notifyChanged(): void {

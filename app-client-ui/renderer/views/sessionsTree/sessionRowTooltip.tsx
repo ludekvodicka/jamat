@@ -156,6 +156,8 @@ export function SessionRowTooltip(props: {
   account?: string
   /** Schedule name when launched by Timed sessions. */
   timedSchedule?: string | null
+  /** Live child sessions waiting on this session; absent when none are live. */
+  waitingChildren?: string | null
 }): React.JSX.Element
 {
   const element = useRef<HTMLDivElement>(null)
@@ -168,7 +170,7 @@ export function SessionRowTooltip(props: {
     if (anchor && box)
       setPlacement(SessionRowTooltipPlacement.beside(
         anchor, box.width, box.height, window.innerWidth, window.innerHeight))
-  }, [props.anchor, props.title, props.note, props.worktree, props.landing, props.account, props.timedSchedule])
+  }, [props.anchor, props.title, props.note, props.worktree, props.landing, props.account, props.timedSchedule, props.waitingChildren])
 
   return createPortal(
     <div
@@ -184,6 +186,9 @@ export function SessionRowTooltip(props: {
       )}
       {props.timedSchedule !== undefined && props.timedSchedule !== null && (
         <div className="jamat-sessions__tooltip-worktree" data-tooltip-timed="true">Timed schedule: {props.timedSchedule}</div>
+      )}
+      {props.waitingChildren !== undefined && props.waitingChildren !== null && (
+        <div className="jamat-sessions__tooltip-worktree" data-tooltip-waiting-children="true">{props.waitingChildren}</div>
       )}
       {props.worktree !== null && (
         <div className="jamat-sessions__tooltip-worktree">{props.worktree}</div>

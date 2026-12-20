@@ -30,6 +30,7 @@ export interface SourceOpenRequest {
   title: string
   isolation?: 'wt' | 'wc'
   caller?: string
+  parentSessionId?: string
   agent?: SessionAgentId
   model?: string
   effort?: string
@@ -101,10 +102,12 @@ export class PlansSnapin implements SnapinDefinition {
       const tickets = await this.ticketsOf(request.tickets ?? [], items)
       if (!tickets.ok) return { ok: false, code: 'invalid-ticket', detail: tickets.detail }
       const sameOwner = PathCompare.comparable(ownerDirectory) === PathCompare.comparable(owner.projectPath)
+      const parentSessionId = request.parentSessionId ?? request.caller
       const source: PlanSource = { key: randomUUID(), kind: request.kind, path: file,
         target: { categoryId: owner.categoryId, projectPath: owner.projectPath },
         ...(sameOwner ? {} : { ownerDirectory }), items, label: request.label ?? null,
-        number: request.number ?? null, title: request.title, isolation, caller: request.caller ?? null, agent: request.agent ?? null,
+        number: request.number ?? null, title: request.title, isolation, caller: request.caller ?? null,
+        ...(parentSessionId === undefined ? {} : { parentSessionId }), agent: request.agent ?? null,
         model: request.model ?? null, effort: request.effort ?? null, tickets: tickets.value, createdAt: ctx.now() }
       const now = ctx.now()
       if (!await this.store!.update((doc) => ({ ...doc, sources: [...doc.sources.filter((entry) => now - entry.createdAt < PlanSources.keepMsConst), source] })))
@@ -128,7 +131,7 @@ export class PlansSnapin implements SnapinDefinition {
       ...(source.caller === null ? {} : { excludeSession: source.caller }) })) }
   }
 
-  async launchSpec(_ctx: SnapinContext, _values: SnapinKindValues, item: SnapinItem, attemptId: string): Promise<LaunchSpec | { hold: string }> {
+  async launchSpec(ctx: SnapinContext, _values: SnapinKindValues, item: SnapinItem, attemptId: string): Promise<LaunchSpec | { hold: string }> {
     if (!this.store || !this.deps) return { hold: 'The plans source is unavailable' }
     const read = await this.store.read()
     const source = read.ok ? read.document.sources.find((entry) => entry.key === item.key) : undefined
@@ -140,12 +143,18 @@ export class PlansSnapin implements SnapinDefinition {
       : { agentId: source.agent, ...source.model === null ? {} : { model: source.model }, ...source.effort === null ? {} : { effort: source.effort } }
     const ownerDirectory = PlanSources.directoryOf(source)
     const sameOwner = PathCompare.comparable(ownerDirectory) === PathCompare.comparable(source.target.projectPath)
+    const parentId = source.parentSessionId ?? source.caller
+    const parent = parentId !== null && parentId !== undefined
+      && ctx.sessions.snapshot().sessions.some((entry) => entry.sessionId === parentId && entry.script === undefined)
+      ? { sessionId: parentId, kind: source.isolation === 'wt' ? 'worktree' as const : 'worker' as const }
+      : undefined
     return { directory: { mode: 'project', categoryId: source.target.categoryId, projectPath: source.target.projectPath,
         ...(sameOwner ? {} : { cwd: ownerDirectory }) },
       title: source.title, number: source.number ?? PlansSnapin.numberOf(attemptId),
       ...(source.isolation === 'wt' ? { worktreeSlug: attemptId.slice(0, 8) } : {}),
       promptTemplate: settings.prompts[source.kind], task: { agent },
-      session: { source: { kind: source.kind, path: source.path, label: source.label, caller: source.caller } },
+      session: { source: { kind: source.kind, path: source.path, label: source.label, caller: source.caller },
+        ...(parent === undefined ? {} : { parent }) },
       ...(source.items.length ? { items: { path: source.path, set: [...source.items] } } : {}),
       finishActions: [
         AfterCommitAction.seedOf(attemptId, source.kind),

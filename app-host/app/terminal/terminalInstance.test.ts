@@ -3,8 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ProcessStartIdentity } from '../shared/processStartIdentity.js'
 import type { RuntimeLaunchSpec } from '../wire/hostWire.js'
 import { TerminalInstance } from './terminalInstance.js'
-import { TerminalDescendants } from './terminalDescendants.js'
+import { TerminalLaunchError } from './terminalLaunchError.js'
 import { TerminalStopRefusal } from './terminalStopRefusal.js'
+import {
+  WindowsJobRunner,
+  type WindowsJobDrainEvent,
+  type WindowsJobOwner,
+  type WindowsJobTerminateResult,
+} from './windowsJobRunner.js'
 
 const fakePty = vi.hoisted(() => ({
   killed: false,
@@ -14,24 +20,28 @@ const fakePty = vi.hoisted(() => ({
   reportExit: (exitCode: number): void => { void exitCode },
   hardKills: [] as string[][],
   writes: [] as string[],
+  spawnedCommands: [] as Array<{ command: string; args: string[] }>,
 }))
 
 vi.mock('node-pty', () => ({
-  spawn: () => ({
-    pid: 424_242,
-    onData: () => ({ dispose: () => undefined }),
-    onExit: (listener: (event: { exitCode: number }) => void) => {
-      fakePty.reportExit = (exitCode) => listener({ exitCode })
-      return { dispose: () => undefined }
-    },
-    write: (data: string) => { fakePty.writes.push(data) },
-    resize: () => undefined,
-    kill: () => {
-      fakePty.killed = true
-      fakePty.kills += 1
-      if (fakePty.killEndsIt) fakePty.reportExit(0)
-    },
-  }),
+  spawn: (command: string, args: string[]) => {
+    fakePty.spawnedCommands.push({ command, args })
+    return {
+      pid: 424_242,
+      onData: () => ({ dispose: () => undefined }),
+      onExit: (listener: (event: { exitCode: number }) => void) => {
+        fakePty.reportExit = (exitCode) => listener({ exitCode })
+        return { dispose: () => undefined }
+      },
+      write: (data: string) => { fakePty.writes.push(data) },
+      resize: () => undefined,
+      kill: () => {
+        fakePty.killed = true
+        fakePty.kills += 1
+        if (fakePty.killEndsIt) fakePty.reportExit(0)
+      },
+    }
+  },
 }))
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -46,93 +56,234 @@ vi.mock('node:child_process', async (importOriginal) => {
 })
 
 describe('app-host/app/terminal/terminalInstance', () => {
-  it('requires explicit manual confirmation to clear an unknown tree after the root exits during inspection', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(TerminalDescendants, 'capture').mockImplementation(async () => { fakePty.reportExit(0); throw new Error('Root disappeared') })
-    vi.spyOn(TerminalDescendants, 'stop').mockResolvedValue()
-    const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
-    await expect(instance.stop()).rejects.toThrow('Root disappeared')
-    await expect(instance.stop()).rejects.toThrow('Root disappeared')
-    await expect(instance.stop(true)).resolves.toBeUndefined()
-    await expect(instance.stop()).resolves.toBeUndefined()
-    instance.dispose()
-  })
-  it('leaves the root alive after failed capture so a later Stop can capture and stop the whole tree', async () => {
-    vi.useFakeTimers()
-    const capture = vi.spyOn(TerminalDescendants, 'capture').mockRejectedValueOnce(new Error('CIM timed out')).mockResolvedValue([])
-    fakePty.killEndsIt = true
-    const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
-    const outcome = instance.stop().catch((error: unknown) => error)
-    await vi.advanceTimersByTimeAsync(10_000)
-    expect(fakePty.killed).toBe(false)
-    expect(instance.alive).toBe(true)
-    expect(String(await outcome)).toContain('CIM timed out')
-    const retried = instance.stop()
-    await vi.advanceTimersByTimeAsync(10_000)
-    await retried
-    expect(capture).toHaveBeenCalledTimes(2)
-    expect(instance.alive).toBe(false)
-    instance.dispose()
-  })
-  it('UA1-J10-1: refuses a Stop whose inspection failed as a typed refusal that says to retry or to confirm by hand', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(TerminalDescendants, 'capture').mockRejectedValueOnce(new Error('CIM timed out'))
-      .mockImplementationOnce(async () => { fakePty.reportExit(1); throw new Error('Root disappeared') })
-    vi.spyOn(TerminalDescendants, 'stop').mockResolvedValue()
-    const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
-    const live = await instance.stop().catch((error: unknown) => error)
-    expect(live).toBeInstanceOf(TerminalStopRefusal)
-    expect(String(live)).toContain('retry Stop')
-    const ended = await instance.stop().catch((error: unknown) => error)
-    expect(ended).toBeInstanceOf(TerminalStopRefusal)
-    expect(String(ended)).toContain('confirm')
-    expect(await instance.stop().catch((error: unknown) => error)).toBeInstanceOf(TerminalStopRefusal)
-    instance.dispose()
-  })
-  it('keeps no failed inspection of a live root once that root ended by itself', async () => {
-    vi.useFakeTimers()
-    vi.spyOn(TerminalDescendants, 'capture').mockRejectedValueOnce(new Error('CIM timed out'))
-    const stop = vi.spyOn(TerminalDescendants, 'stop').mockResolvedValue()
-    const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
-    await expect(instance.stop()).rejects.toThrow('CIM timed out')
-    fakePty.reportExit(0)
-    await expect(instance.stop()).resolves.toBeUndefined()
-    expect(stop).toHaveBeenCalledWith([])
-    instance.dispose()
-  })
-
-  it('does not capture or kill descendants of an interactive terminal', async () => {
-    vi.useFakeTimers()
-    const capture = vi.spyOn(TerminalDescendants, 'capture')
-    const stop = vi.spyOn(TerminalDescendants, 'stop')
-    fakePty.killEndsIt = true
-    const instance = TerminalInstanceTest.instance(), outcome = instance.stop()
-    await vi.advanceTimersByTimeAsync(10_000)
-    await outcome
-    expect(capture).not.toHaveBeenCalled()
-    expect(stop).not.toHaveBeenCalled()
-    instance.dispose()
-  })
-  it('captures managed descendants before interrupting the shell and stops them after the shell exits', async () => {
-    vi.useFakeTimers()
-    const children = [{ pid: 1234, startedAt: 1000 }]
-    const capture = vi.spyOn(TerminalDescendants, 'capture').mockImplementation(async () => { expect(fakePty.writes).toEqual([]); return children })
-    const stopped = vi.spyOn(TerminalDescendants, 'stop').mockResolvedValue()
-    const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
-    const stopping = instance.stop()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(capture).toHaveBeenCalled()
-    fakePty.reportExit(0)
-    await vi.advanceTimersByTimeAsync(500)
-    await stopping
-    expect(stopped).toHaveBeenCalledWith(children)
-    instance.dispose()
-  })
-
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     TerminalInstanceTest.reset()
+  })
+
+  describe('managed Windows Job Object ownership', () => {
+    it('starts a managed Windows run through WindowsJobRunner and exposes the child identity', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      const owner = TerminalInstanceTest.jobOwner({ pid: 9_876, startedAt: 1_700_000_001_000 })
+      const create = vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+
+      await instance.ready()
+
+      expect(create).toHaveBeenCalledOnce()
+      expect(fakePty.spawnedCommands).toEqual([{ command: 'JamatJobRunner.exe', args: ['--pipe', 'pipe-1', '--host-pid', '1'] }])
+      expect(instance.pid).toBe(9_876)
+      expect(instance.processStartedAt).toBe(1_700_000_001_000)
+      instance.dispose()
+      expect(owner.disposed).toBe(true)
+      restorePlatform()
+    })
+
+    it('fails closed with TerminalLaunchError when Job Object assignment or privilege setup fails', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      const owner = TerminalInstanceTest.jobOwner({
+        startError: new TerminalLaunchError('AssignProcessToJobObject failed: Access is denied'),
+      })
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+
+      await expect(instance.ready()).rejects.toThrow(/AssignProcessToJobObject failed/)
+      expect(fakePty.killed).toBe(true)
+      expect(owner.disposed).toBe(true)
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('terminates the Job Object on Stop after graceful Ctrl+C budget expires', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      vi.useFakeTimers()
+      const owner = TerminalInstanceTest.jobOwner({
+        onTerminate: async () => {
+          owner.setDrained(true)
+          fakePty.reportExit(1)
+          return { ok: true, unproven: false, activeProcesses: 0, pids: [], error: null }
+        },
+      })
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      const stopping = instance.stop()
+      await vi.advanceTimersByTimeAsync(400)
+      await stopping
+
+      expect(fakePty.writes).toEqual(['\x03', '\x03'])
+      expect(owner.terminateCalls).toBe(1)
+      expect(instance.alive).toBe(false)
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('deduplicates concurrent Stop calls on a live managed Job Object', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      vi.useFakeTimers()
+      const owner = TerminalInstanceTest.jobOwner({
+        onTerminate: async () => {
+          owner.setDrained(true)
+          fakePty.reportExit(1)
+          return { ok: true, unproven: false, activeProcesses: 0, pids: [], error: null }
+        },
+      })
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      const first = instance.stop()
+      const second = instance.stop()
+      await vi.advanceTimersByTimeAsync(400)
+      await Promise.all([first, second])
+
+      expect(owner.terminateCalls).toBe(1)
+      expect(instance.alive).toBe(false)
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('retains a live job refusal on privilege/terminate failure, refuses manual override while live, and succeeds on retry', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      vi.useFakeTimers()
+      let attempts = 0
+      const owner = TerminalInstanceTest.jobOwner({
+        onTerminate: async () => {
+          attempts += 1
+          if (attempts < 3) {
+            return {
+              ok: false,
+              unproven: false,
+              activeProcesses: 2,
+              pids: [111, 222],
+              error: 'TerminateJobObject failed (win32 error 5): Access is denied',
+            }
+          }
+          owner.setDrained(true)
+          fakePty.reportExit(1)
+          return { ok: true, unproven: false, activeProcesses: 0, pids: [], error: null }
+        },
+      })
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      const firstPromise = instance.stop().catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(400)
+      const first = await firstPromise
+      expect(first).toBeInstanceOf(TerminalStopRefusal)
+      expect(String(first)).toContain('retry Stop')
+      expect(String(first)).toContain('Access is denied')
+      expect(instance.alive).toBe(true)
+      expect(fakePty.killed).toBe(false)
+
+      // Even confirmExternalStop=true cannot waive a live Job Object with known active processes.
+      const override = await instance.stop(true).catch((error: unknown) => error)
+      expect(override).toBeInstanceOf(TerminalStopRefusal)
+      expect(instance.alive).toBe(true)
+
+      await instance.stop()
+      expect(attempts).toBe(3)
+      expect(instance.alive).toBe(false)
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('never counts unproven job termination as success and requires explicit manual confirmation once dead', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      vi.useFakeTimers()
+      fakePty.killEndsIt = true
+      const owner = TerminalInstanceTest.jobOwner({
+        onTerminate: async () => ({
+          ok: false,
+          unproven: true,
+          activeProcesses: -1,
+          pids: [],
+          error: 'Windows Job Object runner disconnected before confirming all processes exited',
+        }),
+      })
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      const firstPromise = instance.stop().catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(400)
+      const first = await firstPromise
+      expect(first).toBeInstanceOf(TerminalStopRefusal)
+      expect(String(first)).toContain('confirm the stop manually')
+      expect(instance.alive).toBe(false)
+
+      await expect(instance.stop()).rejects.toBeInstanceOf(TerminalStopRefusal)
+      await expect(instance.stop(true)).resolves.toBeUndefined()
+      await expect(instance.stop()).resolves.toBeUndefined()
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('requires manual confirmation when the job wrapper exits naturally without confirming job-drained', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      const owner = TerminalInstanceTest.jobOwner()
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockResolvedValue(owner.driver)
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      // Wrapper died externally without sending job-drained.
+      fakePty.reportExit(1)
+
+      const refusal = await instance.stop().catch((error: unknown) => error)
+      expect(refusal).toBeInstanceOf(TerminalStopRefusal)
+      expect(String(refusal)).toContain('confirm the stop manually')
+      await expect(instance.stop(true)).resolves.toBeUndefined()
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('accepts Stop on a naturally exited managed run when the job drained cleanly', async () => {
+      const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
+      let drainSink: ((event: WindowsJobDrainEvent) => void) | undefined
+      const owner = TerminalInstanceTest.jobOwner()
+      vi.spyOn(WindowsJobRunner, 'createOwner').mockImplementation(async (_launch, options) => {
+        drainSink = options?.onDrain
+        return owner.driver
+      })
+      const instance = new TerminalInstance('managed', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      await instance.ready()
+
+      owner.setDrained(true)
+      drainSink?.({ drained: true, exitCode: 0, activeProcesses: 0, pids: [], error: null })
+      fakePty.reportExit(0)
+
+      await expect(instance.stop()).resolves.toBeUndefined()
+      expect(instance.exit?.exitCode).toBe(0)
+      instance.dispose()
+      restorePlatform()
+    })
+
+    it('does not use WindowsJobRunner for interactive terminals or non-Windows runs', async () => {
+      const restoreWin = TerminalInstanceTest.pinPlatform('win32')
+      const create = vi.spyOn(WindowsJobRunner, 'createOwner')
+      vi.useFakeTimers()
+      fakePty.killEndsIt = true
+      const interactive = new TerminalInstance('interactive', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: false }, () => {})
+      const stopping = interactive.stop()
+      await vi.advanceTimersByTimeAsync(1_000)
+      await stopping
+      expect(create).not.toHaveBeenCalled()
+      expect(fakePty.spawnedCommands).toEqual([{ command: 'fake', args: [] }])
+      interactive.dispose()
+      restoreWin()
+
+      const restoreLinux = TerminalInstanceTest.pinPlatform('linux')
+      const posixManaged = new TerminalInstance('posix', 1, 1, { ...TerminalInstanceTest.launch(), stopDescendants: true }, () => {})
+      const posixStopping = posixManaged.stop()
+      await vi.advanceTimersByTimeAsync(1_000)
+      await posixStopping
+      expect(create).not.toHaveBeenCalled()
+      posixManaged.dispose()
+      restoreLinux()
+    })
   })
 
   it('waits for the start identity off the event loop', async () => {
@@ -166,11 +317,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
   })
 
   describe('a spawn that never comes up', () => {
-    /*
-     * What a failed `sessions.create` looks like to a client, and the arms none of it reached: the
-     * deadline expiring, the kill that follows it, and the reason of the LAST probe travelling into
-     * the error. Driven on fake timers, because the deadline is five seconds of real ones.
-     */
     it('kills the process and refuses, naming what the probe kept answering', async () => {
       vi.useFakeTimers()
       const probe = vi.spyOn(ProcessStartIdentity, 'probeAsync')
@@ -191,7 +337,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
       instance.dispose()
     })
 
-    /** Without the exit node-pty reports there is no exit code to answer, so it is refused the same way. */
     it('refuses a process the probe reports as dead when no exit is reported', async () => {
       vi.useFakeTimers()
       const probe = vi.spyOn(ProcessStartIdentity, 'probeAsync')
@@ -207,7 +352,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
       instance.dispose()
     })
 
-    // The probe takes about half a second on Windows; `exit 0` is over before it answers.
     it('resolves with the exit of a process that ends before the probe sees it', async () => {
       vi.useFakeTimers()
       const probe = vi.spyOn(ProcessStartIdentity, 'probeAsync')
@@ -223,7 +367,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
       expect(instance.alive).toBe(false)
       expect(instance.exit?.exitCode).toBe(3)
       expect(instance.info(1)).not.toHaveProperty('processStartedAt')
-      // the release after the exit, never a refusal's kill
       expect(fakePty.kills).toBe(1)
       probe.mockRestore()
       instance.dispose()
@@ -246,8 +389,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
       instance.dispose()
     })
 
-    // The Host is one process and the probe is another module's answer: a state this branch has
-    // never heard of is a loud failure at the seam rather than a silent success.
     it('throws on a probe state it does not know instead of reading it as alive', async () => {
       vi.useFakeTimers()
       const probe = vi.spyOn(ProcessStartIdentity, 'probeAsync')
@@ -266,7 +407,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
   })
 
   describe('releasing the pty', () => {
-    // node-pty ends its Windows worker thread and the pseudoconsole only in kill().
     it('releases a process that ends by itself, once, also through a later dispose', () => {
       const instance = TerminalInstanceTest.instance()
 
@@ -347,7 +487,6 @@ describe('app-host/app/terminal/terminalInstance', () => {
     restorePlatform()
   })
 
-  // The guard has to be released, or the retry a caller makes after an honest refusal is a no-op.
   it('stays alive and retryable when the process outlives every rung', async () => {
     const restorePlatform = TerminalInstanceTest.pinPlatform('win32')
     vi.useFakeTimers()
@@ -383,6 +522,56 @@ class TerminalInstanceTest {
     return new TerminalInstance('runtime-1', 1, 1, TerminalInstanceTest.launch(), () => undefined)
   }
 
+  static jobOwner(options: {
+    pid?: number
+    startedAt?: number
+    startError?: Error
+    onTerminate?: () => Promise<WindowsJobTerminateResult>
+  } = {}): {
+    driver: WindowsJobOwner
+    terminateCalls: number
+    disposed: boolean
+    setDrained(value: boolean): void
+  } {
+    const state = {
+      drained: false,
+      drainFailure: null as string | null,
+      terminateCalls: 0,
+      disposed: false,
+    }
+    const driver: WindowsJobOwner = {
+      wrapperLaunch: {
+        command: 'JamatJobRunner.exe',
+        args: ['--pipe', 'pipe-1', '--host-pid', '1'],
+        cwd: process.cwd(),
+        env: {},
+        cols: 80,
+        rows: 24,
+        stopDescendants: false,
+      },
+      get drained() { return state.drained },
+      get drainFailure() { return state.drainFailure },
+      awaitStarted: async () => {
+        if (options.startError) throw options.startError
+        return { pid: options.pid ?? 55_555, startedAt: options.startedAt ?? 1_700_000_000_000 }
+      },
+      awaitSettled: async () => {},
+      terminate: async () => {
+        state.terminateCalls += 1
+        if (options.onTerminate) return options.onTerminate()
+        state.drained = true
+        return { ok: true, unproven: false, activeProcesses: 0, pids: [], error: null }
+      },
+      dispose: () => { state.disposed = true },
+    }
+    return {
+      driver,
+      get terminateCalls() { return state.terminateCalls },
+      get disposed() { return state.disposed },
+      setDrained(value: boolean) { state.drained = value },
+    }
+  }
+
   /** The escalation is one branch per platform, so each is tested where it actually runs. */
   static pinPlatform(value: NodeJS.Platform): () => void {
     const original = Object.getOwnPropertyDescriptor(process, 'platform')
@@ -399,5 +588,6 @@ class TerminalInstanceTest {
     fakePty.reportExit = () => undefined
     fakePty.hardKills.length = 0
     fakePty.writes.length = 0
+    fakePty.spawnedCommands.length = 0
   }
 }

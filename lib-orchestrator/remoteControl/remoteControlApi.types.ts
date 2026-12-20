@@ -31,6 +31,7 @@ import type {
   SessionHistoryReference,
   SessionInfo,
   SessionNotifyDto,
+  SessionParentKind,
   SessionScriptRequest,
   SessionScriptsReading,
   SessionsSnapshot,
@@ -833,11 +834,17 @@ export interface RemoteControlOperationMap {
       messageSource?: import('../svn/svnCommitMessageCheck').CommitMessageSource
       acknowledgedFindings?: import('../svn/svnCommitMessageCheck').CommitMessageFinding[]
       session: RemoteControlSessionSelector
-      choice: 'commit' | 'discard' | 'keep'
+      choice: 'commit' | 'discard' | 'keep' | 'remove'
       acknowledgeSetup?: string
       selection?: string[]
       message?: string
-      confirmWorking?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true
+      confirmWorking?: true; reviewCorrection?: true; overrideChecks?: true; refreshPreparation?: true; confirmEnvironment?: true; repairLock?: true; keepWaiting?: true; stopStep?: import('../worktrees/worktreeFinish').WorktreeLimitedRole
+      /** Blocked removal only (local window click): stop exactly these PIDs with a birth check before retrying. */
+      stopHolders?: import('../sessionManager/sessionManagerApi.types').WorktreeHolderTarget[]
+      /** `remove` only (local window click): exact unpublished path list confirmed by the person (D18). */
+      confirmUnpublished?: string[]
+      /** `commit` only (local window click): pinned external mount whose edits are saved and reverted (D29). */
+      dropExternalEdits?: string
       /** With an approved selection: how Finish ends (`remove` | `keep` | `continue`). */
       ending?: import('../worktrees/worktreeExecution').FinishEnding
       /** Older peers only: maps to `ending: 'keep'`. */
@@ -846,7 +853,7 @@ export interface RemoteControlOperationMap {
       /** Discard only: why the worker asks the person to discard the worktree. */
       reason?: string
     }
-    response: { sessionId: string; actionId: string | null }
+    response: { sessionId: string; actionId: string | null; joined?: true }
   }
   /**
    * UPDATE of a main copy as an action of the selected session: a landed row updates the main copy
@@ -856,8 +863,32 @@ export interface RemoteControlOperationMap {
    * in `data.liveSessions`) until `confirmLive` names exactly them. Local only.
    */
   'sessions.updateMain': {
-    request: { session: RemoteControlSessionSelector; confirmLive?: string[] }
-    response: { sessionId: string; actionId: string }
+    request: { session: RemoteControlSessionSelector; confirmLive?: string[]; keepWaiting?: true; deferQueued?: true; excludeFromBackups?: string }
+    response: { sessionId: string; actionId: string; queuedBehind?: string }
+  }
+  /**
+   * Restores saved main-copy overlap edits from a recorded UPDATE backup without overwriting files
+   * modified after the update (D22, S12).
+   */
+  'sessions.restoreBackup': {
+    request: { session: RemoteControlSessionSelector; actionId?: string }
+    response: { restored: string[]; skippedNewer: string[] }
+  }
+  /**
+   * Accepts an unproven landed row without proving it in the main copy, recording
+   * `"published, not proven in the main copy"` (`landing: 'accepted'`) on the durable result (D23, S13).
+   */
+  'sessions.acceptLanded': {
+    request: { session: RemoteControlSessionSelector }
+    response: { sessionId: string; landing: 'accepted' }
+  }
+  /**
+   * Deletes an excluded-only leftover of a deleted landed path inside the main copy after proving
+   * it removable again at press time (D23, S13).
+   */
+  'sessions.deleteLeftover': {
+    request: { session: RemoteControlSessionSelector; path: string; confirm: readonly string[] }
+    response: { sessionId: string; deleted: string }
   }
   /**
    * Dormant wire capability for older peers. Always refuses with review-unavailable; current
@@ -897,6 +928,8 @@ export interface RemoteControlOperationMap {
       path: string
       /** Which conflict of the path, where it holds a text and a property conflict that are both open. */
       kind?: SvnConflictKind
+      /** Conflict occurrence UUID (WS-CNF-08, #67): refuses stale confirmations if another occurrence replaced it. */
+      occurrenceId?: string
       option: SvnConflictOption
       confirm?: true
     }
@@ -934,14 +967,31 @@ export interface RemoteControlOperationMap {
     response: SessionConflictDelegated
   }
   /**
-   * An interactive agent session in the worktree of an SVN Finish or Discard that waits for the
-   * person, briefed on why it waits and asked to fix what it can and to say how the Finish could
-   * avoid the wait; its tab opens. The action keeps waiting. A running action, an UPDATE, or a Finish
-   * whose conflicts the merger covers answers `operation-failed` (`invalid-spec`). Local only, mutating.
+   * Opens a visible agent terminal as a `worker` child of a waiting SVN Finish, Discard, or failed
+   * UPDATE resolver, briefed on why it waits; reuses an already-live helper terminal for the same
+   * action. Its terminal tab opens. Local only, mutating.
    */
   'sessions.solveWithAgent': {
     request: { session: RemoteControlSessionSelector }
     response: { sessionId: string; tabTitle: string; tabOpen: RemoteControlSessionCreateDto['tabOpen'] }
+  }
+  /**
+   * Reports that the linked Solve-with-agent helper terminal finished its repair, attaches its four
+   * answers to Session actions and repeats the waiting step when safe. Refuses reports from another
+   * session, for another action, or for an older wait without modifying state. Local only, mutating.
+   */
+  'sessions.reportWaitHelper': {
+    request: {
+      session: RemoteControlSessionSelector
+      helperSessionId: string
+      actionId: string
+      waitAt: number
+      cause: string
+      changed: string
+      nextPress: string
+      avoidance: string
+    }
+    response: import('../sessionManager/sessionManagerApi.types').SvnWaitHelperReportResult
   }
   /**
    * Ends an SVN Finish that has published nothing yet and leaves the worktree and its worker as they
@@ -965,6 +1015,22 @@ export interface RemoteControlOperationMap {
   'sessions.children': {
     request: { sessionId: string }
     response: { children: SessionChildInfo[] }
+  }
+  /**
+   * Set, change or clear a session's parent link after creation; `null` clears it. The parent must
+   * exist on the owning computer, cannot be a script run, and cannot be the session itself or any of
+   * its descendants. Answered from the snapshot with the computed `sameProject`. Its capability also
+   * marks support for `parent.kind = 'subsession'` on `sessions.create`.
+   */
+  'sessions.parent': {
+    request: {
+      session: RemoteControlSessionSelector
+      parent: { sessionId: string; kind: SessionParentKind } | null
+    }
+    response: {
+      sessionId: string
+      parent: { sessionId: string; kind: SessionParentKind; sameProject: boolean } | null
+    }
   }
   /**
    * The durable results of SVN worktrees, also of sessions removed since: every Finish, Discard, Keep

@@ -120,6 +120,10 @@ export class RemoteControlPeerServer {
     })
   }
 
+  pendingHandshakeCount(): number {
+    return this.pendingHandshakes
+  }
+
   beginStop(): void {
     if (this.stopping) return
     this.stopping = true

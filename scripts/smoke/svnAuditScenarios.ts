@@ -237,7 +237,7 @@ export class SvnAuditScenarios {
       await writeFile(join(tree, 'held.txt'), 'manual merge after interrupted resolve\n')
       const checkedAgain = await flow.recheck(conflicted, () => {})
       assert.equal(checkedAgain.ok, true, JSON.stringify(checkedAgain))
-      assert.equal(await manager.locked(tree), false, 'Check again must recover the locked WC before declaring a conflict settled')
+      assert.equal(await manager.locked(tree), false, 'Check conflicts must recover the locked WC before declaring a conflict settled')
       assert.equal(await readFile(join(tree, 'held.txt'), 'utf8'), 'manual merge after interrupted resolve\n')
       const firstRetry = await flow.resolve(conflicted, { path: 'held.txt', option: 'merged', requestedBy: 'window', by: 'person', confirm: true }, async () => {}, 'worker-resolving')
       assert.equal(firstRetry.ok, true, JSON.stringify(firstRetry))
@@ -247,7 +247,7 @@ export class SvnAuditScenarios {
       assert((await manager.prepareCommit(tree, [join(tree, 'held.txt')], async () => {})).ok)
       await run(tree, ['cleanup'])
       assert.equal(await readFile(join(tree, 'held.txt'), 'utf8'), 'manual merge after interrupted resolve\n')
-      console.log('  ok  R4 K8 held text fails before SVN; Check again and later cleanup preserve the manual merge')
+      console.log('  ok  R4 K8 held text fails before SVN; Check conflicts and later cleanup preserve the manual merge')
       const externalRepository = join(root, 'external-repository')
       await run(main, ['update'])
       assert.equal((await new CommandInvoker().run({ command: 'svnadmin', args: ['create', externalRepository], cwd: root, env: process.env })).code, 0)
@@ -321,7 +321,7 @@ export class SvnAuditScenarios {
           assert.equal(await manager.locked(tree), false)
         }
       }
-      console.log('  ok  R4 K8 sidecar-only queues: external Check again, opposite choices and concurrent edits preserve selected bytes')
+      console.log('  ok  R4 K8 sidecar-only queues: external Check conflicts, opposite choices and concurrent edits preserve selected bytes')
     }
     await guarded.accept(tree)
     await writeFile(join(tree, 'outside-edit.txt'), 'saved during preparation\n')

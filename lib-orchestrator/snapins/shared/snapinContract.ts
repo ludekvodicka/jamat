@@ -133,7 +133,7 @@ export interface LaunchSpec {
   /** The file the attempt works and its item ids, stored on the attempt; its session reports which it delivered. */
   items?: { path: string; set: string[] }
   /** Session record facts the source gives its worker at create. */
-  session?: Pick<SessionCreateSpec, 'ticket' | 'source'>
+  session?: Pick<SessionCreateSpec, 'ticket' | 'source' | 'parent'>
   /**
    * Commit actions the worker's Finish review starts with, each checked: seeded once the session
    * exists. A proposal of the worker that names the same kind replaces the seeded one.

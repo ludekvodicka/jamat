@@ -195,6 +195,9 @@ export class TabContextMenuItems
         || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "codex")
       .filter((descriptor) => descriptor.id !== "session.newReferenceInAntigravity"
         || onSession && placed && admits("newBeside") && facts?.agentId !== null && facts?.agentId !== undefined && facts.agentId !== "antigravity")
+      // A link is a record field of this computer, so a paired computer's tab has none.
+      .filter((descriptor) => descriptor.id !== "session.newLinkedBeside"
+        || onSession && placed && admits("newBeside") && TerminalTargetCodec.read(params)?.target.kind !== "remote")
       .filter((descriptor) => descriptor.id !== "session.fork"
         || onSession && placed && admits("fork"))
       // Resume uses the selected record directly; only creation commands need a launcher binding.
@@ -204,8 +207,8 @@ export class TabContextMenuItems
         || onSession && admits("restart") && facts?.ended === false)
       .filter((descriptor) => descriptor.id !== "session.compact" || onSession && admits("compact"))
       .filter((descriptor) => descriptor.id !== "session.showActions" || onSession)
-      // The todo list and processes view are local to this computer; a paired computer's tab has neither here.
-      .filter((descriptor) => (descriptor.id !== "session.showTodos" && descriptor.id !== "session.showProcesses")
+      // The todo list, processes view and prompt draft are local to this computer; a paired computer's tab has none here.
+      .filter((descriptor) => (descriptor.id !== "session.showTodos" && descriptor.id !== "session.showProcesses" && descriptor.id !== "session.showDraft")
         || onSession && TerminalTargetCodec.read(params)?.target.kind !== "remote")
       // The row's Finish runs on this computer's tree, so a paired computer's tab has none here.
       .filter((descriptor) => descriptor.id !== "session.finish"

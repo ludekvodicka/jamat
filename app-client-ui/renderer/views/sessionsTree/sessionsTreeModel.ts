@@ -28,6 +28,7 @@ import type {
   SessionWorktreeInfo,
   SessionWorktreeKind,
   SvnFinishPhase,
+  WorktreeCardChip,
   SvnFinishResult,
 } from "../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type {
@@ -68,6 +69,8 @@ export interface WorktreeBadge {
   needs: { text: string; title: string; tone?: "wait" | "error" | "done" | "running" } | null
   /** Why the worktree is still there after the session's end, or null; the title is the library's sentence. */
   cleanup: { phase: SessionWorktreeCleanupPhase; title: string } | null
+  /** True when the worktree holds uncommitted changes so End session keeps it (WS-RMV-15, V34b). */
+  changed?: boolean
 }
 
 /**
@@ -76,6 +79,24 @@ export interface WorktreeBadge {
  * Only a catalog project has one - an ad-hoc directory has no category to be named by.
  */
 export type ProjectLaunch = Extract<ProjectBinding, { kind: "project" }>
+
+/** Live child sessions started by this session (via `parent` or `source.caller`), drawn as `⧗ <numbers>`. */
+export interface WaitingChildrenBadge {
+  /** Short child numbers joined by `, `, e.g. `182` or `182, 185`. */
+  numbers: string
+  /** Tooltip sentence, e.g. `Waiting for 182 (001e). Do not close.` */
+  title: string
+  /** Live children in display order, for tooltips, the close/remove guard and the row's open buttons. */
+  children: readonly WaitingChild[]
+}
+
+export interface WaitingChild {
+  sessionId: string
+  label: string
+  description: string
+  /** The child's own terminal, which its button on the parent's row opens. */
+  open: ScriptRunOpen
+}
 
 /** Independent facts. None is ever folded into another, which is the whole point of listing them. */
 export interface SessionBadges {
@@ -100,6 +121,8 @@ export interface SessionBadges {
    * drawn as a chip before the bot chip; null on any other session.
    */
   ticket: { stage: SessionTicketStage; isolation: "wt" | "wc" } | null
+  /** Live child sessions started by this session; null when none are live. */
+  waitingChildren: WaitingChildrenBadge | null
   /**
    * Whether this session has a terminal tab open in any workspace window. It is already what keeps
    * a completed row in the tree at all; the row reads it a second time to know whether its Close
@@ -224,8 +247,10 @@ export type TreeNode = { group: SessionGroup } & (
       interactive: boolean
       sessionId: string
       title: string
-      /** The row's text: `SessionTitle.displayOf`, the long reference id behind the name. */
-      display: { lead: string; reference: string | null }
+      /** The session number and the reference id (`280 - 001e.H29`), kept whole before the truncated name; null when unnumbered. */
+      titleId: string | null
+      /** The remainder of `title` after `titleId` (including `" - "`), which truncates with an ellipsis. */
+      titleName: string
       /**
        * What a tab for this session is called. It is not the row's own label: the row hangs under
        * the project already, and a tab does not.
@@ -248,7 +273,7 @@ export type TreeNode = { group: SessionGroup } & (
       scriptHistoryRows: readonly ScriptRunNode[]
       /** The library composed a workflow for this session: the row's menu offers Show workflow. */
       workflow: boolean
-      actionsMark?: { text: string; title: string; waiting: boolean }
+      actionsMark?: { text: string; title: string; waiting: boolean; who?: import("../../../../lib-orchestrator/sessionManager/sessionManagerApi.types").WorktreeCardWho | null; primary?: string; taskId?: string; taskTitle?: string }
       /** Primary action of the active Session actions split view for this local session, or null. */
       workflowPrimary: SessionWorkflowPrimaryAction | null
       /** Primary action of the active split pane (Commit files, Publish verified changes), or null. */
@@ -457,10 +482,14 @@ export class SessionsTreeModel
   {
     if (snapshot.sessions.length === 0)
       return { nodes: [], emptyState: "noSessions", nextTaskExpiryAt: null, fingerprints: new Map() }
+    const waitingChildren = SessionsTreeModel.waitingChildrenByParent(snapshot.sessions, options)
     const entries = snapshot.sessions.map((info) =>
-      SessionsTreeModel.entryOf(info, marks, options, commitOpen, view, uncommitted))
+      SessionsTreeModel.entryOf(info, marks, options, commitOpen, view, uncommitted, waitingChildren.get(info.sessionId) ?? null))
     const byId = new Map(entries.map((entry) => [entry.info.sessionId, entry]))
-    const nesting = view.nesting ?? SessionsTreeModel.nestedConst
+    const nesting: SessionTreeNesting = {
+      ...(view.nesting ?? SessionsTreeModel.nestedConst),
+      separateTickets: view.ticketsSection === true,
+    }
     const links = SessionTreeHierarchy.linksOf(entries, nesting)
     const families = SessionsTreeModel.familyGroupsOf(entries, links)
     const matching = entries.filter((entry) =>
@@ -498,12 +527,13 @@ export class SessionsTreeModel
     })
   }
 
-  private static worktreeBadgeOf(worktree: SessionWorktreeInfo, action: SessionInfo["svnAction"], workflow: SessionInfo["workflow"], view?: SessionInfo["worktreeView"]): WorktreeBadge
+  private static worktreeBadgeOf(worktree: SessionWorktreeInfo, action: SessionInfo["svnAction"], workflow: SessionInfo["workflow"], view?: SessionInfo["worktreeView"], uncommittedCount = 0): WorktreeBadge
   {
     const phase = SessionNodeState.finishBadgeOf(worktree.finish)
     const needs = SessionNodeState.actionNeedsOf(action)
     const result = SessionNodeState.outcomeBadgeOf(worktree)
     const cleanup = SessionNodeState.cleanupBadgeOf(worktree)
+    const changed = (worktree.diff !== null && worktree.diff.changedFiles > 0) || uncommittedCount > 0
     return {
       kind: worktree.kind,
       path: worktree.worktreePath,
@@ -516,6 +546,7 @@ export class SessionsTreeModel
         : { result, title: SessionNodeState.outcomeTitleOf(worktree) ?? result },
       needs: needs === null ? null : { text: view?.title ?? SessionNodeState.needsTextOf(workflow), title: needs, tone: view?.tone },
       cleanup: cleanup === null ? null : { phase: cleanup, title: worktree.cleanup?.summary ?? cleanup },
+      ...changed ? { changed: true } : {},
     }
   }
 
@@ -540,6 +571,65 @@ export class SessionsTreeModel
     return null
   }
 
+  /**
+   * Live linked children per starter session, computed over the full snapshot before filters so a
+   * child in Tickets & Plans or hidden by a filter still marks its waiting parent.
+   */
+  private static waitingChildrenByParent(sessions: readonly SessionInfo[], options: SessionsTreeBuildOptions): ReadonlyMap<string, WaitingChildrenBadge>
+  {
+    const grouped = new Map<string, SessionInfo[]>()
+    for (const session of sessions)
+    {
+      for (const parentId of SessionNodeState.waitedForBy(session))
+      {
+        const list = grouped.get(parentId)
+        if (list === undefined) grouped.set(parentId, [session])
+        else list.push(session)
+      }
+    }
+    const badges = new Map<string, WaitingChildrenBadge>()
+    for (const [parentId, list] of grouped)
+    {
+      const ordered = [...list].sort((a, b) => a.title.localeCompare(b.title) || a.sessionId.localeCompare(b.sessionId))
+      const children = ordered.map((info) => SessionsTreeModel.waitingChildOf(info, options))
+      badges.set(parentId, {
+        numbers: children.map((child) => child.label).join(", "),
+        title: `Waiting for ${children.map((child) => child.description).join(", ")}. Do not close.`,
+        children,
+      })
+    }
+    return badges
+  }
+
+  private static titleSplitOf(info: Pick<SessionInfo, "title" | "titleParts">): { titleId: string | null; titleName: string }
+  {
+    const id = info.titleParts.number
+    if (id !== null && id.length > 0 && info.title.startsWith(id))
+      return { titleId: SessionTitle.displayNumberOf(info.titleParts), titleName: info.title.slice(id.length) }
+    return { titleId: null, titleName: info.title }
+  }
+
+  private static waitingChildOf(info: Pick<SessionInfo, "sessionId" | "title" | "titleParts" | "tabTitle">, options: SessionsTreeBuildOptions): WaitingChild
+  {
+    const parsed = info.titleParts.sessionNumber === undefined && info.titleParts.reference === undefined
+      ? SessionTitle.partsOf(info.title)
+      : info.titleParts
+    const sessionNumber = parsed.sessionNumber ?? null
+    const reference = parsed.reference ?? null
+    const label = sessionNumber ?? reference ?? parsed.number ?? info.title
+    const detail = sessionNumber !== null && reference !== null
+      ? reference
+      : parsed.name.length > 0 && label !== info.title
+        ? parsed.name
+        : null
+    return {
+      sessionId: info.sessionId,
+      label,
+      description: detail === null ? label : `${label} (${detail})`,
+      open: { target: SessionsTreeModel.targetOf(info.sessionId, options), tabTitle: info.tabTitle },
+    }
+  }
+
   private static entryOf(
     info: SessionInfo,
     marks: ReadonlySet<string>,
@@ -547,19 +637,21 @@ export class SessionsTreeModel
     commitOpen: ReadonlySet<string>,
     view: Pick<TreeViewState, "assignments" | "tabbed" | "ticketsSection">,
     uncommitted: Readonly<Record<string, SessionUncommittedEntry>>,
+    waitingChildren: WaitingChildrenBadge | null,
   ): SessionEntry
   {
     const { assignments, tabbed } = view
     const target = SessionsTreeModel.targetOf(info.sessionId, options)
     const targetKey = TerminalTargetCodec.key(target)
+    const sessionUncommitted = uncommitted[options.target.kind === "local" ? info.sessionId : targetKey] ?? null
     const badges: SessionBadges = {
       commitOpen: commitOpen.has(options.target.kind === "local" ? info.sessionId : targetKey),
-      uncommitted: uncommitted[options.target.kind === "local" ? info.sessionId : targetKey] ?? null,
+      uncommitted: sessionUncommitted,
       agentId: info.agent?.agentId ?? null,
       ...(info.agent?.accountExhausted ? { accountExhausted: true } : {}),
       ...(info.agent?.accountId && info.agent.accountId !== "main"
         ? { accountLabel: info.agent.accountLabel ?? info.agent.accountId } : {}),
-      worktree: info.worktree ? SessionsTreeModel.worktreeBadgeOf(info.worktree, info.svnAction, info.workflow, info.worktreeView) : null,
+      worktree: info.worktree ? SessionsTreeModel.worktreeBadgeOf(info.worktree, info.svnAction, info.workflow, info.worktreeView, sessionUncommitted === null ? 0 : 1) : null,
       landing: SessionNodeState.landingOf(info.retiredWorktree),
       mainUpdate: SessionNodeState.mainUpdateOf(info.svnAction),
       attention: marks.has(targetKey),
@@ -569,10 +661,12 @@ export class SessionsTreeModel
       // A plan or task session runs the implement stage of its file and shows its WT or WC the same way.
       ticket: info.ticket !== undefined ? { stage: info.ticket.stage, isolation: info.worktree || info.retiredWorktree ? "wt" : "wc" }
         : info.source !== undefined ? { stage: "implement", isolation: info.worktree || info.retiredWorktree ? "wt" : "wc" } : null,
+      waitingChildren,
       tabbed: tabbed.has(targetKey),
     }
     const searchText = [
       info.title,
+      SessionTitle.displayOf(info.title),
       info.agent?.agentId ?? "",
       SessionTreeHierarchy.projectTextOf(info.project),
     ].join(" ").toLowerCase()
@@ -586,6 +680,55 @@ export class SessionsTreeModel
     if (node.kind === "session") return SessionsGroupsState.sessionKeyOf(node.target)
     else if (node.kind === "category" || node.kind === "project") return node.id
     else throw new Error(`Unknown tree node: ${JSON.stringify(node satisfies never)}`)
+  }
+
+  /**
+   * Local non-script sessions in the same project that `childId` may be moved under without forming
+   * a cycle, ordered live first then by title.
+   */
+  static parentCandidatesOf(sessions: readonly SessionInfo[], childId: string): readonly SessionInfo[]
+  {
+    const byId = new Map(sessions.map((session) => [session.sessionId, session]))
+    const child = byId.get(childId)
+    if (child === undefined || child.script !== undefined) return []
+    return sessions
+      .filter((candidate) => candidate.sessionId !== childId
+        && candidate.script === undefined
+        && SessionTreeHierarchy.sameProject(child.project, candidate.project)
+        && !SessionsTreeModel.isDescendantOf(candidate, childId, byId))
+      .sort((a, b) => Number(SessionNodeState.isLive(b.life)) - Number(SessionNodeState.isLive(a.life))
+        || a.title.localeCompare(b.title)
+        || a.sessionId.localeCompare(b.sessionId))
+  }
+
+  /** Whether dragging `childId` onto `parentId` is a valid parent change in the same project. */
+  static canReparent(sessions: readonly SessionInfo[], childId: string, parentId: string): boolean
+  {
+    if (childId === parentId) return false
+    const byId = new Map(sessions.map((session) => [session.sessionId, session]))
+    const child = byId.get(childId)
+    const parent = byId.get(parentId)
+    if (child === undefined || parent === undefined) return false
+    if (child.script !== undefined || parent.script !== undefined) return false
+    if (child.parent?.sessionId === parentId) return false
+    if (!SessionTreeHierarchy.sameProject(child.project, parent.project)) return false
+    return !SessionsTreeModel.isDescendantOf(parent, childId, byId)
+  }
+
+  private static isDescendantOf(
+    candidate: SessionInfo,
+    ancestorId: string,
+    byId: ReadonlyMap<string, SessionInfo>,
+  ): boolean
+  {
+    const visited = new Set<string>()
+    for (let cursor: SessionInfo | undefined = candidate; cursor !== undefined && !visited.has(cursor.sessionId);)
+    {
+      if (cursor.sessionId === ancestorId) return true
+      visited.add(cursor.sessionId)
+      cursor = cursor.parent === undefined ? undefined : byId.get(cursor.parent.sessionId)
+    }
+    return false
   }
 
   private static namespaced(id: string, options: SessionsTreeBuildOptions): string
@@ -627,7 +770,7 @@ export class SessionsTreeModel
   private static stateGroupOf(entry: SessionEntry): TreeStateGroup
   {
     const info = entry.info
-    const glyph = SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId)
+    const glyph = SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId, entry.badges.waitingChildren !== null)
     switch (glyph)
     {
       case "waiting": return "attention"
@@ -640,6 +783,7 @@ export class SessionsTreeModel
       case "lost": return entry.badges.completed ? "read" : "attention"
       case "idle":
       case "idle-shells":
+      case "awaitingSessions":
       case "service": return entry.badges.attention ? "unread" : "read"
       case "unknown": return "attention"
       default: throw new Error(`Unknown session glyph: ${JSON.stringify(glyph satisfies never)}`)
@@ -649,16 +793,17 @@ export class SessionsTreeModel
   private static inState(entry: SessionEntry, state: SessionFilterStatus, view: TreeViewState): boolean
   {
     const info = entry.info
-    const glyph = SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId)
+    const glyph = SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId, entry.badges.waitingChildren !== null)
     switch (state)
     {
       case "active": return !entry.badges.completed
+        || (entry.info.actions?.sections.some((section) => section.open && section.card?.state === "nothing-to-publish") ?? false)
       // Viewing a marked row takes its mark; retain it so a double-click cannot open the next row.
       case "attention": return entry.badges.attention || view.inFront.has(entry.targetKey)
       case "running": return glyph === "working" || glyph === "background"
         || glyph === "compacting" || glyph === "shell"
       case "question": return glyph === "waiting"
-      case "idle": return glyph === "idle" || glyph === "idle-shells" || glyph === "service"
+      case "idle": return glyph === "idle" || glyph === "idle-shells" || glyph === "awaitingSessions" || glyph === "service"
       case "starting": return glyph === "starting"
       case "background": return glyph === "background"
       case "ended": return glyph === "ended"
@@ -758,8 +903,30 @@ export class SessionsTreeModel
     const info = entry.info
     const badge = info.actions === undefined ? SessionNodeState.scriptsBadgeOf(info.scripts) : null
     const waitingOn = info.actions === undefined ? info.scripts?.waitingOn : undefined
-    const actionsMark = SessionNodeState.actionsMarkOf(info.actions)
-    const primaryAction = options.operationScope === "local" && context.openWorkflows.has(info.sessionId)
+    const waitingTask = SessionsTreeModel.agentTasksOf(info.sessionId, context).find((task) => task.state === "waiting-person") ?? null
+    const summaryChip = "chip" in info ? (info as { chip?: WorktreeCardChip }).chip : undefined
+    const actionsMark = waitingTask !== null
+      ? {
+        text: "waiting",
+        title: `${waitingTask.title}: ${waitingTask.pending[0]?.kind === "permission"
+          ? `permission requested (${waitingTask.pending[0].summary})`
+          : waitingTask.pending[0]?.kind === "question"
+            ? waitingTask.pending[0].text
+            : "waiting for you"}`,
+        waiting: true,
+        taskId: waitingTask.taskId,
+        taskTitle: waitingTask.title,
+      }
+      : SessionNodeState.actionsMarkOf(info.actions)
+        ?? (summaryChip === undefined ? null : {
+          text: SessionNodeState.chipTextOf(summaryChip),
+          title: SessionNodeState.chipTextOf(summaryChip),
+          waiting: summaryChip.who === "you",
+          who: summaryChip.who,
+          primary: summaryChip.primary,
+        })
+    const hasYouCard = actionsMark !== null && "who" in actionsMark && actionsMark.who === "you"
+    const primaryAction = options.operationScope === "local" && (context.openWorkflows.has(info.sessionId) || hasYouCard)
       ? SessionNodeState.primaryWorkflowActionOf(info.actions)
       : null
     const workflowPrimary: SessionWorkflowPrimaryAction | null = primaryAction === null ? null : {
@@ -785,14 +952,14 @@ export class SessionsTreeModel
       operationScope: options.operationScope,
       interactive: options.interactive,
       sessionId: info.sessionId,
-      title: info.title,
-      display: SessionTitle.displayOf(info.titleParts),
+      title: SessionTitle.displayOf(info.title),
+      ...SessionsTreeModel.titleSplitOf(info),
       tabTitle: info.tabTitle,
       note: info.note ?? null,
       worktreeLine: SessionsTreeModel.worktreeLineOf(info),
       timedSession: info.timedSession ?? null,
       color: info.color ?? null,
-      glyph: SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId),
+      glyph: SessionNodeState.glyphOf(info.life, info.kind, info.activity, info.activityDetail, info.compacting, info.shellsRunning, info.script?.scriptId, entry.badges.waitingChildren !== null),
       badges: entry.badges,
       scriptsBadge: badge === null ? null : {
         ...badge,
@@ -933,7 +1100,7 @@ export class SessionsTreeModel
       drawnRuns,
       processes: {
         placement: nested ? "nested" : "beside",
-        numberPrefix: nested ? null : info.titleParts.number,
+        numberPrefix: nested ? null : SessionTitle.displayNumberOf(info.titleParts),
         rows: ordered.map((process) => SessionsTreeModel.processRowOf(process, info.sessionId, scriptById, shellById, subagentById, agentTasksById)),
         more: more === 0 ? null : { count: more, opens: context.options.operationScope === "local" },
       },

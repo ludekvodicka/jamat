@@ -1,34 +1,36 @@
 import type { SessionSvnActionInfo, SessionInfo, SessionWorkflowAction, SessionWorkflowCommand, SessionWorkflowInfo, SessionWorktreeState, WorktreeView, WorktreeQuestionView } from '../../sessionManager/sessionManagerApi.types'
 import type { ContinueEligibilityResult } from '../continueEligibility'
 import type { FinishEnding } from '../worktreeExecution'
-import type { FinishStep, WorktreeLifecycle, WorktreeWaitKind } from '../worktreeState'
+import { WorkerResumePolicy, type FinishStep, type WorktreeLifecycle, type WorktreeWaitKind } from '../worktreeState'
 
 export interface WorktreeActionEndingOptions {
   continueOffer?: ContinueEligibilityResult
   defaultEnding?: FinishEnding
+  worktreeChangedFiles?: number
 }
 import { WorktreeTransitions } from '../worktreeTransitions'
 import { WorktreePublication } from '../worktreePublication'
 import { SvnConflictFlow } from '../conflicts/svnConflictFlow'
-import { SvnConflictWords, type SvnConflictOwner } from '../conflicts/svnConflictWords'
+import type { SvnConflictOwner } from '../conflicts/svnConflictWords'
 import { SvnMergerLauncher } from '../conflicts/svnMergerLauncher'
-import { ConflictStep } from '../finish/conflictStep'
-import type { SvnActionKind, SvnLabelledRevision } from '../worktreeContracts'
-import { SvnRevisionLabels } from '../finish/svnRevisionLabels'
+import type { SvnActionKind } from '../worktreeContracts'
 import { SvnActionStages } from '../finish/svnActionStages'
+import { WorktreeStepLimits, type WorktreeLimitedRole, type WorktreeStepLimit } from '../finish/worktreeStepLimits'
+import { WorktreeVocabulary } from './worktreeVocabulary'
 
 export class WorktreeWords {
   /** The label of the press that goes on from a wait without its own; a reason asking for it names this. */
-  static readonly tryAgainConst = 'Try again'
-  static readonly recheckConst = 'Recheck local changes'
-  static readonly prepareAgainConst = 'Update and prepare again'
-  static readonly publishKeepConst = 'Publish, keep worktree'
-  static readonly publishContinueConst = 'Publish, continue in main copy'
+  static readonly tryAgainConst = WorktreeVocabulary.retryConst
+  static readonly stopHoldersConst = WorktreeVocabulary.stopHoldersFallbackConst
+  static readonly recheckConst = WorktreeVocabulary.recheckFilesConst
+  static readonly prepareAgainConst = WorktreeVocabulary.updateAndCheckAgainConst
+  static readonly publishKeepConst = WorktreeVocabulary.publishKeepConst
+  static readonly publishContinueConst = WorktreeVocabulary.publishContinueConst
   private static readonly syncBusyConst = 'Waiting for an idle worker: '
   // The work-state monitor counts a worker idle only after 15 s without working output, read every 2 s
   // while the window is visible and every 15 s while it is not.
   private static readonly idleDelayConst = 'Jamat continues by itself about 15 to 30 seconds after the worker stops'
-  private static readonly syncBusyAfterConst = `. ${WorktreeWords.idleDelayConst}; press Sync now if it has already finished.`
+  private static readonly syncBusyAfterConst = `. ${WorktreeWords.idleDelayConst}; press ${WorktreeVocabulary.syncNowConst} if it has already finished.`
 
   /** The reason of a `worker-busy` wait; the Finish goes on by itself once the worker is idle (UA1-J14-4). */
   static syncBusyOf(busy: string): string {
@@ -46,6 +48,25 @@ export class WorktreeWords {
     return `Repository changes are not in this worktree yet: ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''}. Press ${WorktreeWords.prepareAgainConst} before publication.`
   }
 
+  /** Wait reason after automatic out-of-date publish rounds hit the limit (D16). */
+  static repositoryMoved(rounds: number): string {
+    return `The repository changed ${rounds} ${rounds === 1 ? 'time' : 'times'} during publishing. Press ${WorktreeVocabulary.syncAndCheckAgainConst}.`
+  }
+
+  /** Wait reason after automatic incoming sync rounds during conflict resolution hit the limit (WS-CNF-10, D16). */
+  static syncRoundsExceeded(rounds: number): string {
+    return `The repository changed during ${rounds} sync rounds. Press ${WorktreeVocabulary.syncAndCheckAgainConst}.`
+  }
+
+  /** Wait reason when an automatic out-of-date re-sync brought incoming edits on reviewed files (D16). */
+  static baseChanged(paths: readonly string[], conflicts = false): string {
+    if (paths.length > 0)
+      return `The repository base changed, these files differ: ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''}. Review and approve again.`
+    return conflicts
+      ? 'The repository base changed and brought conflicts; resolve them, then review and approve again.'
+      : 'The repository base changed; review and approve again.'
+  }
+
   /** A review whose files changed after the person read them; the press that prepares them again. */
   static reviewChanged(paths: readonly string[]): string {
     return `Changed since this review was read: ${paths.slice(0, 20).join(', ')}${paths.length > 20 ? ', …' : ''}. Press ${WorktreeWords.recheckConst}, then review the changes again.`
@@ -54,6 +75,21 @@ export class WorktreeWords {
   /** The publication gate refused the worktree at preparation: what it named, one line each, and how to go on. */
   static refusedOf(problems: string): string {
     return `${problems.split('\n').join('; ')}. Delete leftover svn conflict files, remove conflict markers and settle conflicted paths in the worktree, then press ${WorktreeWords.recheckConst}.`
+  }
+
+  /** Wait reason and card headline when a pinned external carries worktree edits (D29, WS-EXT-01). */
+  static pinnedExternalReason(mount: string, pinRevision?: number): string {
+    return pinRevision === undefined
+      ? `${mount} is pinned and has your edits`
+      : `${mount} is pinned at r${pinRevision} and has your edits`
+  }
+
+  /** Confirmation prompt for `Drop external edits…` naming the edited files in the pinned external (D29). */
+  static dropExternalEditsConfirm(mount: string, paths: readonly string[]): string {
+    if (paths.length === 0)
+      return `Save and revert your edits in ${mount}, then continue Finish? The pin stays unchanged.`
+    const list = paths.slice(0, 10).join(', ') + (paths.length > 10 ? ', …' : '')
+    return `Save and revert your edits in ${mount} (${list}), then continue Finish? The pin stays unchanged.`
   }
 
   static outcome(session: SessionInfo | undefined, section: import('../../sessionManager/sessionManagerApi.types').SessionWorkflowInfo | undefined,
@@ -103,7 +139,7 @@ export class WorktreeWords {
     else if (stage === 'resolving') return 'Claude resolves the conflicts of the update'
     else if (stage === 'merging') return 'The merger settles the conflicts the rules left'
     else if (stage === 'verifying') return 'Checking the files the conflict resolver edited'
-    else if (stage === 'fixing') return 'Checking the conflicts after Check again'
+    else if (stage === 'fixing') return `Checking the conflicts after ${WorktreeVocabulary.checkConflictsConst}`
     else if (stage === 'diffing') return 'Showing the merge of the resolved files'
     else if (stage === 'reviewing')
       return action.review === null
@@ -135,6 +171,7 @@ export class WorktreeWords {
       case 'never-started': return { title: 'The worker never started', tone: 'error' }
       case 'worker-busy': return { title: 'The worker is not idle', tone: 'wait' }
       case 'discard-requested': return { title: 'Discard requested', tone: 'wait' }
+      case 'install-failed': return { title: 'Install failed', tone: 'error' }
       default: throw new Error(`Unknown worktree wait: ${JSON.stringify(kind satisfies never)}`)
     }
   }
@@ -159,11 +196,14 @@ export class WorktreeWords {
 
   static presentation(state: WorktreeLifecycle): Pick<WorktreeView, 'title' | 'tone' | 'actions'> {
     if (state.unreadable !== undefined) return { title: 'Saved worktree state requires a compatible client; inspect the preserved record before recovery', tone: 'error',
-      actions: [{ id: 'open-in-vscode', label: 'Inspect preserved worktree', primary: false }] }
+      actions: [{ id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false }] }
     const published = (WorktreePublication.retain(state).publication?.revisions.length ?? 0) > 0
+    if (state.execution?.limit?.reachedAt !== undefined && (state.phase === 'finishing' || state.phase === 'waiting'))
+      return { title: WorktreeWords.limitTitleOf(state, state.execution.limit), tone: 'wait', actions: WorktreeWords.actions(state) }
     if (state.wait?.kind === 'removal-blocked' && published)
       return { title: 'Changes published; worktree removal is blocked', tone: 'wait', actions: WorktreeWords.actions(state) }
-    const row = state.environment?.pending ? { title: 'Refresh the worktree environment', tone: 'wait' as const }
+    const row = state.pendingSetupAgreement !== undefined ? { title: "The project's Finish checks changed", tone: 'wait' as const }
+      : state.environment?.pending ? { title: 'Refresh the worktree environment', tone: 'wait' as const }
       : WorktreeWords.syncedOnly(state) ? { title: 'Worktree synced; Finish not started', tone: 'running' as const }
       : state.step === 'reviewing' && state.knownIncoming !== undefined ? { title: `${WorktreeWords.prepareAgainConst} for incoming changes`, tone: 'wait' as const }
       // A preparation that found nothing to publish leaves none; its review follows in the same drive.
@@ -200,9 +240,9 @@ export class WorktreeWords {
   static idleWaitOf(state: WorktreeLifecycle): string | null {
     if (state.awaitingIdleReason === undefined) return null
     if (state.step === 'awaiting-idle')
-      return `The worker is not idle: ${state.awaitingIdleReason}. ${WorktreeWords.idleDelayConst}; press Publish anyway if it has already finished.`
+      return `The worker is not idle: ${state.awaitingIdleReason}. ${WorktreeWords.idleDelayConst}; press ${WorktreeVocabulary.publishNowConst} if it has already finished.`
     if (state.step === 'syncing' && state.wait === undefined)
-      return `The worker is ending its turn on the conflicts Jamat handed it: ${state.awaitingIdleReason}. ${WorktreeWords.idleDelayConst}; press Sync now if it has already finished.`
+      return `The worker is ending its turn on the conflicts Jamat handed it: ${state.awaitingIdleReason}. ${WorktreeWords.idleDelayConst}; press ${WorktreeVocabulary.syncNowConst} if it has already finished.`
     return null
   }
 
@@ -237,48 +277,70 @@ export class WorktreeWords {
    */
   static actions(state: WorktreeLifecycle, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowAction[] {
     const actions = WorktreeWords.stepActions(state, endingOptions)
-    if (state.unreadable !== undefined || state.wait?.kind !== 'worker-lost') return actions
+    if (state.unreadable !== undefined || !WorkerResumePolicy.isLost(state)) return actions
+    if (state.wait?.kind !== 'worker-lost')
+      return actions.some((action) => action.id === 'resume-worker') ? actions
+        : [...actions, { id: 'resume-worker', label: WorktreeVocabulary.resumeWorkerConst, primary: false, place: 'step' }]
     const decisions = WorktreeWords.decisions(state).filter((decision) => !actions.some((action) => action.id === decision.id))
-    return [{ id: 'resume-worker', label: 'Resume worker', primary: true, place: 'step' },
+    return [{ id: 'resume-worker', label: WorktreeVocabulary.resumeWorkerConst, primary: true, place: 'step' },
       ...actions.map((action) => ({ ...action, primary: false })), ...decisions]
   }
 
   private static decisions(state: WorktreeLifecycle): SessionWorkflowAction[] {
-    const publication = WorktreePublication.retain(state).publication
-    return [{ id: 'keep', label: 'Keep worktree', primary: false }, { id: 'discard', label: 'Discard', primary: false,
-      confirm: WorktreeWords.discardConfirm(publication?.revisions ?? [], publication?.remaining?.length, WorktreePublication.uncertain(state),
-        WorktreePublication.mountsOf(state)) }]
+    const keep: SessionWorkflowAction = { id: 'keep', label: WorktreeVocabulary.keepWorktreeConst, primary: false }
+    if (WorktreePublication.hasPublished(state))
+      return [keep, { id: 'remove-worktree', label: WorktreeVocabulary.removeWorktreeConst, primary: false }]
+    return [keep, { id: 'discard', label: WorktreeVocabulary.discardWorktreeConst, primary: false,
+      confirm: WorktreeWords.discardConfirm(WorktreePublication.uncertain(state)) }]
   }
 
   private static stepActions(state: WorktreeLifecycle, endingOptions?: WorktreeActionEndingOptions): SessionWorkflowAction[] {
     if (state.unreadable !== undefined) return []
     const [keep, discard] = WorktreeWords.decisions(state)
-    const back: SessionWorkflowAction[] = WorktreeTransitions.beforeCommit(state) ? [{ id: 'back-to-work', label: 'Back to work', primary: false }, ...WorktreeWords.confirmStopped(state)] : []
+    const back: SessionWorkflowAction[] = WorktreeTransitions.beforeCommit(state) ? [{ id: 'back-to-work', label: WorktreeVocabulary.backToWorkConst, primary: false }, ...WorktreeWords.confirmStopped(state)] : []
+    if (state.execution?.limit?.reachedAt !== undefined && (state.phase === 'finishing' || state.phase === 'waiting')) {
+      const limit = state.execution.limit
+      const stopWord = WorktreeWords.limitStopWordOf(limit.role)
+      return [
+        { id: 'keep-waiting', label: WorktreeVocabulary.keepWaitingConst, primary: true, place: 'step', role: limit.role },
+        { id: 'stop-step', label: WorktreeVocabulary.stopOf(stopWord), primary: false, place: 'step', role: limit.role,
+          ...limit.runId === undefined ? {} : { runId: limit.runId } },
+        ...limit.role === 'commit' ? [] : [...back, keep, discard],
+      ]
+    }
+    const mergerFailed = state.execution?.mergerFailed === true || state.execution?.merger?.endedAt !== undefined
     const helper = state.wait !== undefined && !(state.wait.kind === 'conflict-person' && state.step === 'worker-resolving'
-      && (state.syncConflictSet?.entries ?? []).some(SvnMergerLauncher.forAgent))
-    const alternate: SessionWorkflowAction[] = [...(state.verified?.length ?? 0) > 0 ? [{ id: 'update-main' as const, label: 'Update main copy', primary: false, confirmLive: [] }] : [],
-      ...back, ...helper ? [{ id: 'solve-with-agent' as const, label: 'Solve with agent', primary: false }] : [],
-      { id: 'open-in-vscode', label: 'Open in VS Code', primary: false }, keep, discard]
+      && !mergerFailed && (state.syncConflictSet?.entries ?? []).some(SvnMergerLauncher.forAgent))
+    const alternate: SessionWorkflowAction[] = [...(state.verified?.length ?? 0) > 0 ? [{ id: 'update-main' as const, label: WorktreeVocabulary.updateMainCopyConst, primary: false, confirmLive: [] }] : [],
+      ...back, ...helper ? [{ id: 'solve-with-agent' as const, label: WorktreeVocabulary.fixWithHelperConst, primary: false }] : [],
+      { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false }, keep, discard]
     // A new preparation updates the worktree first, so Discard of a kept one does not wait behind it.
     if (state.phase === 'kept') return [...state.execution?.neverStartedReason === undefined
-      ? [{ id: 'prepare-worktree' as const, label: WorktreeWords.prepareAgainConst, primary: true }] : [], discard]
+      ? [{ id: 'prepare-worktree' as const, label: WorktreeVocabulary.updateAndCheckAgainConst, primary: true }] : [], discard]
     if (state.wait?.kind === 'discard-requested') return [{ ...discard, primary: true },
-      { id: 'prepare-worktree', label: 'Commit & merge', primary: false }, keep]
+      { id: 'prepare-worktree', label: WorktreeVocabulary.finishConst, primary: false }, keep]
     if (state.phase === 'waiting' && state.step === undefined) return [
-      { id: 'open-in-vscode', label: 'Inspect worktree', primary: false }, keep, discard]
-    if (state.stoppedFailure !== undefined) return [{ id: 'finish-again', label: 'Try again after repair', primary: true, place: 'step' }, ...alternate]
+      { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false }, keep, discard]
+    if (state.stoppedFailure !== undefined) return [{ id: 'finish-again', label: WorktreeVocabulary.retryConst, primary: true, place: 'step' }, ...alternate]
+    if (state.pendingSetupAgreement !== undefined)
+      return [
+        { id: 'acknowledge-checks', label: WorktreeVocabulary.acknowledgeAndContinueConst, primary: true, place: 'step', acknowledgeSetup: state.pendingSetupAgreement.hash },
+        ...back,
+        keep,
+        discard,
+      ]
     if (state.environment?.pending) return [
-      { id: 'confirm-environment', label: state.environment.checksPolicy === undefined ? 'Environment is ready' : 'Confirm validation configuration', primary: true, place: 'step',
+      { id: 'confirm-environment', label: state.environment.checksPolicy === undefined ? WorktreeVocabulary.environmentIsReadyConst : WorktreeVocabulary.confirmChecksPolicyConst, primary: true, place: 'step',
         confirm: state.environment.checksPolicy === undefined ? 'Does the worktree environment match the listed dependency inputs? If a dependency changed, install it first. Automated checks run next.'
           : 'Checks changed in the worktree. Continue using the main working copy checks? The new worktree checks will not run. Confirm that dependencies and the environment are also ready.' },
-      { id: 'refresh-preparation', label: 'Read inputs again', primary: false }, ...alternate]
+      { id: 'refresh-preparation', label: WorktreeVocabulary.readInputsAgainConst, primary: false }, ...alternate]
     if (state.step === 'worker-resolving') {
       const merger = state.execution?.merger
       const resolve: SessionWorkflowAction[] = state.wait !== undefined && (merger === undefined || merger.endedAt !== undefined)
-        && (state.syncConflictSet?.entries ?? []).some(SvnMergerLauncher.forAgent) ? [{ id: 'resolve-with-agent', label: 'Resolve with agent', primary: false, place: 'step' }] : []
-      return [{ id: 'finish-again', label: SvnConflictWords.checkAgainConst, primary: true, place: 'step' }, ...resolve,
-        ...(merger === undefined ? [] : [{ id: 'open-merger' as const, label: 'Open merger', primary: false, runId: merger.runId },
-          ...merger.endedAt === undefined ? [{ id: 'stop-agent' as const, label: 'Stop agent', primary: false, runId: merger.runId }] : []]), ...alternate]
+        && (state.syncConflictSet?.entries ?? []).some(SvnMergerLauncher.forAgent) ? [{ id: 'resolve-with-agent', label: WorktreeVocabulary.mergeWithAgentConst, primary: false, place: 'step' }] : []
+      return [{ id: 'finish-again', label: WorktreeVocabulary.checkConflictsConst, primary: true, place: 'step' }, ...resolve,
+        ...(merger === undefined ? [] : [{ id: 'open-merger' as const, label: WorktreeVocabulary.openMergerConst, primary: false, runId: merger.runId },
+          ...merger.endedAt === undefined ? [{ id: 'stop-agent' as const, label: WorktreeVocabulary.stopOf('merger'), primary: false, runId: merger.runId }] : []]), ...alternate]
     }
     if (state.step === 'reviewing') {
       const publishable = WorktreeWords.reviewReady(state) && state.knownIncoming === undefined
@@ -286,37 +348,41 @@ export class WorktreeWords {
         && (state.wait !== undefined || state.preparation !== undefined)
       const tools: SessionWorkflowAction[] = [
         ...back.map((action) => action.id === 'back-to-work' ? { ...action, place: 'step' as const } : action),
-        { id: 'open-in-vscode', label: 'Open in VS Code', primary: false, place: 'step' },
+        { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false, place: 'step' },
       ]
       const empty = state.review?.selection.length === 0
       const publishActions: SessionWorkflowAction[] = []
       if (publishable) {
         if (empty) {
-          publishActions.push({ id: 'finish-again', label: 'Complete without commit', primary: true, place: 'step', requiresCommit: true })
+          publishActions.push({ id: 'finish-again', label: WorktreeVocabulary.completeWithoutCommitConst, primary: true, place: 'step', requiresCommit: true })
         } else {
           const canContinue = endingOptions?.continueOffer?.ok === true
           const requested = endingOptions?.defaultEnding ?? 'remove'
           const preferred: FinishEnding = requested === 'continue' && !canContinue ? 'remove' : requested
           const removeAction: SessionWorkflowAction = {
             id: 'finish-again',
-            label: 'Publish verified changes',
+            label: WorktreeVocabulary.publishAndRemoveConst,
             primary: preferred === 'remove',
             place: 'step',
             requiresCommit: true,
             ending: 'remove',
           }
-          const continueAction: SessionWorkflowAction | null = canContinue ? {
+          const continueOffer = endingOptions?.continueOffer
+          const continueAction: SessionWorkflowAction | null = continueOffer === undefined ? null : {
             id: 'finish-again',
-            label: WorktreeWords.publishContinueConst,
+            label: WorktreeVocabulary.publishContinueConst,
             primary: preferred === 'continue',
             place: 'step',
             requiresCommit: true,
             ending: 'continue',
-            note: 'Updates the main copy, removes the worktree and resumes this session in the main copy',
-          } : null
+            note: continueOffer.ok
+              ? 'Updates the main copy, removes the worktree and resumes this session in the main copy'
+              : continueOffer.reason,
+            ...continueOffer.ok ? {} : { disabledReason: continueOffer.reason },
+          }
           const keepAction: SessionWorkflowAction = {
             id: 'finish-again',
-            label: WorktreeWords.publishKeepConst,
+            label: WorktreeVocabulary.publishKeepConst,
             primary: preferred === 'keep',
             place: 'step',
             requiresCommit: true,
@@ -329,36 +395,129 @@ export class WorktreeWords {
         }
       }
       return [...publishActions,
-        { id: 'refresh-preparation', label: WorktreeWords.recheckConst, primary: needsPreparation, place: 'step',
+        { id: 'refresh-preparation', label: WorktreeVocabulary.recheckFilesConst, primary: needsPreparation, place: 'step',
           ...needsPreparation ? {} : { note: 'Only after you edit files in the worktree' } },
-        { id: 'prepare-worktree', label: WorktreeWords.prepareAgainConst, primary: state.knownIncoming !== undefined, place: 'step',
+        { id: 'prepare-worktree', label: WorktreeVocabulary.updateAndCheckAgainConst, primary: state.knownIncoming !== undefined, place: 'step',
           ...state.knownIncoming === undefined ? { note: 'Only to take newer repository changes first' } : {} }, ...tools, keep, discard]
     }
-    // A stopped check or install waits with Retry and Solve with agent; Back to work ended the Finish
+    // A stopped check or install waits with Retry and Fix with helper; Back to work ended the Finish
     // with nothing to press (worktree 103, J17).
     if (state.step === 'checking' && state.execution?.runId !== undefined && state.execution.verdict === undefined)
-      return [{ id: 'stop-run', label: SvnActionStages.installOf(state.execution) === null ? 'Stop check' : 'Stop install', primary: false, place: 'step',
+      return [{ id: 'stop-run', label: SvnActionStages.installOf(state.execution) === null ? WorktreeVocabulary.stopOf('check') : WorktreeVocabulary.stopOf('install'), primary: false, place: 'step',
         runId: state.execution.runId }, ...WorktreeWords.confirmStopped(state)]
-    if (state.wait?.kind === 'published-with-differences') return [{ id: 'finish-again', label: 'Verify again', primary: true },
-      { id: 'review-correction', label: 'Review corrective changes', primary: false, confirm: 'Sync and review a corrective publication while retaining the original revision?' }, ...alternate]
-    if (state.wait?.kind === 'checks-failed') return [{ id: 'finish-again', label: 'Retry checks', primary: true, place: 'step' },
-      { id: 'override-checks', label: 'Accept failed checks', primary: false, overrideChecks: true, confirm: 'Continue despite the failed checks?' },
+    if (state.wait?.kind === 'published-with-differences') return [{ id: 'finish-again', label: WorktreeVocabulary.verifyAgainConst, primary: true },
+      { id: 'review-correction', label: WorktreeVocabulary.reviewCorrectiveChangesConst, primary: false, confirm: 'Sync and review a corrective publication while retaining the original revision?' }, ...alternate]
+    if (state.wait?.kind === 'checks-failed') return [{ id: 'finish-again', label: WorktreeVocabulary.runChecksAgainConst, primary: true, place: 'step' },
+      { id: 'override-checks', label: WorktreeVocabulary.publishDespiteFailedChecksConst, primary: false, overrideChecks: true, confirm: 'Continue despite the failed checks?' },
       ...alternate.map((action) => action.id === 'back-to-work' ? { ...action, note: 'Sends the check log to the worker' } : action)]
-    if (state.wait?.kind === 'worker-busy') return [{ id: 'finish-again', label: 'Sync now', primary: true, place: 'step', confirmWorking: true,
+    if (state.wait?.kind === 'worker-busy') return [{ id: 'finish-again', label: WorktreeVocabulary.syncNowConst, primary: true, place: 'step', confirmWorking: true,
       confirm: `Sync although ${WorktreeWords.busyOf(state.wait.reason) ?? 'the worker is not idle'}?` },
       ...alternate]
-    if (state.wait !== undefined) return [{ id: 'finish-again', label: state.wait.reason.includes('.writer') ? 'Check and release SVN writer'
-      : state.wait.kind === 'partially-landed' ? 'Continue remaining repositories' : WorktreeWords.tryAgainConst, primary: true, place: 'step' }, ...alternate]
-    if (state.step === 'syncing' && state.awaitingIdleReason !== undefined) return [{ id: 'finish-again', label: 'Sync now', primary: false, place: 'step',
+    if (state.wait?.kind === 'pinned-external') {
+      const pinned = state.execution?.pinnedExternal
+      return [
+        { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: true },
+        { id: 'refresh-preparation', label: WorktreeVocabulary.recheckFilesConst, primary: false, place: 'step' },
+        ...back,
+        ...pinned === undefined ? [] : [{
+          id: 'drop-external-edits' as const,
+          label: WorktreeVocabulary.dropExternalEditsConst,
+          primary: false,
+          place: 'step' as const,
+          external: pinned.mount,
+          confirm: WorktreeWords.dropExternalEditsConfirm(pinned.mount, pinned.paths),
+        }],
+        keep,
+        discard,
+      ]
+    }
+    if (state.wait?.kind === 'removal-blocked') {
+      const unpublished = state.execution?.unpublished
+      if (unpublished !== undefined && (unpublished.paths.length > 0 || unpublished.sessions.length > 0))
+        return [
+          { id: 'keep', label: WorktreeVocabulary.keepWorktreeConst, primary: true },
+          ...unpublished.sessions.length === 0 ? [{
+            id: 'remove-worktree' as const,
+            label: WorktreeVocabulary.removeWorktreeConst,
+            primary: false,
+            confirmUnpublished: unpublished.paths,
+            confirm: WorktreeWords.removeUnpublishedConfirm(unpublished.paths),
+          }] : [],
+          ...(state.verified?.length ?? 0) > 0 ? [{ id: 'update-main' as const, label: WorktreeVocabulary.updateMainCopyConst, primary: false, confirmLive: [] }] : [],
+          { id: 'open-in-vscode', label: WorktreeVocabulary.openInVsCodeConst, primary: false },
+        ]
+      const holders = (state.execution?.removalHolders ?? [])
+        .filter((holder): holder is typeof holder & { startedAt: number } => holder.startedAt !== null)
+      const stopHolders = holders.map((holder) => ({ pid: holder.pid, startedAt: holder.startedAt }))
+      if (stopHolders.length > 0)
+        return [
+          { id: 'stop-holders', label: WorktreeVocabulary.stopHoldersOf(holders.map((holder) => holder.name)), primary: true, place: 'step', stopHolders },
+          { id: 'finish-again', label: WorktreeVocabulary.tryRemovalAgainConst, primary: false, place: 'step' },
+          ...alternate,
+        ]
+    }
+    if (state.wait !== undefined) return [{ id: 'finish-again', label: WorktreeWords.waitRetryLabelOf(state.wait.kind), primary: true, place: 'step' }, ...alternate]
+    if (state.step === 'syncing' && state.awaitingIdleReason !== undefined) return [{ id: 'finish-again', label: WorktreeVocabulary.syncNowConst, primary: false, place: 'step',
       confirmWorking: true, confirm: `Sync although ${state.awaitingIdleReason}?` }, ...alternate]
-    if (state.step === 'awaiting-idle') return [{ id: 'finish-again', label: 'Check worker idle', primary: true, place: 'step' },
-      { id: 'confirm-busy', label: 'Publish anyway', primary: false, place: 'step',
+    if (state.step === 'awaiting-idle') return [{ id: 'finish-again', label: WorktreeVocabulary.retryConst, primary: true, place: 'step' },
+      { id: 'confirm-busy', label: WorktreeVocabulary.publishNowConst, primary: false, place: 'step',
         confirm: `Publish although ${state.awaitingIdleReason ?? 'the worker is not idle'}? Jamat holds input to the worker and checks the reviewed files again before the commit.` },
       ...back, keep, discard]
-    if (WorktreeWords.syncedOnly(state)) return [{ id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step' }, ...alternate]
+    if (WorktreeWords.syncedOnly(state)) return [{ id: 'finish-again', label: WorktreeVocabulary.finishConst, primary: true, place: 'step' }, ...alternate]
     if (state.phase === 'finishing' && state.execution === undefined)
-      return [{ id: 'finish-again', label: 'Inspect and resume saved operation', primary: true, place: 'step' }, ...alternate]
+      return [{ id: 'finish-again', label: WorktreeVocabulary.retryConst, primary: true, place: 'step' }, ...alternate]
     return []
+  }
+
+  private static limitStopWordOf(role: WorktreeLimitedRole): string {
+    switch (role) {
+      case 'check': return 'check'
+      case 'install': return 'install'
+      case 'sync-hold': return 'sync'
+      case 'commit': return 'publish'
+      case 'merger-start': case 'merger': return 'merger'
+      case 'resolver': return 'resolver'
+      case 'helper': return 'helper'
+      default: throw new Error(`Unknown limited role: ${JSON.stringify(role satisfies never)}`)
+    }
+  }
+
+  private static limitTitleOf(state: WorktreeLifecycle, limit: WorktreeStepLimit): string {
+    const minutes = WorktreeStepLimits.minutesOf(limit)
+    const role = limit.role
+    switch (role) {
+      case 'check': {
+        const name = state.execution?.checks[state.execution.checkCursor]?.name
+        return name === undefined ? `Check runs for ${minutes} min` : `Check ${name} runs for ${minutes} min`
+      }
+      case 'install': return `Install runs for ${minutes} min`
+      case 'sync-hold': return `Sync runs for ${minutes} min`
+      case 'commit': return `Publishing runs for ${minutes} min`
+      case 'merger-start': return `The merger runs for ${minutes} min`
+      case 'merger': return `The merger runs for ${minutes} min`
+      case 'resolver': return `The resolver runs for ${minutes} min`
+      case 'helper': return `The helper runs for ${minutes} min`
+      default: throw new Error(`Unknown limited role: ${JSON.stringify(role satisfies never)}`)
+    }
+  }
+
+  private static waitRetryLabelOf(kind: WorktreeWaitKind): string {
+    switch (kind) {
+      case 'checks-failed': return WorktreeVocabulary.runChecksAgainConst
+      case 'conflict-person': return WorktreeVocabulary.checkConflictsConst
+      case 'changed-outside': return WorktreeVocabulary.recheckFilesConst
+      case 'repository-busy': return WorktreeVocabulary.syncAndCheckAgainConst
+      case 'published-with-differences': return WorktreeVocabulary.verifyAgainConst
+      case 'partially-landed': return WorktreeVocabulary.publishTheRestConst
+      case 'removal-blocked': return WorktreeVocabulary.tryRemovalAgainConst
+      case 'auth': return WorktreeVocabulary.retryAfterSignInConst
+      case 'worker-busy': return WorktreeVocabulary.syncNowConst
+      case 'install-failed': return WorktreeVocabulary.retryConst
+      case 'review': case 'waiting-for-review': case 'worker-lost': case 'host-unhealthy':
+      case 'svn-failed': case 'locked': case 'pinned-external': case 'never-started': case 'discard-requested':
+        return WorktreeVocabulary.retryConst
+      default: throw new Error(`Unknown worktree wait: ${JSON.stringify(kind satisfies never)}`)
+    }
   }
 
   /**
@@ -367,19 +526,43 @@ export class WorktreeWords {
    * `uncertain` names the revisions an interrupted commit may have landed as, none of them proven ours.
    * `mounts` names the mount of a repository whose name another one of the worktree has, as the result does.
    */
-  static discardConfirm(published: readonly SvnLabelledRevision[], remaining: number | undefined, uncertain: readonly string[],
-    mounts?: ReadonlyMap<string, string>): string {
-    const warning = uncertain.length === 0 ? ''
-      : `An interrupted commit may have landed: ${uncertain.join('; ')}. Jamat could not prove which one is ours; inspect them first. `
-    return `${warning}${WorktreeWords.discardQuestion(published, remaining, mounts)}`
+  /** Wait reason and card summary for unpublished files or live sessions blocking removal (D18). */
+  static unpublishedFilesText(paths: readonly string[], sessions: readonly string[]): string {
+    const fileText = paths.length === 0 ? ''
+      : `${paths.length} ${paths.length === 1 ? 'file was' : 'files were'} not published: ${paths.slice(0, 10).join(', ')}${paths.length > 10 ? ', …' : ''}.`
+    const sessionText = sessions.length === 0 ? ''
+      : `${sessions.length === 1 ? 'Session' : 'Sessions'} ${sessions.join(', ')} still ${sessions.length === 1 ? 'works' : 'work'} in this worktree.`
+    if (sessionText !== '' && fileText !== '') return `${sessionText} ${fileText}`
+    return sessionText || fileText || 'Unpublished files remain in this worktree.'
   }
 
-  private static discardQuestion(published: readonly SvnLabelledRevision[], remaining: number | undefined,
-    mounts: ReadonlyMap<string, string> | undefined): string {
-    if (published.length === 0) return 'Discard this worktree and its uncommitted changes?'
-    const revisions = published.map((entry) => SvnRevisionLabels.nameOf(entry, mounts)).join(', ')
-    const rest = remaining === undefined ? 'The rest is' : `${remaining} changed path${remaining === 1 ? ' is' : 's are'}`
-    return `Already published: ${revisions}. ${rest} not published and will be discarded with this worktree. Discard it?`
+  /** Confirmation prompt for `Remove worktree…` naming the exact unpublished files (D18). */
+  static removeUnpublishedConfirm(paths: readonly string[]): string {
+    const list = paths.slice(0, 10).join(', ') + (paths.length > 10 ? ', …' : '')
+    return `Remove this worktree and its ${paths.length} unpublished ${paths.length === 1 ? 'file' : 'files'} (${list})? Already published revisions stay in SVN.`
+  }
+
+  /**
+   * Confirmation prompt for Discard before any revision is published (D17: once anything is published,
+   * Discard is refused and `Remove worktree…` with the unpublished list is offered instead).
+   * `uncertain` names the revisions an interrupted commit may have landed as, none of them proven ours.
+   */
+  static discardConfirm(uncertain: readonly string[], counts?: { changedFiles?: number; conflicts?: number }): string {
+    const warning = uncertain.length === 0 ? ''
+      : `An interrupted commit may have landed: ${uncertain.join('; ')}. Jamat could not prove which one is ours; inspect them first. `
+    return `${warning}${WorktreeWords.discardQuestion(counts)}`
+  }
+
+  private static discardQuestion(counts?: { changedFiles?: number; conflicts?: number }): string {
+    const files = counts?.changedFiles ?? 0
+    const conflicts = counts?.conflicts ?? 0
+    if (files > 0 && conflicts > 0)
+      return `Discard this worktree and its ${files} changed ${files === 1 ? 'file' : 'files'} (${conflicts} ${conflicts === 1 ? 'conflict' : 'conflicts'})?`
+    if (files > 0)
+      return `Discard this worktree and its ${files} changed ${files === 1 ? 'file' : 'files'}?`
+    if (conflicts > 0)
+      return `Discard this worktree and its ${conflicts} open ${conflicts === 1 ? 'conflict' : 'conflicts'}?`
+    return 'Discard this worktree and its uncommitted changes?'
   }
 
   /** Offered only for an ended or lost run whose stop Jamat could not prove; the confirm names the press it goes on with. */
@@ -395,7 +578,7 @@ export class WorktreeWords {
       case 'commit': then = `Then ${WorktreeWords.tryAgainConst.toLowerCase()}?`; break
       default: throw new Error(`Unknown stop press: ${JSON.stringify(press satisfies never)}`)
     }
-    return [{ id: 'confirm-stopped', label: ConflictStep.confirmStoppedConst, primary: false, runId,
+    return [{ id: 'confirm-stopped', label: WorktreeVocabulary.confirmStoppedConst, primary: false, runId,
       confirm: `Confirm that this run and all its child processes have stopped. ${then}` }]
   }
 
@@ -403,20 +586,49 @@ export class WorktreeWords {
     switch (action.id) {
       case 'refresh-preparation': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', refreshPreparation: true } }
       case 'confirm-environment': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', confirmEnvironment: true } }
-      case 'later': case 'open-in-vscode': case 'open-merger': return undefined
+      case 'later': return action.deferQueued === true ? { operation: 'sessions.updateMain', body: { deferQueued: true } } : undefined
+      case 'open-in-vscode': case 'open-merger': case 'open-folder': case 'open-worker':
+      case 'resolve-in-editor': case 'review-publish': case 'show-saved-copies': case 'reload-review':
+        return undefined
       case 'agree-setup': case 'retry-setup': return { operation: 'sessions.retrySetup', body: action.acknowledgeSetup === undefined ? {} : { acknowledgeSetup: action.acknowledgeSetup } }
+      case 'acknowledge-checks': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', acknowledgeSetup: action.acknowledgeSetup } }
       case 'cancel-setup': return { operation: 'sessions.discardWorktree', body: {} }
       case 'keep': case 'discard': return { operation: 'sessions.finishWorktree', body: { choice: action.id } }
+      case 'remove-worktree': return {
+        operation: 'sessions.finishWorktree',
+        body: {
+          choice: 'remove',
+          ...action.confirmUnpublished === undefined ? {} : { confirmUnpublished: action.confirmUnpublished },
+        },
+      }
       case 'prepare-worktree': return { operation: 'sessions.finishWorktree', body: { choice: 'commit' } }
       case 'review-correction': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', reviewCorrection: true } }
       case 'override-checks': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', overrideChecks: true } }
       case 'finish-again': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', ...(action.overrideChecks ? { overrideChecks: true } : {}),
         ...(action.confirmWorking ? { confirmWorking: true } : {}) } }
+      case 'repair-and-retry': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', repairLock: true } }
+      case 'drop-external-edits': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', dropExternalEdits: action.external } }
+      case 'keep-waiting': return action.role === 'resolver'
+        ? { operation: 'sessions.updateMain', body: { keepWaiting: true } }
+        : { operation: 'sessions.finishWorktree', body: { choice: 'commit', keepWaiting: true } }
+      case 'stop-step': return {
+        operation: 'sessions.finishWorktree',
+        body: { choice: 'commit', ...action.role === undefined ? {} : { stopStep: action.role } },
+      }
+      case 'stop-holders': return action.stopHolders === undefined || action.stopHolders.length === 0
+        ? undefined
+        : { operation: 'sessions.finishWorktree', body: { choice: 'commit', stopHolders: action.stopHolders } }
       case 'confirm-busy': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', confirmWorking: true } }
       case 'back-to-work': return { operation: 'sessions.backToWork', body: {} }
       case 'confirm-stopped': return { operation: 'sessions.backToWork', body: { confirmStoppedRunId: action.runId } }
       case 'resolve-with-agent': return { operation: 'sessions.finishWorktree', body: { choice: 'commit', agent: true } }
       case 'update-main': return { operation: 'sessions.updateMain', body: { confirmLive: action.confirmLive } }
+      case 'leave-out-of-backups': return { operation: 'sessions.updateMain', body: { excludeFromBackups: action.pattern } }
+      case 'restore-backup': return { operation: 'sessions.restoreBackup', body: action.actionId === undefined ? {} : { actionId: action.actionId } }
+      case 'accept-landed': return { operation: 'sessions.acceptLanded', body: {} }
+      case 'delete-leftover': return { operation: 'sessions.deleteLeftover', body: { path: action.path, confirm: action.confirmPaths } }
+      case 'close-landed': return WorktreeWords.command({ ...action, id: 'remove-row' })
+      case 'open-review-readonly': return undefined
       case 'solve-with-agent': return { operation: 'sessions.solveWithAgent', body: {} }
       case 'resume-worker': return { operation: 'sessions.reopen', body: {} }
       case 'commit-close': case 'commit-continue': return { operation: 'sessions.finishMain', body: { mainChoice: action.id } }
@@ -456,6 +668,18 @@ export class WorktreeWords {
 
   private static commandSection(section: SessionWorkflowInfo): void {
     section.actions = section.actions.map((action) => ({ ...action, command: WorktreeWords.command(action) }))
+    if (section.card !== undefined) {
+      const decoratePress = <T extends SessionWorkflowAction>(press: T): T => {
+        const command = WorktreeWords.command(press)
+        return command === undefined ? press : { ...press, command }
+      }
+      section.card = {
+        ...section.card,
+        primary: section.card.primary === null ? null : decoratePress(section.card.primary),
+        alternatives: section.card.alternatives.map(decoratePress),
+        more: section.card.more.map(decoratePress),
+      }
+    }
     if (section.validation?.runs !== undefined)
       section.validation = { ...section.validation, runs: section.validation.runs.map((run) => ({ ...run, stop: { ...run.stop, command: WorktreeWords.command(run.stop) } })) }
   }
@@ -478,8 +702,9 @@ export class WorktreeWords {
         case 'commit': if (session.admits.includes('finalize')) choices.push({ id: choice, title: 'Prepare for completion', note: 'updates the worktree and externals, resolves conflicts and runs checks; then waits while you run the app, review and confirm publication', glyph: '✓', submitLabel: 'Prepare' }); break
         case 'merge': if (session.admits.includes('finalize')) choices.push({ id: choice, title: 'Merge back', note: `reviews the worktree changes, then merges into ${worktree.branch}'s base and removes the worktree`, glyph: '⇤', submitLabel: 'Merge' }); break
         case 'keep': choices.push(worktree.cleanup?.phase === 'pending' ? { id: choice, title: 'Remove automatically', note: worktree.cleanup.summary, glyph: '↻', submitLabel: null }
-          : { id: choice, title: 'Keep worktree', note: 'decide later; the row keeps Finish…', glyph: '—', submitLabel: null }); break
+          : { id: choice, title: 'Keep worktree', note: 'decide later; the row keeps Finish…', glyph: '—', submitLabel: null, closeLabel: WorktreeVocabulary.keepWorktreeConst }); break
         case 'discard': if (local && (session.admits.includes('discardWorktree') || worktree.liveFinish === true)) choices.push({ id: choice, title: 'Discard worktree', note: WorktreeWords.discardNote(worktree.kind), glyph: '✕', submitLabel: 'Discard worktree', danger: true }); break
+        case 'remove': break
         default: throw new Error(`Unknown Finish choice: ${JSON.stringify(choice satisfies never)}`)
       }
     }

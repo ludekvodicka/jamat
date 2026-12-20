@@ -145,6 +145,8 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   const card = useRef<HTMLDivElement | null>(null)
   /** Set when a terminal was opened from here: focus belongs to that tab, not to whatever opened this. */
   const handedOff = useRef(false)
+  // Read in the first render: by the first effect a screen of this card may already hold the caret.
+  const [restoreFocus] = useState(() => document.activeElement)
   const intent = props.intent
   // Read once and held for the life of the card, not for the life of one screen: Escape back to the
   // projects and Enter again is still the network card.
@@ -293,6 +295,9 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
           ...(prefill?.name === undefined ? {} : { name: prefill.name }),
           ...(prefill?.session === undefined ? {} : { source: prefill.session }),
           ...(prefill?.reference === undefined ? {} : { reference: prefill.reference }),
+          ...(prefill?.accountId === undefined ? {} : { accountId: prefill.accountId }),
+          ...(prefill?.worktreePath === undefined ? {} : { worktreePath: prefill.worktreePath }),
+          ...(prefill?.parent === undefined ? {} : { parent: prefill.parent }),
         })
         screenRef.current = { kind: "create", state: step.state }
         setScreen(screenRef.current)
@@ -375,14 +380,16 @@ function SessionLauncherOverlay(props: LauncherOverlayProps & { intent: Launcher
   // them click into it first.
   useEffect(() =>
   {
-    const restore = document.activeElement
-    card.current?.focus()
+    // A screen drawn in the same commit has already placed the caret inside the card (the create
+    // screen's name field); this effect runs after its children and would take it back.
+    if (!card.current?.contains(document.activeElement))
+      card.current?.focus()
     if (opening.kind === "projects" && !intent?.prefill)
       ports.dispatch({ input: "searchOpen" })
     return () =>
     {
-      if (!handedOff.current && restore instanceof HTMLElement)
-        restore.focus()
+      if (!handedOff.current && restoreFocus instanceof HTMLElement)
+        restoreFocus.focus()
     }
   }, [])
 

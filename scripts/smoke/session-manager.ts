@@ -1456,12 +1456,15 @@ class SmokeSessionManager extends SmokeHarness {
           }
           terminal.asked += 1
           if (sessionId !== coordinator.sessionId) return 'gone'
-          if (terminal.composer !== '') return 'retry'
+          if (terminal.composer !== '') return { kind: 'deferred', reason: 'transient' }
           terminal.typed.push(text)
           return 'delivered'
         },
         taken: async () => true,
         holding: () => undefined,
+        composerState: async () => terminal.composer === '' ? 'empty' : 'text',
+        readDraft: async () => ({ ok: true, draft: terminal.composer || null }),
+        clearDraft: async () => ({ ok: true }),
       },
       now: () => clock.now,
       report: (message) => { throw new Error(`FAILED: the notifier reported: ${message}`) },
@@ -1506,12 +1509,15 @@ class SmokeSessionManager extends SmokeHarness {
         deliver: async (sessionId, line) => {
           terminal.asked += 1
           if (sessionId !== coordinatorId) return 'gone'
-          if (terminal.composer !== '') return 'retry'
+          if (terminal.composer !== '') return { kind: 'deferred', reason: 'transient' }
           terminal.typed.push(line)
           return 'delivered'
         },
         taken: async () => true,
         holding: () => undefined,
+        composerState: async () => terminal.composer === '' ? 'empty' : 'text',
+        readDraft: async () => ({ ok: true, draft: terminal.composer || null }),
+        clearDraft: async () => ({ ok: true }),
       },
       now: () => clock.now,
       report: (message) => { throw new Error(`FAILED: the notifier reported: ${message}`) },
@@ -1555,12 +1561,15 @@ class SmokeSessionManager extends SmokeHarness {
         deliver: async (sessionId, line) => {
           terminal.asked += 1
           if (sessionId !== target) return 'gone'
-          if (terminal.composer !== '') return 'retry'
+          if (terminal.composer !== '') return { kind: 'deferred', reason: 'transient' }
           terminal.typed.push(line)
           return 'delivered'
         },
         taken: async () => true,
         holding: () => undefined,
+        composerState: async () => terminal.composer === '' ? 'empty' : 'text',
+        readDraft: async () => ({ ok: true, draft: terminal.composer || null }),
+        clearDraft: async () => ({ ok: true }),
       },
       now: () => clock.now,
       report: (message) => { throw new Error(`FAILED: the notifier reported: ${message}`) },
@@ -1781,18 +1790,17 @@ class SmokeSessionManager extends SmokeHarness {
       'utf8',
     )
     await this.runGit(['init', '--quiet'])
+    // The repository carries its own identity: the merge of a finished worktree commits too, and a
+    // machine without a global git identity (the Jenkins agent) would refuse it.
+    await this.runGit(['config', 'user.name', 'Jamat Smoke'])
+    await this.runGit(['config', 'user.email', 'smoke@jamat.invalid'])
+    await this.runGit(['config', 'commit.gpgsign', 'false'])
     await this.runGit([
       'add', '--',
       SmokeSessionManager.projectFileConst,
       SmokeSessionManager.setupScriptConst,
     ])
-    // The identity and the hooks are this commit's own: the machine's git config decides nothing here.
-    await this.runGit([
-      '-c', 'user.name=Jamat Smoke',
-      '-c', 'user.email=smoke@jamat.invalid',
-      '-c', 'commit.gpgsign=false',
-      'commit', '--no-verify', '--quiet', '-m', 'The commit the worktrees are cut from',
-    ])
+    await this.runGit(['commit', '--no-verify', '--quiet', '-m', 'The commit the worktrees are cut from'])
   }
 
   /**

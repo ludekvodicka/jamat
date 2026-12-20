@@ -3,18 +3,21 @@ import { mkdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { AgentTaskResults } from '../agentTasks/agentTaskResults'
 import type { CommitActionHandler } from '../versioning/commitActions'
+import type { AttemptPhase, PlanWatchPhase } from './snapinsApi.types'
 import type { SnapinContext, SnapinDefinition } from './shared/snapinContract'
 import { ReviewTodosSnapin } from './reviewTodos/reviewTodosSnapin'
 import { PerfStallsSnapin } from './perfStalls/perfStallsSnapin'
 import { PlansSnapin, type PlansSnapinDeps, type SourceOpened, type SourceOpenRequest, type SourceOpenResult } from './plans/plansSnapin'
-import { PlanWatches, type PlanWakeEvent, type PlanWatch } from './plans/planWatches'
+import { PlanWatches, type PlanWakeEvent, type PlanWatch, type PlanWatchesDeps } from './plans/planWatches'
 import { PlanWatchNotices, type PlanWatchAttemptState, type PlanWatchNoticesDeps } from './plans/planWatchNotices'
 import { PlansSettingsSchema, type PlansSettings, type SourceDefaults } from './plans/plansSettings'
 import type { NotifySource } from '../sessionManager/notifies/sessionNotifier'
+import type { SessionWaitTicketRef, TicketWaitReader, TicketWaitReadOutcome, TicketWaitResolveResult } from '../sessionManager/notifies/sessionWaits.types'
+import { TicketWaitPoller } from '../sessionManager/notifies/ticketWaitPoller'
 import { TicketsSnapin, type TicketOpenResult, type TicketsSnapinDeps } from './tickets/ticketsSnapin'
 import { TicketsSettingsSchema, type TicketsSettings, type TicketsSettingsAnswer } from './tickets/ticketsSettings'
 import { TrackerRegistry } from './tickets/trackers/trackerRegistry'
-import type { TicketOpened, TicketOpenRequest, TicketPlanFocusResult, TicketPlanProgress, TicketPlanSnapinTarget, TicketRef, TicketUrlResult, TrackerKind } from './tickets/trackers/ticketTracker.types'
+import type { TicketOpened, TicketOpenRequest, TicketOpenWake, TicketPlanFocusResult, TicketPlanProgress, TicketPlanSnapinTarget, TicketRef, TicketUrlResolutionResult, TicketUrlResult, TrackerKind } from './tickets/trackers/ticketTracker.types'
 import { SvnteaTrackerKind } from './tickets/svntea/svnteaTracker'
 import { TicketCloseAction, type TicketCloseActionDeps } from './tickets/ticketCloseAction'
 import type { TicketLogRow } from './tickets/ticketLog'
@@ -25,21 +28,28 @@ import { TriageSchema } from './tickets/triage/triageSchema'
 import { CommandInvoker } from '../shared/commandInvoker'
 import { AfterCommitAction, type AfterCommitActionDeps, type AfterCommitSource } from './shared/afterCommitAction'
 
-export type { TicketsSettings, TicketsSettingsAnswer, TicketOpenResult, TicketOpened, TicketOpenRequest, TicketPlanFocusResult, TicketPlanProgress, TicketPlanSnapinTarget, TicketLogRow, TicketRef, TicketUrlResult }
+export type { TicketsSettings, TicketsSettingsAnswer, TicketOpenResult, TicketOpened, TicketOpenRequest, TicketOpenWake, TicketPlanFocusResult, TicketPlanProgress, TicketPlanSnapinTarget, TicketLogRow, TicketRef, TicketUrlResolutionResult, TicketUrlResult }
 export type { TicketsStageSettings } from './tickets/ticketsSettings'
 export type { AfterCommitSource }
-export type { PlansSettings, SourceDefaults, SourceOpened, SourceOpenRequest, SourceOpenResult, PlanWakeEvent, PlanWatch, PlanWatchAttemptState }
+export type { PlansSettings, SourceDefaults, SourceOpened, SourceOpenRequest, SourceOpenResult, PlanWakeEvent, PlanWatch, PlanWatchesDeps, PlanWatchAttemptState, PlanWatchPhase }
 /** The per-file plan watch notify source wired into `SessionNotifier` and `plans.watch`. */
 export interface PlanWatchNoticesPort extends NotifySource {
   keysOf(path: string): string[]
+  phasesOf(path: string): Record<string, AttemptPhase>
 }
 /** The per-file watch store of plan and task files (`plans.watch`, `plans.attempts`, `PlanWatchNotices`). */
 export interface PlanWatchesPort {
-  set(path: string, target: { sessionId: string; text: string }, seen: readonly string[]): { watch: PlanWatch; replaced: PlanWatch | null }
+  set(
+    path: string,
+    target: { sessionId: string; text: string; onPhases?: readonly PlanWatchPhase[] },
+    seen: readonly string[],
+    seenPhases?: Readonly<Record<string, AttemptPhase>>,
+  ): { watch: PlanWatch; replaced: PlanWatch | null }
   clear(path: string): PlanWatch | null
   get(path: string): PlanWatch | null
   all(): readonly PlanWatch[]
   addEvent(path: string, eventKey: string, at: number): boolean
+  observePhases(path: string, phases: Readonly<Record<string, AttemptPhase>>, at: number): boolean
   note(ids: readonly string[], state: 'delivered' | 'attempted' | 'expired', at: number): Promise<void>
 }
 /** The plans source's explicit open, for the operation the composition root registers. */
@@ -58,6 +68,7 @@ export interface TicketOpener {
   boundProjectPath?(tracker: string, project: string): Promise<string | null>
   focusPlan?(request: { tracker: string; project: string; path: string }): Promise<TicketPlanFocusResult>
   ticketUrl?(ref: TicketRef): Promise<TicketUrlResult>
+  resolveTicketUrl?(url: string): Promise<TicketUrlResolutionResult>
 }
 /** The action log of a ticket session, for the operation the composition root registers. */
 export interface TicketLogReader { rows(sessionId: string): Promise<TicketLogRow[]> }
@@ -93,8 +104,8 @@ export class BuiltInSnapins {
     } }
   }
 
-  /** The per-file plan watch store (`<snapins>/plans/watches.json`). */
-  static planWatches(directory: string, deps: { now?: () => number; report: (message: string) => void }): PlanWatchesPort {
+  /** A watch store (`<snapins>/plans/watches.json`, or `<snapins>/tickets/watches.json` with exact item keys). */
+  static planWatches(directory: string, deps: PlanWatchesDeps): PlanWatchesPort {
     return new PlanWatches(directory, deps)
   }
 
@@ -128,6 +139,7 @@ export class BuiltInSnapins {
         return tickets && ctx ? tickets.focusPlan(request, ctx) : { ok: false, code: 'unavailable', detail: 'The Tickets source is unavailable' }
       },
       ticketUrl: async (ref) => tickets ? tickets.ticketUrl(ref) : { ok: false, code: 'unavailable', detail: 'The Tickets source is unavailable' },
+      resolveTicketUrl: async (url) => tickets ? tickets.resolveTicketUrl(url) : { ok: false, code: 'unavailable', detail: 'The Tickets source is unavailable' },
     }
   }
 
@@ -147,6 +159,88 @@ export class BuiltInSnapins {
   /** The commit action that closes a proposal's tickets after the commit; the composition root registers it. */
   static ticketCloseAction(settings: { read(): TicketsSettings }, deps?: TicketCloseActionDeps): CommitActionHandler {
     return new TicketCloseAction(new TrackerRegistry(BuiltInSnapins.trackerKinds()), settings, deps)
+  }
+
+  /**
+   * Neutral ticket wait reader over the registered tracker kinds (`sessionManager/notifies` never imports `snapins/`).
+   * Reads each ref independently so one 404/deleted ticket never poisons sibling waits.
+   */
+  static ticketWaitReader(settings: { read(): TicketsSettings }, registry?: TrackerRegistry): TicketWaitReader {
+    const trackers = registry ?? new TrackerRegistry(BuiltInSnapins.trackerKinds())
+    return {
+      resolve: async (url: string, signal?: AbortSignal): Promise<TicketWaitResolveResult> => {
+        const configured = settings.read().trackers
+        const effectiveSignal = signal ?? new AbortController().signal
+        for (const kind of trackers.all()) {
+          const matching = configured.filter((instance) => instance.kind === kind.kind)
+          if (matching.length === 0) continue
+          const ref = await kind.refOf(url, matching)
+          if (ref === null) continue
+          const instance = matching.find((entry) => entry.id === ref.tracker)
+          if (instance === undefined) return { ok: false, detail: `Tracker ${ref.tracker} is not configured` }
+          const tracker = trackers.open(instance)
+          if (tracker === null) return { ok: false, detail: `Tracker kind ${instance.kind} is unavailable` }
+          const read = await tracker.read([ref], 'state', effectiveSignal)
+          if (!read.ok) return { ok: false, detail: read.error.detail }
+          const ticket = read.value[0]
+          if (ticket === undefined) return { ok: false, detail: `Ticket ${ref.project}#${ref.ticket} was not found` }
+          return {
+            ok: true,
+            ref: ticket.ref,
+            displayRef: ticket.displayRef,
+            canonicalUrl: ticket.url,
+            state: ticket.state,
+          }
+        }
+        return { ok: false, detail: 'Ticket URL does not match any configured tracker' }
+      },
+      readStates: async (refs: readonly SessionWaitTicketRef[], signal: AbortSignal): Promise<ReadonlyMap<string, TicketWaitReadOutcome>> => {
+        const configured = settings.read().trackers
+        const byId = new Map(configured.map((instance) => [instance.id, instance]))
+        const opened = new Map<string, ReturnType<TrackerRegistry['open']>>()
+        const results = new Map<string, TicketWaitReadOutcome>()
+        for (const ref of refs) {
+          if (signal.aborted) break
+          const key = TicketWaitPoller.refKey(ref)
+          const instance = byId.get(ref.tracker)
+          if (instance === undefined) {
+            results.set(key, { error: `Tracker ${ref.tracker} is not configured`, permanent: true })
+            continue
+          }
+          let tracker = opened.get(instance.id)
+          if (tracker === undefined) {
+            tracker = trackers.open(instance)
+            opened.set(instance.id, tracker)
+          }
+          if (tracker === null) {
+            results.set(key, { error: `Tracker kind ${instance.kind} is unavailable`, permanent: true })
+            continue
+          }
+          const read = await tracker.read([ref], 'state', signal)
+          if (!read.ok) {
+            const kind = read.error.kind
+            let permanent: boolean
+            if (kind === 'not-found' || kind === 'not-installed') permanent = true
+            else if (kind === 'unreachable' || kind === 'auth' || kind === 'rate-limited' || kind === 'conflict' || kind === 'other') permanent = false
+            else throw new Error(`Unknown tracker error kind: ${JSON.stringify(kind satisfies never)}`)
+            results.set(key, { error: read.error.detail, permanent })
+            continue
+          }
+          const ticket = read.value[0]
+          if (ticket === undefined) {
+            results.set(key, { error: `Ticket ${ref.project}#${ref.ticket} was not found`, permanent: true })
+            continue
+          }
+          results.set(key, {
+            ref: ticket.ref,
+            displayRef: ticket.displayRef,
+            url: ticket.url,
+            state: ticket.state,
+          })
+        }
+        return results
+      },
+    }
   }
 
   /** The commit action that moves a plan session's tickets to the next stage after the commit; the composition root registers it. */

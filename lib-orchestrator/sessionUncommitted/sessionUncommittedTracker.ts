@@ -183,18 +183,24 @@ export class SessionUncommittedTracker {
   }
 
   /**
-   * For Finish (D15): the open claims and shell runs of a tracked session, or null for one never
-   * scanned. Its transcripts are read past their cursors first, so an edit made after the last scan
-   * counts; nothing is settled here, because Finish decides with its own status.
+   * For Finish (D15): the open claims (split into confirmed `tool` edits and heuristic `shell`/`status`
+   * claims) and shell runs of a tracked session, or null for one never scanned. Its transcripts are read
+   * past their cursors first, so an edit made after the last scan counts; nothing is settled here,
+   * because Finish decides with its own status.
    */
-  async claims(sessionId: string): Promise<{ touched: readonly string[]; shellRuns: readonly FileChangesShellRun[] } | null> {
+  async claims(sessionId: string): Promise<{ touched: readonly string[]; uncertain: readonly string[]; shellRuns: readonly FileChangesShellRun[] } | null> {
     const session = this.sessions.get(sessionId)
     if (session === undefined) return null
     let changed = false
     for (const nativeId of session.nativeIds)
       if (await this.readTranscripts(session.candidate, session, nativeId)) changed = true
     if (changed) this.cache.scheduleWrite(() => this.content())
-    return { touched: session.claims.open().map((claim) => claim.path), shellRuns: session.claims.shellRuns() }
+    const open = session.claims.open()
+    return {
+      touched: open.filter((claim) => claim.source === 'tool').map((claim) => claim.path),
+      uncertain: open.filter((claim) => claim.source !== 'tool').map((claim) => claim.path),
+      shellRuns: session.claims.shellRuns(),
+    }
   }
 
   /** For the stop of the worker. */

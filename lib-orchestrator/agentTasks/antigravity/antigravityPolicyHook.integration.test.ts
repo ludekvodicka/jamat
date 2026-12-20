@@ -127,6 +127,8 @@ describe('AntigravityPolicyHook', () => {
       .toEqual({ decision: 'allow' })
     expect((await runHook(script, { toolCall: { id: 'c3', name: 'write_file', args: { Path: outsideFile } } }, pathsEnv)).output)
       .toEqual({ decision: 'deny', reason: 'Jamat task policy: write_file is not allowed' })
+    expect(AntigravityPolicyHook.decisionsOf(readFileSync(pathsLog, 'utf8')).get('c3'))
+      .toEqual({ id: 'c3', tool: 'write_file', decision: 'deny', path: outsideFile })
 
     const noneDir = join(root, 'task-none')
     const noneLog = join(noneDir, AntigravityPolicyHook.decisionsFileNameConst)

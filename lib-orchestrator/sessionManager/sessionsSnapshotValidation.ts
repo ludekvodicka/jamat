@@ -6,7 +6,12 @@ import { SessionTicketFacets } from './sessionTicketFacets'
 import { SessionTimedFacets } from './sessionTimedFacets'
 import type {
   OrphanInfo,
+  SessionBlockedNotifyInfo,
   SessionInfo,
+  SessionWaitInfo,
+  SessionWaitStatus,
+  SessionWaitTrigger,
+  SurfacedDeferralReason,
   SessionParentKind,
   SessionScriptId,
   SessionScriptPhase,
@@ -26,6 +31,9 @@ import type {
   SvnActionNeed,
   SvnActionStage,
   SvnFinishResult,
+  WorktreeCardPress,
+  WorktreeCardWho,
+  WorktreeStateCard,
 } from './sessionManagerApi.types'
 import type { SvnConflictKind, SvnConflictLoss, SvnConflictOption, SvnLocalItem } from '../svn/svn.types'
 import { ScriptBadges } from './scripts/scriptBadges'
@@ -59,7 +67,7 @@ export class SessionsSnapshotValidation {
     ['running', 'succeeded', 'failed', 'stopped', 'lost'] satisfies readonly SessionScriptRunState[]
   private static readonly badgeStatesConst: readonly string[] =
     ['running', 'failed', 'skipped', 'succeeded'] satisfies readonly SessionScriptsBadge['state'][]
-  private static readonly parentKindsConst: readonly string[] = ['worktree', 'ticket', 'worker'] satisfies readonly SessionParentKind[]
+  private static readonly parentKindsConst: readonly string[] = ['worktree', 'ticket', 'worker', 'subsession'] satisfies readonly SessionParentKind[]
   private static readonly localItemsConst: readonly string[] = ['added', 'conflicted', 'deleted', 'external', 'ignored', 'merged', 'obstructed',
     'replaced', 'unversioned'] satisfies readonly SvnLocalItem[]
   private static readonly workflowKindsConst: readonly string[] =
@@ -78,8 +86,26 @@ export class SessionsSnapshotValidation {
     ['merged', 'take-incoming', 'keep-mine', 'keep-both', 'union'] satisfies readonly SvnConflictOption[]
   private static readonly conflictLossesConst: readonly string[] =
     ['nothing', 'mine', 'incoming'] satisfies readonly SvnConflictLoss[]
+  private static readonly holderReasonsConst: readonly string[] =
+    ['executable', 'command-line', 'restart-manager']
   private static readonly workflowActionsConst: readonly string[] =
-    ['refresh-preparation', 'prepare-worktree', 'confirm-environment', 'override-checks', 'review-correction', 'finish-again', 'keep', 'discard', 'retry-setup', 'stop-agent', 'open-in-vscode', 'resolve-with-agent', 'open-merger', 'solve-with-agent', 'agree-setup', 'cancel-setup', 'update-main', 'later', 'remove-row', 'back-to-work', 'confirm-stopped', 'stop-run', 'remove-run', 'confirm-busy', 'resume-worker', 'commit-close', 'commit-continue', 'close-session', 'cancel-finish', 'check-finish', 'continue-main', 'start-linked-session'] satisfies readonly SessionWorkflowActionId[]
+    ['refresh-preparation', 'prepare-worktree', 'confirm-environment', 'override-checks', 'review-correction', 'finish-again', 'stop-holders', 'keep', 'discard', 'retry-setup', 'stop-agent', 'open-in-vscode', 'resolve-with-agent', 'open-merger', 'solve-with-agent', 'agree-setup', 'cancel-setup', 'update-main', 'later', 'remove-row', 'back-to-work', 'confirm-stopped', 'stop-run', 'remove-run', 'confirm-busy', 'resume-worker', 'commit-close', 'commit-continue', 'close-session', 'cancel-finish', 'check-finish', 'continue-main', 'start-linked-session', 'open-folder', 'open-worker', 'resolve-in-editor', 'review-publish', 'show-saved-copies', 'reload-review', 'acknowledge-checks', 'remove-worktree', 'repair-and-retry', 'keep-waiting', 'stop-step', 'leave-out-of-backups', 'restore-backup', 'accept-landed', 'delete-leftover', 'close-landed', 'open-review-readonly', 'drop-external-edits'] satisfies readonly SessionWorkflowActionId[]
+  private static readonly limitedRolesConst: readonly string[] =
+    ['sync-hold', 'check', 'install', 'commit', 'merger-start', 'merger', 'resolver', 'helper']
+  private static readonly cardWhosConst: readonly string[] = ['you', 'jamat', 'agent'] satisfies readonly WorktreeCardWho[]
+  private static readonly blockedNotifyReasonsConst: readonly string[] =
+    ['foreign-draft', 'dialog', 'not-live'] satisfies readonly SurfacedDeferralReason[]
+  private static readonly maxBlockedNotifiesConst = 64
+  private static readonly maxBlockedNotifyIdConst = 128
+  private static readonly maxBlockedNotifyTextConst = 4_096
+  private static readonly waitStatusesConst: readonly string[] = ['active', 'degraded'] satisfies readonly SessionWaitStatus[]
+  private static readonly maxWaitsConst = 64
+  private static readonly maxWaitIdConst = 128
+  private static readonly maxWaitShortConst = 256
+  private static readonly maxWaitNoteConst = 1_024
+  private static readonly maxWaitTextConst = 4_096
+  private static readonly maxWaitItemsConst = 256
+  private static readonly maxWaitStatesConst = 16
 
   static parse(value: unknown): SessionsSnapshot | null {
     const snapshot = JsonShape.record(value)
@@ -125,6 +151,18 @@ export class SessionsSnapshotValidation {
       if (session.retiredWorktree?.landing !== undefined && 'local' in session.retiredWorktree.landing
         && !SessionsSnapshotValidation.landingLocal(session.retiredWorktree.landing.local))
         delete session.retiredWorktree.landing.local
+      if (session.retiredWorktree?.landing !== undefined && 'sparse' in session.retiredWorktree.landing
+        && !SessionsSnapshotValidation.filledText(session.retiredWorktree.landing.sparse))
+        delete session.retiredWorktree.landing.sparse
+      if (session.retiredWorktree?.landing !== undefined && 'pin' in session.retiredWorktree.landing
+        && !SessionsSnapshotValidation.landingPin(session.retiredWorktree.landing.pin))
+        delete session.retiredWorktree.landing.pin
+      if (session.retiredWorktree?.landing !== undefined && 'keptMine' in session.retiredWorktree.landing
+        && !SessionsSnapshotValidation.every(session.retiredWorktree.landing.keptMine, SessionsSnapshotValidation.filledText))
+        delete session.retiredWorktree.landing.keptMine
+      if (session.retiredWorktree?.landing !== undefined && 'leftover' in session.retiredWorktree.landing
+        && !SessionsSnapshotValidation.landingLeftover(session.retiredWorktree.landing.leftover))
+        delete session.retiredWorktree.landing.leftover
       // A newer peer's kind costs the link, so the child is drawn as a root.
       if (session.parent !== undefined && !SessionsSnapshotValidation.parent(session.parent)) delete session.parent
       // A newer peer's bot state costs the chip, never the session.
@@ -133,6 +171,16 @@ export class SessionsSnapshotValidation {
       if (session.ticket !== undefined && !SessionTicketFacets.isFacet(session.ticket)) delete session.ticket
       if (session.source !== undefined && !SessionSourceFacets.isFacet(session.source)) delete session.source
       if (session.timedSession !== undefined && !SessionTimedFacets.isFacet(session.timedSession)) delete session.timedSession
+      if (session.blockedNotifies !== undefined) {
+        const blocked = SessionsSnapshotValidation.blockedNotifies(session.blockedNotifies)
+        if (blocked === undefined) delete session.blockedNotifies
+        else session.blockedNotifies = blocked
+      }
+      if (session.waits !== undefined) {
+        const waits = SessionsSnapshotValidation.waits(session.waits)
+        if (waits === undefined) delete session.waits
+        else session.waits = waits
+      }
       if (session.step !== undefined && !SessionsSnapshotValidation.step(session.step)) delete session.step
       if (session.workflow !== undefined) {
         const workflow = SessionsSnapshotValidation.workflow(session.workflow)
@@ -150,6 +198,152 @@ export class SessionsSnapshotValidation {
     }
     for (const session of parsed.sessions) WorktreeWords.decorate(session)
     return parsed
+  }
+
+  private static blockedNotifies(value: unknown): readonly SessionBlockedNotifyInfo[] | undefined {
+    if (!Array.isArray(value)) return undefined
+    const valid: SessionBlockedNotifyInfo[] = []
+    for (const item of value) {
+      if (valid.length >= SessionsSnapshotValidation.maxBlockedNotifiesConst) break
+      const parsed = SessionsSnapshotValidation.blockedNotify(item)
+      if (parsed !== undefined) valid.push(parsed)
+    }
+    return valid.length > 0 ? valid : undefined
+  }
+
+  private static blockedNotify(value: unknown): SessionBlockedNotifyInfo | undefined {
+    const entry = JsonShape.record(value)
+    if (entry === null
+      || !SessionsSnapshotValidation.filledText(entry.id)
+      || (entry.id as string).length > SessionsSnapshotValidation.maxBlockedNotifyIdConst
+      || !SessionsSnapshotValidation.blockedNotifyReasonsConst.includes(entry.reason as string)
+      || typeof entry.text !== 'string'
+      || entry.text.length > SessionsSnapshotValidation.maxBlockedNotifyTextConst
+      || typeof entry.since !== 'number' || !Number.isFinite(entry.since) || entry.since < 0
+      || typeof entry.deferredAt !== 'number' || !Number.isFinite(entry.deferredAt) || entry.deferredAt < 0
+      || typeof entry.hasDraft !== 'boolean'
+      || (entry.draftCopyable !== undefined && typeof entry.draftCopyable !== 'boolean'))
+      return undefined
+    const info: SessionBlockedNotifyInfo = {
+      id: entry.id as string,
+      reason: entry.reason as SurfacedDeferralReason,
+      text: entry.text,
+      since: entry.since,
+      deferredAt: entry.deferredAt,
+      hasDraft: entry.hasDraft,
+    }
+    if (entry.draftCopyable !== undefined) info.draftCopyable = entry.draftCopyable
+    return info
+  }
+
+  private static waits(value: unknown): readonly SessionWaitInfo[] | undefined {
+    if (!Array.isArray(value)) return undefined
+    const valid: SessionWaitInfo[] = []
+    for (const item of value) {
+      if (valid.length >= SessionsSnapshotValidation.maxWaitsConst) break
+      const parsed = SessionsSnapshotValidation.wait(item)
+      if (parsed !== undefined) valid.push(parsed)
+    }
+    return valid.length > 0 ? valid : undefined
+  }
+
+  private static wait(value: unknown): SessionWaitInfo | undefined {
+    const entry = JsonShape.record(value)
+    if (entry === null
+      || !SessionsSnapshotValidation.boundedText(entry.id, SessionsSnapshotValidation.maxWaitIdConst)
+      || !SessionsSnapshotValidation.boundedText(entry.sessionId, SessionsSnapshotValidation.maxWaitIdConst)
+      || !SessionsSnapshotValidation.waitStatusesConst.includes(entry.status as string)
+      || typeof entry.createdAt !== 'number' || !Number.isFinite(entry.createdAt) || entry.createdAt < 0
+      || typeof entry.expiresAt !== 'number' || !Number.isFinite(entry.expiresAt) || entry.expiresAt < 0
+      || (entry.lastCheckedAt !== undefined
+        && (typeof entry.lastCheckedAt !== 'number' || !Number.isFinite(entry.lastCheckedAt) || entry.lastCheckedAt < 0))
+      || (entry.note !== undefined && (typeof entry.note !== 'string' || entry.note.length > SessionsSnapshotValidation.maxWaitNoteConst))
+      || (entry.lastError !== undefined
+        && (typeof entry.lastError !== 'string' || entry.lastError.length > SessionsSnapshotValidation.maxWaitTextConst)))
+      return undefined
+    const trigger = SessionsSnapshotValidation.waitTrigger(entry.trigger)
+    if (trigger === undefined) return undefined
+    const info: SessionWaitInfo = {
+      id: entry.id as string,
+      sessionId: entry.sessionId as string,
+      trigger,
+      createdAt: entry.createdAt,
+      expiresAt: entry.expiresAt,
+      status: entry.status as SessionWaitStatus,
+    }
+    if (entry.note !== undefined) info.note = entry.note
+    if (entry.lastCheckedAt !== undefined) info.lastCheckedAt = entry.lastCheckedAt
+    if (entry.lastError !== undefined) info.lastError = entry.lastError
+    return info
+  }
+
+  private static waitTrigger(value: unknown): SessionWaitTrigger | undefined {
+    const trigger = JsonShape.record(value)
+    if (trigger === null || typeof trigger.kind !== 'string') return undefined
+    if (trigger.kind === 'ticket') {
+      const ref = JsonShape.record(trigger.ref)
+      if (ref === null
+        || !SessionsSnapshotValidation.boundedText(trigger.url, SessionsSnapshotValidation.maxWaitTextConst)
+        || !SessionsSnapshotValidation.boundedText(trigger.displayRef, SessionsSnapshotValidation.maxWaitShortConst)
+        || !SessionsSnapshotValidation.boundedText(ref.tracker, SessionsSnapshotValidation.maxWaitShortConst)
+        || !SessionsSnapshotValidation.boundedText(ref.project, SessionsSnapshotValidation.maxWaitShortConst)
+        || !SessionsSnapshotValidation.boundedText(ref.ticket, SessionsSnapshotValidation.maxWaitShortConst))
+        return undefined
+      return {
+        kind: 'ticket',
+        url: trigger.url as string,
+        displayRef: trigger.displayRef as string,
+        ref: { tracker: ref.tracker as string, project: ref.project as string, ticket: ref.ticket as string },
+      }
+    } else if (trigger.kind === 'session') {
+      if (!SessionsSnapshotValidation.boundedText(trigger.watchedSessionId, SessionsSnapshotValidation.maxWaitIdConst)
+        || typeof trigger.onEnd !== 'boolean'
+        || !Array.isArray(trigger.onStates)
+        || trigger.onStates.length > SessionsSnapshotValidation.maxWaitStatesConst
+        || !trigger.onStates.every(AutomationStates.isState))
+        return undefined
+      return {
+        kind: 'session',
+        watchedSessionId: trigger.watchedSessionId as string,
+        onEnd: trigger.onEnd,
+        onStates: [...trigger.onStates],
+      }
+    } else if (trigger.kind === 'svn-rev') {
+      if (!SessionsSnapshotValidation.boundedText(trigger.url, SessionsSnapshotValidation.maxWaitTextConst)
+        || !SessionsSnapshotValidation.nonNegativeInteger(trigger.afterRevision))
+        return undefined
+      return { kind: 'svn-rev', url: trigger.url as string, afterRevision: trigger.afterRevision as number }
+    } else if (trigger.kind === 'plan') {
+      if (!SessionsSnapshotValidation.boundedText(trigger.path, SessionsSnapshotValidation.maxWaitTextConst)) return undefined
+      if (trigger.items !== undefined) {
+        if (!Array.isArray(trigger.items)
+          || trigger.items.length > SessionsSnapshotValidation.maxWaitItemsConst
+          || !trigger.items.every((item) => SessionsSnapshotValidation.boundedText(item, SessionsSnapshotValidation.maxWaitShortConst)))
+          return undefined
+        return { kind: 'plan', path: trigger.path as string, items: [...trigger.items as string[]] }
+      }
+      return { kind: 'plan', path: trigger.path as string }
+    } else if (trigger.kind === 'timer') {
+      if ((trigger.mode !== 'after' && trigger.mode !== 'at' && trigger.mode !== 'every')
+        || typeof trigger.nextAt !== 'number' || !Number.isFinite(trigger.nextAt) || trigger.nextAt < 0
+        || (trigger.intervalMs !== undefined
+          && (!SessionsSnapshotValidation.nonNegativeInteger(trigger.intervalMs) || (trigger.intervalMs as number) <= 0))
+        || !SessionsSnapshotValidation.nonNegativeInteger(trigger.attempt)
+        || !SessionsSnapshotValidation.nonNegativeInteger(trigger.maxAttempts) || (trigger.maxAttempts as number) <= 0)
+        return undefined
+      return {
+        kind: 'timer',
+        mode: trigger.mode,
+        nextAt: trigger.nextAt,
+        ...(trigger.intervalMs === undefined ? {} : { intervalMs: trigger.intervalMs as number }),
+        attempt: trigger.attempt as number,
+        maxAttempts: trigger.maxAttempts as number,
+      }
+    } else return undefined
+  }
+
+  private static boundedText(value: unknown, max: number): boolean {
+    return SessionsSnapshotValidation.filledText(value) && (value as string).length <= max
   }
 
   private static svnAction(value: unknown): boolean {
@@ -178,6 +372,7 @@ export class SessionsSnapshotValidation {
   private static conflict(value: unknown): boolean {
     const entry = JsonShape.record(value)
     return entry !== null && SessionsSnapshotValidation.filledText(entry.path) && typeof entry.description === 'string'
+      && (entry.occurrenceId === undefined || typeof entry.occurrenceId === 'string')
       && SessionsSnapshotValidation.conflictKindsConst.includes(entry.kind as string)
       && SessionsSnapshotValidation.conflictStatesConst.includes(entry.state as string)
       && (entry.by === null || SessionsSnapshotValidation.conflictActorsConst.includes(entry.by as string))
@@ -221,7 +416,59 @@ export class SessionsSnapshotValidation {
     // A run list this build cannot press costs the list, never the validation it belongs to.
     const runsValid = validation?.runs === undefined || SessionsSnapshotValidation.every(validation.runs, SessionsSnapshotValidation.validationRun)
     const validated = !validValidation ? undefined : runsValid ? parsed.validation : { ...parsed.validation!, runs: undefined }
-    return { ...parsed, ...timestamps, validation: validated, rounds, actions: actions as SessionWorkflowInfo['actions'] }
+    const card = parsed.card === undefined ? undefined : SessionsSnapshotValidation.card(parsed.card)
+    const { card: _rawCard, ...restParsed } = parsed
+    return { ...restParsed, ...timestamps, validation: validated, ...card === undefined ? {} : { card }, rounds, actions: actions as SessionWorkflowInfo['actions'] }
+  }
+
+  private static card(value: unknown): WorktreeStateCard | undefined {
+    const card = JsonShape.record(value)
+    if (card === null) return undefined
+    if (!SessionsSnapshotValidation.filledText(card.state)
+      || (card.who !== null && !SessionsSnapshotValidation.cardWhosConst.includes(card.who as string))
+      || typeof card.title !== 'string' || typeof card.happened !== 'string' || typeof card.why !== 'string'
+      || !Array.isArray(card.alternatives) || !Array.isArray(card.more))
+      return undefined
+    const chip = JsonShape.record(card.chip)
+    if (chip === null
+      || (chip.who !== null && !SessionsSnapshotValidation.cardWhosConst.includes(chip.who as string))
+      || typeof chip.state !== 'string'
+      || (chip.primary !== undefined && typeof chip.primary !== 'string'))
+      return undefined
+    let details: { label: string; text: string } | undefined
+    if (card.details !== undefined) {
+      const raw = JsonShape.record(card.details)
+      if (raw === null || typeof raw.label !== 'string' || typeof raw.text !== 'string') return undefined
+      details = { label: raw.label, text: raw.text }
+    }
+    const primary = card.primary === null ? null
+      : SessionsSnapshotValidation.cardPress(card.primary) ? card.primary as WorktreeCardPress : undefined
+    if (primary === undefined) return undefined
+    const alternatives = card.alternatives.filter(SessionsSnapshotValidation.cardPress) as WorktreeCardPress[]
+    const more = card.more.filter(SessionsSnapshotValidation.cardPress) as WorktreeCardPress[]
+    return {
+      state: card.state as WorktreeStateCard['state'],
+      who: card.who as WorktreeCardWho | null,
+      title: card.title,
+      happened: card.happened,
+      why: card.why,
+      ...details === undefined ? {} : { details },
+      primary,
+      alternatives,
+      more,
+      chip: {
+        who: chip.who as WorktreeCardWho | null,
+        state: chip.state,
+        ...chip.primary === undefined ? {} : { primary: chip.primary as string },
+      },
+    }
+  }
+
+  private static cardPress(item: unknown): boolean {
+    const press = JsonShape.record(item)
+    return press !== null
+      && (press.localOnly === undefined || press.localOnly === true)
+      && SessionsSnapshotValidation.workflowAction(press)
   }
 
   private static workflowAction(item: unknown): boolean {
@@ -229,15 +476,29 @@ export class SessionsSnapshotValidation {
     return action !== null && SessionsSnapshotValidation.workflowActionsConst.includes(action.id as string)
       && typeof action.label === 'string' && typeof action.primary === 'boolean'
       && ((action.id !== 'stop-agent' && action.id !== 'stop-run' && action.id !== 'remove-run' && action.id !== 'confirm-stopped' && action.id !== 'open-merger') || typeof action.runId === 'string')
-      && (action.id !== 'agree-setup' || SessionsSnapshotValidation.filledText(action.acknowledgeSetup))
+      && ((action.id !== 'agree-setup' && action.id !== 'acknowledge-checks') || SessionsSnapshotValidation.filledText(action.acknowledgeSetup))
       && (action.id !== 'update-main' || SessionsSnapshotValidation.every(action.confirmLive, SessionsSnapshotValidation.filledText))
+      && (action.id !== 'stop-holders' || SessionsSnapshotValidation.holderTargets(action.stopHolders))
+      && (action.confirmUnpublished === undefined || (action.id === 'remove-worktree' && SessionsSnapshotValidation.every(action.confirmUnpublished, SessionsSnapshotValidation.filledText)))
+      && (action.external === undefined || (action.id === 'drop-external-edits' && SessionsSnapshotValidation.filledText(action.external)))
+      && (action.id !== 'drop-external-edits' || SessionsSnapshotValidation.filledText(action.external))
+      && (action.role === undefined || (typeof action.role === 'string' && SessionsSnapshotValidation.limitedRolesConst.includes(action.role)))
+      && (action.id !== 'stop-step' || (typeof action.role === 'string' && SessionsSnapshotValidation.limitedRolesConst.includes(action.role)))
       && (action.requiresCommit === undefined || action.requiresCommit === true)
       && (action.keepWorktree === undefined || action.keepWorktree === true && action.requiresCommit === true)
       && (action.ending === undefined || (action.ending === 'remove' || action.ending === 'keep' || action.ending === 'continue') && action.requiresCommit === true)
       && (action.confirm === undefined || typeof action.confirm === 'string')
       && (action.place === undefined || action.place === 'step')
       && (action.deferred === undefined || typeof action.deferred === 'string')
+      && (action.deferQueued === undefined || (action.id === 'later' && action.deferQueued === true))
+      && (action.pattern === undefined || (action.id === 'leave-out-of-backups' && SessionsSnapshotValidation.filledText(action.pattern)))
+      && (action.id !== 'leave-out-of-backups' || SessionsSnapshotValidation.filledText(action.pattern))
+      && (action.actionId === undefined || (action.id === 'restore-backup' && SessionsSnapshotValidation.filledText(action.actionId)))
+      && (action.path === undefined || (action.id === 'delete-leftover' && SessionsSnapshotValidation.filledText(action.path)))
+      && (action.confirmPaths === undefined || (action.id === 'delete-leftover' && SessionsSnapshotValidation.every(action.confirmPaths, SessionsSnapshotValidation.filledText)))
+      && (action.id !== 'delete-leftover' || (SessionsSnapshotValidation.filledText(action.path) && SessionsSnapshotValidation.every(action.confirmPaths, SessionsSnapshotValidation.filledText)))
       && (action.note === undefined || typeof action.note === 'string')
+      && (action.disabledReason === undefined || typeof action.disabledReason === 'string')
   }
 
   private static validationRun(value: unknown): boolean {
@@ -260,10 +521,15 @@ export class SessionsSnapshotValidation {
       case 'commit': return (body.vcs === 'svn' || body.vcs === 'git') && SessionsSnapshotValidation.filledText(body.scopeRoot)
         && (body.marked === undefined || Array.isArray(body.marked) && body.marked.every((path) => typeof path === 'string'))
         && SessionsSnapshotValidation.messageRequest(body.messageRequest)
+        && (body.proposalReason === undefined || typeof body.proposalReason === 'string')
+        && SessionsSnapshotValidation.changedBy(body.changedBy)
         && SessionsSnapshotValidation.partial(body.partial)
+        && SessionsSnapshotValidation.draftIdentity(body.identity)
       case 'commands': return Array.isArray(body.commands) && body.commands.every((command) => typeof command === 'string')
       case 'files': return Array.isArray(body.paths) && body.paths.every((path) => typeof path === 'string')
         && SessionsSnapshotValidation.nonNegativeInteger(body.more)
+        && (body.uncertainPaths === undefined || Array.isArray(body.uncertainPaths) && body.uncertainPaths.every((path) => typeof path === 'string'))
+        && (body.uncertainMore === undefined || SessionsSnapshotValidation.nonNegativeInteger(body.uncertainMore))
       case 'log': return SessionsSnapshotValidation.filledText(body.runId)
       case 'conflicts': {
         const conflicts = body.conflicts === undefined ? undefined : JsonShape.record(body.conflicts)
@@ -273,8 +539,43 @@ export class SessionsSnapshotValidation {
           && (conflicts === undefined || conflicts !== null && SessionsSnapshotValidation.nonNegativeInteger(conflicts.more)
             && SessionsSnapshotValidation.every(conflicts.entries, SessionsSnapshotValidation.conflict))
       }
+      case 'holders': return Array.isArray(body.processes) && body.processes.length > 0
+        && SessionsSnapshotValidation.every(body.processes, SessionsSnapshotValidation.holderInfo)
       default: return false
     }
+  }
+
+  private static draftIdentity(value: unknown): boolean {
+    if (value === undefined) return true
+    const identity = JsonShape.record(value)
+    if (identity === null) return false
+    return SessionsSnapshotValidation.filledText(identity.worktree)
+      && SessionsSnapshotValidation.filledText(identity.attempt)
+      && SessionsSnapshotValidation.nonNegativeInteger(identity.base)
+      && SessionsSnapshotValidation.filledText(identity.fingerprint)
+      && Array.isArray(identity.repositories) && identity.repositories.every((entry) => {
+        const repo = JsonShape.record(entry)
+        return repo !== null && typeof repo.mount === 'string' && SessionsSnapshotValidation.filledText(repo.repository)
+      })
+  }
+
+  private static holderTargets(value: unknown): boolean {
+    return Array.isArray(value) && value.length > 0 && value.every((entry) => {
+      const target = JsonShape.record(entry)
+      return target !== null
+        && typeof target.pid === 'number' && Number.isSafeInteger(target.pid) && target.pid > 0
+        && typeof target.startedAt === 'number' && Number.isSafeInteger(target.startedAt) && target.startedAt >= 0
+    })
+  }
+
+  private static holderInfo(value: unknown): boolean {
+    const holder = JsonShape.record(value)
+    return holder !== null
+      && typeof holder.pid === 'number' && Number.isSafeInteger(holder.pid) && holder.pid > 0
+      && typeof holder.name === 'string'
+      && (holder.startedAt === null || typeof holder.startedAt === 'number' && Number.isSafeInteger(holder.startedAt) && holder.startedAt >= 0)
+      && Array.isArray(holder.reasons) && holder.reasons.length > 0
+      && holder.reasons.every((reason) => typeof reason === 'string' && SessionsSnapshotValidation.holderReasonsConst.includes(reason))
   }
 
   private static messageRequest(value: unknown): boolean {
@@ -282,6 +583,13 @@ export class SessionsSnapshotValidation {
     const request = JsonShape.record(value)
     return request !== null && typeof request.at === 'number' && Number.isFinite(request.at)
       && SessionsSnapshotValidation.filledText(request.text)
+  }
+
+  private static changedBy(value: unknown): boolean {
+    if (value === undefined) return true
+    const record = JsonShape.record(value)
+    if (record === null) return false
+    return Object.values(record).every((entry) => entry === 'helper' || entry === 'merger')
   }
 
   private static partial(value: unknown): boolean {
@@ -334,6 +642,19 @@ export class SessionsSnapshotValidation {
     const local = JsonShape.record(value)
     return local !== null && SessionsSnapshotValidation.filledText(local.path) && SessionsSnapshotValidation.localItemsConst.includes(local.item as string)
       && SessionsSnapshotValidation.filledText(local.summary)
+      && (local.blocker === undefined || SessionsSnapshotValidation.filledText(local.blocker))
+  }
+
+  private static landingPin(value: unknown): boolean {
+    const pin = JsonShape.record(value)
+    return pin !== null && SessionsSnapshotValidation.filledText(pin.mount)
+      && SessionsSnapshotValidation.nonNegativeInteger(pin.pinned)
+      && SessionsSnapshotValidation.nonNegativeInteger(pin.published)
+  }
+
+  private static landingLeftover(value: unknown): boolean {
+    const leftover = JsonShape.record(value)
+    return leftover !== null && SessionsSnapshotValidation.filledText(leftover.path) && typeof leftover.removable === 'boolean'
   }
 
   private static behindRoot(value: unknown): boolean {

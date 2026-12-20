@@ -5,7 +5,9 @@ import { ErrorText } from '../../shared/errorText'
 import type { SessionRecordSvnAction } from '../../sessionManager/worktreeSessionRecords'
 import { SvnWorktreeRemoval } from '../removal/svnWorktreeRemoval'
 import type { SvnStepJournalEntry } from '../worktreeState'
+import { WorktreePublication } from '../worktreePublication'
 import { WorktreeRecovery } from '../worktreeRecovery'
+import { WorktreeTransitions } from '../worktreeTransitions'
 import type { CommitStep } from './commitStep'
 import type { VerifyStep } from './verifyStep'
 import { SvnRevisionLabels } from './svnRevisionLabels'
@@ -22,8 +24,9 @@ export class PublicationStep {
   private readonly verify: Pick<VerifyStep, 'advance' | 'run'>
   private readonly recover: (sessionId: string, entry: SvnStepJournalEntry) => Promise<boolean>
   private readonly preparation: Pick<PreparationStep, 'refuseStale' | 'advanceReceipt'>
+  private readonly consumeFreshAssembly?: (sessionId: string, approvedAt: number) => boolean
 
-  constructor(deps: PublicationStep['deps'], state: PublicationStep['state'], completion: PublicationStep['completion'], commit: PublicationStep['commit'], verify: PublicationStep['verify'], recover: PublicationStep['recover'], preparation: PublicationStep['preparation']) {
+  constructor(deps: PublicationStep['deps'], state: PublicationStep['state'], completion: PublicationStep['completion'], commit: PublicationStep['commit'], verify: PublicationStep['verify'], recover: PublicationStep['recover'], preparation: PublicationStep['preparation'], consumeFreshAssembly?: (sessionId: string, approvedAt: number) => boolean) {
     this.deps = deps
     this.state = state
     this.completion = completion
@@ -31,6 +34,7 @@ export class PublicationStep {
     this.verify = verify
     this.recover = recover
     this.preparation = preparation
+    this.consumeFreshAssembly = consumeFreshAssembly
   }
 
   async publish(sessionId: string): Promise<boolean> {
@@ -40,21 +44,77 @@ export class PublicationStep {
       return this.migratedCommit(sessionId, action)
     const pending = WorktreeRecovery.pending(this.deps.records.get(sessionId)!).find((entry) => entry.kind === 'commit')
     if (pending !== undefined) return this.recover(sessionId, pending)
+    const currentRoot = action.roots?.[action.rootCursor]
+    const currentRow = currentRoot === undefined ? undefined
+      : state.publishRows?.find((row) => PathCompare.comparable(row.root) === PathCompare.comparable(currentRoot.path))
+    if (currentRow?.state === 'committed' && action.roots !== undefined) {
+      const nextCursor = action.rootCursor + 1
+      await this.state.write(sessionId, (current) => ({
+        ...current,
+        step: nextCursor < action.roots!.length ? 'awaiting-idle' : 'disposing',
+        execution: { ...current.execution!, rootCursor: nextCursor, runId: undefined },
+      }))
+      return true
+    }
     if (await this.preparation.refuseStale(sessionId, 'declarations') !== null) return false
     const record = this.deps.records.get(sessionId)!
     const owner = await this.deps.svn.ownerCheck(SvnWorktreeRemoval.locationOf(record.worktree!))
     if (!owner.ok) { await this.state.wait(sessionId, 'svn-failed', owner.detail); return false }
-    const publication = await this.commit.publish(sessionId, action, this.deps)
+    const publication = await this.commit.publish(sessionId, action, { ...this.deps, consumeFreshAssembly: this.consumeFreshAssembly })
     const attempt = [...this.deps.records.get(sessionId)!.worktreeLifecycle!.journal].reverse().find((entry) => entry.kind === 'commit' && entry.stepId === `${state.actionId}-commit-${action.roots?.[action.rootCursor].own || '.'}`)
     if (attempt !== undefined) await this.state.retainAttempt(sessionId, { runId: attempt.runId, title: 'svn commit' })
     switch (publication.kind) {
       case 'waiting': case 'review': case 'repository-busy': return false
       case 'syncing': return true
+      case 'stopped': {
+        const entry = this.deps.records.get(sessionId)?.worktreeLifecycle?.journal.find((row) => row.runId === publication.runId)
+        if (entry === undefined) {
+          await this.state.wait(sessionId, 'svn-failed', 'The stopped commit left no journal entry; inspect the repository before retrying')
+          return false
+        }
+        return this.recover(sessionId, entry)
+      }
       case 'completed': {
         const result = publication.result
-        await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, runId: result.runId } }))
-        if (!result.ok) { await this.state.wait(sessionId, (state.execution?.evidence.length ?? 0) > 0 ? 'partially-landed' : result.failure === 'auth' ? 'auth' : 'svn-failed', result.output); return false }
         const root = action.roots![action.rootCursor]
+        await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, runId: result.runId } }))
+        if (!result.ok) {
+          const failureClass = result.failure ?? 'other'
+          const rowState = failureClass === 'network' && !SvnFailures.neverConnected(result.output) ? 'unknown' as const : 'failed' as const
+          const baseFailure = FinishState.failureOf(result.output, 'commit', {
+            url: root.bounds?.repository ?? record.worktree?.branch,
+            repository: root.bounds?.repository,
+            failureClass,
+          })
+          const lockOwner = baseFailure.class === 'locked-by-user' && baseFailure.user === undefined && baseFailure.path !== undefined
+            ? await this.deps.svn.lockOwnerOf?.(root.path, baseFailure.path).catch(() => undefined)
+            : undefined
+          const failure = {
+            ...baseFailure,
+            ...lockOwner === undefined ? {} : { user: lockOwner },
+            detail: result.output,
+          }
+          await this.state.write(sessionId, (current) => ({
+            ...current,
+            publishRows: WorktreePublication.updatePublishRow(current.publishRows, root.path, (row) => ({
+              ...row,
+              state: rowState,
+              failure,
+            })),
+            // A non-network rejection (e.g. pre-commit hook, auth, or connection refused before connecting) did not land;
+            // mark the entry so Retry / `Publish the rest` retries only open rows directly.
+            journal: rowState === 'failed'
+              ? current.journal.map((entry) => entry.runId === result.runId ? { ...entry, recovered: 'not-landed' as const } : entry)
+              : current.journal,
+          }))
+          const latest = this.deps.records.get(sessionId)!.worktreeLifecycle!
+          const actionPublished = (latest.execution?.evidence.length ?? 0) > 0
+            || (latest.publishRows?.some((row) => row.state === 'committed') ?? false)
+          const svnWait = FinishState.svnWaitOf(failure, result.output, this.deps.now())
+          const waitKind = actionPublished && svnWait.kind !== 'auth' ? 'partially-landed' : svnWait.kind
+          await this.state.wait(sessionId, waitKind, svnWait.reason, false, svnWait.failure)
+          return false
+        }
         let revision = this.deps.records.get(sessionId)?.worktreeLifecycle?.journal.find((entry) => entry.runId === result.runId)?.revision ?? SvnFailures.revisionOf(result.output)
         if (revision === null || revision === undefined) {
           const info = await this.deps.svn.revisionOf(root.selection![0])
@@ -63,6 +123,7 @@ export class PublicationStep {
         }
         await this.commit.receipt(sessionId, root.path, revision, root.selection!.map((path) => relative(root.path, path).replace(/\\/g, '/') || '.'))
         await this.state.write(sessionId, (current) => ({ ...current,
+          publishRows: WorktreePublication.updatePublishRow(current.publishRows, root.path, (row) => ({ ...row, state: 'committed', revision, failure: undefined })),
           journal: current.journal.map((entry) => entry.runId === result.runId ? { ...entry, revision } : entry),
           execution: { ...current.execution!, evidence: SvnRevisionLabels.merged(current.execution!.evidence,
           [{ repository: root.bounds!.repository, revision, label: 'receipt', paths: attempt?.paths ?? root.selection!.map((path) => FinishState.repositoryPath(root.bounds!.base, relative(root.path, path).replace(/\\/g, '/'))) }]) } }))
@@ -79,14 +140,25 @@ export class PublicationStep {
     const output = (await this.deps.logs.read(sessionId, action.runId!, 1024 * 1024))?.text
     if (output === undefined) { await this.state.wait(sessionId, 'svn-failed', 'The migrated commit log is unavailable; inspect the repository before retrying'); return false }
     if (action.verdict.kind === 'failed') {
-      const failure = SvnFailures.classify(output, action.verdict.exitCode ?? null)
-      if (failure !== 'out-of-date') { await this.state.wait(sessionId, failure === 'auth' ? 'auth' : 'svn-failed', output); return false }
-      const attempts = this.deps.records.get(sessionId)!.worktreeLifecycle!.outOfDate + 1
-      await this.state.write(sessionId, (state) => ({ ...state, outOfDate: attempts, phase: 'waiting',
-        step: 'syncing', approvedAt: undefined, preparation: undefined, checks: undefined,
-        wait: { kind: 'repository-busy', at: this.deps.now(), reason: 'Repository changed; prepare, test and confirm again' },
-        execution: { ...state.execution!, runId: undefined, verdict: undefined, commit: undefined, checkCursor: 0, checkBefore: undefined } }))
-      return false
+      const failureClass = SvnFailures.classify(output, action.verdict.exitCode ?? null)
+      if (failureClass !== 'out-of-date') {
+        const failure = FinishState.failureOf(output, 'commit', { url: this.deps.records.get(sessionId)?.worktree?.branch, failureClass })
+        const wait = FinishState.svnWaitOf(failure, output, this.deps.now())
+        await this.state.wait(sessionId, wait.kind, wait.reason, false, wait.failure)
+        return false
+      }
+      let continuing = false
+      await this.state.write(sessionId, (state) => {
+        const candidate = { ...state, phase: 'finishing' as const, step: 'committing' as const, wait: undefined }
+        const transition = WorktreeTransitions.next(candidate, { kind: 'out-of-date', at: this.deps.now() }, 'jamat')
+        if (!transition.ok) throw new Error(transition.refusal)
+        continuing = transition.state.phase === 'finishing'
+        return {
+          ...transition.state,
+          execution: { ...state.execution!, runId: undefined, verdict: undefined, commit: undefined, checkCursor: 0, checkBefore: undefined },
+        }
+      })
+      return continuing
     }
     const root = action.roots?.[action.rootCursor]
     const revision = SvnFailures.revisionOf(output)
@@ -111,7 +183,8 @@ export class PublicationStep {
     if (receipt === undefined || receipt.revision === null) throw new Error('Verification needs a publication receipt')
     const selection = root.selection!.map((path) => relative(root.path, path).replace(/\\/g, '/') || '.')
     const hashes = Object.fromEntries(root.selection!.map((path, index) => [selection[index], state.review!.hashes[relative(action.root, path).replace(/\\/g, '/') || '.']]))
-    const deletions = root.selection!.filter((path) => state.review!.deletions?.includes(relative(action.root, path).replace(/\\/g, '/') || '.'))
+    const deletionSet = new Set(state.review!.deletions ?? [])
+    const deletions = root.selection!.filter((path) => deletionSet.has(relative(action.root, path).replace(/\\/g, '/') || '.'))
       .map((path) => relative(root.path, path).replace(/\\/g, '/') || '.')
     const more = action.rootCursor + 1 < action.roots!.length
     const review = { ...state.review, selection, hashes, deletions }

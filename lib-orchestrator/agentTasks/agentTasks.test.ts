@@ -179,6 +179,8 @@ describe('AgentTasks', () => {
   it('cancels a running task, denies its pending permission and stops its process', async () => {
     const { tasks, driver } = setup()
     await started(tasks)
+    expect(await tasks.command('t1', { kind: 'override', decisionId: 'd1', option: 'mine' }, 'window'))
+      .toMatchObject({ ok: false, code: 'unsupported', detail: expect.stringContaining('sessions.overrideConflict') })
     const denied = driver.last().sink.permission({ tool: 'Edit', summary: 'a.ts' })
     expect(await tasks.command('t1', { kind: 'cancel' }, 'window')).toEqual({ ok: true, value: { state: 'cancelled' } })
     expect(await denied).toEqual({ allow: false, reason: 'The task was cancelled' })

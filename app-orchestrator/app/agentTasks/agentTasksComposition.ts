@@ -100,7 +100,11 @@ export class AgentTasksComposition {
     })
     const decisions = AgentTasksComposition.decisionsOf(deps.conflicts)
     const tools = new AgentTaskTools({ tasks, decisions, terminalLive: (taskId) => owners.terminalLive(taskId) })
-    return new AgentTasksComposition({ register, tasks, tools, results, decisions, prepareDrivers: () => drivers.prepare(), log: deps.log })
+    return new AgentTasksComposition({
+      register, tasks, tools, results, decisions,
+      prepareDrivers: () => drivers.prepare(),
+      log: deps.log,
+    })
   }
 
   /**

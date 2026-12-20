@@ -634,7 +634,11 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
     const retiredWorktree = { worktreePath: 'Q:/work/.worktrees/014-fix', revisions: ['https://svn/repo:r52'], landing }
     expect(SessionsSnapshotValidation.parse(snapshot([session({ sessionId: 'p', life: 'ended', retiredWorktree })]))?.sessions[0]?.retiredWorktree?.landing)
       .toEqual(landing)
-    for (const local of [null, 'docs/gone.txt', { ...landing.local, path: '' }, { ...landing.local, item: 'normal' }, { ...landing.local, summary: 3 }]) {
+    const withBlocker = { ...landing, local: { path: 'App/.aidocs', item: 'unversioned', blocker: 'App/.aidocs/notes.md', summary: 'blocked by notes.md' } }
+    expect(SessionsSnapshotValidation.parse(snapshot([session({ sessionId: 'p', life: 'ended', retiredWorktree: { ...retiredWorktree, landing: withBlocker } })]))?.sessions[0]?.retiredWorktree?.landing)
+      .toEqual(withBlocker)
+    for (const local of [null, 'docs/gone.txt', { ...landing.local, path: '' }, { ...landing.local, item: 'normal' }, { ...landing.local, summary: 3 },
+      { ...landing.local, blocker: '' }, { ...landing.local, blocker: 3 }]) {
       const odd = SessionsSnapshotValidation.parse(snapshot([session({ sessionId: 'p', life: 'ended', retiredWorktree: { ...retiredWorktree, landing: { ...landing, local } } })]))
       expect(odd?.sessions[0]?.retiredWorktree?.landing).toEqual({ mainCopy: 'Q:/work', behind: 0, newest: ['https://svn/repo:r52'] })
     }
@@ -642,8 +646,10 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
 
   it('keeps a well-formed parent link, which a 3.10 peer still accepts, and drops a malformed one or an unknown kind', () => {
     const parent = { sessionId: 'p', kind: 'ticket', sameProject: false }
+    const sub = { sessionId: 'p', kind: 'subsession', sameProject: true }
     const sessions = [
       session({ sessionId: 'a', parent }),
+      session({ sessionId: 'sub', parent: sub }),
       session({ sessionId: 'b', parent: { kind: 'unit' } }),
       session({ sessionId: 'c', parent: { sessionId: 'p', kind: 'unit', sameProject: true } }),
       session({ sessionId: 'd', parent: { sessionId: 'p', kind: 'worker' } }),
@@ -652,9 +658,10 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
 
     expect(SessionsSnapshotValidation310.parse(snapshot(sessions))).not.toBeNull()
     const parsed = SessionsSnapshotValidation.parse(snapshot(sessions))
-    expect(parsed?.sessions.map((entry) => entry.sessionId)).toEqual(['a', 'b', 'c', 'd', 'e'])
+    expect(parsed?.sessions.map((entry) => entry.sessionId)).toEqual(['a', 'sub', 'b', 'c', 'd', 'e'])
     expect(parsed?.sessions[0]?.parent).toEqual(parent)
-    expect(parsed?.sessions.slice(1).every((entry) => entry.parent === undefined)).toBe(true)
+    expect(parsed?.sessions[1]?.parent).toEqual(sub)
+    expect(parsed?.sessions.slice(2).every((entry) => entry.parent === undefined)).toBe(true)
   })
 
   it('keeps a well-formed step, which a 3.10 peer still accepts, and drops a malformed one without the session', () => {
@@ -783,5 +790,143 @@ describe('lib-orchestrator/sessionManager/sessionsSnapshotValidation', () => {
     expect(SessionsSnapshotValidation310.parse(value)).not.toBeNull()
     const steps = SessionsSnapshotValidation.parse(value)?.sessions[0].actions?.sections[0]?.rounds[0].steps
     expect(steps?.map((step) => step.body)).toEqual([plain, person, worker, undefined, undefined])
+  })
+
+  it('accepts a files body with and without uncertainPaths and drops one whose uncertain fields are invalid', () => {
+    const plain = { kind: 'files', paths: ['a.ts'], more: 0 }
+    const withUncertain = { kind: 'files', paths: [], more: 0, uncertainPaths: ['.aidocs/plans/other.md'], uncertainMore: 1 }
+    const badPaths = { ...plain, uncertainPaths: [42] }
+    const badMore = { ...plain, uncertainMore: -1 }
+    const section = { kind: 'main-finish', workflowId: 'm1', title: 'Finish', badge: 'possibly another session', summary: '', open: true, actions: [],
+      rounds: [{ title: 'Finish', steps: [plain, withUncertain, badPaths, badMore].map((body, index) => ({
+        key: String(index), title: 'Changes', detail: '', state: 'waits', startedAt: null, endedAt: null, target: { kind: 'none' }, body,
+      })) }] }
+    const value = snapshot([session({ actions: { sections: [section] } })])
+    expect(SessionsSnapshotValidation310.parse(value)).not.toBeNull()
+    const steps = SessionsSnapshotValidation.parse(value)?.sessions[0].actions?.sections[0]?.rounds[0].steps
+    expect(steps?.map((step) => step.body)).toEqual([plain, withUncertain, undefined, undefined])
+  })
+
+  it('accepts a valid WorktreeStateCard, keeps a workflow without one, and drops a malformed card (V34a)', () => {
+    const validCard = {
+      state: 'checks-failed',
+      who: 'you',
+      title: 'Checks failed',
+      happened: 'Check lint failed.',
+      why: 'Finish publishes only changes whose checks pass.',
+      details: { label: 'Show log', text: 'lint failed' },
+      primary: { id: 'solve-with-agent', label: 'Fix with helper', primary: true, localOnly: true },
+      alternatives: [
+        { id: 'finish-again', label: 'Run checks again', primary: false, place: 'step' },
+        { id: 'back-to-work', label: 'Back to work', primary: false },
+      ],
+      more: [
+        { id: 'open-folder', label: 'Open folder', primary: false, localOnly: true },
+        { id: 'keep', label: 'Keep worktree', primary: false },
+      ],
+      chip: { who: 'you', state: 'checks failed', primary: 'Fix with helper' },
+    }
+    const baseSection = {
+      kind: 'finish', workflowId: 'a1', title: 'Finish', badge: 'checks failed', summary: '', open: true, rounds: [], actions: [],
+    }
+    const withCard = { ...baseSection, card: validCard }
+    const withoutCard = baseSection
+    const badWho = { ...baseSection, card: { ...validCard, who: 'robot' } }
+    const badChip = { ...baseSection, card: { ...validCard, chip: { who: 'you', state: 42 } } }
+    const badPress = { ...baseSection, card: { ...validCard, primary: { id: 'fly-away', label: 'Fly', primary: true } } }
+
+    const parsed = SessionsSnapshotValidation.parse(snapshot([
+      session({ sessionId: 'a', actions: { sections: [withCard] } }),
+      session({ sessionId: 'b', actions: { sections: [withoutCard] } }),
+      session({ sessionId: 'c', actions: { sections: [badWho, badChip, badPress] } }),
+    ]))
+
+    expect(parsed).not.toBeNull()
+    expect(parsed?.sessions[0]?.actions?.sections[0]?.card).toMatchObject(validCard)
+    expect(parsed?.sessions[0]?.actions?.sections[0]?.card?.primary?.command).toEqual({ operation: 'sessions.solveWithAgent', body: {} })
+    expect(parsed?.sessions[0]?.actions?.sections[0]?.card?.more[0]).not.toHaveProperty('command')
+    expect(parsed?.sessions[1]?.actions?.sections[0]?.card).toBeUndefined()
+    expect(parsed?.sessions[2]?.actions?.sections.map((section) => section.card)).toEqual([undefined, undefined, undefined])
+  })
+
+  it('preserves valid blockedNotifies within bounds, drops malformed entries without dropping the session, and passes a 3.10 peer', () => {
+    const validOne = { id: 'b1', reason: 'foreign-draft', text: 'Ticket #2 closed', since: 1_000, deferredAt: 1_010, hasDraft: true }
+    const validTwo = { id: 'b2', reason: 'not-live', text: 'Restart to deliver', since: 2_000, deferredAt: 2_010, hasDraft: false, draftCopyable: false }
+    const value = snapshot([
+      session({
+        sessionId: 'a',
+        blockedNotifies: [
+          validOne,
+          { ...validOne, reason: 'future-reason' },
+          { ...validOne, id: '' },
+          { ...validOne, id: 'x'.repeat(129) },
+          { ...validOne, text: 'x'.repeat(4_097) },
+          { ...validOne, since: -1 },
+          { ...validOne, hasDraft: 'yes' },
+          { ...validOne, draftCopyable: 'no' },
+          null,
+          validTwo,
+        ],
+      }),
+      session({ sessionId: 'b', blockedNotifies: 'invalid' }),
+      session({ sessionId: 'c', blockedNotifies: [{ ...validOne, reason: 'transient' }] }),
+    ])
+    expect(SessionsSnapshotValidation310.parse(structuredClone(value))).not.toBeNull()
+    const parsed = SessionsSnapshotValidation.parse(value)
+    expect(parsed?.sessions.map((entry) => entry.sessionId)).toEqual(['a', 'b', 'c'])
+    expect(parsed?.sessions[0]?.blockedNotifies).toEqual([validOne, validTwo])
+    expect(parsed?.sessions[1]?.blockedNotifies).toBeUndefined()
+    expect(parsed?.sessions[2]?.blockedNotifies).toBeUndefined()
+
+    const oversized = Array.from({ length: 70 }, (_, index) => ({ ...validOne, id: `b-${index}` }))
+    const capped = SessionsSnapshotValidation.parse(snapshot([session({ sessionId: 'cap', blockedNotifies: oversized })]))
+    expect(capped?.sessions[0]?.blockedNotifies).toHaveLength(64)
+  })
+
+  it('preserves valid waits within bounds, drops malformed or unknown-trigger waits without dropping the session, and passes a 3.10 peer', () => {
+    const validTicket = {
+      id: 'w1',
+      sessionId: 'a',
+      trigger: { kind: 'ticket', url: 'https://tracker.example/o/r/issues/1', ref: { tracker: 't1', project: 'o/r', ticket: '1' }, displayRef: 'o/r#1' },
+      note: 'resume',
+      createdAt: 1_000,
+      expiresAt: 2_000,
+      status: 'active',
+    }
+    const validTimer = {
+      id: 'w2',
+      sessionId: 'a',
+      trigger: { kind: 'timer', mode: 'every', nextAt: 1_500, intervalMs: 1_800_000, attempt: 1, maxAttempts: 30 },
+      createdAt: 1_000,
+      expiresAt: 2_000,
+      status: 'degraded',
+      lastError: 'timeout',
+    }
+    const value = snapshot([
+      session({
+        sessionId: 'a',
+        waits: [
+          validTicket,
+          { ...validTicket, trigger: { kind: 'future-trigger', foo: 1 } },
+          { ...validTicket, status: 'unknown' },
+          { ...validTicket, note: 'x'.repeat(1_025) },
+          { ...validTicket, id: '' },
+          null,
+          validTimer,
+        ],
+      }),
+      session({ sessionId: 'b', waits: 'invalid' }),
+      session({ sessionId: 'c', waits: [{ ...validTicket, trigger: { kind: 'unknown' } }] }),
+    ])
+    expect(SessionsSnapshotValidation310.parse(structuredClone(value))).not.toBeNull()
+    const parsed = SessionsSnapshotValidation.parse(value)
+    expect(parsed?.sessions.map((entry) => entry.sessionId)).toEqual(['a', 'b', 'c'])
+    expect(parsed?.sessions[0]?.waits).toEqual([validTicket, validTimer])
+    expect(parsed?.sessions[1]?.waits).toBeUndefined()
+    expect(parsed?.sessions[2]?.waits).toBeUndefined()
+
+    const oversized = Array.from({ length: 70 }, (_, index) => ({ ...validTicket, id: `w-${index}` }))
+    const capped = SessionsSnapshotValidation.parse(snapshot([session({ sessionId: 'cap', waits: oversized })]))
+    expect(capped?.sessions[0]?.waits).toHaveLength(64)
   })
 })

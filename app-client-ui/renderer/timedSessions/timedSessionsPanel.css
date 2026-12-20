@@ -485,6 +485,7 @@
 .jamat-timed__history-table td {
   padding: var(--space-1) var(--space-2) var(--space-1) 0;
   color: var(--color-text-2);
+  vertical-align: top;
 }
 
 .jamat-timed__trigger--catchup {
@@ -511,6 +512,32 @@
 .jamat-timed__run-pill--failed {
   background: color-mix(in srgb, var(--color-danger) 16%, transparent);
   color: var(--color-danger);
+}
+
+.jamat-timed__run-pill--closed {
+  background: color-mix(in srgb, var(--color-accent) 16%, transparent);
+  color: var(--color-accent);
+}
+
+.jamat-timed__history-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jamat-timed__history-session-row {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.jamat-timed__history-note {
+  font-family: var(--font-ui);
+  font-size: var(--fs-status);
+  color: var(--color-text-3);
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
 .jamat-timed__session-link {

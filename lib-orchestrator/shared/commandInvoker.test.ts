@@ -504,4 +504,16 @@ describe('lib-orchestrator/shared/commandInvoker', () => {
     else throw new Error(`Unknown startup outcome: ${outcome}`)
     expect(onLifetime).not.toHaveBeenCalled()
   })
+
+  it('swallows stdout/stderr socket errors on spawn failure without crashing', async () => {
+    const child = new FakeChild()
+    const running = new CommandInvoker({ spawnImpl: (() => child) as unknown as typeof spawn, platform: 'win32' }).run({
+      command: 'svn', args: [], cwd: import.meta.dirname, env: {},
+    })
+    await vi.waitFor(() => expect(child.listenerCount('error')).toBeGreaterThan(0))
+    child.stdout.emit('error', Object.assign(new Error('read ENOTCONN'), { code: 'ENOTCONN' }))
+    child.stderr.emit('error', Object.assign(new Error('read ENOTCONN'), { code: 'ENOTCONN' }))
+    child.emit('error', Object.assign(new Error('spawn svn ENOENT'), { code: 'ENOENT' }))
+    expect(await running).toMatchObject({ code: -1, failure: 'command-missing' })
+  })
 })

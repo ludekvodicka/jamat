@@ -1,12 +1,12 @@
 import { XMLParser } from 'fast-xml-parser'
-import { SvnSetupDirectory } from './svnSetupDirectory'
+import { SvnBackupRefusalError, SvnSetupDirectory, type SetupExcluded, type SvnSetupDirectoryOptions } from './svnSetupDirectory'
 import { SvnNodeContent } from './svnNodeContent'
 import { JsonShape } from '../shared/jsonShape'
 import { createHash } from 'node:crypto'
 import { setTimeout } from 'node:timers/promises'
 import { constants, existsSync } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
-import { dirname, join, relative, resolve } from 'node:path'
+import { basename, dirname, join, relative, resolve } from 'node:path'
 
 import type { CommandOutcome, CommandRunner } from '../shared/commandInvoker.types'
 import { ErrnoCode } from '../shared/errnoCode'
@@ -17,6 +17,7 @@ import { ProductGroup } from '../shared/productGroup'
 import { Slug } from '../shared/slug'
 import { type TreeRemovalListener, type TreeRemove, TreeRemoval } from '../shared/treeRemoval'
 import type {
+  SvnBackupRefusal,
   SvnBehindRoot,
   SvnBounds,
   SvnCheckout,
@@ -29,6 +30,7 @@ import type {
   SvnCommitHistory,
   SvnLoggedRow,
   SvnLandingPath,
+  SvnLandingLeftover,
   SvnLandingLocal,
   SvnLandingProof,
   SvnLandingReceipt,
@@ -54,6 +56,7 @@ import { SvnWorktreeEvidence } from './svnWorktreeEvidence'
 import { SvnUpdateTargets } from './svnUpdateTargets'
 import { SvnAssemblyReader, type SvnAssembly } from './svnAssembly'
 import type { SvnAssemblyExecutor } from './svnAssemblyExecutor'
+import { SvnWcDb } from './svnWcDb'
 import { SvnWcStamp } from './svnWcStamp'
 
 /** The properties of one conflicted parent and its children, by name; each value by property name. */
@@ -88,6 +91,8 @@ export class SvnWorktreeManager {
   /** Files a folder's content hash reads; past it the folder hashes what it read. */
   private static readonly folderFilesMaxConst = 2_000
   static readonly worktreesDirConst = '.worktrees'
+  /** Maximum uncommitted paths named verbatim in `previewStart`; excess is counted in `uncommittedMore`. */
+  static readonly previewUncommittedMaxConst = 10
   private static readonly asideSuffixConst = '.deleting'
   private static readonly renameAttemptsConst = 6
   private static readonly renameDelayMillisecondsConst = 500
@@ -100,6 +105,10 @@ export class SvnWorktreeManager {
   private readonly svn: CommandRunner
   private readonly removeTree: TreeRemove
   private readonly assemblyReader: SvnAssemblyExecutor
+  /** Backup exclude patterns, read at every use so a saved setting applies to the next backup or hash. */
+  private readonly backupExcludes: () => readonly string[]
+  /** Backup limit and copy-failure test seams (D22, S12), read at every use. */
+  private readonly backupOptions: () => SvnSetupDirectoryOptions
   /** Creates under way per owner: `.worktrees` stays while one runs, or its reservation loses its parent. */
   private readonly creating = new Map<string, number>()
   /** The removal of an empty `.worktrees` per owner, which a create waits out before it makes the directory. */
@@ -109,15 +118,23 @@ export class SvnWorktreeManager {
   /** `svn log -v` of one revision, which never changes. */
   private readonly landingLogs = new Map<string, string>()
 
-  constructor(svn: CommandRunner, removeTree: TreeRemove = TreeRemoval.node, assemblyReader: SvnAssemblyExecutor = new SvnAssemblyReader(svn)) {
+  constructor(svn: CommandRunner, removeTree: TreeRemove = TreeRemoval.node, assemblyReader: SvnAssemblyExecutor = new SvnAssemblyReader(svn),
+    backupExcludes: () => readonly string[] = () => [], backupOptions: () => SvnSetupDirectoryOptions = () => ({})) {
     this.svn = svn
     this.assemblyReader = assemblyReader
+    this.backupExcludes = backupExcludes
+    this.backupOptions = backupOptions
     this.updateTargets = new SvnUpdateTargets(svn)
     this.removeTree = removeTree
   }
 
   async assembly(root: string, freshness = false, progress?: (mount: string, files: number) => void): Promise<SvnResult<SvnAssembly>> {
     return this.attempt(() => this.assemblyReader.read(root, freshness, progress))
+  }
+
+  /** Whether a worktree-relative path is excluded from backups and unpublished-files checks (D18). */
+  isBackupExcluded(path: string): boolean {
+    return SvnSetupDirectory.excludes(this.backupExcludes(), path)
   }
 
   /**
@@ -219,6 +236,32 @@ export class SvnWorktreeManager {
   }
 
   /**
+   * Read-only start preview for an SVN owner: HEAD revision (falling back to working-copy revision
+   * when unreachable), capped list of uncommitted owner files that stay in the main copy, and the
+   * bounded `.svn/wc.db` checkout byte estimate (WS-CRT-16, WS-CRT-17, V28).
+   */
+  async previewStart(
+    ownerDir: string,
+    options: { uncommittedLimit?: number; budgetMs?: number } = {},
+  ): Promise<SvnResult<{ revision: number; uncommitted: string[]; uncommittedMore: number; checkoutBytes: number | null }>> {
+    const info = await this.infoOf(ownerDir, '.')
+    if (!info.ok) return info
+    const [head, status, checkoutBytes] = await Promise.all([
+      SvnWorktreeEvidence.takesArgument(info.value.url) ? this.infoOf(ownerDir, info.value.url) : Promise.resolve(info),
+      this.status(ownerDir),
+      SvnWcDb.checkoutBytes(ownerDir, { budgetMs: options.budgetMs }),
+    ])
+    const revision = head.ok ? head.value.revision : info.value.revision
+    const rawChanged = status.ok ? status.value.changed : []
+    const ownerChanged = rawChanged.filter((path) => path !== SvnWorktreeManager.worktreesDirConst
+      && !path.startsWith(`${SvnWorktreeManager.worktreesDirConst}/`))
+    const limit = options.uncommittedLimit ?? SvnWorktreeManager.previewUncommittedMaxConst
+    const uncommitted = ownerChanged.slice(0, limit)
+    const uncommittedMore = Math.max(0, ownerChanged.length - uncommitted.length)
+    return { ok: true, value: { revision, uncommitted, uncommittedMore, checkoutBytes } }
+  }
+
+  /**
    * Whether `dir` lies in an SVN working copy. An unversioned or missing directory inside one does
    * too: `ownerProblem` then names what is wrong with it. Without svn there is no answer.
    */
@@ -260,7 +303,11 @@ export class SvnWorktreeManager {
       const reserved = await this.reserveNow(input.ownerDir, input.folder)
       if (!reserved.ok) return reserved
       const { worktreePath, url, baseRevision } = reserved.value
-      const checkout = await this.run(worktreePath, SvnWorktreeManager.checkoutArgsOf(url, baseRevision, 'quiet'))
+      // Win32 CreateProcessW rejects lpCurrentDirectory >= 260 chars even with LongPathsEnabled;
+      // check out from the shorter parent `.worktrees` directory when the worktree path exceeds it.
+      const checkout = process.platform === 'win32' && worktreePath.length >= 260 && dirname(worktreePath).length < 260
+        ? await this.run(dirname(worktreePath), ['checkout', '-q', '--', `${url}@${baseRevision}`, basename(worktreePath)])
+        : await this.run(worktreePath, SvnWorktreeManager.checkoutArgsOf(url, baseRevision, 'quiet'))
       if (checkout.ok) return reserved
       const purge = await this.removeTree(worktreePath).then(() => null, (error: unknown) => ErrorText.of(error))
       if (purge !== null || existsSync(worktreePath))
@@ -382,6 +429,10 @@ export class SvnWorktreeManager {
       return { ok: false, code: 'refused', detail: `The owner ${ownerDir} checks out ${owner.value.url}, not ${url}` }
     if (!existsSync(join(worktreePath, '.svn')))
       return { ok: false, code: 'refused', detail: `${worktreePath} is no SVN checkout` }
+    const worktree = await this.infoOf(worktreePath, '.')
+    if (!worktree.ok) return worktree
+    if (worktree.value.url !== url)
+      return { ok: false, code: 'refused', detail: `The worktree checks out ${worktree.value.url}, not ${url}` }
     const identity = await this.identityProblem(location)
     if (identity !== null) return { ok: false, code: 'refused', detail: identity }
     return { ok: true, value: undefined }
@@ -581,6 +632,7 @@ export class SvnWorktreeManager {
       const proved = new Set<string>()
       const excluded = new Map<string, string[]>()
       const content: Record<string, string> = {}
+      const patterns = this.backupExcludes()
       for (const path of paths) {
         const boundaries: string[] = []
         excluded.set(path, boundaries)
@@ -597,7 +649,7 @@ export class SvnWorktreeManager {
           if (PathCompare.normalized(mount) !== PathCompare.normalized(target))
             boundaries.push(relative(worktreePath, mount).replace(/\\/g, '/'))
           return true
-        })
+        }, SvnSetupDirectory.excludedBelow(patterns, path))
       }
       const properties = new Map<string, Map<string, string>>()
       for (const targets of SvnWorktreeManager.landingBatches(worktreePath, paths)) {
@@ -788,11 +840,26 @@ export class SvnWorktreeManager {
         if (required.length === 0 || receiptPaths?.some((path) => !required.some((row) => covers(row, path))))
           throw new SvnRunFailure('refused', `r${receipt.revision} does not prove every landed path`)
         for (const row of required) {
-          const mapped = roots.filter(({ info }) => info.repository === receipt.repository
-            && (row.repositoryPath === info.base || row.repositoryPath.startsWith(`${info.base}/`)))
-            .map(({ root, info }) => ({ root, path: row.repositoryPath === info.base ? '.' : row.repositoryPath.slice(info.base.length + 1) }))
-            .filter(({ root, path }) => !roots.some((other) => other.root !== root && PathCompare.isInside(root, other.root)
-              && PathCompare.isInside(other.root, resolve(root, path))))
+          const mapRepoPath = (repoPath: string, root: string, info: SvnInfoEntry): string | null => {
+            if (info.repository !== receipt.repository) return null
+            let rel: string
+            if (repoPath === info.base) rel = '.'
+            else if (repoPath.startsWith(`${info.base}/`)) rel = repoPath.slice(info.base.length + 1)
+            else return null
+            if (roots.some((other) => other.root !== root && PathCompare.isInside(root, other.root)
+              && PathCompare.isInside(other.root, resolve(root, rel)))) return null
+            return rel
+          }
+          const copyFromRepoPath = row.copyFromPath === undefined ? undefined : (row.copyFromPath === '/' ? '' : row.copyFromPath)
+          const mapped = roots.flatMap(({ root, info }) => {
+            const rel = mapRepoPath(row.repositoryPath, root, info)
+            if (rel === null) return []
+            const copyFrom = copyFromRepoPath === undefined ? undefined : {
+              repositoryPath: copyFromRepoPath,
+              path: mapRepoPath(copyFromRepoPath, root, info),
+            }
+            return [{ root, path: rel, ...copyFrom === undefined ? {} : { copyFrom } }]
+          })
           if (mapped.length === 0) paths.push({ ...row, path: row.repositoryPath, repository: receipt.repository, root: null })
           else paths.push(...mapped.map((location) => ({ ...row, ...location, repository: receipt.repository })))
         }
@@ -801,11 +868,57 @@ export class SvnWorktreeManager {
     })
   }
 
-  async landingProof(main: string, landed: readonly SvnLandingReceipt[]): Promise<SvnResult<SvnLandingProof>> {
+  async landingProof(
+    main: string,
+    landed: readonly SvnLandingReceipt[],
+    options?: { keptMine?: readonly string[] },
+  ): Promise<SvnResult<SvnLandingProof>> {
     return this.attempt(async () => {
       const paths = SvnWorktreeManager.must(await this.landingPaths(main, landed))
-      const statuses = new Map<string, { items: SvnVerboseItem[]; conflicts: Set<string>; missing: Set<string> }>()
+      const patterns = this.backupExcludes()
+      const statuses = new Map<string, { items: SvnVerboseItem[]; conflicts: Set<string>; switched: Set<string>; missing: Set<string>; locked: boolean }>()
       const locations = new Map<string, Map<string, SvnInfoEntry>>()
+      let pinnedMounts: Map<string, { carrier: string; pinned: number }> | null = null
+      const ownerPinCache = new Map<string, boolean>()
+      const readPinnedMounts = async (): Promise<Map<string, { carrier: string; pinned: number }>> => {
+        if (pinnedMounts !== null) return pinnedMounts
+        const read = await this.run(main, ['propget', 'svn:externals', '-R', '--xml', '--', '.'])
+        pinnedMounts = read.ok ? SvnWorktreeEvidence.pinnedExternalRevisions(read.value.stdout, main) : new Map()
+        return pinnedMounts
+      }
+      const ownerSetPin = async (mount: string, carrier: string, pinned: number): Promise<boolean> => {
+        const key = `${mount}\t${pinned}`
+        const cached = ownerPinCache.get(key)
+        if (cached !== undefined) return cached
+        const mainRoots = await this.landingRootsOf(main)
+        const mainInfo = mainRoots[0]?.info
+        if (mainInfo === undefined) { ownerPinCache.set(key, false); return false }
+        const ownerReceipts = landed.filter((receipt) => receipt.repository === mainInfo.repository)
+        if (ownerReceipts.length === 0) { ownerPinCache.set(key, false); return false }
+        const carrierRel = SvnWorktreeEvidence.relativeTo(main, carrier)
+        const carrierRead = carrierRel === '.' ? { ok: true as const, value: mainInfo } : await this.infoOf(main, carrierRel)
+        if (!carrierRead.ok) { ownerPinCache.set(key, false); return false }
+        const carrierInfo = carrierRead.value
+        for (const receipt of ownerReceipts) {
+          const read = await this.run(main, ['propget', 'svn:externals', '-r', String(receipt.revision), '--', `${carrierInfo.url}@${receipt.revision}`])
+          if (!read.ok) continue
+          try {
+            const defs = SvnExternalDefinitions.parse(carrier, read.value.stdout)
+            if (defs.some((def) => {
+              const raw = def.revision ?? SvnExternalDefinitions.peg(def.url)
+              return SvnWorktreeEvidence.relativeTo(main, def.path) === mount && raw !== undefined && /^\d+$/.test(raw) && Number(raw) === pinned
+            })) {
+              ownerPinCache.set(key, true)
+              return true
+            }
+          } catch {
+            continue
+          }
+        }
+        ownerPinCache.set(key, false)
+        return false
+      }
+      let removableLeftover: SvnLandingLeftover | undefined
       for (const path of paths) {
         if (path.root === null) return { holds: false, reason: `${path.repositoryPath} has no matching working-copy URL` }
         const absolute = resolve(path.root, path.path)
@@ -814,16 +927,46 @@ export class SvnWorktreeManager {
         let status = statuses.get(path.root)
         if (status === undefined) {
           const targets = paths.filter((entry) => entry.root === path.root).map((entry) => entry.path)
-          status = { ...await this.landingStatus(path.root, targets), missing: await PathPresence.missing(path.root, targets) }
+          status = { ...await this.landingStatus(path.root, targets), missing: await PathPresence.missing(path.root, targets), locked: SvnWcDb.hasPendingWork(path.root) }
           statuses.set(path.root, status)
         }
-        const { items, conflicts, missing } = status
+        if (status.locked) return { holds: false, reason: `${path.root} is locked by an unfinished SVN update` }
+        const { items, conflicts, switched, missing } = status
         const row = items.find((item) => item.path === path.path)
         const shown = relative(main, absolute).replace(/\\/g, '/')
         if (conflicts.has(path.path)) return { holds: false, reason: `${path.path} still at r${row?.base ?? 0} (conflict)`, local: { path: shown, item: 'conflicted' } }
-        if (!missing.has(path.path)) {
-          if (row === undefined || !['normal', 'modified'].includes(row.item) || !['none', 'normal', 'modified'].includes(row.props) || row.base < path.revision)
-            return { holds: false, reason: `${path.path} still at r${row?.base ?? 0} (${row?.item ?? 'unproved'})`, ...SvnWorktreeManager.localOf(shown, row?.item) }
+        if (switched.has(path.path)) return { holds: false, reason: `${shown} is switched in the main copy`, sparse: shown }
+        let requiredRevision = path.revision
+        let olderPin: { mount: string; pinned: number } | null = null
+        const present = !missing.has(path.path)
+        const leftover = present && path.action === 'D' && (row?.item === 'unversioned' || row?.item === 'ignored')
+        const needsExternalPinCheck = PathCompare.comparable(path.root) !== PathCompare.comparable(main)
+          && ((present && !leftover && (row === undefined || row.base < path.revision)) || (!present && path.action !== 'D'))
+        if (needsExternalPinCheck) {
+          const mount = SvnWorktreeEvidence.relativeTo(main, path.root)
+          const pin = (await readPinnedMounts()).get(mount)
+          if (pin !== undefined && pin.pinned < path.revision) {
+            if (await ownerSetPin(mount, pin.carrier, pin.pinned)) requiredRevision = pin.pinned
+            else olderPin = { mount, pinned: pin.pinned }
+          }
+        }
+        const blocker = leftover ? await SvnWorktreeManager.firstBlocker(absolute, SvnSetupDirectory.excludedBelow(patterns, path.path)) : null
+        if (present && !(leftover && blocker === null)) {
+          if (olderPin !== null && (row === undefined || row.base < path.revision))
+            return {
+              holds: false,
+              reason: `${olderPin.mount} is pinned at r${olderPin.pinned} in the main copy (published r${path.revision})`,
+              pin: { mount: olderPin.mount, pinned: olderPin.pinned, published: path.revision },
+            }
+          if (row === undefined || !['normal', 'modified'].includes(row.item) || !['none', 'normal', 'modified'].includes(row.props) || row.base < requiredRevision) {
+            const shownBlocker = blocker === null ? undefined : blocker === '' ? shown : shown === '' ? blocker : `${shown}/${blocker}`
+            return {
+              holds: false,
+              reason: `${path.path} still at r${row?.base ?? 0} (${row?.item ?? 'unproved'})`,
+              ...SvnWorktreeManager.localOf(shown, row?.item, shownBlocker),
+              ...leftover && blocker !== null ? { leftover: { path: shown, removable: false } } : {},
+            }
+          }
           let entries = locations.get(path.root)
           if (entries === undefined) {
             entries = await this.landingInfo(path.root, items.filter((item) =>
@@ -834,10 +977,20 @@ export class SvnWorktreeManager {
           const info = entries.get(path.path)
           if (info === undefined) throw new SvnRunFailure('svn-failed', `svn info gave no entry for ${path.path}`)
           if (info.repository !== path.repository || info.base !== path.repositoryPath)
-            return { holds: false, reason: `${path.path} checks out a different repository path` }
+            return { holds: false, reason: `${path.path} checks out a different repository path`, sparse: shown }
           continue
         }
-        if (row !== undefined && row.item !== 'none') return { holds: false, reason: `${path.path} is locally ${row.item}`, ...SvnWorktreeManager.localOf(shown, row.item) }
+        if (!leftover && row !== undefined && row.item !== 'none') return { holds: false, reason: `${path.path} is locally ${row.item}`, ...SvnWorktreeManager.localOf(shown, row.item) }
+        if (!present && olderPin !== null && path.action !== 'D')
+          return {
+            holds: false,
+            reason: `${olderPin.mount} is pinned at r${olderPin.pinned} in the main copy (published r${path.revision})`,
+            pin: { mount: olderPin.mount, pinned: olderPin.pinned, published: path.revision },
+          }
+        if (!present && requiredRevision < path.revision && path.action !== 'D') {
+          const mountInfo = await this.infoOf(path.root, '.')
+          if (mountInfo.ok && mountInfo.value.revision >= requiredRevision) continue
+        }
         let parent = dirname(absolute)
         let info: SvnInfoEntry | null = null
         while (PathCompare.isInside(path.root, parent)) {
@@ -847,25 +1000,178 @@ export class SvnWorktreeManager {
           if (parent === path.root) break
           parent = dirname(parent)
         }
-        if (info === null || info.repository !== path.repository || info.revision < path.revision)
+        if (!present && !leftover) {
+          const relFromParent = relative(parent, absolute).replace(/\\/g, '/')
+          const nested = relFromParent.includes('/')
+          if (info !== null && (info.depth === 'empty' || info.depth === 'exclude'
+            || (nested && (info.depth === 'files' || info.depth === 'immediates'))))
+            return { holds: false, reason: `${shown} is sparse in the main copy`, sparse: shown }
+          if (path.action !== 'D') {
+            const ownInfo = await this.infoOf(path.root, path.path)
+            if (ownInfo.ok && ownInfo.value.depth === 'exclude')
+              return { holds: false, reason: `${shown} is sparse in the main copy`, sparse: shown }
+          }
+        }
+        if (info === null || info.repository !== path.repository || info.revision < requiredRevision)
           return { holds: false, reason: `${path.path} has no current parent deletion proof` }
         const expected = `${info.base}/${relative(parent, absolute).replace(/\\/g, '/')}`
-        if (expected !== path.repositoryPath) return { holds: false, reason: `${path.path} has a different parent URL` }
-        const history = SvnWorktreeManager.must(await this.run(path.root, ['log', '-v', '--xml', '-r', `${path.revision}:${info.revision}`, '--', path.repository]))
+        if (expected !== path.repositoryPath) return { holds: false, reason: `${shown} is switched in the main copy`, sparse: shown }
+        const history = SvnWorktreeManager.must(await this.run(path.root, ['log', '-v', '--xml', '-r', `${requiredRevision}:${info.revision}`, '--', path.repository]))
         const last = SvnWorktreeEvidence.loggedRows(history.stdout, '', '').filter((entry) => `/${entry.path}` === path.repositoryPath
           || entry.action === 'D' && path.repositoryPath.startsWith(`/${entry.path}/`)).sort((left, right) => right.revision - left.revision)[0]
         if (last?.action !== 'D') return { holds: false, reason: `${path.path} is absent without a repository deletion proof` }
+        if (leftover && blocker === null) removableLeftover ??= { path: shown, removable: true }
       }
-      return { holds: true }
+      const landedSet = new Set(paths.flatMap((entry) => entry.root === null ? [] : [relative(main, resolve(entry.root, entry.path)).replace(/\\/g, '/'), entry.path]))
+      const keptMine = (options?.keptMine ?? [])
+        .map((entry) => entry.replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
+        .filter((entry, index, list) => entry.length > 0 && list.indexOf(entry) === index && landedSet.has(entry))
+      return {
+        holds: true,
+        ...keptMine.length === 0 ? {} : { keptMine },
+        ...removableLeftover === undefined ? {} : { leftover: removableLeftover },
+      }
     })
   }
 
+  /** Pinned external mounts under `root` (`-r N` or `@N`), keyed by comparable absolute mount path. */
+  async pinnedExternalRevisions(root: string): Promise<Map<string, number>> {
+    const read = await this.run(root, ['propget', 'svn:externals', '-R', '--xml', '--', '.'])
+    if (!read.ok) return new Map()
+    const parsed = SvnWorktreeEvidence.pinnedExternalRevisions(read.value.stdout, root)
+    const result = new Map<string, number>()
+    for (const [mount, info] of parsed) result.set(PathCompare.comparable(resolve(root, mount)), info.pinned)
+    return result
+  }
+
+  /**
+   * The first entry of the node at `local` (below `main`) that blocks a landing, or null when it
+   * holds none or is gone. Disk only; fails safe with `local` until a proof recorded the roots.
+   */
+  async leftoverBlocker(main: string, local: string): Promise<string | null> {
+    const normalized = local.replace(/\\/g, '/')
+    const known = this.landingRoots.get(PathCompare.comparable(main))
+    if (known === undefined) return normalized
+    const absolute = resolve(main, normalized)
+    if (!PathCompare.isInside(main, absolute)) return normalized
+    const roots = known.roots
+    const entry = roots.find((candidate) => PathCompare.isInside(candidate.root, absolute)
+      && !roots.some((other) => other.root !== candidate.root && PathCompare.isInside(candidate.root, other.root)
+        && PathCompare.isInside(other.root, absolute)))
+    if (entry === undefined) return normalized
+    const base = relative(entry.root, absolute).replace(/\\/g, '/') || '.'
+    const blocker = await SvnWorktreeManager.firstBlocker(absolute, SvnSetupDirectory.excludedBelow(this.backupExcludes(), base))
+    if (blocker === null) return null
+    const shown = relative(main, absolute).replace(/\\/g, '/')
+    return blocker === '' ? shown : shown === '' ? blocker : `${shown}/${blocker}`
+  }
+
+  /**
+   * Deletes an excluded-only leftover of a deleted landed path inside `main` after confirming it
+   * is listed in `confirm`, belongs to `landed` with `action === 'D'`, is unversioned/ignored,
+   * still passes `leftoverBlocker === null` at press time, and crosses no symlink or junction (D23, S13).
+   */
+  async deleteLeftover(
+    main: string,
+    landed: readonly SvnLandingReceipt[],
+    localPath: string,
+    confirm: readonly string[],
+  ): Promise<SvnResult<{ deleted: string }>> {
+    return this.attempt(async () => {
+      const normalized = localPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      if (normalized === '' || normalized === '.' || normalized.split('/').some((part) => part === '..'))
+        throw new SvnRunFailure('refused', `Invalid leftover path: ${localPath}`)
+      const confirmed = confirm.some((entry) => entry.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '').toLowerCase() === normalized.toLowerCase())
+      if (!confirmed)
+        throw new SvnRunFailure('refused', `Confirmation did not include ${normalized}`)
+      const absolute = resolve(main, normalized)
+      if (!PathCompare.isInside(main, absolute) || PathCompare.comparable(absolute) === PathCompare.comparable(main))
+        throw new SvnRunFailure('refused', `${normalized} is outside the main copy`)
+      const pathsRead = await this.landingPaths(main, landed)
+      if (!pathsRead.ok) throw new SvnRunFailure(pathsRead.code, pathsRead.detail)
+      const deletedEntry = pathsRead.value.find((entry) =>
+        entry.root !== null
+        && entry.action === 'D'
+        && PathCompare.comparable(resolve(entry.root, entry.path)) === PathCompare.comparable(absolute))
+      if (deletedEntry === undefined || deletedEntry.root === null)
+        throw new SvnRunFailure('refused', `${normalized} is not a deleted path of the landed revisions`)
+      // Check no ancestor between main and absolute is a symlink or junction.
+      let walk = dirname(absolute)
+      while (PathCompare.isInside(main, walk) && PathCompare.comparable(walk) !== PathCompare.comparable(main)) {
+        const ancestor = await lstat(walk).catch((error: unknown) => ErrnoCode.of(error) === 'ENOENT' ? null : 'unreadable' as const)
+        if (ancestor === 'unreadable' || ancestor?.isSymbolicLink())
+          throw new SvnRunFailure('refused', `${normalized} crosses a linked or unreadable ancestor`)
+        walk = dirname(walk)
+      }
+      const { items, conflicts } = await this.landingStatus(deletedEntry.root, [deletedEntry.path])
+      if (conflicts.has(deletedEntry.path))
+        throw new SvnRunFailure('refused', `${normalized} is in conflict`)
+      const row = items.find((item) => item.path === deletedEntry.path)
+      if (row !== undefined && row.item !== 'unversioned' && row.item !== 'ignored' && row.item !== 'none')
+        throw new SvnRunFailure('refused', `${normalized} is tracked in SVN (${row.item})`)
+      const blocker = await this.leftoverBlocker(main, normalized)
+      if (blocker !== null)
+        throw new SvnRunFailure('refused', `${normalized} cannot be deleted because it holds ${blocker}, which no backup exclude covers`)
+      await SvnWorktreeManager.removeTreeNoFollow(absolute)
+      return { deleted: normalized }
+    })
+  }
+
+  /** Recursively removes `target` without ever following a symlink or Windows junction. */
+  private static async removeTreeNoFollow(target: string): Promise<void> {
+    const info = await lstat(target).catch((error: unknown) => ErrnoCode.of(error) === 'ENOENT' ? null : Promise.reject(error))
+    if (info === null) return
+    if (info.isSymbolicLink()) {
+      try {
+        await unlink(target)
+      } catch (error: unknown) {
+        const code = ErrnoCode.of(error)
+        if (code === 'EPERM' || code === 'EISDIR') await rmdir(target)
+        else throw error
+      }
+      return
+    }
+    if (!info.isDirectory()) {
+      await unlink(target)
+      return
+    }
+    const entries = await readdir(target)
+    for (const name of entries) await SvnWorktreeManager.removeTreeNoFollow(join(target, name))
+    await rmdir(target)
+  }
+
+  /**
+   * First entry of `node` that `excluded` does not cover, or null when only excluded subtrees and
+   * empty directories remain. `''` names `node` itself; a `/` relative path names an entry inside it.
+   */
+  private static async firstBlocker(node: string, excluded: SetupExcluded): Promise<string | null> {
+    const visit = async (inner: string): Promise<string | null> => {
+      if (excluded(inner)) return null
+      const target = join(node, inner)
+      const info = await lstat(target).catch((error: unknown) => ErrnoCode.of(error) === 'ENOENT' ? null : 'unreadable' as const)
+      if (info === null) return null
+      // Files, symlinks (including Windows junctions) and unreadable entries block without descending.
+      if (info === 'unreadable' || !info.isDirectory()) return inner
+      const names = await readdir(target).catch((error: unknown) => ErrnoCode.of(error) === 'ENOENT' ? null : 'unreadable' as const)
+      if (names === null) return null
+      if (names === 'unreadable') return inner
+      for (const name of names.sort()) {
+        const found = await visit(inner === '' ? name : `${inner}/${name}`)
+        if (found !== null) return found
+      }
+      return null
+    }
+    return visit('')
+  }
+
   /** The person's state of a landed path that an update leaves as it is; an update restores a missing or incomplete node. */
-  private static localOf(path: string, item: SvnWcItem | undefined): { local?: SvnLandingLocal } {
+  private static localOf(path: string, item: SvnWcItem | undefined, blocker?: string): { local?: SvnLandingLocal } {
     switch (item) {
       case undefined: case 'normal': case 'modified': case 'none': case 'missing': case 'incomplete': return {}
-      case 'added': case 'conflicted': case 'deleted': case 'external': case 'ignored': case 'merged':
-      case 'obstructed': case 'replaced': case 'unversioned': return { local: { path, item: item satisfies SvnLocalItem } }
+      case 'ignored': case 'unversioned':
+        return { local: { path, item: item satisfies SvnLocalItem, ...blocker === undefined ? {} : { blocker } } }
+      case 'added': case 'conflicted': case 'deleted': case 'external': case 'merged':
+      case 'obstructed': case 'replaced': return { local: { path, item: item satisfies SvnLocalItem } }
       default: throw new Error(`Unknown working-copy item: ${JSON.stringify(item satisfies never)}`)
     }
   }
@@ -893,16 +1199,19 @@ export class SvnWorktreeManager {
     return batches
   }
 
-  private async landingStatus(root: string, paths: readonly string[]): Promise<{ items: SvnVerboseItem[]; conflicts: Set<string> }> {
+  private async landingStatus(root: string, paths: readonly string[]): Promise<{ items: SvnVerboseItem[]; conflicts: Set<string>; switched: Set<string> }> {
     const items: SvnVerboseItem[] = []
     const conflicts = new Set<string>()
+    const switched = new Set<string>()
     for (const targets of SvnWorktreeManager.landingBatches(root, paths)) {
       const status = SvnWorktreeManager.must(await this.run(root, ['status', '--xml', '--verbose', '--depth', 'empty', '--', ...targets]))
       items.push(...SvnWorktreeEvidence.statusVerboseRows(status.stdout, root))
       for (const row of SvnWorktreeEvidence.statusRows(status.stdout, root))
         if (row.conflict) conflicts.add(row.path)
+      for (const path of SvnWorktreeEvidence.switchedPaths(status.stdout, root))
+        switched.add(path)
     }
-    return { items, conflicts }
+    return { items, conflicts, switched }
   }
 
   /**
@@ -944,31 +1253,68 @@ export class SvnWorktreeManager {
     return entries
   }
 
-  async saveLocalPaths(root: string, paths: readonly string[], savedDirectory: string): Promise<SvnResult<string>> {
-    return this.attempt(async () => {
+  async saveLocalPaths(root: string, paths: readonly string[], savedDirectory: string, options?: SvnSetupDirectoryOptions): Promise<SvnResult<string, SvnBackupRefusal>> {
+    const effective: SvnSetupDirectoryOptions = { ...this.backupOptions(), ...options }
+    const limit = effective.maximumBytes ?? SvnSetupDirectory.maximumBytes
+    const copy = effective.copy ?? ((from: string, to: string) => copyFile(from, to, constants.COPYFILE_EXCL))
+    const excludes = this.backupExcludes()
+    try {
       await mkdir(savedDirectory, { recursive: true })
       const folder = await mkdtemp(join(savedDirectory, 'overlap-'))
       for (const path of [...new Set(paths)]) {
+        const rel = path.replace(/\\/g, '/')
+        if (SvnSetupDirectory.excludes(excludes, rel)) continue
         const file = resolve(root, path)
         if (!PathCompare.isInside(root, file) || !SvnWorktreeEvidence.takesArgument(path)) throw new SvnRunFailure('refused', `Cannot save ${path}`)
         for (let parent = dirname(file); PathCompare.isInside(root, parent); parent = dirname(parent)) {
-          if ((await lstat(parent)).isSymbolicLink()) throw new SvnRunFailure('refused', `Overlap crosses a link: ${path}`)
+          if ((await lstat(parent)).isSymbolicLink()) {
+            const parentRel = relative(root, parent).replace(/\\/g, '/') || rel
+            const target = await readlink(parent).catch(() => '')
+            throw new SvnBackupRefusalError({ kind: 'link', path: parentRel, target }, `Overlap crosses a link: ${parentRel}`)
+          }
           if (PathCompare.comparable(parent) === PathCompare.comparable(root)) break
         }
         const info = await lstat(file).catch((error: unknown) => { if (ErrnoCode.of(error) === 'ENOENT') return null; throw error })
+        if (info?.isSymbolicLink()) {
+          const target = await readlink(file).catch(() => '')
+          throw new SvnBackupRefusalError({ kind: 'link', path: rel, target }, `Overlap is a link: ${rel}`)
+        }
+        const leaf = basename(file)
+        if (info?.isDirectory() && (leaf === '.svn' || leaf === '.git' || leaf === '.checkpoints'))
+          throw new SvnBackupRefusalError({ kind: 'metadata', path: rel }, `Overlap is repository metadata: ${rel}`)
         const saved = await mkdtemp(join(folder, 'path-'))
         const properties = await this.run(root, ['proplist', '--xml', '--verbose', '--depth', 'empty', '--', `${path}@`])
         if (!properties.ok && !/W200005|W155010|E200009/.test(properties.detail)) throw new SvnRunFailure(properties.code, properties.detail)
         const status = SvnWorktreeManager.must(await this.run(root, ['status', '--xml', '--verbose', '--depth', 'empty', '--', `${path}@`]))
-        const link = info?.isSymbolicLink() ? await readlink(file) : undefined
         const row = SvnWorktreeEvidence.statusVerboseRows(status.stdout, root).find((entry) => entry.path === path)
-        if (info?.isDirectory() && (row?.item === 'added' || row?.item === 'replaced' || row?.item === 'unversioned')) await SvnSetupDirectory.save(file, saved)
-        else if (info?.isFile() && link === undefined) await copyFile(file, join(saved, 'working'), constants.COPYFILE_EXCL)
-        await writeFile(join(saved, 'state.json'), JSON.stringify({ root, path, missing: info === null, link,
+        if (info?.isDirectory() && (row?.item === 'added' || row?.item === 'replaced' || row?.item === 'unversioned'))
+          await SvnSetupDirectory.save(file, saved, SvnSetupDirectory.excludedBelow(excludes, rel), { ...effective, basePath: rel })
+        else if (info?.isFile()) {
+          if (info.size > limit)
+            throw new SvnBackupRefusalError({ kind: 'over-limit', path: rel, bytes: info.size, limit }, SvnSetupDirectory.tooLarge(rel, limit))
+          const beforeHash = createHash('sha256').update(await readFile(file)).digest('hex')
+          const destination = join(saved, 'working')
+          try {
+            await copy(file, destination)
+          } catch (error) {
+            const code = ErrnoCode.of(error) ?? 'EIO'
+            throw new SvnBackupRefusalError({ kind: 'copy-failed', path: rel, code }, `Backup copy failed for ${rel} (${code})`)
+          }
+          const copiedHash = createHash('sha256').update(await readFile(destination)).digest('hex')
+          const afterHash = createHash('sha256').update(await readFile(file)).digest('hex')
+          if (copiedHash !== beforeHash || afterHash !== beforeHash)
+            throw new SvnBackupRefusalError({ kind: 'changing', path: rel }, `File changed during backup copy: ${rel}`)
+        }
+        await writeFile(join(saved, 'state.json'), JSON.stringify({ root, path: rel, missing: info === null,
           properties: properties.ok ? properties.value.stdout : null, status: status.stdout }), { flag: 'wx' })
       }
-      return folder
-    })
+      return { ok: true, value: folder }
+    } catch (error) {
+      if (error instanceof SvnBackupRefusalError)
+        return { ok: false, code: error.refusal.kind === 'copy-failed' ? 'io-failed' : 'refused', detail: error.message, refusal: error.refusal }
+      if (error instanceof SvnRunFailure) return { ok: false, code: error.code, detail: error.message }
+      return { ok: false, code: 'io-failed', detail: ErrorText.of(error) }
+    }
   }
 
   async revertSetup(worktreePath: string, paths: readonly string[], baseline: Readonly<Record<string, string>>, savedDirectory: string): Promise<SvnResult<void>> {
@@ -1045,10 +1391,11 @@ export class SvnWorktreeManager {
           if (baseline[path]?.startsWith('node:')) continue
           const current = SvnWorktreeManager.must(await this.commitHashes(worktreePath, [path]))
           if (current[path] !== baseline[path]) continue
-          const copied = await SvnSetupDirectory.save(file, saved)
+          const excluded = SvnSetupDirectory.excludedBelow(this.backupExcludes(), path)
+          const copied = await SvnSetupDirectory.save(file, saved, excluded)
           const checked = SvnWorktreeManager.must(await this.commitHashes(worktreePath, [path]))
           if (checked[path] !== baseline[path]) continue
-          await SvnSetupDirectory.remove(file, copied)
+          await SvnSetupDirectory.remove(file, copied, excluded)
         }
         else if (item === 'added') {
           if ((await readdir(file)).length !== 0) continue
@@ -1073,8 +1420,9 @@ export class SvnWorktreeManager {
     catch (error) { return { ok: false, code: 'svn-failed', detail: ErrorText.of(error) } }
   }
 
+  /** `excluded` (complete hashes only) leaves out a subtree by its path relative to `path`, as if it were absent. */
   private static async contentHashOf(path: string, complete = false, rootMetadata = false,
-    external?: (folder: string) => Promise<boolean>): Promise<string> {
+    external?: (folder: string) => Promise<boolean>, excluded?: SetupExcluded): Promise<string> {
     const info = await lstat(path).catch((error: unknown) => { if (!complete || ErrnoCode.of(error) === 'ENOENT') return null; throw error })
     if (info === null) return 'missing'
     if (complete && info.isSymbolicLink()) throw new Error(`Cannot prove a setup link: ${path}`)
@@ -1083,6 +1431,7 @@ export class SvnWorktreeManager {
     let files = 0
     let bytes = 0
     const walk = async (folder: string, prefix: string): Promise<void> => {
+      if (complete && excluded?.(prefix)) return
       const entries = await readdir(folder, { withFileTypes: true })
       if (complete && entries.some((entry) => entry.name === '.svn') && !(rootMetadata && prefix === '')) {
         if (await external?.(folder)) {
@@ -1100,6 +1449,7 @@ export class SvnWorktreeManager {
           continue
         }
         const full = join(folder, entry.name)
+        if (complete && excluded?.(`${prefix}${entry.name}`)) continue
         if (complete && entry.isSymbolicLink()) throw new Error(`Cannot prove a directory containing a link: ${full}`)
         if (complete && entry.isDirectory()) hash.update(`directory:${prefix}${entry.name}\n`)
         if (entry.isDirectory()) await walk(full, `${prefix}${entry.name}/`)
@@ -1107,7 +1457,7 @@ export class SvnWorktreeManager {
           files += 1
           if (complete) {
             bytes += (await lstat(full)).size
-            if (bytes > SvnSetupDirectory.maximumBytes) throw new Error('Setup preservation exceeds 500 MB')
+            if (bytes > SvnSetupDirectory.maximumBytes) throw new Error(SvnSetupDirectory.tooLarge(path))
           }
           hash.update(`${prefix}${entry.name}\n`).update(await readFile(full)).update('\n')
         }
@@ -1123,6 +1473,23 @@ export class SvnWorktreeManager {
     return this.attempt(async () => {
       const log = SvnWorktreeManager.must(await this.run(worktreePath, ['log', '--xml', '-r', `${from}:${to}`, '--', '.']))
       return SvnWorktreeEvidence.logEntries(log.stdout)
+    })
+  }
+
+  /** Revisions committed on `root`'s URL strictly above `checkoutBase`, with their changed paths (WS-SYN-14). */
+  async logEntriesSince(root: string, checkoutBase: number): Promise<SvnResult<{ repository: string; entries: SvnLogEntry[]; rows: SvnLoggedRow[] }>> {
+    return this.attempt(async () => {
+      const info = SvnWorktreeManager.must(await this.infoOf(root, '.'))
+      const head = SvnWorktreeManager.must(await this.headRevisionOf(root))
+      if (head <= checkoutBase) return { repository: info.repository, entries: [], rows: [] }
+      if (!SvnWorktreeEvidence.takesArgument(info.url))
+        throw new SvnRunFailure('refused', `svn cannot take the URL ${info.url} as an argument`)
+      const log = SvnWorktreeManager.must(await this.run(root, ['log', '-v', '--xml', '-r', `${checkoutBase + 1}:${head}`, '--', info.url]))
+      return {
+        repository: info.repository,
+        entries: SvnWorktreeEvidence.logEntries(log.stdout),
+        rows: SvnWorktreeEvidence.loggedRows(log.stdout, info.base, ''),
+      }
     })
   }
 
@@ -1246,6 +1613,19 @@ export class SvnWorktreeManager {
     return revision === null ? { ok: false, code: 'svn-failed', detail: 'svn info returned no HEAD revision' } : { ok: true, value: revision }
   }
 
+  /** Reads the repository lock owner of `relativePath` when a commit refusal omitted it (WS-PUB-10). */
+  async lockOwnerOf(worktreePath: string, relativePath: string): Promise<string | undefined> {
+    const clean = relativePath.replace(/^\/+/, '')
+    if (clean === '') return undefined
+    const info = await this.run(worktreePath, ['info', '--xml', '-r', 'HEAD', '--', `${clean}@`])
+    if (!info.ok) return undefined
+    const parsed = JsonShape.record(new XMLParser({ ignoreAttributes: false, parseTagValue: false }).parse(info.value.stdout))
+    const entry = JsonShape.record(JsonShape.record(parsed?.info)?.entry)
+    const lock = JsonShape.record(entry?.lock)
+    const owner = typeof lock?.owner === 'string' ? lock.owner.trim() : ''
+    return owner === '' ? undefined : owner
+  }
+
   /** The BASE revision of a working copy's root. */
   async revisionOf(path: string): Promise<SvnResult<number>> {
     const info = await this.infoOf(path, '.')
@@ -1367,15 +1747,90 @@ export class SvnWorktreeManager {
     if (roots.length === 1) return { ok: true, value: roots.map((root) => ({ ...root, pinned: false })) }
     try {
       const pinned = new Set<string>()
+      const pinRevisions = new Map<string, number>()
       for (const carrier of roots.filter((root) => roots.some((other) => other.path !== root.path && PathCompare.isInside(root.path, other.path)))) {
         const properties = await this.run(carrier.path, ['propget', 'svn:externals', '-R', '--xml', '--', '.'])
         if (!properties.ok) return properties
         for (const path of SvnWorktreeEvidence.pinnedExternals(properties.value.stdout, carrier.path))
           pinned.add(relative(worktreePath, resolve(carrier.path, path)).replace(/\\/g, '/'))
+        for (const [path, info] of SvnWorktreeEvidence.pinnedExternalRevisions(properties.value.stdout, carrier.path))
+          pinRevisions.set(relative(worktreePath, resolve(carrier.path, path)).replace(/\\/g, '/'), info.pinned)
       }
-      return { ok: true, value: roots.map((root) => ({ ...root, pinned: root.own !== '' && pinned.has(root.own) })) }
+      return {
+        ok: true,
+        value: roots.map((root) => {
+          const isPinned = root.own !== '' && pinned.has(root.own)
+          const pinRevision = isPinned ? pinRevisions.get(root.own) : undefined
+          return { ...root, pinned: isPinned, ...pinRevision === undefined ? {} : { pinRevision } }
+        }),
+      }
     }
     catch (error) { return { ok: false, code: 'svn-failed', detail: ErrorText.of(error) } }
+  }
+
+  /**
+   * Saves all local edits in a pinned external mount to `savedDirectory`, then reverts tracked
+   * changes and removes unversioned/added entries inside that mount without moving the carrier pin (D29).
+   */
+  async dropExternalEdits(
+    worktreePath: string,
+    mountOwn: string,
+    savedDirectory: string,
+  ): Promise<SvnResult<{ savedDir: string; reverted: string[] }>> {
+    return this.attempt(async () => {
+      const normalizedMount = mountOwn.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+      if (normalizedMount === '' || normalizedMount === '.' || normalizedMount.split('/').includes('..'))
+        throw new SvnRunFailure('refused', `Invalid external mount path: ${mountOwn}`)
+      const roots = SvnWorktreeManager.must(await this.reviewRoots(worktreePath))
+      const mount = roots.find((candidate) => candidate.own === normalizedMount)
+      if (mount === undefined || !mount.pinned)
+        throw new SvnRunFailure('refused', `${normalizedMount} is not a pinned external in this worktree`)
+      if (mount.changed.length === 0) return { savedDir: '', reverted: [] }
+      const status = SvnWorktreeManager.must(await this.run(mount.path, ['status', '--xml', '--verbose', '--ignore-externals', '--', '.']))
+      const itemsByRel = new Map(SvnWorktreeEvidence.statusVerboseRows(status.stdout, mount.path).map((row) => [row.path, row.item]))
+      await mkdir(savedDirectory, { recursive: true })
+      const savedDir = await mkdtemp(join(savedDirectory, 'dropped-external-'))
+      const entries: Array<{ path: string; rel: string; item: string; kind: string; missing: boolean }> = []
+      const removable: Array<{ abs: string; depth: number }> = []
+      for (const row of mount.changed) {
+        const abs = resolve(worktreePath, ...row.path.split('/'))
+        if (!PathCompare.isInside(mount.path, abs))
+          throw new SvnRunFailure('refused', `External change escapes its mount: ${row.path}`)
+        const rel = relative(mount.path, abs).replace(/\\/g, '/') || '.'
+        const item = itemsByRel.get(rel) ?? (row.unversioned === true ? 'unversioned' : 'unknown')
+        const info = await lstat(abs).catch((error: unknown) => {
+          if (ErrnoCode.of(error) === 'ENOENT') return null
+          throw error
+        })
+        if (info?.isFile()) {
+          const dest = join(savedDir, 'files', ...rel.split('/'))
+          await mkdir(dirname(dest), { recursive: true })
+          await copyFile(abs, dest, constants.COPYFILE_EXCL)
+        } else if (info?.isDirectory() && (item === 'unversioned' || item === 'added')) {
+          const dest = join(savedDir, 'files', ...rel.split('/'))
+          await mkdir(dest, { recursive: true })
+          await SvnSetupDirectory.save(abs, dest, SvnSetupDirectory.excludedBelow(this.backupExcludes(), row.path))
+        }
+        entries.push({ path: row.path, rel, item, kind: row.kind, missing: info === null })
+        if ((item === 'unversioned' || item === 'added') && PathCompare.comparable(abs) !== PathCompare.comparable(mount.path))
+          removable.push({ abs, depth: rel.split('/').length })
+      }
+      await writeFile(join(savedDir, 'manifest.json'), JSON.stringify({
+        mount: normalizedMount,
+        pinRevision: mount.pinRevision ?? null,
+        savedAt: Date.now(),
+        entries,
+      }, null, 2), { flag: 'wx' })
+      SvnWorktreeManager.must(await this.run(mount.path, ['revert', '-R', '--', '.']))
+      for (const target of removable.sort((a, b) => b.depth - a.depth)) {
+        const stillThere = await lstat(target.abs).then(() => true, (error: unknown) => {
+          if (ErrnoCode.of(error) === 'ENOENT') return false
+          throw error
+        })
+        if (stillThere) await this.removeTree(target.abs)
+      }
+      return { savedDir, reverted: mount.changed.map((row) => row.path) }
+    })
   }
 
   /**

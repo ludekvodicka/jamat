@@ -34,7 +34,7 @@ export class ClaudeTaskPolicy {
 
   static async decide(context: ClaudeTaskPolicyContext, tool: string, input: Record<string, unknown>, sink: AgentTaskSink): Promise<PermissionResult> {
     if (ClaudeTaskPolicy.shellToolsConst.includes(tool)) return ClaudeTaskPolicy.shell(context.policy.shell, tool, input, sink)
-    if (ClaudeTaskPolicy.writeToolsConst.includes(tool)) return ClaudeTaskPolicy.write(context, tool, input)
+    if (ClaudeTaskPolicy.writeToolsConst.includes(tool)) return ClaudeTaskPolicy.write(context, tool, input, sink)
     if (tool.startsWith(ClaudeTaskPolicy.jamatPrefixConst)) {
       const name = tool.slice(ClaudeTaskPolicy.jamatPrefixConst.length)
       return (context.jamatTools as readonly string[]).includes(name)
@@ -50,15 +50,19 @@ export class ClaudeTaskPolicy {
     else throw new Error(`Unknown shell policy: ${JSON.stringify(rule satisfies never)}`)
   }
 
-  private static write(context: ClaudeTaskPolicyContext, tool: string, input: Record<string, unknown>): PermissionResult {
+  private static write(context: ClaudeTaskPolicyContext, tool: string, input: Record<string, unknown>, sink: Pick<AgentTaskSink, 'event'>): PermissionResult {
     const writes = context.policy.writes
     if (writes === 'any') return ClaudeTaskPolicy.allow(input)
-    if (writes === 'none') return ClaudeTaskPolicy.deny('This task may not change files')
     const target = typeof input.file_path === 'string' ? input.file_path : typeof input.notebook_path === 'string' ? input.notebook_path : null
+    if (writes === 'none') {
+      if (target !== null) sink.event({ kind: 'write-refused', path: resolve(context.cwd, target) })
+      return ClaudeTaskPolicy.deny('This task may not change files')
+    }
     if (target === null) return ClaudeTaskPolicy.deny(`${tool} names no file`)
     const path = resolve(context.cwd, target)
-    return writes.paths.some((root) => ClaudeTaskPolicy.inside(root, path))
-      ? ClaudeTaskPolicy.allow(input) : ClaudeTaskPolicy.deny(`This task may change only ${writes.paths.join(', ')}`)
+    if (writes.paths.some((root) => ClaudeTaskPolicy.inside(root, path))) return ClaudeTaskPolicy.allow(input)
+    sink.event({ kind: 'write-refused', path })
+    return ClaudeTaskPolicy.deny(`This task may change only ${writes.paths.join(', ')}`)
   }
 
   private static async ask(tool: string, input: Record<string, unknown>, sink: AgentTaskSink): Promise<PermissionResult> {

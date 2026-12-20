@@ -117,4 +117,37 @@ describe('lib-orchestrator/worktrees/provision/svnCheckoutStep', () => {
     expect(h.seedCalls.filter((call) => call.startsWith('adopt'))).toEqual(adopted)
     expect(SvnWorktreeSeed.adoptMillisecondsConst).toBe(2_000)
   })
+
+  it('keeps the seed fallback preface as the first line even when checkout output exceeds 256 KiB (WS-CRT-12)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'jamat-svn-checkout-preface-'))
+    directories.push(directory)
+    const records = await SessionRecordsStore.load(join(directory, 'records.json'), { snapshotsDirectory: join(directory, 'snapshots'), report: () => {} })
+    const logs = new ScriptLogStore(join(directory, 'logs'))
+    const unreachable = async (): Promise<never> => { throw new Error('Host must not run checkout') }
+    const scripts = new SessionScriptsManager({ records, logs, now: () => 5000, report: () => {}, onCollapsed: () => {},
+      host: { runtimeInspect: unreachable, runtimeStop: unreachable, runtimeRemove: unreachable } })
+    const worktreePath = join(directory, 'owner', '.worktrees', '014-fix')
+    const worktree = { kind: 'svn' as const, worktreePath, repositoryRoot: join(directory, 'owner'), branch: 'url', baseCommit: 'r42', directoryId: 'reserved' }
+    const step = { key: 'checkout', scriptId: 'svn' as const, name: 'checkout', commands: [], process: { tool: 'svn' as const, cwd: worktreePath, args: ['checkout', '--', 'url@42', '.'] } }
+    const parent: SessionRecord = { sessionId: 'parent', kind: 'shell', title: 'Tree', directory: { mode: 'default' }, binding: null,
+      life: 'starting', createdAt: 1, worktree, pendingSetup: { local: true, setupSessionId: 'wait', steps: [step], cursor: 0 } }
+    await records.put({ ...parent, worktreeLifecycle: WorktreeLifecycleMigration.fromOld(parent)! })
+    const padding = 'A    src/generated-file-padding-line-for-truncation-test.ts\n'.repeat(6000)
+    const runner = new SvnStepRunner({ records, scripts, now: () => 5000, newId: () => 'run-1', changed: () => {},
+      svn: { run: async (_cwd, _args, opts) => { opts?.onStdout?.(padding); return { code: 0, stdout: padding, stderr: '', failure: null } } } })
+    const checkout = new SvnCheckoutStep({ records, runner, now: () => 100, seed: {
+      interrupted: async () => false,
+      copyInto: async () => ({ ok: false, code: 'refused', detail: 'stray file in seed' }),
+      proof: async () => null, adopt: async () => ({ ok: true, value: undefined }), refreshLater: () => {},
+    }, svn: {
+      reservedCheck: async () => ({ ok: true, value: { workingCopy: false } }),
+      status: async () => ({ ok: true, value: { textConflicts: [], otherConflicts: [], changed: [] } }),
+      revisionOf: async () => ({ ok: true, value: 42 }),
+      purgeReserved: async () => ({ ok: true, value: undefined }),
+    } })
+    await checkout.run('parent', false)
+    const read = await logs.read('parent', 'wait', 512 * 1024)
+    expect(read?.text.startsWith('Plain checkout; the seed was not used: stray file in seed\n')).toBe(true)
+    expect(Buffer.byteLength(read?.text ?? '', 'utf8')).toBeLessThanOrEqual(256 * 1024)
+  })
 })

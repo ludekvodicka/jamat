@@ -1,7 +1,7 @@
 import type { RemoteReviewRequest } from './remoteReviewApi.types'
 import type { RemoteTaskRequest } from './remoteTaskApi.types'
 import type { RemoteFileRequest, RemoteChangesRequest, RemoteContentCursor, RemoteContentPage } from './remoteContentApi.types'
-import type { SessionInfo, SessionsSnapshot } from '../sessionManager/sessionManagerApi.types'
+import type { SessionInfo, SessionsSnapshot, WorktreeCardChip } from '../sessionManager/sessionManagerApi.types'
 import type { RemoteControlStepResult } from './remoteControlApi.types'
 import type { SvnConflictKind, SvnConflictOption } from '../svn/svn.types'
 import type { RemoteSidebarRequest } from './remoteSidebarApi.types'
@@ -15,6 +15,8 @@ export interface RemoteSessionSummary extends SessionInfo {
   reviewPending?: boolean
   /** Files the session changed and has not committed (the grey `*`), only when there are any; an older peer sends none. */
   uncommittedFiles?: number
+  /** Compact state-card chip for the remote tree row; sent only to peers advertising `session-workspace.state-cards` (D14). */
+  chip?: WorktreeCardChip
   pending: boolean
   hasResult: boolean
 }
@@ -65,7 +67,7 @@ export interface SessionViewOperationMap {
   'views.close': { request: Record<string, never>; response: null }
   'actions.press': {
     request: { revision: number; workflowId: string; actionId: string; agreement: { acknowledgeSetup?: string; confirmWorking?: true; overrideChecks?: true }; commit?: { selection: string[]; message: string } }
-      | { kind: 'resolve-conflict'; revision: number; path: string; conflictKind?: SvnConflictKind; option: SvnConflictOption; confirm?: true }
+      | { kind: 'resolve-conflict'; revision: number; path: string; conflictKind?: SvnConflictKind; occurrenceId?: string; option: SvnConflictOption; confirm?: true }
       | { kind: 'clear-history'; revision: number }
     response: null
   }

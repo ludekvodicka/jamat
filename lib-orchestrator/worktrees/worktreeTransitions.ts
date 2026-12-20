@@ -1,5 +1,8 @@
 import type { FinishStep, WorktreeActor, WorktreeEffect, WorktreeEvent, WorktreeLifecycle, WorktreePhase } from './worktreeState'
 import { WorkerResumePolicy } from './worktreeState'
+import type { SessionFinishPress } from '../sessionManager/sessionManagerApi.types'
+import { WorktreePublication } from './worktreePublication'
+import { WorktreeWords } from './view/worktreeWords'
 
 type TransitionKey = WorktreePhase | FinishStep
 type TransitionRows = Partial<Record<WorktreeEvent['kind'], readonly WorktreeActor[]>>
@@ -13,10 +16,12 @@ const backToWork: TransitionRows = { 'back-to-work': keepers }
 const requesters: readonly WorktreeActor[] = ['worker', 'agent']
 
 export class WorktreeTransitions {
+  static readonly outOfDateRoundsConst = 3
   static readonly table: Readonly<Partial<Record<TransitionKey, TransitionRows>>> = {
     active: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], keep: keepers, discard: keepers, 'worker-died': system,
       'request-discard': requesters },
-    kept: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], discard: keepers },
+    kept: { finish: [...people, 'worker', 'agent', 'jamat'], ready: ['worker', 'jamat'], discard: keepers,
+      'worker-died': system, 'request-discard': requesters },
     syncing: { ...controls, synced: system },
     'worker-resolving': { ...controls, ...backToWork, resolved: ['worker', 'person', 'jamat'], ready: ['worker', 'jamat'] },
     checking: { ...controls, ...backToWork, 'checks-passed': system, 'request-discard': requesters },
@@ -45,8 +50,8 @@ export class WorktreeTransitions {
       if (event.kind === 'discard' && (event.dirty || event.permit.kind !== 'clean'))
         return { ok: false, refusal: 'An agent Discard requires a clean proof' }
     }
-    // A request stands only where no Finish runs: a synced worktree or a wait outside a Finish.
-    if (event.kind === 'request-discard' && state.execution !== undefined)
+    // A request stands only where no Finish runs: a synced worktree, a kept worktree, or a wait outside a Finish.
+    if (event.kind === 'request-discard' && state.execution !== undefined && state.phase !== 'kept')
       return { ok: false, refusal: 'A Finish of this worktree runs; Keep it or press Back to work before you ask for Discard' }
     if (event.kind === 'back-to-work' && actor === 'agent' && (state.owner === 'person' || state.owner === 'remote-person'))
       return { ok: false, refusal: `The person holds this Finish${state.ownerSince === undefined ? '' : ` since ${new Date(state.ownerSince).toLocaleTimeString()}`}` }
@@ -69,17 +74,32 @@ export class WorktreeTransitions {
         if (!event.ready && (!event.confirmed || (actor !== 'person' && actor !== 'remote-person')))
           return { ok: false, refusal: 'Finish before ready requires the person confirmation' }
         return move('syncing', [{ kind: 'svn', step: 'update' }], { actionId: event.actionId, owner: actor,
-          purpose: 'finish', corrective: undefined, hasWindow: event.hasWindow, review: undefined, outOfDate: 0, removalPermit: undefined, ownerSince: event.at, conflictProgress: undefined })
+          purpose: 'finish', corrective: undefined, hasWindow: event.hasWindow, review: undefined, outOfDate: 0, rebase: undefined, removalPermit: undefined, ownerSince: event.at, conflictProgress: undefined })
       case 'ready':
         return { ok: true, state: { ...state, facts: { ...state.facts, worker: { ...state.facts.worker,
           ready: { at: event.at, hashes: { ...event.hashes } } } } }, effects: [] }
-      case 'synced':
+      case 'synced': {
+        if (state.rebase !== undefined && state.review !== undefined) {
+          const touched = [...new Set((event.incomingPaths ?? []).filter((path) =>
+            state.review!.selection.some((selected) => WorktreeTransitions.pathsOverlap(path, selected))))]
+          if (event.conflicts === 0 && touched.length === 0)
+            return move('checking', [{ kind: 'run-checks' }], {
+              facts: { ...state.facts, syncedAt: { revision: event.revision, at: event.at } },
+            })
+          return wait('review', WorktreeWords.baseChanged(touched, event.conflicts > 0), event.at, {
+            step: 'reviewing', rebase: undefined, approvedAt: undefined, preparation: undefined, checks: undefined,
+            facts: { ...state.facts, syncedAt: { revision: event.revision, at: event.at } },
+          })
+        }
         return move(event.conflicts > 0 ? 'worker-resolving' : 'checking', event.conflicts > 0
           ? [{ kind: 'deliver-worker', brief: `Resolve ${event.conflicts} conflicts in this worktree` }]
-          : [{ kind: 'run-checks' }], { preparation: undefined, approvedAt: undefined, review: undefined, checks: undefined,
+          : [{ kind: 'run-checks' }], { preparation: undefined, approvedAt: undefined, review: undefined, checks: undefined, rebase: undefined,
             facts: { ...state.facts, syncedAt: { revision: event.revision, at: event.at } } })
+      }
       case 'resolved': return move('checking', [{ kind: 'run-checks' }])
       case 'checks-passed':
+        if (state.rebase !== undefined && state.approvedAt !== undefined && state.review !== undefined)
+          return move('awaiting-idle', [], { rebase: undefined })
         if (state.hasWindow !== true)
           return wait('waiting-for-review', 'Open a window to review the final changes', state.facts.syncedAt?.at ?? 0, { step: 'reviewing', review: event.review })
         return move('reviewing', [], { review: event.review })
@@ -97,8 +117,15 @@ export class WorktreeTransitions {
       case 'committed': return move('verifying', [{ kind: 'svn', step: 'status' }])
       case 'out-of-date': {
         const outOfDate = state.outOfDate + 1
-        return wait('repository-busy', 'The repository changed; prepare, test and approve again', event.at,
-          { outOfDate, step: 'syncing', preparation: undefined, approvedAt: undefined, checks: undefined })
+        if (outOfDate > WorktreeTransitions.outOfDateRoundsConst)
+          return wait('repository-busy', WorktreeWords.repositoryMoved(outOfDate - 1), event.at,
+            { outOfDate, step: 'syncing', approvedAt: undefined, preparation: undefined, checks: undefined, rebase: undefined })
+        return move('syncing', [{ kind: 'svn', step: 'update' }], {
+          outOfDate, preparation: undefined, checks: undefined,
+          rebase: state.approvedAt !== undefined && state.review !== undefined
+            ? { approvedAt: state.approvedAt, reviewVersion: state.review.version }
+            : undefined,
+        })
       }
       case 'verified': return move('disposing')
       case 'disposed': return move('stopping-worker', [{ kind: 'stop-worker' }], { removalPermit: event.permit })
@@ -110,17 +137,24 @@ export class WorktreeTransitions {
       case 'recorded':
         return { ok: true, state: { ...state, phase: state.purpose === 'discard' ? 'removed' : 'landed', step: undefined, wait: undefined }, effects: [] }
       case 'keep':
-        return { ok: true, state: { ...state, phase: 'kept', step: undefined, wait: undefined, preparation: undefined, approvedAt: undefined, update: undefined, updateFailure: undefined }, effects: [{ kind: 'write-result' }] }
+        return { ok: true, state: { ...state, phase: 'kept', step: undefined, wait: undefined, preparation: undefined, approvedAt: undefined, rebase: undefined, update: undefined, updateFailure: undefined,
+          facts: { ...state.facts, worker: { ...state.facts.worker, resumeMode: undefined, lostReason: undefined, lostAt: undefined, lostPhase: undefined } } }, effects: [{ kind: 'write-result' }] }
       case 'discard':
+        if (WorktreePublication.hasPublished(state))
+          return { ok: false, refusal: 'Already published revisions cannot be discarded; use Remove worktree… instead' }
         if (actor !== 'agent' && event.permit.kind !== 'discard')
           return { ok: false, refusal: 'The person Discard requires a discard permit' }
-        return move('stopping-worker', [{ kind: 'stop-worker' }], { purpose: 'discard', owner: actor, removalPermit: event.permit, update: undefined, updateFailure: undefined })
+        return move('stopping-worker', [{ kind: 'stop-worker' }], { purpose: 'discard', owner: actor, removalPermit: event.permit, rebase: undefined, update: undefined, updateFailure: undefined })
       case 'wait': return wait(event.wait.kind, event.wait.reason, event.wait.at)
-      case 'request-discard': return wait('discard-requested', event.reason, event.at, { step: undefined, purpose: undefined })
+      case 'request-discard': {
+        const retained = WorktreePublication.retain(state)
+        return { ok: true, state: { ...retained, phase: 'waiting', step: undefined, purpose: undefined, execution: undefined, rebase: undefined,
+          wait: { kind: 'discard-requested', reason: event.reason, at: event.at } }, effects: [] }
+      }
       case 'back-to-work':
         if (!WorktreeTransitions.beforeCommit(state))
           return { ok: false, refusal: 'Back to work is possible only before the commit starts' }
-        return { ok: true, state: { ...state, phase: 'active', step: undefined, wait: undefined, review: undefined, approvedAt: undefined,
+        return { ok: true, state: { ...state, phase: 'active', step: undefined, wait: undefined, review: undefined, approvedAt: undefined, rebase: undefined,
           awaitingIdleAt: undefined, awaitingIdleReason: undefined, busyConfirmedFor: undefined, preparation: undefined, stoppedFailure: undefined, retryFrom: state.journal.length,
           owner: undefined, ownerSince: undefined, purpose: undefined, hasWindow: undefined, execution: undefined, update: undefined, updateFailure: undefined,
           facts: { ...state.facts, syncedAt: undefined } }, effects: [] }
@@ -140,8 +174,12 @@ export class WorktreeTransitions {
       case 'worker-resumed': {
         if (state.wait?.kind !== 'worker-lost') return { ok: false, refusal: 'No lost worker can resume' }
         // A resume the person asked for starts the count of failed resumes again.
-        const facts = { ...state.facts, worker: { ...state.facts.worker, liveness: 'alive' as const, resumedAt: event.at, resumeFailures: 0, resumeMode: undefined } }
-        if (state.step === undefined) return { ok: true, state: { ...state, phase: 'active', wait: undefined, facts }, effects: [] }
+        const facts = { ...state.facts, worker: { ...state.facts.worker, liveness: 'alive' as const, resumedAt: event.at, resumeFailures: 0,
+          resumeMode: undefined, lostReason: undefined, lostAt: undefined, lostPhase: undefined } }
+        if (state.step === undefined) {
+          const restoredPhase = state.facts.worker.lostPhase === 'kept' || state.execution !== undefined ? 'kept' as const : 'active' as const
+          return { ok: true, state: { ...state, phase: restoredPhase, wait: undefined, facts }, effects: [] }
+        }
         // The lost wait replaced the review wait of a Finish no window holds; the review goes back to it.
         if (state.step === 'reviewing' && state.hasWindow !== true)
           return wait('waiting-for-review', 'Open a window to review the final changes', event.at, { facts })
@@ -155,6 +193,13 @@ export class WorktreeTransitions {
       }
       default: throw new Error(`Unknown worktree event: ${JSON.stringify(event satisfies never)}`)
     }
+  }
+
+  /** True when two worktree-relative `/` paths denote the same node or an ancestor/descendant pair. */
+  static pathsOverlap(left: string, right: string): boolean {
+    const a = left.replace(/\\/g, '/').replace(/^\.\//, '') || '.'
+    const b = right.replace(/\\/g, '/').replace(/^\.\//, '') || '.'
+    return a === '.' || b === '.' || a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
   }
 
   static resumeStep(step: FinishStep | undefined): FinishStep {
@@ -181,6 +226,45 @@ export class WorktreeTransitions {
       case undefined: case 'committing': case 'verifying': case 'disposing': case 'stopping-worker': case 'removing': case 'recording': return false
       default: throw new Error(`Unknown finish step: ${JSON.stringify(state.step satisfies never)}`)
     }
+  }
+
+  /** True when a Finish (not Discard and not paused at review, conflict resolution or idle wait) is actively running (WS-CON-03, D24). */
+  static runs(prior: WorktreeLifecycle | null | undefined): prior is WorktreeLifecycle & { actionId: string } {
+    if (prior === null || prior === undefined || prior.phase !== 'finishing' || prior.actionId === null
+      || prior.purpose === 'discard' || prior.execution === undefined) return false
+    switch (prior.step) {
+      case 'syncing': case 'checking': case 'committing': case 'verifying':
+      case 'disposing': case 'stopping-worker': case 'removing': case 'recording':
+        return true
+      case undefined: case 'reviewing': case 'worker-resolving': case 'awaiting-idle':
+        return false
+      default:
+        throw new Error(`Unknown Finish step: ${JSON.stringify(prior.step satisfies never)}`)
+    }
+  }
+
+  /** True when a press is a bare Finish start carrying no approval, override or recovery modifier (WS-CON-03, D24). */
+  static startsOnly(press: SessionFinishPress): boolean {
+    return press.choice === 'commit'
+      && press.selection === undefined
+      && press.message === undefined
+      && press.repositories === undefined
+      && press.reviewVersion === undefined
+      && press.acknowledgeSetup === undefined
+      && press.confirmWorking === undefined
+      && press.reviewCorrection === undefined
+      && press.overrideChecks === undefined
+      && press.refreshPreparation === undefined
+      && press.confirmEnvironment === undefined
+      && press.repairLock === undefined
+      && press.keepWaiting === undefined
+      && press.stopStep === undefined
+      && press.stopHolders === undefined
+      && press.confirmUnpublished === undefined
+      && press.dropExternalEdits === undefined
+      && press.ending === undefined
+      && press.keepWorktree === undefined
+      && press.agent === undefined
   }
 
   private static effectsFor(step: FinishStep, state: WorktreeLifecycle): WorktreeEffect[] {

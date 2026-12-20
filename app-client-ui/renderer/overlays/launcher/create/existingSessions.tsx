@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react"
 
+import { SessionTitle } from "../../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import { AgentGlyph } from "../../../sessions/agentGlyph"
 import { LauncherTime } from "../launcherTime"
 import type {
@@ -84,7 +85,7 @@ function ExistingSessionRow(props: {
         className={`jamat-launcher__name${
           row.untitled ? " jamat-launcher-create__session-untitled" : ""}`}
       >
-        {row.label}
+        {SessionTitle.displayOf(row.label)}
         {row.mark !== null && (
           <span className="jamat-launcher-create__session-mark">{row.mark}</span>
         )}

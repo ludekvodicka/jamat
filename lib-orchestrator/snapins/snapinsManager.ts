@@ -277,6 +277,23 @@ export class SnapinsManager {
     return matched.sort((a, b) => a.record.createdAt - b.record.createdAt)
   }
 
+  /**
+   * Every attempt of snap-in `kind` whose `itemKey` matches, oldest first, with its live session record
+   * and whether it still holds (`AttemptItemsRules.holds`).
+   */
+  attemptsOfItem(kind: string, itemKey: string): PlanFileAttempt[] {
+    const value = this.kinds.get(kind)
+    if (!value) return []
+    const snapshot = this.options.ports.sessions.snapshot()
+    return value.store.current.attempts
+      .filter((record) => record.itemKey === itemKey)
+      .map((record) => {
+        const session = sessionOf(record, snapshot)
+        return { source: kind, record: structuredClone(record), session, holds: AttemptItemsRules.holds(record, session) }
+      })
+      .sort((a, b) => a.record.createdAt - b.record.createdAt)
+  }
+
   private attemptById(attemptId: string): { kind: string; record: AttemptRecord } | null {
     for (const [kind, value] of this.kinds) {
       const record = value.store.current.attempts.find((attempt) => attempt.attemptId === attemptId)

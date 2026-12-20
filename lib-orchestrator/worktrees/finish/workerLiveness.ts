@@ -7,6 +7,7 @@ import { WorkerResumePolicy } from '../worktreeState'
 import { WorktreeTransitions } from '../worktreeTransitions'
 import { AgentPresets } from '../../sessionManager/worktreeSessionRuntime'
 import { ErrorText } from '../../shared/errorText'
+import { WaitHelperLink } from './waitHelperLink'
 
 /**
  * A started runtime is not a resumed worker. A resume of a conversation the agent cannot find starts
@@ -28,8 +29,11 @@ export class WorkerLiveness {
   constructor(deps: WorkerLiveness['deps']) { this.deps = deps }
 
   static open(record: SessionRecord): boolean {
+    const state = record.worktreeLifecycle
     return record.kind === 'agent' && record.worktree?.kind === 'svn' && record.pendingSetup === undefined
-      && (record.worktreeLifecycle?.phase === 'active' || record.worktreeLifecycle?.phase === 'finishing' || record.worktreeLifecycle?.phase === 'waiting')
+      && (state?.phase === 'active' || state?.phase === 'finishing' || state?.phase === 'waiting'
+        || state?.phase === 'kept' && (state.facts.worker.liveness === 'alive'
+          || state.facts.worker.liveness === 'dead' && state.facts.worker.resumeMode !== undefined))
   }
 
   /**
@@ -61,7 +65,8 @@ export class WorkerLiveness {
       const current = latest.worktreeLifecycle
       if (current === undefined || current.facts.worker.liveness !== 'dead') return null
       if (current.wait?.kind !== 'worker-lost') return { ...latest, worktreeLifecycle: { ...current, version: current.version + 1,
-        facts: { ...current.facts, worker: { ...current.facts.worker, liveness: 'alive', resumedAt: at, resumeFailures: 0, resumeMode: undefined } } } }
+        facts: { ...current.facts, worker: { ...current.facts.worker, liveness: 'alive', resumedAt: at, resumeFailures: 0, resumeMode: undefined,
+          lostReason: undefined, lostAt: undefined, lostPhase: undefined } } } }
       const resumed = WorktreeTransitions.next(current, { kind: 'worker-resumed', at }, 'jamat')
       return resumed.ok ? { ...latest, worktreeLifecycle: resumed.state } : null
     })) throw new Error('The resumed worker could not be saved')
@@ -84,11 +89,16 @@ export class WorkerLiveness {
     // A worker that proved itself starts from zero; a Host interruption right after a resume neither counts nor proves.
     const failures = failed ? worker.resumeFailures + 1 : early ? worker.resumeFailures : 0
     const ended = failed ? `the resumed worker ended ${Math.round(lived! / 100) / 10} s after its resume (${reason})` : null
-    if (!await this.deps.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
-      ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1,
-        ...failures < 2 ? {} : { phase: 'waiting', wait: { kind: 'worker-lost', at, reason: WorkerLiveness.lostReasonOf(latest, ended!) } },
-        facts: { ...latest.worktreeLifecycle.facts, worker: { ...latest.worktreeLifecycle.facts.worker, liveness: 'dead',
-          diedAt: at, diedDuring: latest.worktreeLifecycle.step, deathReason: reason, resumeMode: mode, resumeFailures: failures } } },
+    if (!await this.deps.records.update(sessionId, (latest) => {
+      const before = latest.worktreeLifecycle
+      if (before === undefined) return null
+      const lostReason = failures >= 2 ? WorkerLiveness.lostReasonOf(latest, ended!) : undefined
+      const next = { ...before, version: before.version + 1,
+        ...failures >= 2 && before.wait === undefined ? { phase: 'waiting' as const, wait: { kind: 'worker-lost' as const, at, reason: lostReason! } } : {},
+        facts: { ...before.facts, worker: { ...before.facts.worker, liveness: 'dead' as const,
+          diedAt: at, diedDuring: before.step, deathReason: reason, resumeMode: mode, resumeFailures: failures,
+          ...failures >= 2 ? { lostReason, lostAt: at, ...before.phase === 'kept' ? { lostPhase: 'kept' as const } : {} } : {} } } }
+      return { ...latest, worktreeLifecycle: WaitHelperLink.relinkLifecycle(before, next, (id) => WaitHelperLink.isLive(this.deps.records, id)) }
     })) throw new Error('The worker death could not be saved')
     if (failures >= 2) await this.deps.notify(sessionId, `Worker lost: ${ended}`)
     else if (failed) await this.deps.notify(sessionId,
@@ -131,10 +141,16 @@ export class WorkerLiveness {
     } catch (error) { failure = ErrorText.of(error) }
     if (failure !== null) {
       const failures = worker.resumeFailures + 1
-      if (!await this.deps.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
-        ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1,
-          ...failures < 2 ? {} : { phase: 'waiting', wait: { kind: 'worker-lost', at: this.deps.now(), reason: WorkerLiveness.lostReasonOf(latest, failure!) } },
-          facts: { ...latest.worktreeLifecycle.facts, worker: { ...latest.worktreeLifecycle.facts.worker, resumeFailures: failures } } },
+      if (!await this.deps.records.update(sessionId, (latest) => {
+        const before = latest.worktreeLifecycle
+        if (before === undefined) return null
+        const lostAt = this.deps.now()
+        const lostReason = failures >= 2 ? WorkerLiveness.lostReasonOf(latest, failure!) : undefined
+        const next = { ...before, version: before.version + 1,
+          ...failures >= 2 && before.wait === undefined ? { phase: 'waiting' as const, wait: { kind: 'worker-lost' as const, at: lostAt, reason: lostReason! } } : {},
+          facts: { ...before.facts, worker: { ...before.facts.worker, resumeFailures: failures,
+            ...failures >= 2 ? { lostReason, lostAt, ...before.phase === 'kept' ? { lostPhase: 'kept' as const } : {} } : {} } } }
+        return { ...latest, worktreeLifecycle: WaitHelperLink.relinkLifecycle(before, next, (id) => WaitHelperLink.isLive(this.deps.records, id)) }
       })) throw new Error('The worker resume failure could not be saved')
       if (failures >= 2) await this.deps.notify(sessionId, `Worker lost: ${failure}`)
       return
@@ -142,7 +158,7 @@ export class WorkerLiveness {
     if (!await this.deps.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined ? null : {
       ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1,
         facts: { ...latest.worktreeLifecycle.facts, worker: { ...latest.worktreeLifecycle.facts.worker,
-          liveness: 'alive', resumedAt: this.deps.now(), resumeMode: undefined } } },
+          liveness: 'alive', resumedAt: this.deps.now(), resumeMode: undefined, lostReason: undefined, lostAt: undefined, lostPhase: undefined } } },
     })) throw new Error('The resumed worker could not be saved')
     if (worker.resumeMode === 'resume-and-redeliver') await this.deps.redeliver(sessionId)
     await this.deps.notify(sessionId, `Worker resumed after ${worker.deathReason ?? 'interruption'}`)

@@ -395,7 +395,7 @@ export class SvnConflictResolutions {
   private async incomingProperties(input: SvnConflictApply): Promise<StepResult> {
     const names = input.properties ?? []
     if (names.length === 0)
-      return { ok: false, code: 'refused', detail: `Jamat could not tell which properties of ${input.path} conflict; resolve them in an SVN client such as TortoiseSVN, then check again` }
+      return { ok: false, code: 'refused', detail: `Jamat could not tell which properties of ${input.path} conflict; resolve them in an SVN client such as TortoiseSVN, then press Check conflicts` }
     const target = `${input.path}@`
     const info = await this.svnIn(input.root, ['info', '--xml', '--depth', 'empty', '--', target])
     if (!info.ok) return info
@@ -455,7 +455,7 @@ export class SvnConflictResolutions {
       const held = SvnTextResolution.heldIn(input.root, resolved.ok ? resolved.value : resolved.detail)
       return { ok: false, code: 'locked', detail: `${held === null ? 'SVN' : `${held} is open in another program, so SVN`} could not finish settling ${input.path} `
         + `and the working copy stays locked. Close ${held === null ? 'any program that holds one of its files' : 'that program'}, `
-        + 'then choose the option again or press Check again; Jamat finishes its own SVN step first.' }
+        + 'then choose the option again or press Check conflicts; Jamat finishes its own SVN step first.' }
     }
     if (!resolved.ok) return resolved
     if (SvnWorktreeEvidence.statusRows(checked.value, scope).some((row) => PathCompare.comparable(join(scope, row.path)) === PathCompare.comparable(join(input.root, input.path)) && row.conflict))

@@ -255,19 +255,36 @@ describe('FinishDriver', () => {
     beforeNested = false
     expect(await new PreparationStep(h.deps, new FinishState(h.deps)).advanceReceipt('worker', mount, ['flowRuns'], [])).toBe(false)
   })
-  it('stops an overdue declared check before recording its failure and never publishes it', async () => {
+  it('records the step limit on an overdue declared check without auto-stopping, extends on Keep waiting, and stops on Stop check (D20)', async () => {
     const h = await harness()
-    h.setChecks([{ key: 'hang', scriptId: 'checks', name: 'Hanging check', commands: [{ cwd: h.root, command: 'hang' }] }])
+    let now = 1_000
+    h.deps.now = () => now
+    h.setChecks([{ key: 'hang', scriptId: 'checks', name: 'lint', commands: [{ cwd: h.root, command: 'hang' }] }])
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     const runId = h.state().execution!.runId!
     h.deps.stopRun = vi.fn(async () => true)
     h.deps.awaitExit = vi.fn(async () => true)
     await h.logs.write('worker', runId, 'check was running')
-    await h.records.update('worker', (record) => ({ ...record, worktreeLifecycle: { ...record.worktreeLifecycle!,
-      execution: { ...record.worktreeLifecycle!.execution!, checkStartedAt: Date.now() - 21 * 60_000 } } }))
+
+    now += 20 * 60_000
     await h.driver.drive('worker')
+    expect(h.deps.stopRun).not.toHaveBeenCalled()
+    expect(h.state().execution?.limit).toMatchObject({ role: 'check', runId, reachedAt: now })
+    expect(h.events).not.toContain('commit')
+
+    // Keep waiting moves keptUntil by one period and clears reachedAt.
+    expect(await h.driver.start('worker', { choice: 'commit', keepWaiting: true, requestedBy: 'window' })).toMatchObject({ ok: true })
+    expect(h.state().execution?.limit?.reachedAt).toBeUndefined()
+    expect(h.state().execution?.limit?.keptUntil).toBe(now + 20 * 60_000)
+
+    // Stop check stops the run and moves to checks-failed without publishing.
+    now += 20 * 60_000
+    await h.driver.drive('worker')
+    expect(h.state().execution?.limit?.reachedAt).toBe(now)
+    expect(await h.driver.start('worker', { choice: 'commit', stopStep: 'check', requestedBy: 'window' })).toMatchObject({ ok: true })
     expect(h.deps.stopRun).toHaveBeenCalledWith(runId)
     expect(h.deps.awaitExit).toHaveBeenCalledWith(runId)
+    expect(h.state().wait?.kind).toBe('checks-failed')
     expect(h.state().checks?.passed).toBe(false)
     expect(h.events).not.toContain('commit')
   })
@@ -508,19 +525,19 @@ describe('FinishDriver', () => {
     expect((await h.results.list({ sessionId: 'worker' }))[0]).toMatchObject({ action: 'discard', result: 'discarded' })
   })
 
-  it('finishes the removal of a Discard after a commit by itself, as run 098 needed (I67)', async () => {
+  it('refuses Discard after a commit and finishes blocked removal by itself, as run 098 needed (I67, D17)', async () => {
     const h = await harness()
     const remove = h.deps.removal.remove
     h.deps.removal.remove = vi.fn(async () => ({ state: 'in-use' as const, lines: ['REMOVAL BLOCKED (EPERM)'] }))
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     await h.approve()
-    await h.driver.start('worker', { choice: 'discard', requestedBy: 'window' })
-    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'removing', purpose: 'discard', wait: { kind: 'removal-blocked' } })
+    expect(await h.driver.start('worker', { choice: 'discard', requestedBy: 'window' })).toMatchObject({ ok: false, code: 'published' })
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'removing', purpose: 'finish', wait: { kind: 'removal-blocked' } })
     h.deps.removal.remove = remove
     await h.driver.retryRemoval('worker')
     await h.driver.settled('worker')
-    expect(h.state().phase).toBe('removed')
-    expect((await h.results.list({ sessionId: 'worker' }))[0]).toMatchObject({ action: 'discard', result: 'committed', removal: 'removed' })
+    expect(h.state().phase).toBe('landed')
+    expect((await h.results.list({ sessionId: 'worker' }))[0]).toMatchObject({ action: 'finish', result: 'committed', removal: 'removed' })
   })
 
   it('does not try the removal again while a helper still works inside the worktree (I67)', async () => {
@@ -589,6 +606,58 @@ describe('FinishDriver', () => {
       await h.results.mainUpdated(h.records.get('worker')!.worktree!.repositoryRoot, { revision: 2, by: 'person', at: 1 }, async () => ({ holds: true }))
     })
     expect(h.deps.update.startUpdate).not.toHaveBeenCalled()
+  })
+
+  it('shows listed holders on a blocked removal, refuses non-person stop requests, and stops only the clicked PIDs before retrying', async () => {
+    const h = await harness()
+    const remove = h.deps.removal.remove
+    const listed = [
+      { pid: 4100, name: 'electron.exe', startedAt: 1_765_739_112_000, reasons: ['executable' as const, 'command-line' as const] },
+      { pid: 4101, name: 'node.exe', startedAt: 1_765_739_113_000, reasons: ['command-line' as const] },
+    ]
+    h.deps.removal.remove = vi.fn(async () => ({
+      state: 'in-use' as const,
+      lines: ['REMOVAL BLOCKED (EBUSY)', 'PROCESS: electron.exe (PID 4100, started 2025-12-14 19:05:12 UTC) - executable inside, command line names the worktree'],
+      holders: listed,
+    }))
+    const stopHolders = vi.fn(async () => ({ stopped: [4100], skipped: [], failed: [] }))
+    h.deps.removal.stopHolders = stopHolders
+
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    await h.approve()
+
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'removing', wait: { kind: 'removal-blocked' } })
+    expect(h.state().execution?.removalHolders).toEqual(listed)
+    const workflow = SessionWorkflows.of(h.records.get('worker')!, () => null)!
+    const step = workflow.rounds.flatMap((round) => round.steps).find((entry) => entry.state === 'waits')
+    expect(step?.body).toEqual({ kind: 'holders', processes: listed })
+    expect(workflow.actions[0]).toMatchObject({
+      id: 'stop-holders',
+      label: 'Stop electron.exe and 1 more and remove',
+      primary: true,
+      stopHolders: [{ pid: 4100, startedAt: 1_765_739_112_000 }, { pid: 4101, startedAt: 1_765_739_113_000 }],
+    })
+
+    // CLI / agent caller cannot trigger holder stopping.
+    expect(await h.driver.start('worker', {
+      choice: 'commit', requestedBy: 'cli', stopHolders: [{ pid: 4100, startedAt: 1_765_739_112_000 }],
+    })).toMatchObject({ ok: false, code: 'person-only' })
+    expect(stopHolders).not.toHaveBeenCalled()
+
+    // Unlisted PID (e.g. a process started after the list was shown) is refused/not stopped.
+    expect(await h.driver.start('worker', {
+      choice: 'commit', requestedBy: 'window', stopHolders: [{ pid: 9999, startedAt: 1_765_739_999_000 }],
+    })).toMatchObject({ ok: false, code: 'review-stale' })
+    expect(stopHolders).not.toHaveBeenCalled()
+
+    // Person click stops ONLY the exact clicked PIDs that match the listed holders, then retries removal.
+    h.deps.removal.remove = remove
+    expect(await h.driver.start('worker', {
+      choice: 'commit', requestedBy: 'window', stopHolders: [{ pid: 4100, startedAt: 1_765_739_112_000 }],
+    })).toMatchObject({ ok: true })
+    expect(stopHolders).toHaveBeenCalledWith('worker', h.root, [{ pid: 4100, startedAt: 1_765_739_112_000 }])
+    expect(h.state().phase).toBe('landed')
+    expect(h.state().execution?.removalHolders).toBeUndefined()
   })
 
 })

@@ -352,4 +352,14 @@ describe('lib-orchestrator/sessionManager/records/sessionNumberStore', () => {
     expect(await store.next(it_.projectPath, [])).toBe('001')
     expect(await store.next(other, [])).toBe('006')
   })
+
+  it('recovers the count of an ad-hoc directory from the titles of its own sessions', async () => {
+    const it_ = harness()
+    const store = await it_.load()
+    const adHoc = (title: string, path: string): SessionRecord =>
+      ({ ...record(title, path), directory: { mode: 'adHoc', path } })
+
+    const records = [adHoc('004-001e.H31 - handoff', it_.projectPath), adHoc('090 - elsewhere', `${it_.projectPath}-other`)]
+    expect(await store.allocate(it_.projectPath, records)).toBe('005')
+  })
 })

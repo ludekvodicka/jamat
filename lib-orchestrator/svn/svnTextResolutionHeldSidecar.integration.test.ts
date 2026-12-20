@@ -23,9 +23,9 @@ describe.skipIf(skipped !== null)(SvnTestRepository.titled('real SVN text recove
       retried = await resolutions.apply(resumed)
     } finally { await release() }
     expect(interrupted).toEqual({ ok: false, code: 'locked', detail: 'a.txt.r2 is open in another program, so SVN could not finish settling a.txt and the working copy stays locked. '
-      + 'Close that program, then choose the option again or press Check again; Jamat finishes its own SVN step first.' })
+      + 'Close that program, then choose the option again or press Check conflicts; Jamat finishes its own SVN step first.' })
     expect(retried).toEqual({ ok: false, code: 'locked', detail: `a.txt.r2 is open in another program, so Jamat could not finish its own interrupted SVN step and the working copy ${fixture.wc} `
-      + 'stays locked. Close that program, then choose the option again or press Check again. Your working files were left as they are.' })
+      + 'stays locked. Close that program, then choose the option again or press Check conflicts. Your working files were left as they are.' })
     expect(await readFile(join(fixture.wc, 'a.txt'), 'utf8')).toBe('local\n')
     expect(await resolutions.apply(resumed)).toEqual({ ok: true, value: undefined })
     expect(await readFile(join(fixture.wc, 'a.txt'), 'utf8')).toBe('local\n')

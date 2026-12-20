@@ -7,6 +7,7 @@ import { HostProcessLock } from './hostRuntime/hostProcessLock.js'
 import { HostOperationError } from './hostTransport/hostOperationError.js'
 import { HostOperationRouter } from './hostTransport/hostOperationRouter.js'
 import { HostTransport } from './hostTransport/hostTransport.js'
+import { WindowsJobRunner } from './terminal/windowsJobRunner.js'
 import {
   HostWireConst,
   type HostDescriptor,
@@ -79,6 +80,7 @@ export class AppHost {
     this.router.assertComplete()
     this.memory.start()
     this.hub.startPerf()
+    void WindowsJobRunner.warmUp()
     try {
       const port = await this.transport.start()
       this.descriptor.write(this.buildDescriptor(port))

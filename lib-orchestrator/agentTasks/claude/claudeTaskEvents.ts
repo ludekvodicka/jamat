@@ -91,8 +91,15 @@ export class ClaudeTaskEvents {
     else if (subtype === 'error_max_structured_output_retries') this.sink.turnEnded({ structured: undefined, text: message.errors.join('\n') })
     else if (subtype === 'error_during_execution' || subtype === 'error_max_turns' || subtype === 'error_max_budget_usd') {
       const reason = message.startup_failure_reason
-      this.sink.failed('driver-crashed', [subtype, reason, ...message.errors].filter((part) => part !== undefined && part !== '').join(': '))
+      const detail = [subtype, reason, ...message.errors].filter((part) => part !== undefined && part !== '').join(': ')
+      if (ClaudeTaskEvents.isMissingForkDetail(reason, detail)) this.sink.forkMissing(detail)
+      else this.sink.failed('driver-crashed', detail)
     } else throw new Error(`Unknown Claude result: ${JSON.stringify(subtype satisfies never)}`)
+  }
+
+  static isMissingForkDetail(startupReason: string | undefined, detail: string): boolean {
+    return startupReason === 'resume_target_not_found'
+      || /resume_target_not_found|no conversation found with session id/i.test(detail)
   }
 
   private skip(kind: string): void {

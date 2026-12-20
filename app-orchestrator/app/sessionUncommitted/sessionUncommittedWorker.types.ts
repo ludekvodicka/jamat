@@ -18,7 +18,11 @@ export interface SessionUncommittedStatusEntry {
   nodeKind: 'file' | 'directory'
 }
 
-export type SessionUncommittedClaims = { touched: readonly string[]; shellRuns: readonly FileChangesShellRun[] }
+export type SessionUncommittedClaims = {
+  touched: readonly string[]
+  uncertain: readonly string[]
+  shellRuns: readonly FileChangesShellRun[]
+}
 
 export type SessionUncommittedWorkerRequest =
   | {
@@ -41,7 +45,13 @@ export type SessionUncommittedWorkerResponse =
     sessions: Record<string, SessionUncommittedEntry>
     counts: Record<string, SessionUncommittedCounts>
   }
-  | { kind: 'claims'; requestId: number; touched: readonly string[]; shellRuns: readonly FileChangesShellRun[] }
+  | {
+    kind: 'claims'
+    requestId: number
+    touched: readonly string[]
+    uncertain: readonly string[]
+    shellRuns: readonly FileChangesShellRun[]
+  }
   | { kind: 'claims'; requestId: number; touched: null }
   /** An `observeStatus` was applied, or a `stop` flushed the cache. */
   | { kind: 'done'; requestId: number }

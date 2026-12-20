@@ -29,7 +29,8 @@ export class WorkerIdle {
     if (pendingDeliveries !== 0) return 'input typed for the worker has not reached it yet'
     if (!WorkerIdle.fresh(polledAt, now)) return 'the activity of the worker was not read in the last 10 seconds'
     switch (activity) {
-      case 'idle': case 'waiting': return null
+      case 'idle': return null
+      case 'waiting': return 'the worker is waiting for input'
       case 'working': return 'the worker is working'
       case 'unknown': case null: return 'the activity of the worker is unknown'
       default: throw new Error(`Unknown worker activity: ${JSON.stringify(activity satisfies never)}`)
@@ -41,11 +42,13 @@ export class WorkerReady {
   private readonly records: SessionRecordsStore
   private readonly svn: Pick<SvnWorktreeManager, 'changes' | 'commitHashes'>
   private readonly commands: Pick<WorktreeSvnCommands, 'accept' | 'lease'>
+  private readonly now: () => number
 
-  constructor(records: SessionRecordsStore, svn: WorkerReady['svn'], commands: WorkerReady['commands']) {
+  constructor(records: SessionRecordsStore, svn: WorkerReady['svn'], commands: WorkerReady['commands'], now: () => number = () => Date.now()) {
     this.records = records
     this.svn = svn
     this.commands = commands
+    this.now = now
   }
 
   async propose(sessionId: string): Promise<void> {
@@ -68,7 +71,7 @@ export class WorkerReady {
         && record.worktreeLifecycle.wait?.kind !== 'changed-outside') await this.commands.accept(root)
       if (!await this.records.update(sessionId, (latest) => latest.worktreeLifecycle === undefined || latest.worktreeLifecycle.version !== version ? null : {
         ...latest, worktreeLifecycle: { ...latest.worktreeLifecycle, version: latest.worktreeLifecycle.version + 1,
-          facts: { ...latest.worktreeLifecycle.facts, worker: { ...latest.worktreeLifecycle.facts.worker, ready: { at: Date.now(), hashes } } } },
+          facts: { ...latest.worktreeLifecycle.facts, worker: { ...latest.worktreeLifecycle.facts.worker, ready: { at: this.now(), hashes } } } },
       })) throw new Error('The worker ready snapshot could not be saved')
     })
   }

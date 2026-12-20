@@ -101,7 +101,7 @@ class ProbeAgentTask {
 
   private static specOf(agentId: AgentTaskAgentId, directory: string): AgentTaskSpec {
     return {
-      kind: 'solve-wait', title: 'Agent task probe', agent: { agentId, accountId: 'main' }, conversation: { mode: 'new' },
+      kind: 'ticket-triage', title: 'Agent task probe', agent: { agentId, accountId: 'main' }, conversation: { mode: 'new' },
       cwd: directory, readableDirs: [], questions: true, tools: [], input: 'trusted', result: { kind: ProbeResultKind.nameConst },
       prompt: 'This is a connectivity probe of Jamat. Do not call any tool and do not ask a question. '
         + 'Finish at once with the structured result whose answer is "ok".',

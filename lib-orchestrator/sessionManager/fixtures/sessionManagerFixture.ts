@@ -209,6 +209,8 @@ export function createSessionManagerFixture() {
       exitClock?: SessionManagerDeps['exitClock']
       transcripts?: SessionManagerDeps['transcripts']
       versioningModeOf?: SessionManagerDeps['versioningModeOf']
+      platformSettingsOf?: SessionManagerDeps['platformSettingsOf']
+      backupExcludesOf?: SessionManagerDeps['backupExcludesOf']
       processPriorityOf?: SessionManagerDeps['processPriorityOf']
       terminalSocketFactory?: TerminalGatewayDeps['socketFactory']
       closeTerminals?: () => Promise<void>
@@ -255,6 +257,8 @@ export function createSessionManagerFixture() {
       codexHome: options?.codexHome,
       transcripts: options?.transcripts,
       versioningModeOf: options?.versioningModeOf,
+      ...(options?.platformSettingsOf === undefined ? {} : { platformSettingsOf: options.platformSettingsOf }),
+      ...(options?.backupExcludesOf === undefined ? {} : { backupExcludesOf: options.backupExcludesOf }),
       processPriorityOf: options?.processPriorityOf,
       onRemovedItself: options?.onRemovedItself,
       onScriptCollapsed: options?.onScriptCollapsed,

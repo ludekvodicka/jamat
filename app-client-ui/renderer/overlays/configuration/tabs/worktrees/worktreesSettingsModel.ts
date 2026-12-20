@@ -41,6 +41,7 @@ export type WorktreesSettingsInput =
   | { input: "finish-ending"; value: FinishEnding }
   | { input: "continue-prompt"; value: string }
   | { input: "continue-prompt-blur" }
+  | { input: "backup-excludes"; value: string[] }
   | { input: "project-opened"; intent: WorktreeSetupIntent }
   | { input: "project-loaded"; setup: string[] | null }
   | { input: "project-unreadable"; problem: string }
@@ -89,7 +90,8 @@ export class WorktreesSettingsModel
         loaded.node.pnpm.globalVirtualStore === buffer.node.pnpm.globalVirtualStore
         && loaded.finishEnding === buffer.finishEnding
         && WorktreesSettingsModel.effectivePrompt(loaded.continuePrompt)
-          === WorktreesSettingsModel.effectivePrompt(buffer.continuePrompt),
+          === WorktreesSettingsModel.effectivePrompt(buffer.continuePrompt)
+        && WorktreesSettingsModel.sameLines(loaded.backupExcludes, buffer.backupExcludes),
     )
   }
 
@@ -130,6 +132,10 @@ export class WorktreesSettingsModel
       return state.buffer === null || state.buffer.continuePrompt.trim() !== ""
         ? { state, effects: [] }
         : { state: { ...state, buffer: { ...state.buffer, continuePrompt: WorktreeSettings.defaultContinuePromptConst } }, effects: [] }
+    else if (input.input === "backup-excludes")
+      return state.buffer === null
+        ? { state, effects: [] }
+        : { state: { ...state, buffer: { ...state.buffer, backupExcludes: input.value } }, effects: [] }
     else if (input.input === "project-opened")
       return {
         state: {

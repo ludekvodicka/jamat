@@ -24,7 +24,10 @@ export class ComputerTree {
     if (groups !== undefined && !SessionGroups.isList(groups))
       throw new Error('Počítač vrátil neplatný seznam skupin.');
     const entries = snapshot.sessions.map(info => ({ info, group: info.group ?? 'none' }));
-    const links = Hierarchy.linksOf(entries);
+    const links = Hierarchy.linksOf(entries, {
+      ...Hierarchy.nestedConst,
+      separateTickets: groups?.some(group => group.id === SessionGroups.ticketsConst) === true,
+    });
     const query = search.trim().toLocaleLowerCase();
     const matches = ({ info }: typeof entries[number]) =>
       (filter === 'all' || info.life === 'live' || info.life === 'starting')
@@ -157,6 +160,7 @@ export class ComputerTree {
       case 'question': return event.answer === undefined ? `Ptá se: ${event.text}` : `Odpověď (${event.answer.by}): ${event.answer.text}`;
       case 'usage': return `Tokeny: ${event.inputTokens} vstup, ${event.outputTokens} výstup`;
       case 'decision': return `${event.decision.subject}: ${event.decision.choice} (${event.decision.reason})`;
+      case 'write-refused': return `Zápis mimo povolenou cestu zamítnut: ${event.path}`;
       case 'state': return `Stav: ${ComputerTree.taskStatus(event.state)}${event.detail === undefined ? '' : ` (${event.detail})`}`;
       case 'truncated': return `${event.dropped} starších událostí vynecháno`;
       default: throw new Error(`Unknown agent task event: ${kind satisfies never}`);

@@ -109,12 +109,12 @@ export interface FileChangesManagerDeps {
  * history. Null when the claims are not known (no worker, or one that never scanned the session).
  */
 export interface FileChangesSessionClaims {
-  claims(): Promise<{ touched: readonly string[]; shellRuns: readonly FileChangesShellRun[] } | null>
+  claims(): Promise<{ touched: readonly string[]; uncertain?: readonly string[]; shellRuns: readonly FileChangesShellRun[] } | null>
 }
 
 /** The session's own current changes: `vcs` null when no VCS governs its directory. */
 export type FileChangesSessionResult =
-  | { ok: true; value: { vcs: FileChangesVcsId | null; paths: string[] } }
+  | { ok: true; value: { vcs: FileChangesVcsId | null; paths: string[]; uncertain: string[] } }
   | { ok: false; detail: string }
 
 export type FileChangesBaselineContentResult =
@@ -387,30 +387,43 @@ export class FileChangesManager {
     ])
     if (warnings.length > 0) return { ok: false, detail: warnings.join('; ') }
     const selected = selection.selected
-    if (selected === null) return { ok: true, value: { vcs: null, paths: [] } }
+    if (selected === null) return { ok: true, value: { vcs: null, paths: [], uncertain: [] } }
     const touched = own.touched
+    const uncertainTouched = own.uncertain
     const shells = new FileChangesShellRuns(own.shellRuns)
-    if (touched.size === 0 && shells.empty) return { ok: true, value: { vcs: selected.adapter.id, paths: [] } }
+    if (touched.size === 0 && uncertainTouched.size === 0 && shells.empty)
+      return { ok: true, value: { vcs: selected.adapter.id, paths: [], uncertain: [] } }
     let status: Awaited<ReturnType<FileChangesVcs['status']>>
     try { status = await selected.adapter.status(selected.detection) }
     catch (error) { return { ok: false, detail: `${selected.adapter.id} status: ${ErrorText.of(error)}` } }
     if (!status.ok) return { ok: false, detail: `${selected.adapter.id} status: ${status.detail}` }
     this.observed(selected.adapter.id, selected.detection.root, status.value.entries)
     const bases = [context.cwd, selected.detection.root]
-    const owned = await Promise.all(status.value.entries.map(async (entry) => {
-      if (entry.nodeKind === 'directory' && !FileChangesManager.isNewDirectoryStatus(entry.status)) return false
-      if (touched.has(PathCompare.comparable(entry.absolutePath))
-        || entry.previousAbsolutePath !== null && touched.has(PathCompare.comparable(entry.previousAbsolutePath))
-        || entry.nodeKind === 'directory' && [...touched].some((path) => PathCompare.isInside(entry.absolutePath, path)))
-        return true
-      const runs = shells.named(entry.absolutePath, bases, entry.nodeKind === 'directory')
-      if (runs.length === 0) return false
+    const matches = (set: ReadonlySet<string>, entry: FileChangesVcsEntry): boolean =>
+      set.has(PathCompare.comparable(entry.absolutePath))
+      || entry.previousAbsolutePath !== null && set.has(PathCompare.comparable(entry.previousAbsolutePath))
+      || entry.nodeKind === 'directory' && [...set].some((path) => PathCompare.isInside(entry.absolutePath, path))
+    const classified = await Promise.all(status.value.entries.map(async (entry): Promise<'none' | 'confirmed' | 'uncertain'> => {
+      if (entry.nodeKind === 'directory' && !FileChangesManager.isNewDirectoryStatus(entry.status)) return 'none'
+      if (matches(touched, entry)) return 'confirmed'
+      if (matches(uncertainTouched, entry)) return 'uncertain'
+      const runs = shells.named(entry.absolutePath, bases, entry.nodeKind === 'directory' ? 'subtree' : 'file')
+      if (runs.length === 0) return 'none'
       const modifiedAt = await lstat(entry.absolutePath).then((stats) => stats.mtimeMs, () => null)
-      return modifiedAt !== null && FileChangesShellRuns.ranAt(runs, modifiedAt)
+      return modifiedAt !== null && FileChangesShellRuns.ranAt(runs, modifiedAt) ? 'uncertain' : 'none'
     }))
-    const paths = status.value.entries.filter((_entry, index) => owned[index])
-      .map((entry) => FileChangesListing.displayPath(context.cwd, entry.absolutePath))
-    return { ok: true, value: { vcs: selected.adapter.id, paths } }
+    const paths: string[] = []
+    const uncertain: string[] = []
+    status.value.entries.forEach((entry, index) => {
+      const kind = classified[index]!
+      switch (kind) {
+        case 'confirmed': paths.push(FileChangesListing.displayPath(context.cwd, entry.absolutePath)); break
+        case 'uncertain': uncertain.push(FileChangesListing.displayPath(context.cwd, entry.absolutePath)); break
+        case 'none': break
+        default: throw new Error(`Unknown session change classification: ${JSON.stringify(kind satisfies never)}`)
+      }
+    })
+    return { ok: true, value: { vcs: selected.adapter.id, paths, uncertain } }
   }
 
   private observed(vcs: FileChangesVcsId, root: string, entries: readonly FileChangesVcsEntry[]): void {
@@ -582,10 +595,14 @@ export class FileChangesManager {
     context: FileChangesContext,
     warnings: string[],
     claims: FileChangesSessionClaims | undefined,
-  ): Promise<{ touched: ReadonlySet<string>; shellRuns: readonly FileChangesShellRun[] }> {
+  ): Promise<{ touched: ReadonlySet<string>; uncertain: ReadonlySet<string>; shellRuns: readonly FileChangesShellRun[] }> {
     const claimed = claims === undefined ? null : await claims.claims()
     if (claimed !== null)
-      return { touched: new Set(claimed.touched.map((path) => PathCompare.comparable(path))), shellRuns: claimed.shellRuns }
+      return {
+        touched: new Set(claimed.touched.map((path) => PathCompare.comparable(path))),
+        uncertain: new Set((claimed.uncertain ?? []).map((path) => PathCompare.comparable(path))),
+        shellRuns: claimed.shellRuns,
+      }
     const log = await this.readLog(context, warnings, true)
     const touched = new Set<string>()
     for (const group of log.groups)
@@ -593,7 +610,7 @@ export class FileChangesManager {
         touched.add(PathCompare.comparable(mutation.path))
         if (mutation.previousPath !== null) touched.add(PathCompare.comparable(mutation.previousPath))
       }
-    return { touched, shellRuns: log.shellRuns }
+    return { touched, uncertain: new Set(), shellRuns: log.shellRuns }
   }
 
   private async readLogGroups(

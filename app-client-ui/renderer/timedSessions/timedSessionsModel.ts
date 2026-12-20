@@ -49,6 +49,7 @@ export interface TimedEditorState {
   cronExpression: string
   timezone: string
   onOverlap: TimedSessionOverlapPolicy
+  autoClose: boolean
   onMissedMode: "skip" | "catch-up"
   missedWindowMinutes: number
 }
@@ -228,6 +229,7 @@ export class TimedSessionsModel
       cronExpression: "30 7 * * 1-5",
       timezone: "local",
       onOverlap: "skip",
+      autoClose: false,
       onMissedMode: "catch-up",
       missedWindowMinutes: 720,
     }
@@ -323,6 +325,7 @@ export class TimedSessionsModel
       cronExpression,
       timezone: schedule.timezone || "local",
       onOverlap: schedule.policies.onOverlap,
+      autoClose: schedule.policies.autoClose === true,
       onMissedMode: schedule.policies.onMissed.mode,
       missedWindowMinutes: schedule.policies.onMissed.mode === "catch-up" ? schedule.policies.onMissed.maxWindowMinutes : 720,
     }
@@ -411,6 +414,7 @@ export class TimedSessionsModel
         onMissed: editor.onMissedMode === "skip"
           ? { mode: "skip" }
           : { mode: "catch-up", maxWindowMinutes: editor.missedWindowMinutes },
+        ...(editor.autoClose ? { autoClose: true } : {}),
       },
     }
     return { ok: true, draft }

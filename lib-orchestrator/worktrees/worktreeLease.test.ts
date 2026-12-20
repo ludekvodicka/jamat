@@ -474,4 +474,113 @@ describe('WorktreeLease', () => {
     }
     await expect(WorktreeFingerprint.state(failingStatus, path)).rejects.toThrow('Cannot read SVN state')
   })
+
+  it('acquires a fresh lease when an async callback inherits a released AsyncLocalStorage scope', async () => {
+    const path = await root(), main = join(path, '..', '..'), lease = new WorktreeLease('owner', () => [])
+    let deferred!: Promise<void>
+    await lease.within(main, 'update', async () => {
+      // Simulates a child process listener registered while the lease is held that fires after release.
+      deferred = new Promise<void>((resolveLater, rejectLater) => {
+        setTimeout(() => {
+          void lease.within(main, 'update', async () => {
+            await lease.writer(main, async (closed) => { closed() })
+          }).then(resolveLater, rejectLater)
+        }, 20)
+      })
+    })
+    await expect(deferred).resolves.toBeUndefined()
+  })
+
+  it('runs no OS birth probe for an ordinarily held live foreign or same-instance root, and does not pretend a failed stale birth probe is alive (WS-RCV-08, #63/#57)', async () => {
+    const original = Reflect.get(WorktreeLease, 'currentBirth')
+    Reflect.set(WorktreeLease, 'currentBirth', Promise.resolve('own-birth'))
+    const birth = vi.spyOn(WorktreeLease as unknown as { birth(pid: number): Promise<string> }, 'birth')
+      .mockRejectedValue(new Error('Should not probe ordinary live holders'))
+    try {
+      let clock = 100_000
+      const path = await root()
+      const file = WorktreeLease.fileOf(path)
+      await mkdir(join(path, '..', '.leases'), { recursive: true })
+      // Live ordinary foreign holder (recent takenAt): 0 OS birth probes.
+      const foreign = { instanceId: 'foreign-client', pid: process.pid + 1000, processBirth: 'foreign-birth', purpose: 'update', takenAt: clock - 2_000, token: randomUUID() }
+      await writeFile(file, JSON.stringify(foreign))
+      const contender = new WorktreeLease('contender', () => [], () => true, async () => [], () => clock)
+      expect(await contender.take(path, 'commit')).toMatchObject({ ok: false, heldBy: { instanceId: 'foreign-client' } })
+      expect(birth).not.toHaveBeenCalled()
+
+      // Live same-instance holder: 0 OS birth probes.
+      await writeFile(file, JSON.stringify({ ...foreign, instanceId: 'contender', pid: process.pid, processBirth: 'other' }))
+      expect(await contender.take(path, 'commit')).toMatchObject({ ok: false, heldBy: { instanceId: 'contender' } })
+      expect(birth).not.toHaveBeenCalled()
+
+      // Stale foreign holder whose birth probe fails: throws explicit WorktreeLeaseHeld instead of returning alive forever (#57).
+      clock += WorktreeLease.ordinaryHoldMsConst + 5_000
+      await writeFile(file, JSON.stringify(foreign))
+      birth.mockRejectedValueOnce(new Error('Process query timed out'))
+      await expect(contender.take(path, 'commit')).rejects.toThrow('Cannot verify process birth')
+
+      // Stale foreign holder whose PID was reused by a protected OS process (access denied) and not registered: recovered.
+      birth.mockRejectedValueOnce(new Error('Access is denied'))
+      const recovered = await contender.take(path, 'commit')
+      expect(recovered.ok).toBe(true)
+      if (recovered.ok) await recovered.release()
+    } finally { birth.mockRestore(); Reflect.set(WorktreeLease, 'currentBirth', original) }
+  })
+
+  it('bounds coordinated withinAll by one shared deadline without holding idle earlier roots (WS-CON-05, #59)', async () => {
+    const tree = await root(), scope = join(tree, '..', '..')
+    const p1 = join(scope, 'p1'), p2 = join(scope, 'p2'), p3 = join(scope, 'p3')
+    const lease = new WorktreeLease('coord', () => [])
+    let releaseP3!: () => void
+    const p3Ready = new Promise<void>((done) => { releaseP3 = done })
+    let enteredP3 = false
+    const holdP3 = lease.within(p3, 'update', async () => { enteredP3 = true; await p3Ready })
+    await vi.waitFor(() => expect(enteredP3).toBe(true))
+
+    const startedAt = Date.now()
+    const coordinated = lease.withinAll([p1, p2, p3], 'commit', async () => 'done', { timeoutMs: 250 })
+    // While coordinated waits for p3, p1 must NOT be held idle.
+    let ranP1 = false
+    await lease.within(p1, 'update', async () => { ranP1 = true }, false)
+    expect(ranP1).toBe(true)
+
+    await expect(coordinated).rejects.toThrow('Another SVN operation is still running')
+    expect(Date.now() - startedAt).toBeLessThan(2_000)
+    releaseP3()
+    await holdP3
+  })
+
+  it('reports live shared-WC E155004 contention as busy without svn cleanup advice (WS-CON-05, #58)', async () => {
+    const tree = await root(), scope = join(tree, '..', '..')
+    const p1 = join(scope, 'p1'), p2 = join(scope, 'p2'), p3 = join(scope, 'p3')
+    const lease = new WorktreeLease('shared-wc', () => [])
+    let releaseCommit!: () => void
+    const commitGate = new Promise<void>((done) => { releaseCommit = done })
+    let commitRunning = false
+    const rawSvn = {
+      run: async (cwd: string, args: string[]) => {
+        if (args[0] === 'commit') {
+          commitRunning = true
+          await commitGate
+          return { code: 0, failure: null, stdout: 'Committed revision 2.\n', stderr: '', closed: true }
+        }
+        return {
+          code: 1,
+          failure: null,
+          stdout: '',
+          stderr: `svn: E155004: Run 'svn cleanup' to remove locks (type 'svn help cleanup' for details)\nsvn: E155004: Working copy '${cwd}' locked.\nsvn: E155004: '${scope}' is already locked.`,
+          closed: true,
+        }
+      },
+    }
+    const commands = new WorktreeSvnCommands(rawSvn, lease, async () => 'stop')
+    const commitPromise = lease.withinAll([p1, p2], 'commit', () => commands.run(scope, ['commit', '--', 'p1/a', 'p2/b']))
+    await vi.waitFor(() => expect(commitRunning).toBe(true))
+    const updateOutcome = await lease.within(p3, 'update', () => commands.run(p3, ['update', '--', '.']))
+    releaseCommit()
+    await commitPromise
+    expect(updateOutcome.code).toBe(1)
+    expect(updateOutcome.stderr).toMatch(/busy/i)
+    expect(updateOutcome.stderr).not.toMatch(/svn cleanup/i)
+  })
 })

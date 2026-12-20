@@ -1,5 +1,5 @@
-import { relative } from 'node:path'
-import type { SvnFinishWorktreeResult, SvnLabelledRevision, WorktreeResultCommitMessage, WorktreeResultKind } from '../../sessionManager/sessionManagerApi.types'
+import { join, relative, resolve } from 'node:path'
+import type { SvnFinishWorktreeResult, SvnLabelledRevision, WorktreeHolderInfo, WorktreeHolderTarget, WorktreeResultCommitMessage, WorktreeResultKind } from '../../sessionManager/sessionManagerApi.types'
 import { SvnConflictWords } from '../conflicts/svnConflictWords'
 import { SvnWorktreeRemoval } from '../removal/svnWorktreeRemoval'
 import { SvnWorktreeEvidence } from '../../svn/svnWorktreeEvidence'
@@ -16,15 +16,19 @@ import type { FinishEnding } from '../worktreeExecution'
 import type { WorktreeLifecycle } from '../worktreeState'
 
 export class FinishCompletion {
-  private readonly deps: Pick<FinishDriverDeps, 'changed' | 'ended' | 'landedDue' | 'now' | 'proposalsSpent' | 'records' | 'removal' | 'results' | 'steps' | 'stop' | 'stopRun' | 'awaitExit' | 'svn' | 'helperTasksOf'>
+  private readonly deps: Pick<FinishDriverDeps, 'changed' | 'ended' | 'landedDue' | 'now' | 'proposalsSpent' | 'records' | 'removal' | 'results' | 'steps' | 'stop' | 'stopRun' | 'awaitEnded' | 'svn'>
   private readonly state: Pick<FinishState, 'write' | 'wait'>
   private readonly endings = new Map<string, SvnFinishWorktreeResult>()
+  private readonly pendingStopHolders = new Map<string, readonly WorktreeHolderTarget[]>()
   private readonly stopHelper: (record: SessionRecord) => Promise<void>
+  private readonly whileStoppingHelpers: <T>(sessionId: string, run: () => Promise<T>) => Promise<T>
 
-  constructor(deps: FinishCompletion['deps'], state: FinishCompletion['state'], stopHelper: FinishCompletion['stopHelper']) {
+  constructor(deps: FinishCompletion['deps'], state: FinishCompletion['state'], stopHelper: FinishCompletion['stopHelper'],
+    whileStoppingHelpers: FinishCompletion['whileStoppingHelpers'] = (_sessionId, run) => run()) {
     this.deps = deps
     this.state = state
     this.stopHelper = stopHelper
+    this.whileStoppingHelpers = whileStoppingHelpers
   }
 
   async stop(sessionId: string): Promise<boolean> {
@@ -39,7 +43,7 @@ export class FinishCompletion {
         await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. Stop the worktree run ${run.title} (${run.sessionId}) before cleanup.`)
         return false
       }
-      if (!await this.deps.awaitExit(run.sessionId)) {
+      if (!await this.deps.awaitEnded(run.sessionId)) {
         await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The worktree run ${run.title} (${run.sessionId}) has not exited yet.`)
         return false
       }
@@ -50,38 +54,44 @@ export class FinishCompletion {
       // The Host refuses a stop whose owned children survive and names them; the worktree stays for them.
       if (!stopped.ok) { await this.state.wait(sessionId, 'removal-blocked', `The worker did not stop, so the worktree stays: ${stopped.detail}`); return false }
     }
-    if (!await this.deps.awaitExit(sessionId)) { await this.state.wait(sessionId, 'removal-blocked', 'The worker process tree is still stopping'); return false }
+    if (!await this.deps.awaitEnded(sessionId)) { await this.state.wait(sessionId, 'removal-blocked', 'The worker process tree is still stopping'); return false }
     await this.state.write(sessionId, (current) => ({ ...current, step: 'removing', facts: { ...current.facts, worker: { ...current.facts.worker, liveness: 'stopped' } } }))
     return true
   }
 
   /**
-   * Solve with agent starts a helper task of the worker in the worktree, and its Open in terminal a
-   * helper session. Each is the Finish's own and holds the worktree as the worker does, so it stops
-   * with the worker; a removal that waited for it stops it on Try again (worker-agent 031).
+   * Fix with helper and Open in terminal start helper sessions of the worker inside the worktree.
+   * Each is the Finish's own and holds the worktree as the worker does, so it stops on Keep worktree, Discard worktree…
+   * and before worktree removal; a removal that waited for it stops it on Try removal again (worker-agent 031).
    */
-  private async stopHelpers(sessionId: string): Promise<boolean> {
-    const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
-    if (root === undefined) return true
-    for (const helper of this.deps.records.list()) {
-      if (helper.parent?.sessionId !== sessionId || helper.parent.kind !== 'worker' || helper.life !== 'live' && helper.life !== 'starting'
-        || !PathCompare.isInside(root, SessionWorkingDirectory.ofRecord(helper))) continue
-      const stopped = await this.deps.stop(helper.sessionId)
-      if (!stopped.ok) {
-        await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The helper session ${helper.title} (${helper.sessionId}) did not stop: ${stopped.detail}`)
-        return false
+  async stopHelpers(sessionId: string, onFailure: 'wait' | 'throw' = 'wait'): Promise<boolean> {
+    return this.whileStoppingHelpers(sessionId, async () => {
+      const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
+      if (root === undefined) return true
+      for (const helper of this.deps.records.list()) {
+        if (helper.parent?.sessionId !== sessionId || helper.parent.kind !== 'worker' || helper.life !== 'live' && helper.life !== 'starting'
+          || !PathCompare.isInside(root, SessionWorkingDirectory.ofRecord(helper))) continue
+        const stopped = await this.deps.stop(helper.sessionId)
+        if (!stopped.ok) {
+          const message = `The helper session ${helper.title} (${helper.sessionId}) did not stop: ${stopped.detail}`
+          if (onFailure === 'throw') throw new Error(message)
+          await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. ${message}`)
+          return false
+        }
+        if (!await this.deps.awaitEnded(helper.sessionId)) {
+          const message = `The helper session ${helper.title} (${helper.sessionId}) has not exited yet.`
+          if (onFailure === 'throw') throw new Error(message)
+          await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. ${message}`)
+          return false
+        }
       }
-      if (!await this.deps.awaitExit(helper.sessionId)) {
-        await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The helper session ${helper.title} (${helper.sessionId}) has not exited yet.`)
-        return false
-      }
-    }
-    for (const task of this.deps.helperTasksOf?.(sessionId) ?? []) {
-      if (await this.deps.stopRun(task.taskId)) continue
-      await this.state.wait(sessionId, 'removal-blocked', `Publication is retained. The helper task ${task.title} (${task.taskId}) did not stop.`)
-      return false
-    }
-    return true
+      return true
+    })
+  }
+
+  /** Queues an explicit person-confirmed list of holder processes to stop right before the next removal retry. */
+  queueStopHolders(sessionId: string, targets: readonly WorktreeHolderTarget[]): void {
+    this.pendingStopHolders.set(sessionId, [...targets])
   }
 
   /** `retried`: Jamat tries a blocked removal again by itself; a removal still blocked continues the same wait. */
@@ -91,15 +101,26 @@ export class FinishCompletion {
     const record = this.deps.records.get(sessionId)!
     const state = record.worktreeLifecycle!
     if (state.removalPermit === undefined) throw new Error('Removal requires a saved permit')
-    await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, removalAt: this.deps.now() } }))
-    let removed: { state: SvnFinishWorktreeResult; lines: string[] }
+    const stopTargets = retried ? undefined : this.pendingStopHolders.get(sessionId)
+    if (stopTargets !== undefined) this.pendingStopHolders.delete(sessionId)
+    await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, removalAt: this.deps.now(), removalHolders: undefined } }))
+    let removed: { state: SvnFinishWorktreeResult; lines: string[]; holders?: WorktreeHolderInfo[]; unpublished?: { paths: string[]; sessions: string[] } }
+    const stopFailures: string[] = []
     // The removal names each of its phases as the session's step; its caller ends the step.
     try {
+      if (stopTargets !== undefined && stopTargets.length > 0 && record.worktree !== undefined && this.deps.removal.stopHolders !== undefined) {
+        const stopped = await this.deps.removal.stopHolders(sessionId, record.worktree.worktreePath, stopTargets)
+        for (const failure of stopped.failed) stopFailures.push(`COULD NOT STOP: ${failure}`)
+      }
       removed = record.worktree === undefined ? { state: 'removed' as const, lines: [] }
         : await this.deps.removal.remove(sessionId, SvnWorktreeRemoval.locationOf(record.worktree), WorktreePublication.retain(state).publication!.revisions.map(SvnRevisionLabels.textOf), state.removalPermit)
     } finally { if (this.deps.steps.clear(sessionId)) this.deps.changed() }
-    await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, removal: removed.state, removalLines: removed.lines } }))
-    if (removed.state !== 'removed') { await this.state.wait(sessionId, 'removal-blocked', removed.lines.join('\n'), retried); await this.recordResult(sessionId, undefined, true); return }
+    const lines = removed.state === 'removed' ? removed.lines : [...stopFailures, ...removed.lines]
+    const removalHolders = removed.state !== 'removed' && removed.holders !== undefined && removed.holders.length > 0 ? removed.holders : undefined
+    const unpublished = removed.state !== 'removed' && removed.unpublished !== undefined && (removed.unpublished.paths.length > 0 || removed.unpublished.sessions.length > 0)
+      ? { ...removed.unpublished, at: this.deps.now() } : undefined
+    await this.state.write(sessionId, (current) => ({ ...current, execution: { ...current.execution!, removal: removed.state, removalLines: lines, removalHolders, unpublished } }))
+    if (removed.state !== 'removed') { await this.state.wait(sessionId, 'removal-blocked', lines.join('\n'), retried); await this.recordResult(sessionId, undefined, true); return }
     // A retry starts from the removal wait; the Finish goes on with recording either way.
     await this.state.write(sessionId, (current) => ({ ...current, phase: 'finishing', wait: undefined, step: 'recording' }))
   }
@@ -112,12 +133,20 @@ export class FinishCompletion {
     const place = record.worktree ?? record.retiredWorktree
     const evidence = WorktreePublication.retain(state).publication!.revisions
     const published = evidence.length > 0
+    const onlyOutside = published && evidence.every((entry) => entry.label === 'inferred')
+      && (state.verified?.length ?? 0) === 0
+      && !(state.publishRows?.some((row) => row.state === 'committed') ?? false)
+      && (state.review?.selection.length ?? 0) === 0
+      && state.purpose !== 'discard'
     const complete = WorktreePublication.complete(state)
-    const result = published ? complete ? 'committed' : 'partial' : explicit
+    const result = onlyOutside ? 'nothing' : published ? complete ? 'committed' : 'partial' : explicit
       ?? (state.purpose === 'discard' ? action.neverStartedReason === undefined ? 'discarded' : 'never-started' : 'nothing')
     const removal = explicit === 'kept' ? 'kept' : action.removal ?? 'in-use'
     const main = record.worktree?.repositoryRoot ?? record.retiredWorktree?.ownerDir ?? ''
-    const logs = await this.deps.results.keepLogs(state.actionId!, sessionId, record.scriptRuns ?? [])
+    const existing = published ? this.deps.results.publicationOf(sessionId, evidence) : null
+    const resultActionId = existing?.actionId ?? state.actionId!
+    const resultAction = existing?.action ?? (state.purpose ?? 'finish')
+    const logs = await this.deps.results.keepLogs(resultActionId, sessionId, record.scriptRuns ?? [])
     const fixed = SvnConflictWords.resultLinesOf(state.syncConflictSet?.entries ?? [])
     const messages = FinishCompletion.messagesOf(state, evidence)
     const own = action.roots?.find((root) => root.own === '')?.bounds?.repository
@@ -127,12 +156,16 @@ export class FinishCompletion {
       state.purpose === 'discard', evidence, WorktreePublication.mountsOf(state), SvnConflictWords.remainingOf(WorktreePublication.retain(state).publication!.remaining ?? [], state.syncConflictSet?.entries ?? []),
       WorktreePublication.uncertain(state)), ...fixed, ...action.removalLines ?? [],
       ...(state.checks?.overridden ? ['checks-failed: explicitly accepted by the person'] : [])]
-    if (!await this.deps.results.put(WorktreeResultsStore.recordOf({ actionId: state.actionId!, action: state.purpose ?? 'finish', result,
+    const preservedMessages = existing !== null && (state.purpose === 'discard' || action.evidence.length === 0) && (existing.messages?.length ?? 0) > 0
+      ? existing.messages
+      : messages.length > 0 ? messages : existing?.messages
+    if (!await this.deps.results.put(WorktreeResultsStore.recordOf({ actionId: resultActionId, action: resultAction, result,
       sessionId, title: record.title, worktreePath: action.root, mainCopy: main, directoryId: place?.directoryId ?? null,
       removal: WorktreeResultsStore.removalOf(removal), revisions: evidence, lines, logs, at: this.deps.now(), caller: place?.caller,
-      message: [...messages].reverse().find((row) => row.repository === own)?.message ?? state.review?.message ?? action.commit?.message,
-      ...messages.length === 0 ? {} : { messages }, messageSource: result === 'kept' ? 'kept-attempt' : ownReview?.source ?? state.review?.source ?? action.commit?.messageSource ?? 'unknown',
-      acknowledgedFindings: ownReview?.acknowledged ?? state.review?.acknowledged ?? action.commit?.acknowledgedFindings }))) throw new Error('The durable worktree result could not be saved')
+      message: [...messages].reverse().find((row) => row.repository === own)?.message ?? state.review?.message ?? action.commit?.message ?? existing?.message,
+      ...preservedMessages === undefined || preservedMessages.length === 0 ? {} : { messages: preservedMessages },
+      messageSource: result === 'kept' ? 'kept-attempt' : ownReview?.source ?? state.review?.source ?? action.commit?.messageSource ?? existing?.messageSource ?? 'unknown',
+      acknowledgedFindings: ownReview?.acknowledged ?? state.review?.acknowledged ?? action.commit?.acknowledgedFindings ?? existing?.acknowledgedFindings }))) throw new Error('The durable worktree result could not be saved')
     await this.deps.records.update(sessionId, (latest) => ({ ...latest, worktreeOutcome: { result: result === 'kept' ? 'not-committed' : result === 'never-started' || result === 'discarded' ? 'nothing' : result, revisions: evidence.map(SvnRevisionLabels.textOf),
       main: latest.worktreeOutcome?.main ?? 'none', worktree: removal, lines, at: this.deps.now(), labelled: evidence } }))
     if (published) this.deps.landedDue(main)
@@ -149,7 +182,7 @@ export class FinishCompletion {
             revisions: [...new Set(evidence.map((entry) => entry.revision))],
             worktreePath: action.root,
             ownerDir: main,
-            mainDir: FinishCompletion.mainDirOf(latest, main),
+            mainDir: FinishCompletion.mainDirOf(latest, main, action.root),
             step: 'awaiting-update' as const,
           },
         } : {} }
@@ -157,21 +190,27 @@ export class FinishCompletion {
     })
     this.endings.set(sessionId, removal)
     this.endings.set(state.actionId!, removal)
+    if (resultActionId !== state.actionId) this.endings.set(resultActionId, removal)
     if (result === 'committed' || result === 'partial')
       this.deps.proposalsSpent(sessionId, { roots: FinishCompletion.spentOf(action, evidence), proven: result === 'committed', ...continuing ? { ending } : {} })
     if (!published && !continuing) this.deps.ended(sessionId)
   }
 
-  private static mainDirOf(record: SessionRecord, ownerDir: string): string {
+  static mainDirOf(record: SessionRecord, ownerDir: string, worktreePath?: string): string {
+    let start: string
     switch (record.directory.mode) {
-      case 'project': {
-        const start = record.directory.cwd ?? record.directory.projectPath
-        return PathCompare.isInside(ownerDir, start) ? start : ownerDir
-      }
-      case 'adHoc': return PathCompare.isInside(ownerDir, record.directory.path) ? record.directory.path : ownerDir
+      case 'project': start = record.directory.cwd ?? record.directory.projectPath; break
+      case 'adHoc': start = record.directory.path; break
       case 'default': return ownerDir
       default: throw new Error(`Unknown session directory mode: ${JSON.stringify(record.directory satisfies never)}`)
     }
+    const wt = worktreePath ?? record.worktree?.worktreePath ?? record.retiredWorktree?.worktreePath
+    if (wt !== undefined && PathCompare.isInside(wt, start)) {
+      const sub = relative(wt, start)
+      return sub === '' ? ownerDir : resolve(ownerDir, sub)
+    }
+    if (PathCompare.isInside(join(ownerDir, '.worktrees'), start)) return ownerDir
+    return PathCompare.isInside(ownerDir, start) ? start : ownerDir
   }
 
   /**
@@ -217,7 +256,11 @@ export class FinishCompletion {
     switch (result) {
       case 'committed': published = `Published: ${revisions}`; break
       case 'partial': published = `Partly published: ${revisions}`; break
-      case 'kept': case 'discarded': case 'nothing': case 'not-committed': published = uncertain.length === 0 ? 'Nothing published' : 'No publication proven'; break
+      case 'kept': case 'discarded': case 'nothing': case 'not-committed':
+        published = result === 'nothing' && evidence.length > 0 && evidence.every((entry) => entry.label === 'inferred')
+          ? `Published ${evidence.map((entry) => `r${entry.revision}`).join(', ')} outside Finish, nothing left to publish`
+          : uncertain.length === 0 ? 'Nothing published' : 'No publication proven'
+        break
       case 'never-started': published = 'Never started; nothing published'; break
       case 'failed': published = 'Failed; nothing published'; break
       default: throw new Error(`Unknown worktree result: ${JSON.stringify(result satisfies never)}`)

@@ -14,9 +14,12 @@ import type {
   SessionWorkflowStep,
   SessionWorkflowStepState,
   SessionWorkflowTarget,
+  WorktreeCardPress,
+  WorktreeCardState,
 } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type { SnapshotStore } from "../ipc/snapshotStore"
 import type { FinalizeAgreement } from "../overlays/finalize/finalizeCatalog"
+import { StateCard, StateCardText } from "../sessionActions/stateCard"
 import { ConflictList, type ConflictListPorts } from "./conflictList"
 import "./workflow.css"
 
@@ -83,6 +86,10 @@ export function WorkflowPane(props: {
   const note = noteState.value.kind !== "none" && noteState.stateKey === workflowStateKey ? noteState.value : { kind: "none" as const }
   const setNote = (value: WorkflowFooterNote): void => setNoteState({ value, stateKey: workflowStateKeyRef.current })
   const [busy, setBusy] = useState(false)
+  const [pressing, setPressing] = useState<SessionWorkflowAction | null>(null)
+  const [pendingCard, setPendingCard] = useState<{ key: string; state: WorktreeCardState } | null>(null)
+  const [stepsOpen, setStepsOpen] = useState(false)
+  const inFlight = useRef(false)
   const conflictsRef = useRef<HTMLElement>(null)
   const ports = props.ports
   const action = props.session?.svnAction
@@ -107,16 +114,37 @@ export function WorkflowPane(props: {
   )
   const press = async (action: SessionWorkflowAction, agreement: FinalizeAgreement): Promise<void> =>
   {
+    if (inFlight.current) return
+    inFlight.current = true
     setBusy(true)
+    setPressing(action)
     setNote({ kind: "none" })
     try
     {
-      setNote(WorkflowFooterNotes.of(action, await ports.press(action, agreement)))
+      const answer = await ports.press(action, agreement)
+      if (answer.kind !== "done" || action.id === "later" || action.id === "open-in-vscode" || action.id === "open-folder" || action.id === "open-worker" || action.id === "show-saved-copies" || action.id === "open-merger")
+        setPendingCard(null)
+      setNote(WorkflowFooterNotes.of(action, answer))
     }
+    catch (error) { setPendingCard(null); setNote({ kind: "refused", sentence: String(error) }) }
     finally
     {
+      inFlight.current = false
       setBusy(false)
+      setPressing(null)
     }
+  }
+  const cardPending = workflow?.card !== undefined && pendingCard !== null && pendingCard.state === workflow.card.state
+    ? pendingCard.key : null
+  useEffect(() =>
+  {
+    setPendingCard((held) => held !== null && held.state !== workflow?.card?.state ? null : held)
+  }, [workflow?.card?.state])
+  const handleCardPress = (cardPress: WorktreeCardPress): void =>
+  {
+    if (workflow?.card !== undefined)
+      setPendingCard({ key: StateCardText.pressKey(cardPress), state: workflow.card.state })
+    void press(cardPress, {})
   }
   if (workflow === undefined)
     return (
@@ -124,6 +152,55 @@ export function WorkflowPane(props: {
         <p className="workflow__empty">Nothing runs for this session now.</p>
       </section>
     )
+  if (workflow.card !== undefined)
+  {
+    const totalSteps = workflow.rounds.reduce((sum, round) => sum + round.steps.length, 0)
+    return (
+      <section className="workflow" ref={props.ref} tabIndex={-1} aria-label="Workflow" data-open={workflow.open}>
+        <StateCard
+          card={workflow.card}
+          pending={cardPending}
+          refusal={note.kind === "refused" ? note.sentence : null}
+          onPress={handleCardPress}
+        />
+        {(note.kind === "agreement" || note.kind === "working") && (
+          <WorkflowFooterNoteView note={note} busy={busy} onAgree={(action, agreement) => void press(action, agreement)} />
+        )}
+        {totalSteps > 0 && (
+          <div className="session-actions__folded-steps">
+            <button type="button" className="session-actions__toggle session-actions__steps-toggle" aria-expanded={stepsOpen}
+              onClick={() => setStepsOpen((open) => !open)}>
+              {stepsOpen ? `Hide steps (${totalSteps})` : `Show steps (${totalSteps})`}
+            </button>
+            {stepsOpen && (
+              <div className="workflow__rounds">
+                {workflow.rounds.map((round, index) => (
+                  <section key={`${index}:${round.title}`} className="workflow__round" aria-label={round.title}>
+                    {workflow.rounds.length > 1 && <h3 className="workflow__round-title">{round.title}</h3>}
+                    <ol className="workflow__steps">
+                      {round.steps.map((step) => (
+                        <li key={step.key}>
+                          <WorkflowStepRow
+                            step={step}
+                            now={now}
+                            live={WorkflowLive.textOf(step, props.session?.step?.text ?? null, runLines)}
+                            opens={step.target.kind === "conflicts" ? showsConflicts(step) : step.target.kind !== "none"}
+                            onOpen={() => step.target.kind === "conflicts"
+                              ? WorkflowConflicts.reveal(conflictsRef.current)
+                              : props.ports.openStep(step.target, step.title)}
+                          />
+                        </li>
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </section>
+    )
+  }
   return (
     <section className="workflow" ref={props.ref} tabIndex={-1} aria-label="Workflow" data-open={workflow.open}>
       <header className="workflow__header">
@@ -147,7 +224,11 @@ export function WorkflowPane(props: {
                       : props.ports.openStep(step.target, step.title)}
                   />
                   {step.key === current && stepActions.length > 0
-                    && <div className="workflow__step-actions" role="group" aria-label={`${step.title} actions`}>{stepActions.map(actionButton)}</div>}
+                    && <div className="workflow__step-actions" role="group" aria-label={`${step.title} actions`}>
+                      {stepActions.map(actionButton)}
+                      {pressing !== null && stepActions.some((action) => action.id === pressing.id)
+                        && <p role="status" className="workflow__summary">{pressing.label}: sent, Jamat works on it</p>}
+                    </div>}
                   {showsConflicts(step) && conflicts !== null && summary !== null
                     && <ConflictList ref={conflictsRef} summary={summary} conflicts={conflicts}
                       mergeBrief={action?.mergeBrief ?? null}
@@ -161,6 +242,8 @@ export function WorkflowPane(props: {
       {(footerActions.length > 0 || note.kind !== "none") && (
         <footer className="workflow__footer">
           {footerActions.map(actionButton)}
+          {pressing !== null && footerActions.some((action) => action.id === pressing.id)
+            && <p role="status" className="workflow__summary">{pressing.label}: sent, Jamat works on it</p>}
           <WorkflowFooterNoteView note={note} busy={busy} onAgree={(action, agreement) => void press(action, agreement)} />
         </footer>
       )}

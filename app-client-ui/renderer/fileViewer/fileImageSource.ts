@@ -5,6 +5,14 @@ import type { ImageViewerSource } from "./imageViewer"
 
 export class FileImageSource
 {
+  /** What an SVG's look can take from the page around it: inherited values and the renderer's class rules. */
+  private static readonly pageStylesConst = [
+    "color", "fill", "fill-opacity", "stroke", "stroke-opacity", "stroke-width", "stroke-dasharray",
+    "stroke-linecap", "stroke-linejoin", "opacity", "stop-color", "stop-opacity", "flood-color",
+    "font-family", "font-size", "font-style", "font-weight", "letter-spacing", "text-anchor",
+    "dominant-baseline", "visibility",
+  ]
+
   static supports(entry: FileViewerDirectoryEntry): boolean
   {
     return entry.openable && entry.targetKind === "file" && /\.(png|jpe?g|gif|webp|bmp|ico|avif|svg)$/i.test(entry.name)
@@ -21,7 +29,7 @@ export class FileImageSource
     }
     if (element instanceof SVGSVGElement)
     {
-      const svg = element.cloneNode(true) as SVGSVGElement
+      const svg = FileImageSource.standalone(element)
       const box = element.viewBox.baseVal
       if (box.width > 0 && box.height > 0)
       {
@@ -65,6 +73,42 @@ export class FileImageSource
       }
       catch (error) { release(); throw error }
     } }
+  }
+
+  /**
+   * A copy that looks the same outside the page. An image document inherits nothing and sees no page
+   * stylesheet, so `currentColor` and the theme classes would fall back to black. The page's background
+   * goes with it, so a copied PNG of light ink stays readable on white paper.
+   */
+  private static standalone(element: SVGSVGElement): SVGSVGElement
+  {
+    const svg = element.cloneNode(true) as SVGSVGElement
+    const copies = [svg, ...svg.querySelectorAll("*")]
+    for (const [index, original] of [element, ...element.querySelectorAll("*")].entries())
+    {
+      const copy = copies[index]
+      if (!(copy instanceof SVGElement)) continue
+      const styles = getComputedStyle(original)
+      for (const name of FileImageSource.pageStylesConst)
+      {
+        const value = styles.getPropertyValue(name)
+        if (value) copy.style.setProperty(name, value)
+      }
+    }
+    const background = FileImageSource.background(element)
+    if (background !== null) svg.style.setProperty("background-color", background)
+    return svg
+  }
+
+  /** The nearest solid colour behind the element; a translucent tint alone is not a background. */
+  private static background(element: Element): string | null
+  {
+    for (let current: Element | null = element; current; current = current.parentElement)
+    {
+      const color = getComputedStyle(current).backgroundColor
+      if (color && color !== "transparent" && !color.startsWith("rgba(") && !color.includes("/")) return color
+    }
+    return null
   }
 
   private static svg(source: string): string

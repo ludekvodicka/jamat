@@ -8,6 +8,7 @@ import type { SvnWorktreeLocation } from '../../svn/svn.types'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import type { WorktreeResultRecord, WorktreeResultsStore } from '../results/worktreeResultsStore'
 import { SvnWorktreeRemoval } from './svnWorktreeRemoval'
+import { WorktreeProcesses } from './worktreeProcesses'
 
 export type ResultRemovalsSvnPort = Pick<SvnWorktreeManager, 'removalSource' | 'removalHoldsFiles' | 'removalStatus' | 'renameAside' | 'purgeAside' | 'removeEmptyWorktreesDir'>
 
@@ -15,6 +16,7 @@ export interface ResultRemovalsDeps {
   results: Pick<WorktreeResultsStore, 'list' | 'removalDone'>
   records: Pick<SessionRecordsStore, 'listAll' | 'latched' | 'loadedFromFile' | 'archiveRead'>
   svn: ResultRemovalsSvnPort
+  processes?: Pick<WorktreeProcesses, 'stopInside'>
   report: (message: string) => void
   now: () => number
 }
@@ -36,6 +38,7 @@ export class ResultRemovals {
   private readonly results: ResultRemovalsDeps['results']
   private readonly records: ResultRemovalsDeps['records']
   private readonly svn: ResultRemovalsSvnPort
+  private readonly processes: Pick<WorktreeProcesses, 'stopInside'>
   private readonly report: (message: string) => void
   private readonly now: () => number
   private lastAt: number | null = null
@@ -45,6 +48,7 @@ export class ResultRemovals {
     this.results = deps.results
     this.records = deps.records
     this.svn = deps.svn
+    this.processes = deps.processes ?? new WorktreeProcesses()
     this.report = deps.report
     this.now = deps.now
   }
@@ -79,16 +83,21 @@ export class ResultRemovals {
       if (existsSync(result.mainCopy)) await this.results.removalDone(result.actionId)
       return
     }
+    let stoppedLines: string[] = []
     if (!source.value.aside && await this.svn.removalHoldsFiles(source.value.path)) {
       const status = await this.svn.removalStatus(source.value.path)
       if (!status.ok || SvnWorktreeRemoval.leftOf(status.value).length > 0) return
+      const stopped = await this.processes.stopInside(result.worktreePath)
+      if (stopped.kind === 'refused') return
+      else if (stopped.kind === 'stopped') stoppedLines = WorktreeProcesses.stoppedLinesOf(stopped.stopped)
+      else if (stopped.kind !== 'unavailable') throw new Error(`Unknown worktree process stop outcome: ${JSON.stringify(stopped satisfies never)}`)
     }
     const renamed = await this.svn.renameAside(location)
     if (!renamed.ok || (renamed.value !== 'renamed' && renamed.value !== 'absent')) return
     const purged = await this.svn.purgeAside(location)
     if (!purged.ok || purged.value !== 'removed') return
     await this.svn.removeEmptyWorktreesDir(result.mainCopy)
-    await this.results.removalDone(result.actionId)
+    await this.results.removalDone(result.actionId, stoppedLines)
   }
 
   /** A session record that still names the folder removes it itself; a live session inside holds it. */

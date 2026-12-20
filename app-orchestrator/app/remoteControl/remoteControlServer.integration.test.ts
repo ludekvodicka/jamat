@@ -278,6 +278,7 @@ class RemoteControlServerHarness {
         clearActions: async () => ({ ok: true, value: undefined }),
         setSessionColor: async () => ({ ok: true, value: undefined }),
         setAutomationState: async () => ({ ok: true, value: { changed: true } }),
+        setSessionParent: async () => ({ ok: true, value: { changed: true } }),
         setSessionDetails: async () => ({ ok: true, value: { titleChanged: false, notifyAgent: null } }),
       },
       host: {

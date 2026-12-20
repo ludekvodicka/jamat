@@ -169,7 +169,7 @@ export class SvnTextResolution {
         const copies = join(savedDir, `locked-${new Date(at).toISOString().replace(/[:.]/g, '-')}`)
         return { ok: false, code: 'locked', detail: `SVN is locked at ${wc} by an operation Jamat cannot prove it started; no cleanup was attempted. `
           + `${await this.preserved(root, wc, copies)} Stop other SVN clients, run Cleanup on ${wc} in TortoiseSVN, compare the files with the copies, `
-          + 'restore what you want, then press Check again.' }
+          + 'restore what you want, then press Check conflicts.' }
       }
       const cleaned = await this.svn.run(wc, ['cleanup', '--non-interactive', '--', '.'])
       await SvnTextResolution.write(marker, { version: 1, database: await SvnTextResolution.database(wc) })
@@ -179,9 +179,9 @@ export class SvnTextResolution {
         return { ok: false, code: 'locked', detail: missing === null
           ? `${held === null ? 'Jamat could not finish its own interrupted SVN step, so' : `${held} is open in another program, so Jamat could not finish its own interrupted SVN step and`} `
             + `the working copy ${wc} stays locked. Close ${held === null ? 'any program that holds one of its files' : 'that program'}, `
-            + 'then choose the option again or press Check again. Your working files were left as they are.'
+            + 'then choose the option again or press Check conflicts. Your working files were left as they are.'
           : `The working file ${SvnWorktreeEvidence.relativeTo(root, missing[1])} is missing, and SVN must install it to finish the settlement. `
-            + `Put the version you want there (the saved sides are in ${savedDir}), then press Check again.` }
+            + `Put the version you want there (the saved sides are in ${savedDir}), then press Check conflicts.` }
       }
       await rm(marker, { force: true })
     }

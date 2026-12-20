@@ -17,6 +17,8 @@ export interface AttentionItem {
   endsByPersonOnly?: true
   /** True for items belonging to an outbound remote session (projected from another computer). */
   remote?: true
+  /** Worktree state card chip when this item comes from a worktree wait (D12, V7). */
+  chip?: import('../../../lib-orchestrator/sessionManager/sessionManagerApi.types').WorktreeCardChip
   /** Brings this item forward: returns the panel that shows it, or null when it could not be shown. */
   show(): Promise<string | null>
 }

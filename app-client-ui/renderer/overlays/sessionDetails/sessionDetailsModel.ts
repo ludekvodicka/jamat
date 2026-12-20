@@ -1,4 +1,5 @@
 import { SessionFolder } from "../../sessions/sessionFolder"
+import { SessionTitle } from "../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type {
   SessionAgentId,
   SessionColorName,
@@ -28,7 +29,7 @@ export interface SessionDetailsDraft {
  */
 export interface SessionDetailsBaseline {
   sessionId: string
-  /** `titleParts.number`, drawn as the fixed chip; the dialog never edits or re-derives it. */
+  /** The session number and reference id, drawn as the fixed chip; the dialog never edits or re-derives it. */
   numberChip: string | null
   name: string
   note: string
@@ -52,7 +53,7 @@ export class SessionDetailsModel
   {
     return {
       sessionId: info.sessionId,
-      numberChip: info.titleParts.number,
+      numberChip: SessionTitle.displayNumberOf(info.titleParts),
       name: info.titleParts.name,
       note: info.note ?? "",
       color: info.color ?? null,

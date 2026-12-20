@@ -393,6 +393,10 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
   let importAnswer: DirectoryNotesImportResult = { kind: "empty" }
   /** The usage-limit popup's answers, as the orchestrator received them. */
   let limitActs: unknown[] = []
+  let notifyActs: unknown[] = []
+  let notifyActionHandler: ((body: { sessionId: string; id: string; action: string; clearDraft?: string }) => Promise<IpcResult<{ ok: true; draft?: string | null; outcome?: string }>>) | null = null
+  let clipboardWrites: string[] = []
+  let clipboardAnswer: IpcResult<void> = { ok: true, value: undefined }
 
   function installBridge(): void
   {
@@ -403,6 +407,16 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
           {
             limitActs.push(body)
             return Promise.resolve({ ok: true as const, value: {} })
+          },
+        },
+        "sessions.notifyAction": {
+          value: (body: { sessionId: string; id: string; action: string; clearDraft?: string }) =>
+          {
+            notifyActs.push(body)
+            if (notifyActionHandler !== null) return notifyActionHandler(body)
+            if (body.action === "read-draft") return Promise.resolve({ ok: true as const, value: { ok: true as const, draft: "my draft" } })
+            if (body.action === "dismiss") return Promise.resolve({ ok: true as const, value: { ok: true as const, outcome: "dismissed" } })
+            return Promise.resolve({ ok: true as const, value: { ok: true as const, outcome: "delivered" } })
           },
         },
         "sessions.reopen": {
@@ -511,7 +525,11 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
         }),
       },
       clipboard: {
-        writeText: () => Promise.resolve({ ok: true as const, value: undefined }),
+        writeText: (text: string) =>
+        {
+          clipboardWrites.push(text)
+          return Promise.resolve(clipboardAnswer)
+        },
       },
       // The panel's file-changes read, which the post-mortem block is handed rather than repeating.
       fileChanges: {
@@ -798,6 +816,34 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     act(() => { void serve?.(attachId ?? "", frame) })
   }
 
+  function attached(sessionId: string): void
+  {
+    push({
+      type: "terminal.attached",
+      writer: true,
+      session: {
+        runtimeSessionId: sessionId,
+        generation: 1,
+        alive: true,
+        cols: 80,
+        rows: 24,
+        outputSeq: 0,
+        outputEpoch: 1,
+        lastOutputAt: null,
+        startedAt: 1,
+      },
+    })
+  }
+
+  async function settled(): Promise<void>
+  {
+    await act(async () =>
+    {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+
   function noteOf(view: RenderResult): string | null
   {
     return view.container.querySelector(".jamat-terminal__note")?.textContent ?? null
@@ -868,6 +914,11 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     notesImports = []
     importAnswer = { kind: "empty" }
     transcriptReads = []
+    limitActs = []
+    notifyActs = []
+    notifyActionHandler = null
+    clipboardWrites = []
+    clipboardAnswer = { ok: true, value: undefined }
     transcriptAnswer = {
       kind: "none",
       code: "transcript-not-found",
@@ -1798,6 +1849,57 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     })
   })
 
+  describe("the prompt draft", () =>
+  {
+    afterEach(() => localStorage.clear())
+
+    it("opens from the toolbar, pastes the whole draft without Enter, clears it and closes on a second press", async () =>
+    {
+      const snapshot = SessionsFixtures.mixed()
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "claude" }, activity: "idle" }
+      await withSessions(snapshot)
+      const typed = vi.spyOn(drafts, "typed")
+      const view = mount(new PanelApiFake("terminal:prompt-draft", true))
+      attached("session-1")
+      await settled()
+
+      fireEvent.click(view.getByRole("button", { name: "Draft" }))
+      const editor = await view.findByRole("textbox", { name: "Prompt draft" })
+      expect(view.getByRole("button", { name: "Draft" })).toHaveAttribute("aria-pressed", "true")
+      fireEvent.change(editor, { target: { value: "1. yes\n2. no, keep the old API\n" } })
+      fireEvent.click(view.getByRole("button", { name: "Send to prompt" }))
+
+      const bytes = "\x1b[200~1. yes\n2. no, keep the old API\x1b[201~"
+      expect(inputCalls).toEqual([{ attachId: attachIds.at(-1), data: bytes }])
+      expect(typed).toHaveBeenCalledWith("session-1", bytes)
+      expect(editor).toHaveValue("")
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      expect(inputCalls).toHaveLength(1)
+
+      fireEvent.click(view.getByRole("button", { name: "Draft" }))
+      await waitFor(() => expect(view.queryByRole("textbox", { name: "Prompt draft" })).toBeNull())
+    })
+
+    it("keeps the draft and says why when the agent waits for permission", async () =>
+    {
+      const snapshot = SessionsFixtures.mixed()
+      snapshot.sessions[0] = { ...snapshot.sessions[0], sessionId: "session-1", life: "live", agent: { agentId: "claude" }, activity: "waiting" }
+      await withSessions(snapshot)
+      const view = mount(new PanelApiFake("terminal:prompt-draft-waiting", true))
+      attached("session-1")
+      await settled()
+
+      fireEvent.click(view.getByRole("button", { name: "Draft" }))
+      const editor = await view.findByRole("textbox", { name: "Prompt draft" })
+      fireEvent.change(editor, { target: { value: "answer" } })
+      fireEvent.click(view.getByRole("button", { name: "Send to prompt" }))
+
+      expect(inputCalls).toEqual([])
+      expect(editor).toHaveValue("answer")
+      expect(view.getByText("Nothing was inserted into session session-1: the agent is waiting for a choice or permission.")).toBeTruthy()
+    })
+  })
+
   describe("the Notes tab", () =>
   {
     it("inserts a gated prompt as one bracketed paste, preserves its trailing space and refocuses", async () =>
@@ -1883,34 +1985,6 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     function sidebarAt(activeView: string): Record<string, unknown>
     {
       return { sidebar: { visible: true, width: 440, activeView } }
-    }
-
-    function attached(sessionId: string): void
-    {
-      push({
-        type: "terminal.attached",
-        writer: true,
-        session: {
-          runtimeSessionId: sessionId,
-          generation: 1,
-          alive: true,
-          cols: 80,
-          rows: 24,
-          outputSeq: 0,
-          outputEpoch: 1,
-          lastOutputAt: null,
-          startedAt: 1,
-        },
-      })
-    }
-
-    async function settled(): Promise<void>
-    {
-      await act(async () =>
-      {
-        await Promise.resolve()
-        await Promise.resolve()
-      })
     }
 
     it("draws five tabs under a dock titled Tools", () =>
@@ -2436,6 +2510,73 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
       finally { stop() }
     })
 
+    /**
+     * A Finish that the agent took to "Ready for validation" showed only the terminal when its tab was
+     * opened later: the review has no draft before its pane mounts (Plugins 026, 2026-12-14).
+     */
+    describe("a Finish that waits for its review", () =>
+    {
+      const withReview = (round: number, state: "waits" | "done" = "waits"): SessionsSnapshot =>
+      {
+        const held = SessionsFixtures.stoppedWorktree()
+        return { ...held, sessions: held.sessions.map((session) => session.sessionId === "s-clean"
+          ? { ...session, workflow: { kind: "finish" as const, workflowId: "finish-1", title: "Finish of s-clean", badge: "needs you",
+            summary: "Ready for validation", open: true, actions: [], rounds: [{ title: `Round ${round}`, steps: [{
+              key: `${round}:review`, title: "Review", detail: "", state, startedAt: 1, endedAt: null, target: { kind: "none" as const },
+              body: { kind: "commit" as const, vcs: "svn" as const, scopeRoot: "C:/worktree" } }] }] } }
+          : session) }
+      }
+      const workflowKey = PanelSplitParams.workflowItemOf("s-clean").key
+      const file = { kind: "file" as const, key: "doc-md", title: "notes.md",
+        source: { kind: "workspace" as const, sessionId: "s-clean", path: "C:/worktree/notes.md" } }
+
+      it("opens Session actions in front when its tab opens", async () =>
+      {
+        await withSessions(withReview(1))
+        const api = new PanelApiFake("terminal:1")
+        mount(api, "s-clean")
+        await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).active).toBe(workflowKey))
+        expect(PanelSplitParams.of(api.paramsValue()).items).toHaveLength(1)
+      })
+
+      it("brings Session actions over a document once per review and again on a switch to the tab", async () =>
+      {
+        let current = withReview(1)
+        await withSessions(() => current)
+        const api = new PanelApiFake("terminal:1")
+        const view = mount(api, "s-clean", { params: { split: { ratio: 0.5, active: file.key,
+          items: [file, PanelSplitParams.workflowItemOf("s-clean")] } } })
+        const front = (): string | null => PanelSplitParams.of(api.paramsValue()).active
+        await waitFor(() => expect(front()).toBe(workflowKey))
+
+        // The person goes back to the document: an unrelated change of the session leaves it in front.
+        fireEvent.click(view.getByRole("tab", { name: /notes\.md/ }))
+        expect(front()).toBe(file.key)
+        current = { ...withReview(1), revision: current.revision + 1 }
+        await act(() => { sessions.refresh(); return Promise.resolve() })
+        expect(front()).toBe(file.key)
+
+        act(() => { api.emitActive(false); api.emitActive(true) })
+        expect(front()).toBe(workflowKey)
+
+        fireEvent.click(view.getByRole("tab", { name: /notes\.md/ }))
+        current = { ...withReview(2), revision: current.revision + 1 }
+        await act(() => { sessions.refresh(); return Promise.resolve() })
+        await waitFor(() => expect(front()).toBe(workflowKey))
+        expect(PanelSplitParams.of(api.paramsValue()).items).toHaveLength(2)
+      })
+
+      it("leaves the split alone while no review waits", async () =>
+      {
+        await withSessions(withReview(1, "done"))
+        const api = new PanelApiFake("terminal:1")
+        mount(api, "s-clean")
+        await act(async () => { await Promise.resolve() })
+        api.emitActive(true)
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
+      })
+    })
+
     it("recovers a pending Finish review through Session actions", async () =>
     {
       await withSessions(SessionsFixtures.stoppedWorktree())
@@ -2635,7 +2776,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     })
     const editor = await view.findByLabelText("SVN commit dialog")
     act(() => { panelFocus.focus("terminal:workflow-review") })
-    expect(view.getByRole("region", { name: "Review changes" })).toHaveFocus()
+    expect(view.getByRole("region", { name: "Review and publish" })).toHaveFocus()
     fireEvent.click(view.getByRole("tab", { name: /file-1/ }))
     expect(editor).toBeInTheDocument()
     expect(editor).not.toBeVisible()
@@ -2645,7 +2786,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
     fireEvent.click(view.getByRole("button", { name: "Back to Session actions" }))
     fireEvent.click(view.getByRole("tab", { name: /file-1/ }))
     fireEvent.click(view.getByRole("tab", { name: /Session actions/ }))
-    expect(view.getByRole("button", { name: "Review changes" })).toBeVisible()
+    expect(view.getByRole("button", { name: "Review and publish" })).toBeVisible()
     expect(editor).not.toBeVisible()
   })
 
@@ -3220,6 +3361,74 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
         expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
       })
 
+      it("opens Session actions once per failed setup run, stays closed after close, and opens again on a new failed run (WS-CRT-05)", async () =>
+      {
+        const mixed = SessionsFixtures.mixed()
+        const failedSetupSnapshot = (runId: string, revision: number): SessionsSnapshot => ({
+          ...mixed,
+          revision,
+          sessions: mixed.sessions.map((session) => session.sessionId === "s-home"
+            ? {
+                ...session,
+                life: "ended" as const,
+                endedReason: "setup failed: exited with 3",
+                workflow: {
+                  kind: "before" as const,
+                  workflowId: "setup:s-home",
+                  title: "Setup of s-home",
+                  badge: "setup failed",
+                  summary: "Setup failed: exited with 3",
+                  open: false,
+                  rounds: [{
+                    title: "Setup",
+                    steps: [{
+                      key: "1:setup",
+                      title: "Setup",
+                      detail: "exited with 3",
+                      state: "failed" as const,
+                      startedAt: 1_000,
+                      endedAt: 2_000,
+                      target: { kind: "run" as const, runId },
+                      body: { kind: "log" as const, runId },
+                    }],
+                  }],
+                  actions: [{ id: "retry-setup" as const, label: "Retry setup", primary: true }],
+                },
+              }
+            : session),
+        })
+        let current = failedSetupSnapshot("setup-run-1", mixed.revision + 1)
+        await withSessions(() => current)
+        attachAnswer = { ok: false, code: "not-live", detail: "session s-home has no live runtime" }
+        const api = new PanelApiFake("terminal:1")
+        const view = mount(api, "s-home")
+
+        // First failure opens Session actions.
+        await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items)
+          .toEqual([expect.objectContaining({ kind: "workflow", sessionId: "s-home" }) as unknown]))
+
+        // Closing Session actions keeps it closed for the same failed run, even across snapshot refreshes.
+        fireEvent.click(view.getByRole("button", { name: "Close Session actions" }))
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
+        await act(async () =>
+        {
+          current = failedSetupSnapshot("setup-run-1", mixed.revision + 2)
+          sessions.refresh()
+          await Promise.resolve()
+        })
+        expect(PanelSplitParams.of(api.paramsValue()).items).toEqual([])
+
+        // A new failed run after Retry setup opens Session actions again.
+        await act(async () =>
+        {
+          current = failedSetupSnapshot("setup-run-2", mixed.revision + 3)
+          sessions.refresh()
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(PanelSplitParams.of(api.paramsValue()).items)
+          .toEqual([expect.objectContaining({ kind: "workflow", sessionId: "s-home" }) as unknown]))
+      })
+
       it("attaches by itself once the session goes live", async () =>
       {
         const starting = SessionsFixtures.mixed()
@@ -3552,11 +3761,80 @@ describe("app-client-ui/renderer/panels/terminal/terminalPanel", () =>
       </TabDecorationsProvider>
     )
     const view = render(renderWith("workflow:session-1", () => Promise.resolve(null)))
-    await view.findByRole("region", { name: "Review changes" })
+    await view.findByRole("region", { name: "Review and publish" })
     view.rerender(renderWith("file:a", () => Promise.resolve(null)))
     view.rerender(renderWith("workflow:session-1", () => Promise.resolve(null)))
     expect(commitPanePortsSeen.length).toBeGreaterThanOrEqual(3)
     expect(new Set(commitPanePortsSeen).size).toBe(1)
+  })
+
+  it("wires BlockedWakeBanner Copy draft & send atomically, aborts before send-now on clipboard failure, and renders read-only on remote tabs", async () =>
+  {
+    const blocked = [{
+      id: "wake-1",
+      reason: "foreign-draft" as const,
+      text: "Ticket #2 closed. Continue.",
+      since: 1_000,
+      deferredAt: 1_050,
+      hasDraft: true,
+    }]
+    const mixed = SessionsFixtures.mixed()
+    await withSessions({
+      ...mixed,
+      sessions: [{ ...mixed.sessions[0], sessionId: "session-1", blockedNotifies: blocked }],
+    })
+    const view = mount(new PanelApiFake("terminal:1", true), "session-1")
+
+    const copyAndSend = await view.findByRole("button", { name: "Copy draft & send" })
+    await act(() => Promise.resolve(fireEvent.click(copyAndSend)))
+
+    expect(clipboardWrites).toEqual(["my draft"])
+    expect(notifyActs).toEqual([
+      { sessionId: "session-1", id: "wake-1", action: "read-draft" },
+      { sessionId: "session-1", id: "wake-1", action: "send-now", clearDraft: "my draft" },
+    ])
+
+    // Clipboard failure aborts before send-now and shows an inline error.
+    notifyActs = []
+    clipboardWrites = []
+    clipboardAnswer = { ok: false, error: "clipboard locked" }
+    await act(() => Promise.resolve(fireEvent.click(copyAndSend)))
+    expect(clipboardWrites).toEqual(["my draft"])
+    expect(notifyActs).toEqual([
+      { sessionId: "session-1", id: "wake-1", action: "read-draft" },
+    ])
+    expect(view.getByRole("alert")).toHaveTextContent("Copy draft failed: clipboard locked")
+    view.unmount()
+
+    // Remote peer tab renders the banner read-only with no action buttons.
+    const remoteSnapshot = {
+      revision: 1,
+      inbound: [],
+      outbound: [{
+        remoteEndpointId: "remote-pc::default::stable",
+        status: "connected",
+        connectionId: "epoch",
+        sessions: {
+          ...mixed,
+          sessions: [{ ...mixed.sessions[0], sessionId: "remote-session", blockedNotifies: blocked }],
+        },
+      }],
+    } as unknown as RemoteConnectionsSnapshot
+    remoteSessions = new SnapshotStore("remote blocked wake test", {
+      read: () => Promise.resolve({ ok: true, value: remoteSnapshot }),
+      subscribe: () => () => undefined,
+      reportError: vi.fn(),
+    })
+    const stopRemote = remoteSessions.start()
+    try
+    {
+      await waitFor(() => expect(remoteSessions.current().snapshot).not.toBeNull())
+      const remoteView = mountRemote(new PanelApiFake("terminal:remote-wake", true))
+      const banner = await remoteView.findByRole("region", { name: "Blocked wake" })
+      expect(within(banner).getByText("Wake blocked (remote): unsent draft in composer")).toBeInTheDocument()
+      expect(within(banner).queryAllByRole("button")).toEqual([])
+      remoteView.unmount()
+    } finally { stopRemote() }
   })
 
   // The panel id is derived from the params, so a panel opened without one would look like a

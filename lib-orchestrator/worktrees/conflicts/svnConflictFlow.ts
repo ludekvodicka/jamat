@@ -23,6 +23,7 @@ import type {
   SvnConflictState,
 } from '../../sessionManager/sessionManagerApi.types'
 import { SvnConflictGuard, type SvnGuardFinding } from './svnConflictGuard'
+import { WorktreeVocabulary } from '../view/worktreeVocabulary'
 import { SvnConflictIdentity } from './svnConflictIdentity'
 import { SvnConflictWords } from './svnConflictWords'
 import { SvnMergerLauncher } from './svnMergerLauncher'
@@ -77,7 +78,7 @@ export class SvnConflictFlow {
   /** The entries the snapshot and `sessions worktree` carry beside every open one; `sessions conflicts` answers them all. */
   static readonly wireMaxConst = 50
   /** What a reason asks while a path is open: the press drawn on a wait whose step still checks the conflicts. */
-  private static readonly checkAgainConst = `press ${SvnConflictWords.checkAgainConst}`
+  private static readonly checkAgainConst = `press ${WorktreeVocabulary.checkConflictsConst}`
   private readonly svn: SvnConflictFlowDeps['svn']
   private readonly briefs: SvnConflictFlowDeps['briefs']
   private readonly handover: SvnConflictFlowDeps['handover']
@@ -493,7 +494,7 @@ export class SvnConflictFlow {
     request: SvnConflictResolveRequest & { by: SvnConflictActor },
     noteJournal: SvnConflictJournalNote,
     step?: import('../worktreeState').FinishStep,
-  ): Promise<SessionsOpResult<{ action: SessionRecordSvnAction; state: SvnConflictState; left: number }>> {
+  ): Promise<SessionsOpResult<{ action: SessionRecordSvnAction; kind: SvnConflictKind; state: SvnConflictState; left: number }>> {
     const set = action.conflictSet
     const merging = step === 'worker-resolving' || action.stage === 'merging' && action.needs === undefined
     if (action.needs === undefined && !merging)
@@ -512,6 +513,8 @@ export class SvnConflictFlow {
       return { ok: false, code: 'invalid-spec', detail: `${request.path} is not a conflict of this Finish; sessions conflicts lists them` }
     if (entry.state === 'settled')
       return { ok: false, code: 'invalid-spec', detail: `${request.path} is settled already` }
+    if (request.occurrenceId !== undefined && entry.occurrenceId !== request.occurrenceId)
+      return { ok: false, code: 'invalid-spec', detail: `${request.path} conflict occurrence changed; read the current conflicts before choosing again` }
     if (!entry.options.includes(request.option))
       return { ok: false, code: 'invalid-spec', detail: `${request.path} admits ${entry.options.join(', ') || 'no option'}, not ${request.option}` }
     const agent = request.by === 'agent' || request.by === 'merger'
@@ -543,7 +546,7 @@ export class SvnConflictFlow {
     const state = checked.entries.find((candidate) => SvnConflictIdentity.same(candidate, entry))?.state ?? 'settled'
     return {
       ok: true,
-      value: { action: { ...action, conflictSet: checked, ...action.needs === undefined ? {} : { needs: { ...action.needs, reason } } }, state, left },
+      value: { action: { ...action, conflictSet: checked, ...action.needs === undefined ? {} : { needs: { ...action.needs, reason } } }, kind: entry.kind, state, left },
     }
   }
 
@@ -566,7 +569,8 @@ export class SvnConflictFlow {
    * worktree lease and accepts the change as Jamat's.
    */
   async override(action: SessionRecordSvnAction, entry: SvnActionConflictEntry, side: SvnOverrideSide): Promise<SessionsOpResult<{ path: string }>> {
-    if (entry.state !== 'settled' || entry.by !== 'merger') return { ok: false, code: 'invalid-spec', detail: `${entry.path} was not settled by the merger` }
+    const byAgent = entry.by === 'merger' || entry.by === 'agent' || entry.overriddenFrom === 'merger' || entry.overriddenFrom === 'agent'
+    if (entry.state !== 'settled' || !byAgent) return { ok: false, code: 'invalid-spec', detail: `${entry.path} was not settled by the merger` }
     const copy = await this.savedSideOf(action.actionId, entry, side)
     if (copy === null) return { ok: false, code: 'invalid-spec', detail: `${entry.kind} conflicts keep no file side; change ${entry.path} in the terminal` }
     const target = SvnConflictFlow.inside(action.root, entry.path)
@@ -623,8 +627,8 @@ export class SvnConflictFlow {
   /** The press that goes on once the person settled the paths of an action, or null for an action whose conflicts nobody settles here. */
   private static pressOf(kind: SessionRecordSvnAction['kind']): { label: string; again: string } | null {
     switch (kind) {
-      case 'finish': return { label: SvnConflictWords.checkAgainConst, again: SvnConflictFlow.checkAgainConst }
-      case 'update-main': return { label: SvnConflictWords.updateConst, again: `press ${SvnConflictWords.updateConst} again` }
+      case 'finish': return { label: WorktreeVocabulary.checkConflictsConst, again: SvnConflictFlow.checkAgainConst }
+      case 'update-main': return { label: WorktreeVocabulary.updateMainCopyConst, again: `press ${WorktreeVocabulary.updateMainCopyConst}` }
       case 'discard': return null
       default: throw new Error(`Unknown SVN action kind: ${JSON.stringify(kind satisfies never)}`)
     }

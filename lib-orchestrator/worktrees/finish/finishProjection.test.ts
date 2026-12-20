@@ -93,4 +93,17 @@ describe('FinishProjection', () => {
     const recovered = recordOf([cleanup(1, 10, 'other'), cleanup(2, 20, 'other'), cleanup(1, 30, 'ok'), cleanup(1, 40, 'other', 'action-other-cleanup')])
     expect(FinishProjection.donePasses(recovered).map((pass) => [pass.runId, pass.result])).toEqual([['cleanup-30', 'done'], ['cleanup-40', 'failed']])
   })
+
+  it('maps wait kind install-failed to the legacy check-failed need (D28)', () => {
+    const record = recordOf([], {
+      phase: 'waiting',
+      step: 'checking',
+      wait: { kind: 'install-failed', reason: 'Install setup failed: ERR_PNPM_LOCKFILE_MISMATCH', at: 42 },
+    })
+    expect(FinishProjection.action(record)?.needs).toEqual({
+      kind: 'check-failed',
+      reason: 'Install setup failed: ERR_PNPM_LOCKFILE_MISMATCH',
+      at: 42,
+    })
+  })
 })

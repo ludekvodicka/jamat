@@ -128,6 +128,10 @@ export class TerminalClipboard
     return text
   }
 
+  /** The keys the terminal menu prints beside Copy and Paste: `isCopyKey` and `isPasteKey`. */
+  static readonly copyKeyConst = "Ctrl+C"
+  static readonly pasteKeyConst = "Ctrl+V"
+
   /** `Ctrl+V`, and `Ctrl+Shift+V` with it: both are paste everywhere else, so both are paste here. */
   static isPasteKey(event: KeyboardEvent): boolean
   {

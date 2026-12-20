@@ -1,4 +1,5 @@
-import type { SvnBounds, SvnLoggedRow, SvnResult, SvnRoot, SvnRootBounds } from '../../svn/svn.types'
+import type { SvnBounds, SvnLogEntry, SvnLoggedRow, SvnResult, SvnRoot, SvnRootBounds } from '../../svn/svn.types'
+import { SvnWorktreeEvidence } from '../../svn/svnWorktreeEvidence'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { posix } from 'node:path'
 import { PathCompare } from '../../shared/pathCompare'
@@ -9,6 +10,7 @@ import type { WorktreeExecution } from '../worktreeExecution'
 
 /** The svn reads the labels make, named so a test can hand them a scripted set. */
 export type SvnLabelsPort = Pick<SvnWorktreeManager, 'roots' | 'lowerBounds' | 'ownCommits' | 'reviewed' | 'proven' | 'changedSince'>
+  & Partial<Pick<SvnWorktreeManager, 'logEntriesSince'>>
 
 /**
  * The read `ownCommits` is about to make, so a caller can say what it reads: a root's own state, one
@@ -96,6 +98,44 @@ export class SvnRevisionLabels {
     const inside = logged.value.filter((row) => root.changed.some((path) =>
       row.path === path || row.path.startsWith(`${path}/`) || path.startsWith(`${row.path}/`)))
     return SvnRevisionLabels.labelledOf(bound.repository, inside, 'inferred')
+  }
+
+  /**
+   * Revisions committed from this worktree outside Finish: `svn log` since `checkoutBase`, minus
+   * known receipts and minus revisions whose paths were pulled in by `svn update` (WS-SYN-14, D25).
+   */
+  async outsideFinish(
+    root: string,
+    checkoutBase: number,
+    receipts: readonly SvnLabelledRevision[],
+    pulledPaths?: ReadonlySet<string>,
+  ): Promise<SvnResult<SvnLabelledRevision[]>> {
+    if (this.svn.logEntriesSince === undefined) return { ok: true, value: [] }
+    const logged = await this.svn.logEntriesSince(root, checkoutBase)
+    if (!logged.ok) return logged
+    return {
+      ok: true,
+      value: SvnRevisionLabels.outsideFinishOf(logged.value.repository, logged.value.entries, logged.value.rows, checkoutBase, receipts, pulledPaths),
+    }
+  }
+
+  /** Pure composition of `outsideFinish` inferred revisions from `svn log` entries and rows. */
+  static outsideFinishOf(
+    repository: string,
+    entries: readonly Pick<SvnLogEntry, 'revision'>[],
+    rows: readonly SvnLoggedRow[],
+    checkoutBase: number,
+    receipts: readonly SvnLabelledRevision[],
+    pulledPaths?: ReadonlySet<string>,
+  ): SvnLabelledRevision[] {
+    const receiptRevs = receipts.filter((entry) => entry.repository === repository).map((entry) => entry.revision)
+    const revisions = SvnWorktreeEvidence.outsideFinish(entries, checkoutBase, receiptRevs)
+    const pulled = pulledPaths === undefined || pulledPaths.size === 0 ? null : pulledPaths
+    const kept = pulled === null ? revisions : revisions.filter((revision) => {
+      const touched = rows.filter((row) => row.revision === revision)
+      return touched.length === 0 || !touched.some((row) => pulled.has(row.path))
+    })
+    return kept.map((revision) => ({ repository, revision, label: 'inferred' as const }))
   }
 
   /** One entry per repository and revision, the strongest label kept, ordered by repository and revision. */

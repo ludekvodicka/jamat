@@ -68,16 +68,15 @@ describe('WorktreeLifecycle', () => {
     expect(await facade.resolveConflictAsRun('m1', 'worker', { path: 'src/a.ts', option: 'merged' })).toMatchObject({ ok: false, code: 'invalid-spec' })
   })
 
-  /** U21 (D19): the task id answers where a session id stood, so `sessions.solveWithAgent` keeps its response shape. */
-  it('answers the Solve with agent task by id and title, passes a refusal naming each agent on, and refuses an unreadable Finish', async () => {
+  it('answers the Solve with agent helper terminal by id and title, passes a refusal on, and refuses an unreadable Finish', async () => {
     const h = harness(record())
     const actions = await h.deps.actions()
-    const solveWithAgent = vi.fn<typeof actions.solveWithAgent>(async () => ({ ok: true, value: { taskId: 'task-1', title: 'Solve tree' } }))
+    const solveWithAgent = vi.fn<typeof actions.solveWithAgent>(async () => ({ ok: true, value: { sessionId: 'helper-1', title: 'Solve tree' } }))
     h.deps.actions = async () => ({ ...actions, solveWithAgent })
     const facade = new WorktreeLifecycle(h.deps)
-    expect(await facade.solveWithAgent('worker')).toEqual({ ok: true, value: { sessionId: 'task-1', tabTitle: 'Solve tree' } })
+    expect(await facade.solveWithAgent('worker')).toEqual({ ok: true, value: { sessionId: 'helper-1', tabTitle: 'Solve tree' } })
     expect(solveWithAgent).toHaveBeenCalledWith('worker')
-    const refusal = { ok: false as const, code: 'invalid-spec' as const, detail: 'No agent can solve this wait: no claude driver runs agent tasks' }
+    const refusal = { ok: false as const, code: 'invalid-spec' as const, detail: 'Launch failed' }
     solveWithAgent.mockResolvedValueOnce(refusal)
     expect(await facade.solveWithAgent('worker')).toEqual(refusal)
     const unreadable = harness(record({ worktreeLifecycle: { version: 1, actionId: null, phase: 'active', outOfDate: 0, journal: [],
@@ -390,5 +389,17 @@ describe('WorktreeLifecycle', () => {
     expect(await facade.finish(current, undefined, press)).toEqual({ ok: true, value: undefined })
     expect(accept).toHaveBeenCalledOnce()
     expect(h.finish).toHaveBeenCalledWith('worker', press)
+  })
+
+  it('delegates previewStart to provisionPort when present and returns undefined otherwise', async () => {
+    const h = harness(record())
+    expect(await h.facade.previewStart('C:/main')).toBeUndefined()
+
+    const start = { revision: 42, uncommitted: ['.aidocs/plans/p.md'], uncommittedMore: 0, checkoutBytes: 2_500_000 }
+    const previewStart = vi.fn(async () => start)
+    h.deps.provision = { ...h.deps.provision, previewStart }
+    const facade = new WorktreeLifecycle(h.deps)
+    expect(await facade.previewStart('C:/main')).toEqual(start)
+    expect(previewStart).toHaveBeenCalledWith('C:/main')
   })
 })

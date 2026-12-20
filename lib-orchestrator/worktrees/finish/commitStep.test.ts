@@ -151,15 +151,45 @@ describe('CommitStep', () => {
     expect(state.journal).toEqual([expect.objectContaining({ outcome: 'other', recovered: 'not-landed', endedAt: 2000 })])
   })
 
-  it('stops on the first out-of-date result and requires new preparation', async () => {
+  it('starts automatic rebase rounds for the first 3 out-of-date results and waits repository-busy on the 4th (D16)', async () => {
     const h = await approved()
     h.idle()
     h.history.push(revision())
     vi.spyOn(h.step, 'run').mockResolvedValue({ ok: false, output: 'out of date', exitCode: 1, runId: 'run', failure: 'out-of-date' })
-    expect(await h.step.publish('parent', h.action, h.control)).toEqual({ kind: 'repository-busy' })
-    expect(h.store.get('parent')?.worktreeLifecycle).toMatchObject({ outOfDate: 1, phase: 'waiting', incoming: [{ revision: 2, author: 'ana' }] })
-    expect(h.store.get('parent')?.worktreeLifecycle?.approvedAt).toBeUndefined()
+    expect(await h.step.publish('parent', h.action, h.control)).toEqual({ kind: 'syncing' })
+    expect(h.store.get('parent')?.worktreeLifecycle).toMatchObject({
+      outOfDate: 1,
+      phase: 'finishing',
+      step: 'syncing',
+      approvedAt: 1,
+      rebase: { approvedAt: 1, reviewVersion: 0 },
+      incoming: [{ revision: 2, author: 'ana' }],
+    })
     expect(h.store.get('parent')?.worktreeLifecycle?.preparation).toBeUndefined()
+    expect(h.held()).toBe(false)
+
+    // Fourth out-of-date attempt exceeds the 3-round bound and waits repository-busy for the person.
+    await h.store.update('parent', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        outOfDate: 3,
+        phase: 'finishing',
+        step: 'committing',
+        approvedAt: 1,
+        preparation: { format: 1, content: testAssembly().content, metadata: testAssembly().metadata, manifest: 'fixture', commands: testAssembly().content, checks: 'none', checkedAt: 1, attempt: 0 },
+      },
+    }))
+    const fourthAction = FinishProjection.action(h.store.get('parent')!)!
+    expect(await h.step.publish('parent', fourthAction, h.control)).toEqual({ kind: 'repository-busy' })
+    expect(h.store.get('parent')?.worktreeLifecycle).toMatchObject({
+      outOfDate: 4,
+      phase: 'waiting',
+      step: 'syncing',
+      wait: { kind: 'repository-busy', reason: expect.stringContaining('changed 3 times') },
+    })
+    expect(h.store.get('parent')?.worktreeLifecycle?.approvedAt).toBeUndefined()
+    expect(h.store.get('parent')?.worktreeLifecycle?.rebase).toBeUndefined()
     expect(h.held()).toBe(false)
   })
 
@@ -238,5 +268,65 @@ describe('CommitStep', () => {
     await h.step.receipt('parent', h.directory, 2, ['a.txt'])
     await h.step.receipt('parent', 'C:/another', 2, ['a.txt'])
     expect(h.store.get('parent')?.commitReceipts).toHaveLength(2)
+  })
+
+  it('excludes revisions already held as receipts by an earlier action on uncertain-commit recovery (WS-PUB-03, #62)', async () => {
+    const h = await harness()
+    const earlier = intent({ stepId: 'prior-commit-.', runId: 'prior-run', endedAt: 900, outcome: 'ok', revision: 2 })
+    const lost = intent({ stepId: 'action-commit-.', runId: 'lost-run', startedAt: 1500, baseRevision: 1 })
+    await h.store.update('parent', (record) => ({
+      ...record,
+      commitReceipts: [{ scopeRoot: h.directory, revision: 2, paths: ['a.txt'], at: 900 }],
+      worktreeLifecycle: { ...WorktreeLifecycleMigration.fromOld(record)!, journal: [earlier, lost] },
+    }))
+    h.history.push(revision({ revision: 2 }), revision({ revision: 3 }))
+    expect(await h.step.recover(lost, h.directory, 'url')).toEqual({ kind: 'landed', revision: 3 })
+
+    // Also excludes a proven receipt held by another session on the same repository.
+    const other = { ...h.record, sessionId: 'other', worktree: { ...h.record.worktree!, worktreePath: 'C:/other' } }
+    await h.store.put({
+      ...other,
+      commitReceipts: [{ scopeRoot: 'C:/other', revision: 3, paths: ['a.txt'], at: 1400 }],
+      worktreeLifecycle: {
+        ...WorktreeLifecycleMigration.fromOld(other)!,
+        journal: [intent({ stepId: 'other-commit-.', runId: 'other-run', cwd: 'C:/other', endedAt: 1400, outcome: 'ok', revision: 3 })],
+      },
+    })
+    h.history.push(revision({ revision: 4 }))
+    expect(await h.step.recover(lost, h.directory, 'url')).toEqual({ kind: 'landed', revision: 4 })
+  })
+
+  it('marks the active publishRow unknown before commit runs and resets it to pending on an out-of-date rebase round (D17)', async () => {
+    const h = await approved()
+    h.idle()
+    h.history.push(revision())
+    await h.store.update('parent', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        publishRows: [{ root: h.directory, repository: 'https://svn.example/repo', mount: '', state: 'pending' }],
+      },
+    }))
+    const action = FinishProjection.action(h.store.get('parent')!)!
+    // During beforeRun, publishRow flips to `unknown` before svn commit runs.
+    const pub = await h.step.publish('parent', action, h.control)
+    expect(pub).toMatchObject({ kind: 'completed' })
+    expect(h.store.get('parent')?.worktreeLifecycle?.publishRows?.[0]?.state).toBe('unknown')
+
+    // On an out-of-date commit round (rounds 1..3), publishRow resets back to `pending`.
+    const h2 = await approved()
+    h2.idle()
+    h2.history.push(revision())
+    await h2.store.update('parent', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        publishRows: [{ root: h2.directory, repository: 'https://svn.example/repo', mount: '', state: 'pending' }],
+      },
+    }))
+    vi.spyOn(h2.step, 'run').mockResolvedValue({ ok: false, output: 'out of date', exitCode: 1, runId: 'run-ood', failure: 'out-of-date' })
+    const action2 = FinishProjection.action(h2.store.get('parent')!)!
+    expect(await h2.step.publish('parent', action2, h2.control)).toEqual({ kind: 'syncing' })
+    expect(h2.store.get('parent')?.worktreeLifecycle?.publishRows?.[0]?.state).toBe('pending')
   })
 })

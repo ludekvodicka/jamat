@@ -2,12 +2,22 @@ import { describe, expect, it } from 'vitest'
 
 import type { RemoteControlStepResult, RemoteControlTerminalDeliverDto } from '../../../lib-orchestrator/remoteControl/remoteControlApi.types'
 import type { RemoteControlTerminalDeliverOptions } from '../../../lib-orchestrator/remoteControl/remoteControl'
-import type { RemoteControlTerminalResubmitOptions, RemoteControlTerminalResubmitOutcome } from '../../../lib-orchestrator/remoteControl/remoteControlTerminal'
-import type { SessionInfo, SessionsSnapshot } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
+import type {
+  RemoteControlTerminalKeep,
+  RemoteControlTerminalResubmitOptions,
+  RemoteControlTerminalResubmitOutcome,
+  RemoteControlTerminalTakeResult,
+} from '../../../lib-orchestrator/remoteControl/remoteControlTerminal'
+import type {
+  SessionInfo,
+  SessionsSnapshot,
+  TerminalComposerContentResult,
+  TerminalComposerResult,
+} from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import type { SessionTranscriptReading } from '../../../lib-orchestrator/sessionTranscriptReader/sessionTranscriptReaderApi.types'
 import { SessionNotifyDelivery } from './sessionNotifyDelivery'
 
-describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
+describe('app-orchestrator/app/sessions/sessionNotifyDelivery', () => {
   const none: SessionTranscriptReading = { kind: 'none', code: 'transcript-not-found', reason: 'none' }
   const turns = (...messages: { text: string; at: number }[]): SessionTranscriptReading => ({
     kind: 'messages',
@@ -15,9 +25,32 @@ describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
     bounds: { maxMessages: 50, maxCharactersPerMessage: 4_000, scannedBytes: 1 },
     earlierContentOmitted: false,
   })
+  const defaultContent: TerminalComposerContentResult = {
+    ok: true,
+    reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'text', text: 'user draft', eraseBound: 16 } },
+  }
+  const defaultComposer: TerminalComposerResult = {
+    ok: true,
+    reading: {
+      agentId: 'claude',
+      alive: true,
+      hint: 'idle',
+      composer: { state: 'empty' },
+      queuedRow: false,
+      queuedCount: 0,
+      echoHead: null,
+      pastePlaceholders: 0,
+      onlyPlaceholders: false,
+    },
+  }
+
   function harness(sessions: Partial<SessionInfo>[], answer: RemoteControlStepResult<RemoteControlTerminalDeliverDto>, input: {
     transcript?: SessionTranscriptReading
     resubmit?: RemoteControlTerminalResubmitOutcome[]
+    composer?: TerminalComposerResult
+    content?: TerminalComposerContentResult
+    take?: (sessionId: string, keep: RemoteControlTerminalKeep) => Promise<RemoteControlTerminalTakeResult>
+    lastUserInputAt?: number | null
   } = {}): {
     delivery: SessionNotifyDelivery
     calls: { sessionId: string; text: string; options: RemoteControlTerminalDeliverOptions }[]
@@ -32,6 +65,9 @@ describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
       {
         snapshot: () => ({ sessions }) as unknown as SessionsSnapshot,
         deliveryPending: (sessionId, pending) => { holds.push(`${pending ? 'hold' : 'release'} ${sessionId}`) },
+        terminalComposer: async () => input.composer ?? defaultComposer,
+        terminalComposerContent: async () => input.content ?? defaultContent,
+        lastUserInputAt: () => input.lastUserInputAt ?? null,
       },
       {
         deliver: async (sessionId, text, options) => {
@@ -42,6 +78,7 @@ describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
           resubmits.push({ sessionId, text, options })
           return queue.shift() ?? 'unproven'
         },
+        take: async (sessionId, keep) => input.take ? input.take(sessionId, keep) : { kind: 'taken' },
       },
       { read: async () => input.transcript ?? none },
     )
@@ -72,11 +109,34 @@ describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
     expect(it_.calls).toEqual([{ sessionId: 'coordinator', text: 'wake', options: expect.objectContaining({ input: 'paste', queue: true }) }])
   })
 
-  it('tries again later over a draft, a dialog or a session that does not run, and never types twice', async () => {
-    expect(await harness([live], refused('foreign-draft', false)).delivery.deliver('coordinator', 'wake', 0)).toBe('retry')
-    expect(await harness([live], refused('dialog', false)).delivery.deliver('coordinator', 'wake', 0)).toBe('retry')
+  it('maps foreign-draft, dialog, not-live, shell-session, and transient failures into typed deferrals without typing over drafts', async () => {
+    expect(await harness([live], refused('foreign-draft', false, { state: 'text', text: 'user draft' })).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'foreign-draft', draft: 'user draft', hasDraft: true, draftCopyable: true })
+
+    expect(await harness([live], refused('foreign-draft', false, { state: 'text', text: '[Pasted text #1 +10 lines]' }), {
+      content: { ok: true, reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'placeholder' } } },
+    }).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'foreign-draft', draft: '[Pasted text #1 +10 lines]', hasDraft: true, draftCopyable: false })
+
+    expect(await harness([live], refused('foreign-draft', false, { state: 'text', text: 'clipped line' }), {
+      content: { ok: true, reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'clipped' } } },
+    }).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'foreign-draft', draft: 'clipped line', hasDraft: true, draftCopyable: false })
+
+    expect(await harness([live], refused('dialog', false)).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'dialog' })
+
+    expect(await harness([live], refused('not-live', false)).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'not-live' })
+
+    expect(await harness([live], refused('in-flight', false)).delivery.deliver('coordinator', 'wake', 0))
+      .toEqual({ kind: 'deferred', reason: 'transient' })
+
+    expect(await harness([live], refused('shell-session', false)).delivery.deliver('coordinator', 'wake', 0))
+      .toBe('gone')
+
     const ended = harness([{ ...live, life: 'ended' }], delivered)
-    expect(await ended.delivery.deliver('coordinator', 'wake', 0)).toBe('retry')
+    expect(await ended.delivery.deliver('coordinator', 'wake', 0)).toEqual({ kind: 'deferred', reason: 'transient' })
     expect(ended.calls).toEqual([])
   })
 
@@ -157,5 +217,57 @@ describe('app-client-ui/app/sessions/sessionNotifyDelivery', () => {
   it('gives up on a session that no longer exists or has no composer', async () => {
     expect(await harness([], delivered).delivery.deliver('coordinator', 'wake', 0)).toBe('gone')
     expect(await harness([{ ...live, kind: 'shell' }], delivered).delivery.deliver('coordinator', 'wake', 0)).toBe('gone')
+  })
+
+  it('reads composerState accurately across empty, text, dialog, working, and not-live states', async () => {
+    expect(await harness([live], delivered).delivery.composerState('coordinator')).toBe('empty')
+    expect(await harness([live], delivered, {
+      composer: { ok: true, reading: { ...defaultComposer.reading, composer: { state: 'text', text: 'abc' } } },
+    }).delivery.composerState('coordinator')).toBe('text')
+    expect(await harness([live], delivered, {
+      composer: { ok: true, reading: { ...defaultComposer.reading, hint: 'waiting' } },
+    }).delivery.composerState('coordinator')).toBe('dialog')
+    expect(await harness([live], delivered, {
+      composer: { ok: true, reading: { ...defaultComposer.reading, composer: { state: 'absent' } } },
+    }).delivery.composerState('coordinator')).toBe('working')
+    expect(await harness([live], delivered, {
+      composer: { ok: true, reading: { ...defaultComposer.reading, alive: false } },
+    }).delivery.composerState('coordinator')).toBe('not-live')
+    expect(await harness([{ ...live, life: 'ended' }], delivered).delivery.composerState('coordinator')).toBe('not-live')
+  })
+
+  it('readDraft uses terminalComposerContent and refuses clipped or placeholder drafts', async () => {
+    expect(await harness([live], delivered).delivery.readDraft('coordinator')).toEqual({ ok: true, draft: 'user draft' })
+    expect(await harness([live], delivered, {
+      content: { ok: true, reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'empty' } } },
+    }).delivery.readDraft('coordinator')).toEqual({ ok: true, draft: null })
+    expect(await harness([live], delivered, {
+      content: { ok: true, reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'clipped' } } },
+    }).delivery.readDraft('coordinator')).toMatchObject({ ok: false, code: 'conflict' })
+    expect(await harness([live], delivered, {
+      content: { ok: true, reading: { agentId: 'claude', alive: true, hint: 'idle', content: { kind: 'placeholder' } } },
+    }).delivery.readDraft('coordinator')).toMatchObject({ ok: false, code: 'conflict' })
+  })
+
+  it('clearDraft verifies expectedDraft through RemoteControlTerminal.take and refuses with conflict when live text changed', async () => {
+    const matched = harness([live], delivered, {
+      take: async (_sessionId, keep) => {
+        const result = await keep('hello world')
+        return result.ok ? { kind: 'taken' } : { kind: 'refused', reason: 'keep-refused', detail: result.detail }
+      },
+    })
+    expect(await matched.delivery.clearDraft('coordinator', 'hello world')).toEqual({ ok: true })
+
+    const drifted = harness([live], delivered, {
+      take: async (_sessionId, keep) => {
+        const result = await keep('hello world edited')
+        return result.ok ? { kind: 'taken' } : { kind: 'refused', reason: 'keep-refused', detail: result.detail }
+      },
+    })
+    expect(await drifted.delivery.clearDraft('coordinator', 'hello world')).toEqual({
+      ok: false,
+      code: 'conflict',
+      detail: 'The composer draft changed before it could be cleared',
+    })
   })
 })

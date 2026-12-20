@@ -28,7 +28,8 @@ export interface SessionNumberStoreOptions {
 }
 
 /**
- * The number a session is named after, one running count per project.
+ * The number a session is named after, one running count per project, and per ad-hoc directory that
+ * no catalog project holds.
  *
  * It exists because a session needs a short handle that is unique inside its project and stays
  * unique afterwards: the same token is the title's prefix, the worktree directory's name and the
@@ -197,9 +198,10 @@ export class SessionNumberStore extends JsonDocumentStore<Map<string, number>> {
   private static recordSeedOf(projectPath: string, records: readonly SessionRecord[]): number {
     const wanted = SessionNumberStore.keyOf(projectPath)
     const titles = records
-      .filter((record) =>
-        record.directory.mode === 'project'
-        && SessionNumberStore.keyOf(record.directory.projectPath) === wanted)
+      .filter((record) => {
+        const counted = SessionNumberStore.countedDirectoryOf(record.directory)
+        return counted !== null && SessionNumberStore.keyOf(counted) === wanted
+      })
       .map((record) => record.title)
     let highest = 0
     for (const title of titles) {
@@ -207,6 +209,14 @@ export class SessionNumberStore extends JsonDocumentStore<Map<string, number>> {
       if (number !== null && number > highest) highest = number
     }
     return highest
+  }
+
+  /** The directory whose count a record's title may have spent; a default-directory session has none. */
+  private static countedDirectoryOf(directory: SessionRecord['directory']): string | null {
+    if (directory.mode === 'project') return directory.projectPath
+    else if (directory.mode === 'adHoc') return directory.path
+    else if (directory.mode === 'default') return null
+    else throw new Error(`Unknown session directory: ${JSON.stringify(directory satisfies never)}`)
   }
 
   private static highestOf(values: readonly string[], pattern: RegExp): number {

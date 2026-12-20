@@ -167,6 +167,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "  New Claude reference session",
       "  New Codex reference session",
       "  New Antigravity reference session",
+      "  New linked session",
       "  ---",
       "  Fork session (Claude)",
       "Restart session",
@@ -175,6 +176,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "  Session actions",
       "  Todo list",
       "  Processes",
+      "  Draft",
       "Commit ›",
       "  Git…",
       "  SVN…",
@@ -197,6 +199,18 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
     ])
   })
 
+  it("prints the key of every item that has one at the row's end", () =>
+  {
+    render(<MenuHost commands={new CommandRegistry()} />)
+    const keyOf = (title: string): string | null =>
+      MenuView.itemTitled(title).querySelector(".jamat-context-menu__shortcut")?.textContent ?? null
+
+    expect(keyOf("Session properties…")).toBe("F2")
+    expect(keyOf("Claude")).toBe("F3")
+    expect(keyOf("New linked session")).toBe("Shift+F3")
+    expect(keyOf("Codex")).toBeNull()
+  })
+
   it("offers the other agent, whichever this one is, and gates fork on admits for Antigravity too", () =>
   {
     const codex = render(<MenuHost commands={new CommandRegistry()} facts={{ agentId: "codex" }} />)
@@ -209,6 +223,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "New Codex reference session",
       "New Claude reference session",
       "New Antigravity reference session",
+      "New linked session",
       "---",
       "Fork session (Codex)",
     ])
@@ -223,6 +238,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "New Antigravity reference session",
       "New Claude reference session",
       "New Codex reference session",
+      "New linked session",
       "---",
       "Fork session (Antigravity)",
     ])
@@ -242,6 +258,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "New Antigravity reference session",
       "New Claude reference session",
       "New Codex reference session",
+      "New linked session",
     ])
   })
 
@@ -261,6 +278,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
       "  Session actions",
       "  Todo list",
       "  Processes",
+      "  Draft",
       "Commit ›",
       "  Git…",
       "  SVN…",
@@ -322,7 +340,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
     commands.register("session.showActions", opened)
     commands.register("session.showProcesses", processes)
     const view = render(<MenuHost commands={commands} />)
-    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes"])
+    expect(MenuView.childrenOf("Show")).toEqual(["Session actions", "Todo list", "Processes", "Draft"])
     fireEvent.click(MenuView.itemTitled("Session actions"))
     expect(opened).toHaveBeenCalledWith({ sessionId: "s1" })
     view.unmount()
@@ -355,6 +373,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionsTreeContextMenu", ()
     expect(labels).toContain("Restart session")
     expect(labels).not.toContain("Processes")
     expect(labels).not.toContain("Todo list")
+    expect(labels).not.toContain("Draft")
   })
 
   it("puts Finish session and Finish and purge session in a section under Restart session of a running row", () =>

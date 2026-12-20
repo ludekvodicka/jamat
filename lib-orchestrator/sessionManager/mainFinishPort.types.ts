@@ -1,5 +1,5 @@
 export type MainFinishChanges =
-  | { ok: true; vcs: 'svn' | 'git' | null; paths: readonly string[] }
+  | { ok: true; vcs: 'svn' | 'git' | null; paths: readonly string[]; uncertain?: readonly string[] }
   | { ok: false; detail: string }
 
 /**

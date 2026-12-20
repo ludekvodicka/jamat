@@ -1840,7 +1840,7 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
       savedAt: 5,
       records: [
         finishing('a', choosing),
-        finishing('b', { ...choosing, phase: 'committing', command: '/commit-svn', sentAt: 2, workingSeen: true }),
+        finishing('b', { ...choosing, phase: 'committing', command: '/commit-svn', sentAt: 2, workingSeen: true, uncertainPaths: ['x.md'], uncertainMore: 0 }),
         finishing('c', { ...choosing, phase: 'closed', endedAt: 3, result: 'sent' }),
         finishing('d', { ...choosing, phase: 'committing' }),
         finishing('e', { ...choosing, phase: 'closed', endedAt: 3, result: 'merged' }),
@@ -1858,6 +1858,10 @@ describe('lib-orchestrator/sessionManager/records/sessionRecordsStore', () => {
     expect(reported).toContain('mainFinish paths must be at most 200 strings')
     await expect(store.put(record('h', { mainFinish: { ...choosing, more: -1 } as SessionRecord['mainFinish'] })))
       .rejects.toThrow(/mainFinish more must be a count/)
+    await expect(store.put(record('i', { mainFinish: { ...choosing, uncertainPaths: [1] } as unknown as SessionRecord['mainFinish'] })))
+      .rejects.toThrow(/mainFinish uncertainPaths must be at most 200 strings/)
+    await expect(store.put(record('j', { mainFinish: { ...choosing, uncertainMore: -1 } as SessionRecord['mainFinish'] })))
+      .rejects.toThrow(/mainFinish uncertainMore must be a count/)
   })
 
   // A setup step passes as a step, then has no after definition: every reconcile pass would throw on it.

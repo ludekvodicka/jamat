@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtemp, open, rm, rmdir, unlink } from 'node:fs/promises'
+import { mkdtemp, open, readFile, rm, rmdir, unlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { CommandRunner } from '../shared/commandInvoker.types'
@@ -64,6 +64,60 @@ export class SvnNodeContent {
         ...(revision === undefined ? [] : ['-r', String(revision)]), '--', target, file])
       if (result.code !== 0 || result.failure !== null) throw new Error(`Cannot read SVN content for ${target}: ${result.stderr || result.failure}`)
       return await SvnNodeContent.hash(file)
+    } finally {
+      await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
+      await rmdir(directory)
+    }
+  }
+
+  /**
+   * Standard SVN keyword aliases expanded by `svn:keywords`. `svn export -r BASE` on a file
+   * scheduled for deletion (`svn delete --keep-local`) expands keywords at revision `-1` instead
+   * of the working file's committed revision (WS-PUB-08), so when raw hashes differ we compare
+   * the working file with its declared keywords unexpanded against `--ignore-keywords -r BASE`.
+   */
+  private static readonly keywordAliasesConst: Readonly<Record<string, readonly string[]>> = {
+    date: ['Date', 'LastChangedDate'],
+    lastchangeddate: ['Date', 'LastChangedDate'],
+    revision: ['Revision', 'LastChangedRevision', 'Rev'],
+    lastchangedrevision: ['Revision', 'LastChangedRevision', 'Rev'],
+    rev: ['Revision', 'LastChangedRevision', 'Rev'],
+    author: ['Author', 'LastChangedBy'],
+    lastchangedby: ['Author', 'LastChangedBy'],
+    headurl: ['HeadURL', 'URL'],
+    url: ['HeadURL', 'URL'],
+    id: ['Id'],
+    header: ['Header'],
+  }
+
+  static unexpandKeywords(text: string, keywordsProp: string): string {
+    const names = new Set<string>()
+    for (const token of keywordsProp.split(/\s+/)) {
+      if (token.length === 0) continue
+      const eq = token.indexOf('=')
+      if (eq > 0) { names.add(token.slice(0, eq)); continue }
+      const aliases = SvnNodeContent.keywordAliasesConst[token.toLowerCase()]
+      if (aliases !== undefined) for (const alias of aliases) names.add(alias)
+      else names.add(token)
+    }
+    if (names.size === 0) return text
+    const escaped = [...names].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')
+    const pattern = new RegExp(`\\$(${escaped})(::?[^$\\r\\n]*?)\\$`, 'g')
+    return text.replace(pattern, (_match, name: string, body: string) => body.startsWith('::') ? `$${name}::$`: `$${name}$`)
+  }
+
+  static async matchesBaseKeywords(svn: CommandRunner, cwd: string, target: string, workingFile: string): Promise<boolean> {
+    const prop = await svn.run(cwd, ['propget', '--non-interactive', '-r', 'BASE', 'svn:keywords', '--', target])
+    if (prop.code !== 0 || prop.failure !== null || prop.stdout.trim().length === 0) return false
+    const directory = await mkdtemp(join(tmpdir(), 'jamat-svn-kw-'))
+    const file = join(directory, 'content')
+    try {
+      const result = await svn.run(cwd, ['export', '--non-interactive', '--ignore-keywords', '-r', 'BASE', '--', target, file])
+      if (result.code !== 0 || result.failure !== null) return false
+      const [baseBytes, workingBytes] = await Promise.all([readFile(file), readFile(workingFile)])
+      if (baseBytes.includes(0) || workingBytes.includes(0)) return false
+      const unexpanded = Buffer.from(SvnNodeContent.unexpandKeywords(workingBytes.toString('latin1'), prop.stdout), 'latin1')
+      return unexpanded.equals(baseBytes)
     } finally {
       await unlink(file).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error })
       await rmdir(directory)

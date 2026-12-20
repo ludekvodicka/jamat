@@ -39,7 +39,14 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnMergerLauncher', () => {
     expect(next.action).toBe('merger')
     state.conflictProgress = next.progress
     next = SvnMergerLauncher.fallback(state, false, 40 * 60_000)
-    expect(next.action).toBe('person')
+    expect(next.action).toBe('limit')
+    expect(next.limit).toEqual({ role: 'merger', startedAt: 20 * 60_000, reachedAt: 40 * 60_000 })
+    // Once reachedAt is persisted, fallback does not re-trigger until Keep waiting extends keptUntil.
+    state = { ...state, execution: { root: 'r', startedAt: 0, checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', limit: next.limit } }
+    expect(SvnMergerLauncher.fallback(state, false, 45 * 60_000).action).toBe('wait')
+    state = { ...state, execution: { ...state.execution!, limit: { role: 'merger', startedAt: 20 * 60_000, keptUntil: 60 * 60_000 } } }
+    expect(SvnMergerLauncher.fallback(state, false, 59 * 60_000).action).toBe('wait')
+    expect(SvnMergerLauncher.fallback(state, false, 60 * 60_000)).toMatchObject({ action: 'limit', limit: { role: 'merger', reachedAt: 60 * 60_000 } })
     state.syncConflictSet = { ...set([{ ...brief, state: 'settled' }, catalog]), readAt: 6 }
     expect(SvnMergerLauncher.fallback(state, false, 40 * 60_000)).toMatchObject({ action: 'wait', progress: { owner: 'merger', milliseconds: 0 } })
   })
@@ -191,5 +198,28 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnMergerLauncher', () => {
       link: { parentSessionId: 'p', terminal: { permission: 'merger', scriptOf: { sessionId: 'p', phase: 'after', scriptId: 'svn-merge', name: 'merger' } } },
     })
     expect(draft.prompt).toContain('conflict_decide')
+  })
+
+  it('excludes property conflicts and the root from merger write policy and uses writes none when only properties conflict (WS-CNF-07)', () => {
+    const root = process.platform === 'win32' ? 'Q:\\work\\.worktrees\\014' : '/work/.worktrees/014'
+    const rootProp: SvnActionConflictEntry = {
+      path: '.', kind: 'property', shape: 'property-value', state: 'person',
+      options: ['keep-mine', 'take-incoming'], facts: { incomingRevision: 2, properties: ['svn:ignore'] },
+    }
+    const fileProp: SvnActionConflictEntry = {
+      path: 'a.txt', kind: 'property', shape: 'property-value', state: 'person',
+      options: ['keep-mine', 'take-incoming'], facts: { incomingRevision: 2, properties: ['custom:tag'] },
+    }
+    const onlyProps = SvnMergerLauncher.draftOf({
+      parentId: 'p', root, set: set([rootProp, fileProp]),
+      briefFile: join(root, '..', 'logs', 'a1-merge.md'), savedDir: join(root, '..', 'results', 'a1', 'saved'),
+    })
+    expect(onlyProps.policy.writes).toBe('none')
+
+    const mixed = SvnMergerLauncher.draftOf({
+      parentId: 'p', root, set: set([rootProp, fileProp, catalog]),
+      briefFile: join(root, '..', 'logs', 'a1-merge.md'), savedDir: join(root, '..', 'results', 'a1', 'saved'),
+    })
+    expect(mixed.policy.writes).toEqual({ paths: [resolve(root, 'src/catalog.ts')] })
   })
 })

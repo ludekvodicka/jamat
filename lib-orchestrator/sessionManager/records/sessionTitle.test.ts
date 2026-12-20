@@ -171,7 +171,23 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
       expect(SessionTitle.isSelectorNumber(value)).toBe(false)
   })
 
-  it('takes a dated plan, part or task id as the reference, before the legacy shapes', () => {
+  it('takes the daily number of a plan or task file as the reference, with its handoff or unit', () => {
+    expect(SessionTitle.partsOf('273-011e.H1 - Backend fixes'))
+      .toEqual({ number: '273-011e.H1', sessionNumber: '273', reference: '011e.H1', name: 'Backend fixes' })
+    expect(SessionTitle.partsOf('273-280-011e.H1 - Backend fixes'))
+      .toEqual({ number: '273-280-011e.H1', sessionNumber: '273-280', reference: '011e.H1', name: 'Backend fixes' })
+    expect(SessionTitle.partsOf('011e-015 - outside the catalog'))
+      .toEqual({ number: '011e-015', sessionNumber: '015', reference: '011e', name: 'outside the catalog' })
+    expect(SessionTitle.allocatedNumberOf('273-011e.H1 - Backend fixes')).toBe(273)
+    expect(SessionTitle.composeFork('273-011e.H1', '280', 'Backend fixes')).toBe('273-280-011e.H1 - Backend fixes')
+    expect(SessionTitle.matchesSelector(SessionTitle.partsOf('273-011e.H1 - Backend fixes'), '011e.H1')).toBe(true)
+    for (const id of ['003e', '003e.H1', '003e.T2', '003e.U3', '1002e.H9999'])
+      expect([id, SessionTitle.isCustomNumber(id), SessionTitle.isSelectorNumber(`281-${id}`)]).toEqual([id, true, true])
+    for (const id of ['03e', '003', '003.H1', '003e.', '003e.X1', '003e.H12345', '003e-H1'])
+      expect([id, SessionTitle.isCustomNumber(id)]).toEqual([id, false])
+  })
+
+  it('still reads a dated plan, part or task id written before 2026-12-15', () => {
     expect(SessionTitle.partsOf('281-p261208-003e.T2 - Jamat sources'))
       .toEqual({ number: '281-p261208-003e.T2', sessionNumber: '281', reference: 'p261208-003e.T2', name: 'Jamat sources' })
     expect(SessionTitle.partsOf('282-t261208-002e - Task'))
@@ -186,27 +202,26 @@ describe('lib-orchestrator/sessionManager/records/sessionTitle', () => {
     expect(`999999-999999-p261208-9999e.T9999`.length).toBe(SessionTitle.numberCharactersConst)
     expect(SessionTitle.partsOf('p261208-003 - legacy fork'))
       .toEqual({ number: 'p261208-003', sessionNumber: '003', reference: 'p261208', name: 'legacy fork' })
-    for (const id of ['p261208-003e.T12345', 'p261208-003e.H12345', 'x261208-003e', 'p26128-003e', 'p261208-003e.U2'])
+    for (const id of ['p261208-003e.T12345', 'p261208-003e.H12345', 'x261208-003e', 'p26128-003e'])
       expect([id, SessionTitle.isCustomNumber(id)]).toEqual([id, false])
-  })
-
-  it('draws a dual-id reference behind the name and leaves every other prefix in front', () => {
-    const display = (title: string) => SessionTitle.displayOf(SessionTitle.partsOf(title))
-    expect(display('332-t261210-001e - Member directory'))
-      .toEqual({ lead: '332 - Member directory', reference: 't261210-001e' })
-    expect(display('281-p261208-003e.H2 - System articles')).toEqual({ lead: '281 - System articles', reference: 'p261208-003e.H2' })
-    expect(display('218-219-i8 - fork')).toEqual({ lead: '218-219 - fork', reference: 'i8' })
-    expect(display('218-i34')).toEqual({ lead: '218', reference: 'i34' })
-    for (const title of ['014 - plain', '014-015 - fork', 'i34 - standalone', 'i34-015 - reference fork', 'p261208-003 - legacy fork', 'no number'])
-      expect([title, display(title)]).toEqual([title, { lead: title, reference: null }])
-  })
-
-  it('reparses the prefix of an older peer that omits sessionNumber and reference', () => {
-    expect(SessionTitle.displayOf({ number: '148-F1-9', name: 'wave' })).toEqual({ lead: '148 - wave', reference: 'F1-9' })
-    expect(SessionTitle.displayOf({ number: null, name: 'untitled' })).toEqual({ lead: 'untitled', reference: null })
   })
 
   it('collapses newlines to spaces and trims when normalizing a name', () => {
     expect(SessionTitle.normalizeName(' first\r\nsecond\n\nthird ')).toBe('first second third')
+  })
+
+  it('shows the session number and the reference id apart and leaves every other title as it is', () => {
+    expect(SessionTitle.displayOf('280-001e.H29 - Mirabia P2 seed')).toBe('280 - 001e.H29 - Mirabia P2 seed')
+    expect(SessionTitle.displayOf('218-220-i8 - fork')).toBe('218-220 - i8 - fork')
+    expect(SessionTitle.displayOf('001e.H31-002 - fork')).toBe('002 - 001e.H31 - fork')
+    expect(SessionTitle.displayOf('218-i34')).toBe('218 - i34')
+    for (const title of ['014 - name', '014-015 - fork', '001e.H31 - Sedlackova P2', 'i34', 'plain name', ''])
+      expect(SessionTitle.displayOf(title)).toBe(title)
+  })
+
+  it('splits the number of an older peer that names no ids of its own', () => {
+    expect(SessionTitle.displayNumberOf({ number: '218-i8' })).toBe('218 - i8')
+    expect(SessionTitle.displayNumberOf({ number: '014' })).toBe('014')
+    expect(SessionTitle.displayNumberOf({ number: null })).toBeNull()
   })
 })

@@ -63,7 +63,7 @@ export type SetupResolution =
    * so it sees the same dependency layout. Always empty for `project`: a `.worktree.json` command
    * runs as written, and this machine's settings apply only to the commands it chose itself.
    */
-  | { kind: 'setup'; origin: SetupOrigin; steps: SetupStep[]; variables: Record<string, string> }
+  | { kind: 'setup'; origin: SetupOrigin; steps: SetupStep[]; variables: Record<string, string>; diagnostics?: readonly string[] }
   /** An explicit `"setup": []`: the project needs nothing, and says so in a file that travels with it. */
   | { kind: 'empty' }
-  | { kind: 'none'; reason: string }
+  | { kind: 'none'; reason: string; diagnostics?: readonly string[] }

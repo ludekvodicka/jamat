@@ -816,6 +816,17 @@ describe('SnapinsManager attempt items', () => {
     session.worktreeView = { phase: 'removed' } as never
     expect(ctx.numberHolder?.(file, 'p261209-002e.H1')).toBeNull()
   })
+
+  it('lists attempts of a single snap-in kind and itemKey oldest-first with holds', async () => {
+    const first = await rig.attempt({ itemKey: 'tickets:aaaa', title: 'T1', sessionId: 's1', mode: 'wt', phase: 'completed', leaseHeld: false, createdAt: 100 })
+    const second = await rig.attempt({ itemKey: 'tickets:aaaa', title: 'T2', sessionId: 's2', mode: 'wt', phase: 'working', leaseHeld: false, createdAt: 200 })
+    await rig.attempt({ itemKey: 'tickets:bbbb', title: 'Other', sessionId: 's3', mode: 'wt', phase: 'working', leaseHeld: false, createdAt: 150 })
+    expect(rig.manager.attemptsOfItem('test', 'tickets:aaaa').map((row) => ({ id: row.record.attemptId, holds: row.holds }))).toEqual([
+      { id: first.attemptId, holds: false },
+      { id: second.attemptId, holds: true },
+    ])
+    expect(rig.manager.attemptsOfItem('missing', 'tickets:aaaa')).toEqual([])
+  })
 })
 
 describe('SnapinsManager WC start of an excluded caller', () => {

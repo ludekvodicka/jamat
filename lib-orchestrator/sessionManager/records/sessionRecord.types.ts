@@ -1,10 +1,11 @@
+import type { SvnLandingLeftover } from '../../svn/svn.types'
 import type { WorktreeExecution } from '../../worktrees/worktreeExecution'
 import type { AccountSegment, SessionAccountRef } from '../sessionAccounts'
 import type { SessionRecordConflictMemory, SvnActionConflictSet } from '../../worktrees/worktreeContracts'
 export type { SessionRecordConflictMemory, SvnActionRoot, SvnActionConflicts, SvnActionPass, SvnActionConflictEntry, SvnActionConflictSet, SvnActionNotice, SvnActionMerger, SvnActionFixed, SvnActionVerdict } from '../../worktrees/worktreeContracts'
 import type { SessionRecordSetupCommand, SessionRecordProcess, SessionRecordScriptStep } from '../sessionScriptTypes'
 export type { SessionRecordSetupCommand, SessionRecordProcess, SessionRecordScriptStep } from '../sessionScriptTypes'
-import type { WorktreeLifecycle } from '../../worktrees/worktreeState'
+import type { WorktreeLifecycle, WorktreeWaitFailure } from '../../worktrees/worktreeState'
 import type {
   SessionAgentId,
   AutomationState,
@@ -110,6 +111,8 @@ export interface SessionRecordAgent {
    * person for anything else.
    */
   permission?: 'accept-edits' | 'merger'
+  /** Internal: confines a visible Finish helper terminal's file writes to this root (WS-AGT-15, V13, V27). */
+  writeRoot?: string
 }
 
 /**
@@ -217,6 +220,12 @@ export interface SessionRecordRetiredWorktree {
    * is not `completed`, so the daily view shows it.
    */
   landed?: SvnLabelledRevision[]
+  /** When the main copy was first proven to hold every landed path; retained until Close (D23). */
+  landedAt?: number
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: string[]
+  /** Excluded-only or blocked leftover of a deleted landed path observed on the last proof (D23, S13). */
+  leftover?: SvnLandingLeftover
 }
 
 /** What asked for the removal of an SVN worktree after its session's process ended. */
@@ -286,7 +295,7 @@ export interface SessionRecordSvnAction extends WorktreeExecution {
   conflictSet?: SvnActionConflictSet
   /** The review the current review run opened. */
   rounds: { incoming: number; outOfDate: number; lock: number }
-  needs?: { kind: SvnActionNeed; reason: string; at: number }
+  needs?: { kind: SvnActionNeed; reason: string; at: number; failure?: WorktreeWaitFailure }
 }
 
 /** The before gate on a parent; see `SessionRecord.pendingSetup`. `steps` and `cursor` come together. */
@@ -375,6 +384,10 @@ export interface SessionRecordMainFinish {
   paths: string[]
   /** How many more paths the read found than `paths` keeps. */
   more: number
+  /** Paths matched only by a shell command or time window, possibly another session's. */
+  uncertainPaths?: string[]
+  /** How many more uncertain paths the read found than `uncertainPaths` keeps. */
+  uncertainMore?: number
   /** The command typed for a commit choice, and when. */
   command?: string
   sentAt?: number

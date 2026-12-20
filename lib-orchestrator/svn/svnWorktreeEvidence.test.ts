@@ -198,7 +198,7 @@ describe('lib-orchestrator/svn/svnWorktreeEvidence', () => {
   describe('info', () => {
     it('reads the repository, the checked-out path and the revision', () => {
       expect(SvnWorktreeEvidence.infoEntries(fixture('info-worktree.xml'))).toEqual([{
-        path: '.', kind: 'dir', revision: 5, url: '{REPO}/Project', repository: '{REPO}', base: '/Project',
+        path: '.', kind: 'dir', revision: 5, lastChangedRevision: 4, url: '{REPO}/Project', repository: '{REPO}', base: '/Project', depth: 'infinity',
       }])
       expect(SvnWorktreeEvidence.infoEntries(fixture('info-repository.xml'))[0]).toMatchObject({ revision: 7, base: '' })
       const main = resolve('fixture-main')
@@ -206,6 +206,25 @@ describe('lib-orchestrator/svn/svnWorktreeEvidence', () => {
         .map((entry) => [SvnWorktreeEvidence.relativeTo(main, entry.path), entry.revision]))
       expect(mainBases.get('src/a.txt')).toBe(4)
       expect(mainBases.get('src/b.txt')).toBe(7)
+    })
+
+    it('parses <commit revision> into lastChangedRevision and returns null when <commit> is absent', () => {
+      const xml = `<info>
+        <entry kind="dir" path="Jamat" revision="2771">
+          <url>http://svn.local/svn/applications/Jamat</url>
+          <relative-url>^/Jamat</relative-url>
+          <repository><root>http://svn.local/svn/applications</root></repository>
+          <commit revision="2770"><author>dev</author><date>2026-12-16T00:00:00Z</date></commit>
+        </entry>
+        <entry kind="dir" path="Empty" revision="2771">
+          <url>http://svn.local/svn/applications/Empty</url>
+          <relative-url>^/Empty</relative-url>
+          <repository><root>http://svn.local/svn/applications</root></repository>
+        </entry>
+      </info>`
+      const entries = SvnWorktreeEvidence.infoEntries(xml)
+      expect(entries[0]?.lastChangedRevision).toBe(2770)
+      expect(entries[1]?.lastChangedRevision).toBeNull()
     })
   })
 
@@ -408,6 +427,19 @@ describe('lib-orchestrator/svn/svnWorktreeEvidence', () => {
       expect(SvnWorktreeEvidence.takesArgument('src/a b@.txt')).toBe(true)
       expect(SvnWorktreeEvidence.takesArgument('ř.txt')).toBe(false)
       expect(SvnWorktreeEvidence.takesArgument('složka/x.txt')).toBe(false)
+    })
+  })
+
+  describe('outsideFinish', () => {
+    it('yields one inferred revision for a log entry since checkout base with no receipt, and none for a receipt revision', () => {
+      const entries = [
+        { revision: 1, author: 'dev', message: 'checkout base' },
+        { revision: 2, author: 'dev', message: 'plain svn commit' },
+        { revision: 3, author: 'dev', message: 'finish commit' },
+      ]
+      expect(SvnWorktreeEvidence.outsideFinish(entries, 1, [])).toEqual([2, 3])
+      expect(SvnWorktreeEvidence.outsideFinish(entries, 1, [3])).toEqual([2])
+      expect(SvnWorktreeEvidence.outsideFinish(entries, 1, [2, 3])).toEqual([])
     })
   })
 })

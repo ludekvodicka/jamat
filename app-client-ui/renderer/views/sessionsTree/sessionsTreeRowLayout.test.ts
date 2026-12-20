@@ -36,10 +36,10 @@ describe("app-client-ui/renderer/views/sessionsTree/row layout", () =>
     expect(RowCss.declarationsOf(".jamat-sessions__actions")).toMatch(/flex:\s*none;/)
   })
 
-  it("keeps the actions, ticket and bot chips and the worktree and agent marks whole beside a long name without fixed slots", () =>
+  it("keeps the actions, ticket, waiting-children and bot chips and the worktree and agent marks whole beside a long name without fixed slots", () =>
   {
     const marks = RowCss.declarationsOf(
-      ".jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent)")
+      ".jamat-sessions__row > :is(.jamat-sessions__actions-chip, .jamat-sessions__ticket, .jamat-sessions__waiting-children, .jamat-sessions__automation, .jamat-sessions__worktree, .jamat-sessions__agent)")
     expect(marks).toMatch(/flex:\s*none;/)
     expect(marks).toMatch(/overflow:\s*visible;/)
     expect(cssConst).not.toContain(".jamat-sessions__agent-slot")
@@ -50,16 +50,38 @@ describe("app-client-ui/renderer/views/sessionsTree/row layout", () =>
   it("gives the row buttons the room of the chips and right-edge marks while they show", () =>
   {
     expect(RowCss.declarationsOf(".jamat-sessions__row:is(:hover, :has(:focus-visible), .jamat-sessions__row--confirming) > "
-      + ":is(.jamat-sessions__ticket, .jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__favorite, .jamat-sessions__agent)"))
+      + ":is(.jamat-sessions__ticket, .jamat-sessions__waiting-children, .jamat-sessions__automation, .jamat-sessions__actions-chip--waiting, .jamat-sessions__worktree, .jamat-sessions__favorite, .jamat-sessions__agent)"))
       .toMatch(/display:\s*none;/)
   })
 
-  // Measured in Electron 43 with this stylesheet: the marks at flex-shrink 1000 still left the title
-  // 0.05 px short of "001 - J05 W1", and the ellipsis then replaced "W1" with "...".
-  it("never takes a sub-pixel from a short name, and lets a long one shrink only to its floor", () =>
+  // Measured in Electron 43 / Chromium with this stylesheet: the marks at flex-shrink 1000 still left
+  // the title 0.05 px short of "001 - J05 W1", and the ellipsis then replaced "W1" with "...".
+  // The inner grid carries the 8em floor while its auto column keeps the full session id whole at
+  // every row width and only the name column truncates.
+  it("keeps the full session id whole while truncating only the name and preserving the 8em floor", () =>
   {
-    expect(RowCss.declarationsOf(".jamat-sessions__title"))
-      .toMatch(/min-width:\s*calc-size\(max-content, min\(size, 8em\)\);/)
+    const title = RowCss.declarationsOf(".jamat-sessions__title")
+    expect(title).toMatch(/display:\s*flex;/)
+    expect(title).toMatch(/min-width:\s*min-content;/)
+    const inner = RowCss.declarationsOf(".jamat-sessions__title-inner")
+    expect(inner).toMatch(/display:\s*grid;/)
+    expect(inner).toMatch(/grid-template-columns:\s*auto minmax\(0, 1fr\);/)
+    expect(inner).toMatch(/min-width:\s*calc-size\(max-content, min\(size, 8em\)\);/)
+    const id = RowCss.declarationsOf(".jamat-sessions__title-id")
+    expect(id).toMatch(/white-space:\s*nowrap;/)
+    expect(id).not.toMatch(/overflow:\s*hidden;/)
+    expect(id).not.toMatch(/text-overflow:\s*ellipsis;/)
+    const name = RowCss.declarationsOf(".jamat-sessions__title-name")
+    expect(name).toMatch(/min-width:\s*0;/)
+    expect(name).toMatch(/overflow:\s*hidden;/)
+    expect(name).toMatch(/white-space:\s*pre;/)
+    expect(name).toMatch(/text-overflow:\s*ellipsis;/)
+    expect(cssConst).not.toContain(".jamat-sessions__title-reference")
     expect(RowCss.declarationsOf(".jamat-sessions__glyph")).toMatch(/flex:\s*none;/)
+  })
+
+  it("hides the workflow primary button before the chip in a narrow sidebar (D12)", () =>
+  {
+    expect(cssConst).toMatch(/@container\s*\(max-width:\s*260px\)[\s\S]*?\.jamat-sessions__workflow-primary\s*\{[^}]*display:\s*none;/)
   })
 })

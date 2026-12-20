@@ -1,11 +1,12 @@
 import { SvnResolverTiming } from './conflicts/svnResolverTiming'
+import { SvnWaitHelper } from './conflicts/svnWaitHelper'
 import type { SessionRecord } from '../sessionManager/worktreeSessionRecords'
 import { SessionScriptDefinitions } from '../sessionManager/worktreeSessionScripts'
 import { SvnActionStages } from './finish/svnActionStages'
 import { WorktreeCleanupPacing } from './removal/worktreeCleanupPacing'
 import { BlockedRemovalRetry } from './removal/blockedRemovalRetry'
-import { CheckExecution } from './finish/checkExecution'
 import { FinishStepPolicy } from './finish/finishStepPolicy'
+import { WorktreeStepLimits, type WorktreeStepLimit } from './finish/worktreeStepLimits'
 import type { WorktreeDueChange } from './worktreeLifecycle.types'
 import { WorktreeAgentTasks, type AgentTaskRunReader } from './worktreeAgentTasks'
 
@@ -23,13 +24,30 @@ export class WorktreeDue {
       if (!held.has(record.sessionId) && BlockedRemovalRetry.due(record, records, now, clientStartedAt))
         changes.push({ kind: 'retry-removal', sessionId: record.sessionId })
       const state = record.worktreeLifecycle
-      if (state?.execution !== undefined && !held.has(record.sessionId)
-        && (state.phase === 'finishing' && state.step !== undefined && FinishStepPolicy.steps[state.step].background
-          && !(state.step === 'checking' && state.execution.runId !== undefined && state.execution.verdict === undefined
-            && now - (state.execution.checkStartedAt ?? records.find((run) => run.sessionId === state.execution!.runId)?.createdAt ?? state.execution.startedAt) < CheckExecution.timeoutMillisecondsConst)
-          || state.wait?.kind === 'worker-lost' && state.step === 'worker-resolving')) {
-        changes.push({ kind: 'svn-action-due', sessionId: record.sessionId })
-        continue
+      if (state?.execution !== undefined) {
+        const activeLimit = state.execution.limit
+        const helperRecord = state.waitHelper?.sessionId === undefined
+          ? null
+          : records.find((candidate) => candidate.sessionId === state.waitHelper!.sessionId) ?? null
+        const helperLimit = SvnWaitHelper.limitOf(state, helperRecord)
+        const limitReached = (activeLimit !== undefined && WorktreeStepLimits.reached(activeLimit, now))
+          || (helperLimit !== undefined && helperLimit !== null && WorktreeStepLimits.reached(helperLimit, now))
+        const checkRunning = state.step === 'checking' && state.execution.runId !== undefined && state.execution.verdict === undefined
+        const checkLimit: WorktreeStepLimit | null = !checkRunning ? null
+          : activeLimit !== undefined && activeLimit.runId === state.execution.runId && (activeLimit.role === 'check' || activeLimit.role === 'install')
+            ? activeLimit
+            : {
+              role: state.execution.refresh !== undefined && state.execution.refresh.endedAt === undefined ? 'install' : 'check',
+              runId: state.execution.runId,
+              startedAt: state.execution.checkStartedAt ?? records.find((run) => run.sessionId === state.execution!.runId)?.createdAt ?? state.execution.startedAt,
+            }
+        const checkWaitingOnLimit = checkLimit !== null && !WorktreeStepLimits.reached(checkLimit, now)
+        if (limitReached || (!held.has(record.sessionId)
+          && (state.phase === 'finishing' && state.step !== undefined && FinishStepPolicy.steps[state.step].background && !checkWaitingOnLimit
+            || state.wait?.kind === 'worker-lost' && state.step === 'worker-resolving'))) {
+          changes.push({ kind: 'svn-action-due', sessionId: record.sessionId })
+          continue
+        }
       }
       const resolver = WorktreeDue.overdueGitResolver(record, records, now, tasks)
       if (resolver !== null) changes.push({ kind: 'stop-script-run', runId: resolver })

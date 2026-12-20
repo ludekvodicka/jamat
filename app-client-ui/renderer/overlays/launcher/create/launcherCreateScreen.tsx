@@ -1,3 +1,4 @@
+import { SessionTitle } from "../../../../../lib-orchestrator/sessionManager/records/sessionTitle"
 import type { SessionSetupAgreement, SessionWorktreePreview } from "../../../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import { useEffect, useRef } from "react"
 
@@ -29,6 +30,14 @@ export function LauncherCreateScreen(props: {
 {
   const { state, dispatch } = props
   const nameInput = useRef<HTMLInputElement | null>(null)
+  // A card that opens on the name holds a proposed one (F3, Shift+F3): selected, the first key
+  // typed replaces it and Enter keeps it.
+  useEffect(() =>
+  {
+    if (state.field !== "name") return
+    nameInput.current?.focus()
+    nameInput.current?.select()
+  }, [])
   /*
    * `N` marked the row and left the caret where it was, so the letters that followed went to the
    * key handler instead of into the field: `w` toggled the worktree, `n` marked the row again,
@@ -44,6 +53,8 @@ export function LauncherCreateScreen(props: {
   }, [state.field])
   const preview = CreateScreenModel.worktreeLineOf(state)
   const worktreeRefusal = CreateScreenModel.worktreeRefusal(state)
+  const startPreview = CreateScreenModel.worktreeStartOf(state)
+  const isolation = CreateScreenModel.isolationOf(state)
   const agentRefusal = CreateScreenModel.agentRefusal(state)
   const existing = CreateScreenModel.typeOf(state).kind === "existing"
   // The session the chosen ROW acts on, and which of the two words applies to it. Null on every
@@ -75,10 +86,21 @@ export function LauncherCreateScreen(props: {
       {state.reference !== null && CreateScreenModel.typeOf(state).kind === "raw" && (
         <ChoiceRow label="Reference" current={false}>
           <span className="jamat-launcher-create__path">
-            {state.reference.title}
+            {SessionTitle.displayOf(state.reference.title)}
           </span>
           <p className="jamat-launcher-create__note">
             Starts with an initial prompt referencing this session so the agent loads its context and waits for instructions.
+          </p>
+        </ChoiceRow>
+      )}
+
+      {state.parent !== null && !existing && (
+        <ChoiceRow label="Linked to" current={false}>
+          <span className="jamat-launcher-create__path">
+            {SessionTitle.displayOf(state.parent.title)}
+          </span>
+          <p className="jamat-launcher-create__note">
+            The new session is linked under this session in the sessions tree.
           </p>
         </ChoiceRow>
       )}
@@ -166,8 +188,8 @@ export function LauncherCreateScreen(props: {
             title="None"
             note="runs in the project directory"
             glyph="—"
-            shortcut={CreateScreenModel.isolationShortcutOf(false)}
-            chosen={!state.worktree}
+            shortcut={CreateScreenModel.isolationShortcutOf("none")}
+            chosen={isolation === "none"}
             refusal={null}
             onChoose={() => dispatch({ input: "chooseIsolation", worktree: false })}
           />
@@ -175,20 +197,50 @@ export function LauncherCreateScreen(props: {
             title="Worktree"
             note="runs in its own worktree"
             glyph="◆"
-            shortcut={CreateScreenModel.isolationShortcutOf(true)}
-            chosen={state.worktree}
+            shortcut={CreateScreenModel.isolationShortcutOf("worktree")}
+            chosen={isolation === "worktree"}
             refusal={worktreeRefusal}
             onChoose={() => dispatch({ input: "chooseIsolation", worktree: true })}
           />
+          {state.sharedWorktree !== null && (
+            <ChoiceCard
+              title="Same worktree"
+              note="runs beside the session it was opened on"
+              glyph="◇"
+              shortcut={CreateScreenModel.isolationShortcutOf("shared")}
+              chosen={isolation === "shared"}
+              refusal={null}
+              onChoose={() => dispatch({ input: "chooseSharedWorktree" })}
+            />
+          )}
         </div>
+        {isolation === "shared" && state.sharedWorktree !== null && (
+          <p className="jamat-launcher-create__note">
+            {"Runs in "}
+            <code>{state.sharedWorktree}</code>
+            {"; the worktree stays that session's, and its Finish decides what happens to it"}
+          </p>
+        )}
         {state.worktree && preview !== null && (
           <p className="jamat-launcher-create__note">
             {"Runs in "}
             <code>{preview.folder}</code>
             {preview.owner === null
               ? " of its product group, catalog project or directory, from HEAD"
-              : <>{` of the ${WorktreeOwnerWords.of(preview.owner.kind)} `}<code>{preview.owner.dir}</code>{", from HEAD"}</>}
+              : <>{` of the ${WorktreeOwnerWords.of(preview.owner.kind)} `}<code>{preview.owner.dir}</code>{startPreview === null ? ", from HEAD" : ""}</>}
           </p>
+        )}
+        {state.worktree && startPreview !== null && (
+          <div className="jamat-launcher-create__note" data-wt-preview-start="">
+            <p>{startPreview.summary}</p>
+            {startPreview.uncommitted.length > 0 && (
+              <p data-wt-preview-uncommitted="">
+                {"Not copied: "}
+                <code>{startPreview.uncommitted.join(", ")}</code>
+                {startPreview.uncommittedMore > 0 ? ` (+${startPreview.uncommittedMore} more)` : ""}
+              </p>
+            )}
+          </div>
         )}
         {state.worktree && preview?.refusal !== undefined && (
           <p className="jamat-launcher-create__refusal">{preview.refusal}</p>

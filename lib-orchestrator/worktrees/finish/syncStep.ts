@@ -11,11 +11,14 @@ import type { SvnStepRunner } from '../svnStepRunner'
 import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
 import type { WorkerEvidence, WorkerReady } from './workerIdle'
 import { ErrorText } from '../../shared/errorText'
-import { WorktreeUpdate } from '../worktreeUpdate'
+import { WorktreeExternalDefinitionsError, WorktreeUpdate, WorktreeUpdateFailure } from '../worktreeUpdate'
+import { FinishState } from './finishState'
 import { SvnConflictWords } from '../conflicts/svnConflictWords'
 import { SvnConflictIdentity } from '../conflicts/svnConflictIdentity'
 import { SvnMergerLauncher } from '../conflicts/svnMergerLauncher'
 import { WorktreeWords } from '../view/worktreeWords'
+import { WorktreeTransitions } from '../worktreeTransitions'
+import { WaitHelperLink } from './waitHelperLink'
 
 export type WorktreeSyncResult = SessionWorktreeSyncResult
 export type WorktreeSyncTrigger = 'ready' | 'finish' | 'worker'
@@ -35,14 +38,26 @@ export class SyncStep {
     reading: (sessionId: string) => Promise<void>
     terminals: TerminalInputControl
     changed: () => void
+    now?: () => number
   }
   private readonly running = new Map<string, Promise<SessionsOpResult<WorktreeSyncResult>>>()
   private readonly controls = new Map<string, number>()
+  private readonly activeHolds = new Map<string, () => void>()
   private readonly updates: WorktreeUpdate
+  private readonly now: () => number
 
   constructor(deps: SyncStep['deps']) {
     this.deps = deps
-    this.updates = new WorktreeUpdate({ ...deps, targets: deps.svn.updateTargets })
+    this.now = deps.now ?? (() => Date.now())
+    this.updates = new WorktreeUpdate({ ...deps, targets: deps.svn.updateTargets, now: this.now })
+  }
+
+  /** Stops an in-flight Finish sync inhibit hold so the session returns to active (D20). */
+  stopHold(sessionId: string): boolean {
+    const cancel = this.activeHolds.get(sessionId)
+    if (cancel === undefined) return false
+    cancel()
+    return true
   }
 
   recover(sessionId: string, entry: import('../worktreeState').SvnStepJournalEntry): Promise<boolean> {
@@ -71,11 +86,42 @@ export class SyncStep {
     const work = (this.deps.perf ? this.deps.perf.operation('finish.sync', execute) : execute()).catch(async (error: unknown) => {
       const detail = ErrorText.of(error)
       if (error instanceof WorktreeLeaseHeld) return { ok: false as const, code: 'svn-failed' as const, detail }
-      await this.deps.records.update(sessionId, (record) => record.worktreeLifecycle === undefined
-        || record.worktreeLifecycle.wait?.kind === 'changed-outside' ? null : {
-          ...record, worktreeLifecycle: { ...record.worktreeLifecycle, version: record.worktreeLifecycle.version + 1,
-            phase: 'waiting', wait: { kind: 'svn-failed', reason: detail, at: Date.now() } },
+      switch (trigger) {
+        case 'finish': break
+        case 'ready':
+        case 'worker':
+          // Automatic syncs write no person wait or attention (WS-SYN-18); restore active phase if sync touched it.
+          await this.deps.records.update(sessionId, (record) => {
+            const before = record.worktreeLifecycle
+            if (before === undefined || before.phase !== 'finishing' || before.step !== 'syncing' || before.execution !== undefined) return null
+            return { ...record, worktreeLifecycle: { ...before, version: before.version + 1, phase: 'active' as const, step: undefined, wait: undefined } }
+          })
+          return { ok: false as const, code: 'svn-failed' as const, detail }
+        default:
+          throw new Error(`Unknown sync trigger: ${JSON.stringify(trigger satisfies never)}`)
+      }
+      if (error instanceof WorktreeExternalDefinitionsError) {
+        const reason = error.refusalReason()
+        await this.deps.records.update(sessionId, (record) => {
+          const before = record.worktreeLifecycle
+          if (before === undefined || before.wait?.kind === 'changed-outside') return null
+          const next = { ...before, version: before.version + 1, phase: 'waiting' as const, wait: { kind: 'review' as const, reason, at: this.now() } }
+          return { ...record, worktreeLifecycle: WaitHelperLink.relinkLifecycle(before, next, (id) => WaitHelperLink.isLive(this.deps.records, id)) }
         })
+        return { ok: false as const, code: 'svn-failed' as const, detail: reason }
+      }
+      await this.deps.records.update(sessionId, (record) => {
+        const before = record.worktreeLifecycle
+        if (before === undefined || before.wait?.kind === 'changed-outside') return null
+        const failureClass = error instanceof WorktreeUpdateFailure && !error.result.ok ? error.result.failure : undefined
+        const failure = FinishState.failureOf(detail, 'update', { url: record.worktree?.branch, failureClass })
+        const wait = FinishState.svnWaitOf(failure, detail, this.now())
+        const execution = before.execution?.limit?.role === 'sync-hold'
+          ? { ...before.execution, limit: undefined }
+          : before.execution
+        const next = { ...before, version: before.version + 1, phase: 'waiting' as const, wait, execution }
+        return { ...record, worktreeLifecycle: WaitHelperLink.relinkLifecycle(before, next, (id) => WaitHelperLink.isLive(this.deps.records, id)) }
+      })
       return { ok: false as const, code: 'svn-failed' as const, detail }
     }).finally(() => { this.running.delete(sessionId); this.deps.changed() })
     this.running.set(sessionId, work)
@@ -95,7 +141,72 @@ export class SyncStep {
       return { ok: false, code: 'merge-pending', detail: 'The current SVN action must finish before sync' }
     const root = record.worktree.worktreePath
     return this.deps.commands.lease.within(root, 'update', async () => {
-      const inhibit = await this.deps.terminals.inhibit(sessionId)
+      if (trigger === 'finish') {
+        await this.deps.records.update(sessionId, (current) => {
+          const state = current.worktreeLifecycle
+          if (state?.execution === undefined) return null
+          return {
+            ...current,
+            worktreeLifecycle: {
+              ...state,
+              version: state.version + 1,
+              execution: { ...state.execution, limit: { role: 'sync-hold', startedAt: this.now() } },
+            },
+          }
+        })
+        this.deps.changed()
+      }
+      const inhibit = await this.acquireInhibit(sessionId)
+      if (inhibit === null) {
+        if (trigger === 'finish') {
+          await this.deps.records.update(sessionId, (current) => {
+            const state = current.worktreeLifecycle
+            if (state === undefined) return null
+            const transition = WorktreeTransitions.next(state, { kind: 'back-to-work' }, 'person')
+            const next = transition.ok
+              ? transition.state
+              : {
+                ...state,
+                phase: 'active' as const,
+                step: undefined,
+                wait: undefined,
+                review: undefined,
+                approvedAt: undefined,
+                rebase: undefined,
+                awaitingIdleAt: undefined,
+                awaitingIdleReason: undefined,
+                busyConfirmedFor: undefined,
+                preparation: undefined,
+                stoppedFailure: undefined,
+                retryFrom: state.journal.length,
+                owner: undefined,
+                ownerSince: undefined,
+                purpose: undefined,
+                hasWindow: undefined,
+                execution: undefined,
+                update: undefined,
+                updateFailure: undefined,
+                facts: { ...state.facts, syncedAt: undefined },
+              }
+            return { ...current, worktreeLifecycle: { ...next, version: state.version + 1 } }
+          })
+          this.deps.changed()
+        }
+        return { ok: false, code: 'merge-pending', detail: 'Sync was stopped' }
+      }
+      if (trigger === 'finish')
+        await this.deps.records.update(sessionId, (current) => {
+          const state = current.worktreeLifecycle
+          if (state?.execution?.limit?.role !== 'sync-hold') return null
+          return {
+            ...current,
+            worktreeLifecycle: {
+              ...state,
+              version: state.version + 1,
+              execution: { ...state.execution, limit: undefined },
+            },
+          }
+        })
       try {
         const locked = this.deps.records.get(sessionId)
         if (locked?.worktree?.worktreePath !== root || locked.pendingSetup !== undefined
@@ -128,21 +239,33 @@ export class SyncStep {
         if (latest.worktreeLifecycle.actionId === null)
           await this.write(sessionId, (state) => ({ ...state, actionId }))
         let action: SessionRecordSvnAction = { actionId, kind: 'finish', stage: 'fixing', root, baseRevision: base.value,
-          checks: [], checkCursor: 0, rootCursor: 0, rounds: { incoming: 0, outOfDate: 0, lock: 0 }, evidence: [], requestedBy: 'cli', startedAt: Date.now(),
+          checks: [], checkCursor: 0, rootCursor: 0, rounds: { incoming: 0, outOfDate: 0, lock: 0 }, evidence: [], requestedBy: 'cli', startedAt: this.now(),
           conflictSet: latest.worktreeLifecycle.syncConflictSet ?? latest.svnAction?.conflictSet }
         let memory = latest.worktreeLifecycle?.conflictMemory ?? latest.worktree?.conflictMemory
         if (memory !== undefined && memory.paths.length > 0) {
           const checked = await this.deps.conflicts.remembered(action, memory)
           if (!checked.ok) throw new Error(checked.detail)
-          memory = checked.value.memory
-          await this.saveConflicts(sessionId, memory, checked.value.set)
           if (checked.value.reasons.length > 0) {
+            memory = checked.value.memory
+            await this.saveConflicts(sessionId, memory, checked.value.set)
             const value = { revision: base.value, conflicts: checked.value.set.entries.map(({ path, kind }) => ({ path, kind })) }
             await this.settled(sessionId, value)
             return { ok: true, value }
           }
+          // Preserve conflict memory untouched when the server cannot be reached for sync (WS-SYN-09).
+          if (!head.ok) throw new Error(head.detail)
+          memory = checked.value.memory
+          await this.saveConflicts(sessionId, memory, checked.value.set)
         }
         if (!head.ok) throw new Error(head.detail)
+        if (head.value > base.value) {
+          await this.write(sessionId, (state) => ({
+            ...state, phase: 'finishing', step: 'syncing', wait: undefined, actionId,
+            execution: state.execution === undefined ? undefined
+              : { ...state.execution, baseRevision: base.value, syncTargetRevision: head.value },
+          }))
+          this.deps.changed()
+        }
         const native = await this.deps.svn.conflictSet(root, base.value)
         if (!native.ok) throw new Error(native.detail)
         const victims = [...new Set([...native.value.facts.map((entry) => entry.path),
@@ -159,6 +282,7 @@ export class SyncStep {
         // minutes (Mirabia 114: 3 and 2 min). Every publication proof reads the worktree's own BASE and
         // svn's out-of-date check, so HEAD is recorded as reached while the worktree stays where it is.
         if (!this.updates.pending(sessionId) && latest.worktreeLifecycle.updateFailure === undefined && latest.worktreeLifecycle.knownIncoming === undefined
+          && latest.worktreeLifecycle.rebase === undefined
           && native.value.facts.length === 0
           && !action.conflictSet?.entries.some((entry) => entry.state !== 'settled')) {
           const unmoved = await this.deps.svn.unmoved(root)
@@ -169,9 +293,39 @@ export class SyncStep {
             return { ok: true, value }
           }
         }
-        await this.write(sessionId, (state) => ({ ...state, phase: 'finishing', step: 'syncing', wait: undefined, actionId }))
+        await this.write(sessionId, (state) => ({
+          ...state, phase: 'finishing', step: 'syncing', wait: undefined, actionId,
+          execution: state.execution === undefined ? undefined
+            : { ...state.execution, baseRevision: base.value, syncTargetRevision: head.value },
+        }))
+        this.deps.changed()
+        const incomingPaths = new Set<string>()
         for (;;) {
+          const currentLifecycle = this.deps.records.get(sessionId)?.worktreeLifecycle
+          if (trigger === 'finish' && currentLifecycle?.execution !== undefined && currentLifecycle.rebase === undefined && !this.updates.pending(sessionId)) {
+            const incomingRounds = currentLifecycle.execution.rounds?.incoming ?? 0
+            if (incomingRounds >= WorktreeTransitions.outOfDateRoundsConst) {
+              const reason = WorktreeWords.syncRoundsExceeded(incomingRounds)
+              await this.write(sessionId, (state) => ({
+                ...state,
+                phase: 'waiting',
+                step: 'syncing',
+                wait: { kind: 'repository-busy', reason, at: this.now() },
+                execution: state.execution === undefined ? undefined : { ...state.execution, syncTargetRevision: undefined },
+              }))
+              this.deps.changed()
+              return { ok: true, value: { revision: base.value, conflicts: [] } }
+            }
+            await this.write(sessionId, (state) => ({
+              ...state,
+              execution: state.execution === undefined ? undefined : {
+                ...state.execution,
+                rounds: { outOfDate: state.outOfDate, incoming: incomingRounds + 1, lock: state.execution.rounds?.lock ?? 0 },
+              },
+            }))
+          }
           const update = await this.updates.run(sessionId, actionId, root, head.value)
+          for (const path of update.updatedPaths) incomingPaths.add(path)
           const remembered = await this.deps.conflicts.remember(action, memory)
           if (!remembered.ok) throw new Error(remembered.detail)
           const fresh = remembered.value.set
@@ -205,10 +359,35 @@ export class SyncStep {
           // An update its conflicts held runs on to its own target; HEAD of this press may be newer (UA1-J14-5).
           if (conflicts.length === 0 && (!update.complete || update.revision < head.value)) continue
           const result = { ok: true as const, value: { revision: update.revision, conflicts } }
-          await this.settled(sessionId, result.value, Math.max(0, update.revision - base.value))
+          await this.settled(sessionId, result.value, Math.max(0, update.revision - base.value), [...incomingPaths])
           return result
         }
       } finally { inhibit.release() }
+    })
+  }
+
+  private acquireInhibit(sessionId: string): Promise<{ release(): void } | null> {
+    let stopped = false
+    let settle: ((value: { release(): void } | null) => void) | undefined
+    const cancel = (): void => {
+      stopped = true
+      this.activeHolds.delete(sessionId)
+      settle?.(null)
+    }
+    this.activeHolds.set(sessionId, cancel)
+    return new Promise<{ release(): void } | null>((resolvePromise, rejectPromise) => {
+      settle = resolvePromise
+      this.deps.terminals.inhibit(sessionId).then((handle) => {
+        if (this.activeHolds.get(sessionId) === cancel) this.activeHolds.delete(sessionId)
+        if (stopped) {
+          handle.release()
+          resolvePromise(null)
+        } else resolvePromise(handle)
+      }, (error: unknown) => {
+        if (this.activeHolds.get(sessionId) === cancel) this.activeHolds.delete(sessionId)
+        if (stopped) resolvePromise(null)
+        else rejectPromise(error)
+      })
     })
   }
 
@@ -234,22 +413,58 @@ export class SyncStep {
     return entry.state === 'settled' || entry.kind === 'diverged'
   }
 
-  private async settled(sessionId: string, result: WorktreeSyncResult, headMovedBy?: number): Promise<void> {
+  private async settled(sessionId: string, result: WorktreeSyncResult, headMovedBy?: number, incomingPaths: readonly string[] = []): Promise<void> {
     let handoff = false
     await this.write(sessionId, (state) => {
       const set = state.syncConflictSet
       const hasConflicts = result.conflicts.length > 0
+      const facts = { ...state.facts, syncedAt: headMovedBy === undefined ? state.facts.syncedAt : { revision: result.revision, at: this.now(), headMovedBy },
+        worker: { ...state.facts.worker, ready: undefined } }
+      if (state.rebase !== undefined && state.review !== undefined && !hasConflicts) {
+        const touched = [...new Set(incomingPaths.filter((path) =>
+          state.review!.selection.some((selected) => WorktreeTransitions.pathsOverlap(path, selected))))]
+        if (touched.length > 0) {
+          return {
+            ...state,
+            phase: 'waiting',
+            step: 'reviewing',
+            wait: { kind: 'review', reason: WorktreeWords.baseChanged(touched), at: this.now() },
+            rebase: undefined,
+            approvedAt: undefined,
+            preparation: undefined,
+            checks: undefined,
+            knownIncoming: undefined,
+            awaitingIdleAt: undefined,
+            awaitingIdleReason: undefined,
+            ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined, syncTargetRevision: undefined,
+              checkCursor: 0, checkBefore: undefined, runId: undefined, verdict: undefined } },
+            facts,
+          }
+        }
+        return {
+          ...state,
+          phase: 'finishing',
+          step: 'checking',
+          wait: undefined,
+          awaitingIdleAt: undefined,
+          awaitingIdleReason: undefined,
+          ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined, syncTargetRevision: undefined } },
+          facts,
+        }
+      }
       const anyForAgent = hasConflicts && (set === undefined || set.more > 0 || set.entries.some(SvnMergerLauncher.forAgent))
       handoff = anyForAgent
       const wait = hasConflicts && !anyForAgent && set !== undefined
-        ? { kind: 'conflict-person' as const, at: Date.now(), reason: SvnConflictWords.reasonOf(set, `press ${SvnConflictWords.checkAgainConst}`) }
+        ? { kind: 'conflict-person' as const, at: this.now(), reason: SvnConflictWords.reasonOf(set, `press ${SvnConflictWords.checkAgainConst}`) }
         : undefined
-      return { ...state, phase: wait === undefined ? 'finishing' : 'waiting', wait, awaitingIdleAt: undefined, awaitingIdleReason: undefined,
+      const clearRebase = state.rebase !== undefined
+        ? { rebase: undefined, approvedAt: undefined, review: undefined, preparation: undefined, checks: undefined }
+        : {}
+      return { ...state, ...clearRebase, phase: wait === undefined ? 'finishing' : 'waiting', wait, awaitingIdleAt: undefined, awaitingIdleReason: undefined,
         step: hasConflicts ? 'worker-resolving' : 'checking',
         // A new sync may meet new dependency inputs, so the Finish may run the install once more.
-        ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined } },
-        facts: { ...state.facts, syncedAt: headMovedBy === undefined ? state.facts.syncedAt : { revision: result.revision, at: Date.now(), headMovedBy },
-          worker: { ...state.facts.worker, ready: undefined } } }
+        ...state.execution === undefined ? {} : { execution: { ...state.execution, refresh: undefined, syncTargetRevision: undefined } },
+        facts }
     })
     const life = this.deps.records.get(sessionId)?.life
     if (handoff && (life === 'live' || life === 'starting')) await this.deps.handoffs?.conflicts(sessionId)
@@ -305,16 +520,17 @@ export class SyncStep {
         const liveMerger = latest.execution?.merger !== undefined && latest.execution.merger.endedAt === undefined
         const needsPerson = left > 0 && !liveMerger && !anyForAgent
         const wait = needsPerson
-          ? { kind: 'conflict-person' as const, at: latest.wait?.kind === 'conflict-person' ? latest.wait.at : Date.now(), reason }
+          ? { kind: 'conflict-person' as const, at: latest.wait?.kind === 'conflict-person' ? latest.wait.at : this.now(), reason }
           : latest.wait?.kind === 'conflict-person' ? { ...latest.wait, reason } : latest.wait
         return { ...latest, phase: wait === undefined ? latest.phase : 'waiting', step, wait, conflictMemory: memory, syncConflictSet: merged,
           ...step === 'syncing'
-            ? { awaitingIdleAt: workerLive ? Date.now() : undefined, awaitingIdleReason: undefined } : {} }
+            ? { awaitingIdleAt: workerLive ? this.now() : undefined, awaitingIdleReason: undefined } : {} }
       })
       if (memory !== undefined) await this.saveConflicts(sessionId, memory, { ...set, entries })
       this.deps.changed()
-      return { ok: true, value: { sessionId, path: request.path,
-        state: entries.find((entry) => entry.path === request.path && (request.kind === undefined || entry.kind === request.kind))?.state ?? result.value.state, left } }
+      const kind = result.value.kind
+      return { ok: true, value: { sessionId, path: request.path, kind,
+        state: entries.find((entry) => entry.path === request.path && entry.kind === kind)?.state ?? result.value.state, left } }
     })
   }
 

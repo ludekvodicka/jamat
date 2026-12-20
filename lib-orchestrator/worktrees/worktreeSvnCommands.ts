@@ -4,6 +4,7 @@ import type { CommandOutcome, CommandRunner, CommandRunOptions } from '../shared
 import { ErrnoCode } from '../shared/errnoCode'
 import { PathCompare } from '../shared/pathCompare'
 import { SvnCommand } from '../svn/svnCommand'
+import { SvnFailures } from '../svn/svnFailures'
 import { WorktreeFingerprint, WorktreeLease, type WorktreeSvnState } from './worktreeLease'
 
 /** The composition root shares this runner with every SVN writer, including commit reviews. */
@@ -30,15 +31,24 @@ export class WorktreeSvnCommands implements CommandRunner {
         if (WorktreeLease.rootOf(root) !== null && command !== 'checkout' && command !== 'co') await this.check(root)
       const closed: (() => void)[] = [], spawned: ((pid: number) => void)[] = []
       let write = async () => {
+        const contendedBefore = this.lease.hasLiveContention(cwd)
         const result = await this.svn.run(cwd, args, { ...options, trackClose: true,
           onSpawn: (pid) => { for (const mark of spawned) mark(pid); options?.onSpawn?.(pid) } })
         if (result.closed === true || result.closed === undefined && (result.failure === null || result.failure === 'command-missing' || result.failure === 'spawn-failed' || result.failure === 'cwd-missing'))
           for (const close of closed) close()
+        if (result.code !== 0) {
+          const combined = [result.stdout, result.stderr].filter(Boolean).join('\n')
+          if (SvnFailures.classify(combined, result.code) === 'locked'
+            && (contendedBefore || this.lease.hasLiveContention(cwd, SvnFailures.lockedPathsOf(combined)))) {
+            options?.onStderr?.(`\n${SvnFailures.liveContentionMessageConst}\n`)
+            return { ...result, stderr: SvnFailures.liveContentionMessageConst }
+          }
+        }
         return result
       }
       for (const root of [...roots].reverse()) {
         const next = write
-        write = () => this.lease.writer(root, (close, spawn) => { closed.push(close); spawned.push(spawn); return next() })
+        write = () => this.lease.writer(root, (close, spawn) => { closed.push(close); spawned.push(spawn); return next() }, cwd)
       }
       const result = await write()
       for (const root of roots) if (WorktreeLease.rootOf(root) !== null) await this.save(root)
@@ -49,6 +59,11 @@ export class WorktreeSvnCommands implements CommandRunner {
       run = () => this.lease.within(root, 'finish', next)
     }
     return run()
+  }
+
+  /** True only when `cwd` is inside a Jamat worktree under `.worktrees/`, never a main copy (D33). */
+  static isWorktreeRoot(cwd: string): boolean {
+    return WorktreeLease.rootOf(cwd) !== null
   }
 
   async accept(root: string): Promise<void> {

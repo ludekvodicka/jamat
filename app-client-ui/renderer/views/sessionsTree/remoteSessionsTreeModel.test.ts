@@ -438,6 +438,30 @@ describe("app-client-ui/renderer/views/sessionsTree/remoteSessionsTreeModel", ()
     const key = SessionsTreeModel.taskKeyOf({ kind: "remote", remoteEndpointId: "endpoint-a", sessionId: "parent" }, { kind: "agent-task", taskId: "t-int" })
     expect(build(new Map([[key, ended]]))).toEqual([])
   })
+
+  it("draws summary chip on remote sessions when present and keeps today's row when absent (D14, U15, V11)", () =>
+  {
+    const withChip = {
+      ...RemoteSessionsTreeFixtures.session("wt-remote", "312 - Export"),
+      chip: { who: "you" as const, state: "checks failed", primary: "Run checks again" },
+    }
+    const withoutChip = RemoteSessionsTreeFixtures.session("legacy-remote", "313 - Plain")
+    const remote = RemoteSessionsTreeFixtures.remote([
+      RemoteSessionsTreeFixtures.outbound("p1", "c1", "e1", "Peer A", RemoteSessionsTreeFixtures.snapshot([withChip])),
+      RemoteSessionsTreeFixtures.outbound("p2", "c2", "e2", "Peer B", RemoteSessionsTreeFixtures.snapshot([withoutChip])),
+    ])
+    const result = RemoteSessionsTreeModel.build(remote, RemoteSessionsTreeFixtures.snapshot([]), RemoteSessionsTreeFixtures.view(), new Set(), new Map())
+    const nodeWithChip = RemoteSessionsTreeFixtures.sessionNode(result.outbound[0]?.endpoints[0]?.tree.nodes)
+    expect(nodeWithChip.actionsMark).toEqual({
+      text: "YOU · checks failed",
+      title: "YOU · checks failed",
+      waiting: true,
+      who: "you",
+      primary: "Run checks again",
+    })
+    const nodeWithoutChip = RemoteSessionsTreeFixtures.sessionNode(result.outbound[1]?.endpoints[0]?.tree.nodes)
+    expect(nodeWithoutChip.actionsMark).toBeUndefined()
+  })
 })
 
 class RemoteSessionsTreeFixtures

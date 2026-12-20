@@ -205,6 +205,46 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
       .toThrow("Running shells require idle activity: \"working\"")
   })
 
+  it("draws an idle session waiting for linked sessions as a linked idle square, filled while unread", () =>
+  {
+    expect(SessionNodeState.glyphOf("live", "agent", "idle", undefined, undefined, undefined, undefined, true)).toBe("awaitingSessions")
+    expect(SessionNodeState.glyphOf("live", "agent", "idle", undefined, undefined, true, undefined, true)).toBe("awaitingSessions")
+    expect(SessionNodeState.glyphOf("live", "agent", "idle", undefined, undefined, undefined, undefined, false)).toBe("idle")
+    // Asking a question or still working outranks the wait: orange and green keep their meaning.
+    expect(SessionNodeState.glyphOf("live", "agent", "waiting", undefined, undefined, undefined, undefined, true)).toBe("waiting")
+    expect(SessionNodeState.glyphOf("live", "agent", "working", undefined, undefined, undefined, undefined, true)).toBe("working")
+    expect(SessionNodeState.glyphOf("ended", "agent", "idle", undefined, undefined, undefined, undefined, true)).toBe("ended")
+    expect(SessionNodeState.characterOf("awaitingSessions", false)).toBe("⧉")
+    expect(SessionNodeState.characterOf("awaitingSessions", true)).toBe("▣")
+    expect(SessionNodeState.paintOf("awaitingSessions", false)).toBe("idle")
+    expect(SessionNodeState.paintOf("awaitingSessions", true)).toBe("idle")
+    expect(SessionNodeState.glyphTitleOf("awaitingSessions", false)).toBe("idle - waiting for linked sessions")
+    expect(SessionNodeState.glyphTitleOf("awaitingSessions", true))
+      .toBe("idle - waiting for linked sessions - not seen since the turn finished")
+  })
+
+  it("paints an empty idle square of a blocked session in the blocked chip's colour, and nothing else", () =>
+  {
+    expect(SessionNodeState.rowPaintOf("idle", false, "blocked")).toBe("danger")
+    expect(SessionNodeState.rowPaintOf("awaitingSessions", false, "blocked")).toBe("danger")
+    // An unread result keeps idle's filled blue square; other states and other bot states keep their paint.
+    expect(SessionNodeState.rowPaintOf("idle", true, "blocked")).toBe("idle")
+    expect(SessionNodeState.rowPaintOf("working", false, "blocked")).toBe("ok")
+    expect(SessionNodeState.rowPaintOf("waiting", false, "blocked")).toBe("attention")
+    expect(SessionNodeState.rowPaintOf("idle", false, "waiting")).toBe("idle")
+    expect(SessionNodeState.rowPaintOf("idle", false, null)).toBe("idle")
+  })
+
+  it("counts a live child as waited for by its parent and its starter, never itself", () =>
+  {
+    const child: Parameters<typeof SessionNodeState.waitedForBy>[0] = { sessionId: "c", life: "live", script: undefined,
+      parent: { sessionId: "p", kind: "worker", sameProject: true },
+      source: { kind: "plan", path: "Q:/p/plan.md", label: null, caller: "s" } }
+    expect([...SessionNodeState.waitedForBy(child)].sort()).toEqual(["p", "s"])
+    expect([...SessionNodeState.waitedForBy({ ...child, life: "ended" })]).toEqual([])
+    expect([...SessionNodeState.waitedForBy({ ...child, parent: { sessionId: "c", kind: "worker", sameProject: true }, source: undefined })]).toEqual([])
+  })
+
   it("draws a live service run with its own glyph and keeps requested runs as shell", () =>
   {
     expect(SessionNodeState.glyphOf("live", "shell", null, undefined, undefined, undefined, "service")).toBe("service")
@@ -667,7 +707,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
       expect(SessionNodeState.landingOf(landing(3))?.text).toBe("main copy 3 behind")
       expect(SessionNodeState.landingOf(landing(1))?.title)
         .toBe("The main copy C:/w does not hold r52 yet; it is 1 revision behind HEAD. Update main copy brings them in; "
-          + "the row goes once the main copy holds them, whoever updates it.")
+          + "the row stays until you close it once the main copy holds them.")
       expect(SessionNodeState.landingOf(landing(null))?.text).toBe("main copy behind (unknown)")
       expect(SessionNodeState.landingOf({ worktreePath: "C:/w/.worktrees/013", revisions: [] })).toBeNull()
       expect(SessionNodeState.landingOf(undefined)).toBeNull()
@@ -679,7 +719,7 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
       expect(SessionNodeState.landingOf(externals)?.text).toBe("main copy behind: shared/ea 1, shared/eb 1")
       expect(SessionNodeState.landingOf(externals)?.title)
         .toBe("The main copy C:/w does not hold r52 yet; it is 2 revisions behind HEAD (shared/ea 1, shared/eb 1). Update main copy brings them in; "
-          + "the row goes once the main copy holds them, whoever updates it.")
+          + "the row stays until you close it once the main copy holds them.")
       expect(SessionNodeState.landingOf(landing(4, [{ root: ".", behind: 3 }, { root: "shared/ea", behind: 1 }]))?.text)
         .toBe("main copy behind: root 3, shared/ea 1")
       expect(SessionNodeState.landingOf(landing(3, [{ root: ".", behind: 3 }]))?.text).toBe("main copy 3 behind")
@@ -688,12 +728,18 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
     it("names the local state of the main copy that keeps the landing unproven instead of claiming an update brings it in", () =>
     {
       const summary = "docs/gone.txt is locally deleted in the main copy, and an update does not change that, so the landing cannot be proven. "
-        + "Revert or commit the local delete in an SVN client. To accept it, Remove this row; the worktree result stays."
+        + "Revert or commit the local delete in an SVN client. To accept it, choose Accept as landed; the worktree result stays."
       const blocked = landing(0)!
       blocked.landing = { ...blocked.landing!, local: { path: "docs/gone.txt", item: "deleted", summary } }
       expect(SessionNodeState.landingOf(blocked)).toEqual({
         text: "main copy: docs/gone.txt deleted",
         title: `The main copy C:/w does not show r52 as landed. ${summary}`,
+      })
+      const proven = landing(0)!
+      proven.landing = { ...proven.landing!, provenAt: 1_000 }
+      expect(SessionNodeState.landingOf(proven)).toEqual({
+        text: "published r52",
+        title: "Published r52; in the main copy C:/w. Choose Close when done.",
       })
     })
 
@@ -709,6 +755,48 @@ describe("app-client-ui/renderer/views/sessionsTree/sessionNodeState", () =>
       expect(SessionNodeState.mainUpdateOf(undefined)).toBeNull()
       expect(() => SessionNodeState.mainUpdateOf({ ...update("updating"), kind: "merge" as SessionSvnActionInfo["kind"] }))
         .toThrow(/Unknown SVN action kind/)
+    })
+
+    it("reads card.chip for actionsMarkOf and suppresses row primary buttons on jamat and agent cards (D12)", () =>
+    {
+      const checksCard: SessionInfo["actions"] = {
+        sections: [{
+          kind: "finish", workflowId: "w1", title: "Finish", badge: "checks failed", summary: "", open: true, rounds: [], actions: [],
+          card: {
+            state: "checks-failed", who: "you", title: "Checks failed", happened: "Check lint failed.", why: "Checks must pass.",
+            primary: { id: "solve-with-agent", label: "Fix with helper", primary: true, localOnly: true },
+            alternatives: [], more: [], chip: { who: "you", state: "checks failed", primary: "Fix with helper" },
+          },
+        }],
+      }
+      expect(SessionNodeState.actionsMarkOf(checksCard)).toEqual({
+        text: "YOU · checks failed",
+        title: "Checks failed: Check lint failed.",
+        waiting: true,
+        who: "you",
+        primary: "Fix with helper",
+      })
+      expect(SessionNodeState.primaryWorkflowActionOf(checksCard)?.action.label).toBe("Fix with helper")
+
+      const syncingCard: SessionInfo["actions"] = {
+        sections: [{
+          kind: "finish", workflowId: "w2", title: "Finish", badge: "syncing", summary: "", open: true, rounds: [], actions: [],
+          card: {
+            state: "syncing", who: "jamat", title: "Syncing with HEAD", happened: "Bringing in 2 revisions.", why: "Checks run next.",
+            primary: null, alternatives: [], more: [], chip: { who: "jamat", state: "syncing" },
+          },
+        }],
+      }
+      expect(SessionNodeState.actionsMarkOf(syncingCard)).toMatchObject({ text: "JAMAT · syncing", waiting: false, who: "jamat" })
+      expect(SessionNodeState.primaryWorkflowActionOf(syncingCard)).toBeNull()
+
+      const legacyNoCard: SessionInfo["actions"] = {
+        sections: [{
+          kind: "git-finish", workflowId: "g1", title: "Finish", badge: "waits", summary: "Review", open: true, actions: [],
+          rounds: [{ title: "Finish", steps: [{ key: "1", title: "Review", detail: "", state: "waits", startedAt: null, endedAt: null, target: { kind: "none" } }] }],
+        }],
+      }
+      expect(SessionNodeState.actionsMarkOf(legacyNoCard)).toEqual({ text: "ready", title: "waits: Review", waiting: true })
     })
   })
 })

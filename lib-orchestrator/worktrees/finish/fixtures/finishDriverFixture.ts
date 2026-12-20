@@ -83,7 +83,7 @@ export async function harness() {
     startRun: vi.fn(async () => ({ ok: false as const, code: 'invalid-spec' as const, detail: 'no agent tasks here' })), taskRunOf: () => null,
     taskChoice: async () => ({ capabilitiesOf: (agentId: string) => agentId === 'claude' ? FakeDriver.allCapabilitiesConst : null,
       effortFor: () => undefined, yoloFor: () => false, fallbacks: async () => [{ agentId: 'claude' as const, accountId: 'main' }] }),
-    stopRun: async () => true, awaitExit: async () => true, idle: () => true, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 },
+    stopRun: async () => true, awaitExit: async () => true, awaitEnded: async () => true, idle: () => true, terminals: { inhibit: async () => ({ release: () => {} }), pendingInput: async () => 0 },
     busyReason: (id: string) => deps.idle(id) ? null : 'the worker is working', reading: async () => {},
     liveness: async () => {}, landedDue: () => {}, ended: () => {}, proposalsSpent: () => {},
     changed: () => {}, detach: (promise: Promise<unknown>) => { promise.catch((error) => failures.push(String(error))) }, report: (line: string) => failures.push(line),
@@ -123,9 +123,9 @@ export async function completeCheck(h: Awaited<ReturnType<typeof harness>>, pass
   await completeRun(h, passed, 'checks')
 }
 
-export async function completeRun(h: Awaited<ReturnType<typeof harness>>, passed: boolean, scriptId: 'checks' | 'setup') {
+export async function completeRun(h: Awaited<ReturnType<typeof harness>>, passed: boolean, scriptId: 'checks' | 'setup', output = 'complete check output\n') {
   const runId = h.state().execution!.runId!
-  await h.logs.write('worker', runId, 'complete check output\n')
+  await h.logs.write('worker', runId, output)
   await h.records.update(runId, (run) => ({ ...run, life: 'ended', exitCode: passed ? 0 : 1,
     pendingOperationId: undefined, pendingOperationKind: undefined }))
   await h.records.update('worker', (record) => ({ ...record, scriptRuns: [...record.scriptRuns ?? [], { runId, title: scriptId, phase: 'after', scriptId, name: scriptId, commands: [], startedAt: 1, log: { state: 'saved', bytes: 22, truncated: false }, endedAt: Date.now(), exitCode: passed ? 0 : 1, outcome: passed ? 'succeeded' : 'failed' }] }))

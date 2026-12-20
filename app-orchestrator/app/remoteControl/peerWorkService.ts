@@ -91,7 +91,11 @@ export class PeerWorkService implements PeerForwardPort {
 
   async state(peer: PeerAuthority, request: RemoteSessionStateRequest, signal: AbortSignal): ReturnType<PeerForwardPort['state']> {
     signal.throwIfAborted()
-    return this.deps.snapshots.page(request, { processes: peer.capabilities.includes('session-workspace.processes') })
+    return this.deps.snapshots.page(request, {
+      processes: peer.capabilities.includes('session-workspace.processes'),
+      stateCards: peer.capabilities.includes('session-workspace.state-cards'),
+      conflicts: peer.capabilities.includes('session-workspace.conflicts'),
+    })
   }
 
   releaseConnection(peer: PeerAuthority): void { this.deps.views.releaseConnection(peer) }

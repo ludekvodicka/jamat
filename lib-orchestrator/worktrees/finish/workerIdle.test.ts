@@ -8,10 +8,11 @@ import { WorkerIdle, WorkerReady } from './workerIdle'
 
 describe('WorkerIdle', () => {
   it('requires fresh idle evidence without any pending deliveries', () => {
-    expect(WorkerIdle.of('waiting', 999, 0, 1000)).toBe(true)
+    expect(WorkerIdle.of('idle', 999, 0, 1000)).toBe(true)
+    expect(WorkerIdle.of('waiting', 999, 0, 1000)).toBe(false)
     expect(WorkerIdle.of('idle', 0, 0, 30_000)).toBe(false)
     expect(WorkerIdle.of('waiting', 0, 0, 10_000)).toBe(false)
-    expect(WorkerIdle.of('waiting', 999, 1, 1000)).toBe(false)
+    expect(WorkerIdle.of('idle', 999, 1, 1000)).toBe(false)
     expect(WorkerIdle.of('unknown', 999, 0, 1000)).toBe(false)
     expect(WorkerIdle.of('working', 999, 0, 1000)).toBe(false)
   })
@@ -26,6 +27,7 @@ describe('WorkerIdle', () => {
 
   it('names why the worker does not count as idle', () => {
     expect(WorkerIdle.busyOf('idle', 999, 0, 1000)).toBeNull()
+    expect(WorkerIdle.busyOf('waiting', 999, 0, 1000)).toBe('the worker is waiting for input')
     expect(WorkerIdle.busyOf('working', 999, 0, 1000)).toBe('the worker is working')
     expect(WorkerIdle.busyOf('unknown', 999, 0, 1000)).toBe('the activity of the worker is unknown')
     expect(WorkerIdle.busyOf('idle', 0, 0, 30_000)).toBe('the activity of the worker was not read in the last 10 seconds')

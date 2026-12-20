@@ -11,6 +11,7 @@ import type {
   SessionSubagentTranscript,
   SessionTaskParentState,
 } from '../sessionTasksApi.types'
+import { AntigravitySubagentSettle } from './antigravitySubagentSettle'
 import { SessionTasksSourceAntigravity } from './sessionTasksSourceAntigravity'
 
 interface AntigravitySubagentReading {
@@ -98,11 +99,12 @@ export class AntigravitySubagentTranscript {
     }
     let model: string | null = null
     let contextTokens: number | null = null
-    let settled: 'done' | 'failed' | null = null
+    const settle = new AntigravitySubagentSettle(ref.subagentId)
     const pendingToolIndices: number[] = []
     for (const row of walked) {
       const type = row['type']
       const at = AntigravitySubagentTranscript.timeOf(row['created_at'])
+      settle.apply(row, at ?? ref.mtimeMs)
       if (type === 'USER_INPUT') {
         const text = SessionTranscriptSourceAntigravity.extractUserText(row['content'])
         if (text !== null) {
@@ -139,8 +141,6 @@ export class AntigravitySubagentTranscript {
           const cut = AntigravitySubagentTranscript.cut(text, AntigravitySubagentTranscript.textCharactersConst)
           entries.push({ kind: 'message', role: 'assistant', text: cut.text, truncated: cut.truncated, at })
         }
-        if (toolCalls.length > 0) settled = null
-        else if (text.length > 0 && row['status'] === 'DONE') settled = 'done'
       }
       else if (type === 'GENERIC' && typeof row['content'] === 'string') {
         const targetIndex = pendingToolIndices.shift()
@@ -164,7 +164,7 @@ export class AntigravitySubagentTranscript {
       description: SessionTasksSourceAntigravity.oneLine(promptText ?? ref.thread?.nickname ?? ref.subagentId),
       model,
       contextTokens,
-      settled,
+      settled: settle.settledAt() === null ? null : 'done',
       entries,
       earlierStepsOmitted: !tail.startedAtFileBeginning,
     }

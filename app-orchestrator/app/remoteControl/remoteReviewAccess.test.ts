@@ -49,3 +49,51 @@ it('refuses a source review scope not admitted by the session file owner', async
   expect(page.ok && JSON.parse(Buffer.from(page.value.base64, 'base64').toString())).toMatchObject({ ok: false, detail: 'Outside source session' })
   expect(prepare).not.toHaveBeenCalled()
 })
+
+it('opens a workflow review through openWorkflow with the peer owner attached', async () => {
+  const openWorkflow = vi.fn(async () => ({
+    ok: true as const,
+    value: { draftId: 'wf-draft', scopeRoot: 'C:/source/.worktrees/312', title: 'Commit SVN' },
+    messageApplied: false,
+  }))
+  const access = new RemoteReviewAccess({ openWorkflow } as unknown as VersioningCommitManager, {} as ReviewInteractionAccess,
+    {} as FileChangesAccess, () => true, () => {}, async () => {})
+  const page = await access.request({ peerId: 'peer', epoch: 'epoch', viewerId: 'window', viewId: 'view', sessionId: 'source' },
+    { kind: 'workflow', vcs: 'svn', scopeRoot: 'C:/source/.worktrees/312' })
+  expect(openWorkflow).toHaveBeenCalledExactlyOnceWith('source', 'svn', 'C:/source/.worktrees/312', expect.any(String))
+  expect(page.ok && JSON.parse(Buffer.from(page.value.base64, 'base64').toString())).toMatchObject({ ok: true, value: { draftId: 'wf-draft' } })
+})
+
+it('strips draft identity and stale for peers with commitReceipts but without stateCards, and keeps them when stateCards is granted (V11)', async () => {
+  const draft = {
+    draftId: 'd1', sessionId: 'source', vcs: 'svn' as const, source: 'svn' as const, scopeRoot: 'C:/wt', scopeTooltip: 'C:/wt',
+    message: '[App] Fix', editedByPerson: false, proposedByAgent: true, phase: { kind: 'editing' as const }, revision: 1,
+    identity: { worktree: '312', attempt: 'a1', base: 2704, fingerprint: 'fp', repositories: [] },
+    stale: true as const,
+  }
+  const manager = {
+    catalog: () => [draft],
+    read: () => draft,
+    edit: vi.fn(async () => ({ ok: true as const, value: draft })),
+  } as unknown as VersioningCommitManager
+  const access = new RemoteReviewAccess(manager, {} as ReviewInteractionAccess, {} as FileChangesAccess, () => true, () => {}, async () => {})
+  const decode = (page: Awaited<ReturnType<typeof access.request>>) => {
+    if (!page.ok) throw new Error(page.error.detail)
+    return JSON.parse(Buffer.from(page.value.base64, 'base64').toString('utf8'))
+  }
+
+  const legacyView: RemoteSessionInteraction = { peerId: 'peer', epoch: 'epoch', viewerId: 'window', viewId: 'v1', sessionId: 'source', commitReceipts: true }
+  const legacyList = decode(await access.request(legacyView, { kind: 'list' }))
+  expect('identity' in legacyList[0]).toBe(false)
+  expect('stale' in legacyList[0]).toBe(false)
+  const legacyRead = decode(await access.request(legacyView, { kind: 'read', reviewId: 'd1' }))
+  expect('identity' in legacyRead).toBe(false)
+  expect('stale' in legacyRead).toBe(false)
+  const legacyEdit = decode(await access.request(legacyView, { kind: 'edit', edit: { draftId: 'd1', epoch: 'epoch', expectedRevision: 1, message: '[App] X' } }))
+  expect('identity' in legacyEdit.value).toBe(false)
+
+  const cardsView: RemoteSessionInteraction = { ...legacyView, stateCards: true }
+  const cardsRead = decode(await access.request(cardsView, { kind: 'read', reviewId: 'd1' }))
+  expect(cardsRead.identity).toEqual(draft.identity)
+  expect(cardsRead.stale).toBe(true)
+})

@@ -240,3 +240,109 @@ describe('RemoteSessionSnapshots uncommitted files', () => {
     expect(RemoteSessionSchemas.stateResponse({ requestId: 'uncommitted', result: { ok: true, value: review } })).toBeNull()
   })
 })
+
+describe('RemoteSessionSnapshots state cards capability gating (D14, U15, V11)', () => {
+  const cardSession = (): SessionInfo => ({
+    ...session('wt-1'),
+    actions: {
+      sections: [{
+        kind: 'finish',
+        workflowId: 'finish:wt-1:1',
+        title: 'Finish of 312',
+        badge: 'Checks failed',
+        summary: 'Checks failed',
+        open: true,
+        rounds: [{
+          title: 'Finish',
+          steps: [{
+            key: '1:review',
+            title: 'Review',
+            detail: '',
+            state: 'waits',
+            startedAt: null,
+            endedAt: null,
+            target: { kind: 'none' },
+            body: {
+              kind: 'commit',
+              vcs: 'svn',
+              scopeRoot: 'Q:/wt',
+              identity: { worktree: '312', attempt: 'a1', base: 2704, fingerprint: 'fp', repositories: [] },
+            },
+          }],
+        }],
+        actions: [
+          { id: 'finish-again', label: 'Run checks again', primary: true, place: 'step' },
+          { id: 'finish-again', label: 'Publish, continue in main copy', primary: false, place: 'step', requiresCommit: true, ending: 'continue', disabledReason: 'Main copy dirty' },
+          { id: 'open-folder', label: 'Open folder', primary: false },
+        ],
+        card: {
+          state: 'checks-failed',
+          who: 'you',
+          title: 'Checks failed',
+          happened: 'Check lint failed.',
+          why: 'Finish publishes only changes whose checks pass.',
+          primary: { id: 'solve-with-agent', label: 'Fix with helper', primary: true, localOnly: true },
+          alternatives: [
+            { id: 'finish-again', label: 'Run checks again', primary: false },
+            { id: 'back-to-work', label: 'Back to work', primary: false },
+          ],
+          more: [
+            { id: 'open-in-vscode', label: 'Open in VS Code', primary: false, localOnly: true },
+            { id: 'keep', label: 'Keep worktree', primary: false },
+          ],
+          chip: { who: 'you', state: 'checks failed', primary: 'Fix with helper' },
+        },
+      }],
+    },
+  })
+
+  it('sends filtered remote card and summary chip to a peer with state-cards capability', () => {
+    const owner = new RemoteSessionSnapshots(() => snapshot([cardSession()]))
+    const listPage = owner.page({ requestId: 'cards-list', kind: 'sessions', expected: null, offset: 0 }, { processes: true, stateCards: true, conflicts: false })
+    expect(listPage.ok).toBe(true)
+    if (!listPage.ok || listPage.value.kind !== 'sessions') throw new Error('No sessions page')
+    expect(RemoteSessionSchemas.stateResponse({ requestId: 'cards-list', result: listPage })).not.toBeNull()
+    const summary = listPage.value.snapshot.sessions[0] as RemoteSessionSummary
+    // Local-only primary 'Fix with helper' was replaced by promoted alternative 'Run checks again'.
+    expect(summary.chip).toEqual({ who: 'you', state: 'checks failed', primary: 'Run checks again' })
+
+    const detailPage = owner.page({ requestId: 'cards-detail', kind: 'detail', sessionId: 'wt-1', expected: null, offset: 0 }, { processes: true, stateCards: true, conflicts: false })
+    expect(detailPage.ok).toBe(true)
+    if (!detailPage.ok || detailPage.value.kind !== 'detail') throw new Error('No detail page')
+    const detail = JSON.parse(Buffer.from(detailPage.value.base64, 'base64').toString('utf8')) as SessionInfo
+    const card = detail.actions?.sections[0]?.card
+    expect(card?.primary?.id).toBe('finish-again')
+    expect(card?.primary?.label).toBe('Run checks again')
+    expect(card?.alternatives.map((press) => press.id)).toEqual(['back-to-work'])
+    expect(card?.more.map((press) => press.id)).toEqual(['keep'])
+    expect(detail.actions?.sections[0]?.rounds[0]?.steps[0]?.body).toMatchObject({ kind: 'commit', identity: { worktree: '312' } })
+  })
+
+  it('strips card, chip, non-legacy action IDs, disabledReason actions and commit identity for an older peer without state-cards', () => {
+    const owner = new RemoteSessionSnapshots(() => snapshot([cardSession()]))
+    const listPage = owner.page({ requestId: 'legacy-list', kind: 'sessions', expected: null, offset: 0 }, { processes: true, stateCards: false })
+    expect(listPage.ok).toBe(true)
+    if (!listPage.ok || listPage.value.kind !== 'sessions') throw new Error('No sessions page')
+    expect('chip' in listPage.value.snapshot.sessions[0]!).toBe(false)
+
+    const detailPage = owner.page({ requestId: 'legacy-detail', kind: 'detail', sessionId: 'wt-1', expected: null, offset: 0 }, { processes: true, stateCards: false })
+    expect(detailPage.ok).toBe(true)
+    if (!detailPage.ok || detailPage.value.kind !== 'detail') throw new Error('No detail page')
+    const detail = JSON.parse(Buffer.from(detailPage.value.base64, 'base64').toString('utf8')) as SessionInfo
+    const section = detail.actions?.sections[0]
+    expect(section?.card).toBeUndefined()
+    expect(section?.actions.map((action) => action.id)).toEqual(['finish-again'])
+    const body = section?.rounds[0]?.steps[0]?.body
+    expect(body?.kind).toBe('commit')
+    if (body?.kind === 'commit') expect('identity' in body).toBe(false)
+  })
+
+  it('rejects a malformed summary chip in RemoteSessionSchemas.stateResponse', () => {
+    const owner = new RemoteSessionSnapshots(() => snapshot([cardSession()]))
+    const listPage = owner.page({ requestId: 'bad-chip', kind: 'sessions', expected: null, offset: 0 }, { processes: true, stateCards: true })
+    if (!listPage.ok || listPage.value.kind !== 'sessions') throw new Error('No sessions page')
+    const bad = structuredClone(listPage.value)
+    ;(bad.snapshot.sessions[0] as unknown as Record<string, unknown>).chip = { who: 'robot', state: 'x' }
+    expect(RemoteSessionSchemas.stateResponse({ requestId: 'bad-chip', result: { ok: true, value: bad } })).toBeNull()
+  })
+})

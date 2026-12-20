@@ -1,6 +1,6 @@
 import type { RateWindow } from "../../../lib-orchestrator/rateMonitor/rateMonitorApi.types"
 import type { AccountCapacity } from "../../../lib-orchestrator/agentAccounts/agentAccountsApi.types"
-import type { PoolBurnWindow, PoolSeries, UsageAccount } from "../../../lib-orchestrator/rateMonitor/usageApi.types"
+import type { DaySpend, PoolBurnWindow, PoolSeries, UsageAccount } from "../../../lib-orchestrator/rateMonitor/usageApi.types"
 
 export type PoolRangePreset = "forecast" | "day" | "week" | "month" | "custom"
 export type TokenPeriodPreset = "today" | "week" | "month" | "custom"
@@ -181,6 +181,19 @@ export class UsageModel
       if (value >= size)
         return `${(value / size).toFixed(value >= size * 100 ? 0 : 1)}${suffix}`
     return String(Math.round(value))
+  }
+
+  /** A weekly percent spent today: one decimal below ten, where a day's use usually is. */
+  static spent(percent: number): string
+  {
+    return `${percent.toFixed(percent < 10 ? 1 : 0)}%`
+  }
+
+  /** The model windows of a day's spend, `fable 7.0%`; the plain window is the figure they stand beside. */
+  static modelSpends(today: readonly DaySpend[] | undefined): string | null
+  {
+    const models = (today ?? []).flatMap(day => day.model === null ? [] : [`${day.model} ${UsageModel.spent(day.spentPercent)}`])
+    return models.length === 0 ? null : models.join(" · ")
   }
 
   /** The remaining share of the accounts that have a reading, or null when none has. */

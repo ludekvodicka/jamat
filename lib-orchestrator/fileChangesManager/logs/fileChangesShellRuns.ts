@@ -4,6 +4,14 @@ import { PathCompare } from '../../shared/pathCompare'
 import type { FileChangesShellRun } from './fileChangesLogSource.types'
 
 /**
+ * How a shell command must mention a path to match it:
+ * - `'file'`: the exact file path, not followed by `/` or a longer name.
+ * - `'directory'`: the directory itself (with an optional trailing `/`), never a child path under it.
+ * - `'subtree'`: the directory itself or any path inside it (for unexpanded new SVN directories).
+ */
+export type FileChangesShellMatch = 'file' | 'directory' | 'subtree'
+
+/**
  * Which changed paths a session's own shell commands wrote. A path counts when a command names it
  * and the path was last written while that command ran. Both are needed: the name alone also takes
  * a file the command only read (`svn diff`, `cat`), and the time alone also takes a file another
@@ -13,6 +21,7 @@ import type { FileChangesShellRun } from './fileChangesLogSource.types'
 export class FileChangesShellRuns {
   /** Some file systems keep whole seconds, and the transcript times are taken around the run. */
   static readonly slackMillisecondsConst = 2_000
+  private static readonly trailingSlashBoundaryConst = /[\s"'`;|&<>(){}[\],=]/
 
   private readonly runs: readonly { text: string; startedAt: number; endedAt: number }[]
 
@@ -26,11 +35,11 @@ export class FileChangesShellRuns {
 
   /**
    * The runs that name `path`, absolute or relative to one of `bases` (the session directory and
-   * the working copy root); a directory also counts when a command names a path inside it.
+   * the working copy root), matched according to `match`.
    */
-  named(path: string, bases: readonly string[], directory: boolean): readonly { startedAt: number; endedAt: number }[] {
+  named(path: string, bases: readonly string[], match: FileChangesShellMatch): readonly { startedAt: number; endedAt: number }[] {
     const names = FileChangesShellRuns.namesOf(path, bases)
-    return this.runs.filter((run) => names.some((name) => FileChangesShellRuns.mentions(run.text, name, directory)))
+    return this.runs.filter((run) => names.some((name) => FileChangesShellRuns.mentions(run.text, name, match)))
   }
 
   /** Whether one of `runs` was running when the path was last written. */
@@ -56,14 +65,20 @@ export class FileChangesShellRuns {
     return names
   }
 
-  private static mentions(text: string, name: { text: string; relative: boolean }, directory: boolean): boolean {
+  private static mentions(text: string, name: { text: string; relative: boolean }, match: FileChangesShellMatch): boolean {
     for (let at = text.indexOf(name.text); at !== -1; at = text.indexOf(name.text, at + 1)) {
       const before = at === 0 ? '' : text[at - 1]
       if (/[a-z0-9_.-]/.test(before) || name.relative && before === '/') continue
       const after = text.slice(at + name.text.length, at + name.text.length + 2)
       if (after.startsWith('/')) {
-        if (directory) return true
-        continue
+        switch (match) {
+          case 'subtree': return true
+          case 'directory':
+            if (after.length === 1 || FileChangesShellRuns.trailingSlashBoundaryConst.test(after[1]!)) return true
+            continue
+          case 'file': continue
+          default: throw new Error(`Unknown shell match mode: ${match satisfies never}`)
+        }
       }
       if (after === '' || !/^[a-z0-9_-]/.test(after) && !/^\.[a-z0-9]/.test(after)) return true
     }

@@ -1,12 +1,22 @@
 import type { CommitMessageSource, CommitMessageFinding } from '../svn/svnCommitMessageCheck'
+import type { SvnBackupRefusal } from '../svn/svn.types'
 import type { SessionRecordScriptStep } from '../sessionManager/sessionScriptTypes'
 import type { SvnActionVerdict, SvnActionConflicts, SvnActionFixed, SvnActionMerger, SvnActionNotice, SvnActionRoot, SvnLabelledRevision, SvnFinishWorktreeResult, SvnActionPass } from './worktreeContracts'
+import type { WorktreeHolderInfo } from '../sessionManager/sessionManagerApi.types'
+import type { WorktreeStepLimit } from './finish/worktreeStepLimits'
 
 /** What Finish does with the worktree and its session after publishing. Absent on disk means `'remove'`. */
 export type FinishEnding = 'remove' | 'keep' | 'continue'
 
 /** A press that has to stop the run of the current step before it goes on. */
 export type WorktreeStopPress = 'back-to-work' | 'keep' | 'discard' | 'commit'
+
+/** Saved main-copy overlap backup with post-update file hashes so restore never overwrites newer edits (D22, S12). */
+export interface WorktreeBackupRecord {
+  actionId?: string
+  directory: string
+  files: { path: string; after: string }[]
+}
 
 export interface WorktreeExecution {
   /** The ended or lost run whose stop Jamat cannot prove; only that run can be confirmed stopped by hand. */
@@ -22,6 +32,12 @@ export interface WorktreeExecution {
    */
   ending?: FinishEnding
   removalLines?: string[]
+  /** Processes detected holding the worktree on the last blocked removal, shown above Stop these programs and try again. */
+  removalHolders?: WorktreeHolderInfo[]
+  /** What the published set does not hold, read before removal; ignored files never count (D18). */
+  unpublished?: { paths: string[]; sessions: string[]; at: number }
+  /** Pinned external with worktree edits that blocked preparation or review (D29, WS-EXT-01). */
+  pinnedExternal?: { mount: string; pinRevision?: number; paths: string[] }
   flowVersion?: 1
   commit?: { selection: string[]; message: string; messageSource?: CommitMessageSource; acknowledgedFindings?: CommitMessageFinding[]; hashes: Record<string, string>; preparedAdds?: string[]; files?: { targetsFile: string; messageFile: string } }
   marked?: string[]
@@ -54,8 +70,14 @@ export interface WorktreeExecution {
    * merger starts by itself per set), when it started and ended, and when the check after it ran.
    */
   merger?: SvnActionMerger
+  /** True when the conflict merger could not start or ended without settling conflicts. */
+  mergerFailed?: true
   /** The caller's wake-up line for this wait (`worktree.notify`); the next wait writes a new id. */
   notice?: SvnActionNotice
+  /** Number of candidate files counted when preparation began, shown on the preparing card. */
+  preparingFiles?: number
+  /** Repository HEAD revision targeted while `step === 'syncing'`, shown on the syncing card before the update journal opens. */
+  syncTargetRevision?: number
   /** The review plan, mounts first. */
   roots?: SvnActionRoot[]
   /**
@@ -65,6 +87,8 @@ export interface WorktreeExecution {
    */
   mounts?: { own: string; repository: string }[]
   rootCursor: number
+  /** Automatic round counters for this Finish execution (D16). */
+  rounds?: { outOfDate: number; incoming: number; lock: number }
   /** A locked working copy relaunches the update then. */
   retryAt?: number
   /** This worktree's commits, labelled. */
@@ -89,7 +113,27 @@ export interface WorktreeExecution {
   checkStartedAt?: number
   checkLogPath?: string
   checkBefore?: Record<string, string>
+  /** Snapshot of worktree status/hashes captured before a `Fix with helper` run, used to attribute helper edits (WS-CHK-06, V12). */
+  helperBefore?: Record<string, string>
+  /** Worktree-relative `/` paths changed, added, or deleted by `Fix with helper` during this Finish (WS-CHK-06, V12). */
+  helperChanged?: string[]
   confirmBusy?: boolean
   reviewWaitAt?: number
   pendingLog?: { runId: string; title: string }
+  /** Active step/agent time limit; `reachedAt` flips the state card to YOU with Keep waiting / Stop (D20). */
+  limit?: WorktreeStepLimit
+  /** UPDATE queued behind another session's running UPDATE of the same main copy (D21, S11). */
+  queuedBehind?: { sessionId: string; title: string }
+  /** True when the landed scope could not be built (e.g., unknown move end) and UPDATE fell back to whole-owner update (D21). */
+  updateScopeFallback?: true
+  /** Number of landed paths targeted by this path-limited UPDATE (WS-UPD-03). */
+  updateLandedCount?: number
+  /** Main-copy-relative `/` paths actually changed by this UPDATE, for live-session notices (D21). */
+  updateChangedPaths?: string[]
+  /** Structured refusal when backup before UPDATE could not proceed (D22, S12). */
+  backupRefusal?: SvnBackupRefusal
+  /** Backup path and post-update file hashes recorded after UPDATE saves overlapping edits (D22, S12). */
+  backup?: WorktreeBackupRecord
+  /** Landed paths where the UPDATE resolver kept the person's local text (D23, S13). */
+  keptMine?: string[]
 }

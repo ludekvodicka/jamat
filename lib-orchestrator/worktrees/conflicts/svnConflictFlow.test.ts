@@ -180,7 +180,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       const first = await it_.flow.fix(await ended(), () => undefined, noJournal)
       expect(first.kind).toBe('needs')
       expect(first.kind === 'needs' && first.reason)
-        .toBe('changed outside the conflicts while the merger ran: src/wallets.ts; 1 conflict: merger fixed 1; press Check again')
+        .toBe('changed outside the conflicts while the merger ran: src/wallets.ts; 1 conflict: merger fixed 1; press Check conflicts')
       expect(first.action.merger).toMatchObject({ endedAt: 2, checkedAt: 7_000 })
 
       const again = await it_.flow.fix({ ...first.action, needs: undefined }, () => undefined, noJournal)
@@ -322,13 +322,13 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(it_.applied).toEqual([])
     })
 
-    it('gives every path the merger can run an option on to the merger, a kind mismatch too (2026-12-04)', async () => {
+    it('gives agent-admitted paths to the merger and keeps person-only shapes like kind-mismatch for the person', async () => {
       const mismatch: SvnConflictFact = { ...incident, path: 'lib', tree: { ...incident.tree!, reason: 'unversioned', localKind: 'file', incomingKind: 'dir' },
         content: { binary: false, unreadable: false, equal: null } }
       const set = await fresh([mismatch, text('src/catalog.ts')])
       const step = await flowOver([mismatch, text('src/catalog.ts')]).flow.fix({ ...action, conflictSet: set }, () => undefined, noJournal)
       expect(step.kind).toBe('merge')
-      expect(step.action.conflictSet?.entries.map((entry) => `${entry.shape} ${entry.state}`)).toEqual(['kind-mismatch agent', 'text-overlap agent'])
+      expect(step.action.conflictSet?.entries.map((entry) => `${entry.shape} ${entry.state}`)).toEqual(['kind-mismatch person', 'text-overlap agent'])
     })
   })
 
@@ -444,7 +444,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       { path: 'src/wallets.ts', state: 'person', by: undefined, settledWith: undefined, journal: undefined },
     ])
     // One with markers keeps the wait with the same kind of summary.
-    expect(step.kind === 'needs' && step.reason).toBe('3 conflicts: you fixed 2, 1 needs you: src/wallets.ts; settle them, then press Check again')
+    expect(step.kind === 'needs' && step.reason).toBe('3 conflicts: you fixed 2, 1 needs you: src/wallets.ts; settle them, then press Check conflicts')
 
     it_.markers = []
     it_.facts = []
@@ -521,7 +521,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(resolved.value.action.conflictSet?.entries[0]?.saved).toBe(join('R:/results/a1/saved', 'resolutions', resolved.value.action.conflictSet!.entries[0].occurrenceId!, '.aidocs/engines'))
       expect(resolved.value.action.conflictSet?.entries).toHaveLength(3)
       expect(resolved.value.action.needs).toMatchObject({ kind: 'conflict', at: 5,
-        reason: '3 conflicts: you fixed 1, 2 need you: src/catalog.ts, src/wallets.ts; settle them, then press Check again' })
+        reason: '3 conflicts: you fixed 1, 2 need you: src/catalog.ts, src/wallets.ts; settle them, then press Check conflicts' })
       expect(journals.at(-1)).toBe('.aidocs/engines keep-both 1')
     })
 
@@ -579,7 +579,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       if (!second.ok) throw new Error(second.detail)
       expect(second.value).toMatchObject({ state: 'settled', left: 0 })
       // Nothing is left: the reason says so instead of the stale count, and names the press the action shows.
-      expect(second.value.action.needs?.reason).toBe('2 conflicts: you fixed 2; all are settled, press Check again to go on')
+      expect(second.value.action.needs?.reason).toBe('2 conflicts: you fixed 2; all are settled, press Check conflicts to go on')
     })
 
     it('answers locked for a working copy SVN keeps locked, without promising that the next call goes on', async () => {
@@ -621,13 +621,13 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(inputs[0]).toMatchObject({ root: 'Q:/apps/J08-App', path: 'src/catalog.ts', option: 'take-incoming', mainCopy: true })
       expect(inputs[0].savedDir).toMatch(/^R:[\\/]results[\\/]a1[\\/]saved[\\/]resolutions[\\/]/)
       expect(first.value.action.conflictSet?.entries[1]).toMatchObject({ state: 'settled', by: 'person', settledWith: 'take-incoming' })
-      expect(first.value.action.needs?.reason).toBe('3 conflicts: you fixed 1, 2 need you: .aidocs/engines (tree), src/wallets.ts; settle them, then press Update again')
+      expect(first.value.action.needs?.reason).toBe('3 conflicts: you fixed 1, 2 need you: .aidocs/engines (tree), src/wallets.ts; settle them, then press Update main copy')
       const kept = await flow.resolve(first.value.action, { path: '.aidocs/engines', option: 'keep-mine', confirm: true, requestedBy: 'window', by: 'person' }, note)
       if (!kept.ok) throw new Error(kept.detail)
       const last = await flow.resolve(kept.value.action, { path: 'src/wallets.ts', option: 'merged', confirm: false, requestedBy: 'window', by: 'person' }, note)
       if (!last.ok) throw new Error(last.detail)
       expect(last.value).toMatchObject({ state: 'settled', left: 0 })
-      expect(last.value.action.needs?.reason).toBe('3 conflicts: you fixed 3; all are settled, press Update to go on')
+      expect(last.value.action.needs?.reason).toBe('3 conflicts: you fixed 3; all are settled, press Update main copy to go on')
       expect(it_.applied).toEqual([])
     })
 
@@ -693,7 +693,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       const step = await it_.flow.fix({ ...action, conflictSet: settled }, () => undefined, noJournal)
       expect(step.kind).toBe('needs')
       expect(step.kind === 'needs' && step.reason).toBe('src/marker.txt still holds conflict markers; src/take.txt.r3 is a leftover svn conflict file, '
-        + 'delete it; 2 conflicts: you fixed 1, 1 needs you: src/marker.txt; settle them, then press Check again')
+        + 'delete it; 2 conflicts: you fixed 1, 1 needs you: src/marker.txt; settle them, then press Check conflicts')
     })
 
     it('waits on a leftover svn conflict file of a Finish though every path is settled, and lets an UPDATE go on', async () => {
@@ -704,7 +704,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       const step = await it_.flow.fix({ ...action, conflictSet: settled }, () => undefined, noJournal)
       expect(step.kind).toBe('needs')
       expect(step.kind === 'needs' && step.reason)
-        .toBe('src/old.txt.mine, src/take.txt.r3 are leftover svn conflict files, delete them; 1 conflict: you fixed 1; press Check again')
+        .toBe('src/old.txt.mine, src/take.txt.r3 are leftover svn conflict files, delete them; 1 conflict: you fixed 1; press Check conflicts')
       expect((await it_.flow.fix({ ...action, kind: 'update-main', conflictSet: settled }, () => undefined, noJournal)).kind).toBe('settled')
     })
   })
@@ -888,6 +888,43 @@ describe('lib-orchestrator/sessionManager/lifecycle/svnConflictFlow', () => {
       expect(await it_.flow.override(current, entry, 'incoming')).toMatchObject({ ok: false, code: 'invalid-spec' })
       expect(await readFile(join(root, 'docs', 'brief.md'), 'utf8')).toBe('the session\n')
       expect(await readdir(join(root, '.svn', 'tmp'))).toEqual([])
+    } finally { await rm(directory, { recursive: true, force: true }) }
+  })
+
+  it('refuses a resolve call whose occurrenceId no longer matches the current conflict occurrence (WS-CNF-08)', async () => {
+    const occ1 = '11111111-1111-4111-8111-111111111111'
+    const occ2 = '22222222-2222-4222-8222-222222222222'
+    const it_ = flowOver([])
+    const set: SvnActionConflictSet = {
+      readAt: 1, baseRevision: 2, revision: 3, more: 0,
+      entries: [{ path: 'a.txt', occurrenceId: occ2, kind: 'text', shape: 'text-overlap', state: 'person', options: ['merged', 'keep-mine', 'take-incoming'], facts: { incomingRevision: 3 } }],
+    }
+    const waiting: SessionRecordSvnAction = { ...action, conflictSet: set, needs: { kind: 'conflict', reason: 'open', at: 1 } }
+    const stale = await it_.flow.resolve(waiting, { path: 'a.txt', option: 'keep-mine', confirm: true, occurrenceId: occ1, requestedBy: 'window', by: 'person' }, async () => {})
+    expect(stale).toMatchObject({ ok: false, code: 'invalid-spec', detail: expect.stringContaining('occurrence changed') })
+  })
+
+  it('allows overriding a worker-settled conflict and a previously overridden agent conflict (WS-CNF-02, WS-CNF-09)', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'jamat-conflict-override-worker-'))
+    try {
+      const root = join(directory, 'tree')
+      const saved = join(directory, 'saved')
+      const it_ = flowOver([], { savedDirectoryOf: () => saved })
+      const occurrence = '9f2c2a40-7d3e-4b8a-9c11-2e5f0a7b9d03'
+      const resolutions = join(saved, 'resolutions', occurrence)
+      await mkdir(root, { recursive: true })
+      await mkdir(resolutions, { recursive: true })
+      await writeFile(join(resolutions, 'a.txt'), 'worker mine\n')
+      await writeFile(SvnConflictResolutions.divergedIncomingOf(resolutions, 'a.txt'), 'incoming side\n')
+      await writeFile(join(root, 'a.txt'), 'incoming side\n')
+      const entry = { path: 'a.txt', occurrenceId: occurrence, kind: 'diverged' as const, shape: 'diverged' as const, state: 'settled' as const,
+        by: 'agent' as const, settledWith: 'take-incoming' as const, options: ['merged' as const, 'take-incoming' as const, 'keep-mine' as const], facts: {} }
+      const current = { ...action, root }
+      expect(await it_.flow.override(current, entry, 'mine')).toEqual({ ok: true, value: { path: 'a.txt' } })
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('worker mine\n')
+      const second = { ...entry, by: 'person' as const, overriddenFrom: 'agent' as const, settledWith: 'keep-mine' as const }
+      expect(await it_.flow.override(current, second, 'incoming')).toEqual({ ok: true, value: { path: 'a.txt' } })
+      expect(await readFile(join(root, 'a.txt'), 'utf8')).toBe('incoming side\n')
     } finally { await rm(directory, { recursive: true, force: true }) }
   })
 })

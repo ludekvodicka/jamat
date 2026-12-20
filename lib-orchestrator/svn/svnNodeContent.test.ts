@@ -27,4 +27,11 @@ describe('lib-orchestrator/svn/svnNodeContent', () => {
     expect(hashes).toEqual([...expected, ...expected])
     await expect(SvnNodeContent.hash(join(root, 'missing'))).rejects.toThrow('ENOENT')
   })
+
+  it('unexpands declared svn:keywords aliases and leaves undeclared tokens untouched (WS-PUB-08)', () => {
+    expect(SvnNodeContent.unexpandKeywords('$Rev: 42 $ $Author: alice $ $Id: f 1 $', 'Rev Author'))
+      .toBe('$Rev$ $Author$ $Id: f 1 $')
+    expect(SvnNodeContent.unexpandKeywords('$LastChangedRevision:: 42   $', 'Revision'))
+      .toBe('$LastChangedRevision::$')
+  })
 })

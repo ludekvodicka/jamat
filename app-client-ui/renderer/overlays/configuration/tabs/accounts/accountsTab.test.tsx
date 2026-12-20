@@ -125,6 +125,19 @@ describe("AccountsTab", () =>
     await act(() => { fireEvent.click(within(workSection).getByRole("button", { name: "Confirm remove" })); return Promise.resolve() })
     expect(bridge.bodiesOf("accounts.remove")).toEqual([{ accountId: "work" }])
   })
+
+  it("shows a refused removal inside the account card and keeps the confirmation open", async () =>
+  {
+    views = [main, { ...views[1], state: "active", profileProblem: null }]
+    bridge.on("accounts.remove", { ok: false, error: { code: "operation-failed", detail: "a session runs on Work" } })
+    await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })
+    const workSection = screen.getByText("claude: Work").closest("section")!
+    fireEvent.click(within(workSection).getByRole("button", { name: "Remove" }))
+    await act(() => { fireEvent.click(within(workSection).getByRole("button", { name: "Confirm remove" })); return Promise.resolve() })
+    expect(within(workSection).getByRole("alert").textContent).toContain("a session runs on Work")
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+    expect(within(workSection).getByRole("button", { name: "Confirm remove" })).toBeTruthy()
+  })
   it("adds and logs in, renames, disables and retries login through operations", async () =>
   {
     await act(() => { render(<AccountsTab onDirtyChange={() => {}} />); return Promise.resolve() })

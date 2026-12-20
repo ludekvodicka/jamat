@@ -24,7 +24,7 @@ describe('WorktreeWords', () => {
   it('names a ready or worker sync that started no Finish, and offers Commit & merge', () => {
     const synced = { ...state, phase: 'finishing' as const, step: 'checking' as const }
     expect(WorktreeWords.presentation(synced)).toMatchObject({ title: 'Worktree synced; Finish not started', tone: 'running' })
-    expect(WorktreeWords.actions(synced)[0]).toEqual({ id: 'finish-again', label: 'Commit & merge', primary: true, place: 'step' })
+    expect(WorktreeWords.actions(synced)[0]).toEqual({ id: 'finish-again', label: 'Finish', primary: true, place: 'step' })
     const running = { ...synced, execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'cli' as const, startedAt: 1 } }
     expect(WorktreeWords.presentation(running).title).not.toBe('Worktree synced; Finish not started')
   })
@@ -118,7 +118,7 @@ describe('WorktreeWords', () => {
       wait: { kind: 'checks-failed' as const, reason: 'The check tests did not pass', at: 2 } }
     const answers = WorktreeWords.actions(failed)
     expect(answers.map((row) => row.id)).toEqual(['finish-again', 'override-checks', 'back-to-work', 'solve-with-agent', 'open-in-vscode', 'keep', 'discard'])
-    expect(answers[0]).toMatchObject({ label: 'Retry checks', primary: true, place: 'step' })
+    expect(answers[0]).toMatchObject({ label: 'Run checks again', primary: true, place: 'step' })
     expect(answers.find((row) => row.id === 'back-to-work')?.note).toBe('Sends the check log to the worker')
     expect(WorktreeWords.presentation(failed)).toMatchObject({ title: 'Checks failed', tone: 'error' })
   })
@@ -158,7 +158,7 @@ describe('WorktreeWords', () => {
     const held = { ...busy, wait: { ...busy.wait, reason: WorktreeWords.syncBusyOf('a message to the worker is not delivered yet: Checks failed') } }
     expect(WorktreeWords.actions(held)[0].confirm).toBe('Sync although a message to the worker is not delivered yet: Checks failed?')
     expect(held.wait.reason).toBe('Waiting for an idle worker: a message to the worker is not delivered yet: Checks failed.'
-      + ' Jamat continues by itself about 15 to 30 seconds after the worker stops; press Sync now if it has already finished.')
+      + ' Jamat continues by itself about 15 to 30 seconds after the worker stops; press Sync now… if it has already finished.')
     expect(WorktreeWords.command(actions[0])).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'commit', confirmWorking: true } })
     expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.backToWork', body: {} })
     expect(WorktreeWords.actions({ ...busy, step: 'committing' as const }).map((row) => row.id)).not.toContain('back-to-work')
@@ -167,19 +167,47 @@ describe('WorktreeWords', () => {
     const reason = 'a message to the worker is not delivered yet: Continue the interrupted worktree task'
     const waiting = { ...state, phase: 'finishing' as const, step: 'awaiting-idle' as const, approvedAt: 5, awaitingIdleReason: reason }
     expect(WorktreeWords.presentation(waiting)).toMatchObject({ title: 'Waiting for the worker to become idle' })
-    expect(WorktreeWords.idleWaitOf(waiting)).toBe(`The worker is not idle: ${reason}. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Publish anyway if it has already finished.`)
+    expect(WorktreeWords.idleWaitOf(waiting)).toBe(`The worker is not idle: ${reason}. Jamat continues by itself about 15 to 30 seconds after the worker stops; press Publish now… if it has already finished.`)
     expect(WorktreeWords.idleWaitOf({ ...waiting, awaitingIdleReason: undefined })).toBeNull()
     const actions = WorktreeWords.actions(waiting)
     expect(actions.map((row) => row.id)).toEqual(['finish-again', 'confirm-busy', 'back-to-work', 'keep', 'discard'])
-    expect(actions[1]).toMatchObject({ label: 'Publish anyway', place: 'step', confirm: expect.stringContaining(reason) })
+    expect(actions[1]).toMatchObject({ label: 'Publish now…', place: 'step', confirm: expect.stringContaining(reason) })
     expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'commit', confirmWorking: true } })
   })
-  it('offers UPDATE beside removal retry after verified publication', () => {
+  it('offers UPDATE beside removal retry after verified publication and replaces Discard with Remove worktree', () => {
     const blocked = { ...state, step: 'removing' as const, wait: { kind: 'removal-blocked' as const, reason: 'in use', at: 1 } }
     expect(WorktreeWords.actions(blocked).map((row) => row.id)).not.toContain('update-main')
     const actions = WorktreeWords.actions({ ...blocked, verified: [{ root: 'Q:/tree', revision: 2, paths: ['a.txt'], at: 1 }] })
-    expect(actions.map((row) => row.id)).toEqual(['finish-again', 'update-main', 'solve-with-agent', 'open-in-vscode', 'keep', 'discard'])
+    expect(actions.map((row) => row.id)).toEqual(['finish-again', 'update-main', 'solve-with-agent', 'open-in-vscode', 'keep', 'remove-worktree'])
     expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.updateMain', body: { confirmLive: [] } })
+  })
+
+  it('offers Stop these programs and try again before Try again when removalHolders carry birth times', () => {
+    const blocked: WorktreeLifecycle = {
+      ...state,
+      step: 'removing',
+      wait: { kind: 'removal-blocked', reason: 'in use', at: 1 },
+      execution: {
+        root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1,
+        removalHolders: [
+          { pid: 4001, name: 'electron.exe', startedAt: 1_765_739_112_000, reasons: ['executable', 'command-line'] },
+          { pid: 4002, name: 'unknown.exe', startedAt: null, reasons: ['restart-manager'] },
+        ],
+      },
+    }
+    const actions = WorktreeWords.actions(blocked)
+    expect(actions[0]).toEqual({
+      id: 'stop-holders',
+      label: 'Stop electron.exe and remove',
+      primary: true,
+      place: 'step',
+      stopHolders: [{ pid: 4001, startedAt: 1_765_739_112_000 }],
+    })
+    expect(actions[1]).toEqual({ id: 'finish-again', label: 'Try removal again', primary: false, place: 'step' })
+    expect(WorktreeWords.command(actions[0])).toEqual({
+      operation: 'sessions.finishWorktree',
+      body: { choice: 'commit', stopHolders: [{ pid: 4001, startedAt: 1_765_739_112_000 }] },
+    })
   })
   it('sends identical local and remote lists and command payloads', () => {
     const actions = WorktreeWords.actions({ ...state, wait: { kind: 'partially-landed', reason: 'wait', at: 1 } })
@@ -202,36 +230,33 @@ describe('WorktreeWords', () => {
     expect(info.worktreeView).toMatchObject({ title: 'Updating the main copy', tone: 'running' })
   })
 
-  it('names what is already published and what Discard throws away in a partial publication', () => {
+  it('offers Remove worktree instead of Discard in a partial publication (D17)', () => {
     const published = { revisions: [{ repository: 'http://svn.local/svn/shared', revision: 45, label: 'receipt' as const },
       { repository: 'http://svn.local/svn/App%20Core', revision: 120, label: 'receipt' as const }], verified: [], proofs: [], savedActions: [] }
-    const confirmOf = (value: WorktreeLifecycle) => WorktreeWords.actions(value).find((action) => action.id === 'discard')!.confirm
     const partial: WorktreeLifecycle = { ...state, phase: 'waiting', wait: { kind: 'partially-landed', reason: 'App failed', at: 1 },
       publication: { ...published, remaining: ['a.ts', 'b.ts'] } }
-    expect(confirmOf(partial)).toBe('Already published: App Core r120, shared r45. 2 changed paths are not published and will be discarded with this worktree. Discard it?')
-    expect(confirmOf({ ...partial, publication: { ...published, remaining: ['a.ts'] } }))
-      .toBe('Already published: App Core r120, shared r45. 1 changed path is not published and will be discarded with this worktree. Discard it?')
-    expect(confirmOf({ ...partial, publication: published }))
-      .toBe('Already published: App Core r120, shared r45. The rest is not published and will be discarded with this worktree. Discard it?')
-    expect(confirmOf({ ...state, wait: { kind: 'svn-failed', reason: 'x', at: 1 } })).toBe('Discard this worktree and its uncommitted changes?')
+    const partialActions = WorktreeWords.actions(partial)
+    expect(partialActions.some((action) => action.id === 'discard')).toBe(false)
+    expect(partialActions.some((action) => action.id === 'remove-worktree')).toBe(true)
+    const unpublishedActions = WorktreeWords.actions({ ...state, wait: { kind: 'svn-failed', reason: 'x', at: 1 } })
+    expect(unpublishedActions.find((action) => action.id === 'discard')?.confirm).toBe('Discard this worktree and its uncommitted changes?')
   })
 
-  it('offers Discard of a kept worktree beside a new preparation, without preparing it first (UA1-J07-7)', () => {
+  it('offers Remove worktree of a kept published worktree beside a new preparation, without preparing it first (UA1-J07-7, D17)', () => {
     const publication = { revisions: [{ repository: 'file:///repos/j07ea', revision: 4, label: 'receipt' as const },
       { repository: 'file:///repos/j07eb', revision: 3, label: 'receipt' as const }], verified: [], proofs: [], savedActions: [], remaining: ['src/config.json'] }
     const kept: WorktreeLifecycle = { ...state, phase: 'kept', step: undefined, publication,
       execution: { root: 'Q:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window', startedAt: 1 } }
     const actions = WorktreeWords.actions(kept)
-    expect(actions.map((action) => [action.id, action.label])).toEqual([['prepare-worktree', WorktreeWords.prepareAgainConst], ['discard', 'Discard']])
-    expect(actions[1].confirm).toBe('Already published: j07ea r4, j07eb r3. 1 changed path is not published and will be discarded with this worktree. Discard it?')
-    expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'discard' } })
+    expect(actions.map((action) => [action.id, action.label])).toEqual([['prepare-worktree', WorktreeWords.prepareAgainConst], ['remove-worktree', 'Remove worktree…']])
+    expect(WorktreeWords.command(actions[1])).toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'remove' } })
     expect(WorktreeWords.presentation(kept)).toEqual({ title: 'Worktree kept', tone: 'done', actions })
-    expect(WorktreeWords.actions({ ...kept, execution: { ...kept.execution!, neverStartedReason: 'No agent start was recorded' } }).map((action) => action.id)).toEqual(['discard'])
+    expect(WorktreeWords.actions({ ...kept, execution: { ...kept.execution!, neverStartedReason: 'No agent start was recorded' } }).map((action) => action.id)).toEqual(['remove-worktree'])
   })
 
   it('sends a stale review to the press that prepares it again, naming every changed path', () => {
     expect(WorktreeWords.reviewChanged(['.aidocs/engines/run-w2', '.aidocs/engines/brief.md']))
-      .toBe('Changed since this review was read: .aidocs/engines/run-w2, .aidocs/engines/brief.md. Press Recheck local changes, then review the changes again.')
+      .toBe('Changed since this review was read: .aidocs/engines/run-w2, .aidocs/engines/brief.md. Press Recheck files, then review the changes again.')
     expect(WorktreeWords.actions({ version: 1, actionId: 'a', phase: 'waiting', step: 'reviewing',
       wait: { kind: 'review', reason: 'x', at: 1 }, outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } })
       .some((action) => action.label === WorktreeWords.recheckConst)).toBe(true)
@@ -244,7 +269,7 @@ describe('WorktreeWords', () => {
       wait: { kind: 'review', reason: 'x', at: 1 }, outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } }
     const commits = (state: WorktreeLifecycle) => WorktreeWords.actions(state).filter((action) => action.requiresCommit === true)
       .map((action) => [action.label, action.primary, action.keepWorktree])
-    expect(commits(ready)).toEqual([['Publish verified changes', true, undefined], [WorktreeWords.publishKeepConst, false, true]])
+    expect(commits(ready)).toEqual([['Publish and remove worktree', true, undefined], [WorktreeWords.publishKeepConst, false, true]])
     expect(commits({ ...ready, review: { ...review, selection: [] } })).toEqual([['Complete without commit', true, undefined]])
     const execution = { root: 'C:/wt', checks: [], checkCursor: 0, rootCursor: 0, evidence: [], requestedBy: 'window' as const, startedAt: 1 }
     const kept: WorktreeLifecycle = { version: 3, actionId: 'a', phase: 'kept', outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } }, execution }
@@ -252,26 +277,27 @@ describe('WorktreeWords', () => {
     expect(WorktreeWords.presentation({ ...kept, execution: { ...execution, ending: 'keep' } }).title).toBe('Published, worktree kept')
   })
 
-  it('offers Publish, continue in main copy when eligible, preselected by defaultEnding, and omits it when ineligible', () => {
+  it('offers Publish, continue in main copy when eligible, preselected by defaultEnding, and retains it disabled with its reason when ineligible', () => {
     const review = { version: 2, selection: ['a.txt'], hashes: { 'a.txt': 'h' }, message: '[App] Change', source: 'person-local' as const, acknowledged: [], headMovedBy: 0 }
     const prepared = { format: 1 as const, manifest: 'fixture', content: 'h', metadata: 'm', commands: 'c', checks: 'none' as const, checkedAt: 1, attempt: 0 }
     const ready: WorktreeLifecycle = { version: 1, actionId: 'a', phase: 'waiting', step: 'reviewing', review, preparation: prepared,
       wait: { kind: 'review', reason: 'x', at: 1 }, outOfDate: 0, journal: [], facts: { worker: { liveness: 'alive', resumeFailures: 0 } } }
     const offered = WorktreeWords.actions(ready, { continueOffer: { ok: true }, defaultEnding: 'continue' })
       .filter((action) => action.requiresCommit === true)
-      .map((action) => [action.label, action.primary, action.ending])
+      .map((action) => [action.label, action.primary, action.ending, action.disabledReason])
     expect(offered).toEqual([
-      [WorktreeWords.publishContinueConst, true, 'continue'],
-      ['Publish verified changes', false, 'remove'],
-      [WorktreeWords.publishKeepConst, false, 'keep'],
+      [WorktreeWords.publishContinueConst, true, 'continue', undefined],
+      ['Publish and remove worktree', false, 'remove', undefined],
+      [WorktreeWords.publishKeepConst, false, 'keep', undefined],
     ])
     const ineligible = WorktreeWords.actions(ready, {
       continueOffer: { ok: false, refusal: 'plan-stage', reason: 'Plan-stage ticket sessions do not continue in the main copy' },
       defaultEnding: 'continue',
     }).filter((action) => action.requiresCommit === true)
-    expect(ineligible.map((action) => [action.label, action.primary, action.ending])).toEqual([
-      ['Publish verified changes', true, 'remove'],
-      [WorktreeWords.publishKeepConst, false, 'keep'],
+    expect(ineligible.map((action) => [action.label, action.primary, action.ending, action.disabledReason])).toEqual([
+      ['Publish and remove worktree', true, 'remove', undefined],
+      [WorktreeWords.publishContinueConst, false, 'continue', 'Plan-stage ticket sessions do not continue in the main copy'],
+      [WorktreeWords.publishKeepConst, false, 'keep', undefined],
     ])
   })
 
@@ -283,7 +309,7 @@ describe('WorktreeWords', () => {
     const step = (state: WorktreeLifecycle) => WorktreeWords.actions(state).filter((action) => action.place === 'step')
       .map((action) => [action.label, action.primary, action.note])
     expect(step(ready)).toEqual([
-      ['Publish verified changes', true, undefined],
+      ['Publish and remove worktree', true, undefined],
       [WorktreeWords.publishKeepConst, false, 'Updates the main copy; the worktree and its agent stay for more work'],
       [WorktreeWords.recheckConst, false, 'Only after you edit files in the worktree'],
       [WorktreeWords.prepareAgainConst, false, 'Only to take newer repository changes first'],
@@ -332,6 +358,11 @@ describe('WorktreeWords', () => {
     WorktreeWords.decorate(info)
     expect(info.actions?.sections[0].actions[0].command).toEqual(command)
     expect(info.actions?.sections[1].validation?.runs?.[0].stop.command).toEqual(command)
+  })
+
+  it('maps drop-external-edits to sessions.finishWorktree with dropExternalEdits (D29, S14)', () => {
+    expect(WorktreeWords.command({ id: 'drop-external-edits', label: 'Drop external edits…', primary: false, external: 'front' }))
+      .toEqual({ operation: 'sessions.finishWorktree', body: { choice: 'commit', dropExternalEdits: 'front' } })
   })
 
 })

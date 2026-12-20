@@ -7,6 +7,7 @@ import { JsonShape } from '../shared/jsonShape'
 import { TimedScheduleEvaluator } from './timedScheduleEvaluator'
 import type {
   TimedScheduleSpec,
+  TimedSessionPolicies,
   TimedSessionSchedule,
   TimedSessionsConfig,
 } from './timedSessionsApi.types'
@@ -78,12 +79,14 @@ const accountSchema = z.discriminatedUnion('mode', [
   z.strictObject({ mode: z.literal('pinned'), accountId: z.string().min(1).max(128) }),
 ])
 
+const maxPromptCharactersConst = 32_768
+
 const launchSchema = z.strictObject({
   agentId: z.enum(['claude', 'codex', 'antigravity']),
   model: z.string().min(1).max(128).optional(),
   effort: z.string().min(1).max(64).optional(),
   account: accountSchema.optional(),
-  prompt: z.string().min(1).max(32_768),
+  prompt: z.string().min(1).max(maxPromptCharactersConst),
   titleTemplate: z.string().min(1).max(160).optional(),
   color: z.string().refine((value) => SessionColors.isName(value), { message: 'Unknown session color' }).optional(),
   groupId: z.string().min(1).max(64).refine((value) => SessionGroups.isId(value), { message: 'Invalid session group id' }).optional(),
@@ -97,6 +100,7 @@ const policiesSchema = z.strictObject({
     z.strictObject({ mode: z.literal('skip') }),
     z.strictObject({ mode: z.literal('catch-up'), maxWindowMinutes: z.number().int().min(1).max(10_080) }),
   ]),
+  autoClose: z.boolean().optional(),
 })
 
 const originSchema = z.strictObject({
@@ -131,9 +135,19 @@ export class TimedSessionsSection {
   static readonly keyConst = 'timedSessions' as const
   static readonly idPatternConst = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/
   static readonly maxSchedulesConst = 200
+  static readonly maxPromptCharactersConst = maxPromptCharactersConst
 
   static defaults(): TimedSessionsConfig {
     return { pausedAll: false, schedules: [] }
+  }
+
+  /** Store `autoClose` only when true so schedules without it keep their strict pre-flag shape. */
+  static normalizePolicies(policies: TimedSessionPolicies): TimedSessionPolicies {
+    return {
+      onOverlap: policies.onOverlap,
+      onMissed: policies.onMissed,
+      ...(policies.autoClose === true ? { autoClose: true } : {}),
+    }
   }
 
   static validateSchedule(schedule: unknown): string | null {
@@ -172,7 +186,11 @@ export class TimedSessionsSection {
           report(`Dropping invalid timedSessions.schedules[${index}]: ${parsed.error.issues[0]?.message ?? 'invalid shape'}`)
           continue
         }
-        const candidate = parsed.data as TimedSessionSchedule
+        const parsedSchedule = parsed.data as TimedSessionSchedule
+        const candidate: TimedSessionSchedule = {
+          ...parsedSchedule,
+          policies: TimedSessionsSection.normalizePolicies(parsedSchedule.policies),
+        }
         if (seenIds.has(candidate.id)) {
           report(`Dropping duplicate timedSessions schedule id ${JSON.stringify(candidate.id)}`)
           continue

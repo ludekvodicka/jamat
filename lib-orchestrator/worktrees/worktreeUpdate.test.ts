@@ -436,4 +436,34 @@ describe('WorktreeUpdate', () => {
     expect(await h.update.recover('worker', entry, false)).toBe(true)
     expect(h.commands.at(-1)).toMatchObject({ cwd: h.library.path, args: ['cleanup', '--', '.'] })
   })
+
+  it('updates both ends of a move in one call without --targets and collapses descendants under a moved directory (V1, V30)', async () => {
+    const h = await harness()
+    h.snapshots.get(h.root)!.children = []
+    await h.update.run('worker', 'update-move', h.root, 5, [], {
+      paths: [
+        { path: 'oldDir', revision: 5, action: 'D' },
+        { path: 'newDir', revision: 5, action: 'A', pair: 'oldDir', add: true },
+        { path: 'newDir/child.ts', revision: 5, action: 'M' },
+      ],
+    })
+    const moveCall = h.commands.find((call) => !call.args.includes('--depth'))
+    expect(moveCall).toBeDefined()
+    expect(moveCall!.args).not.toContain('--targets')
+    expect(moveCall!.args).toContain('--parents')
+    const targets = moveCall!.args.slice(moveCall!.args.indexOf('--') + 1)
+    expect(targets).toEqual(expect.arrayContaining(['oldDir', 'newDir']))
+    expect(targets).not.toContain('newDir/child.ts')
+    expect(h.deps.targets.verify).toHaveBeenCalledWith(expect.objectContaining({ path: h.root, revision: 5 }), true, [], expect.arrayContaining(['oldDir', 'newDir']))
+  })
+
+  it('adds --parents for an add under a new directory in a scoped update (D21, V30)', async () => {
+    const h = await harness()
+    h.snapshots.get(h.root)!.children = []
+    await h.update.run('worker', 'update-add', h.root, 3, [], {
+      paths: [{ path: 'fresh/sub/file.ts', revision: 3, action: 'A', add: true }],
+    })
+    expect(h.commands).toHaveLength(1)
+    expect(h.commands[0]!.args).toEqual(['update', '-r', '3', '--parents', '--ignore-externals', '--accept', 'postpone', '--', 'fresh/sub/file.ts'])
+  })
 })

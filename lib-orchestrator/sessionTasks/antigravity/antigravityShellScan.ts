@@ -68,7 +68,7 @@ export class AntigravityShellScan {
   private static readonly partialMaxBytesConst = 16 * 1024 * 1024
   private static readonly newlineConst = 0x0a
   private static readonly stepCharactersConst = 160
-  private static readonly launchPatternConst = /Tool is running as a background task with task id:\s*[A-Za-z0-9_-]+\/(task-\d+)/
+  private static readonly launchPatternConst = /Tool is running as a background task with task id:\s*([A-Za-z0-9_-]+)\/(task-\d+)/
   private static readonly cancelledPatternConst = /^Task "([A-Za-z0-9_-]+)\/(task-\d+)" cancel(?:led|ed)\./m
   private static readonly taskDescPatternConst = /^Task Description:\s*(.+)$/m
   private static readonly finishedPatternConst = /Task id "([A-Za-z0-9_-]+)\/(task-\d+)" (finished|was cancel(?:ed|led)) with result:\s*\r?\n([\s\S]*)/
@@ -103,6 +103,26 @@ export class AntigravityShellScan {
       endedAt: facts.end?.at ?? null,
       runs: ShellCommandKind.of(facts.command),
     }
+  }
+
+  /**
+   * The background task one transcript row starts (`GENERIC` launch) or ends (`GENERIC` cancel,
+   * `SYSTEM_MESSAGE` completion), with the conversation that owns it; null for any other row.
+   */
+  static taskEventOf(record: Record<string, unknown>): { event: 'launched' | 'ended'; conversationId: string; taskId: string } | null {
+    const content = typeof record['content'] === 'string' ? record['content'] : null
+    if (content === null) return null
+    if (record['type'] === 'GENERIC') {
+      const launched = AntigravityShellScan.launchPatternConst.exec(content)
+      if (launched !== null) return { event: 'launched', conversationId: launched[1]!, taskId: launched[2]! }
+      const cancelled = AntigravityShellScan.cancelledPatternConst.exec(content)
+      return cancelled === null ? null : { event: 'ended', conversationId: cancelled[1]!, taskId: cancelled[2]! }
+    }
+    if (record['type'] === 'SYSTEM_MESSAGE') {
+      const finished = AntigravityShellScan.finishedPatternConst.exec(content)
+      return finished === null ? null : { event: 'ended', conversationId: finished[1]!, taskId: finished[2]! }
+    }
+    return null
   }
 
   static shellStateOf(status: AntigravityTaskEndStatus): SessionShellState {
@@ -229,7 +249,7 @@ export class AntigravityShellScan {
     if (record['type'] === 'GENERIC') {
       const launched = AntigravityShellScan.launchPatternConst.exec(content)
       if (launched !== null) {
-        const shellId = launched[1]!
+        const shellId = launched[2]!
         if (!state.shells.has(shellId)) {
           const descMatch = AntigravityShellScan.taskDescPatternConst.exec(content)
           const commandFromTask = descMatch?.[1]?.trim() ?? ''

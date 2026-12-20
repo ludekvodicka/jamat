@@ -351,6 +351,51 @@ describe("app-client-ui/renderer/widgets/tabs/panelSplit", () =>
     })
   })
 
+  describe("draft items", () =>
+  {
+    it("keeps one draft item per tab, brings it forward on a second open, and allows closing", () =>
+    {
+      const item = PanelSplitParams.draftItemOf("s1")
+      const first = PanelSplitParams.opened(PanelSplitParams.default(), item)
+      if (!first.ok) throw new Error(first.refusal)
+      const withFile = PanelSplitParams.opened(first.state, itemFixture("a.md"))
+      if (!withFile.ok) throw new Error(withFile.refusal)
+      const again = PanelSplitParams.opened(withFile.state, item)
+
+      expect(again).toMatchObject({ ok: true, state: { active: "draft:s1" } })
+      expect(again.ok && again.state.items.filter((entry) => entry.kind === "draft")).toHaveLength(1)
+      expect(PanelSplitParams.opened(first.state, PanelSplitParams.draftItemOf("s2"))).toEqual({ ok: false,
+        refusal: "The split already holds the draft of another session." })
+      expect(PanelSplitParams.closeRefusalOf(item, () => true)).toBeNull()
+      expect(PanelSplitParams.tooltipOf(item)).toBe("Draft of the next prompt")
+    })
+
+    it("restores a stored draft item and drops a second one, a wrong key or a remote target", () =>
+    {
+      const target = { kind: "remote", remoteEndpointId: "peer", sessionId: "s1" }
+      const restored = PanelSplitParams.of({ split: { items: [
+        { kind: "draft", key: "draft:s1", title: "Draft", sessionId: "s1" },
+        { kind: "draft", key: "draft:s2", title: "Draft", sessionId: "s2" },
+        { kind: "draft", key: "draft:other", title: "Draft", sessionId: "s3" },
+      ], active: "draft:s1" } })
+      const remote = PanelSplitParams.of({ target, split: { items: [{ kind: "draft", key: "draft:s1", title: "Draft", sessionId: "s1", target }] } })
+
+      expect(restored.items).toEqual([PanelSplitParams.draftItemOf("s1")])
+      expect(restored.active).toBe("draft:s1")
+      expect(remote.items).toEqual([])
+    })
+
+    it("offers only Close for the draft item", () =>
+    {
+      render(<PanelSplitStrip items={[PanelSplitParams.draftItemOf("s1")]} active="draft:s1" preview={null}
+        onActivate={vi.fn()} onKeepOpen={vi.fn()} onSetPinned={vi.fn()} onReload={vi.fn()} onCopyPath={vi.fn()}
+        onCopyId={vi.fn()} onClose={vi.fn()} onDetach={vi.fn()} />)
+      fireEvent.contextMenu(screen.getByRole("tab"))
+      const menu = screen.getByRole("menu", { name: "Split tab actions" })
+      expect(Array.from(menu.querySelectorAll("[role=\"menuitem\"]")).map((item) => item.textContent)).toEqual(["Close"])
+    })
+  })
+
   function sourceFixture(path: string): FileViewerDocumentSource
   {
     return { kind: "workspace", sessionId: "s1", path }

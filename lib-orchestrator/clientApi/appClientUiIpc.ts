@@ -359,6 +359,8 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
   'terminal:menu-open-vscode': (requestId: string, detectionId: string) => boolean
   /** The project of a session, whose path comes from its working context and never from the caller. */
   'terminal:menu-open-project-vscode': (sessionId: string) => boolean
+  /** The worktree or main-copy folder of a session, resolved in main and opened via the OS shell (V6). */
+  'terminal:menu-open-project-folder': (sessionId: string) => { ok: true } | { ok: false; detail: string }
   /**
    * A conflicted path of a session's SVN action, worktree-relative as its conflict entry names it:
    * main resolves it inside the session's worktree and refuses a path that leaves it, then grants it
@@ -774,6 +776,7 @@ export const AppClientUiBridgeCallsConst = {
     openExternal: 'terminal:menu-open-external',
     openVsCode: 'terminal:menu-open-vscode',
     openProjectVsCode: 'terminal:menu-open-project-vscode',
+    openProjectFolder: 'terminal:menu-open-project-folder',
     openConflictFile: 'terminal:menu-open-conflict-file',
     openMergeBrief: 'terminal:menu-open-merge-brief',
   },
@@ -1215,6 +1218,7 @@ export const AppClientUiChannelOwnersConst = {
   'terminal:menu-open-external': 'main',
   'terminal:menu-open-vscode': 'main',
   'terminal:menu-open-project-vscode': 'main',
+  'terminal:menu-open-project-folder': 'main',
   'terminal:menu-open-conflict-file': 'main',
   'terminal:menu-open-merge-brief': 'main',
   'debug:section-active': 'main',

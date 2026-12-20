@@ -1,14 +1,16 @@
-import { resolve, posix } from 'node:path'
+import { createHash } from 'node:crypto'
+import { basename, resolve, posix } from 'node:path'
 import { SvnCommitMessageCheck } from '../../svn/svnCommitMessageCheck'
 import { PathPresence } from '../../shared/pathPresence'
 import { PathCompare } from '../../shared/pathCompare'
+import { VersioningDraftIdentities, type VersioningDraftIdentity } from '../../versioning/versioningDraftIdentity'
 import { CommitPrefix } from './commitPrefix'
 import { SvnCommitGate } from '../../svn/svnCommitGate'
 import type { SvnWorktreeManager } from '../../svn/svnWorktreeManager'
 import { WorktreeWords } from '../view/worktreeWords'
 import { SetupOutputs } from './setupOutputs'
-import type { SessionRecordsStore } from '../../sessionManager/worktreeSessionRecords'
-import type { WorktreeRepositoryReview, WorktreeReviewSnapshot } from '../worktreeState'
+import type { SessionRecordsStore, SvnActionConflictSet } from '../../sessionManager/worktreeSessionRecords'
+import type { WorktreeDroppedDecision, WorktreeRepositoryReview, WorktreeReviewSnapshot } from '../worktreeState'
 import type { FinishEnding } from '../worktreeExecution'
 import type { WorktreeSvnCommands } from '../worktreeSvnCommands'
 
@@ -21,9 +23,14 @@ export type ReviewApproval = { ok: true; review: WorktreeReviewSnapshot } | { ok
 export class ReviewCandidates {
   private readonly deps: { records: SessionRecordsStore; svn: Pick<SvnWorktreeManager, 'changes' | 'commitHashes' | 'reviewRoots' | 'lowerBounds'>;
     proposalOf?: (sessionId: string, scopeRoot: string) => string | null;
-    commands: Pick<WorktreeSvnCommands, 'lease' | 'verify' | 'accept'> }
+    commands: Pick<WorktreeSvnCommands, 'lease' | 'verify' | 'accept'>
+    now?: () => number }
+  private readonly now: () => number
 
-  constructor(deps: ReviewCandidates['deps']) { this.deps = deps }
+  constructor(deps: ReviewCandidates['deps']) {
+    this.deps = deps
+    this.now = deps.now ?? (() => Date.now())
+  }
 
   async create(sessionId: string, message: string, source: WorktreeReviewSnapshot['source']): Promise<{ rows: ReviewRow[]; review: WorktreeReviewSnapshot }> {
     const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
@@ -69,8 +76,15 @@ export class ReviewCandidates {
           message: prior !== undefined && (prior.message.trim() || prior.source === 'person-local' || prior.source === 'person-remote') ? prior.message : proposal ?? (initial ? message : ''),
           source: prior !== undefined && (prior.message.trim() || prior.source === 'person-local' || prior.source === 'person-remote') ? prior.source : proposal ? 'agent-proposal' as const : initial ? source : 'unknown' as const, acknowledged: [] }
       }).filter((candidate) => candidate.paths.length > 0)
-      const review: WorktreeReviewSnapshot = { version: state.version + 1, selection: rows.filter((row) => row.checked).map((row) => row.path), deletions,
+      const selection = rows.filter((row) => row.checked).map((row) => row.path)
+      const droppedDecisions = ReviewCandidates.droppedDecisionsOf(state.syncConflictSet, paths)
+      const changedBy = ReviewCandidates.changedByOf(state, paths)
+      const identity = ReviewCandidates.identityOf(root, state, selection, hashes.value, roots.value, bounds.value)
+      const review: WorktreeReviewSnapshot = { version: state.version + 1, selection, deletions,
         hashes: hashes.value, repositories, message, source, acknowledged: [], headMovedBy: state.facts.syncedAt?.headMovedBy ?? 0,
+        identity,
+        ...Object.keys(changedBy).length === 0 ? {} : { changedBy },
+        ...droppedDecisions.length === 0 ? {} : { droppedDecisions },
         ...setupOutputs.size === 0 ? {} : { setupOutputs: [...setupOutputs].sort() } }
       // Every root, the unchanged ones too, so a label of a lone published repository still names its mount (UA1-J13-5).
       const mounts = roots.value.map((candidate) => ({ own: candidate.own, repository: bounds.value[candidate.own].repository }))
@@ -83,12 +97,17 @@ export class ReviewCandidates {
     })
   }
 
-  async approve(sessionId: string, press: Pick<WorktreeReviewSnapshot, 'selection' | 'message' | 'source' | 'acknowledged' | 'repositories'> & { reviewVersion: number; ending?: FinishEnding }): Promise<ReviewApproval> {
+  async approve(sessionId: string, press: Pick<WorktreeReviewSnapshot, 'selection' | 'message' | 'source' | 'acknowledged' | 'repositories'> & { reviewVersion: number; ending?: FinishEnding; identity?: VersioningDraftIdentity; approvedBy?: 'window' | 'cli' | 'peer' }): Promise<ReviewApproval> {
     const root = this.deps.records.get(sessionId)?.worktree?.worktreePath
     if (root === undefined) return ReviewCandidates.stale([])
     return this.deps.commands.lease.within(root, 'finish', async () => {
       const state = this.deps.records.get(sessionId)?.worktreeLifecycle
+      if (state?.approvedAt !== undefined)
+        return { ok: false, code: 'review-stale', detail: `already approved by ${state.approvedBy ?? 'another client'}`, changed: [] }
       if (state?.step !== 'reviewing' || state.version !== press.reviewVersion || state.review?.version !== press.reviewVersion)
+        return ReviewCandidates.stale([])
+      if (press.identity !== undefined && state.review.identity !== undefined
+        && !VersioningDraftIdentities.same(press.identity, state.review.identity))
         return ReviewCandidates.stale([])
       const outputs = press.selection.filter((path) => state.review!.setupOutputs?.some((output) => path === output || path.startsWith(`${output}/`)))
       if (outputs.length > 0)
@@ -97,7 +116,8 @@ export class ReviewCandidates {
       const reviewed = new Map(press.selection.map((path) => [path, ReviewCandidates.reviewedKeyOf(state.review!.hashes, path)]))
       const unknown = press.selection.filter((path) => reviewed.get(path) === undefined || !PathCompare.isInside(root, resolve(root, path)))
       if (unknown.length > 0) return ReviewCandidates.stale(unknown)
-      const excluded = Object.keys(state.review.hashes).filter((path) => !press.selection.includes(path))
+      const selectionSet = new Set(press.selection)
+      const excluded = Object.keys(state.review.hashes).filter((path) => !selectionSet.has(path))
       if (excluded.length > 0)
         return { ok: false, code: 'review-stale', detail: `Finish publishes the whole tested change set. Include or settle these paths and prepare again: ${excluded.join(', ')}`, changed: excluded }
       const proposed = state.review.repositories?.map((repository) => {
@@ -109,7 +129,10 @@ export class ReviewCandidates {
         || press.repositories.some((row) => !proposed?.some((other) => PathCompare.comparable(other.root) === PathCompare.comparable(row.root)))))
         return ReviewCandidates.stale([])
       // The check reads the text as its author wrote it: a prefix added first hid the chat line above it (UA1-J12-2).
-      const selected = (repository: WorktreeRepositoryReview): boolean => press.selection.some((path) => repository.paths.includes(reviewed.get(path)!))
+      const selected = (repository: WorktreeRepositoryReview): boolean => {
+        const repoPaths = new Set(repository.paths)
+        return press.selection.some((path) => repoPaths.has(reviewed.get(path)!))
+      }
       for (const repository of (proposed ?? []).filter(selected)) {
         const findings = SvnCommitMessageCheck.blocking(repository.message)
         if (findings.length > 0)
@@ -126,17 +149,26 @@ export class ReviewCandidates {
       if (!hashes.ok) throw new Error(hashes.detail)
       const changed = keys.filter((key) => hashes.value[key] !== state.review!.hashes[key])
       const version = state.version + 1
-      const { reviewVersion: _reviewVersion, ending, ...approval } = press
+      const { reviewVersion: _reviewVersion, ending, identity: _identity, approvedBy, ...approval } = press
       const review = { ...state.review, ...approval, repositories, version, hashes: { ...state.review.hashes, ...hashes.value } }
-      const savedEnding = press.selection.length > 0 && ending !== undefined && ending !== 'remove' ? ending : undefined
+      const effectiveEnding = ending ?? state.execution?.ending
+      const savedEnding = press.selection.length > 0 && effectiveEnding !== undefined && effectiveEnding !== 'remove' ? effectiveEnding : undefined
+      // One compare-and-set record write persists approvedAt and approvedBy together (WS-CON-03, D24).
       if (!await this.deps.records.update(sessionId, (record) => record.worktreeLifecycle?.version !== state.version ? null : {
         ...record, worktreeLifecycle: { ...record.worktreeLifecycle, version, review,
           // Saved with the approval it belongs to: a restart between the two must never lose the chosen ending.
           ...record.worktreeLifecycle.execution === undefined ? {} : { execution: { ...record.worktreeLifecycle.execution,
             ending: savedEnding } },
           // An empty selection publishes nothing, so it needs no prepared assembly and goes to its disposition.
-          step: changed.length > 0 ? 'reviewing' : press.selection.length === 0 ? 'disposing' : 'awaiting-idle', approvedAt: changed.length > 0 ? undefined : Date.now() },
-      })) return ReviewCandidates.stale([])
+          step: changed.length > 0 ? 'reviewing' : press.selection.length === 0 ? 'disposing' : 'awaiting-idle',
+          approvedAt: changed.length > 0 ? undefined : this.now(),
+          ...changed.length > 0 || approvedBy === undefined ? {} : { approvedBy } },
+      })) {
+        const latest = this.deps.records.get(sessionId)?.worktreeLifecycle
+        if (latest?.approvedAt !== undefined)
+          return { ok: false, code: 'review-stale', detail: `already approved by ${latest.approvedBy ?? 'another client'}`, changed: [] }
+        return ReviewCandidates.stale([])
+      }
       return changed.length > 0 ? ReviewCandidates.stale(changed) : { ok: true, review }
     })
   }
@@ -148,6 +180,63 @@ export class ReviewCandidates {
   private static reviewedKeyOf(hashes: Record<string, string>, path: string): string | undefined {
     if (Object.hasOwn(hashes, path)) return path
     return Object.keys(hashes).filter((key) => key !== '.' && path.startsWith(`${key}/`)).sort((a, b) => b.length - a.length)[0]
+  }
+
+  /** Computes the Finish review draft identity (D15, V25): SHA-256 over canonical sorted selection and hashes. */
+  private static identityOf(
+    root: string,
+    state: { actionId: string | null; version: number; facts: { syncedAt?: { revision: number } } },
+    selection: readonly string[],
+    hashes: Readonly<Record<string, string>>,
+    roots: readonly { own: string }[],
+    bounds: Readonly<Record<string, { repository: string; rootBase: number }>>,
+  ): VersioningDraftIdentity {
+    const sortedSelection = [...selection].sort()
+    const sortedHashes = Object.entries(hashes).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ selection: sortedSelection, hashes: sortedHashes }))
+      .digest('hex')
+    const base = state.facts.syncedAt?.revision ?? bounds['']?.rootBase ?? 0
+    const repositories = roots
+      .map((candidate) => ({ mount: candidate.own, repository: bounds[candidate.own].repository }))
+      .sort((a, b) => a.mount < b.mount ? -1 : a.mount > b.mount ? 1 : 0)
+    return {
+      worktree: basename(root) || root,
+      attempt: state.actionId ?? String(state.version + 1),
+      base,
+      fingerprint,
+      repositories,
+    }
+  }
+
+  /**
+   * Conflict entries settled by an agent (merger or worker) that dropped local work (take-incoming
+   * or left no change in `paths`), retained on the review so the person sees and may Override them (WS-CNF-02, #108).
+   */
+  static droppedDecisionsOf(set: SvnActionConflictSet | undefined, paths: readonly string[]): WorktreeDroppedDecision[] {
+    if (set === undefined) return []
+    return set.entries.flatMap((entry) => {
+      if (entry.state !== 'settled' || (entry.by !== 'merger' && entry.by !== 'agent')) return []
+      if (entry.settledWith !== 'take-incoming' && paths.includes(entry.path)) return []
+      return [{
+        path: entry.path,
+        kind: entry.kind,
+        by: entry.by,
+        ...entry.settledWith === undefined ? {} : { settledWith: entry.settledWith },
+        ...entry.saved === undefined ? {} : { saved: entry.saved },
+      }]
+    })
+  }
+
+  /** Attributes review paths touched by a conflict merger or `Fix with helper` (WS-CHK-06, V12). */
+  static changedByOf(state: { execution?: { helperChanged?: readonly string[] }; syncConflictSet?: SvnActionConflictSet }, paths: readonly string[]): Record<string, 'helper' | 'merger'> {
+    const allowed = new Set(paths)
+    const result: Record<string, 'helper' | 'merger'> = {}
+    for (const entry of state.syncConflictSet?.entries ?? [])
+      if (entry.state === 'settled' && entry.by === 'merger' && allowed.has(entry.path)) result[entry.path] = 'merger'
+    for (const path of state.execution?.helperChanged ?? [])
+      if (allowed.has(path)) result[path] = 'helper'
+    return result
   }
 
   private static stale(changed: string[]): ReviewApproval {

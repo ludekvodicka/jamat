@@ -380,7 +380,7 @@ vi.mock("../../app-orchestrator/app/remarkable/sidecar/remarkableCli", () => ({
 }))
 
 vi.mock("../../lib-orchestrator/sessionManager/sessionManager", async (importOriginal) => ({
-  SessionNotifier: (await importOriginal<typeof import("../../lib-orchestrator/sessionManager/sessionManager")>()).SessionNotifier,
+  ...(await importOriginal<typeof import("../../lib-orchestrator/sessionManager/sessionManager")>()),
   SessionManager: class
   {
     noteHostError(message: string): void { captured.hostErrors.push(message); captured.sessionDeps?.onError(message) }
@@ -458,6 +458,11 @@ vi.mock("../../lib-orchestrator/sessionManager/sessionManager", async (importOri
     }
 
     svnWaitNotices(): unknown
+    {
+      return { pending: () => [], note: () => Promise.resolve(undefined) }
+    }
+
+    mainCopyUpdateNotices(): unknown
     {
       return { pending: () => [], note: () => Promise.resolve(undefined) }
     }
@@ -1268,7 +1273,7 @@ workspaceWindows: { acceptsRenderer: () => true }})
     }
 
     expect(services.sessionNotifier.port.terminal).toBe(services.directoryNotes.terminal)
-    expect(services.sessionNotifier.sources).toHaveLength(6)
+    expect(services.sessionNotifier.sources).toHaveLength(9)
     await hub.initialize()
     expect(services.sessionNotifier.started).toBe(true)
     await hub.dispose()
@@ -1277,9 +1282,9 @@ workspaceWindows: { acceptsRenderer: () => true }})
 
   it("holds the final IPC parity counts", () =>
   {
-    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(200)
+    expect(Object.keys(MainHub.ipcChannelsConst)).toHaveLength(201)
     expect(Object.keys(GatewayChannelsConst)).toHaveLength(47)
-    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(153)
+    expect(Object.keys(MainHub.ipcChannelsConst).filter(channel => !(channel in GatewayChannelsConst))).toHaveLength(154)
     expect(Object.keys(AppClientUiBridgeEventsConst)).toHaveLength(37)
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onCommitOpenSessionsChanged", "versioning:commit-open-sessions-changed")
     expect(AppClientUiBridgeEventsConst).toHaveProperty("onUsageChanged", "usage:changed")

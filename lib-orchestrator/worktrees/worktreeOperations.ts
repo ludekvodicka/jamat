@@ -30,14 +30,14 @@ export class WorktreeOperations {
   readonly resolutions: JournaledConflictResolutions
 
   constructor(deps: WorktreeOperationsDeps) {
-    this.ready = new WorkerReady(deps.records, deps.svn, deps.commands)
+    this.ready = new WorkerReady(deps.records, deps.svn, deps.commands, deps.now)
     this.runner = new SvnStepRunner({ ...deps, svn: deps.commands, lease: deps.commands.lease })
     this.resolutions = new JournaledConflictResolutions({ records: deps.records, svn: deps.svn, commands: deps.commands, runner: this.runner,
       now: deps.now, markersIn: (root, paths) => SvnResolverLauncher.markersIn(root, paths) })
     const conflicts = new SvnConflictFlow({ svn: deps.svn, briefs: deps.resolver.briefs, handover: deps.results,
       savedDirectoryOf: (id) => deps.results.savedDirectoryOf(id), resolutions: this.resolutions,
       withMarkers: deps.resolver.withMarkers, now: deps.now })
-    this.sync = new SyncStep({ ...deps, runner: this.runner, ready: this.ready, conflicts })
+    this.sync = new SyncStep({ ...deps, runner: this.runner, ready: this.ready, conflicts, now: deps.now })
     this.checkout = new SvnCheckoutStep({ records: deps.records, runner: this.runner, svn: deps.svn, seed: deps.seed, now: deps.now })
   }
 

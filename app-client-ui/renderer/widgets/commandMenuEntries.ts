@@ -109,10 +109,12 @@ export class CommandMenuEntries
 
   private static actionOf(descriptor: CommandDescriptor, actions: CommandMenuActions): ContextMenuAction
   {
+    const shortcut = AppCommands.shortcutOf(descriptor.id)
     return {
       key: descriptor.id,
       label: actions.labelOf?.(descriptor.id) ?? descriptor.title,
       className: CommandMenuEntries.itemClassConst,
+      ...(shortcut === undefined ? {} : { shortcut }),
       onSelect: () => actions.run(descriptor.id),
     }
   }

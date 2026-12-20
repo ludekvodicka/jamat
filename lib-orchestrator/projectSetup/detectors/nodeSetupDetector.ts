@@ -130,11 +130,14 @@ export class NodeSetupDetector implements SetupDetector {
     const groupRoot = dirname(resolve(projectRoot))
     const group = ProductGroup.readAt(groupRoot)
     if (!group.ok || group.kind !== 'product') return null
+    const entries = (await readdir(groupRoot, { withFileTypes: true }))
+      .filter((entry) => entry.isDirectory() && !entry.name.startsWith('.') && entry.name !== 'node_modules')
+    const svnMembers = await SetupPaths.svnGroupMembersOf(groupRoot, entries.map((entry) => entry.name))
     const tools = new Set<SetupToolId>()
-    for (const entry of await readdir(groupRoot, { withFileTypes: true })) {
+    for (const entry of entries) {
+      if (svnMembers !== null && !svnMembers.committed.has(entry.name)) continue
       const member = join(groupRoot, entry.name)
-      if (!entry.isDirectory() || entry.name.startsWith('.') || entry.name === 'node_modules'
-        || PathCompare.comparable(member) === PathCompare.comparable(projectRoot)) continue
+      if (PathCompare.comparable(member) === PathCompare.comparable(projectRoot)) continue
       const tool = await NodeSetupDetector.ownToolOf(member)
       if (tool !== null) tools.add(tool)
     }

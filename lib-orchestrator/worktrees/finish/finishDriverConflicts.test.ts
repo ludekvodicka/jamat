@@ -16,13 +16,21 @@ import type { AgentTaskSpec } from '../../agentTasks/agentTasksApi.types'
 import { completeCheck, completeRun, confirmedMerger, harness } from './fixtures/finishDriverFixture'
 
 describe('FinishDriver', () => {
-  it.each(['keep', 'discard'] as const)('retains an unverified published revision as partial after %s', async (choice) => {
+  it.each(['keep', 'remove'] as const)('retains an unverified published revision as partial after %s (and refuses discard)', async (choice) => {
     const h = await harness()
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     h.deps.svn.publicationHashes = async () => ({ ok: true, value: { 'a.txt': 'unexpected repository bytes' } })
     await h.approve()
     expect(h.state().wait?.kind).toBe('published-with-differences')
-    await h.driver.start('worker', { choice, requestedBy: 'window' })
+    expect(await h.driver.start('worker', { choice: 'discard', requestedBy: 'window' })).toMatchObject({ ok: false, code: 'published' })
+    if (choice === 'remove') {
+      await h.driver.start('worker', { choice: 'remove', requestedBy: 'window' })
+      const listed = h.state().execution?.unpublished?.paths ?? []
+      if (listed.length > 0)
+        await h.driver.start('worker', { choice: 'remove', confirmUnpublished: listed, requestedBy: 'window' })
+    } else {
+      await h.driver.start('worker', { choice, requestedBy: 'window' })
+    }
     expect(h.records.get('worker')?.worktreeOutcome).toMatchObject({ result: 'partial', labelled: [{ revision: 2 }] })
     expect((await h.results.list({ sessionId: 'worker' }))[0]).toMatchObject({ result: 'partial', revisions: [{ revision: 2 }] })
   })
@@ -42,18 +50,47 @@ describe('FinishDriver', () => {
     expect(h.events).not.toContain('commit')
   })
 
-  it('requires human environment confirmation for changed dependency inputs before checks', async () => {
+  it('goes to review naming changed dependency inputs when the project has no install and no checks (Proposal 1 A)', async () => {
     const h = await harness()
     h.deps.svn.assembly = async () => ({ ok: true, value: testAssembly('dependencies', '1', 'package.json') })
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
-    expect(h.state().environment).toMatchObject({ pending: true, paths: ['package.json'] })
+    expect(h.state().step).toBe('reviewing')
+    expect(h.state().wait).toBeUndefined()
+    expect(h.state().environment?.pending).toBeUndefined()
+    expect(h.state().preparation?.unverifiedInputs).toEqual(['package.json'])
     expect(h.deps.runs.launch).not.toHaveBeenCalled()
+    const workflow = SessionWorkflows.of(h.records.get('worker')!, (runId) => h.records.get(runId))
+    expect(workflow?.validation?.unverifiedEnvironmentInputs).toEqual(['package.json'])
+    expect(h.events).toEqual(['sync'])
+  })
+
+  it('runs declared checks without an environment wait when the project has checks but no install (Proposal 1 A)', async () => {
+    const h = await harness()
+    const check: SessionRecordScriptStep = { key: 'test', scriptId: 'checks', name: 'test', commands: [{ cwd: h.root, command: 'pnpm test' }] }
+    h.deps.checks.declaredAfter = async () => ({ ok: true, steps: [check] })
+    h.deps.svn.assembly = async () => ({ ok: true, value: testAssembly('dependencies', '1', 'package.json') })
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    expect(h.state()).toMatchObject({ phase: 'finishing', step: 'checking' })
+    expect(h.state().environment?.pending).toBeUndefined()
+    expect(h.deps.runs.launch).toHaveBeenCalledTimes(1)
+    await completeCheck(h, false)
+    expect(h.state()).toMatchObject({ phase: 'waiting', wait: { kind: 'checks-failed' } })
+  })
+
+  it('requires human environment confirmation when dependency inputs change a second time after install ran', async () => {
+    const h = await harness()
+    const install: SessionRecordScriptStep = { key: 'install', scriptId: 'setup', name: 'setup', commands: [{ cwd: h.root, command: 'pnpm install' }] }
+    h.deps.checks.declaredAfter = async () => ({ ok: true, steps: [], environment: 'install-commands', install })
+    let calls = 0
+    h.deps.svn.assembly = async () => ({ ok: true, value: testAssembly(++calls <= 2 ? 'dependencies' : 'dependencies-2', '1', 'package.json') })
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
+    await completeRun(h, true, 'setup')
+    expect(h.state().environment).toMatchObject({ pending: true, paths: ['package.json'] })
     expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'cli', confirmEnvironment: true })).toMatchObject({ ok: false, code: 'person-only' })
     expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', confirmEnvironment: true })).toMatchObject({ ok: true })
     expect(h.state().step).toBe('reviewing')
     expect(h.state().environment).toMatchObject({ source: 'person' })
     expect(h.state().environment?.pending).toBeUndefined()
-    expect(h.events).toEqual(['sync'])
   })
 
   it('runs the agreed install by itself for changed dependency inputs, then goes on to the checks', async () => {
@@ -83,22 +120,24 @@ describe('FinishDriver', () => {
       inputs: SetupInputs.of(nodes('1')).digest, inputHashes: SetupInputs.of(nodes('1')).hashes, commands: 'install-commands' } } }))
     h.deps.svn.assembly = async () => ({ ok: true, value: { ...testAssembly(), nodes: nodes('2') } })
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
-    expect(h.state()).toMatchObject({ phase: 'waiting', environment: { pending: true, paths: ['package.json'] } })
+    expect(h.state()).toMatchObject({ step: 'reviewing', wait: undefined, preparation: { unverifiedInputs: ['package.json'] } })
   })
 
-  it('waits for the person when the install fails, and runs it again on Read inputs again', async () => {
+  it('waits on install-failed when the install fails, and reruns only the install on Retry (D28)', async () => {
     const h = await harness()
-    const install: SessionRecordScriptStep = { key: 'install', scriptId: 'setup', name: 'setup', commands: [{ cwd: h.root, command: 'pnpm install' }] }
+    const install: SessionRecordScriptStep = { key: 'install', scriptId: 'setup', name: 'pnpm-install', commands: [{ cwd: h.root, command: 'pnpm install' }] }
     h.deps.checks.declaredAfter = async () => ({ ok: true, steps: [], environment: 'install-commands', install })
     h.deps.svn.assembly = async () => ({ ok: true, value: testAssembly('dependencies', '1', 'package.json') })
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
-    await completeRun(h, false, 'setup')
-    expect(h.state()).toMatchObject({ phase: 'waiting', wait: { kind: 'review' }, environment: { pending: true, paths: ['package.json'] } })
-    expect(h.state().wait?.reason).toContain('setup that refreshes them failed')
+    await completeRun(h, false, 'setup', 'ERR_PNPM_LOCKFILE_MISMATCH: lockfile out of date\n')
+    expect(h.state()).toMatchObject({ phase: 'waiting', wait: { kind: 'install-failed' } })
+    expect(h.state().environment?.pending).toBeUndefined()
+    expect(h.state().wait?.reason).toContain('Install pnpm-install failed: ERR_PNPM_LOCKFILE_MISMATCH: lockfile out of date')
     expect(h.deps.runs.launch).toHaveBeenCalledTimes(1)
-    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', refreshPreparation: true })
+    const syncsBeforeRetry = h.events.filter((event) => event === 'sync').length
+    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     expect(h.state()).toMatchObject({ phase: 'finishing', step: 'checking', execution: { refresh: { cursor: 0 } } })
-    expect(h.state().environment).toBeUndefined()
+    expect(h.events.filter((event) => event === 'sync')).toHaveLength(syncsBeforeRetry)
     expect(h.deps.runs.launch).toHaveBeenCalledTimes(2)
     await completeRun(h, true, 'setup')
     expect(h.state().step).toBe('reviewing')
@@ -197,9 +236,9 @@ describe('FinishDriver', () => {
     const actions = WorktreeWords.actions(h.state())
     expect(actions.some((action) => action.requiresCommit)).toBe(false)
     expect(actions.find((action) => action.id === 'prepare-worktree')).toMatchObject({ primary: true })
-    expect(WorktreeWords.presentation(h.state()).title).toBe('Update and prepare again for incoming changes')
+    expect(WorktreeWords.presentation(h.state()).title).toBe('Update and check again for incoming changes')
     expect(SessionWorkflows.of(h.records.get('worker')!, () => null)!.summary)
-      .toBe('Repository changes are not in this worktree yet: lib/ea/version.txt. Press Update and prepare again before publication.')
+      .toBe('Repository changes are not in this worktree yet: lib/ea/version.txt. Press Update and check again before publication.')
     expect(await h.approve()).toMatchObject({ ok: false, code: 'review-stale', detail: expect.stringContaining('lib/ea/version.txt') })
     expect(h.events).toEqual(['sync'])
   })
@@ -238,7 +277,7 @@ describe('FinishDriver', () => {
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     expect(h.state()).toMatchObject({ phase: 'waiting', step: 'reviewing', wait: { kind: 'review',
       reason: 'Refused: src/take.txt.r3 is an svn conflict file; Refused: src/marker.txt contains svn conflict markers. '
-        + 'Delete leftover svn conflict files, remove conflict markers and settle conflicted paths in the worktree, then press Recheck local changes.' } })
+        + 'Delete leftover svn conflict files, remove conflict markers and settle conflicted paths in the worktree, then press Recheck files.' } })
     expect(WorktreeWords.presentation(h.state())).toMatchObject({ title: 'Preparation needs to run again', tone: 'wait' })
     expect(WorktreeWords.actions(h.state()).some((action) => action.requiresCommit)).toBe(false)
     const workflow = SessionWorkflows.of(h.records.get('worker')!, () => null)!
@@ -300,7 +339,7 @@ describe('FinishDriver', () => {
     expect(h.events).not.toContain('commit')
   })
 
-  it('reads the assembly with repository freshness exactly twice during Publish: at the press and at the commit (D1)', async () => {
+  it('reads the assembly with repository freshness once during an immediate idle Publish (WS-PUB-06)', async () => {
     const h = await harness()
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     let freshnessReads = 0
@@ -311,7 +350,7 @@ describe('FinishDriver', () => {
     }
     expect(await h.approve()).toMatchObject({ ok: true })
     expect(h.events).toContain('commit')
-    expect(freshnessReads).toBe(2)
+    expect(freshnessReads).toBe(1)
   })
 
   it('stops publish on knownIncoming written while awaiting-idle without reading the assembly', async () => {
@@ -380,7 +419,7 @@ describe('FinishDriver', () => {
         directory: { mode: 'adHoc', path: cwd }, scriptOf: { sessionId: owner, phase: 'inner', scriptId: 'service', name: sessionId } })
     const order: string[] = []
     h.deps.stopRun = vi.fn(async (id: string) => { order.push(`stop:${id}`); return true })
-    h.deps.awaitExit = vi.fn(async (id: string) => { order.push(`exit:${id}`); return true })
+    h.deps.awaitEnded = vi.fn(async (id: string) => { order.push(`exit:${id}`); return true })
     const originalRemove = h.deps.removal.remove
     h.deps.removal.remove = vi.fn(async (...args: Parameters<typeof originalRemove>) => { order.push('remove'); return originalRemove(...args) })
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
@@ -418,21 +457,24 @@ describe('FinishDriver', () => {
     expect(h.events).toContain('remove')
   })
 
-  /** U21: the helper is a task now; it writes in the worktree as the session helper did, so it is cancelled before removal. */
-  it('cancels the live Solve with agent task of this worker before removal and keeps the worktree while it does not end', async () => {
+  it.each(['keep', 'discard'] as const)('stops the live Solve with agent helper terminal on %s', async (choice) => {
     const h = await harness()
-    let ends = false
-    const stopRun = h.deps.stopRun
-    h.deps.helperTasksOf = (parentId) => parentId === 'worker' ? [{ taskId: 'solve-task', title: 'Solve tree' }] : []
-    h.deps.stopRun = vi.fn(async (runId: string) => runId === 'solve-task' ? ends : stopRun(runId))
+    const stopped: string[] = []
+    h.deps.stop = async (id) => {
+      stopped.push(id)
+      await h.records.update(id, (record) => ({ ...record, life: 'ended', exitReason: 'stopped' }))
+      return { ok: true, value: undefined }
+    }
+    await h.records.put({
+      sessionId: 'solve-term', kind: 'agent', title: 'Solve tree', createdAt: 1, life: 'live', binding: null,
+      directory: { mode: 'adHoc', path: h.root }, parent: { sessionId: 'worker', kind: 'worker' },
+      agent: { agentId: 'claude', launchMode: 'new' },
+    })
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
-    await h.approve()
-    expect(h.state().wait).toMatchObject({ kind: 'removal-blocked', reason: 'Publication is retained. The helper task Solve tree (solve-task) did not stop.' })
-    expect(h.events).not.toContain('remove')
-    ends = true
-    await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
-    expect(h.deps.stopRun).toHaveBeenCalledWith('solve-task')
-    expect(h.events).toContain('remove')
+    const result = await h.driver.start('worker', { choice, requestedBy: 'window' })
+    expect(result.ok).toBe(true)
+    expect(stopped).toContain('solve-term')
+    expect(h.records.get('solve-term')?.life).toBe('ended')
   })
 
   it.each(['start', 'drive'] as const)('%s waits for automatic sync to release its lease and reaches review', async (operation) => {
@@ -531,6 +573,9 @@ describe('FinishDriver', () => {
     await h.records.put(confirmedMerger(h.state().execution!.merger!.runId, h.root))
     now += 20 * 60_000
     await h.driver.drive('worker')
+    expect(h.state().wait).toBeUndefined()
+    expect(h.state().execution?.limit).toMatchObject({ role: 'merger', reachedAt: now })
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', stopStep: 'merger' })).toMatchObject({ ok: true })
     expect(h.state().wait?.reason).toMatch(/^The merger made no settlement for twenty minutes; the merger ended with 1 left/)
     expect(h.events).not.toContain('commit')
   })
@@ -589,15 +634,15 @@ describe('FinishDriver', () => {
       phase: 'finishing', step: 'worker-resolving', wait: undefined, review: undefined,
       syncConflictSet: { readAt: 1, baseRevision: 414, revision: 425, more: 0, entries: [textEntry, moved] } } }))
 
-    // The worker settles the text conflict; the tree conflict stays its own, with no wait for the person.
+    // The worker settles the text conflict; only the person-only moved-away tree conflict remains -> conflict-person wait.
     const first = await h.driver.resolveConflict('worker', { path: textPath, option: 'merged', confirm: false, requestedBy: 'cli', by: 'agent' })
     expect(first).toMatchObject({ ok: true, value: { path: textPath, left: 1 } })
-    expect(h.state()).toMatchObject({ step: 'worker-resolving', wait: undefined })
+    expect(h.state()).toMatchObject({ phase: 'waiting', step: 'worker-resolving', wait: { kind: 'conflict-person' } })
     // A caller outside the window still cannot delegate; nothing needs it.
     expect(await h.driver.delegateConflict('worker', { path: treePath, kind: 'tree', requestedBy: 'cli' }))
       .toMatchObject({ ok: false, code: 'person-only' })
 
-    // The worker settles the tree conflict with keep-mine, which drops what r425 brought; Jamat saved both sides.
+    // An agent can still settle the tree conflict with keep-mine if called; Jamat saved both sides.
     const second = await h.driver.resolveConflict('worker', { path: treePath, option: 'keep-mine', confirm: false, requestedBy: 'cli', by: 'agent' })
     expect(second).toMatchObject({ ok: true, value: { path: treePath, state: 'settled', left: 0 } })
     await h.driver.settled('worker')
@@ -897,7 +942,7 @@ describe('FinishDriver', () => {
     expect(h.state().wait).toBeUndefined()
   })
 
-  it('stops a merger that never confirmed its conversation after five minutes and names a startup dialog', async () => {
+  it('writes merger-start limit past five minutes without stopping, and stops on Stop merger (D20)', async () => {
     const h = await harness()
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     let now = Date.now()
@@ -913,8 +958,18 @@ describe('FinishDriver', () => {
     now += 4 * 60_000
     await h.driver.drive('worker')
     expect(h.deps.stopRun).not.toHaveBeenCalled()
+    expect(h.state().execution?.limit).toBeUndefined()
     now += 60_000
     await h.driver.drive('worker')
+    expect(h.deps.stopRun).not.toHaveBeenCalled()
+    expect(h.state().execution?.limit).toMatchObject({ role: 'merger-start', runId: 'merger', reachedAt: now })
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', keepWaiting: true })).toMatchObject({ ok: true })
+    expect(h.state().execution?.limit).toMatchObject({ role: 'merger-start', keptUntil: now + 5 * 60_000 })
+    expect(h.state().execution?.limit?.reachedAt).toBeUndefined()
+    now += 5 * 60_000
+    await h.driver.drive('worker')
+    expect(h.state().execution?.limit?.reachedAt).toBe(now)
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', stopStep: 'merger-start' })).toMatchObject({ ok: true })
     expect(h.deps.stopRun).toHaveBeenCalledWith('merger', false)
     expect(h.state().wait).toMatchObject({ kind: 'conflict-person', reason: expect.stringContaining('did not confirm its start within 5 minutes') })
     expect(WorktreeWords.actions(h.state()).map((action) => action.id)).toEqual(expect.arrayContaining(['finish-again', 'resolve-with-agent']))
@@ -1008,7 +1063,7 @@ describe('FinishDriver', () => {
   })
 
   /** V27: the four ConflictStep readers take a merger task's state where no record holds its id. */
-  it('stops a merger task that never named its conversation after five minutes, and refuses Keep while a live merger task does not stop (V27)', async () => {
+  it('writes merger-start limit on an unconfirmed merger task past five minutes, refuses Keep while stop fails, and stops on Stop merger (V27, D20)', async () => {
     const h = await harness()
     await h.driver.start('worker', { choice: 'commit', requestedBy: 'window' })
     let now = Date.now()
@@ -1030,6 +1085,9 @@ describe('FinishDriver', () => {
     expect(h.deps.stopRun).not.toHaveBeenCalled()
     now += 60_000
     await h.driver.drive('worker')
+    expect(h.deps.stopRun).not.toHaveBeenCalled()
+    expect(h.state().execution?.limit).toMatchObject({ role: 'merger-start', runId: 'm1', reachedAt: now })
+    expect(await h.driver.start('worker', { choice: 'commit', requestedBy: 'window', stopStep: 'merger-start' })).toMatchObject({ ok: true })
     expect(h.deps.stopRun).toHaveBeenCalledWith('m1', false)
     expect(h.state().wait).toMatchObject({ kind: 'conflict-person', reason: expect.stringContaining('did not confirm its start within 5 minutes') })
     // A task run keeps no script log: its kept attempt names none.
@@ -1108,6 +1166,37 @@ describe('FinishDriver', () => {
       expect(readFileSync(join(person.root, 'a.txt'), 'utf8')).toBe('merged by the merger\n')
       expect(await person.driver.overrideConflict('worker', { runId: 'other', path: 'a.txt', side: 'mine' }))
         .toMatchObject({ ok: false, code: 'invalid-spec', detail: 'This decision belongs to a merger this Finish no longer runs' })
+    })
+
+    it('supports a second override (keep-mine then take-incoming) and rolls back the file on a record write fault (WS-CNF-09)', async () => {
+      const h = await settledByMerger('reviewing')
+      expect(await h.driver.overrideConflict('worker', { runId: 'm1', path: 'a.txt', side: 'mine' })).toEqual({ ok: true, value: { path: 'a.txt' } })
+      expect(readFileSync(join(h.root, 'a.txt'), 'utf8')).toBe('session side\n')
+      expect(h.state().syncConflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'person', overriddenFrom: 'merger', settledWith: 'keep-mine' })
+
+      // Second override applies cleanly to the already-overridden decision.
+      expect(await h.driver.overrideConflict('worker', { runId: 'm1', path: 'a.txt', side: 'incoming' })).toEqual({ ok: true, value: { path: 'a.txt' } })
+      expect(readFileSync(join(h.root, 'a.txt'), 'utf8')).toBe('incoming side\n')
+      expect(h.state().syncConflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'person', overriddenFrom: 'merger', settledWith: 'take-incoming' })
+
+      // Fault between file write and record write rolls back the file so file, record and wait agree.
+      const beforeWait = h.state().wait
+      h.deps.beforeOverrideRecordWrite = async () => { throw new Error('simulated crash before record write') }
+      await expect(h.driver.overrideConflict('worker', { runId: 'm1', path: 'a.txt', side: 'mine' })).rejects.toThrow('simulated crash before record write')
+      expect(readFileSync(join(h.root, 'a.txt'), 'utf8')).toBe('incoming side\n')
+      expect(h.state().syncConflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'person', settledWith: 'take-incoming' })
+      expect(h.state().wait).toEqual(beforeWait)
+    })
+
+    it('allows overriding a worker-settled decision without a merger run (WS-CNF-02-worker)', async () => {
+      const h = await settledByMerger('reviewing', { by: 'agent', settledWith: 'take-incoming' })
+      await h.records.update('worker', (record) => ({
+        ...record,
+        worktreeLifecycle: { ...record.worktreeLifecycle!, execution: { ...record.worktreeLifecycle!.execution!, merger: undefined } },
+      }))
+      expect(await h.driver.overrideConflict('worker', { path: 'a.txt', side: 'mine' })).toEqual({ ok: true, value: { path: 'a.txt' } })
+      expect(readFileSync(join(h.root, 'a.txt'), 'utf8')).toBe('session side\n')
+      expect(h.state().syncConflictSet?.entries[0]).toMatchObject({ state: 'settled', by: 'person', overriddenFrom: 'agent', settledWith: 'keep-mine' })
     })
   })
 

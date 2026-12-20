@@ -241,12 +241,12 @@ describe('lib-orchestrator/svn/svnConflictResolutions', () => {
     const executor = new SvnConflictResolutions({ svn, markersIn: async () => [], now: () => Date.UTC(2026, 9, 19, 18) })
     const interrupted = await executor.apply(h.input('src/a.ts', 'text', 'keep-mine'))
     expect(interrupted).toEqual({ ok: false, code: 'locked', detail: 'src/a.ts.r3 is open in another program, so SVN could not finish settling src/a.ts '
-      + 'and the working copy stays locked. Close that program, then choose the option again or press Check again; Jamat finishes its own SVN step first.' })
+      + 'and the working copy stays locked. Close that program, then choose the option again or press Check conflicts; Jamat finishes its own SVN step first.' })
     expect(readFileSync(target, 'utf8')).toBe('mine\n')
 
     const retried = await executor.apply(h.input('src/a.ts', 'text', 'keep-mine', { option: 'keep-mine', done: 1 }))
     expect(retried).toEqual({ ok: false, code: 'locked', detail: `src/a.ts.r3 is open in another program, so Jamat could not finish its own interrupted SVN step `
-      + `and the working copy ${h.root} stays locked. Close that program, then choose the option again or press Check again. Your working files were left as they are.` })
+      + `and the working copy ${h.root} stays locked. Close that program, then choose the option again or press Check conflicts. Your working files were left as they are.` })
     expect(readFileSync(target, 'utf8')).toBe('mine\n')
 
     holder = false

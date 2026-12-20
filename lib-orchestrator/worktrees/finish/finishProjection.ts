@@ -11,7 +11,15 @@ export class FinishProjection {
     if (record.svnAction?.kind === 'update-main') return record.svnAction
     const state = record.worktreeLifecycle
     if (state?.execution === undefined) return record.svnAction
-    if (state.actionId === null || state.phase === 'kept' || state.phase === 'removed' || state.phase === 'active') return undefined
+    if (state.actionId === null || state.phase === 'kept' || state.phase === 'removed' || state.phase === 'active'
+      || state.phase === 'waiting' && state.step === undefined && (state.wait?.kind === 'worker-lost' || state.wait?.kind === 'discard-requested')) return undefined
+    // A clean Finish with nothing published has no main-copy update to offer (D01).
+    if (state.phase === 'landed' && (state.publication?.revisions.length ?? 0) === 0
+      && (state.verified?.length ?? 0) === 0 && (record.retiredWorktree?.landed?.length ?? 0) === 0) return undefined
+    // A proven landed row or an UPDATE that saved overlapping edits shows its landed card instead of re-offering UPDATE (D22, D23).
+    if (state.phase === 'landed' && (record.retiredWorktree?.landedAt !== undefined
+      || (record.worktreeOutcome?.backup !== undefined && record.worktreeOutcome.backup.files.length > 0)))
+      return undefined
     return { ...state.execution, actionId: state.actionId, kind: state.purpose ?? 'finish',
       commit: state.review === undefined ? state.execution.commit : { selection: state.review.selection.map((path) => resolve(state.execution!.root, path)),
         message: state.review.message, messageSource: state.review.source, acknowledgedFindings: state.review.acknowledged, hashes: state.review.hashes },
@@ -157,7 +165,7 @@ export class FinishProjection {
     const kind = permit.kind
     switch (kind) {
       case 'clean': return permit.provedAt
-      case 'discard': return permit.at
+      case 'discard': case 'confirmed-unpublished': return permit.at
       default: throw new Error(`Unknown removal permit: ${JSON.stringify(kind satisfies never)}`)
     }
   }
@@ -202,7 +210,7 @@ export class FinishProjection {
     switch (kind) {
       case 'review': case 'waiting-for-review': return 'review-interrupted'
       case 'conflict-person': return 'conflict'
-      case 'checks-failed': return 'check-failed'
+      case 'checks-failed': case 'install-failed': return 'check-failed'
       case 'repository-busy': return 'out-of-date'
       case 'published-with-differences': case 'partially-landed': return 'partial'
       case 'worker-lost': case 'host-unhealthy': return 'not-stopped'

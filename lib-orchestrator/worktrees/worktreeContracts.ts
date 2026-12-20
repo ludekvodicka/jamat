@@ -128,6 +128,8 @@ export interface SvnActionConflictEntry {
     dropped?: number
   }
   by?: SvnConflictActor
+  /** Original agent actor before a person override; allows repeating an override (WS-CNF-09, T-76). */
+  overriddenFrom?: 'agent' | 'merger'
   /** The option a settled entry was settled with; absent when svn stopped marking it by other hands. */
   settledWith?: SvnConflictOption
   /** The step an option reached on this path; a restart or a second call resumes after it. */
@@ -213,6 +215,14 @@ export interface WorktreeUpdateUnit {
   parent?: number
   mappingChanged?: boolean
   runId?: string
+  /** Root-relative `/` paths for a path-limited UPDATE (D21, V30). Absent means whole-target update. */
+  paths?: string[]
+  /** Move/copy pairs `[from, to]` that must stay in one `SvnCommitManager.batches` call (V1, V30). */
+  pairs?: [string, string][]
+  /** True when scoped paths include adds that need `--parents` (D21, V30). */
+  parents?: boolean
+  /** Parent directories of deleted paths updated at `--depth empty` so deletion proofs hold. */
+  deleteParents?: string[]
 }
 
 

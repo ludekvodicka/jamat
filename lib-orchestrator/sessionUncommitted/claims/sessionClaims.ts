@@ -109,11 +109,11 @@ export class SessionClaims {
     for (const entry of entries) {
       const modifiedAt = mtimes.get(entry.absolutePath)
       if (modifiedAt === undefined) continue
-      const named = [...shells.named(entry.absolutePath, bases, entry.nodeKind === 'directory')]
+      const named = [...shells.named(entry.absolutePath, bases, entry.nodeKind === 'directory' ? 'subtree' : 'file')]
       for (let directory = dirname(entry.absolutePath);
         PathCompare.isInside(this.cwd, directory) && PathCompare.comparable(directory) !== PathCompare.comparable(this.cwd);
         directory = dirname(directory))
-        named.push(...shells.named(directory, bases, true))
+        named.push(...shells.named(directory, bases, 'directory'))
       if (FileChangesShellRuns.ranAt(named, modifiedAt)) this.claim(entry.absolutePath, 'status', modifiedAt)
     }
   }
@@ -159,15 +159,18 @@ export class SessionClaims {
     return claim.settledAt === null || claim.lastWriteAt > claim.settledAt
   }
 
-  /** A claim keeps its newest write; the source follows that write. */
+  /** A claim keeps its newest write; an open confirmed tool edit is not downgraded by a heuristic shell/status match. */
   private claim(path: string, source: ClaimSource, writtenAt: number): void {
     const key = PathCompare.comparable(path)
     const found = this.claims.get(key)
     if (found === undefined) this.claims.set(key, { path, source, lastWriteAt: writtenAt, settledAt: null })
     else if (writtenAt > found.lastWriteAt) {
+      const wasOpen = SessionClaims.isOpen(found)
       found.lastWriteAt = writtenAt
-      found.source = source
+      if (!wasOpen || found.source !== 'tool') found.source = source
     }
+    else if (source === 'tool' && SessionClaims.isOpen(found) && found.source !== 'tool')
+      found.source = 'tool'
   }
 
   private static compactedRun(run: FileChangesShellRun): FileChangesShellRun {

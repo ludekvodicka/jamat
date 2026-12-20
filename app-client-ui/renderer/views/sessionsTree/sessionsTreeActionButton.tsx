@@ -14,12 +14,15 @@
 export function SessionsTreeActionButton(props: {
   label: string
   onClick: () => void
+  onDoubleClick?: () => void
   /** Read by screen readers where the visible word alone does not say which row it belongs to. */
   ariaLabel?: string
   /** Why a button is dead, where the word alone does not say it. Absent on an ordinary one. */
   title?: string
   /** The armed step of a two-click action, which reads as the question it is. */
   armed?: boolean
+  /** Keeps the accent look of the chip the button stands in for while the row is pointed at. */
+  accent?: boolean
   /** Dead while its own call is out, so a second click cannot fire a second call. */
   disabled?: boolean
   /**
@@ -32,13 +35,15 @@ export function SessionsTreeActionButton(props: {
   const armed = props.armed === true
   return (
     <button
-      className={`jamat-sessions__action${armed ? " jamat-sessions__action--armed" : ""}`}
+      className={`jamat-sessions__action${armed ? " jamat-sessions__action--armed" : ""}${
+        props.accent === true ? " jamat-sessions__action--accent" : ""}`}
       type="button"
       aria-label={props.ariaLabel}
       title={props.title}
       disabled={props.disabled}
       data-confirm={props.confirm}
       onClick={props.onClick}
+      onDoubleClick={props.onDoubleClick}
     >
       {props.label}
     </button>
