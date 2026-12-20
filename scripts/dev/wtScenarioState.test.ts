@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs'
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -7,6 +8,8 @@ import { WtScenarioRegistry, type WtCatalogTest, type WtScenarioEntry, type WtSc
 import { WtScenarioState, type WtRunFacts, type WtStateFile } from './wtScenarioState.js'
 
 const projectRoot = resolve(import.meta.dirname, '..', '..')
+// docs/architecture/ is internal: the public repository ships without the catalog.
+const catalogMissing = !existsSync(join(projectRoot, 'docs', 'architecture', 'worktree-scenarios.md'))
 const tempDirs: string[] = []
 
 afterEach(async () => {
@@ -145,7 +148,7 @@ describe('WtScenarioRegistry and hand-only placement guard', () => {
     expect(() => WtScenarioRegistry.joined(catalog, built)).toThrow(/T-GHOST/)
   })
 
-  it('parses all 241 catalog tests from docs/architecture/worktree-scenarios.md', async () => {
+  it.skipIf(catalogMissing)('parses all 241 catalog tests from docs/architecture/worktree-scenarios.md', async () => {
     const catalog = await WtScenarioRegistry.catalog(projectRoot)
     expect(catalog).toHaveLength(241)
     expect(catalog.filter((row) => row.level === 'H')).toHaveLength(161)
