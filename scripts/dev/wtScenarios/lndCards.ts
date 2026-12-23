@@ -11,7 +11,7 @@ async function seedBlockedLeftover(root: string, name: string): Promise<{ harnes
   const clock = new FakeClock(Date.UTC(2026, 11, 16))
   const harness = await WtScenarioHarness.open(root, {
     name,
-    backupExcludes: ['**/.aidocs/temp'],
+    backupExcludes: ['**/.tmp'],
     clock: () => clock.now(),
   })
 
@@ -168,7 +168,7 @@ export const lndCardTests: readonly WtScenarioTest[] = [
     id: 'T-L1-U',
     level: 'U',
     async run(t) {
-      // FU; seed F1 landed & updated in main copy -> proven row stays with Published rN, in the main copy since <time> · Close and More Open review (read only).
+      // FU; seed F1 landed & updated in main copy -> the proven row leaves nothing to do, so the session closes itself.
       const clock = new FakeClock(Date.UTC(2026, 11, 16, 9, 45))
       const harness = await WtScenarioHarness.open(t.root, { name: 'l1-u', clock: () => clock.now() })
       const wt = await harness.createWorktree('wt-l1-u', { live: false })
@@ -183,22 +183,10 @@ export const lndCardTests: readonly WtScenarioTest[] = [
         seed: StateSeed.fromHarness(harness),
       })
       try {
-        await CardReader.openSession(client.cdp, wt.sessionId)
-        const card = await CardReader.waitForCard(client.cdp, 'landed-proven')
-        t.log(`Card: ${JSON.stringify(card)}`)
+        const gone = await CardReader.waitForRowGone(client.cdp, wt.sessionId).then(() => true, (error: unknown) => String(error))
         const shot = await client.capture('T-L1-U')
         t.screenshot(shot)
-
-        t.check('who is empty (no actor pill)', card.who === '', card.who)
-        t.check('happened says Published rN, in the main copy since <time>',
-          /^Published r\d+, in the main copy since \d{2}:\d{2}\.$/.test(card.happened),
-          card.happened)
-        t.check('primary is Close',
-          card.primary?.id === 'close-landed' && card.primary.label === 'Close',
-          JSON.stringify(card.primary))
-        t.check('More offers Open review (read only)',
-          card.more.some((press) => press.id === 'open-review-readonly' && press.label === 'Open review (read only)'),
-          JSON.stringify(card.more))
+        t.check('the proven row closes itself, without a Close press', gone === true, String(gone))
       } finally {
         await client.close()
       }

@@ -64,7 +64,8 @@ export class MainFinishWorkflow {
           ...finish.vcs === null ? [] : [
             { ...MainFinishWorkflow.press('commit-close', 'Commit & close', 'commit-close', true),
               note: 'Commits through the agent and moves the session to History (Ctrl+H) once no changes remain.' },
-            MainFinishWorkflow.press('commit-continue', 'Commit & continue', 'commit-continue', false)],
+            MainFinishWorkflow.press('commit-continue', 'Commit & continue', 'commit-continue', false),
+            MainFinishWorkflow.explicit()],
           MainFinishWorkflow.press('check-finish', 'Check again', 'check', finish.vcs === null),
           { ...MainFinishWorkflow.press('close-session', 'Close session', 'close', false),
             confirm: 'Close the session without a commit? Its changes stay in the working copy and the conversation stays in History (Ctrl+H).' },
@@ -74,11 +75,17 @@ export class MainFinishWorkflow {
       case 'committing': return [
         { ...MainFinishWorkflow.press('check-finish', 'Check again', 'check', false),
           note: 'Read the changes now; with none left, the session closes.' },
+        ...finish.vcs === null || onlyUncertain ? [] : [MainFinishWorkflow.explicit()],
         { ...MainFinishWorkflow.press('cancel-finish', 'Keep the session', 'cancel', false, false),
           note: 'The commit goes on; Jamat no longer closes the session.' }]
       case 'closed': return []
       default: throw new Error(`Unknown main Finish phase: ${JSON.stringify(phase satisfies never)}`)
     }
+  }
+
+  private static explicit(): SessionWorkflowAction {
+    return { ...MainFinishWorkflow.press('commit-explicit', 'Commit explicit', 'commit-explicit', false),
+      note: 'Types the commit command with the list of these files; the agent commits exactly them, also a file that holds changes of another session.' }
   }
 
   private static press(id: SessionWorkflowActionId, label: string, choice: SessionMainFinishChoice, primary: boolean, atStep = true): SessionWorkflowAction {

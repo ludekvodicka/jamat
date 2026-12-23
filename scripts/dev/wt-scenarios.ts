@@ -252,7 +252,7 @@ export class WtScenariosCli {
     const manifestBefore = WtScenariosCli.sourceManifest(projectRoot)
     const startedAt = Date.now()
     const root = await mkdtemp(join(tmpdir(), `jamat-wt-scenario-${entry.id}-`))
-    const logsDir = join(projectRoot, '.aidocs', 'temp', 'wt-scenarios', 'logs')
+    const logsDir = join(projectRoot, '.tmp', 'wt-scenarios', 'logs')
     await mkdir(logsDir, { recursive: true })
     const logPath = join(logsDir, `${entry.id}-${startedAt}.log`)
     const logLines: string[] = [`Test: ${entry.id} (${entry.level}, ${entry.phase})`, `Root: ${root}`, `Manifest before: ${manifestBefore}`]

@@ -26,7 +26,7 @@ test('accepts an external test parent without inherited repository or group meta
 for (const marker of ['.svn', '.git', '.appgroup'])
   test(`refuses a test parent below ${marker} before creating fixtures`, async () => {
     await fixture(async (root) => {
-      const parent = join(root, 'project', '.aidocs', 'temp')
+      const parent = join(root, 'project', '.tmp')
       await mkdir(parent, { recursive: true })
       if (marker === '.svn') await mkdir(join(root, marker))
       else await writeFile(join(root, marker), marker === '.git' ? 'gitdir: elsewhere' : '{"kind":"collection"}')
@@ -66,7 +66,7 @@ for (const [script, args] of [
 ] as const)
   test(`${script} refuses an inherited group before a build, process or fixture starts`, async () => {
     await fixture(async (root) => {
-      const parent = join(root, 'project', '.aidocs', 'temp')
+      const parent = join(root, 'project', '.tmp')
       await mkdir(parent, { recursive: true })
       await writeFile(join(root, '.appgroup'), '{"kind":"collection"}')
       try {
@@ -81,6 +81,6 @@ for (const [script, args] of [
         expect(result.stdout).toBe('')
       }
       expect(await readdir(parent)).toStrictEqual([])
-      expect(await readdir(join(root, 'project'))).toStrictEqual(['.aidocs'])
+      expect(await readdir(join(root, 'project'))).toStrictEqual(['.tmp'])
     })
   })

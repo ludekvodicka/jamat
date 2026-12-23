@@ -3,6 +3,7 @@ import { stat } from 'node:fs/promises'
 import { basename } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 
+import { CommandLog } from '../commandLog/commandLog'
 import type { CommandFailure, CommandInvocation, CommandOutcome } from './commandInvoker.types'
 import { ErrnoCode } from './errnoCode'
 import { ErrorText } from './errorText'
@@ -45,6 +46,15 @@ export class CommandInvoker {
   }
 
   async run(invocation: CommandInvocation): Promise<CommandOutcome> {
+    if (invocation.log === undefined) return this.runUnlogged(invocation)
+    const at = Date.now()
+    const outcome = await this.runUnlogged(invocation)
+    CommandLog.record({ at, ms: Date.now() - at, command: invocation.command, args: invocation.args, cwd: invocation.cwd,
+      detail: invocation.log, code: outcome.code, failure: outcome.failure, stdout: outcome.stdout, stderr: outcome.stderr })
+    return outcome
+  }
+
+  private async runUnlogged(invocation: CommandInvocation): Promise<CommandOutcome> {
     if (typeof invocation.retain === 'object' && (!Number.isSafeInteger(invocation.retain.tailBytes) || invocation.retain.tailBytes < 0))
       throw new RangeError('tailBytes must be a nonnegative safe integer')
     if (invocation.timeoutMs !== undefined && (!Number.isFinite(invocation.timeoutMs) || invocation.timeoutMs <= 0))

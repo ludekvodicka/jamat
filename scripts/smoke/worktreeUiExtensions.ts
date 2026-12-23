@@ -275,8 +275,8 @@ export class WorktreeUiExtensions {
         child.kill()
         await RemoteUiScenarios.until(async () => child!.exitCode !== null || child!.signalCode !== null, 'Extension client stopped')
       }
-      await mkdir(join(repo, '.aidocs/temp'), { recursive: true })
-      await writeFile(join(repo, '.aidocs/temp/worktree-ui-extensions.log'), output)
+      await mkdir(join(repo, '.tmp'), { recursive: true })
+      await writeFile(join(repo, '.tmp/worktree-ui-extensions.log'), output)
       if (previousState === undefined) delete process.env.JAMAT_V3_LOCAL_STATE_DIR
       else process.env.JAMAT_V3_LOCAL_STATE_DIR = previousState
       if (previousHost === undefined) delete process.env.JAMAT_V3_HOST_STATE_DIR

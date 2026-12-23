@@ -1357,7 +1357,7 @@ screenshots a source session made:
 
 ```text
 node "<skill directory>/scripts/jamat-v3.mjs" files pull --computer <endpoint> --session-id <source session>
-  --path "Q:/Apps/Tutorials/.aidocs/screenshots/navod-*.png" --to .aidocs/temp/shots
+  --path "Q:/Apps/Tutorials/.aidocs/screenshots/navod-*.png" --to .tmp/shots
 # -> {"ok":true,"value":{"to":"…/shots","written":13,"writtenBytes":…,"files":[
 #      {"name":"navod-1.png","state":"written","path":"…/shots/navod-1.png","size":48211,"sha256":"…"}, …]}}
 ```
@@ -1420,6 +1420,18 @@ The JSON value contains `activeHours`, `top` ranked by exclusive blocking millis
 hour, `operations` with asynchronous wall totals, `stalls`, `external`, `runaway`, `excludedWindows`, `profiles` and `corruptLines`. Active hours
 count only minutes with a sample; an unsampled process has a null rate. Resume windows exclude the
 following 60 seconds. Profiles are IDs in the instance's fixed `perf/profiles/` directory.
+
+## Offline command log
+
+`node <wrapper> commands log --since 2h` reads the svn and git commands the orchestrator ran, without
+contacting Jamat, even when the client is blocked or stopped. Use it first when a commit, update,
+worktree or Finish step fails or loops: each run carries `args`, `cwd`, `code`, `failure`, `ms`, and
+the last 16 KiB of `stdout` and `stderr` with SVN's or git's own error text. Writes (commit, update,
+add, merge, ...) are kept on every run; reads only when they failed. `--failed` keeps failed runs,
+`--grep TEXT` matches arguments, directory or output (case ignored), `--limit N` (1 to 5,000, default
+200) keeps the newest. Select the instance as for `perf report`. The files are
+`<machine state root>/orchestrator/<config identity>/<channel>/command-log/commands-YYYY-MM-DD.jsonl`,
+seven days. Passwords and URL credentials in arguments are already `<redacted>`.
 
 ## Timed sessions
 

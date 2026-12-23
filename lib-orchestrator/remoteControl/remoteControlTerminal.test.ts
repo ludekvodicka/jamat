@@ -922,12 +922,12 @@ describe('lib-orchestrator/remoteControl/remoteControlTerminal deliver', () => {
   })
 
   it('compares a draft the terminal wrapped, and refuses one with another tail', async () => {
-    const own = 'Read Q:/Apps/One/.aidocs/temp/task.md completely and follow every step it names.'
+    const own = 'Read Q:/Apps/One/.tmp/task.md completely and follow every step it names.'
     const wrapped = new DeliverHarness()
-    wrapped.sessions.composer = DeliverReadings.echoing(`Read Q:/Apps/One/.aidocs/temp/task.md completely and\n  follow every step it names.`)
+    wrapped.sessions.composer = DeliverReadings.echoing(`Read Q:/Apps/One/.tmp/task.md completely and\n  follow every step it names.`)
     wrapped.transcript = DeliverReadings.submitted(own)
     const other = new DeliverHarness()
-    other.sessions.composer = DeliverReadings.echoing(`Read Q:/Apps/One/.aidocs/temp/task.md completely and follow something else.`)
+    other.sessions.composer = DeliverReadings.echoing(`Read Q:/Apps/One/.tmp/task.md completely and follow something else.`)
 
     expect(await wrapped.deliver(own)).toMatchObject({ ok: true, value: { composeProof: 'text' } })
     expect(await other.deliver(own)).toMatchObject({ ok: false, error: { data: { reason: 'text-not-visible' } } })

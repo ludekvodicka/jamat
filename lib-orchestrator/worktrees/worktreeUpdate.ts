@@ -206,10 +206,73 @@ export class WorktreeUpdate {
 
   /**
    * svn update exits 0 with postponed conflicts; it prints `Summary of conflicts:` and a `C` in a status
-   * column for each one, also for paths it skipped as still conflicted.
+   * column for each one, also for paths it skipped as still conflicted. A `Has no versioned parent` skip
+   * for a descendant of a path deleted in the same batch is expected and does not block `deleteParents`.
    */
-  static conflictFree(output: string): boolean {
-    return !/Summary of conflicts|^Skipped|^.{0,3}C /m.test(output)
+  static conflictFree(output: string, deletedAncestors: readonly string[] = []): boolean {
+    if (deletedAncestors.length === 0)
+      return !/Summary of conflicts|^Skipped|^.{0,3}C /m.test(output)
+    if (/^.{0,3}C /m.test(output)) return false
+    const deletedKeys = deletedAncestors.map((path) => PathCompare.comparable(path.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '') || '.'))
+    const coveredByDeleted = (skippedPath: string): boolean => {
+      const normalized = skippedPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '')
+      if (normalized === '' || normalized === '.') return false
+      const key = PathCompare.comparable(normalized)
+      return deletedKeys.some((ancestor) => ancestor === '.' || key.startsWith(`${ancestor}/`))
+    }
+    let benignSkips = 0
+    let summarySkips = 0
+    let sawSummary = false
+    let inSummary = false
+    for (const line of output.split(/\r?\n/)) {
+      if (inSummary) {
+        if (/^\s+/.test(line)) {
+          const skipCount = /^\s+Skipped paths:\s*(\d+)\s*$/.exec(line)
+          if (skipCount === null) return false
+          summarySkips += Number(skipCount[1])
+          continue
+        }
+        inSummary = false
+      }
+      if (line.trim() === 'Summary of conflicts:') {
+        sawSummary = true
+        inSummary = true
+        continue
+      }
+      if (line.includes('Summary of conflicts')) return false
+      if (/^Skipped\b/.test(line)) {
+        const match = /^Skipped '([^']+)' -- (.+)$/.exec(line.trimEnd())
+        if (match === null || match[2].trim() !== 'Has no versioned parent' || !coveredByDeleted(match[1]))
+          return false
+        benignSkips += 1
+      }
+    }
+    if (sawSummary) return benignSkips > 0 && summarySkips === benignSkips
+    return true
+  }
+
+  /** Paths deleted in a scoped `svn update` batch (clean `D` output lines, or ancestors in `batch` whose parent is in `deleteParents`). */
+  private static deletedInBatch(output: string, batch: readonly string[], deleteParents?: readonly string[]): string[] {
+    const deleted = new Set<string>()
+    for (const rawLine of output.split(/\r?\n/)) {
+      const match = /^D[UG ][B ]  +(.+)$/.exec(rawLine)
+      if (match === null) continue
+      const rel = match[1].trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '')
+      if (rel !== '') deleted.add(rel)
+    }
+    if (deleteParents !== undefined && deleteParents.length > 0) {
+      const parentKeys = new Set(deleteParents.map((path) => PathCompare.comparable(path)))
+      for (const candidate of batch) {
+        const normalized = candidate.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '')
+        if (normalized === '' || normalized === '.') continue
+        const parent = posix.dirname(normalized) || '.'
+        if (!parentKeys.has(PathCompare.comparable(parent))) continue
+        const candidateKey = PathCompare.comparable(normalized)
+        if (batch.some((other) => other !== candidate && PathCompare.comparable(other.replace(/\\/g, '/')).startsWith(`${candidateKey}/`)))
+          deleted.add(normalized)
+      }
+    }
+    return [...deleted]
   }
 
   /** Parses worktree-relative `/` paths reported as updated/merged/added/deleted/conflicted by `svn update`. */
@@ -441,7 +504,7 @@ export class WorktreeUpdate {
         unit.runId = result.runId
         for (const path of WorktreeUpdate.updatedPathsOf(result.output, own)) round.updatedPaths.add(path)
         if (!result.ok && result.failure !== 'conflict') throw new WorktreeUpdateFailure(result)
-        clean &&= result.ok && WorktreeUpdate.conflictFree(result.output)
+        clean &&= result.ok && WorktreeUpdate.conflictFree(result.output, WorktreeUpdate.deletedInBatch(result.output, batch, unit.deleteParents))
       }
       if (clean && unit.deleteParents !== undefined && unit.deleteParents.length > 0) {
         const parentBatches = SvnCommitManager.batches(unit.deleteParents)
@@ -504,6 +567,20 @@ export class WorktreeUpdate {
     let ownerRevision = fallbackRevision
     let hasOwnerGroup = false
     for (const group of ordered) {
+      const deletedTargets = group.entries
+        .filter((entry) => entry.action === 'D')
+        .map((entry) => entry.path)
+      const deletedAncestorOf = (candidate: string): string | undefined => {
+        const candidateKey = PathCompare.comparable(candidate)
+        let shallowest: string | undefined
+        for (const deleted of deletedTargets) {
+          const deletedKey = PathCompare.comparable(deleted)
+          if (deletedKey === candidateKey) continue
+          if (deleted === '.' || candidateKey.startsWith(`${deletedKey}/`))
+            if (shallowest === undefined || deleted.length < shallowest.length) shallowest = deleted
+        }
+        return shallowest
+      }
       const rawPaths = new Set<string>()
       const rawPairs: [string, string][] = []
       let needsParents = false
@@ -513,9 +590,14 @@ export class WorktreeUpdate {
         if (entry.add === true || entry.action === 'A' || entry.action === 'R') needsParents = true
         if (entry.action === 'D') deletedPaths.add(entry.path)
         if (entry.pair !== undefined && entry.pair !== entry.path) {
-          rawPaths.add(entry.pair)
-          rawPairs.push([entry.pair, entry.path])
-          deletedPaths.add(entry.pair)
+          const deletedAncestor = deletedAncestorOf(entry.pair)
+          if (deletedAncestor !== undefined)
+            rawPairs.push([deletedAncestor, entry.path])
+          else {
+            rawPaths.add(entry.pair)
+            rawPairs.push([entry.pair, entry.path])
+            deletedPaths.add(entry.pair)
+          }
           if (entry.path.includes('/')) needsParents = true
         }
       }

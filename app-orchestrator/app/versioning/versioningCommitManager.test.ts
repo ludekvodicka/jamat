@@ -2,11 +2,11 @@ import type { VersioningWorkflowState } from '../../../lib-orchestrator/versioni
 import { FileChangesFingerprint } from '../../../lib-orchestrator/fileChangesManager/fileChangesFingerprint'
 import { lstat, mkdir, mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import type { FileChangesWorkingTreeSnapshot } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+import type { FileChangeEntry, FileChangesWorkingTreeSnapshot } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
 import type { SessionCommitReceipt } from '../../../lib-orchestrator/sessionManager/sessionManagerApi.types'
 import { VersioningWorkflowAccess } from './versioningWorkflowAccess'
 import { VersioningCommitLimits } from '../../../lib-orchestrator/versioning/versioningCommit'
@@ -1756,6 +1756,26 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(f.manager.checkedPaths('window', opened.value.draftId, { ...f.snapshot, entries: [child] })).toEqual([])
   })
 
+  it('shows and checks deleted descendants of a removed folder target without widening checked:false or modified children', async () => {
+    const f = await fixture('git')
+    const removedDir = join(f.root, '.aidocs')
+    const deletedChild = { ...f.snapshot.entries[0], fileId: 'del', path: join(removedDir, 'a.md'), displayPath: '.aidocs/a.md', status: 'deleted' as const, modifiedAt: null }
+    const modifiedChild = { ...f.snapshot.entries[0], fileId: 'mod', path: join(removedDir, 'b.md'), displayPath: '.aidocs/b.md', status: 'modified' as const }
+    const opened = await f.manager.prepare('session', 'git', null, null, [removedDir])
+    if (!opened.ok) throw new Error(opened.detail)
+    f.manager.attach(opened.value.draftId, 'window')
+    const listed = f.manager.filesWithCheckedPaths('window', opened.value.draftId, { ...f.snapshot, entries: [deletedChild, modifiedChild] })
+    expect(listed.snapshot.entries.map((entry) => entry.path)).toEqual([deletedChild.path])
+    expect(listed.checkedPaths).toEqual([deletedChild.path])
+
+    const unchecked = await f.manager.prepare('session', 'git', null, null, [{ path: removedDir, depth: 'infinity', checked: false }])
+    if (!unchecked.ok) throw new Error(unchecked.detail)
+    f.manager.attach(unchecked.value.draftId, 'window')
+    const uncheckedListed = f.manager.filesWithCheckedPaths('window', unchecked.value.draftId, { ...f.snapshot, entries: [deletedChild] })
+    expect(uncheckedListed.snapshot.entries.map((entry) => entry.path)).toEqual([deletedChild.path])
+    expect(uncheckedListed.checkedPaths).toEqual([])
+  })
+
   it.each([
     { explicit: false, complete: true }, { explicit: true, complete: true },
     { explicit: false, complete: false }, { explicit: true, complete: false },
@@ -2603,6 +2623,20 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
     expect(commit).toHaveBeenCalledTimes(3)
   })
 
+  it('stops updating when an HTTP failure repeats the same node under a new transaction name', async () => {
+    const f = await fixture()
+    const overHttp = (transaction: string) => ({ ok: false as const, code: 'out-of-date' as const,
+      detail: "svn: E155011: Commit failed (details follow):\nsvn: E155011: Directory 'gone' is out of date\n"
+        + `svn: E160013: '/svn/repo/!svn/txr/685-${transaction}/HW/gone' path not found` })
+    const commit = vi.fn<VersioningCommitManagerDeps['svn']['commit']>()
+      .mockResolvedValueOnce(overHttp('rt')).mockResolvedValueOnce(overHttp('ru')).mockResolvedValue(overHttp('rv'))
+    f.deps.svn.commit = commit
+    f.deps.svn.updateOutOfDate = vi.fn(async () => ({ ok: true as const, value: { output: 'At revision 685.' } }))
+    expect(await f.manager.run('window', f.request)).toMatchObject({ ok: false, reloadRequired: true,
+      detail: expect.stringContaining('after Jamat updated what it named 1 time(s)') })
+    expect(commit).toHaveBeenCalledTimes(2)
+  })
+
   it('commits the reviewed selection itself after an update that left it alone', async () => {
     const f = await fixture()
     const commit = vi.fn<VersioningCommitManagerDeps['svn']['commit']>()
@@ -2962,6 +2996,70 @@ describe('app-client-ui/app/versioning/versioningCommitManager', () => {
       }, () => null, { workflowId: 'a1', actionId: 'finish-again', revision: 1, agreement: {} })
       expect(staleRun).toMatchObject({ ok: false, code: 'review-stale' })
       expect(startSpy).not.toHaveBeenCalled()
+    })
+
+    it('names the path and failed condition for every invalid-target refusal in resolveTargets (#161)', async () => {
+      const f = await fixture()
+      const baseEntry = f.snapshot.entries[0]
+      const modifiedAt = baseEntry.modifiedAt
+
+      expect(await f.manager.run('window', { ...f.request, fileIds: ['missing-id'] }))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/missing-id.*missing from the displayed file list/i) })
+
+      f.deps.fileAccess = () => ({ ok: false, code: 'unknown-file', detail: 'Evicted from cache' })
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/file\.txt.*Evicted from cache/i) })
+
+      f.deps.fileAccess = () => ({ ok: true, value: { sessionId: 'session', cwd: f.root, path: f.path, nodeKind: 'file', status: 'modified' } })
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/file\.txt.*working-tree state is missing/i) })
+
+      f.deps.fileAccess = () => ({ ok: true, value: { sessionId: 'other-session', cwd: f.root, path: f.path, nodeKind: 'file', status: 'modified', workingState: { modifiedAt, vcsEntry: true } } })
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/file\.txt.*another session/i) })
+
+      f.deps.fileAccess = () => ({ ok: true, value: { sessionId: 'session', cwd: f.root, path: join(f.root, 'other.txt'), nodeKind: 'file', status: 'modified', workingState: { modifiedAt, vcsEntry: true } } })
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/file\.txt.*does not match displayed path/i) })
+
+      const restoreAccess = (path: string, status: FileChangeEntry['status'] = 'modified') => {
+        f.deps.fileAccess = () => ({ ok: true, value: { sessionId: 'session', cwd: f.root, path, nodeKind: 'file', status, workingState: { modifiedAt, vcsEntry: true } } })
+      }
+      const outside = resolve(f.root, '..', 'outside.txt')
+      f.snapshot.entries = [{ ...baseEntry, path: outside, displayPath: '../outside.txt' }]
+      restoreAccess(outside)
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/\.\.\/outside\.txt.*outside commit scope/i) })
+
+      f.snapshot.entries = [{ ...baseEntry, path: f.path, displayPath: 'file.txt', previousPath: outside, previousDisplayPath: '../outside.txt' }]
+      restoreAccess(f.path)
+      expect(await f.manager.run('window', f.request))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/file\.txt.*previous path.*outside commit scope/i) })
+
+      for (const status of ['conflicted', 'obstructed'] as const) {
+        f.snapshot.entries = [{ ...baseEntry, previousPath: null, previousDisplayPath: null, status }]
+        restoreAccess(f.path, status)
+        expect(await f.manager.run('window', f.request))
+          .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(new RegExp(`file\\.txt.*status is ${status}`, 'i')) })
+      }
+
+      const deletedDir = join(f.root, 'removed')
+      const insideDeleted = join(deletedDir, 'leftover.txt')
+      f.snapshot.entries = [
+        { ...baseEntry, fileId: 'dir', path: deletedDir, displayPath: 'removed', nodeKind: 'directory', status: 'deleted' },
+        { ...baseEntry, fileId: 'child', path: insideDeleted, displayPath: 'removed/leftover.txt', nodeKind: 'file', status: 'untracked' },
+      ]
+      expect(await f.manager.run('window', { ...f.request, fileIds: ['dir', 'child'] }))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/removed\/leftover\.txt.*directory this commit deletes/i) })
+
+      const sibling = join(f.root, 'sibling.txt')
+      const narrowed = await f.manager.prepare('session', 'svn', null, null, [f.path])
+      if (!narrowed.ok) throw new Error(narrowed.detail)
+      f.manager.attach(narrowed.value.draftId, 'window')
+      f.snapshot.entries = [{ ...baseEntry, fileId: 'sibling', path: sibling, displayPath: 'sibling.txt', nodeKind: 'file', status: 'modified' }]
+      restoreAccess(sibling)
+      expect(await f.manager.run('window', { ...f.request, draftId: narrowed.value.draftId, fileIds: ['sibling'] }))
+        .toMatchObject({ ok: false, code: 'invalid-target', detail: expect.stringMatching(/sibling\.txt.*outside the requested commit selection/i) })
     })
 
     it('does not reuse a stored message when an external mount is remapped to another repository (#64)', async () => {

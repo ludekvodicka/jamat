@@ -44,6 +44,14 @@ describe('lib-orchestrator/projectSetup/setupFamilies', () => {
      WS-CRT-02 (M4-16): `--frozen-lockfile` keeps multi-root pnpm installs reproducible. */
   it('installs pnpm with a frozen lockfile and without asking before it purges node_modules', () => {
     expect(SetupFamilies.commandOf('node-pnpm')).toBe('pnpm install --frozen-lockfile --config.confirm-modules-purge=false')
+    expect(SetupFamilies.commandOf('node-pnpm', { lockfile: true })).toBe(SetupFamilies.pnpmInstallCommandConst)
+  })
+
+  it('drops --frozen-lockfile for pnpm only when the detector reports no lockfile', () => {
+    expect(SetupFamilies.commandOf('node-pnpm', { lockfile: false }))
+      .toBe('pnpm install --config.confirm-modules-purge=false')
+    expect(SetupFamilies.commandOf('node-npm', { lockfile: false })).toBe('npm install')
+    expect(SetupFamilies.commandOf('node-yarn', { lockfile: false })).toBe('yarn install')
   })
 
   /* A shared object would let one caller edit the default out from under the next. */

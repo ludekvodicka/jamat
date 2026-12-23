@@ -235,7 +235,7 @@ export function WorktreesSettingsTab(props: ConfigurationTabProps): React.JSX.El
           />
         </SettingsRow>
         <p className="jamat-configuration-worktrees__note">
-          One glob per line, relative to the working copy root, for example <code>**/.aidocs/temp</code>.
+          One glob per line, relative to the working copy root, for example <code>**/.tmp</code>.
           A match leaves out its whole subtree from the copy saved before a main copy UPDATE and from
           setup output checks, and stops blocking a landed row when a deleted path leaves only matching
           content behind. The content stays on disk: <code>svn update</code> never deletes
@@ -332,7 +332,7 @@ function BackupExcludesField(props: {
       className="jamat-settings-textarea jamat-configuration-worktrees__excludes"
       rows={3}
       spellCheck={false}
-      placeholder="**/.aidocs/temp"
+      placeholder="**/.tmp"
       disabled={props.disabled}
       value={draftText}
       onChange={(event) =>

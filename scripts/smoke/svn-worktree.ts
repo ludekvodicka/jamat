@@ -480,6 +480,7 @@ class SmokeSvnWorktree extends SmokeHarness {
     if (process.argv.includes('--legacy-held')) { await this.checkWorktreeContract(true); return }
     if (process.argv.includes('--legacy-rules')) { await this.checkLosslessRules(); return }
     if (process.argv.includes('--legacy-landed')) { await this.checkLandedRows(); return }
+    if (process.argv.includes('--move-deleted-dir')) { await this.checkMoveOutOfDeletedDirLanding(); console.log(`\nsmoke-svn-worktree: ${this.passed} move-deleted-dir checks passed`); return }
     const selected = process.argv.indexOf('--nf')
     if (selected >= 0) {
       const ids = process.argv[selected + 1].split(',')
@@ -499,6 +500,7 @@ class SmokeSvnWorktree extends SmokeHarness {
       await SvnWriterCrash.run(this.root)
       await SvnFinishContractCases.run(undefined, this.root)
       await this.checkRegressions()
+      await this.checkMoveOutOfDeletedDirLanding()
       await this.checkIncidentRule()
       await this.checkIncidentSameName()
     }
@@ -1494,6 +1496,75 @@ class SmokeSvnWorktree extends SmokeHarness {
       unlocked.ok && records.get('locked-session')?.svnAction === undefined && await landedRows.holds(owner, fourth) === true)
     this.check('L6 no svn cleanup ever ran in a main copy',
       records.list().every((record) => record.worktreeLifecycle?.journal.every((run) => run.kind !== 'cleanup') !== false))
+    await records.settled()
+  }
+
+  private async checkMoveOutOfDeletedDirLanding(): Promise<void> {
+    const repository = await SvnFixtureRepository.create(join(this.root, 'move-del-dir-repository'), this.svn)
+    await repository.run(this.root, ['mkdir', '--parents', '-m', 'layout', `${repository.url}/Project`])
+    const owner = join(this.root, 'move-del-dir-owner')
+    const other = join(this.root, 'move-del-dir-other')
+    await repository.run(this.root, ['checkout', `${repository.url}/Project`, owner])
+    await mkdir(join(owner, 'app-relay', '.private'), { recursive: true })
+    await writeFile(join(owner, 'app-relay', '.private', 'config-remote.json'), '{"hosts":[]}\n')
+    await writeFile(join(owner, 'app-relay', 'server.ts'), 'export const port = 3000\n')
+    await repository.run(owner, ['add', '--', 'app-relay'])
+    await repository.run(owner, ['propset', 'svn:global-ignores', '.worktrees', '--', '.'])
+    await repository.run(owner, ['commit', '-m', 'seed app-relay'])
+    await repository.run(owner, ['update'])
+    await repository.run(this.root, ['checkout', `${repository.url}/Project`, other])
+
+    // Advance HEAD behind the main copy so the main copy sits behind when the worktree publishes.
+    await writeFile(join(other, 'unrelated.txt'), 'behind\n')
+    await repository.run(other, ['add', '--', 'unrelated.txt'])
+    await repository.run(other, ['commit', '-m', 'advance head behind main'])
+
+    const manager = new SvnWorktreeManager(this.svn)
+    const landedRows = new LandedRows({ svn: manager, now: () => Date.now() })
+    const records = await SessionRecordsStore.load(join(this.root, 'move-del-dir-records', 'session-records.json'),
+      { snapshotsDirectory: join(this.root, 'move-del-dir-records', 'snapshots'), report: (message) => { throw new Error(message) } })
+    const actions = new SmokeSvnActions(records, manager, this.svn, join(this.root, 'move-del-dir-logs'))
+    const checkout = await manager.create({ ownerDir: owner, folder: '018-move-del-dir' })
+    if (!checkout.ok) throw new Error(checkout.detail)
+    const tree = checkout.value.worktreePath
+    await records.put({
+      sessionId: 'move-del-dir', kind: 'shell', title: '018 - move-del-dir', createdAt: 0, life: 'ended', binding: null,
+      directory: { mode: 'adHoc', path: owner },
+      worktree: {
+        worktreePath: tree, branch: checkout.value.url, baseCommit: `r${checkout.value.baseRevision}`,
+        repositoryRoot: owner, kind: 'svn', agentStartedAt: 1, ...checkout.value.directoryId === null ? {} : { directoryId: checkout.value.directoryId },
+      },
+    })
+
+    // Move a file out of app-relay/.private into a new directory app-relay/config and delete app-relay/.private.
+    await mkdir(join(tree, 'app-relay', 'config'), { recursive: true })
+    await repository.run(tree, ['add', '--', 'app-relay/config'])
+    await repository.run(tree, ['move', '--', 'app-relay/.private/config-remote.json', 'app-relay/config/config-remote.json'])
+    await repository.run(tree, ['delete', '--', 'app-relay/.private'])
+    await writeFile(join(tree, 'app-relay', 'server.ts'), 'export const port = 3001\n')
+
+    const finished = await actions.finish('move-del-dir')
+    const record = records.get('move-del-dir')
+    const landed = (record === null ? null : LandedRows.landingOf(record))?.landed ?? []
+    const publishedRev = landed[0]?.revision ?? 0
+    const parentRev = Number((await repository.run(owner, ['info', '--show-item', 'revision', 'app-relay'])).trim())
+    const proof = await manager.landingProof(owner, landed)
+    const holds = await landedRows.holds(owner, landed)
+    const storedResult = actions.results.list({ sessionId: 'move-del-dir' })[0]
+    if (!proof.ok || !proof.value.holds || parentRev < publishedRev)
+      console.log(`  L8 move-del-dir state: ${JSON.stringify({ publishedRev, parentRev, proof, holds, svnAction: record?.svnAction, main: storedResult?.main, mainUnproven: storedResult?.mainUnproven })}`)
+    this.check('L8 moving a file out of a deleted directory updates the parent and proves the landing in main copy',
+      finished.outcome?.result === 'committed'
+      && landed.length === 1
+      && publishedRev > 0
+      && parentRev >= publishedRev
+      && proof.ok && proof.value.holds === true
+      && holds === true
+      && storedResult?.main !== undefined && storedResult.mainUnproven === undefined
+      && record?.svnAction === undefined
+      && !existsSync(join(owner, 'app-relay', '.private'))
+      && existsSync(join(owner, 'app-relay', 'config', 'config-remote.json'))
+      && await readFile(join(owner, 'app-relay', 'config', 'config-remote.json'), 'utf8') === '{"hosts":[]}\n')
     await records.settled()
   }
 

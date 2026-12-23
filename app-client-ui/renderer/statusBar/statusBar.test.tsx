@@ -100,6 +100,7 @@ describe("app-client-ui/renderer/statusBar/statusBar", () =>
           subscribe: () => () => {}, reportError: () => {},
           check: () => Promise.resolve({ ok: true, value: undefined }),
           install: () => Promise.resolve({ ok: true, value: undefined }),
+          restartableCount: () => 0, restartSessions: () => Promise.resolve(),
         })} right={[]} />,
       )
 

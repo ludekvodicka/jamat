@@ -466,4 +466,192 @@ describe('WorktreeUpdate', () => {
     expect(h.commands).toHaveLength(1)
     expect(h.commands[0]!.args).toEqual(['update', '-r', '3', '--parents', '--ignore-externals', '--accept', 'postpone', '--', 'fresh/sub/file.ts'])
   })
+
+  it('drops a move source covered by a deleted ancestor in the same batch and runs the parent --depth empty update', async () => {
+    const h = await harness()
+    h.snapshots.get(h.root)!.children = []
+    const run = h.deps.runner.run
+    h.deps.runner.run = vi.fn(async (_id, _kind, cwd, args) => {
+      h.commands.push({ cwd, args })
+      const sep = args.indexOf('--')
+      const targets = sep >= 0 ? args.slice(sep + 1) : []
+      if (!args.includes('--depth') && targets.includes('app-relay/.private') && targets.includes('app-relay/.private/config-remote.json')) {
+        return {
+          ok: true as const,
+          output: [
+            "Updating 'app-relay\\.private':",
+            'D    app-relay\\.private',
+            'Updated to revision 5.',
+            "Updating 'app-relay\\config\\config-remote.json':",
+            'A    app-relay\\config',
+            'A    app-relay\\config\\config-remote.json',
+            'Updated to revision 5.',
+            "Skipped 'app-relay\\.private\\config-remote.json' -- Has no versioned parent",
+            'Summary of conflicts:',
+            '  Skipped paths: 1',
+            '',
+          ].join('\n'),
+          exitCode: 0,
+          runId: `run-${h.commands.length}`,
+        }
+      }
+      return { ok: true as const, output: "Updating 'app-relay\\.private':\nD    app-relay\\.private\nUpdated to revision 5.\n", exitCode: 0, runId: `run-${h.commands.length}` }
+    })
+    expect(run).toBeDefined()
+    const result = await h.update.run('worker', 'update-move-out-of-deleted-dir', h.root, 5, [], {
+      paths: [
+        { path: 'app-relay/.private', revision: 5, action: 'D' },
+        { path: 'app-relay/config', revision: 5, action: 'A', add: true },
+        { path: 'app-relay/config/config-remote.json', revision: 5, action: 'A', pair: 'app-relay/.private/config-remote.json', add: true },
+      ],
+    })
+    expect(result.complete).toBe(true)
+    const scopedCall = h.commands.find((call) => !call.args.includes('--depth'))
+    const parentCall = h.commands.find((call) => call.args.includes('--depth'))
+    expect(scopedCall).toBeDefined()
+    const targets = scopedCall!.args.slice(scopedCall!.args.indexOf('--') + 1)
+    expect(targets).toEqual(expect.arrayContaining(['app-relay/.private', 'app-relay/config/config-remote.json']))
+    expect(targets).not.toContain('app-relay/.private/config-remote.json')
+    expect(parentCall?.args).toEqual(['update', '-r', '5', '--depth', 'empty', '--ignore-externals', '--accept', 'postpone', '--', 'app-relay'])
+    expect(h.deps.svn.conflictSet).not.toHaveBeenCalled()
+    expect(h.records.get('worker')!.worktreeLifecycle!.update!.units[0]!.pairs).toEqual([['app-relay/.private', 'app-relay/config/config-remote.json']])
+  })
+
+  it('pairs a nested move source with the shallowest deleted ancestor and keeps normal move pairs intact', async () => {
+    const h = await harness()
+    h.snapshots.get(h.root)!.children = []
+    await h.update.run('worker', 'update-move-mixed', h.root, 6, [], {
+      paths: [
+        { path: 'legacy', revision: 6, action: 'D' },
+        { path: 'legacy/sub', revision: 6, action: 'D' },
+        { path: 'moved/a.ts', revision: 6, action: 'A', pair: 'legacy/sub/a.ts', add: true },
+        { path: 'keepDir/old.ts', revision: 6, action: 'D' },
+        { path: 'otherDir/new.ts', revision: 6, action: 'A', pair: 'keepDir/old.ts', add: true },
+      ],
+    })
+    const scopedCall = h.commands.find((call) => !call.args.includes('--depth'))
+    const parentCall = h.commands.find((call) => call.args.includes('--depth'))
+    const targets = scopedCall!.args.slice(scopedCall!.args.indexOf('--') + 1)
+    expect(targets).toEqual(expect.arrayContaining(['legacy', 'moved/a.ts', 'keepDir/old.ts', 'otherDir/new.ts']))
+    expect(targets).not.toContain('legacy/sub')
+    expect(targets).not.toContain('legacy/sub/a.ts')
+    expect(h.records.get('worker')!.worktreeLifecycle!.update!.units[0]!.pairs).toEqual([
+      ['legacy', 'moved/a.ts'],
+      ['keepDir/old.ts', 'otherDir/new.ts'],
+    ])
+    expect(parentCall?.args.slice(parentCall.args.indexOf('--') + 1)).toEqual(expect.arrayContaining(['.', 'keepDir']))
+  })
+
+  it('accepts Has no versioned parent skips only for paths under a deleted ancestor in the same batch', () => {
+    const parentDeletedSkip = [
+      "Updating 'app-relay\\.private':",
+      'D    app-relay\\.private',
+      'Updated to revision 2819.',
+      "Skipped 'app-relay\\.private\\config-remote.json' -- Has no versioned parent",
+      'Summary of conflicts:',
+      '  Skipped paths: 1',
+      '',
+    ].join('\n')
+    expect(WorktreeUpdate.conflictFree(parentDeletedSkip, ['app-relay/.private'])).toBe(true)
+    expect(WorktreeUpdate.conflictFree(parentDeletedSkip, ['other'])).toBe(false)
+    expect(WorktreeUpdate.conflictFree(parentDeletedSkip)).toBe(false)
+
+    const otherSkipReason = [
+      "Updating 'app-relay\\.private':",
+      'D    app-relay\\.private',
+      "Skipped 'app-relay\\.private\\config-remote.json' -- Node remains in conflict",
+      'Summary of conflicts:',
+      '  Skipped paths: 1',
+      '',
+    ].join('\n')
+    expect(WorktreeUpdate.conflictFree(otherSkipReason, ['app-relay/.private'])).toBe(false)
+
+    const mixedConflictAndBenignSkip = [
+      'C    app-relay\\other.ts',
+      "Skipped 'app-relay\\.private\\config-remote.json' -- Has no versioned parent",
+      'Summary of conflicts:',
+      '  Text conflicts: 1',
+      '  Skipped paths: 1',
+      '',
+    ].join('\n')
+    expect(WorktreeUpdate.conflictFree(mixedConflictAndBenignSkip, ['app-relay/.private'])).toBe(false)
+
+    const summaryCountMismatch = [
+      "Skipped 'app-relay\\.private\\config-remote.json' -- Has no versioned parent",
+      'Summary of conflicts:',
+      '  Skipped paths: 2',
+      '',
+    ].join('\n')
+    expect(WorktreeUpdate.conflictFree(summaryCountMismatch, ['app-relay/.private'])).toBe(false)
+  })
+
+  it('still runs deleteParents when a resumed unit hits Has no versioned parent for a path deleted in the same batch, but blocks on a real skip', async () => {
+    const h = await harness()
+    h.snapshots.get(h.root)!.children = []
+    const target = h.target('', 5)
+    await h.records.update('worker', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        update: {
+          actionId: 'resumed-benign',
+          generation: 'gen-1',
+          root: h.root,
+          revision: 5,
+          cursor: 0,
+          completed: false,
+          units: [{
+            target,
+            phase: 'pending',
+            paths: ['app-relay/.private', 'app-relay/config/config-remote.json', 'app-relay/.private/config-remote.json'],
+            pairs: [['app-relay/.private/config-remote.json', 'app-relay/config/config-remote.json']],
+            parents: true,
+            deleteParents: ['app-relay'],
+          }],
+        },
+      },
+    }))
+    let skipReason = 'Has no versioned parent'
+    h.deps.runner.run = vi.fn(async (_id, _kind, cwd, args) => {
+      h.commands.push({ cwd, args })
+      if (!args.includes('--depth')) {
+        return {
+          ok: true as const,
+          output: `D    app-relay\\.private\nSkipped 'app-relay\\.private\\config-remote.json' -- ${skipReason}\nSummary of conflicts:\n  Skipped paths: 1\n`,
+          exitCode: 0,
+          runId: `run-${h.commands.length}`,
+        }
+      }
+      return { ok: true as const, output: "Updating 'app-relay':\nUpdated to revision 5.\n", exitCode: 0, runId: `run-${h.commands.length}` }
+    })
+    await h.update.run('worker', 'resumed-benign', h.root, 5)
+    expect(h.commands.some((call) => call.args.includes('--depth') && call.args.includes('app-relay'))).toBe(true)
+
+    h.commands.length = 0
+    skipReason = 'Node remains in conflict'
+    await h.records.update('worker', (record) => ({
+      ...record,
+      worktreeLifecycle: {
+        ...record.worktreeLifecycle!,
+        update: {
+          actionId: 'resumed-real-skip',
+          generation: 'gen-2',
+          root: h.root,
+          revision: 5,
+          cursor: 0,
+          completed: false,
+          units: [{
+            target,
+            phase: 'pending',
+            paths: ['app-relay/.private', 'app-relay/config/config-remote.json', 'app-relay/.private/config-remote.json'],
+            pairs: [['app-relay/.private/config-remote.json', 'app-relay/config/config-remote.json']],
+            parents: true,
+            deleteParents: ['app-relay'],
+          }],
+        },
+      },
+    }))
+    await h.update.run('worker', 'resumed-real-skip', h.root, 5)
+    expect(h.commands.some((call) => call.args.includes('--depth'))).toBe(false)
+  })
 })

@@ -31,6 +31,9 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
     return root
   }
 
+  const withDeps = JSON.stringify({ dependencies: { zod: '^3.24.0' } })
+  const bareEsm = JSON.stringify({ private: true, type: 'module' })
+
   const detector = new NodeSetupDetector()
 
   it('lets the packageManager field decide over every lockfile', async () => {
@@ -39,7 +42,7 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
       'package-lock.json': '{}',
       'yarn.lock': '',
     })
-    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-pnpm' })
+    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-pnpm', lockfile: false })
   })
 
   it('maps a lone lockfile to the tool that wrote it', async () => {
@@ -60,9 +63,47 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
     expect(detection).toMatchObject({ reason: expect.stringContaining('.worktree.json') })
   })
 
-  it('falls back to npm when neither a field nor a lockfile says anything', async () => {
-    const root = repository({ 'package.json': '{}' })
-    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-npm' })
+  it('falls back to npm when neither a field nor a lockfile says anything for an installable manifest', async () => {
+    const root = repository({ 'package.json': withDeps })
+    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
+  })
+
+  it('skips a bare manifest with no lockfile, workspace, dependencies or install lifecycle scripts', async () => {
+    const esm = repository({ 'package.json': bareEsm })
+    const empty = repository({ 'package.json': '{}' })
+    const emptyFields = repository({
+      'package.json': JSON.stringify({
+        private: true,
+        dependencies: {},
+        devDependencies: {},
+        optionalDependencies: {},
+        peerDependencies: {},
+        bundledDependencies: [],
+        bundleDependencies: false,
+        overrides: {},
+        scripts: { build: 'tsc', test: 'vitest', postinstall: '   ' },
+      }),
+    })
+    expect(await detector.detect(esm, esm)).toBeNull()
+    expect(await detector.detect(empty, empty)).toBeNull()
+    expect(await detector.detect(emptyFields, emptyFields)).toBeNull()
+  })
+
+  it.each([
+    ['dependencies', { dependencies: { a: '1.0.0' } }],
+    ['devDependencies', { devDependencies: { a: '1.0.0' } }],
+    ['optionalDependencies', { optionalDependencies: { a: '1.0.0' } }],
+    ['peerDependencies', { peerDependencies: { a: '1.0.0' } }],
+    ['bundledDependencies array', { bundledDependencies: ['a'] }],
+    ['bundleDependencies true', { bundleDependencies: true }],
+    ['overrides', { overrides: { a: '1.0.0' } }],
+    ['preinstall script', { scripts: { preinstall: 'node check.mjs' } }],
+    ['install script', { scripts: { install: 'node build.mjs' } }],
+    ['postinstall script', { scripts: { postinstall: 'node setup.mjs' } }],
+    ['prepare script', { scripts: { prepare: 'husky' } }],
+  ])('still detects a lockfile-less manifest that declares %s', async (_label, manifest) => {
+    const root = repository({ 'package.json': JSON.stringify(manifest) })
+    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
   })
 
   it('has nothing to say without a package.json, lockfile or not', async () => {
@@ -92,10 +133,20 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
   it('reports the workspace root as a repository-relative directory', async () => {
     const root = repository({
       'apps/pnpm-workspace.yaml': 'packages:\n  - web\n',
+      'apps/pnpm-lock.yaml': '',
       'apps/web/package.json': '{}',
     })
     expect(await detector.detect(join(root, 'apps', 'web'), root))
       .toEqual({ kind: 'tool', toolId: 'node-pnpm', installCwd: 'apps' })
+  })
+
+  it('marks a pnpm workspace without a lockfile as lockfile: false', async () => {
+    const root = repository({
+      'apps/pnpm-workspace.yaml': 'packages:\n  - web\n',
+      'apps/web/package.json': '{}',
+    })
+    expect(await detector.detect(join(root, 'apps', 'web'), root))
+      .toEqual({ kind: 'tool', toolId: 'node-pnpm', installCwd: 'apps', lockfile: false })
   })
 
   // Two answers, neither of them declared: installing with either one is a guess against the other.
@@ -118,7 +169,7 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
     const root = join(outer, 'repo')
     mkdirSync(root)
     writeFileSync(join(root, 'package.json'), JSON.stringify({ packageManager: 'pnpm@11' }), 'utf8')
-    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-pnpm' })
+    expect(await detector.detect(root, root)).toEqual({ kind: 'tool', toolId: 'node-pnpm', lockfile: false })
   })
 
   /*
@@ -153,7 +204,7 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
       'packages/api/package.json': '{}',
     })
     expect(await detector.detect(join(root, 'packages', 'api'), root))
-      .toEqual({ kind: 'tool', toolId: 'node-yarn', installCwd: '' })
+      .toEqual({ kind: 'tool', toolId: 'node-yarn', installCwd: '', lockfile: false })
   })
 
   // The same refusal the pnpm workspace gets, for the same reason: two answers, neither declared.
@@ -188,6 +239,7 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
   it('lets pnpm-workspace.yaml win over a workspaces field in the same directory', async () => {
     const root = repository({
       'pnpm-workspace.yaml': 'packages:\n  - packages/*\n',
+      'pnpm-lock.yaml': '',
       'package.json': JSON.stringify({ workspaces: ['packages/*'] }),
       'packages/api/package.json': '{}',
     })
@@ -198,10 +250,10 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
   it('is not a workspace member just because a manifest sits above it', async () => {
     const root = repository({
       'package.json': JSON.stringify({ name: 'root' }),
-      'packages/api/package.json': '{}',
+      'packages/api/package.json': withDeps,
     })
     expect(await detector.detect(join(root, 'packages', 'api'), root))
-      .toEqual({ kind: 'tool', toolId: 'node-npm' })
+      .toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
   })
 
   /* A neighbour's damaged manifest is not this project's ambiguity: it is simply not a marker. The
@@ -209,10 +261,10 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
   it('walks past an ancestor manifest it cannot parse', async () => {
     const root = repository({
       'package.json': '{ "workspaces": [',
-      'packages/api/package.json': '{}',
+      'packages/api/package.json': withDeps,
     })
     expect(await detector.detect(join(root, 'packages', 'api'), root))
-      .toEqual({ kind: 'tool', toolId: 'node-npm' })
+      .toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
   })
 
   it('leaves the workspace file alone for the tools that do not use it', async () => {
@@ -221,7 +273,7 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
       'apps/web/package.json': JSON.stringify({ packageManager: 'yarn@4.9.2' }),
     })
     expect(await detector.detect(join(root, 'apps', 'web'), root))
-      .toEqual({ kind: 'tool', toolId: 'node-yarn' })
+      .toEqual({ kind: 'tool', toolId: 'node-yarn', lockfile: false })
   })
 
   it('refuses a declared package manager it cannot install with', async () => {
@@ -244,32 +296,50 @@ describe('lib-orchestrator/projectSetup/detectors/nodeSetupDetector', () => {
     expect(await detector.detect(root, root)).toBeNull()
   })
 
-  // worker-agent r288: `npm install` in a bare components/ wrote an empty package-lock.json into a pnpm group.
-  it('installs a member that says nothing with the tool the other product members agree on', async () => {
+  // Bare ESM markers in a pnpm product group have nothing to install: skip them instead of failing
+  // with ERR_PNPM_NO_LOCKFILE or writing an empty package-lock.json via npm install (worker-agent r288).
+  it('skips bare ESM marker members in a pnpm product group', async () => {
+    const root = repository({
+      'group/.appgroup': '{"kind":"product"}',
+      'group/App/package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1' }),
+      'group/App/pnpm-lock.yaml': '',
+      'group/Other/pnpm-lock.yaml': '',
+      'group/Docs/readme.md': '',
+      'group/components/package.json': bareEsm,
+      'group/plugins/package.json': bareEsm,
+    })
+    expect(await detector.detect(join(root, 'group', 'components'), root)).toBeNull()
+    expect(await detector.detect(join(root, 'group', 'plugins'), root)).toBeNull()
+  })
+
+  it('installs a lockfile-less product member with dependencies using the tool its siblings agree on', async () => {
     const root = repository({
       'group/.appgroup': '{"kind":"product"}',
       'group/App/package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1' }),
       'group/Other/pnpm-lock.yaml': '',
       'group/Docs/readme.md': '',
-      'group/components/package.json': JSON.stringify({ private: true, type: 'module' }),
+      'group/shared/package.json': withDeps,
     })
-    expect(await detector.detect(join(root, 'group', 'components'), root)).toEqual({ kind: 'tool', toolId: 'node-pnpm' })
+    expect(await detector.detect(join(root, 'group', 'shared'), root))
+      .toEqual({ kind: 'tool', toolId: 'node-pnpm', lockfile: false })
   })
 
   it('keeps the npm convention in a collection and in a product whose members disagree', async () => {
     const collection = repository({
       'group/.appgroup': '{"kind":"collection"}',
       'group/App/pnpm-lock.yaml': '',
-      'group/Tool/package.json': '{}',
+      'group/Tool/package.json': withDeps,
     })
     const mixed = repository({
       'group/.appgroup': '{"kind":"product"}',
       'group/App/pnpm-lock.yaml': '',
       'group/Worker/package-lock.json': '{}',
-      'group/components/package.json': '{}',
+      'group/shared/package.json': withDeps,
     })
-    expect(await detector.detect(join(collection, 'group', 'Tool'), collection)).toEqual({ kind: 'tool', toolId: 'node-npm' })
-    expect(await detector.detect(join(mixed, 'group', 'components'), mixed)).toEqual({ kind: 'tool', toolId: 'node-npm' })
+    expect(await detector.detect(join(collection, 'group', 'Tool'), collection))
+      .toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
+    expect(await detector.detect(join(mixed, 'group', 'shared'), mixed))
+      .toEqual({ kind: 'tool', toolId: 'node-npm', lockfile: false })
   })
 
   it('lets a member\'s own lockfile win over the product group', async () => {

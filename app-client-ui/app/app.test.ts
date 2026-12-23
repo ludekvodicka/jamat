@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { AppClientUi } from "./app"
+import { StartupDeclined } from "./processes/childProcessSupervisor"
 import { ClientStatePaths } from "./clientState/clientStatePaths"
 import { ConfigIdentityStore } from "../../lib-orchestrator/shared/configIdentityStore"
 
@@ -276,6 +277,15 @@ describe("app-client-ui/app/app", () =>
     initialized()
     await running
     expect(hubMock.calls).toEqual(["initialize", "beginQuit", "dispose"])
+  })
+
+  it("quits without a second dialog when the person keeps a held lock", async () =>
+  {
+    electronMock.ready = Promise.resolve()
+    hubMock.initialize = () => Promise.reject(new StartupDeclined("kept"))
+    await AppClientUi.run(import.meta.url)
+    expect(electronMock.errors).toEqual([])
+    expect(electronMock.calls).toContain("quit")
   })
 
   it("drains once before relaunch, suppresses a sibling crash, and limits later generations", async () =>

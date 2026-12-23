@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import config from '../electron.vite.config'
 
 it('serves optimized React DOM and JSX dependencies with CommonJS import interoperability', async () => {
-  const parent = join(import.meta.dirname, '../../.aidocs/temp')
+  const parent = join(import.meta.dirname, '../../.tmp')
   await mkdir(parent, { recursive: true })
   const root = await mkdtemp(join(parent, 'usage-dev-'))
   let server: ViteDevServer | undefined

@@ -27,14 +27,13 @@ export interface HostRuntimeReader {
 
 /**
  * What runs inside one session now, as its task listing counted it: running sub-agents, background
- * shells that start a coding agent, those that start a dev instance, and every other running shell,
- * split into those started after the person's latest prompt (`awaitedCommands`) and older ones.
+ * shells that start a coding agent, those that start a dev instance/daemon/watcher (`servers`), and
+ * every other running background command (`commands`).
  */
 export interface WorkStateChildren {
   agents: number
   agentShells: number
   servers: number
-  awaitedCommands: number
   commands: number
 }
 
@@ -197,7 +196,7 @@ export class WorkStateMonitor {
     const signals = [...new Set(state.inspection.evidence.map((item) => item.signal))].join(',')
     const children = state.children === null
       ? 'children ?'
-      : `children agents=${state.children.agents} agentShells=${state.children.agentShells} servers=${state.children.servers} awaitedCommands=${state.children.awaitedCommands} commands=${state.children.commands}`
+      : `children agents=${state.children.agents} agentShells=${state.children.agentShells} servers=${state.children.servers} commands=${state.children.commands}`
     const activity = state.activityDetail === null ? state.activity : `${state.activity}/${state.activityDetail}`
     return `screen ${state.inspection.hint}${signals === '' ? '' : ` [${signals}]`} · ${children} · ${activity}`
   }
@@ -310,11 +309,10 @@ export class WorkStateMonitor {
   }
 
   /**
-   * `children` decide what a background footer means (2026-12-09): with no sub-agent, no agent shell
-   * and no command started since the person's latest prompt running, the footer lists only shells
-   * the agent left behind - a dev instance, an older helper - and the agent itself is idle. Any of
-   * the three makes a working screen `background` too, because the agent waits on it: its CLI wakes
-   * the agent when it ends. An unknown reading keeps the footer as work.
+   * `children` decide what a background footer means: with no sub-agent, no agent shell and no
+   * running command, the footer lists only left-behind servers/daemons/watchers and the agent
+   * itself is idle. Any of the three makes a working screen `background` too, because the agent
+   * waits on it: its CLI wakes the agent when it ends. An unknown reading keeps the footer as work.
    */
   private apply(
     session: RuntimeSessionInfo,
@@ -343,7 +341,7 @@ export class WorkStateMonitor {
     state.children = children.value
     state.childrenAt = children.at
     const waitsOnChild = children.value !== null
-      && children.value.agents + children.value.agentShells + children.value.awaitedCommands > 0
+      && children.value.agents + children.value.agentShells + children.value.commands > 0
     const leftShells = inspection.hint === 'background' && children.value !== null && !waitsOnChild
     const mapped = leftShells ? 'idle' : WorkStateMonitor.activityOf(inspection.hint)
     // A footer of left shells is no evidence of work; the clock a background sighting armed is dropped.
@@ -383,8 +381,7 @@ export class WorkStateMonitor {
   private static sameChildren(left: WorkStateChildren | null, right: WorkStateChildren | null): boolean {
     if (left === null || right === null) return left === right
     return left.agents === right.agents && left.agentShells === right.agentShells
-      && left.servers === right.servers && left.awaitedCommands === right.awaitedCommands
-      && left.commands === right.commands
+      && left.servers === right.servers && left.commands === right.commands
   }
 
   /**

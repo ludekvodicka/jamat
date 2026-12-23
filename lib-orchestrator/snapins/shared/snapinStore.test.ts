@@ -95,7 +95,7 @@ describe('SnapinStore', () => {
       ...doc, queue: [...doc.queue, { itemKey: `${i}`, addedAt: i }],
     }))))
     expect(source.current.queue).toHaveLength(20)
-    source.current.queue.splice(0)
+    expect(() => source.current.queue.splice(0)).toThrow(TypeError)
     expect(source.current.queue).toHaveLength(20)
   })
 

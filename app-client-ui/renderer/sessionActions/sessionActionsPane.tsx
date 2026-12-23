@@ -188,7 +188,6 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
   const [deferred, setDeferred] = useState<{ key: string; line: string } | null>(null)
   /** Pressed button on a state card: stays spinning until card.state moves or a refusal arrives (WS-UI-06). */
   const [pendingCard, setPendingCard] = useState<{ key: string; state: WorktreeCardState } | null>(null)
-  const [stepsOpen, setStepsOpen] = useState(false)
   const [publishMenuOpen, setPublishMenuOpen] = useState(false)
   const [reviewToolsMenuOpen, setReviewToolsMenuOpen] = useState(false)
   const repositoryReviews: NonNullable<CommitPaneDraftState["repositories"]> = props.review?.body?.kind === "commit" ? props.review.body.repositories ?? [] : []
@@ -554,16 +553,8 @@ function ActionsSection(props: ActionsPaneProps & { section: SessionWorkflowInfo
         </dl>
       </section>}
       {totalSteps > 0 && (
-        <div className="session-actions__folded-steps">
-          <button
-            type="button"
-            className="session-actions__toggle session-actions__steps-toggle"
-            aria-expanded={stepsOpen}
-            onClick={() => setStepsOpen((open) => !open)}
-          >
-            {stepsOpen ? `Hide steps (${totalSteps})` : `Show steps (${totalSteps})`}
-          </button>
-          {stepsOpen && section.rounds.map((round, index) => <section key={index} aria-label={round.title}>
+        <div className="session-actions__card-steps">
+          {section.rounds.map((round, index) => <section key={index} aria-label={round.title}>
             {section.rounds.length > 1 && <h3 className="workflow__round-title">{round.title}</h3>}
             <ol className="workflow__steps">{round.steps.map((step) =>
             {

@@ -4,6 +4,7 @@ import type {
   FileChangeGitState,
   FileChangeNodeKind,
   FileChangeStatus,
+  FileChangesReadTarget,
   FileChangesVcsDetection,
   FileChangesVcsId,
   FileChangesVcsResult,
@@ -70,9 +71,12 @@ export interface FileChangesVcs {
   /**
    * SVN may return an unversioned ancestor of the file for ignore-aware expansion. `targets` are the
    * paths a commit review named; entries none of them reaches (`FileChangesReach`) are left out
-   * before any further read, and empty keeps the whole scope.
+   * before any further read, and empty keeps the whole scope. `only` asks for these nodes alone,
+   * with their subtree when `recursive`, instead of the scope; an adapter that cannot narrow its
+   * read reads the scope.
    */
-  status(detection: FileChangesVcsDetection, filePath?: string, targets?: readonly string[]): Promise<FileChangesVcsResult<FileChangesVcsStatus>>
+  status(detection: FileChangesVcsDetection, filePath?: string, targets?: readonly string[],
+    only?: readonly FileChangesReadTarget[]): Promise<FileChangesVcsResult<FileChangesVcsStatus>>
   history(
     detection: FileChangesVcsDetection,
     limit: number,

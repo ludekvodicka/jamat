@@ -631,7 +631,7 @@ export class WorktreeWords {
       case 'open-review-readonly': return undefined
       case 'solve-with-agent': return { operation: 'sessions.solveWithAgent', body: {} }
       case 'resume-worker': return { operation: 'sessions.reopen', body: {} }
-      case 'commit-close': case 'commit-continue': return { operation: 'sessions.finishMain', body: { mainChoice: action.id } }
+      case 'commit-close': case 'commit-continue': case 'commit-explicit': return { operation: 'sessions.finishMain', body: { mainChoice: action.id } }
       case 'close-session': return { operation: 'sessions.finishMain', body: { mainChoice: 'close' } }
       case 'cancel-finish': return { operation: 'sessions.finishMain', body: { mainChoice: 'cancel' } }
       case 'check-finish': return { operation: 'sessions.finishMain', body: { mainChoice: 'check' } }

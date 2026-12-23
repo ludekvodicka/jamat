@@ -24,6 +24,7 @@ import type {
   FileChangesHistoryResult,
   FileChangesListOptions,
   FileChangesSnapshotResult,
+  FileChangesReadTarget,
   FileChangesWorkingTreeContext,
   FileChangesWorkingTreeSnapshotResult,
   FileChangesWorkingTreeSnapshot,
@@ -189,13 +190,15 @@ export class FileChangesManager {
     forCommit = false,
     filePath?: string,
     includedPaths: readonly string[] = [],
+    only?: readonly FileChangesReadTarget[],
   ): Promise<FileChangesWorkingTreeSnapshotResult> {
-    const work = () => this.readWorkingTree(context, requested, forCommit, filePath, includedPaths)
+    const work = () => this.readWorkingTree(context, requested, forCommit, filePath, includedPaths, only)
     return this.perf ? this.perf.operation('fileChanges.poll', work) : work()
   }
 
   private async readWorkingTree(context: FileChangesWorkingTreeContext, requested: FileChangesWorkingTreeSource | null,
-    forCommit: boolean, filePath: string | undefined, includedPaths: readonly string[]): Promise<FileChangesWorkingTreeSnapshotResult> {
+    forCommit: boolean, filePath: string | undefined, includedPaths: readonly string[],
+    only: readonly FileChangesReadTarget[] | undefined): Promise<FileChangesWorkingTreeSnapshotResult> {
     const invalid = await FileChangesManager.invalidContext(context)
     if (invalid !== null) return { ok: false, code: 'invalid-context', detail: invalid }
     if (filePath !== undefined && (!forCommit || !PathCompare.isInside(context.cwd, filePath)
@@ -204,8 +207,11 @@ export class FileChangesManager {
     if (includedPaths.length > 0 && (!forCommit || requested !== 'svn' && requested !== 'git'
       || includedPaths.some((path) => !PathCompare.isInside(context.cwd, path))))
       return { ok: false, code: 'invalid-context', detail: 'Explicit commit paths must be inside their SVN or Git scope' }
+    if (only !== undefined && (filePath !== undefined || only.length === 0
+      || only.some((target) => !includedPaths.some((path) => PathCompare.comparable(path) === PathCompare.comparable(target.path)))))
+      return { ok: false, code: 'invalid-context', detail: 'A narrowed commit read names only explicit commit paths' }
     const named = filePath === undefined ? includedPaths : [...includedPaths, filePath]
-    const read = await this.workingSources.read(context, requested, filePath, forCommit, named)
+    const read = await this.workingSources.read(context, requested, filePath, forCommit, named, only)
     if (read.selected !== null) this.observed(read.selected.adapter.id, read.selected.detection.root, read.entries)
     let vcsEntries = read.entries
     if (forCommit && read.selection.selected === 'svn') {

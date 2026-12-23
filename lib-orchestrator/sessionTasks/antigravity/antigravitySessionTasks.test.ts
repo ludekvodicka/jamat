@@ -291,19 +291,27 @@ describe('lib-orchestrator/sessionTasks/antigravity', () => {
     })
   })
 
-  // Agy 059 (2026-12-09): a deploy started after the person's prompt is awaited; an older one is left.
-  it('counts a running command started after the latest USER_INPUT as awaited, an older one as left', async () => {
+  // Agy 032 (2026-12-22): every running non-daemon, non-server command stays work across side prompts,
+  // while IsDaemon: true and streaming watchers (tail -f, Get-Content -Wait) count as servers.
+  it('keeps running finite commands as work across side prompts, and classifies IsDaemon and streaming watchers as servers', async () => {
     const root = tempDir()
     const home = join(root, 'agy-home')
-    const parentId = 'parent-conv-awaited'
+    const parentId = 'parent-conv-daemon'
     const parentLogs = join(home, 'brain', parentId, '.system_generated', 'logs')
     mkdirSync(parentLogs, { recursive: true })
-    const launch = (step: number, at: string, task: string, command: string) => [
+    const transcriptFile = join(parentLogs, 'transcript.jsonl')
+    const launch = (step: number, at: string, task: string, command: string, isDaemon?: boolean) => [
       JSON.stringify({
         step_index: step,
         type: 'PLANNER_RESPONSE',
         created_at: at,
-        tool_calls: [{ name: 'run_command', args: { CommandLine: JSON.stringify(command) } }],
+        tool_calls: [{
+          name: 'run_command',
+          args: {
+            CommandLine: JSON.stringify(command),
+            ...isDaemon === undefined ? {} : { IsDaemon: JSON.stringify(isDaemon) },
+          },
+        }],
       }),
       JSON.stringify({
         step_index: step + 1,
@@ -313,24 +321,37 @@ describe('lib-orchestrator/sessionTasks/antigravity', () => {
         content: `Tool is running as a background task with task id: ${parentId}/${task}\nTask Description: ${command}`,
       }),
     ]
-    const prompt = (step: number, at: string) => JSON.stringify({
-      step_index: step, type: 'USER_INPUT', source: 'USER_EXPLICIT', status: 'DONE', created_at: at, content: '<USER_REQUEST>\ngo\n</USER_REQUEST>',
+    const prompt = (step: number, at: string, text: string) => JSON.stringify({
+      step_index: step,
+      type: 'USER_INPUT',
+      source: 'USER_EXPLICIT',
+      status: 'DONE',
+      created_at: at,
+      content: `<USER_REQUEST>\n${text}\n</USER_REQUEST>`,
     })
-    writeFileSync(join(parentLogs, 'transcript.jsonl'), [
-      prompt(0, '2026-12-09T13:00:00Z'),
-      ...launch(1, '2026-12-09T13:01:00Z', 'task-1', 'tail -f app.log'),
-      prompt(3, '2026-12-09T13:20:00Z'),
-      ...launch(4, '2026-12-09T13:27:36Z', 'task-834', 'axtoolsv2 deploy staging'),
-      JSON.stringify({ step_index: 6, type: 'GENERIC', status: 'DONE', created_at: '2026-12-09T13:27:40Z', content: 'A1: yes' }),
+    writeFileSync(transcriptFile, [
+      prompt(0, '2026-12-22T06:00:00Z', 'run U11'),
+      ...launch(1, '2026-12-22T06:00:10Z', 'task-1', 'tail -f app.log'),
+      ...launch(3, '2026-12-22T06:00:20Z', 'task-2', 'node scripts/custom-tunnel.mjs', true),
+      ...launch(5, '2026-12-22T06:00:30Z', 'task-3', 'codex exec "watch"', true),
+      ...launch(7, '2026-12-22T06:01:20Z', 'task-794', 'axtoolsv2 testChanged --final'),
+      prompt(9, '2026-12-22T06:04:41Z', 'ukaz mi plan'),
       '',
     ].join('\n'))
 
     const tasks = new SessionTasks(new ProviderTranscriptView({ antigravityHome: home }))
-    const work = await tasks.runningWork(
-      { agentId: 'antigravity', cwd: root, nativeSessionId: parentId },
-      { live: true, busy: true, now: Date.parse('2026-12-09T13:30:00Z') },
-    )
-    expect(work).toEqual({ agents: 0, agentShells: 0, servers: 0, awaitedCommands: 1, commands: 1 })
+    const context = { agentId: 'antigravity' as const, cwd: root, nativeSessionId: parentId }
+    const parent = { live: true, busy: true, now: Date.parse('2026-12-22T06:07:00Z') }
+
+    const listing = await tasks.list(context, parent)
+    expect(listing.kind).toBe('tasks')
+    if (listing.kind !== 'tasks') throw new Error('expected tasks')
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-1')).toMatchObject({ runs: 'server' })
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-2')).toMatchObject({ runs: 'server' })
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-3')).toMatchObject({ runs: 'agent' })
+    expect(listing.rows.find((row) => row.kind === 'shell' && row.shellId === 'task-794')).toMatchObject({ runs: 'command' })
+    expect(await tasks.runningWork(context, parent))
+      .toEqual({ agents: 0, agentShells: 1, servers: 2, commands: 1 })
   })
 
   it('keeps a sub-agent running while its turn ended with text over a background task of its own', async () => {

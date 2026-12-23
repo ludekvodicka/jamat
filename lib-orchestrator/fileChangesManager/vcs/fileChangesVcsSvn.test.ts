@@ -95,6 +95,38 @@ describe('lib-orchestrator/fileChangesManager/vcs/fileChangesVcsSvn', () => {
       ])
   })
 
+  it('resolves moved-from relative to each status target on narrowed and single-file reads (#161)', async () => {
+    const { root, cwd } = workingCopy()
+    const destFile = join(cwd, '.claude', 'skills', 'blog', 'payload', 'rules.md')
+    const sourceFile = join(cwd, '.aidocs', 'guides', 'rules.md')
+    const sameDir = join(cwd, 'docs')
+    const sameDest = join(sameDir, 'after.md')
+    const sameSource = join(sameDir, 'before.md')
+    const destTarget = `<target path="${destFile}">
+          <entry path="${destFile}"><wc-status item="added" props="none" copied="true" moved-from="..\\..\\..\\..\\..\\.aidocs\\guides\\rules.md"/></entry>
+        </target>`
+    const dirTarget = `<target path="${sameDir}">
+          <entry path="${sameDest}"><wc-status item="added" props="none" copied="true" moved-from="${sameSource}"/></entry>
+        </target>`
+    const vcs = new FileChangesVcsSvn(new Runner((args) => detectionAnswer(root, args) ?? ok(`<?xml version="1.0"?>
+      <status>${args.includes('empty') ? destTarget : `${destTarget}${dirTarget}`}</status>`)))
+    const detected = (await vcs.detect(cwd))!
+
+    const narrowed = await vcs.status(detected, undefined, [destFile, sameDir], [
+      { path: destFile, recursive: true },
+      { path: sameDir, recursive: true },
+    ])
+    expect(narrowed.ok && narrowed.value.entries.map((entry) => [entry.absolutePath, entry.previousAbsolutePath, entry.previousRepositoryPath]))
+      .toEqual([
+        [destFile, sourceFile, 'nested/.aidocs/guides/rules.md'],
+        [sameDest, sameSource, 'nested/docs/before.md'],
+      ])
+
+    const single = await vcs.status(detected, destFile)
+    expect(single.ok && single.value.entries.map((entry) => [entry.absolutePath, entry.previousAbsolutePath, entry.previousRepositoryPath]))
+      .toEqual([[destFile, sourceFile, 'nested/.aidocs/guides/rules.md']])
+  })
+
   it('excludes only SVN-reported unversioned conflict files and retains versioned cleanup and unrelated names', async () => {
     const { root, cwd } = workingCopy()
     const vcs = new FileChangesVcsSvn(new Runner((args) => {

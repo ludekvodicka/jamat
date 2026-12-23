@@ -12,7 +12,7 @@ import type { SessionShellRow, SessionSubagentRow, SessionTaskAgentId, SessionTa
 describe('lib-orchestrator/sessionTasks/sessionTasks', () => {
   const dirs: string[] = []
   const parentConst: SessionTaskParentState = { live: true, busy: true, now: Date.parse('2026-12-09T12:00:00Z') }
-  const zeroWorkConst = { agents: 0, agentShells: 0, servers: 0, awaitedCommands: 0, commands: 0 }
+  const zeroWorkConst = { agents: 0, agentShells: 0, servers: 0, commands: 0 }
 
   afterEach(() => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true })
@@ -73,27 +73,11 @@ describe('lib-orchestrator/sessionTasks/sessionTasks', () => {
         catchingUp: false,
       },
     )
-    expect(SessionTasks.runningWorkOf(listing, null)).toEqual({ agents: 1, agentShells: 1, servers: 1, awaitedCommands: 2, commands: 0 })
-  })
-
-  // Brief 1 (2026-12-09): a deploy the agent started and then ended its turn on is work it waits on.
-  it('splits plain commands at the person\'s latest prompt; agent and server shells do not move', () => {
-    const listing = SessionTasks.listing([], 0, {
-      rows: [
-        shell('b1', { runs: 'command', startedAt: 100 }),
-        shell('b2', { runs: 'command', startedAt: 200 }),
-        shell('b3', { startedAt: 300 }),
-        shell('b4', { runs: 'agent', startedAt: 100 }),
-        shell('b5', { runs: 'server', startedAt: 300 }),
-      ],
-      olderFinished: 0,
-      catchingUp: false,
-    })
-    expect(SessionTasks.runningWorkOf(listing, 200)).toEqual({ agents: 0, agentShells: 1, servers: 1, awaitedCommands: 2, commands: 1 })
+    expect(SessionTasks.runningWorkOf(listing)).toEqual({ agents: 1, agentShells: 1, servers: 1, commands: 2 })
   })
 
   it('has no running work to read from a listing that failed', () => {
-    expect(SessionTasks.runningWorkOf({ kind: 'none', code: 'unreadable', reason: 'x' }, null)).toBeNull()
+    expect(SessionTasks.runningWorkOf({ kind: 'none', code: 'unreadable', reason: 'x' })).toBeNull()
   })
 
   it('returns null runningWork for Claude when the parent transcript is missing, while list keeps sub-agents', async () => {

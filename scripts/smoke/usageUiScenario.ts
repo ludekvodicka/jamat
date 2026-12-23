@@ -10,7 +10,7 @@ import { RemoteUiScenarios, WorkspaceCdp } from './remoteUiScenarios.js'
 
 export class UsageUiScenario {
   static async run(): Promise<void> {
-    const repo = join(import.meta.dirname, '../..'), parent = join(repo, '.aidocs/temp')
+    const repo = join(import.meta.dirname, '../..'), parent = join(repo, '.tmp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'usage-ui-')), config = join(root, 'config'), state = join(root, 'state')
     const claude = join(root, 'claude'), codex = join(root, 'codex'), project = join(root, 'projects/JamatProof')

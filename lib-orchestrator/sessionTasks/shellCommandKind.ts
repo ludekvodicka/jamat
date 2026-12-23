@@ -3,7 +3,7 @@ import type { SessionShellCommandKind } from './sessionTasksApi.types'
 /**
  * Classifies a background shell's full command, matched against data lists: `agent` when any command
  * segment starts a coding agent (executables and driver scripts), `server` when one starts a
- * long-running dev instance (a package script such as `dev` or `start`, or a dev server tool), and
+ * long-running dev instance or streaming log follower (`tail -f`, `Get-Content -Wait`), and
  * `command` for everything else.
  */
 export class ShellCommandKind {
@@ -24,6 +24,8 @@ export class ShellCommandKind {
   private static readonly subcommandConst = /^[a-z][a-z-]*$/
   private static readonly valueFlagsConst: readonly string[] = ['--filter', '-F', '-C', '--dir', '--prefix', '--cwd']
   private static readonly envAssignConst = /^[A-Za-z_][A-Za-z0-9_]*=/
+  private static readonly tailFollowFlagConst = /^-[a-zA-Z]*[fF]|^--follow(?:=|$)/
+  private static readonly psWaitFlagConst = /^-wait$/i
   private static readonly extensionConst = /\.(?:exe|cmd|bat|ps1)$/
 
   static of(command: string): SessionShellCommandKind {
@@ -52,6 +54,10 @@ export class ShellCommandKind {
 
   private static startsServer(words: readonly string[]): boolean {
     const first = ShellCommandKind.baseOf(words[0])
+    if (first === 'tail')
+      return words.slice(1).some((word) => ShellCommandKind.tailFollowFlagConst.test(word))
+    if (first === 'get-content' || first === 'gc')
+      return words.slice(1).some((word) => ShellCommandKind.psWaitFlagConst.test(word))
     const rest = ShellCommandKind.withoutFlags(words.slice(1))
     if (ShellCommandKind.packageManagersConst.includes(first)) {
       // npm runs only `start` without `run`; the others run any script by its bare name.

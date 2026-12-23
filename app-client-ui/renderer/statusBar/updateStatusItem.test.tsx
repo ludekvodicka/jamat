@@ -100,7 +100,7 @@ describe("app-client-ui/renderer/statusBar/updateStatusItem", () =>
     expect(dialog.closest(".jamat-update-panel")).not.toBeNull()
     expect(dialog.textContent).toContain("Shared updater")
 
-    fireEvent.click(screen.getByText("View on GitHub"))
+    fireEvent.click(screen.getByText("View the release"))
     fireEvent.click(screen.getAllByText("Restart and install")[0])
     fireEvent.click(screen.getByText("Close"))
 

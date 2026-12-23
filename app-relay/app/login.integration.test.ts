@@ -139,7 +139,7 @@ describe('relay login and protected HTTP routes', () => {
     const pcs = await request('/api/pcs', { headers: { cookie } });
     expect(await pcs.json()).toStrictEqual({ pcs: [{ id: 'fixture', label: 'Fixture PC' }] });
     const version = await request('/api/system/version', { headers: { cookie } });
-    expect(await version.json()).toStrictEqual({ version: '1.6.1', buildTime: 'test-build' });
+    expect(await version.json()).toStrictEqual({ version: '1.6.2', buildTime: 'test-build' });
     expect((await request('/.private/config-remote.json', { headers: { cookie } })).status).toBe(404);
     for (const path of ['/computer.html', '/computer.js', '/computer.css'])
       expect((await request(path, { headers: { cookie } })).status).toBe(200);

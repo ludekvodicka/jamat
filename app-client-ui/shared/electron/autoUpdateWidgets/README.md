@@ -13,7 +13,7 @@ import only React and the sibling `autoUpdate` member. A unified UI app sets the
 | Component | Props | Renders |
 |---|---|---|
 | `AutoUpdateIndicator` | `update` (from `useAutoUpdate`), `onOpen()`, optional `className` | colored dot and state text as one button (opens the panel); "Restart and install" when ready; nothing before the first status |
-| `AutoUpdatePanel` | `update`, `open`, `onClose()` | modal panel: state, detail, release name and date, release notes as text, "Check now", "Restart and install", "View on GitHub" (only with a release page), "Close" |
+| `AutoUpdatePanel` | `update`, `open`, `onClose()`, optional `releasePageLabel` | modal panel: state, detail, release name and date, release notes as text, "Check now", "Restart and install", release link ("View the release" by default, only with a release page), "Close" |
 
 The app decides where they sit: an app bar, a status bar segment or a toolbar chip. Pass `className` to give the
 indicator the app's own status-bar item class.

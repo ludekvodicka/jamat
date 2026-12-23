@@ -10,7 +10,7 @@ const wsModule = createRequire(import.meta.url).resolve('ws')
 const command = (source: string) => ({command: process.execPath, prefixArgs: ['-e', source, '--'], args: []})
 
 function fixture(backend: string, client: string) {
-  const temp = resolve(import.meta.dirname, '../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../.tmp')
   mkdirSync(temp, { recursive: true })
   const cwd = mkdtempSync(join(temp, 'jamat codex transport '))
   const receiptFile = join(cwd, 'identity.json')

@@ -40,8 +40,11 @@ export class WorktreeSettings {
     + 'Check for running servers before starting one, and edit only paths related to this work. '
     + 'If this session has a pending ticket close, run jamat-cli tickets close --self only after the person confirms the test.'
 
-  /** Disposable logs and outputs (`.aidocs/temp`) can be gigabytes, and `svn update` never deletes unversioned files. */
-  static readonly defaultBackupExcludesConst: readonly string[] = ['**/.aidocs/temp']
+  /**
+   * Disposable logs and outputs (`.tmp`) can be gigabytes, and `svn update` never deletes unversioned
+   * files. `.aidocs/temp` is their legacy place, kept while working copies still hold it.
+   */
+  static readonly defaultBackupExcludesConst: readonly string[] = ['**/.tmp', '**/.aidocs/temp']
 
   static defaultValue(): WorktreeSettingsValue {
     return {

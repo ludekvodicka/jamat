@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ChildProcessSupervisor, type SupervisedChild } from "./childProcessSupervisor"
+import { ChildProcessSupervisor, StartupDeclined, type SupervisedChild } from "./childProcessSupervisor"
 import type { ProcessMessage } from "../../../lib-orchestrator/shared/processWire.types"
 import type { PerfEvent } from "../../../lib-orchestrator/perfMonitor/perfRecord.types"
 
@@ -18,12 +18,13 @@ class Child extends EventEmitter
 }
 function harness(smoke?: boolean)
 {
-  const children: Child[] = [], events: PerfEvent[] = [], onExit = vi.fn(), onHeartbeat = vi.fn(), report = vi.fn()
+  const children: Child[] = [], events: PerfEvent[] = [], onExit = vi.fn(), onHeartbeat = vi.fn(), report = vi.fn(), onClosed = vi.fn()
+  const onLockHeld = vi.fn<(holder: { pid: number; token: string }) => Promise<boolean>>()
   const supervisor = new ChildProcessSupervisor({ build, smoke,
     identity: { configIdentity: "test", channel: "development", stateDirectory: "unused" },
     fork: () => { const child = new Child(); children.push(child); return child as unknown as SupervisedChild },
-    record: value => events.push(value), onExit, onMessage: vi.fn(), onHeartbeat, onClosed: vi.fn(), report })
-  return { children, events, onExit, onHeartbeat, report, supervisor }
+    record: value => events.push(value), onExit, onMessage: vi.fn(), onHeartbeat, onClosed, onLockHeld, report })
+  return { children, events, onClosed, onExit, onHeartbeat, onLockHeld, report, supervisor }
 }
 
 describe("ChildProcessSupervisor", () =>
@@ -133,6 +134,52 @@ describe("ChildProcessSupervisor", () =>
     await expect(second).rejects.toThrow("build identity mismatch")
     expect(h.children.every(child => child.messages.some(value => value.type === "stop"))).toBe(true)
     expect(h.onExit).not.toHaveBeenCalled()
+  })
+  function refuse(child: Child, pid: number, token: string): void
+  {
+    child.emit("message", { type: "hello", process: "gateway", build })
+    child.emit("message", { type: "startup-error", error: "held", lockHeld: { pid, token } })
+  }
+  it("starts a new gateway with every lock the person released", async () =>
+  {
+    const h = harness()
+    h.onLockHeld.mockImplementation(() =>
+    {
+      expect(h.children.at(-1)!.messages.at(-1), "the refused child is stopped before the question").toEqual({ type: "stop" })
+      return Promise.resolve(true)
+    })
+    const starting = h.supervisor.start("gateway")
+    refuse(h.children[0], 11, "first")
+    await vi.waitFor(() => expect(h.children).toHaveLength(2))
+    refuse(h.children[1], 22, "second")
+    await vi.waitFor(() => expect(h.children).toHaveLength(3))
+    h.children[2].emit("message", { type: "hello", process: "gateway", build })
+    h.children[2].emit("message", { type: "ready" })
+    await starting
+    expect(h.onLockHeld.mock.calls).toEqual([[{ pid: 11, token: "first" }], [{ pid: 22, token: "second" }]])
+    expect(h.children[0].messages[0]).not.toHaveProperty("releasedLocks")
+    expect(h.children[2].messages[0]).toMatchObject({ type: "initialize", releasedLocks: ["first", "second"] })
+    expect(h.onClosed).not.toHaveBeenCalled()
+    expect(h.onExit).not.toHaveBeenCalled()
+    await h.supervisor.stopAll()
+  })
+  it("starts nothing more when the person keeps the lock", async () =>
+  {
+    const h = harness()
+    h.onLockHeld.mockResolvedValue(false)
+    const starting = h.supervisor.start("gateway")
+    refuse(h.children[0], 11, "first")
+    await expect(starting).rejects.toBeInstanceOf(StartupDeclined)
+    expect(h.children).toHaveLength(1)
+  })
+  it("starts nothing more when the client quits during the question", async () =>
+  {
+    const h = harness()
+    h.onLockHeld.mockImplementation(() => { h.supervisor.beginQuit(); return Promise.resolve(true) })
+    const starting = h.supervisor.start("gateway")
+    refuse(h.children[0], 11, "first")
+    await expect(starting).rejects.toThrow("startup cancelled")
+    expect(h.children).toHaveLength(1)
   })
   it("records one late reply at 1500 ms and one hang without relaunching", async () =>
   {

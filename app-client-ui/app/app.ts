@@ -10,6 +10,7 @@ import { AppContext } from "./appContext"
 import { MainHub } from "./appHub"
 import { ClientStatePaths } from "./clientState/clientStatePaths"
 import { FileViewerProtocol } from "./fileViewer/fileViewerProtocol"
+import { StartupDeclined } from "./processes/childProcessSupervisor"
 import { RelaunchMarker } from "./processes/relaunchMarker"
 import type { ChildProcessKind } from "../../lib-orchestrator/shared/processWire.types"
 
@@ -151,7 +152,8 @@ export class AppClientUi
     {
       if (!drainStarted)
       {
-        dialog.showErrorBox("Jamat could not start", error instanceof Error ? error.message : String(error))
+        if (!(error instanceof StartupDeclined))
+          dialog.showErrorBox("Jamat could not start", error instanceof Error ? error.message : String(error))
         app.quit()
       }
       return

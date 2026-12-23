@@ -256,3 +256,9 @@ export interface FileChangesVcsDetection {
 export type FileChangesVcsResult<T> =
   | { ok: true; value: T }
   | { ok: false; detail: string }
+
+/** One node a narrowed commit read asks for: alone, or with everything below it. */
+export interface FileChangesReadTarget {
+  path: string
+  recursive: boolean
+}

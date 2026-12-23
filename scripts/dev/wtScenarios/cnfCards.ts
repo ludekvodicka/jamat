@@ -156,12 +156,12 @@ export const cnfCardTests: readonly WtScenarioTest[] = [
           const conflictsBox = document.querySelector('.session-actions__conflicts');
           if (!conflictsBox) return { visible: false, inFolded: false, text: '' };
           const rect = conflictsBox.getBoundingClientRect();
-          const inFolded = conflictsBox.closest('.session-actions__folded-steps') !== null;
+          const inFolded = conflictsBox.closest('.session-actions__card-steps') !== null;
           const text = (conflictsBox.textContent ?? '').trim();
           return { visible: rect.height > 0 && text.includes('dir/x.txt'), inFolded, text };
         })()`)
         t.log(`Open conflict DOM: ${JSON.stringify(openPathOutside)}`)
-        t.check('open conflict path renders visibly outside folded steps / scroll box',
+        t.check('open conflict path renders visibly outside the steps / scroll box',
           openPathOutside.visible && !openPathOutside.inFolded,
           JSON.stringify(openPathOutside))
       } finally {

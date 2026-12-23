@@ -255,42 +255,4 @@ describe('lib-orchestrator/sessionTasks/claude/claudeShellScan', () => {
     expect(rows[0]!.command.length).toBeLessThanOrEqual(160)
     expect(rows[0]!.command).not.toContain('codex')
   })
-
-  // Session 311 (2026-12-09) ended its turn on "Waiting for the affected tests to finish."
-  describe('the time the person last prompted the agent', () => {
-    const F = ClaudeShellFixtures
-
-    it('takes a human prompt and ignores notifications, tool results and launches', async () => {
-      const file = transcript(
-        F.prompt('fix it', '2026-12-09T12:00:00.000Z')
-        + F.bashUse('toolu_1', { command: 'pnpm test:affected', run_in_background: true }, '2026-12-09T12:50:51.000Z')
-        + F.launch('toolu_1', 'b1', '2026-12-09T12:50:51.838Z')
-        + F.toolResult('toolu_2', 'ok', '2026-12-09T12:51:00.000Z')
-        + F.notificationTurn('b0', 'completed', '2026-12-09T12:55:00.000Z'),
-      )
-
-      const reading = await new ClaudeShellScan().scan(refOf(file))
-
-      expect(reading.lastPromptAt).toBe(Date.parse('2026-12-09T12:00:00.000Z'))
-    })
-
-    it('reads a record without origin as a prompt unless it is meta or a notification', async () => {
-      const file = transcript(
-        F.prompt('older client prompt', '2026-12-09T12:00:00.000Z', { origin: null })
-        + F.prompt('caveat', '2026-12-09T12:10:00.000Z', { origin: null, meta: true })
-        + F.prompt(F.notificationText('b9', 'completed', {}), '2026-12-09T12:20:00.000Z', { origin: null }),
-      )
-
-      expect((await new ClaudeShellScan().scan(refOf(file))).lastPromptAt).toBe(Date.parse('2026-12-09T12:00:00.000Z'))
-    })
-
-    it('moves with a later prompt appended after the first scan, and is null with none', async () => {
-      const scan = new ClaudeShellScan()
-      const file = transcript(F.assistantText('hello', '2026-12-09T11:00:00.000Z'))
-      expect((await scan.scan(refOf(file))).lastPromptAt).toBeNull()
-
-      appendFileSync(file, F.prompt('/commit-svn', '2026-12-09T13:00:00.000Z'), 'utf8')
-      expect((await scan.scan(refOf(file))).lastPromptAt).toBe(Date.parse('2026-12-09T13:00:00.000Z'))
-    })
-  })
 })

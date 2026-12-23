@@ -209,7 +209,18 @@ export class LandedRows {
       + `${advice} To accept it, choose Accept as landed; the worktree result stays.`
   }
 
-  /** The waiting UPDATE offer or idle landed row shows why the main copy keeps its landing unproven, or shows the retained proven row until Close (D23, U47). */
+  /**
+   * Whether a proven landed row leaves the person nothing to read or do, so the session closes itself
+   * (2026-12-20). Saved copies, kept local text and a removable leftover keep the row and its card.
+   */
+  static closesItself(landing: SessionLandingInfo, outcome: SessionWorktreeOutcome | undefined): boolean {
+    return landing.provenAt !== undefined
+      && landing.reason === undefined && landing.local === undefined && landing.sparse === undefined && landing.pin === undefined
+      && (landing.keptMine?.length ?? 0) === 0 && landing.leftover?.removable !== true
+      && (outcome?.keptMine?.length ?? 0) === 0 && (outcome?.backup?.files.length ?? 0) === 0
+  }
+
+  /** The waiting UPDATE offer or idle landed row shows why the main copy keeps its landing unproven, or shows a proven row that still asks something of the person until Close (D23, U47). */
   static offerOf(
     sections: SessionWorkflowInfo[],
     landing: SessionLandingInfo | undefined,

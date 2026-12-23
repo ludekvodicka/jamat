@@ -5,11 +5,13 @@ import { AwakeClock } from '../../lib-orchestrator/shared/awakeClock'
 import { ProcessCalls } from '../../lib-orchestrator/shared/processCalls'
 import type { ProcessCallContext } from '../../lib-orchestrator/shared/processCalls'
 import type { ProcessMessage, ProcessPort, ProcessStoppedMessage } from '../../lib-orchestrator/shared/processWire.types'
+import { CommandLog } from '../../lib-orchestrator/commandLog/commandLog'
 import { PerfMonitor } from '../../lib-orchestrator/perfMonitor/perfMonitor'
 import { PerfNames } from '../../lib-orchestrator/perfMonitor/perfNames'
 import { PerfProfiler } from '../../lib-orchestrator/perfMonitor/perfProfiler'
 import type { PerfBuild } from '../../lib-orchestrator/perfMonitor/perfRecord.types'
 import { ClientStatePaths } from '../../lib-orchestrator/shared/clientStatePaths'
+import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
 import { OrchestratorRequestMethodsConst, OrchestratorNoticeMethodsConst } from '../../lib-orchestrator/clientApi/orchestratorProcess'
 import type { ShellSnapshot } from '../../lib-orchestrator/clientApi/orchestratorProcess.types'
 import type { OrchestratorApi } from '../../lib-orchestrator/clientApi/orchestratorApi.types'
@@ -30,6 +32,7 @@ export class OrchestratorApp {
   private readonly calls: ProcessCalls
   private readonly callers: Map<string, ServiceCaller>
   private perf: PerfMonitor | null
+  private commandLog: CommandLog | null
   private hub: OrchestratorHub | null
   private shell: ShellPortClient | null
   private windows: WindowServiceTransport | null
@@ -51,6 +54,7 @@ export class OrchestratorApp {
     this.lastHeartbeat = this.clock.now()
     this.callers = new Map()
     this.perf = null
+    this.commandLog = null
     this.hub = null
     this.shell = null
     this.windows = null
@@ -88,6 +92,9 @@ export class OrchestratorApp {
         this.perf = new PerfMonitor({ process: 'orchestrator', build: this.build, directory, names,
           profiler: new PerfProfiler(join(directory, 'profiles'), 'orchestrator'), report: value => console.error(value) })
         this.perf.start()
+        this.commandLog = new CommandLog({ directory: OrchestratorPaths.commandLogDirectory(message.identity.configIdentity, message.identity.channel),
+          report: value => console.error(value) })
+        CommandLog.install(this.commandLog)
         const port = this.gatewayPort = ports[0]!
         this.gateway = new ProcessCalls({ send: value => port.postMessage(value),
           invoke: (target, method, args, context) => {
@@ -209,6 +216,7 @@ export class OrchestratorApp {
         await this.initializing?.catch(() => {})
         recordsSettled = await this.hub?.dispose() ?? false
         await this.perf?.stop()
+        await this.commandLog?.flush()
       } catch (error) { console.error('Orchestrator cleanup failed: ' + String(error)) }
       finally {
         clearTimeout(deadline)

@@ -1,3 +1,4 @@
+import type { CommandLogDetail } from '../commandLog/commandLog.types'
 import type { PerfName } from '../perfMonitor/perfRecord.types'
 
 export type CommandFailure =
@@ -38,6 +39,8 @@ export interface CommandRunOptions {
 
 export interface CommandInvocation extends CommandRunOptions {
   perfName?: PerfName
+  /** Records the finished run in the process's command log; absent, the run is not logged. */
+  log?: CommandLogDetail
   command: string
   args: readonly string[]
   cwd: string

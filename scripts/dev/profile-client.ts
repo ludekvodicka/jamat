@@ -148,7 +148,7 @@ class ProfileClient {
     const port = Number(value('--port') ?? ProfileClient.defaultPortConst)
     const calls = value('--calls')?.split(',').filter(Boolean) ?? ProfileClient.defaultCallsConst
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const out = resolve(value('--out') ?? join('.aidocs', 'temp', 'profile-client', `${pid}-${stamp}.cpuprofile`))
+    const out = resolve(value('--out') ?? join('.tmp', 'profile-client', `${pid}-${stamp}.cpuprofile`))
     return { pid, seconds, port, calls, out }
   }
 

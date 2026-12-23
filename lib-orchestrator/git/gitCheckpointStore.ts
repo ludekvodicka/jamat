@@ -174,24 +174,29 @@ export class GitCheckpointStore extends GitManager {
   }
 
   /**
-   * The store gets its own exclude list at init because a BARE repository reads no
-   * `core.excludesFile`. Copying the effective list in is what keeps a checkpoint from staging
-   * `node_modules` in the projects that rely on the out-of-tree list alone, ČVUT's above all.
+   * The store gets its own exclude list at init because a BARE repository sees only the global
+   * `core.excludesFile`, not a project's own Git config or directory-scoped `includeIf`. Copying
+   * the effective list in keeps checkpoints from staging `node_modules` in projects that rely on
+   * the out-of-tree list alone, while rewriting `.private` exclusions to `!.private/` outranks
+   * the global list so `.private/` text is captured and its `*.local.<ext>` audio stays excluded.
    */
   private async seedExcludes(root: string, storeDir: string): Promise<GitResult<void>> {
     const lines = [
       '# Checkpoint store excludes, seeded at init.',
-      "# Contract: versioning-full.md, 'Checkpoint store - layout kontrakt'.",
+      "# Contract: instructions/versioning-full.md, 'Checkpoint store', 'Layout contract'.",
       ...CheckpointLayout.selfExcludesConst,
     ]
     const mirrored = await this.globalExcludes(root)
-    if (mirrored !== null)
-      lines.push(
-        '',
-        `# --- copy of ${mirrored.path} (a bare store reads no core.excludesFile) ---`,
-        ...GitCheckpointStore.copiedLines(mirrored.body),
-        CheckpointLayout.copyEndMarkerConst,
-      )
+    if (mirrored !== null) {
+      const copied = GitCheckpointStore.copiedLines(mirrored.body)
+      if (copied.length > 0)
+        lines.push(
+          '',
+          `# --- copy of ${mirrored.path} (a bare store reads no core.excludesFile) ---`,
+          ...copied,
+          CheckpointLayout.copyEndMarkerConst,
+        )
+    }
 
     const target = join(storeDir, 'info', 'exclude')
     try {
@@ -204,14 +209,15 @@ export class GitCheckpointStore extends GitManager {
   }
 
   /**
-   * The mirrored list as lines, CR dropped and no trailing blank. The list is CRLF on Windows and
-   * copying it verbatim made every store compare unequal to it byte for byte; the blank line a
-   * trailing newline leaves would sit between the copy and its end marker and read as part of it.
+   * The mirrored list as lines, CR dropped, no trailing blank, and `.private` exclusions rewritten
+   * to `CheckpointLayout.privateIncludeConst`. The list is CRLF on Windows and copying it verbatim
+   * made every store compare unequal to it byte for byte; the blank line a trailing newline leaves
+   * would sit between the copy and its end marker and read as part of it.
    */
   private static copiedLines(body: string): string[] {
     const lines = body.replace(/\r\n?/g, '\n').split('\n')
     while (lines.length > 0 && lines[lines.length - 1] === '') lines.pop()
-    return lines
+    return lines.map((line) => CheckpointLayout.checkpointExcludeLine(line))
   }
 
   /**
@@ -272,7 +278,7 @@ export class GitCheckpointStore extends GitManager {
     if (await GitCheckpointStore.isByteTransparent(storeDir)) return { ok: true, value: undefined }
     const lines = [
       '# Checkpoint store attributes, seeded at init.',
-      "# Contract: versioning-full.md, 'Checkpoint store - layout kontrakt'.",
+      "# Contract: instructions/versioning-full.md, 'Checkpoint store', 'Layout contract'.",
       CheckpointLayout.eolAttributeConst,
     ]
     const target = join(storeDir, 'info', 'attributes')

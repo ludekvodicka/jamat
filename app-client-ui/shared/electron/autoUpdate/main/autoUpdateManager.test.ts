@@ -85,7 +85,7 @@ function createManager(mode: AutoUpdateMode, overrides: Partial<AutoUpdateManage
     backgroundChecks: true,
     initialDelayMs: 45_000,
     intervalMs: 120 * 60_000,
-    releasePageUrl: version => version ? `https://github.com/owner/repo/releases/tag/v${version}` : "https://github.com/owner/repo/releases",
+    releasePageUrl: version => version ? `https://releases.example.com/owner/repo/releases/tag/v${version}` : "https://releases.example.com/owner/repo/releases",
     log,
     ...overrides,
   };
@@ -359,10 +359,10 @@ describe("electron/autoUpdate/main/AutoUpdateManager", () =>
   {
     const { manager, updater } = createManager("automatic", { backgroundChecks: false });
     manager.start();
-    expect(manager.releasePageUrl()).toBe("https://github.com/owner/repo/releases");
+    expect(manager.releasePageUrl()).toBe("https://releases.example.com/owner/repo/releases");
     updater.checkResponse = () => Promise.resolve(FakeUpdater.result(true));
     await manager.check();
-    expect(manager.releasePageUrl()).toBe("https://github.com/owner/repo/releases/tag/v2.0.0");
+    expect(manager.releasePageUrl()).toBe("https://releases.example.com/owner/repo/releases/tag/v2.0.0");
     expect(manager.getStatus().releasePage).toBe(true);
     expect(createManager("automatic", { releasePageUrl: null }).manager.releasePageUrl()).toBe(null);
     manager.stop();

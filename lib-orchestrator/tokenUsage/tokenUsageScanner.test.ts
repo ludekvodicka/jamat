@@ -14,7 +14,7 @@ describe('TokenUsageScanner', () => {
   const line = (id: string, input = 10, time = at, cwd = 'project') => JSON.stringify({ type: 'assistant', sessionId: 'native', cwd,
     timestamp: new Date(time).toISOString(), requestId: 'request', message: { id, model: 'opus', usage: { input_tokens: input } } }) + '\n'
   beforeEach(async () => {
-    const parent = join(import.meta.dirname, '../../.aidocs/temp')
+    const parent = join(import.meta.dirname, '../../.tmp')
     await mkdir(parent, { recursive: true })
     root = await mkdtemp(join(parent, 'token-usage-test-'))
     await mkdir(join(root, 'projects/a'), { recursive: true })

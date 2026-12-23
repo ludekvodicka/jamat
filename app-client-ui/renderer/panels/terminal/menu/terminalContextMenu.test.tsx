@@ -412,7 +412,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     await flush()
   })
 
-  it("offers to run the command under the click only where an agent runs", async () =>
+  it("leads with the command under the click and drops the project row, only where an agent runs", async () =>
   {
     const ran: string[] = []
     const agent: TerminalAgentActions = { ask: () => undefined, run: (command) => { ran.push(command) } }
@@ -423,7 +423,7 @@ describe("app-client-ui/renderer/panels/terminal/terminalContextMenu", () =>
     cleanup()
     renderMenu({ command: "/commit-svn" }, agent)
     await land([])
-    expect(MenuView.labels()).toEqual(["Open project in VS Code", "Run /commit-svn", "Paste as text", "Paste"])
+    expect(MenuView.labels()).toEqual(["Run /commit-svn", "Paste as text", "Paste"])
     fireEvent.click(MenuView.itemLabelled("Run /commit-svn"))
     expect(ran).toEqual(["/commit-svn"])
     await flush()

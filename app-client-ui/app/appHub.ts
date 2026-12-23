@@ -16,6 +16,7 @@ import { dirname, join } from "node:path"
 import { app, net, powerMonitor, utilityProcess, MessageChannelMain, type WebContents } from "electron"
 import clientBuild from "virtual:jamat-client-build"
 import { ChildProcessSupervisor } from "./processes/childProcessSupervisor"
+import { GatewayLockPrompt } from "./shell/gatewayLockPrompt"
 import { WindowPorts } from "./processes/windowPorts"
 import { GatewayChannelsConst, OrchestratorChannelsConst } from "../shared/appClientUiIpc"
 import type { ChildProcessKind } from "../../lib-orchestrator/shared/processWire.types"
@@ -238,6 +239,7 @@ export class MainHub
         else if (kind === "orchestrator") this.orchestratorClient.close()
         else throw new Error(`Unknown child process: ${String(kind)}`)
       },
+      onLockHeld: holder => GatewayLockPrompt.ask(holder),
       report: message => this.report(message),
     })
     this.windowPorts = new WindowPorts({
@@ -383,6 +385,7 @@ export class MainHub
       releasePageUrl: (version) => version
         ? `https://github.com/ludekvodicka/jamat/releases/tag/v${version}`
         : "https://github.com/ludekvodicka/jamat/releases",
+      allowedHosts: ["github.com"],
     })
     const remoteNative = new RemoteNativeActions({
       content: this.contentClient, media: this.remoteMedia, drag: this.mediaDrag,

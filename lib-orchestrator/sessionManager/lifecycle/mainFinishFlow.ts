@@ -124,6 +124,8 @@ export class MainFinishFlow {
       case 'commit-close':
       case 'commit-continue':
         return this.commit(sessionId, current, choice)
+      case 'commit-explicit':
+        return this.commitExplicit(sessionId, current)
       case 'check':
         this.idleSince.delete(sessionId)
         if (current.phase === 'committing') return { ok: true, value: { outcome: await this.check(sessionId, 'committing') } }
@@ -156,6 +158,42 @@ export class MainFinishFlow {
         : { ...MainFinishFlow.plain(latest), phase: 'committing', command, sentAt: at })
     if (!written) return OperationOutcomes.latched()
     return { ok: true, value: { outcome: choice === 'commit-continue' ? 'sent' : 'committing' } }
+  }
+
+  /**
+   * Commit explicit: the configured command with `--files` and the session's own changed files read
+   * now, `*`-separated and relative to its working directory. The agent reviews exactly those files,
+   * whole, also when one holds another session's changes; the person chose them. Offered while
+   * choosing and while a commit waits, for the agent that would not commit them on its own.
+   */
+  private async commitExplicit(sessionId: string, current: SessionRecordMainFinish): Promise<MainFinishAnswer> {
+    if (current.phase === 'closed' || current.vcs === null)
+      return { ok: false, code: 'invalid-spec', detail: 'This Finish offers no commit now' }
+    const info = this.sessions.info(sessionId)
+    if (info?.life !== 'live')
+      return { ok: false, code: 'live-refused', detail: 'The session is not running, so nothing can commit through it' }
+    if (info.agent === undefined)
+      return { ok: false, code: 'invalid-spec', detail: 'The session runs no agent that could commit' }
+    const changes = await this.port.changes(sessionId)
+    if (!changes.ok) return { ok: false, code: 'invalid-spec', detail: `The changes of this session could not be read: ${changes.detail}` }
+    if (changes.vcs === null || changes.paths.length === 0)
+      return { ok: false, code: 'invalid-spec', detail: 'No file of this session is left to commit; Check again to close the session' }
+    const base = this.port.command(changes.vcs)
+    const agentId = info.agent.agentId
+    const { text, input } = AgentPresets.commandLine(`${base} --files ${changes.paths.join('*')}`, agentId)
+    const refusal = await this.port.deliver(sessionId, text, input)
+    if (refusal !== null) {
+      await this.sessions.write(sessionId, (latest) => latest === undefined || latest.phase === 'closed' ? null
+        : { ...latest, note: `The commit command was not typed into the session: ${refusal}` })
+      return { ok: false, code: 'not-delivered', detail: `The commit command was not typed into the session: ${refusal}` }
+    }
+    const at = this.sessions.now()
+    this.idleSince.delete(sessionId)
+    const count = changes.paths.length
+    const written = await this.sessions.write(sessionId, (latest) => latest === undefined || latest.phase === 'closed' ? null
+      : { ...MainFinishFlow.plain(latest), ...MainFinishFlow.filesOf(changes), phase: 'committing',
+        command: `${AgentPresets.commandLine(base, agentId).text} --files (${count} ${count === 1 ? 'file' : 'files'})`, sentAt: at })
+    return written ? { ok: true, value: { outcome: 'committing' } } : OperationOutcomes.latched()
   }
 
   private async watch(sessionId: string): Promise<void> {

@@ -12,7 +12,7 @@ import { CodexProfileConfiguration } from '../../lib-orchestrator/agentAccounts/
 import { CodexLaunchConfiguration } from '../../lib-orchestrator/agentAccounts/codexProfileView'
 
 const root = resolve(import.meta.dirname, '../..')
-const scratch = join(root, '.aidocs/temp/codex-home-probe', randomUUID())
+const scratch = join(root, '.tmp/codex-home-probe', randomUUID())
 const main = join(scratch, 'main')
 const added = join(scratch, 'added')
 const cwd = join(scratch, 'workspace')
@@ -372,7 +372,7 @@ try {
   for (const socket of sockets) socket.destroy()
   await Promise.all([api, deny].map(server => new Promise<void>(resolve => server.close(() => resolve()))))
   const relativeScratch = relative(root, scratch)
-  assert.ok(relativeScratch.startsWith('.aidocs\\temp\\') || relativeScratch.startsWith('.aidocs/temp/'))
+  assert.ok(relativeScratch.startsWith('.tmp\\') || relativeScratch.startsWith('.tmp/'))
   try {
     if (existsSync(join(added, 'sessions'))) unlinkSync(join(added, 'sessions'))
     rmSync(scratch, { recursive: true, maxRetries: 5, retryDelay: 100 })

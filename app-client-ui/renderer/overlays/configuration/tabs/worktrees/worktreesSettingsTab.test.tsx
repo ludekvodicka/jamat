@@ -150,21 +150,21 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
   {
     const { saved, view } = await mount()
     const box = view.getByLabelText("Left out of backups") as HTMLTextAreaElement
-    expect(box.value).toBe("**/.aidocs/temp")
+    expect(box.value).toBe("**/.tmp\n**/.aidocs/temp")
     expect(view.container.textContent).toContain("stops blocking a landed row")
 
-    const typed = ["**/.aidocs/temp", "  **/dist  ", ""].join("\n")
+    const typed = ["**/.tmp", "**/.aidocs/temp", "  **/dist  ", ""].join("\n")
     await act(() => { fireEvent.change(box, { target: { value: typed } }); return Promise.resolve() })
     expect(box.value).toBe(typed)
     const save = [...view.container.querySelectorAll("button")]
       .find((button) => button.textContent === "Save")!
     await act(() => { fireEvent.click(save); return Promise.resolve() })
-    expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), backupExcludes: ["**/.aidocs/temp", "**/dist"] }])
+    expect(saved).toEqual([{ ...WorktreeSettings.defaultValue(), backupExcludes: ["**/.tmp", "**/.aidocs/temp", "**/dist"] }])
 
     const reset = [...view.container.querySelectorAll("button")]
       .find((button) => button.textContent === "Reset patterns")!
     await act(() => { fireEvent.click(reset); return Promise.resolve() })
-    expect(box.value).toBe("**/.aidocs/temp")
+    expect(box.value).toBe("**/.tmp\n**/.aidocs/temp")
   })
 
   it("keeps the buffer and says why when the store refuses the write", async () =>

@@ -1,7 +1,7 @@
 import type { UpdateInfo } from "electron-updater";
 import type { DtoAutoUpdateRelease } from "../common/autoUpdate.dto";
 
-// The renderer shows release notes as a text node, so the GitHub HTML is reduced to text here
+// The renderer shows release notes as a text node, so HTML release notes are reduced to plain text here
 // instead of being rendered: no sanitizer dependency and no innerHTML in any consumer.
 export class AutoUpdateReleaseNotes
 {

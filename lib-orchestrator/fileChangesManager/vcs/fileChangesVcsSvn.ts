@@ -7,6 +7,7 @@ import { PathCompare } from '../../shared/pathCompare'
 import type {
   FileChangeProperties,
   FileChangeStatus,
+  FileChangesReadTarget,
   FileChangesVcsDetection,
   FileChangesVcsResult,
 } from '../fileChangesManagerApi.types'
@@ -82,7 +83,9 @@ export class FileChangesVcsSvn extends FileChangesVcsBase implements FileChanges
     detection: FileChangesVcsDetection,
     filePath?: string,
     targets: readonly string[] = [],
+    only?: readonly FileChangesReadTarget[],
   ): Promise<FileChangesVcsResult<FileChangesVcsStatus>> {
+    if (only !== undefined && filePath === undefined) return this.statusOf(detection, only, targets)
     // No `--verbose`: it prints an XML entry for every VERSIONED node, and `statusOf` throws all of
     // those away - a working copy of forty thousand files then overran the reader's output ceiling
     // and the panel said "0 changed" about a tree full of changes. Plain `--xml` still reports a
@@ -111,6 +114,50 @@ export class FileChangesVcsSvn extends FileChangesVcsBase implements FileChanges
       }
       catch (error) { return { ok: false, detail: ErrorText.of(error) } }
     }
+  }
+
+  /**
+   * The status of the named nodes alone. Reading the scope of a group working copy for one property
+   * change of its root walked every project of it (a large working copy, 5.6 s of `svn status` alone).
+   * SVN cannot address a node below an unversioned directory and says so with W155010; such a node
+   * is read on its own, which finds that directory.
+   */
+  private async statusOf(
+    detection: FileChangesVcsDetection,
+    only: readonly FileChangesReadTarget[],
+    targets: readonly string[],
+  ): Promise<FileChangesVcsResult<FileChangesVcsStatus>> {
+    const entries = new Map<string, FileChangesVcsEntry>()
+    const externalRoots = new Set<string>()
+    const add = (value: FileChangesVcsStatus): void => {
+      for (const entry of value.entries) if (!entries.has(PathCompare.normalized(entry.absolutePath))) entries.set(PathCompare.normalized(entry.absolutePath), entry)
+      for (const root of value.externalRoots) externalRoots.add(root)
+    }
+    for (const recursive of [false, true]) {
+      const group = only.filter((target) => target.recursive === recursive)
+      for (let offset = 0; offset < group.length; offset += 64) {
+        const batch = group.slice(offset, offset + 64)
+        const outcome = await this.runner.run(detection.cwd, ['status', '--xml', '--non-interactive', '--depth', recursive ? 'infinity' : 'empty',
+          '--', ...batch.map((target) => `${target.path}@`)])
+        if (!FileChangesVcsSvn.succeeded(outcome)) return { ok: false, detail: this.detailOf(outcome) }
+        try {
+          const { nested, ...value } = await this.parseStatus(detection, outcome.stdout, FileChangesReach.of(targets))
+          const read = nested.length === 0 ? { ok: true as const, value } : await this.withNested(detection, value, nested, targets)
+          if (!read.ok) return read
+          add(read.value)
+        }
+        catch (error) { return { ok: false, detail: ErrorText.of(error) } }
+        const unaddressable = new Set([...outcome.stderr.matchAll(/W155010: The node '([^']+)' was not found/g)]
+          .map((match) => PathCompare.comparable(resolve(detection.cwd, match[1]!))))
+        for (const target of batch) {
+          if (!unaddressable.has(PathCompare.comparable(resolve(detection.cwd, target.path)))) continue
+          const read = await this.status(detection, target.path, targets)
+          if (!read.ok) return read
+          add(read.value)
+        }
+      }
+    }
+    return { ok: true, value: { entries: [...entries.values()], externalRoots: [...externalRoots] } }
   }
 
   async history(
@@ -272,18 +319,20 @@ export class FileChangesVcsSvn extends FileChangesVcsBase implements FileChanges
   ): Promise<FileChangesVcsStatus & { nested: { path: string; external: boolean }[] }> {
     const document = this.parser.parse(xml) as XmlNode
     const status = FileChangesVcsSvn.objectOf(document.status)
-    const entries: XmlNode[] = []
+    const entries: { entry: XmlNode; targetBase: string }[] = []
     const walked = new Set<string>()
     for (const target of FileChangesVcsSvn.arrayOf(status.target)) {
       const targetNode = FileChangesVcsSvn.objectOf(target)
-      walked.add(PathCompare.comparable(resolve(detection.cwd, String(targetNode['@_path'] ?? '.'))))
-      entries.push(...FileChangesVcsSvn.arrayOf(targetNode.entry).map(FileChangesVcsSvn.objectOf))
+      const targetBase = resolve(detection.cwd, String(targetNode['@_path'] ?? '.'))
+      walked.add(PathCompare.comparable(targetBase))
+      for (const entry of FileChangesVcsSvn.arrayOf(targetNode.entry))
+        entries.push({ entry: FileChangesVcsSvn.objectOf(entry), targetBase })
     }
     const parsed: FileChangesVcsEntry[] = []
     const externalRoots = new Set<string>()
     const nested: { path: string; external: boolean }[] = []
     const propertied = new Set<string>()
-    for (const entry of entries) {
+    for (const { entry, targetBase } of entries) {
       const wcStatus = FileChangesVcsSvn.objectOf(entry['wc-status'])
       const item = String(wcStatus['@_item'] ?? '')
       const props = String(wcStatus['@_props'] ?? 'none')
@@ -307,7 +356,9 @@ export class FileChangesVcsSvn extends FileChangesVcsBase implements FileChanges
         nested.push({ path: absolutePath, external: false })
         continue
       }
-      const movedFrom = wcStatus['@_moved-from'] === undefined ? null : resolve(detection.cwd, String(wcStatus['@_moved-from']))
+      const movedFrom = wcStatus['@_moved-from'] === undefined
+        ? null
+        : FileChangesVcsSvn.resolveMovedPath(detection.cwd, targetBase, String(wcStatus['@_moved-from']))
       parsed.push({
         absolutePath,
         repositoryPath: FileChangesVcsSvn.repositoryPath(relative(detection.root, absolutePath)),
@@ -412,6 +463,16 @@ export class FileChangesVcsSvn extends FileChangesVcsBase implements FileChanges
       .filter((name) => before.get(name) !== after.get(name))
       .map((name) => ({ name, before: shown(before.get(name)), after: shown(after.get(name)) }))
     return { changes, detail: cut ? `Values longer than ${max} characters are cut.` : null }
+  }
+
+  /**
+   * SVN writes `moved-from` relative to `targetBase` (`..\...`) when the source lies outside that
+   * `<target>`, and with the target's own prefix (absolute for an absolute target, or cwd-relative
+   * for `.` or a relative target) when it lies inside. Resolving against `detection.cwd` alone
+   * turned narrowed file targets (`..\..\a\b`) into paths outside the scope root (Jamat#161).
+   */
+  private static resolveMovedPath(cwd: string, targetBase: string, raw: string): string {
+    return raw === '..' || /^\.\.[\\/]/.test(raw) ? resolve(targetBase, raw) : resolve(cwd, raw)
   }
 
   /** A node the working copy still holds properties of; a deleted, missing or unversioned one has none to read. */

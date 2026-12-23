@@ -2,7 +2,7 @@ import type { ServiceCaller, ServiceCallerGoneReason } from "../../../lib-orches
 import type { MessagePortMain, UtilityProcess } from "electron"
 import type { PerfBuild, PerfEvent } from "../../../lib-orchestrator/perfMonitor/perfRecord.types"
 import { ProcessHeartbeat } from "./processHeartbeat"
-import type { ChildProcessKind, ProcessCallMessage, ProcessIdentity, ProcessMessage, ProcessPowerMessage, ProcessStoppedMessage } from "../../../lib-orchestrator/shared/processWire.types"
+import type { ChildProcessKind, GatewayLockHolder, ProcessCallMessage, ProcessIdentity, ProcessMessage, ProcessPowerMessage, ProcessStoppedMessage } from "../../../lib-orchestrator/shared/processWire.types"
 import type { HostConnectionSnapshot } from "../../../lib-orchestrator/hostClient/hostConnection"
 
 export type SupervisedChild = Pick<UtilityProcess, "on" | "postMessage" | "kill">
@@ -16,7 +16,7 @@ interface ChildState {
   receipt: ProcessStoppedMessage | null
   stopped: Promise<void>
   acknowledge: () => void
-  resolve: () => void
+  resolve: (held: GatewayLockHolder | null) => void
   reject: (error: Error) => void
   finished: Promise<void>
   finish: () => void
@@ -24,6 +24,9 @@ interface ChildState {
   timer: ReturnType<typeof setInterval> | null
   startup: ReturnType<typeof setTimeout>
 }
+
+/** The person kept the held lock: the client quits without a second dialog. */
+export class StartupDeclined extends Error {}
 
 export class ChildProcessSupervisor
 {
@@ -37,6 +40,7 @@ export class ChildProcessSupervisor
   private readonly onMessage: (kind: ChildProcessKind, message: ProcessCallMessage | { type: "host-connection"; value: HostConnectionSnapshot }) => void
   private readonly onHeartbeat: (kind: ChildProcessKind) => void
   private readonly onClosed: (kind: ChildProcessKind) => void
+  private readonly onLockHeld: (holder: GatewayLockHolder) => Promise<boolean>
   private readonly report: (message: string) => void
   private readonly children: Map<ChildProcessKind, ChildState>
   private quitting: boolean
@@ -45,6 +49,7 @@ export class ChildProcessSupervisor
     identity: ProcessIdentity; smoke?: boolean; initialization?: ChildProcessSupervisor["initialization"]; record: (event: PerfEvent) => void; onExit: (kind: ChildProcessKind) => void;
     onMessage: ChildProcessSupervisor["onMessage"]; onHeartbeat: (kind: ChildProcessKind) => void;
     onClosed: (kind: ChildProcessKind) => void;
+    onLockHeld: ChildProcessSupervisor["onLockHeld"];
     report: (message: string) => void })
     {
     this.initialization = deps.initialization
@@ -57,6 +62,7 @@ export class ChildProcessSupervisor
     this.onMessage = deps.onMessage
     this.onHeartbeat = deps.onHeartbeat
     this.onClosed = deps.onClosed
+    this.onLockHeld = deps.onLockHeld
     this.report = deps.report
     this.children = new Map()
     this.quitting = false
@@ -66,95 +72,21 @@ export class ChildProcessSupervisor
   {
     if (this.quitting) throw new Error("Client is quitting")
     if (this.children.has(kind)) throw new Error(`${kind} already started`)
+    const released: string[] = []
     try
     {
-      await new Promise<void>((resolve, reject) =>
+      for (;;)
       {
-        const child = this.fork(kind)
-        let finish!: () => void
-        const finished = new Promise<void>(done => { finish = done })
-        let acknowledge!: () => void
-        const stopped = new Promise<void>(done => { acknowledge = done })
-        const state: ChildState = { child, ready: false, exited: false, failed: false, stopping: null, stopRequested: false, receipt: null, stopped, acknowledge, resolve, reject, finish, finished,
-          heartbeat: new ProcessHeartbeat(kind, this.record), timer: null,
-          startup: setTimeout(() => reject(new Error(`${kind} startup timed out`)), 20_000) }
-        this.children.set(kind, state)
-        let hello = false
-        child.on("message", (message: ProcessMessage) =>
-        {
-          try
-          {
-            switch (message.type)
-            {
-              case "hello":
-                if (hello || message.process !== kind || message.build.inputHash !== this.build.inputHash)
-                  throw new Error(`${kind} build identity mismatch`)
-                hello = true
-                if (!this.quitting)
-                {
-                  const value = this.initialization?.(kind) ?? { message: { type: "initialize" as const, identity: this.identity, ...(this.smoke ? { smoke: true } : {}) } }
-                  child.postMessage(value.message, value.ports)
-                }
-                return
-              case "ready":
-                if (!hello || state.ready || this.quitting) throw new Error(`${kind} unexpected ready`)
-                state.ready = true
-                clearTimeout(state.startup)
-                state.timer = setInterval(() =>
-                {
-                  try { child.postMessage({ type: "heartbeat", seq: state.heartbeat.send() } satisfies ProcessMessage) }
-                  catch (error) { this.fail(kind, state, error) }
-                }, 1_000)
-                state.resolve()
-                return
-              case "heartbeat-reply":
-                if (state.heartbeat.reply(message.seq)) this.onHeartbeat(kind)
-                return
-              case "call": case "pending": case "reply": case "received": case "cancel": case "event": case "host-connection":
-                if (!hello) throw new Error(`${kind} message before hello`)
-                this.onMessage(kind, message)
-                return
-              case "startup-error": throw new Error(`${kind}: ${message.error}`)
-              case "stopped":
-                if (!state.stopRequested || message.process !== kind || state.receipt) throw new Error(kind + " unexpected stopped receipt")
-                if (message.process === "orchestrator")
-                {
-                  if (typeof message.recordsSettled !== "boolean") throw new Error("Invalid records settlement receipt")
-                  if (!message.recordsSettled) this.report("Orchestrator stopped without confirmed records settlement")
-                }
-                else if (message.process === "gateway")
-                {
-                  switch (message.leaseRelease)
-                  {
-                    case "released": case "not-held": break
-                    case "failed": this.report("Gateway stopped without confirmed Host lease release"); break
-                    default: throw new Error("Invalid lease release receipt")
-                  }
-                }
-                else throw new Error("Unknown stopped process")
-                state.receipt = message
-                state.acknowledge()
-                return
-              case "power": case "initialize": case "heartbeat": case "alive": case "stop": case "window-port": case "window-close": case "window-accepting": case "orchestrator-port":
-                throw new Error(`Unexpected child message: ${message.type}`)
-              default: throw new Error(`Unknown child message: ${(message as { type: string }).type}`)
-            }
-          }
-          catch (error)
-          {
-            this.fail(kind, state, error)
-          }
-        })
-        child.on("exit", () =>
-        {
-          state.exited = true
-          clearTimeout(state.startup)
-          if (state.timer) clearInterval(state.timer)
-          state.finish()
-          this.fail(kind, state, new Error(`${kind} exited`))
-        })
-        child.on("error", () => this.fail(kind, state, new Error(`${kind} process failed`)))
-      })
+        const held = await this.launch(kind, released)
+        if (held === null) return
+        // The refused child must be gone before the next one starts under the same kind.
+        await this.children.get(kind)!.finished
+        this.children.delete(kind)
+        if (this.quitting) throw new Error(`${kind} startup cancelled`)
+        if (!await this.onLockHeld(held)) throw new StartupDeclined(`${kind}: the lock was not released`)
+        if (this.quitting) throw new Error(`${kind} startup cancelled`)
+        released.push(held.token)
+      }
     }
     catch (error)
     {
@@ -162,6 +94,105 @@ export class ChildProcessSupervisor
       await this.stopAll()
       throw error
     }
+  }
+
+  /** Null once the child is ready; the holder when it stopped because another process holds its lock. */
+  private launch(kind: ChildProcessKind, released: readonly string[]): Promise<GatewayLockHolder | null>
+  {
+    return new Promise((resolve, reject) =>
+    {
+      const child = this.fork(kind)
+      let finish!: () => void
+      const finished = new Promise<void>(done => { finish = done })
+      let acknowledge!: () => void
+      const stopped = new Promise<void>(done => { acknowledge = done })
+      const state: ChildState = { child, ready: false, exited: false, failed: false, stopping: null, stopRequested: false, receipt: null, stopped, acknowledge, resolve, reject, finish, finished,
+        heartbeat: new ProcessHeartbeat(kind, this.record), timer: null,
+        startup: setTimeout(() => reject(new Error(`${kind} startup timed out`)), 20_000) }
+      this.children.set(kind, state)
+      let hello = false
+      child.on("message", (message: ProcessMessage) =>
+      {
+        try
+        {
+          switch (message.type)
+          {
+            case "hello":
+              if (hello || message.process !== kind || message.build.inputHash !== this.build.inputHash)
+                throw new Error(`${kind} build identity mismatch`)
+              hello = true
+              if (!this.quitting)
+              {
+                const value = this.initialization?.(kind) ?? { message: { type: "initialize" as const, identity: this.identity, ...(this.smoke ? { smoke: true } : {}) } }
+                child.postMessage(released.length > 0 ? { ...value.message, releasedLocks: [...released] } : value.message, value.ports)
+              }
+              return
+            case "ready":
+              if (!hello || state.ready || this.quitting) throw new Error(`${kind} unexpected ready`)
+              state.ready = true
+              clearTimeout(state.startup)
+              state.timer = setInterval(() =>
+              {
+                try { child.postMessage({ type: "heartbeat", seq: state.heartbeat.send() } satisfies ProcessMessage) }
+                catch (error) { this.fail(kind, state, error) }
+              }, 1_000)
+              state.resolve(null)
+              return
+            case "heartbeat-reply":
+              if (state.heartbeat.reply(message.seq)) this.onHeartbeat(kind)
+              return
+            case "call": case "pending": case "reply": case "received": case "cancel": case "event": case "host-connection":
+              if (!hello) throw new Error(`${kind} message before hello`)
+              this.onMessage(kind, message)
+              return
+            case "startup-error":
+              if (!message.lockHeld || state.ready || this.quitting) throw new Error(`${kind}: ${message.error}`)
+              // A refused start is not a lost child: its exit must not close the channels of the next one.
+              state.failed = true
+              clearTimeout(state.startup)
+              state.resolve(message.lockHeld)
+              void this.stop(kind)
+              return
+            case "stopped":
+              if (!state.stopRequested || message.process !== kind || state.receipt) throw new Error(kind + " unexpected stopped receipt")
+              if (message.process === "orchestrator")
+              {
+                if (typeof message.recordsSettled !== "boolean") throw new Error("Invalid records settlement receipt")
+                if (!message.recordsSettled) this.report("Orchestrator stopped without confirmed records settlement")
+              }
+              else if (message.process === "gateway")
+              {
+                switch (message.leaseRelease)
+                {
+                  case "released": case "not-held": break
+                  case "failed": this.report("Gateway stopped without confirmed Host lease release"); break
+                  default: throw new Error("Invalid lease release receipt")
+                }
+              }
+              else throw new Error("Unknown stopped process")
+              state.receipt = message
+              state.acknowledge()
+              return
+            case "power": case "initialize": case "heartbeat": case "alive": case "stop": case "window-port": case "window-close": case "window-accepting": case "orchestrator-port":
+              throw new Error(`Unexpected child message: ${message.type}`)
+            default: throw new Error(`Unknown child message: ${(message as { type: string }).type}`)
+          }
+        }
+        catch (error)
+        {
+          this.fail(kind, state, error)
+        }
+      })
+      child.on("exit", () =>
+      {
+        state.exited = true
+        clearTimeout(state.startup)
+        if (state.timer) clearInterval(state.timer)
+        state.finish()
+        this.fail(kind, state, new Error(`${kind} exited`))
+      })
+      child.on("error", () => this.fail(kind, state, new Error(`${kind} process failed`)))
+    })
   }
 
   power(message: ProcessPowerMessage): void

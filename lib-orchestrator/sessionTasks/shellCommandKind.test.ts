@@ -50,12 +50,16 @@ describe('lib-orchestrator/sessionTasks/shellCommandKind', () => {
     'vite build',
     'vite build > build.log',
     'echo "pnpm dev"',
+    'tail -n 50 app.log',
+    'tail app.log',
+    'Get-Content app.log -Tail 20',
+    'echo "tail -f app.log"',
   ])('classifies ordinary command as command: %s', (command) => {
     expect(ShellCommandKind.of(command)).toBe('command')
   })
 
   it.each([
-    'mkdir -p .aidocs/temp/2026-12-08-run && pnpm run dev > .aidocs/temp/2026-12-08-run/dev.log 2>&1',
+    'mkdir -p .tmp/2026-12-08-run && pnpm run dev > .tmp/2026-12-08-run/dev.log 2>&1',
     'pnpm dev',
     'pnpm --filter web dev',
     'pnpm -C app-client-ui run dev:web',
@@ -71,7 +75,17 @@ describe('lib-orchestrator/sessionTasks/shellCommandKind', () => {
     'electron-vite dev',
     'bash -c "cd app && pnpm dev"',
     'cmd /c "pnpm run dev"',
-  ])('classifies a dev instance as server: %s', (command) => {
+    'tail -f app.log',
+    'tail -F app.log',
+    'tail -n 50 -f app.log',
+    'tail -fn 50 app.log',
+    'tail --follow=name app.log',
+    'bash -c "tail -f app.log"',
+    'Get-Content app.log -Wait',
+    'Get-Content -Path app.log -Tail 20 -Wait',
+    'gc app.log -Wait',
+    'pwsh -Command "Get-Content app.log -Wait"',
+  ])('classifies a dev instance or streaming watcher as server: %s', (command) => {
     expect(ShellCommandKind.of(command)).toBe('server')
   })
 

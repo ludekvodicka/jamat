@@ -82,7 +82,7 @@ export class WorktreeVocabulary {
     'stop-agent', 'open-in-vscode', 'resolve-with-agent', 'open-merger', 'solve-with-agent',
     'agree-setup', 'cancel-setup', 'update-main', 'later', 'remove-row', 'back-to-work',
     'confirm-stopped', 'stop-run', 'remove-run', 'confirm-busy', 'resume-worker',
-    'commit-close', 'commit-continue', 'close-session', 'cancel-finish', 'check-finish',
+    'commit-close', 'commit-continue', 'commit-explicit', 'close-session', 'cancel-finish', 'check-finish',
     'continue-main', 'start-linked-session',
   ])
 

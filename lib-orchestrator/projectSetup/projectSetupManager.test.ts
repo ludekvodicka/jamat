@@ -11,6 +11,9 @@ import { WorktreeConfig } from './worktreeConfig'
 
 describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
   const pnpmInstall = SetupFamilies.pnpmInstallCommandConst
+  const pnpmInstallWithoutLockfile = SetupFamilies.pnpmInstallWithoutLockfileCommandConst
+  const withDeps = JSON.stringify({ dependencies: { zod: '^3.24.0' } })
+  const bareEsm = JSON.stringify({ private: true, type: 'module' })
   const created: string[] = []
 
   afterEach(() => {
@@ -93,7 +96,7 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
   })
 
   it('composes one step per family, in the order the detectors are held in', async () => {
-    const root = repository({ 'package.json': '{}', 'pyproject.toml': '[tool.uv]\n' })
+    const root = repository({ 'package.json': withDeps, 'pyproject.toml': '[tool.uv]\n' })
     expect(await resolved(harness().manager, root, root)).toEqual({
       kind: 'setup',
       variables: {},
@@ -118,7 +121,7 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
   })
 
   it('gives a project below the root its repository-relative directory', async () => {
-    const root = repository({ 'apps/web/package.json': '{}' })
+    const root = repository({ 'apps/web/package.json': withDeps })
     expect(await resolved(harness().manager, join(root, 'apps', 'web'), root)).toEqual({
       kind: 'setup',
       variables: {},
@@ -263,17 +266,51 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
       })
     })
 
-    // worker-agent: the setup ran `npm install` in components/ and published its empty lockfile (r288).
-    it('installs a member that names no tool with the tool of the other members', async () => {
-      const root = group({ AppDevelopmentUi: { 'package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1' }), 'pnpm-lock.yaml': '' },
-        components: { 'package.json': JSON.stringify({ private: true, type: 'module' }) } })
+    // Bare ESM marker folders (components/, plugins/) install nothing: neither a failing
+    // `pnpm install --frozen-lockfile` nor an `npm install` that writes package-lock.json (worker-agent r288).
+    it('skips bare ESM marker folders alongside lockfile-bearing pnpm apps in a product group', async () => {
+      const pnpmWorkspaceApp = {
+        'package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1', dependencies: { next: '16.0.0' } }),
+        'pnpm-lock.yaml': "lockfileVersion: '9.0'\n",
+        'pnpm-workspace.yaml': 'packages:\n  - .\n',
+      }
+      const root = group({
+        AppAiWorkerUi: pnpmWorkspaceApp,
+        AppDevelopmentUi: pnpmWorkspaceApp,
+        SrvAgentChatBot: pnpmWorkspaceApp,
+        WebAgentChatFrontend: pnpmWorkspaceApp,
+        components: { 'package.json': bareEsm },
+        plugins: { 'package.json': bareEsm },
+        docs: { 'readme.md': '# docs\n' },
+      })
+      expect(await resolved(harness().manager, root, root)).toEqual({
+        kind: 'setup',
+        variables: {},
+        origin: 'machine',
+        steps: [
+          { command: pnpmInstall, cwd: 'AppAiWorkerUi' },
+          { command: pnpmInstall, cwd: 'AppDevelopmentUi' },
+          { command: pnpmInstall, cwd: 'SrvAgentChatBot' },
+          { command: pnpmInstall, cwd: 'WebAgentChatFrontend' },
+        ],
+      })
+    })
+
+    it('drops --frozen-lockfile for lockfile-less pnpm members with dependencies while keeping it on lockfile-bearing apps', async () => {
+      const root = group({
+        AppDevelopmentUi: { 'package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1' }), 'pnpm-lock.yaml': '' },
+        DeclaredNoLock: { 'package.json': JSON.stringify({ packageManager: 'pnpm@12.8.1', dependencies: { zod: '^3' } }) },
+        InheritedNoLock: { 'package.json': withDeps },
+        components: { 'package.json': bareEsm },
+      })
       expect(await resolved(harness().manager, root, root)).toEqual({
         kind: 'setup',
         variables: {},
         origin: 'machine',
         steps: [
           { command: pnpmInstall, cwd: 'AppDevelopmentUi' },
-          { command: pnpmInstall, cwd: 'components' },
+          { command: pnpmInstallWithoutLockfile, cwd: 'DeclaredNoLock' },
+          { command: pnpmInstallWithoutLockfile, cwd: 'InheritedNoLock' },
         ],
       })
     })
@@ -285,14 +322,24 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
     })
 
     it('installs a workspace two members share once, from its root', async () => {
-      const root = group({ A: { 'package.json': '{}' }, B: { 'package.json': '{}' } }, {
+      const locked = group({ A: { 'package.json': '{}' }, B: { 'package.json': '{}' } }, {
+        'pnpm-workspace.yaml': 'packages:\n  - A\n  - B\n',
+        'pnpm-lock.yaml': '',
+      })
+      const unlocked = group({ A: { 'package.json': '{}' }, B: { 'package.json': '{}' } }, {
         'pnpm-workspace.yaml': 'packages:\n  - A\n  - B\n',
       })
-      expect(await resolved(harness().manager, root, root)).toEqual({
+      expect(await resolved(harness().manager, locked, locked)).toEqual({
         kind: 'setup',
         variables: {},
         origin: 'machine',
         steps: [{ command: pnpmInstall, cwd: '' }],
+      })
+      expect(await resolved(harness().manager, unlocked, unlocked)).toEqual({
+        kind: 'setup',
+        variables: {},
+        origin: 'machine',
+        steps: [{ command: pnpmInstallWithoutLockfile, cwd: '' }],
       })
     })
   })
@@ -309,7 +356,7 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
   })
 
   it.each(['', '{"kind":"collection"}'])('never installs sibling apps for a collection marker %j', async (marker) => {
-    const root = repository({ '.appgroup': marker, 'A/package.json': '{}', 'B/package.json': '{}' })
+    const root = repository({ '.appgroup': marker, 'A/package.json': withDeps, 'B/package.json': withDeps })
     const manager = harness().manager
     expect(await resolved(manager, root, root)).toMatchObject({ kind: 'none' })
     expect(await resolved(manager, join(root, 'A'), join(root, 'A')))
@@ -317,7 +364,7 @@ describe('lib-orchestrator/projectSetup/projectSetupManager', () => {
   })
 
   it('keeps a recorded member setup after migration and a recorded project setup after reclassification', async () => {
-    const root = repository({ '.appgroup': '{"kind":"collection"}', 'A/package.json': '{}' })
+    const root = repository({ '.appgroup': '{"kind":"collection"}', 'A/package.json': withDeps })
     const manager = harness().manager
     expect(await manager.resolve(root, root, await WorktreeConfig.read(root), 'members'))
       .toMatchObject({ steps: [{ command: 'npm install', cwd: 'A' }] })

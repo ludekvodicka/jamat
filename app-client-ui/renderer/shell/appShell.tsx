@@ -1086,6 +1086,8 @@ class AppShellComposition
         reportError: message => AppClientUiReport.error(message),
         check: () => window.appClient.agentCliUpdates.check(),
         install: id => window.appClient.agentCliUpdates.install(id),
+        restartableCount: agentId => SessionOperations.restartableOf(sessionsSnapshot.current().snapshot, agentId).length,
+        restartSessions: (agentId, label) => SessionOperations.restartAgentSessions(sessionsSnapshot, agentId, label),
       },
       activeTerminal,
       sessionModel,

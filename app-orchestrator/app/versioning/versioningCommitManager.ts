@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve } from 'node:path'
 
 import type { FileChangesFileAccessResult } from '../../../lib-orchestrator/fileChangesManager/fileChangesManager'
-import type { FileChangeEntry, FileChangesVcsDetection, FileChangesVcsId, FileChangesWorkingTreeSnapshot } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
+import type { FileChangeEntry, FileChangesReadTarget, FileChangesVcsDetection, FileChangesVcsId, FileChangesWorkingTreeSnapshot } from '../../../lib-orchestrator/fileChangesManager/fileChangesManagerApi.types'
 import type { VcsStatusView } from '../../../lib-orchestrator/fileChangesManager/vcsStatusView'
 import type { GitCommitManager } from '../../../lib-orchestrator/git/gitCommitManager'
 import type { SessionManager } from '../../../lib-orchestrator/sessionManager/sessionManager'
@@ -108,7 +108,7 @@ export type VersioningCommitProposeResult =
   | { ok: false; code: 'message-empty' | 'message-too-long' | 'no-working-copy' | 'message-edited' | 'message-prefix' | 'busy' | 'invalid-actions'
     detail: string }
 
-type TargetSets = { named: PathSet; subtrees: PathSet; checkedNamed: PathSet; checkedSubtrees: PathSet }
+type TargetSets = { named: PathSet; subtrees: PathSet; checkedNamed: PathSet; checkedSubtrees: PathSet; checkedMissingSubtrees: PathSet }
 
 export class VersioningCommitManager {
   private static readonly retentionMillisecondsConst = 86_400_000
@@ -576,8 +576,34 @@ export class VersioningCommitManager {
     const targets = draft.targets
     if (targets === undefined) return null
     const sets = VersioningCommitManager.targetSetsOf(targets)
-    return snapshot.entries.filter((entry) => sets.checkedNamed.has(entry.path) || sets.checkedSubtrees.hasAncestorOrSelf(entry.path))
+    return snapshot.entries.filter((entry) => sets.checkedNamed.has(entry.path) || sets.checkedSubtrees.hasAncestorOrSelf(entry.path)
+      || ((entry.status === 'deleted' || entry.status === 'missing') && sets.checkedMissingSubtrees.hasAncestorOrSelf(entry.path)))
       .map((entry) => entry.path)
+  }
+
+  /**
+   * The narrowed read of an SVN review that named its targets: only the checked nodes, so a review of
+   * one property of a group root no longer walks the whole working copy (60 to 100 s for
+   * a large working copy, and a refusal at `listingEntriesMax` for a larger one). `rest` says
+   * that the review also shows unchecked rows, which a full read adds later: those of a `checked: false`
+   * target and the subtree of a node-only directory (`allows`). Null
+   * when the review needs the full read at once: Git, a Finish, a plain scope, or a checked target
+   * inside a nested checkout or external, whose rows commit in their own group.
+   */
+  async narrowedRead(ownerId: string, draftId: string): Promise<{ only: FileChangesReadTarget[]; rest: boolean } | null> {
+    const draft = this.owned(ownerId, draftId)
+    if (draft === null || draft.dto.vcs !== 'svn' || draft.targets === undefined || this.deps.workflow?.owns?.(draft.dto.sessionId) === true) return null
+    const checked = draft.targets.filter((target) => target.checked !== false)
+    if (checked.length === 0) return null
+    for (const target of checked) {
+      let directory = target.directory ? target.path : dirname(target.path)
+      while (PathCompare.isInside(draft.dto.scopeRoot, directory) && PathCompare.comparable(directory) !== PathCompare.comparable(draft.dto.scopeRoot)) {
+        if (await lstat(join(directory, '.svn')).then((node) => node.isDirectory(), () => false)) return null
+        directory = dirname(directory)
+      }
+    }
+    return { only: checked.map((target) => ({ path: target.path, recursive: target.recursive || !target.directory })),
+      rest: draft.targets.some((target) => target.checked === false || (target.directory && !target.recursive)) }
   }
 
   discovery(): { revision: number; pending: readonly string[]; results: readonly string[] } {
@@ -1488,7 +1514,7 @@ export class VersioningCommitManager {
       .map((parent) => parent.path))
     for (const entry of snapshot.entries)
       if (entry.status === 'untracked' && selected.has(entry.fileId) && deletedDirectories.hasAncestorOrSelf(entry.path))
-        return { ok: false, code: 'invalid-target', detail: 'A selected path sits inside a directory this commit deletes; reload the list' }
+        return { ok: false, code: 'invalid-target', detail: `${entry.displayPath || entry.path}: sits inside a directory this commit deletes; reload the list` }
     const targets: CommitTarget[] = []
     if (selected.size > VersioningCommitLimits.targetsMaxConst)
       return { ok: false, code: 'invalid-target', detail: 'Too many commit targets including required parent directories' }
@@ -1498,27 +1524,53 @@ export class VersioningCommitManager {
       const entry = byId.get(id)
       const access = (review?.snapshot.snapshotId === snapshot.snapshotId ? review.files.get(id) : undefined)
         ?? this.deps.fileAccess(ownerId, snapshot.snapshotId, id)
-      if (entry === undefined || !access.ok || access.value.workingState === undefined
-        || !VersioningCommitManager.allows(draft, entry)
-        || access.value.sessionId !== draft.dto.sessionId || access.value.path !== entry.path
-        || !PathCompare.isInside(draft.dto.scopeRoot, entry.path)
-        || (entry.previousPath !== null && !PathCompare.isInside(draft.dto.scopeRoot, entry.previousPath))
-        || entry.status === 'conflicted' || entry.status === 'obstructed')
-        return { ok: false, code: 'invalid-target', detail: 'A selected target is invalid or conflicted; reload the list' }
+      const validated = VersioningCommitManager.validateTarget(draft, id, entry, access)
+      if (!validated.ok) return { ok: false, code: 'invalid-target', detail: validated.detail }
+      const { entry: validEntry, workingState } = validated
       const external = snapshot.externalRoots.filter((root) => PathCompare.comparable(root.path) !== PathCompare.comparable(draft.dto.scopeRoot)
-        && PathCompare.isInside(draft.dto.scopeRoot, root.path) && PathCompare.isInside(root.path, entry.path))
+        && PathCompare.isInside(draft.dto.scopeRoot, root.path) && PathCompare.isInside(root.path, validEntry.path))
         .sort((left, right) => right.path.length - left.path.length)[0]
       if (external !== undefined && (!includeExternals || draft.dto.vcs !== 'svn'))
         return { ok: false, code: 'external-target', detail: 'Commit this external separately' }
       const scopeRoot = external?.path ?? draft.dto.scopeRoot
       if (external !== undefined && (!external.fileIds.includes(id)
-        || (entry.previousPath !== null && !PathCompare.isInside(scopeRoot, entry.previousPath))))
+        || (validEntry.previousPath !== null && !PathCompare.isInside(scopeRoot, validEntry.previousPath))))
         return { ok: false, code: 'external-target', detail: 'A selected path crosses an external boundary; reload the list' }
-      if (!access.value.workingState.vcsEntry) continue
-      if (draft.dto.vcs === 'git' && entry.nodeKind === 'directory') continue
-      targets.push({ entry, modifiedAt: access.value.workingState.modifiedAt, fingerprint: access.value.workingState.fingerprint, scopeRoot })
+      if (!workingState.vcsEntry) continue
+      if (draft.dto.vcs === 'git' && validEntry.nodeKind === 'directory') continue
+      targets.push({ entry: validEntry, modifiedAt: workingState.modifiedAt, fingerprint: workingState.fingerprint, scopeRoot })
     }
     return targets.length === 0 ? { ok: false, code: 'no-targets', detail: 'Select at least one changed file' } : { ok: true, value: targets }
+  }
+
+  private static validateTarget(
+    draft: Draft,
+    id: string,
+    entry: FileChangeEntry | undefined,
+    access: FileChangesFileAccessResult,
+  ):
+    | { ok: true; entry: FileChangeEntry; workingState: NonNullable<Extract<FileChangesFileAccessResult, { ok: true }>['value']['workingState']> }
+    | { ok: false; detail: string } {
+    if (entry === undefined)
+      return { ok: false, detail: `Selected target ${id} is missing from the displayed file list; reload the list` }
+    const label = entry.displayPath || entry.path
+    if (!access.ok)
+      return { ok: false, detail: `${label}: ${access.detail} (${access.code}); reload the list` }
+    if (access.value.workingState === undefined)
+      return { ok: false, detail: `${label}: working-tree state is missing from the snapshot; reload the list` }
+    if (!VersioningCommitManager.allows(draft, entry))
+      return { ok: false, detail: `${label}: outside the requested commit selection; reload the list` }
+    if (access.value.sessionId !== draft.dto.sessionId)
+      return { ok: false, detail: `${label}: file snapshot belongs to another session; reload the list` }
+    if (access.value.path !== entry.path)
+      return { ok: false, detail: `${label}: snapshot path ${access.value.path} does not match displayed path ${entry.path}; reload the list` }
+    if (!PathCompare.isInside(draft.dto.scopeRoot, entry.path))
+      return { ok: false, detail: `${label}: path is outside commit scope ${draft.dto.scopeRoot}; reload the list` }
+    if (entry.previousPath !== null && !PathCompare.isInside(draft.dto.scopeRoot, entry.previousPath))
+      return { ok: false, detail: `${label}: previous path ${entry.previousPath} is outside commit scope ${draft.dto.scopeRoot}` }
+    if (entry.status === 'conflicted' || entry.status === 'obstructed')
+      return { ok: false, detail: `${label}: status is ${entry.status}; resolve it and reload the list` }
+    return { ok: true, entry, workingState: access.value.workingState }
   }
 
   /**
@@ -1597,6 +1649,7 @@ export class VersioningCommitManager {
     if (draft.targets === undefined) return true
     const sets = VersioningCommitManager.targetSetsOf(draft.targets)
     return sets.named.has(entry.path) || sets.subtrees.hasAncestorOrSelf(entry.path)
+      || ((entry.status === 'deleted' || entry.status === 'missing') && sets.named.hasAncestorOrSelf(entry.path))
       || (entry.nodeKind === 'directory' && (entry.status === 'added' || entry.status === 'untracked')
         && sets.named.hasDescendantOrSelf(entry.path))
   }
@@ -1614,6 +1667,7 @@ export class VersioningCommitManager {
         subtrees: new PathSet(targets.filter((target) => target.directory).map((target) => target.path)),
         checkedNamed: new PathSet(checked.map((target) => target.path)),
         checkedSubtrees: new PathSet(checked.filter((target) => target.recursive).map((target) => target.path)),
+        checkedMissingSubtrees: new PathSet(checked.filter((target) => !target.directory).map((target) => target.path)),
       }
       VersioningCommitManager.targetSetsConst.set(targets, sets)
     }
@@ -1640,9 +1694,14 @@ export class VersioningCommitManager {
     catch (error) { return { ok: false, detail: `SVN update failed: ${ErrorText.of(error)}`, wrote: true } }
   }
 
-  /** The error lines of an out-of-date failure: the same lines twice mean SVN named the same nodes again. */
+  /**
+   * The error lines of an out-of-date failure: the same lines twice mean SVN named the same nodes again.
+   * Over HTTP the lines carry the transaction URL (`!svn/txr/685-rt/...`), new on every attempt; kept,
+   * no failure ever repeated and the retry ran without end (CVUT HW, 2026-12-21).
+   */
   private static outOfDateKey(failure: string): string {
-    return failure.split(/\r?\n/).filter((line) => /\bE\d{6}:/.test(line)).map((line) => line.trim()).sort().join('\n')
+    return failure.split(/\r?\n/).filter((line) => /\bE\d{6}:/.test(line))
+      .map((line) => line.trim().replace(/!svn\/(txr|txn)\/[^/\s']+/g, '!svn/$1/*')).sort().join('\n')
   }
 
   private failed(draft: Draft, detail: string, reloadRequired = false): Extract<VersioningCommitRunResult, { ok: false }> {

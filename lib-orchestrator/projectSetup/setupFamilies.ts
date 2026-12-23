@@ -6,6 +6,8 @@ export interface SetupFamilyTool {
   /** What decides it, in the words the overview prints. */
   marker: string
   command: string
+  /** Fallback command when the tool is selected without its lockfile at the install directory. */
+  commandWithoutLockfile?: string
 }
 
 export interface SetupFamily {
@@ -50,13 +52,20 @@ export class SetupFamilies {
    * every declared pnpm workspace root without drifting lockfiles (WS-CRT-02 / M4-16).
    */
   static readonly pnpmInstallCommandConst = 'pnpm install --frozen-lockfile --config.confirm-modules-purge=false'
+  /** Used when `node-pnpm` is chosen without `pnpm-lock.yaml`, avoiding `ERR_PNPM_NO_LOCKFILE`. */
+  static readonly pnpmInstallWithoutLockfileCommandConst = 'pnpm install --config.confirm-modules-purge=false'
 
   static readonly catalogConst: readonly SetupFamily[] = [
     {
       familyId: 'node',
       title: 'node',
       tools: [
-        { toolId: 'node-pnpm', marker: 'pnpm-lock.yaml', command: SetupFamilies.pnpmInstallCommandConst },
+        {
+          toolId: 'node-pnpm',
+          marker: 'pnpm-lock.yaml',
+          command: SetupFamilies.pnpmInstallCommandConst,
+          commandWithoutLockfile: SetupFamilies.pnpmInstallWithoutLockfileCommandConst,
+        },
         { toolId: 'node-npm', marker: 'package-lock.json', command: 'npm install' },
         { toolId: 'node-yarn', marker: 'yarn.lock', command: 'yarn install' },
       ],
@@ -90,14 +99,17 @@ export class SetupFamilies {
   }
 
   /**
-   * The command a tool runs here: its catalog entry. No setting moves a command, so one worktree's
+   * The command a tool runs here: its catalog entry, or its unlocked fallback when the detector
+   * reports no lockfile at the install directory. No setting moves a command, so one worktree's
    * install line stays the same whatever this machine is switched to later.
    */
-  static commandOf(toolId: SetupToolId): string {
+  static commandOf(toolId: SetupToolId, options?: { lockfile?: boolean }): string {
     const tool = SetupFamilies.catalogConst
       .flatMap((family) => family.tools)
       .find((candidate) => candidate.toolId === toolId)
     if (tool === undefined) throw new Error(`Unknown setup tool: ${JSON.stringify(toolId)}`)
+    if (options?.lockfile === false && tool.commandWithoutLockfile !== undefined)
+      return tool.commandWithoutLockfile
     return tool.command
   }
 

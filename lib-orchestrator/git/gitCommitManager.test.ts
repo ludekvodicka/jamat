@@ -12,7 +12,7 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
   const roots: string[] = []
   afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
 
-  async function fixture(untracked: readonly string[] = [], stagedDeleted: readonly string[] = []) {
+  async function fixture(untracked: readonly string[] = [], stagedDeleted: readonly string[] = [], stagedAdded: readonly string[] = []) {
     const root = await mkdtemp(join(tmpdir(), 'jamat-git-commit-test-'))
     roots.push(root)
     await mkdir(join(root, '.git'))
@@ -29,7 +29,7 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
       }
       const stdout = args.includes('--show-toplevel') ? root
         : args[0] === 'ls-files' ? untracked.map((path) => `${path}\0`).join('')
-        : args[0] === 'diff' ? stagedDeleted.map((path) => `${path}\0`).join('')
+        : args[0] === 'diff' ? [...stagedAdded.map((path) => `A\0${path}\0`), ...stagedDeleted.map((path) => `D\0${path}\0`)].join('')
         : args[0] === 'rev-parse' && args.includes('HEAD') ? 'hash\n' : 'committed\n'
       return { code: 0, failure: null, stderr: '', stdout }
     } }
@@ -37,7 +37,7 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
   }
 
   const listUntracked = ['ls-files', '-z', '--others', '--exclude-standard', '--full-name']
-  const listStagedDeleted = ['diff', '--cached', '--no-renames', '--diff-filter=D', '--name-only', '-z']
+  const listStagedDeleted = ['diff', '--cached', '--no-renames', '--diff-filter=AD', '--name-status', '-z']
 
   it('commits tracked selected paths through a message file without staging them first', async () => {
     const { root, calls, pathspecs, manager } = await fixture()
@@ -249,5 +249,30 @@ describe('lib-orchestrator/git/gitCommitManager', () => {
     } })
     expect(await manager.commit(root, [join(root, 'kept.md'), join(root, 'other.txt')], 'message.txt'))
       .toEqual({ ok: false, code: 'git-failed', detail: 'Committed hash, but failed to update the Git index: fatal: index.lock exists' })
+  })
+
+  it('removes absent staged deletions with rm --cached and splits tracked, untracked and staged-added paths in the temporary index', async () => {
+    const { root, calls, pathspecs, manager } = await fixture(['new.txt'], ['kept.md', 'absent.md'], ['forced.md'])
+    await writeFile(join(root, 'kept.md'), 'still on disk\n')
+    const selected = ['kept.md', 'absent.md', 'tracked.txt', 'new.txt', 'forced.md'].map((name) => join(root, name))
+    expect(await manager.commit(root, selected, 'message.txt', undefined, { keptLocalDeletions: [join(root, 'kept.md')] }))
+      .toEqual({ ok: true, value: { hash: 'hash', output: 'committed\n' } })
+    expect(calls.slice(3).map((args) => args.slice(0, 3))).toEqual([
+      ['read-tree', 'HEAD'],
+      ['rm', '--cached', '--quiet'],
+      ['add', '-u', expect.stringContaining('--pathspec-from-file=')],
+      ['add', '-A', expect.stringContaining('--pathspec-from-file=')],
+      ['add', '-f', '-A'],
+      ['commit', '-F', 'message.txt'],
+      ['rev-parse', '--verify', 'HEAD'],
+      ['reset', '--quiet', 'HEAD'],
+    ])
+    expect(pathspecs.map((item) => item.content)).toEqual([
+      ':(literal)kept.md\0:(literal)absent.md\0',
+      ':(literal)tracked.txt\0',
+      ':(literal)new.txt\0',
+      ':(literal)forced.md\0',
+      ':(literal)tracked.txt\0:(literal)new.txt\0:(literal)forced.md\0',
+    ])
   })
 })

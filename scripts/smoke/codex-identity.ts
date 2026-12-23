@@ -14,7 +14,7 @@ import { SessionRecordsArchive } from '../../lib-orchestrator/sessionManager/rec
 import { SmokeRun } from './smokeHarness'
 
 const root = join(import.meta.dirname, '../..')
-const scratch = join(root, `.aidocs/temp/${new Date().toISOString().slice(0, 10)}-codex-identity`, randomUUID())
+const scratch = join(root, `.tmp/${new Date().toISOString().slice(0, 10)}-codex-identity`, randomUUID())
 const home = join(scratch, 'codex-home')
 const cwd = join(scratch, 'workspace')
 const configDir = join(scratch, 'controller')

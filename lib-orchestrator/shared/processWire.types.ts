@@ -8,6 +8,8 @@ import type { HostConnectionSnapshot } from '../hostClient/hostConnection'
 
 export type ChildProcessKind = 'gateway' | 'orchestrator'
 export interface ProcessIdentity { configIdentity: string; channel: RuntimeChannel; stateDirectory: string }
+/** The process that holds the gateway lock; its token names the one claim a person may release. */
+export interface GatewayLockHolder { pid: number; token: string }
 export type ProcessCallMessage =
   | { type: 'call'; id: number; target: string; method: string; args: unknown[] }
   | { type: 'pending'; id: number }
@@ -29,13 +31,13 @@ export type ProcessMessage =
   | { type: 'orchestrator-port' }
   | { type: 'host-connection'; value: HostConnectionSnapshot }
   | { type: 'hello'; build: PerfBuild; process: ChildProcessKind }
-  | { type: 'initialize'; identity: ProcessIdentity; smoke?: boolean; bootstrap?: OrchestratorBootstrap }
+  | { type: 'initialize'; identity: ProcessIdentity; smoke?: boolean; bootstrap?: OrchestratorBootstrap; releasedLocks?: string[] }
   | { type: 'ready' }
   | { type: 'heartbeat'; seq: number }
   | { type: 'heartbeat-reply'; seq: number }
   // Utility to window only: a background-throttled renderer cannot keep a heartbeat cadence.
   | { type: 'alive' }
-  | { type: 'startup-error'; error: string }
+  | { type: 'startup-error'; error: string; lockHeld?: GatewayLockHolder }
   | { type: 'stop' }
   | ProcessStoppedMessage
 

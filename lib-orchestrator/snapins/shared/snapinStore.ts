@@ -52,13 +52,18 @@ export class SnapinStore extends JsonDocumentStore<SnapinStateDocument> {
     this.directory = directory
     this.kind = kind
     this.now = deps.now
-    this.cached = this.emptyDocument()
+    this.cached = SnapinStore.frozen(this.emptyDocument())
     this.loading = null
     this.writes = Promise.resolve()
     this.failure = null
   }
 
-  get current(): SnapinStateDocument { return structuredClone(this.cached) }
+  /**
+   * The stored document itself, deep-frozen: a change through it throws. Copying it on every read
+   * cost 70 % of the orchestrator's CPU once finished attempts kept their reports (a 2.86 MB
+   * document, cloned about six times per attempt per tick); `update` hands its change a copy.
+   */
+  get current(): SnapinStateDocument { return this.cached }
   protected get subject(): string { return `Snap-in ${this.kind}` }
   protected get refusalConsequence(): string { return 'no snap-in passes will be admitted' }
   protected get readFailureConsequence(): string { return this.refusalConsequence }
@@ -83,7 +88,7 @@ export class SnapinStore extends JsonDocumentStore<SnapinStateDocument> {
       await this.read()
       if (!this.mayWrite()) return false
       try {
-        const changed = this.coerce(change(this.current)).document
+        const changed = this.coerce(change(structuredClone(this.cached))).document
         const predecessors = new Set(changed.attempts.filter((a) => a.phase === 'pending' && a.leaseHeld && a.leaseFrom).map((a) => a.leaseFrom))
         const ended = changed.attempts.filter((a) => a.phase === 'completed' || a.phase === 'ended')
           .sort((a, b) => (b.completedAt ?? b.endedAt ?? b.createdAt) - (a.completedAt ?? a.endedAt ?? a.createdAt))
@@ -92,7 +97,7 @@ export class SnapinStore extends JsonDocumentStore<SnapinStateDocument> {
           && this.now() - (a.completedAt ?? a.endedAt ?? a.createdAt) > 14 * 86_400_000).map((a) => a.attemptId))
         changed.attempts = changed.attempts.filter((a) => !expired.has(a.attemptId))
         if (!await this.writeDocument(changed)) return false
-        this.cached = changed
+        this.cached = SnapinStore.frozen(changed)
         for (const attemptId of expired) await this.removePass(attemptId)
         return true
       } catch (error) {
@@ -112,12 +117,20 @@ export class SnapinStore extends JsonDocumentStore<SnapinStateDocument> {
         if (ErrnoCode.of(error) === 'ENOENT') return
         throw error
       }
-      this.cached = this.coerce(JSON.parse(await readFile(this.file, 'utf8'))).document
+      this.cached = SnapinStore.frozen(this.coerce(JSON.parse(await readFile(this.file, 'utf8'))).document)
     } catch (error) {
       this.failure = ErrorText.of(error)
       this.latchRead()
       this.report(`${this.subject} is latched: ${this.failure}`)
     }
+  }
+
+  private static frozen<T>(value: T): T {
+    if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
+      Object.freeze(value)
+      for (const child of Object.values(value)) SnapinStore.frozen(child)
+    }
+    return value
   }
 
   private async removePass(attemptId: string): Promise<void> {

@@ -39,6 +39,22 @@ describe('lib-orchestrator/sessionManager/lifecycle/landedRows', () => {
     return { rows: new LandedRows({ svn, now: () => state.now }), log, state }
   }
 
+  it('closes a proven row by itself only when it leaves the person nothing to read or do', () => {
+    const proven = { mainCopy: ownerConst, behind: null, newest: ['r5'], provenAt: 2_000 }
+    const outcome = { result: 'committed' as const, revisions: ['r5'], main: 'none' as const, worktree: 'removed' as const, lines: [], at: 1 }
+    expect(LandedRows.closesItself(proven, undefined)).toBe(true)
+    expect(LandedRows.closesItself(proven, outcome)).toBe(true)
+    expect(LandedRows.closesItself({ ...proven, leftover: { path: 'App/.aidocs', removable: false } }, outcome)).toBe(true)
+
+    expect(LandedRows.closesItself({ ...proven, provenAt: undefined }, outcome)).toBe(false)
+    expect(LandedRows.closesItself({ ...proven, leftover: { path: 'App/.aidocs', removable: true } }, outcome)).toBe(false)
+    expect(LandedRows.closesItself({ ...proven, keptMine: ['a.ts'] }, outcome)).toBe(false)
+    expect(LandedRows.closesItself(proven, { ...outcome, keptMine: ['a.ts'] })).toBe(false)
+    expect(LandedRows.closesItself(proven, { ...outcome, backup: { directory: 'B', files: [{ path: 'a.ts', after: 'B/a.ts' }] } })).toBe(false)
+    expect(LandedRows.closesItself(proven, { ...outcome, backup: { directory: 'B', files: [] } })).toBe(true)
+    expect(LandedRows.closesItself({ ...proven, reason: 'app/a.ts still at r4' }, outcome)).toBe(false)
+  })
+
   function retiredRecord(): SessionRecord {
     return {
       sessionId: 's1', kind: 'agent', title: '014 - fix', createdAt: 0, life: 'ended', binding: null, completed: true,

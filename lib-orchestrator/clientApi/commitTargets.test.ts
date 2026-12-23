@@ -76,4 +76,29 @@ describe('lib-orchestrator/clientApi/commitTargets', () => {
     expect(extMap.size).toBe(externalFileIds.length)
     expect(extMap.get('new-dir/sub/file-0.txt')?.displayPath).toBe('new-dir')
   })
+
+  it('publishes the deleted source of a checked or required move destination without checking it', () => {
+    const source = entryOf('docs/completed', 'deleted', 'directory')
+    const destination = { ...entryOf('.aidocs/completed', 'added', 'directory'), previousPath: 'Q:/app/docs/completed', previousDisplayPath: 'docs/completed' }
+    const edited = entryOf('.aidocs/completed/plans/a.md', 'modified')
+    const unrelated = entryOf('docs/old.md', 'deleted')
+    const entries = [source, destination, edited, unrelated]
+    const index = CommitTargets.index(entries)
+    expect(index.moveSource(destination)).toBe(source)
+    expect(index.moveSource(edited)).toBeNull()
+    expect([...index.movedSources(new Set([edited.fileId]))]).toEqual([[source.fileId, destination]])
+    expect([...index.movedSources(new Set([destination.fileId, source.fileId]))]).toEqual([])
+    expect([...index.movedSources(new Set([unrelated.fileId]))]).toEqual([])
+    expect(CommitTargets.selected(entries, new Set([edited.fileId])).map((entry) => entry.fileId).sort())
+      .toEqual([destination.fileId, edited.fileId, source.fileId].sort())
+  })
+
+  it('leaves a move source inside a removed directory to the person', () => {
+    const blocks = entryOf('blocks', 'deleted', 'directory')
+    const source = entryOf('blocks/a.ts', 'deleted')
+    const destination = { ...entryOf('nodeTypes/a.ts', 'added'), previousPath: 'Q:/app/blocks/a.ts', previousDisplayPath: 'blocks/a.ts' }
+    const index = CommitTargets.index([blocks, source, destination])
+    expect(index.moveSource(destination)).toBe(source)
+    expect(index.movedSources(new Set([destination.fileId])).size).toBe(0)
+  })
 })

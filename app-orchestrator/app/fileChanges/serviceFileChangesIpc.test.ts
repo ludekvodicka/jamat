@@ -145,7 +145,7 @@ describe('app-client-ui/app/fileChanges/serviceFileChangesIpc', () => {
   it('allows an owned commit read outside the session while ordinary reads stay scoped', async () => {
     expect(await service.workingTree('window-1', 'session-1', 'svn', 'C:/outside', true)).toMatchObject({ ok: true })
     expect(calls.find((call) => call.method === 'workingTree')?.args).toEqual([
-      { sessionId: 'session-1', cwd: 'C:/outside', agent: null, worktree: null }, 'svn', true, undefined, undefined,
+      { sessionId: 'session-1', cwd: 'C:/outside', agent: null, worktree: null }, 'svn', true, undefined, undefined, undefined,
     ])
     calls.length = 0
     expect(await service.workingTree('window-1', 'session-1', 'svn', 'C:/outside')).toMatchObject({ ok: false })
@@ -201,6 +201,7 @@ describe('app-client-ui/app/fileChanges/serviceFileChangesIpc', () => {
       { sessionId: 'session-1', cwd: 'C:/work', agent: null, worktree: null },
       'checkpoint',
       false,
+      undefined,
       undefined,
       undefined,
     ])

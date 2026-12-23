@@ -295,7 +295,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/setupFlow', () => {
 
   it('preserves legacy group setup and the recorded scope after a record reload', async () => {
     const state = directory({})
-    const group = directory({ '.appgroup': '{"kind":"collection"}', 'A/package.json': '{}' })
+    const group = directory({ '.appgroup': '{"kind":"collection"}', 'A/package.json': JSON.stringify({ dependencies: { x: '1.0.0' } }) })
     const legacy = { kind: 'svn' as const, repositoryRoot: group, worktreePath: join(group, '.worktrees', 'old'), branch: 'url', baseCommit: 'r1' }
     expect(SetupFlow.setupScopeOf(legacy)).toBe('members')
     const flow = await flowOf(state)

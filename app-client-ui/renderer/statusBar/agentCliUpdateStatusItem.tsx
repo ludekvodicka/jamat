@@ -1,17 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { AgentCliUpdatesSnapshot } from "../../../lib-orchestrator/agentCliUpdates/agentCliUpdatesApi.types"
+import type { SessionAgentId } from "../../../lib-orchestrator/sessionManager/sessionManagerApi.types"
 import type { IpcResult } from "../../shared/appClientUiIpc"
 import { ErrorText } from "../../shared/errorText"
 import { IpcFailure } from "../ipc/ipcFailure"
 import { SnapshotStore, type SnapshotStorePorts } from "../ipc/snapshotStore"
 import { useSnapshotStore } from "../views/sessionsTree/useSessionsSnapshot"
+import { ContextMenu, type ContextMenuPosition } from "../widgets/contextMenu"
 import "./agentCliUpdateStatusItem.css"
 
 export interface AgentCliUpdatePorts extends SnapshotStorePorts<AgentCliUpdatesSnapshot> {
   check: () => Promise<IpcResult<void>>
   install: (id: string) => Promise<IpcResult<void>>
+  /** How many running sessions of the agent a restart reaches, read when the menu opens. */
+  restartableCount: (agentId: SessionAgentId) => number
+  /** Asks, then restarts every running session of the agent; reports its own failures. */
+  restartSessions: (agentId: SessionAgentId, label: string) => Promise<void>
 }
+
+/** The status bar menu restarts sessions so they launch the CLI installed now. */
+const restartAgentsConst: readonly { agentId: SessionAgentId; label: string }[] = [
+  { agentId: "codex", label: "Codex" },
+  { agentId: "claude", label: "Claude" },
+  { agentId: "antigravity", label: "agy" },
+]
 
 export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts }): React.JSX.Element
 {
@@ -24,6 +37,8 @@ export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts
   const trigger = useRef<HTMLButtonElement>(null)
   const dialog = useRef<HTMLDivElement>(null)
   const operation = useRef(false)
+  const [menu, setMenu] = useState<{ position: ContextMenuPosition; counts: ReadonlyMap<SessionAgentId, number> } | null>(null)
+  const [restarting, setRestarting] = useState<string | null>(null)
   useEffect(() =>
   {
     if (!open) return
@@ -37,7 +52,7 @@ export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts
   const checking = agents.some(row => row.activity === "checking")
   const failed = !!error || agents.some(row => row.error !== null)
   const busy = pending || updating || checking
-  const label = updating ? "CLI updating…" : available ? `CLI: ${available} update${available === 1 ? "" : "s"}`
+  const label = restarting !== null ? `Restarting ${restarting}…` : updating ? "CLI updating…" : available ? `CLI: ${available} update${available === 1 ? "" : "s"}`
     : checking ? "CLI checking…" : failed ? "CLI: check failed" : "CLI updates"
   const run = async (action: () => Promise<IpcResult<void>>): Promise<void> =>
   {
@@ -49,9 +64,41 @@ export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts
     catch (error) { setProblem(ErrorText.of(error)) }
     finally { operation.current = false; setPending(false); store.refresh() }
   }
+  const restart = async (agentId: SessionAgentId, agentLabel: string): Promise<void> =>
+  {
+    if (restarting !== null) return
+    setRestarting(agentLabel)
+    try { await ports.restartSessions(agentId, agentLabel) }
+    catch (error) { ports.reportError(`Restarting ${agentLabel} sessions failed: ${ErrorText.of(error)}`) }
+    finally { setRestarting(null) }
+  }
+  const menuItems = menu === null ? [] : restartAgentsConst.map(({ agentId, label: agentLabel }) =>
+  {
+    const count = menu.counts.get(agentId) ?? 0
+    const cliUpdating = agents.some(row => row.id === agentId && row.activity === "updating")
+    const reason = cliUpdating ? `The ${agentLabel} CLI is updating` : count === 0 ? `No running ${agentLabel} sessions` : null
+    return {
+      key: `restart-${agentId}`,
+      label: `Restart all ${agentLabel}${count > 0 ? ` (${count})` : ""}`,
+      disabled: reason !== null,
+      ...(reason === null ? {} : { title: reason }),
+      onSelect: () => { void restart(agentId, agentLabel) },
+    }
+  })
+  const openMenu = (event: React.MouseEvent): void =>
+  {
+    event.preventDefault()
+    if (restarting !== null) return
+    setMenu({
+      position: { x: event.clientX, y: event.clientY },
+      counts: new Map(restartAgentsConst.map(({ agentId }) => [agentId, ports.restartableCount(agentId)])),
+    })
+  }
   return <>
     <button ref={trigger} className={`jamat-cli-updates__indicator${available ? " is-available" : ""}`}
-      type="button" aria-haspopup="dialog" title="Agent CLI updates on this computer" onClick={() => setOpen(true)}>{label}</button>
+      type="button" aria-haspopup="dialog" title="Agent CLI updates on this computer" onClick={() => setOpen(true)} onContextMenu={openMenu}>{label}</button>
+    {menu !== null && <ContextMenu position={menu.position} ariaLabel="Agent CLI actions" items={menuItems}
+      onClose={() => setMenu(null)} />}
     {open && createPortal(<div className="jamat-cli-updates" onMouseDown={event =>
     {
       if (event.target === event.currentTarget) setOpen(false)
@@ -73,7 +120,7 @@ export function AgentCliUpdateStatusItem({ ports }: { ports: AgentCliUpdatePorts
           }
         }}>
         <header><h2>Agent CLI updates</h2><button type="button" onClick={() => setOpen(false)} aria-label="Close CLI updates">Close</button></header>
-        <p>Checks run every hour on this computer. Updates start only when you click Update. Running sessions keep their current version.</p>
+        <p>Checks run every hour on this computer. Updates start only when you click Update. Running sessions keep their current version until they restart; right-click the CLI item in the status bar to restart all sessions of one agent.</p>
         {(problem || error) && <p role="alert">{problem || error}</p>}
         {snapshot === null && !error && <p>Reading CLI update status…</p>}
         {agents.map(row => <section key={row.id} aria-label={row.label}>

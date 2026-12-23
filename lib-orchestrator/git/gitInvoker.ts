@@ -25,6 +25,11 @@ export interface GitInvokerOptions {
  * child would freeze the window, the Host socket and every IPC handler for as long as git takes.
  */
 export class GitInvoker implements GitCommandRunner {
+  /** The subcommands that change a repository or working tree; the command log keeps their output. */
+  private static readonly writesConst = new Set(['add', 'am', 'apply', 'branch', 'checkout', 'cherry-pick', 'clean', 'clone',
+    'commit', 'fetch', 'init', 'merge', 'mv', 'pull', 'push', 'rebase', 'reset', 'restore', 'revert', 'rm', 'stash',
+    'switch', 'tag', 'update-index', 'update-ref', 'worktree'])
+
   private readonly invoker: CommandInvoker
 
   constructor(options?: GitInvokerOptions) {
@@ -44,9 +49,11 @@ export class GitInvoker implements GitCommandRunner {
    * somebody deleted by hand would otherwise be reported as git not being installed.
    */
   async run(cwd: string, args: string[], onOutput?: (text: string) => void, env?: Readonly<Record<string, string>>): Promise<GitCommandOutcome> {
+    const subcommand = GitInvoker.subcommand(args)
     const outcome = await this.invoker.run({
       command: 'git',
-      perfName: `git:${GitInvoker.subcommand(args)}`,
+      perfName: `git:${subcommand}`,
+      log: GitInvoker.writesConst.has(subcommand) ? 'output' : 'failures',
       args,
       cwd,
       env: env === undefined ? GitInvoker.childEnv() : { ...GitInvoker.childEnv(), ...env },

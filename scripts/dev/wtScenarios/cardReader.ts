@@ -149,6 +149,12 @@ export class CardReader {
     }
   }
 
+  /** Waits until the session tree no longer shows the row of the session. */
+  static async waitForRowGone(cdp: WorkspaceCdp, sessionId: string, timeoutMs = 30_000): Promise<void> {
+    await RemoteUiScenarios.until(async () => !(await CardReader.readChip(cdp, sessionId)).found,
+      `Session row ${sessionId} gone`, timeoutMs)
+  }
+
   static async readChip(cdp: WorkspaceCdp, sessionId: string): Promise<TreeChipSnapshot> {
     return cdp.evaluate<TreeChipSnapshot>(`(() => {
       const row = document.querySelector('[data-session=${JSON.stringify(sessionId)}]');

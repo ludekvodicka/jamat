@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { CheckpointLayout } from './checkpointLayout'
 import { GitCheckpointStore } from './gitCheckpointStore'
-import type { GitResult } from './git.types'
+import type { GitCommandRunner, GitResult } from './git.types'
 import { GitInvoker } from './gitInvoker'
 
 describe('lib-orchestrator/git/gitCheckpointStore', () => {
@@ -126,6 +126,60 @@ describe('lib-orchestrator/git/gitCheckpointStore', () => {
       const seeded = readFileSync(join(root, CheckpointLayout.storeRelativeConst, 'info', 'exclude'), 'utf8')
       expect(seeded.split('\n')).toContain('.svn/')
       expect(seeded.split('\n')).not.toContain('/.svn/')
+    })
+
+    it('captures .private text while skipping .local audio, .tmp, .checkpoints and .worktrees', {
+      timeout: 120_000,
+    }, async () => {
+      const sandbox = temporaryDirectory('jamat-v3-store-private-')
+      const root = join(sandbox, 'project')
+      const gitConfig = join(sandbox, 'gitconfig')
+      const globalIgnore = join(sandbox, 'gitignore_global')
+      mkdirSync(join(root, '.private', 'recordings'), { recursive: true })
+      mkdirSync(join(root, '.tmp'), { recursive: true })
+      mkdirSync(join(root, '.worktrees', '001-task'), { recursive: true })
+      writeFileSync(
+        globalIgnore,
+        ['node_modules', '.tmp', '.private/', '*.local.m4a', ''].join('\r\n'),
+        'utf8',
+      )
+      writeFileSync(
+        gitConfig,
+        `[core]\n\texcludesFile = ${globalIgnore.replace(/\\/g, '/')}\n`,
+        'utf8',
+      )
+      writeFileSync(join(root, '.private', 'notes.md'), 'internal note\n', 'utf8')
+      writeFileSync(join(root, '.private', 'x.local.m4a'), 'audio bytes\n', 'utf8')
+      writeFileSync(join(root, '.private', 'recordings', 'call.md'), 'transcript\n', 'utf8')
+      writeFileSync(join(root, '.private', 'recordings', 'call.local.m4a'), 'audio bytes\n', 'utf8')
+      writeFileSync(join(root, '.tmp', 'scratch.txt'), 'scratch\n', 'utf8')
+      writeFileSync(join(root, '.worktrees', '001-task', 'a.txt'), 'worktree\n', 'utf8')
+      writeFileSync(join(root, 'app.txt'), 'source\n', 'utf8')
+
+      const base = new GitInvoker()
+      const isolated: GitCommandRunner = {
+        run: (cwd, args, onOutput, env) =>
+          base.run(cwd, args, onOutput, { GIT_CONFIG_GLOBAL: gitConfig, ...env }),
+      }
+      const store = new GitCheckpointStore(isolated)
+
+      expect((await store.checkpoint(root, 'checkpoint: private text')).ok).toBe(true)
+
+      const context = valueOf(await store.contextOf(root))
+      const tracked = await isolated.run(root, [...context.gitDirArgs, 'ls-files'])
+      const paths = tracked.stdout.split('\n').map((line) => line.trim()).filter(Boolean)
+      expect(paths).toContain('.private/notes.md')
+      expect(paths).toContain('.private/recordings/call.md')
+      expect(paths).toContain('app.txt')
+      expect(paths).not.toContain('.private/x.local.m4a')
+      expect(paths).not.toContain('.private/recordings/call.local.m4a')
+      expect(paths.some((path) => path.startsWith('.tmp/'))).toBe(false)
+      expect(paths.some((path) => path.startsWith('.checkpoints/'))).toBe(false)
+      expect(paths.some((path) => path.startsWith('.worktrees/'))).toBe(false)
+
+      const seeded = readFileSync(join(root, CheckpointLayout.storeRelativeConst, 'info', 'exclude'), 'utf8')
+      expect(seeded.split('\n')).toContain(CheckpointLayout.privateIncludeConst)
+      expect(seeded.split('\n')).not.toContain('.private/')
     })
 
     it('hands a checkout from the store the bytes the project holds', {

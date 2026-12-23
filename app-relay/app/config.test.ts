@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, onTestFinished, test, vi } from 'vitest';
@@ -15,6 +15,11 @@ test('startup fails closed for invalid authentication, origin and registry', () 
   writeFileSync(registry, JSON.stringify({ pcs: [] }));
   const env = { JAMAT_V3_RELAY_AUTH_USER: 'admin', JAMAT_V3_RELAY_AUTH_PASSWORD: 'test-only-abcdefghijklmnopqrstuvwxyz',
     JAMAT_V3_RELAY_CONFIG: registry };
+  const defaultEnv = { JAMAT_V3_RELAY_AUTH_USER: 'admin', JAMAT_V3_RELAY_AUTH_PASSWORD: 'test-only-abcdefghijklmnopqrstuvwxyz' };
+  if (existsSync('.private/config-remote.json'))
+    expect(AppConfig.read(defaultEnv).pcs.length).toBeGreaterThanOrEqual(0);
+  else
+    expect(() => AppConfig.read(defaultEnv)).toThrow(/\.private[\\/]config-remote\.json/);
   expect(AppConfig.read(env).origin).toBe('https://jamat.example');
   expect(AppConfig.read(env).miniWol).toBe(undefined);
   expect('wolProxy' in AppConfig.read({ ...env, JAMAT_V3_RELAY_WOL_PROXY_URL: 'invalid' })).toBe(false);

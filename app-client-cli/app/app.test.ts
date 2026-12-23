@@ -76,6 +76,34 @@ describe('offline perf CLI entry', () => {
     }
   })
 
+  it('reads the command log offline, filtered, and rejects a bad limit before reading', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'offline-command-log-'))
+    const previous = process.env.JAMAT_V3_LOCAL_STATE_DIR
+    process.env.JAMAT_V3_LOCAL_STATE_DIR = root
+    try {
+      const identity = randomUUID()
+      const directory = OrchestratorPaths.commandLogDirectory(identity, 'development')
+      await mkdir(directory, { recursive: true })
+      const at = Date.now()
+      const entry = (args: string[], code: number) => JSON.stringify({ v: 1, kind: 'run', at, ms: 5, pid: 1, command: 'svn.exe', args, cwd: 'Q:/wc',
+        code, failure: null, stdout: '', stderr: code === 0 ? '' : 'svn: E155011: out of date' })
+      await writeFile(join(directory, `commands-${new Date(at).toISOString().slice(0, 10)}.jsonl`), `${entry(['update'], 0)}\n${entry(['commit'], 1)}\n`)
+      const output: string[] = []
+      const cli = new AppClientCli(['commands', 'log', '--failed', '--since', '1h', '--config-identity', identity, '--channel', 'development'], {
+        env: {}, discover: () => { throw new Error('must not discover') }, write: text => output.push(text), now: () => at,
+      })
+      expect(await cli.run()).toBe(0)
+      expect(JSON.parse(output[0]!).value).toMatchObject({ matched: 1, runs: [{ args: ['commit'], code: 1 }] })
+      const refused: string[] = []
+      expect(await new AppClientCli(['commands', 'log', '--limit', '0', '--config-identity', identity, '--channel', 'development'],
+        { env: {}, write: text => refused.push(text) }).run()).toBe(2)
+    } finally {
+      if (previous === undefined) delete process.env.JAMAT_V3_LOCAL_STATE_DIR
+      else process.env.JAMAT_V3_LOCAL_STATE_DIR = previous
+      await rm(root, { recursive: true, force: true })
+    }
+  })
+
   it('reads a strictly selected stopped instance without network discovery', async () => {
     const root = await mkdtemp(join(tmpdir(), 'offline-perf-'))
     const previous = process.env.JAMAT_V3_LOCAL_STATE_DIR

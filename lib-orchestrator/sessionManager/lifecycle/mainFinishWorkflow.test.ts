@@ -15,7 +15,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishWorkflow', () => {
     expect(MainFinishWorkflow.of(record())).toBeNull()
   })
 
-  it('waits at the changes with the five presses, each a finishMain command', () => {
+  it('waits at the changes with the six presses, each a finishMain command', () => {
     const section = MainFinishWorkflow.of(record(choosing))!
     expect(section).toMatchObject({ kind: 'main-finish', workflowId: 'main-finish:s1:10', title: 'Finish of 007 - plan',
       badge: 'changes to commit', open: true, startedAt: 10 })
@@ -24,7 +24,7 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishWorkflow', () => {
       state: 'waits', startedAt: 10, endedAt: null, target: { kind: 'none' }, body: { kind: 'files', paths: ['app/a.ts'], more: 2 } }])
     expect(section.actions.map((action) => [action.id, action.label, action.primary, action.command?.body.mainChoice]))
       .toEqual([['commit-close', 'Commit & close', true, 'commit-close'], ['commit-continue', 'Commit & continue', false, 'commit-continue'],
-        ['check-finish', 'Check again', false, 'check'], ['close-session', 'Close session', false, 'close'],
+        ['commit-explicit', 'Commit explicit', false, 'commit-explicit'], ['check-finish', 'Check again', false, 'check'], ['close-session', 'Close session', false, 'close'],
         ['cancel-finish', 'Back to work', false, 'cancel']])
     expect(section.actions.every((action) => action.command?.operation === 'sessions.finishMain')).toBe(true)
     expect(section.actions.find((action) => action.id === 'close-session')?.confirm).toContain('History (Ctrl+H)')
@@ -39,12 +39,16 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishWorkflow', () => {
     expect(section.summary).toBe('The changes could not be read')
   })
 
-  it('runs the commit step while the agent commits, with Check again and Keep the session', () => {
+  it('runs the commit step while the agent commits, with Check again, Commit explicit and Keep the session', () => {
     const section = MainFinishWorkflow.of(record({ ...choosing, phase: 'committing', command: '/commit-svn', sentAt: 20 }))!
     expect(section.badge).toBe('committing')
     expect(section.rounds[0]!.steps.map((step) => [step.key, step.state, step.detail])).toEqual([['changes', 'done', '3 changed files (SVN)'],
       ['commit', 'running', '/commit-svn']])
-    expect(section.actions.map((action) => [action.id, action.command?.body])).toEqual([['check-finish', { mainChoice: 'check' }], ['cancel-finish', { mainChoice: 'cancel' }]])
+    expect(section.actions.map((action) => [action.id, action.command?.body])).toEqual([['check-finish', { mainChoice: 'check' }],
+      ['commit-explicit', { mainChoice: 'commit-explicit' }], ['cancel-finish', { mainChoice: 'cancel' }]])
+    expect(section.actions.find((action) => action.id === 'commit-explicit')).toMatchObject({ place: 'step', note: expect.stringContaining('exactly them') })
+    expect(MainFinishWorkflow.of(record({ ...choosing, phase: 'committing', sentAt: 20, paths: [], more: 0, uncertainPaths: ['x.ts'], uncertainMore: 0 }))!
+      .actions.map((action) => action.id)).toEqual(['check-finish', 'cancel-finish'])
     expect(MainFinishWorkflow.of(record({ ...choosing, phase: 'committing', sentAt: 20, note: 'The agent still works.' }))!.summary).toBe('The agent still works.')
   })
 

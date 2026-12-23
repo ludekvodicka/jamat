@@ -103,18 +103,20 @@ export class AgentWorkInspectorAntigravity {
   private static readonly backgroundSubagentsFooterNormConst = /·[1-9]\d*subagent(?:\(s\)|s?)(?:·|$)/
 
   /**
-   * `antigravity-live-background-tasks.json`: a running task row (`● [10:08:11] cmd... running`)
-   * drawn inside the ruled drawer directly between the composer bottom rule and the footer rule.
+   * `antigravity-live-background-tasks.json`: a running task row (`● [10:08:11] cmd... running`,
+   * optionally prefixed with the `>` selection cursor) drawn inside the ruled drawer directly
+   * between the composer bottom rule and the footer rule.
    */
-  private static readonly backgroundTaskRowNormConst = /^[●•◦○]\[\d{2}:\d{2}:\d{2}\].*running$/
+  private static readonly backgroundTaskRowNormConst = /^[>❯]?[●•◦○]\[\d{2}:\d{2}:\d{2}\].*running$/
 
   /**
    * `antigravity-live-background-subagents.json`: a running subagent row
-   * (`● Agent(self: Group 3 Worker (U6-U9)) · Gemini 4 Neon  Generating · 9m15s`) drawn inside the
-   * ruled drawer directly between the composer bottom rule and the footer rule.
+   * (`● Agent(self: Group 3 Worker (U6-U9)) · Gemini 4 Neon  Generating · 9m15s`, optionally
+   * prefixed with `>`) drawn inside the ruled drawer directly between the composer bottom rule and
+   * the footer rule.
    */
   private static readonly backgroundSubagentRowNormConst =
-    /^[●•◦○]agent\(.+·(?:\d+h(?:\d+m)?(?:\d+s)?|\d+m(?:\d+s)?|\d+s)$/
+    /^[>❯]?[●•◦○]agent\(.+·(?:\d+h(?:\d+m)?(?:\d+s)?|\d+m(?:\d+s)?|\d+s)$/
 
   /** Explicit terminal status label right before the elapsed counter inside a subagent drawer row. */
   private static readonly finishedSubagentRowConst =
@@ -156,12 +158,8 @@ export class AgentWorkInspectorAntigravity {
         if (footerSubagents)
           background.push({ source, signal: 'backgroundSubagentsFooter', match: footerSubagents })
         for (const row of layout.drawerRows) {
-          const normRow = row.replace(/\s+/g, '')
-          if (AgentWorkInspectorAntigravity.backgroundTaskRowNormConst.test(normRow))
-            background.push({ source, signal: 'backgroundTaskRow', match: row.trim() })
-          else if (AgentWorkInspectorAntigravity.backgroundSubagentRowNormConst.test(normRow)
-            && !AgentWorkInspectorAntigravity.finishedSubagentRowConst.test(row))
-            background.push({ source, signal: 'backgroundSubagentRow', match: row.trim() })
+          const signal = AgentWorkInspectorAntigravity.backgroundDrawerSignal(row)
+          if (signal !== null) background.push({ source, signal, match: row.trim() })
         }
       }
     }
@@ -201,8 +199,17 @@ export class AgentWorkInspectorAntigravity {
       if (footerKind === null) continue
       const aboveFooterRule = footerIndex - 1
       if (!AgentWorkInspectorAntigravity.ruleRowConst.test(rows[aboveFooterRule])) continue
-      if (AgentWorkInspectorAntigravity.findComposerTopRule(rows, aboveFooterRule) !== null)
+      const topRule = AgentWorkInspectorAntigravity.findComposerTopRule(rows, aboveFooterRule)
+      if (topRule !== null) {
+        // Antigravity prefixes the focused drawer row with `>`, which looks like a prompt marker
+        // when the drawer sits directly above the footer rule; unwrap it when a composer box sits above.
+        const candidateDrawer = rows.slice(topRule + 1, aboveFooterRule)
+        if (candidateDrawer.length <= AgentWorkInspectorAntigravity.maxDrawerRowsConst
+          && candidateDrawer.some((row) => AgentWorkInspectorAntigravity.backgroundDrawerSignal(row) !== null)
+          && AgentWorkInspectorAntigravity.findComposerTopRule(rows, topRule) !== null)
+          return { footerKind, normFooter, drawerRows: candidateDrawer }
         return { footerKind, normFooter, drawerRows: [] }
+      }
       const minBottomRule = Math.max(0, aboveFooterRule - 1 - AgentWorkInspectorAntigravity.maxDrawerRowsConst)
       for (let composerBottomRule = aboveFooterRule - 2; composerBottomRule >= minBottomRule; composerBottomRule -= 1) {
         if (!AgentWorkInspectorAntigravity.ruleRowConst.test(rows[composerBottomRule])) continue
@@ -215,6 +222,15 @@ export class AgentWorkInspectorAntigravity {
         break
       }
     }
+    return null
+  }
+
+  private static backgroundDrawerSignal(row: string): 'backgroundTaskRow' | 'backgroundSubagentRow' | null {
+    const normRow = row.replace(/\s+/g, '')
+    if (AgentWorkInspectorAntigravity.backgroundTaskRowNormConst.test(normRow)) return 'backgroundTaskRow'
+    if (AgentWorkInspectorAntigravity.backgroundSubagentRowNormConst.test(normRow)
+      && !AgentWorkInspectorAntigravity.finishedSubagentRowConst.test(row))
+      return 'backgroundSubagentRow'
     return null
   }
 

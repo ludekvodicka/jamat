@@ -21,7 +21,7 @@ it('maps the installed CLI percentage and Unix-second fields and rejects malform
 })
 
 it('attributes to the current launch and ignores an old account receipt after switching', async () => {
-  const temp = resolve('../.aidocs/temp')
+  const temp = resolve('../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'U8-reader-'))
   roots.push(root)
@@ -42,7 +42,7 @@ it('attributes to the current launch and ignores an old account receipt after sw
 })
 
 it('reads Antigravity statusLine quota receipts and preserves extras and raw payload', async () => {
-  const temp = resolve('../.aidocs/temp')
+  const temp = resolve('../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'U8-agy-reader-'))
   roots.push(root)

@@ -710,7 +710,8 @@ export const resTests: readonly WtScenarioTest[] = [
     id: 'T-WS-RES-03',
     level: 'H',
     async run(t) {
-      // F1 landed -> proven row stays with Close and More Open review (read only);
+      // F1 landed -> the proven card offers Close and More Open review (read only); the SessionManager's
+      // landed pass closes such a row by itself, which this harness leaves to the explicit remove below;
       // draft stays unslimmed before Close, shows published revisions & approved message, refuses edit, and slims after Close.
       const clock = new FakeClock(Date.UTC(2026, 11, 16, 10, 30))
       const harness = await WtScenarioHarness.open(t.root, { name: 'res03', clock: () => clock.now() })
@@ -739,7 +740,7 @@ export const resTests: readonly WtScenarioTest[] = [
       const holds = await harness.actions.landedRows.holds(landing.mainCopy, landing.landed)
       const info = harness.actions.landedRows.infoOf(landing.mainCopy, landing.landed, { provenAt: clock.now() })
       const card = WorktreeStateCards.of({ title: record.title, landing: info, outcome: record.worktreeOutcome })
-      t.check('proven row stays with Close and More Open review (read only)',
+      t.check('proven card offers Close and More Open review (read only)',
         holds === true
         && card?.state === 'landed-proven'
         && card.primary?.id === 'close-landed'

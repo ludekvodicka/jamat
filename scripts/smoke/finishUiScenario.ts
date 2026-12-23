@@ -28,8 +28,8 @@ export class FinishUiScenario {
     }
     try {
       await mkdir(screenshotRoot, { recursive: true })
-      // A fresh worktree checkout has no .aidocs/temp; the UPDATE and settled dumps below write there.
-      await mkdir(join(repo, '.aidocs/temp'), { recursive: true })
+      // A fresh worktree checkout has no .tmp; the UPDATE and settled dumps below write there.
+      await mkdir(join(repo, '.tmp'), { recursive: true })
       const source = await RemoteUiScenarios.seed(root, `${tag}-source`), controller = await RemoteUiScenarios.seed(root, `${tag}-controller`)
       hosts.push(source.hostFile, controller.hostFile)
       RemoteUiScenarios.pair(source, controller)
@@ -370,7 +370,7 @@ export class FinishUiScenario {
       console.log(`[smoke:ui] Session actions follow the end: ${await ui.evaluate<number | null>(paneAtEnd)} px from the end after the UPDATE log`)
       await capture(ui, 'update-saved-log')
       const afterUpdate = (await ui.bridge<any>(`window.appClient.control.call('sessions.list', {})`)).value.sessions.find((row: any) => row.sessionId === id)
-      await writeFile(join(repo, '.aidocs/temp/finish-ui-update.json'), JSON.stringify(afterUpdate ?? { sessionRemoved: true }, null, 2) + '\n')
+      await writeFile(join(repo, '.tmp/finish-ui-update.json'), JSON.stringify(afterUpdate ?? { sessionRemoved: true }, null, 2) + '\n')
       console.log(`[smoke:ui] UPDATE action history: ${JSON.stringify(afterUpdate?.actions ?? { sessionRemoved: true })}`)
       let settled: any
       try {
@@ -383,7 +383,7 @@ export class FinishUiScenario {
             && session?.retiredWorktree?.landing === undefined
         }, 'Main UPDATE settles to landed in the public result and source snapshot')
       } finally {
-        await writeFile(join(repo, '.aidocs/temp/finish-ui-settled.json'), JSON.stringify(settled, null, 2) + '\n')
+        await writeFile(join(repo, '.tmp/finish-ui-settled.json'), JSON.stringify(settled, null, 2) + '\n')
         console.log(`[smoke:ui] post-UPDATE source state: ${JSON.stringify(settled)}`)
       }
       if (settled.session !== undefined) await capture(ui, 'update-landed')
@@ -396,7 +396,7 @@ export class FinishUiScenario {
       console.log(realAgent ? '[smoke:ui] Native Claude performed fixture edits through its real Host PTY; prepared review, publication, Stop and removal passed'
         : '[smoke:ui] Host-managed stand-in proves launch identity and Stop, not native conversation recovery; that acceptance remains a separate real-agent check')
     } catch (error) {
-      await mkdir(join(repo, '.aidocs/temp'), { recursive: true })
+      await mkdir(join(repo, '.tmp'), { recursive: true })
       if (clients[0]) {
         const sessions = await clients[0].bridge<any>(`window.appClient.control.call('sessions.list', {})`).catch(() => null)
         for (const session of sessions?.value?.sessions ?? []) {
@@ -412,11 +412,11 @@ export class FinishUiScenario {
             .map((session: any) => ({ sessionId: session.sessionId, worktreeView: session.worktreeView, actions: session.actions }))).catch(String)
         return `Window ${index}\n${await client.evaluate('document.body.innerText').catch(String)}\nViews: ${JSON.stringify(views)}\nButtons: ${JSON.stringify(await client.evaluate(`Array.from(document.querySelectorAll('button')).map(e => ({ text: e.textContent, title: e.title, aria: e.getAttribute('aria-label'), disabled: e.disabled, height: e.getBoundingClientRect().height }))`).catch(String))}`
       }))
-      await writeFile(join(repo, '.aidocs/temp/finish-ui.log'), `${String(error)}\n${logs.map((log) => `${log.label}\n${log.text}`).join('\n')}\n${snapshots.join('\n')}`)
+      await writeFile(join(repo, '.tmp/finish-ui.log'), `${String(error)}\n${logs.map((log) => `${log.label}\n${log.text}`).join('\n')}\n${snapshots.join('\n')}`)
       throw error
     } finally {
-      await mkdir(join(repo, '.aidocs/temp'), { recursive: true })
-      await writeFile(join(repo, '.aidocs/temp/finish-ui-clients.log'), logs.map((log) => `${log.label}\n${log.text}`).join('\n'))
+      await mkdir(join(repo, '.tmp'), { recursive: true })
+      await writeFile(join(repo, '.tmp/finish-ui-clients.log'), logs.map((log) => `${log.label}\n${log.text}`).join('\n'))
       for (const [index, client] of clients.entries()) {
         const descriptor = await readFile(hosts[index]!, 'utf8').then(JSON.parse).catch(() => null)
         if (descriptor === null) continue

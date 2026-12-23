@@ -53,10 +53,15 @@ export class PassSettler {
       events.push(...await inbox.after(events.at(-1)?.n ?? attempt.appliedThrough))
     session = sessionOf(preview, context.sessions.snapshot())
     if (stopped() || !guard.open(definition.kind)) return false
-    const candidate = structuredClone(store.current)
+    // `apply` changes only the attempt and, through `endAttempt`, its lease predecessor: comparing those
+    // two avoids copying the whole document once per attempt per tick.
+    const target = store.current.attempts.find((a) => a.attemptId === attemptId)
+    if (!target) return guard.open(definition.kind)
+    const touched = store.current.attempts.filter((a) => a === target || (target.leaseFrom !== undefined && a.attemptId === target.leaseFrom))
+    const candidate: SnapinStateDocument = { ...store.current, attempts: structuredClone(touched) }
     this.apply(candidate, candidate.attempts.find((a) => a.attemptId === attemptId)!, events, evidence, session, now, reconcile, [])
     const logs: string[] = []
-    if (JSON.stringify(candidate) !== JSON.stringify(store.current)) {
+    if (JSON.stringify(candidate.attempts) !== JSON.stringify(touched)) {
       if (!await guard.write(definition.kind, (doc) => {
         this.apply(doc, doc.attempts.find((a) => a.attemptId === attemptId)!, events, evidence, session, now, reconcile, logs)
         return doc

@@ -15,7 +15,7 @@ vi.mock('node:child_process', async importOriginal => ({ ...await importOriginal
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.clearAllMocks() })
 
 async function fixture() {
-  const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'codex-exit-lifetime-')), main = join(root, 'main')
   mkdirSync(main)

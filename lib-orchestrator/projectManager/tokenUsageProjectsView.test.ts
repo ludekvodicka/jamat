@@ -12,7 +12,7 @@ import { TokenUsageScanner } from '../tokenUsage/tokenUsageScanner'
 describe('TokenUsageProjectsView', () => {
   afterEach(() => { vi.restoreAllMocks() })
   it('uses actual cwd, worktree ownership and catalog labels without reversing ambiguous slugs', async () => {
-    const parent = join(import.meta.dirname, '../../.aidocs/temp')
+    const parent = join(import.meta.dirname, '../../.tmp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'token-project-test-'))
     try {
@@ -34,7 +34,7 @@ describe('TokenUsageProjectsView', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
   it('maps a path inside another session worktree to its owner and answers repeated records from memory', async () => {
-    const parent = join(import.meta.dirname, '../../.aidocs/temp')
+    const parent = join(import.meta.dirname, '../../.tmp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'token-project-test-'))
     try {
@@ -52,7 +52,7 @@ describe('TokenUsageProjectsView', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
   it('answers a scan-sized number of records against thousands of sessions with one resolution per distinct record', async () => {
-    const parent = join(import.meta.dirname, '../../.aidocs/temp')
+    const parent = join(import.meta.dirname, '../../.tmp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'token-project-test-'))
     try {
@@ -71,7 +71,7 @@ describe('TokenUsageProjectsView', () => {
     } finally { await rm(root, { recursive: true, force: true }) }
   })
   it('reaggregates cached cwd spellings by platform identity while retaining the preferred display path', async () => {
-    const parent = join(import.meta.dirname, '../../.aidocs/temp')
+    const parent = join(import.meta.dirname, '../../.tmp')
     await mkdir(parent, { recursive: true })
     const root = await mkdtemp(join(parent, 'token-project-test-'))
     try {

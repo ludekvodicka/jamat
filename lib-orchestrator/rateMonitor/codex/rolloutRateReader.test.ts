@@ -8,7 +8,7 @@ const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 const now = Date.now() - 60_000
 function world(creator: string | null = 'known') {
-  const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../../.tmp')
   mkdirSync(temp, { recursive: true })
   const home = mkdtempSync(join(temp, 'codex-rollout-rates-'))
   roots.push(home)

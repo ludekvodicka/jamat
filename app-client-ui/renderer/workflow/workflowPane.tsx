@@ -88,7 +88,6 @@ export function WorkflowPane(props: {
   const [busy, setBusy] = useState(false)
   const [pressing, setPressing] = useState<SessionWorkflowAction | null>(null)
   const [pendingCard, setPendingCard] = useState<{ key: string; state: WorktreeCardState } | null>(null)
-  const [stepsOpen, setStepsOpen] = useState(false)
   const inFlight = useRef(false)
   const conflictsRef = useRef<HTMLElement>(null)
   const ports = props.ports
@@ -167,35 +166,27 @@ export function WorkflowPane(props: {
           <WorkflowFooterNoteView note={note} busy={busy} onAgree={(action, agreement) => void press(action, agreement)} />
         )}
         {totalSteps > 0 && (
-          <div className="session-actions__folded-steps">
-            <button type="button" className="session-actions__toggle session-actions__steps-toggle" aria-expanded={stepsOpen}
-              onClick={() => setStepsOpen((open) => !open)}>
-              {stepsOpen ? `Hide steps (${totalSteps})` : `Show steps (${totalSteps})`}
-            </button>
-            {stepsOpen && (
-              <div className="workflow__rounds">
-                {workflow.rounds.map((round, index) => (
-                  <section key={`${index}:${round.title}`} className="workflow__round" aria-label={round.title}>
-                    {workflow.rounds.length > 1 && <h3 className="workflow__round-title">{round.title}</h3>}
-                    <ol className="workflow__steps">
-                      {round.steps.map((step) => (
-                        <li key={step.key}>
-                          <WorkflowStepRow
-                            step={step}
-                            now={now}
-                            live={WorkflowLive.textOf(step, props.session?.step?.text ?? null, runLines)}
-                            opens={step.target.kind === "conflicts" ? showsConflicts(step) : step.target.kind !== "none"}
-                            onOpen={() => step.target.kind === "conflicts"
-                              ? WorkflowConflicts.reveal(conflictsRef.current)
-                              : props.ports.openStep(step.target, step.title)}
-                          />
-                        </li>
-                      ))}
-                    </ol>
-                  </section>
-                ))}
-              </div>
-            )}
+          <div className="workflow__rounds session-actions__card-steps">
+            {workflow.rounds.map((round, index) => (
+              <section key={`${index}:${round.title}`} className="workflow__round" aria-label={round.title}>
+                {workflow.rounds.length > 1 && <h3 className="workflow__round-title">{round.title}</h3>}
+                <ol className="workflow__steps">
+                  {round.steps.map((step) => (
+                    <li key={step.key}>
+                      <WorkflowStepRow
+                        step={step}
+                        now={now}
+                        live={WorkflowLive.textOf(step, props.session?.step?.text ?? null, runLines)}
+                        opens={step.target.kind === "conflicts" ? showsConflicts(step) : step.target.kind !== "none"}
+                        onOpen={() => step.target.kind === "conflicts"
+                          ? WorkflowConflicts.reveal(conflictsRef.current)
+                          : props.ports.openStep(step.target, step.title)}
+                      />
+                    </li>
+                  ))}
+                </ol>
+              </section>
+            ))}
           </div>
         )}
       </section>

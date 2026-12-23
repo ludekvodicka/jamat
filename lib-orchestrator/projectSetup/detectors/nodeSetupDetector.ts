@@ -33,12 +33,17 @@ import { SetupPaths } from '../setupPaths'
  * a question nobody has asked yet, and answering it for one family and not the other would be worse
  * than answering it for neither.
  *
+ * **A bare marker manifest installs nothing.** A `package.json` with no `packageManager`, no
+ * lockfile, no workspace above it, no dependency fields and no install lifecycle scripts (for
+ * example `{"private": true, "type": "module"}` in `components/` or `plugins/`) has nothing to
+ * install: skipping it prevents both a failing `pnpm install --frozen-lockfile` (`ERR_PNPM_NO_LOCKFILE`)
+ * and an `npm install` that writes an empty `package-lock.json` into a pnpm group (`worker-agent r288`).
+ *
  * **A product group answers before the npm convention.** Its members are set up together, and a
- * member that says nothing about itself (`components/` with a bare `package.json`) belongs to the
- * group's tooling: `npm install` there wrote an empty `package-lock.json` into a pnpm group, which
- * a Finish then offered for publication (worker-agent r288). The other members' own words decide,
- * and only when they agree; a collection's members are independent and say nothing about each other.
- * The member's own field or lockfile still wins over the group, as it wins over everything else.
+ * member that has dependencies or install scripts but names no tool belongs to the group's tooling
+ * rather than falling back to `npm install`. The other members' own words decide, and only when
+ * they agree; a collection's members are independent and say nothing about each other. The member's
+ * own field or lockfile still wins over the group, as it wins over everything else.
  */
 export class NodeSetupDetector implements SetupDetector {
   readonly familyId = 'node' as const
@@ -56,6 +61,23 @@ export class NodeSetupDetector implements SetupDetector {
     { name: 'npm', toolId: 'node-npm' },
     { name: 'yarn', toolId: 'node-yarn' },
   ]
+  private static readonly dependencyFieldsConst = [
+    'dependencies',
+    'devDependencies',
+    'optionalDependencies',
+    'peerDependencies',
+    'overrides',
+  ] as const
+  private static readonly bundledDependencyFieldsConst = [
+    'bundledDependencies',
+    'bundleDependencies',
+  ] as const
+  private static readonly installLifecycleScriptsConst = [
+    'preinstall',
+    'install',
+    'postinstall',
+    'prepare',
+  ] as const
 
   async detect(projectRoot: string, repositoryRoot: string): Promise<SetupDetection | null> {
     const manifestFile = join(projectRoot, NodeSetupDetector.manifestFileConst)
@@ -102,6 +124,9 @@ export class NodeSetupDetector implements SetupDetector {
           + ' declares which of the two is right; leave one of them or add a .worktree.json with a'
           + ' "setup" array',
       }
+    if (declared === null && locks.length === 0 && above === null
+      && !NodeSetupDetector.hasInstallableContent(manifest))
+      return null
     // No lockfile, no field, no workspace above and no agreeing product group is npm by convention
     // rather than by guess: npm ships with Node, so it is the one tool the project is certain to have.
     const toolId = declared ?? localLock?.toolId ?? above?.toolId ?? await NodeSetupDetector.groupToolOf(projectRoot) ?? 'node-npm'
@@ -109,15 +134,45 @@ export class NodeSetupDetector implements SetupDetector {
       // A tool added to the family without an answer to the workspace question fails here rather
       // than quietly installing from the wrong directory.
       throw new Error(`Unknown node package manager: ${JSON.stringify(toolId)}`)
+    const inWorkspace = above !== null && above.toolId === toolId
+    const installRoot = inWorkspace ? above.root : projectRoot
+    const lockfile = await NodeSetupDetector.hasLockfileFor(installRoot, toolId) ? {} : { lockfile: false as const }
     // Every one of the three installs a workspace from its root. A project whose own field or
     // lockfile answered against the workspace is not in it for this purpose: it was either refused
     // above, or it declared itself out, and it installs where it stands.
-    if (above === null || above.toolId !== toolId) return { kind: 'tool', toolId }
+    if (!inWorkspace) return { kind: 'tool', toolId, ...lockfile }
     const installCwd = SetupPaths.relativeOf(repositoryRoot, above.root)
     // The walk stops at the repository root, so a workspace above that is outside it does not exist.
     if (installCwd === null)
       throw new Error(`The workspace root ${above.root} is not inside ${repositoryRoot}`)
-    return { kind: 'tool', toolId, installCwd }
+    return { kind: 'tool', toolId, installCwd, ...lockfile }
+  }
+
+  private static hasInstallableContent(manifest: unknown): boolean {
+    if (typeof manifest !== 'object' || manifest === null || Array.isArray(manifest)) return false
+    const record = manifest as Record<string, unknown>
+    for (const field of NodeSetupDetector.dependencyFieldsConst) {
+      const value = record[field]
+      if (typeof value === 'object' && value !== null && !Array.isArray(value) && Object.keys(value).length > 0)
+        return true
+    }
+    for (const field of NodeSetupDetector.bundledDependencyFieldsConst) {
+      const value = record[field]
+      if (value === true || (Array.isArray(value) && value.length > 0)) return true
+    }
+    const scripts = record.scripts
+    if (typeof scripts === 'object' && scripts !== null && !Array.isArray(scripts))
+      for (const hook of NodeSetupDetector.installLifecycleScriptsConst) {
+        const command = (scripts as Record<string, unknown>)[hook]
+        if (typeof command === 'string' && command.trim().length > 0) return true
+      }
+    return false
+  }
+
+  private static async hasLockfileFor(installRoot: string, toolId: SetupToolId): Promise<boolean> {
+    const entry = NodeSetupDetector.lockfilesConst.find((lock) => lock.toolId === toolId)
+    if (entry === undefined) throw new Error(`Unknown node package manager: ${JSON.stringify(toolId)}`)
+    return SetupPaths.isFile(join(installRoot, entry.file))
   }
 
   private static toolOfName(field: string): SetupToolId | null {

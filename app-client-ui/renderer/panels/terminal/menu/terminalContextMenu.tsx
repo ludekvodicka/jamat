@@ -205,10 +205,13 @@ export class TerminalMenuItems
 
     const result = found === "refused" ? null : found
     const detections = TerminalMenuItems.ofDetections(result, handlers, native)
+    const command = TerminalMenuItems.commandOf(context, agent)
     const asks = TerminalMenuItems.agentHalf(context, agent)
     return [
+      ...(command === null ? [] : [command]),
       ...detections.openings,
-      ...(native ? [{
+      // A click on an agent command is about that command, so the project row only adds noise there.
+      ...(native && command === null ? [{
         key: "project-vscode",
         label: "Open project in VS Code",
         onSelect: () => handlers.openProjectVsCode(),
@@ -242,21 +245,23 @@ export class TerminalMenuItems
     return items
   }
 
-  /** The command under the click, then the requests about the selected text, each only where it applies. */
+  /** The agent command under the click, which leads the menu; null without a command or an agent. */
+  static commandOf(context: TerminalMenuContext, agent: TerminalAgentActions | undefined): ContextMenuAction | null
+  {
+    const command = context.command
+    if (agent === undefined || command === null) return null
+    return { key: "run-command", label: `Run ${command}`, onSelect: () => agent.run(command) }
+  }
+
+  /** The requests about the selected text, only with a selection and an agent to ask. */
   static agentHalf(context: TerminalMenuContext, agent: TerminalAgentActions | undefined): ContextMenuAction[]
   {
-    if (agent === undefined) return []
-    const items: ContextMenuAction[] = []
-    const command = context.command
-    if (command !== null)
-      items.push({ key: "run-command", label: `Run ${command}`, onSelect: () => agent.run(command) })
-    if (context.selection.trim() !== "")
-      items.push(...TerminalSelectionPrompts.catalogConst.map((request) => ({
-        key: `ask:${request.key}`,
-        label: request.label,
-        onSelect: () => agent.ask(request, context.selection),
-      })))
-    return items
+    if (agent === undefined || context.selection.trim() === "") return []
+    return TerminalSelectionPrompts.catalogConst.map((request) => ({
+      key: `ask:${request.key}`,
+      label: request.label,
+      onSelect: () => agent.ask(request, context.selection),
+    }))
   }
 
   /** Copy where available, paste as text, and finally the ordinary paste action. */

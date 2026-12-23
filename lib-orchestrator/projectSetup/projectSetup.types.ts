@@ -34,8 +34,13 @@ export interface SetupDetector {
 }
 
 export type SetupDetection =
-  /** `installCwd` is repository-relative; without it the project's own location is where it runs. */
-  | { kind: 'tool'; toolId: SetupToolId; installCwd?: string }
+  /**
+   * `installCwd` is repository-relative; without it the project's own location is where it runs.
+   * `lockfile: false` marks a tool chosen without its lockfile at the install directory (for
+   * example via `packageManager` or a product-group fallback), so lockfile-strict commands drop
+   * their frozen-lockfile flag.
+   */
+  | { kind: 'tool'; toolId: SetupToolId; installCwd?: string; lockfile?: false }
   | { kind: 'ambiguous'; reason: string }
 
 /**

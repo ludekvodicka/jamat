@@ -454,8 +454,8 @@ export const RemoteControlBodySchemas: { [K in RemoteControlOperation]: z.ZodTyp
   'sessions.backToWork': z.strictObject({ session: RemoteControlZod.sessionSelector, confirmStoppedRunId: RemoteControlZod.text().optional() }),
   'sessions.finishMain': z.strictObject({
     session: RemoteControlZod.sessionSelector,
-    mainChoice: z.enum(['commit-close', 'commit-continue', 'close', 'cancel', 'check'],
-      { error: 'mainChoice must be commit-close, commit-continue, close, cancel or check' }).optional(),
+    mainChoice: z.enum(['commit-close', 'commit-continue', 'commit-explicit', 'close', 'cancel', 'check'],
+      { error: 'mainChoice must be commit-close, commit-continue, commit-explicit, close, cancel or check' }).optional(),
   }),
   'sessions.retryContinuation': RemoteControlZod.sessionBody(),
   'sessions.startLinkedContinuation': RemoteControlZod.sessionBody(),

@@ -533,6 +533,8 @@ export class SessionManager {
   private landedPass: Promise<void> | null = null
   /** An ending asked for another round while one was running. */
   private landedAgain = false
+  /** Proven rows whose own close was refused: told once, then left for the person's Close. */
+  private readonly unclosedLandedRows = new Set<string>()
   private records: SessionRecordsStore | null = null
   /** Built with the records, which it writes. */
   private scripts: SessionScriptsManager | null = null
@@ -2339,7 +2341,8 @@ export class SessionManager {
 
   /**
    * Proves unproven landed rows and records `retiredWorktree.landedAt` once the main copy holds them;
-   * proven rows stay until the person closes them and spawn no svn while idle (D23, I14).
+   * a proven row that leaves the person nothing to do closes itself, any other stays until the
+   * person closes it, and none spawns svn while idle (D23, I14).
    * Local reads at most every 10 s per main copy; the server distance every 10 minutes while unproven.
    */
   private async landedOnce(): Promise<void> {
@@ -2394,8 +2397,31 @@ export class SessionManager {
         }
       const stillUnproven = unproven.some((row) => this.records?.get(row.record.sessionId)?.retiredWorktree?.landedAt === undefined)
       if (stillUnproven && this.landedRows.behindDue(mainCopy)) moved = await this.landedRows.refreshBehind(mainCopy) || moved
+      for (const row of rows)
+        if (await this.closeProvenRow(mainCopy, row.record.sessionId)) moved = true
     }
     if (moved) this.changed()
+  }
+
+  /** A proven landed row that leaves the person nothing to do goes by itself, as its Close would take it; no svn runs. */
+  private async closeProvenRow(mainCopy: string, sessionId: string): Promise<boolean> {
+    const record = this.records?.get(sessionId) ?? null
+    const retired = record?.retiredWorktree
+    if (record === null || retired?.landedAt === undefined || this.unclosedLandedRows.has(sessionId)) return false
+    if (record.svnAction !== undefined || record.worktree !== undefined || record.life === 'live' || record.life === 'starting'
+      || MainCopyContinuation.isOpen(record)) return false
+    const landing = LandedRows.landingOf(record)
+    if (landing === null) return false
+    const info = this.landedRows.infoOf(mainCopy, landing.landed, { keptMine: retired.keptMine, leftover: retired.leftover, provenAt: retired.landedAt })
+    if (!LandedRows.closesItself(info, record.worktreeOutcome)) return false
+    const removed = await this.operate((lifecycle) => lifecycle.remove(sessionId))
+    if (!removed.ok) {
+      this.unclosedLandedRows.add(sessionId)
+      this.deps.onError(`Session ${sessionId}: it landed in ${mainCopy}, and its row stays because it could not be closed: ${removed.detail}`)
+      return false
+    }
+    this.deps.onRemovedItself?.(sessionId)
+    return true
   }
 
   /** A caller's request to remove an SVN worktree once its session ended, judged at the next pass. */

@@ -33,6 +33,8 @@ export class CliArguments {
    */
   private static readonly commandSpecsConst = {
     'perf report': { options: ['--since'], flags: [], mutation: false },
+    /* The orchestrator's VCS command log, read offline (`docs/architecture/command-log.md`). */
+    'commands log': { options: ['--since', '--grep', '--limit'], flags: ['--failed'], mutation: false },
     'snapins pass brief': { options: ['--pass'], flags: [], mutation: false },
     'snapins pass event': { options: ['--pass', '--kind', '--agent', '--pp-version', '--trail', '--outcome', '--waiting', '--detail-file', '--note-file', '--report-file'], flags: [], mutation: false },
     'commit-svn-jamat': { options: ['--session-id', '--number', '--working-directory', '--path', '--paths-file', '--message', '--message-file', '--fallback', '--timeout-ms'], flags: ['--self', '--wait'], mutation: true },

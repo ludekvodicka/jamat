@@ -14,7 +14,7 @@ import { StepHold } from './stepHold.js'
 async function runLeftoverDeleteScenario(t: WtScenarioContext, mode: 'file' | 'dir'): Promise<void> {
   const clock = new FakeClock(Date.UTC(2026, 11, 16))
   const harness = await WtScenarioHarness.open(t.root, {
-    backupExcludes: ['**/.aidocs/temp'],
+    backupExcludes: ['**/.tmp'],
     clock: () => clock.now(),
   })
 
@@ -325,7 +325,7 @@ export const lndTests: readonly WtScenarioTest[] = [
       const clock = new FakeClock(Date.UTC(2026, 11, 16))
       const harness = await WtScenarioHarness.open(t.root, {
         name: 'lnd12',
-        backupExcludes: ['**/.aidocs/temp'],
+        backupExcludes: ['**/.tmp'],
         clock: () => clock.now(),
       })
 
@@ -437,13 +437,13 @@ export const lndTests: readonly WtScenarioTest[] = [
     id: 'T-WS-LND-01-delete',
     level: 'H',
     async run(t) {
-      // F6; remainder holds only excluded content (X/.aidocs/temp/log.txt); row proven ->
+      // F6; remainder holds only excluded content (X/.tmp/log.txt); row proven ->
       // Variant 1: leftover gains another file before press -> refused, nothing deleted.
       // Variant 2: confirmed Delete leftover… removes only X/ and nothing else.
       const clock = new FakeClock(Date.UTC(2026, 11, 16, 11, 15))
       const harness = await WtScenarioHarness.open(t.root, {
         name: 'lnd01-delete',
-        backupExcludes: ['**/.aidocs/temp'],
+        backupExcludes: ['**/.tmp'],
         clock: () => clock.now(),
       })
 
@@ -457,8 +457,8 @@ export const lndTests: readonly WtScenarioTest[] = [
 
       const wt = await harness.createWorktree('wt-lnd01-delete', { live: false, editA: null })
       await harness.repository.run(wt.worktreePath, ['delete', 'X'])
-      await mkdir(join(harness.owner, 'X', '.aidocs', 'temp'), { recursive: true })
-      await writeFile(join(harness.owner, 'X', '.aidocs', 'temp', 'log.txt'), 'excluded disposable log\n', 'utf8')
+      await mkdir(join(harness.owner, 'X', '.tmp'), { recursive: true })
+      await writeFile(join(harness.owner, 'X', '.tmp', 'log.txt'), 'excluded disposable log\n', 'utf8')
 
       await harness.actions.flow.start(wt.sessionId, { choice: 'commit', requestedBy: 'window' })
       await harness.actions.settled()
@@ -478,7 +478,7 @@ export const lndTests: readonly WtScenarioTest[] = [
         holds === true
         && info.leftover?.path === 'X'
         && info.leftover.removable === true
-        && existsSync(join(harness.owner, 'X', '.aidocs', 'temp', 'log.txt'))
+        && existsSync(join(harness.owner, 'X', '.tmp', 'log.txt'))
         && card?.state === 'landed-proven'
         && card.more.some((press) => press.id === 'delete-leftover' && press.label === 'Delete leftover…' && press.path === 'X'),
         JSON.stringify({ holds, info, card }))
@@ -491,7 +491,7 @@ export const lndTests: readonly WtScenarioTest[] = [
         && refused.code === 'refused'
         && refused.detail.includes('X/late-note.txt')
         && existsSync(join(harness.owner, 'X', 'late-note.txt'))
-        && existsSync(join(harness.owner, 'X', '.aidocs', 'temp', 'log.txt'))
+        && existsSync(join(harness.owner, 'X', '.tmp', 'log.txt'))
         && existsSync(join(harness.owner, 'keep-sibling.txt')),
         JSON.stringify(refused))
 

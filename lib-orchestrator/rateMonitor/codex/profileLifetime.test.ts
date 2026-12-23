@@ -9,7 +9,7 @@ import type { AccountIdentity } from '../../agentAccounts/agentAccountsApi.types
 afterEach(() => vi.useRealTimers())
 
 async function fixture() {
-  const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'codex-profile-lifetime-')), main = join(root, 'main')
   mkdirSync(main)

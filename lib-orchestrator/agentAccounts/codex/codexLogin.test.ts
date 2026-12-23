@@ -7,7 +7,7 @@ import type { IdentityProbe } from '../profiles/profileShareTable'
 import { CodexIdentityProbe } from './codexIdentityProbe'
 
 it('waits for successful Codex terminal completion even when retained identity already reports logged in', async () => {
-  const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'codex-login-')), main = join(root, 'main')
   mkdirSync(main)
@@ -46,7 +46,7 @@ it('waits for successful Codex terminal completion even when retained identity a
 })
 
 it.each(['malformed = [', 'cli_auth_credentials_store="keyring"'])('repairs replaced Codex config before fresh identity inspection: %s', async replacement => {
-  const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'codex-repair-')), main = join(root, 'main')
   mkdirSync(main)

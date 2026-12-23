@@ -2,6 +2,7 @@ import type { ConfigStore } from '../../../lib-orchestrator/configStore/configSt
 import type {
   FileChangesHistoryResult,
   FileChangesContext,
+  FileChangesReadTarget,
   FileChangesSnapshotResult,
   FileChangesWorkingTreeSnapshotResult,
   FileChangesWorkingTreeSource,
@@ -212,6 +213,7 @@ export class FileChangesAccess {
     forCommit = false,
     filePath?: string,
     includedPaths?: readonly string[],
+    only?: readonly FileChangesReadTarget[],
   ): Promise<FileChangesWorkingTreeSnapshotResult> {
     const token = this.ownerToken(ownerId)
     const context = await this.sessions.workingContext(sessionId)
@@ -220,9 +222,9 @@ export class FileChangesAccess {
       return { ok: false, code: 'invalid-context', detail: context.detail }
     if (!forCommit && scopeRoot !== undefined && !PathCompare.isInside(context.value.cwd, scopeRoot))
       return { ok: false, code: 'invalid-context', detail: 'The scope is outside the session working directory' }
-    const key = JSON.stringify([sessionId, source, scopeRoot, forCommit, filePath, includedPaths])
+    const key = JSON.stringify([sessionId, source, scopeRoot, forCommit, filePath, includedPaths, only])
     const running = this.workingTrees.get(key)
-    const result = await (running ?? this.startWorkingTree(key, { ...FileChangesAccess.fileChangesContextOf(context.value), worktree: forCommit ? null : context.value.worktree, cwd: scopeRoot ?? context.value.cwd }, source, forCommit, filePath, includedPaths))
+    const result = await (running ?? this.startWorkingTree(key, { ...FileChangesAccess.fileChangesContextOf(context.value), worktree: forCommit ? null : context.value.worktree, cwd: scopeRoot ?? context.value.cwd }, source, forCommit, filePath, includedPaths, only))
     if (this.owners.get(ownerId) !== token) return { ok: false, code: 'invalid-context', detail: 'The file changes owner was released' }
     if (result.ok && context.value.worktree?.kind === 'svn' && result.value.source.selected === 'svn') {
       // Only an unversioned file can be a setup output a Finish leaves out; a versioned one setup changed is published.
@@ -247,8 +249,9 @@ export class FileChangesAccess {
     forCommit: boolean,
     filePath?: string,
     includedPaths?: readonly string[],
+    only?: readonly FileChangesReadTarget[],
   ): Promise<FileChangesWorkingTreeSnapshotResult> {
-    const started = this.manager.workingTree(context, source, forCommit, filePath, includedPaths)
+    const started = this.manager.workingTree(context, source, forCommit, filePath, includedPaths, only)
       .finally(() => this.workingTrees.delete(key))
     this.workingTrees.set(key, started)
     return started

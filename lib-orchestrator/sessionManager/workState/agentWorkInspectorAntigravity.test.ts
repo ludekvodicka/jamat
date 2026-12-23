@@ -291,21 +291,26 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorAntigravit
       screenStyled: true,
     }).hint).toBe('working')
 
-    // Narrow footer that clips `· 1 task(s) · /tasks` still reads as background from the running drawer row.
-    const clippedFooter = [
-      rule,
-      '>',
-      rule,
-      '  ● [10:08:11] pnpm test... running',
-      rule,
-      '? for shortcuts  auto · Gemini 4 Neon',
-    ].join('\n')
-    expect(AgentWorkInspectorAntigravity.inspect({
-      rawTail: '',
-      screenTail: clippedFooter,
-      wideScreenTail: clippedFooter,
-      screenStyled: true,
-    }).hint).toBe('background')
+    // Narrow footer that clips `· 1 task(s) · /tasks` still reads as background from the running drawer row,
+    // including when the row carries the `>` selection cursor (Antigravity session 032, 2026-12-21).
+    for (const row of ['  ● [10:08:11] pnpm test... running', '> ● [22:38:43] $dirs = @(...) running']) {
+      const clippedFooter = [
+        rule,
+        '>',
+        rule,
+        row,
+        rule,
+        '? for shortcuts  auto · Gemini 4 Neon',
+      ].join('\n')
+      const inspected = AgentWorkInspectorAntigravity.inspect({
+        rawTail: '',
+        screenTail: clippedFooter,
+        wideScreenTail: clippedFooter,
+        screenStyled: true,
+      })
+      expect(inspected.hint, row).toBe('background')
+      expect(inspected.evidence.map((item) => item.signal), row).toContain('backgroundTaskRow')
+    }
 
     // Footer-only task counter without a drawer still reads as background.
     const footerOnly = [
@@ -390,21 +395,29 @@ describe('lib-orchestrator/sessionManager/workState/agentWorkInspectorAntigravit
       screenStyled: true,
     }).hint).toBe('working')
 
-    // Narrow footer that clips `· 1 subagent(s)` still reads as background from the subagent drawer row.
-    const clippedFooter = [
-      rule,
-      '>',
-      rule,
+    // Narrow footer that clips `· 1 subagent(s)` still reads as background from the subagent drawer row,
+    // with or without the `>` selection cursor.
+    for (const row of [
       '  ● Agent(self: Group 3 Worker (U6-U9)) · Gemini 4 Neon  Verification shows... · 12m20s',
-      rule,
-      '? for shortcuts  auto · Gemini 4 Neon',
-    ].join('\n')
-    expect(AgentWorkInspectorAntigravity.inspect({
-      rawTail: '',
-      screenTail: clippedFooter,
-      wideScreenTail: clippedFooter,
-      screenStyled: true,
-    }).hint).toBe('background')
+      '> ● Agent(self: Group 3 Worker (U6-U9)) · Gemini 4 Neon  Verification shows... · 12m20s',
+    ]) {
+      const clippedFooter = [
+        rule,
+        '>',
+        rule,
+        row,
+        rule,
+        '? for shortcuts  auto · Gemini 4 Neon',
+      ].join('\n')
+      const inspectedSubagent = AgentWorkInspectorAntigravity.inspect({
+        rawTail: '',
+        screenTail: clippedFooter,
+        wideScreenTail: clippedFooter,
+        screenStyled: true,
+      })
+      expect(inspectedSubagent.hint, row).toBe('background')
+      expect(inspectedSubagent.evidence.map((item) => item.signal), row).toContain('backgroundSubagentRow')
+    }
 
     // Narrow drawer row that truncates the role before `)` still reads as background.
     const truncatedRole = [

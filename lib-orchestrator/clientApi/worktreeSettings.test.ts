@@ -37,7 +37,7 @@ describe('app-client-ui/shared/worktreeSettings', () => {
       node: { deno: 2, pnpm: { strict: 3, globalVirtualStore: false } },
       finishEnding: 'remove',
       continuePrompt: WorktreeSettings.defaultContinuePromptConst,
-      backupExcludes: ['**/.aidocs/temp'],
+      backupExcludes: ['**/.tmp', '**/.aidocs/temp'],
     })
     expect(read.messages).toEqual([])
   })
@@ -73,10 +73,10 @@ describe('app-client-ui/shared/worktreeSettings', () => {
     expect(WorktreeSettings.isValid({ ...defaults, backupExcludes: '**/temp' })).toBe(false)
   })
 
-  it('reads unusable backup excludes as the default .aidocs/temp, and names what it found', () => {
+  it('reads unusable backup excludes as the default .tmp and legacy .aidocs/temp, and names what it found', () => {
     const read = reported({ ...defaults, backupExcludes: [3] })
     expect(read.value).toEqual(defaults)
-    expect(defaults.backupExcludes).toEqual(['**/.aidocs/temp'])
+    expect(defaults.backupExcludes).toEqual(['**/.tmp', '**/.aidocs/temp'])
     expect(read.messages[0]).toContain('[3]')
   })
 })

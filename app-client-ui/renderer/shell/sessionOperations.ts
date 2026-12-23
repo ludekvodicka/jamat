@@ -1,4 +1,5 @@
 import type {
+  SessionAgentId,
   SessionInfo,
   SessionsOpResult,
   SessionsSnapshot,
@@ -111,6 +112,63 @@ export class SessionOperations
     }
     // The same path the restart chain uses: every panel holding this session reattaches.
     await window.appClient.tabs.publishTerminalRestarted(info.sessionId)
+  }
+
+  /** The sessions of one agent a restart reaches: local agent sessions that run now and admit it. */
+  static restartableOf(snapshot: SessionsSnapshot | null, agentId: SessionAgentId): readonly SessionInfo[]
+  {
+    return (snapshot?.sessions ?? []).filter((session) => session.kind === "agent" && session.life === "live"
+      && session.agent?.agentId === agentId && session.admits.includes("restart"))
+  }
+
+  static restartAllTextOf(count: number, label: string, working: readonly string[]): string
+  {
+    const list = working.length === 0 ? "" : `\n\nWorking now:\n${working.join("\n")}`
+    return `This will restart ${count} running ${label} session${count === 1 ? "" : "s"}, so each starts the ${label} CLI installed now. `
+      + `Each conversation resumes in a new process. Running commands will be interrupted.${list}`
+  }
+
+  /**
+   * Every running session of one agent, restarted so it launches the CLI installed now. Asks first and
+   * names the sessions still working. The list is read again after the answer, because a session may
+   * end while the dialog is open, and a restart would start it again. One session after another:
+   * each restart stops and starts a process on the Host.
+   */
+  static async restartAgentSessions(
+    sessions: Pick<SnapshotStore<SessionsSnapshot>, "current">,
+    agentId: SessionAgentId,
+    label: string,
+  ): Promise<void>
+  {
+    const asked = SessionOperations.restartableOf(sessions.current().snapshot, agentId)
+    if (asked.length === 0) return
+    const working = asked.filter((session) => session.activity === "working").map((session) => session.tabTitle)
+    const confirmed = await window.appClient.dialog.confirm(`Restart all ${label} sessions?`,
+      SessionOperations.restartAllTextOf(asked.length, label, working))
+    if (!confirmed.ok)
+    {
+      AppClientUiReport.error(`Restarting ${label} sessions failed: ${confirmed.error}`)
+      return
+    }
+    if (!confirmed.value) return
+    const askedIds = new Set(asked.map((session) => session.sessionId))
+    const targets = SessionOperations.restartableOf(sessions.current().snapshot, agentId)
+      .filter((session) => askedIds.has(session.sessionId))
+    const failures: string[] = []
+    for (const info of targets)
+    {
+      const answer = await AppControl.sessionsDone("sessions.restart", { session: AppControl.sessionOf(info.sessionId) })
+      const refusal = IpcFailure.of(answer, `Restarting ${info.tabTitle}`)
+      if (refusal !== null)
+      {
+        failures.push(refusal)
+        continue
+      }
+      const published = await window.appClient.tabs.publishTerminalRestarted(info.sessionId)
+      if (!published.ok) failures.push(`terminal restart of ${info.tabTitle} not published: ${published.error}`)
+    }
+    if (failures.length > 0)
+      AppClientUiReport.error(`${failures.length} of ${targets.length} ${label} sessions did not restart cleanly: ${failures.join("; ")}`)
   }
 
   static async resumeSession(

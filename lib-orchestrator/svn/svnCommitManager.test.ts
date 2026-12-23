@@ -382,6 +382,20 @@ describe('lib-orchestrator/svn/svnCommitManager', () => {
     expect(calls.map(([command]) => command)).toEqual(['status', 'update'])
   })
 
+  it('refuses an update SVN skipped, which leaves the named node as it was', async () => {
+    const named = resolve(testScope, '.private', 'recordings', 'gone')
+    const calls: string[][] = []
+    const manager = cleanManager({ run: async (_cwd, args) => {
+      calls.push(args)
+      return args[0] === 'update'
+        ? { code: 0, failure: null, stderr: '', stdout: "Skipped '.private\\recordings\\gone' -- Has no versioned parent\nSummary of conflicts:\n  Skipped paths: 1\n" }
+        : { code: 0, failure: null, stderr: '', stdout: '<status><target path="."/></status>' }
+    } })
+    expect(await manager.updateOutOfDate(testScope, `svn: E155011: Directory '${named}' is out of date`, []))
+      .toEqual({ ok: false, code: 'refused', detail: expect.stringContaining("Skipped '.private\\recordings\\gone' -- Has no versioned parent\nSVN skipped the update") })
+    expect(calls.map(([command]) => command)).toEqual(['status', 'update'])
+  })
+
   it.each(['status-error', 'invalid-status'])('never reports a clean update after %s', async (kind) => {
     const manager = cleanManager({ run: async (_cwd, args) => args[0] === 'update'
       ? { code: 0, failure: null, stdout: 'Updated to revision 43.', stderr: '' }
@@ -443,22 +457,51 @@ describe('lib-orchestrator/svn/svnCommitManager', () => {
   })
 
   it.each([
-    ['destination', ['nodeTypes/a.ts'], 'select blocks/a.ts as well'],
-    ['source', ['blocks/a.ts'], 'select nodeTypes/a.ts as well'],
-  ])('names the other side of a move whose %s alone is selected, before staging', async (_side, chosen, problem) => {
+    ['source', 'deleted', ['blocks/a.ts'], 'select nodeTypes/a.ts as well'],
+    ['destination', 'replaced', ['nodeTypes/a.ts'], 'select blocks/a.ts as well'],
+  ])('names the other side of a move whose %s alone is selected and whose source is %s, before staging', async (_side, sourceItem, chosen, problem) => {
     await mkdir(resolve(testScope, 'nodeTypes'))
     await writeFile(resolve(testScope, 'nodeTypes', 'a.ts'), 'moved')
     const calls: string[][] = []
     const manager = new SvnCommitManager({ run: async (_cwd, args) => {
       calls.push(args)
       return { code: 0, failure: null, stderr: '', stdout: '<status><target path=".">'
-        + '<entry path="blocks/a.ts"><wc-status item="deleted" props="none" moved-to="nodeTypes/a.ts"/></entry>'
+        + `<entry path="blocks/a.ts"><wc-status item="${sourceItem}" props="none" moved-to="nodeTypes/a.ts"/></entry>`
         + '<entry path="nodeTypes/a.ts"><wc-status item="added" props="none" moved-from="blocks/a.ts"/></entry></target></status>' }
     } })
     const targets = chosen.map((path) => ({ absolutePath: resolve(testScope, path), nodeKind: 'file' as const,
       status: path.startsWith('blocks') ? 'deleted' as const : 'added' as const }))
     expect(await manager.prepare(testScope, targets)).toEqual({ ok: false, code: 'refused', detail: expect.stringContaining(problem) })
     expect(calls).toEqual([['status', '--xml', '--', '.']])
+  })
+
+  it('names a move source inside an unselected deleted directory instead of publishing that directory', async () => {
+    await mkdir(resolve(testScope, 'nodeTypes'))
+    await writeFile(resolve(testScope, 'nodeTypes', 'a.ts'), 'moved')
+    const manager = new SvnCommitManager({ run: async () => ({ code: 0, failure: null, stderr: '', stdout: '<status><target path=".">'
+      + '<entry path="blocks"><wc-status item="deleted" props="none"/></entry>'
+      + '<entry path="blocks/a.ts"><wc-status item="deleted" props="none" moved-to="nodeTypes/a.ts"/></entry>'
+      + '<entry path="nodeTypes/a.ts"><wc-status item="added" props="none" moved-from="blocks/a.ts"/></entry></target></status>' }) })
+    expect(await manager.prepare(testScope, [{ absolutePath: resolve(testScope, 'nodeTypes', 'a.ts'), nodeKind: 'file', status: 'added' }]))
+      .toEqual({ ok: false, code: 'refused', detail: expect.stringContaining('select blocks/a.ts as well') })
+  })
+
+  it('brings in the deleted source of a selected move destination, with the kind its BASE has', async () => {
+    await mkdir(resolve(testScope, 'nodeTypes'))
+    const calls: string[][] = []
+    const manager = new SvnCommitManager({ run: async (_cwd, args) => {
+      calls.push(args)
+      return { code: 0, failure: null, stderr: '', stdout: args[0] === 'status'
+        ? '<status><target path=".">'
+          + '<entry path="blocks"><wc-status item="deleted" props="none" moved-to="nodeTypes"/></entry>'
+          + '<entry path="nodeTypes"><wc-status item="added" props="none" copied="true" moved-from="blocks"/></entry></target></status>'
+        : args.includes('--depth') ? `<info><entry path="${resolve(testScope, 'blocks')}" kind="dir"></entry></info>`
+        : '<info><entry kind="dir"><wc-info><schedule>normal</schedule></wc-info></entry></info>' }
+    } })
+    const prepared = await manager.prepare(testScope, [{ absolutePath: resolve(testScope, 'nodeTypes'), nodeKind: 'directory', status: 'added' }])
+    expect(prepared).toEqual({ ok: true, value: { targets: [resolve(testScope, 'blocks'), resolve(testScope, 'nodeTypes')], added: [] } })
+    expect(calls).toContainEqual(['info', '--xml', '--depth', 'empty', '--non-interactive', '--', `${resolve(testScope, 'blocks')}@`])
+    expect(calls.some((args) => args[0] === 'add' || args[0] === 'delete')).toBe(false)
   })
 
   it('accepts a move whose source travels with its selected deleted directory', async () => {

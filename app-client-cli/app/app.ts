@@ -4,6 +4,7 @@ import { resolve } from 'node:path'
 import { readFileSync, statSync } from 'node:fs'
 import { PassInbox, type PassEvent } from '../../lib-orchestrator/snapins/passInboxView'
 import { PerfReportView } from '../../lib-orchestrator/perfMonitor/perfReportView'
+import { CommandLogView } from '../../lib-orchestrator/commandLog/commandLogView'
 import { OrchestratorPaths } from '../../lib-orchestrator/shared/orchestratorPaths'
 import { AccountBrokerAnswers } from '../../lib-orchestrator/agentAccounts/accountBrokerAnswer'
 import type { AccountBrokerAnswer, AccountBrokerCliReason, AccountBrokerProvider, AccountBrokerPurpose, AccountUsageCounts, AccountUsageReportResult } from '../../lib-orchestrator/agentAccounts/accountBrokerApi.types'
@@ -105,6 +106,7 @@ type AppClientCliPlan =
   | CommitPlan
   | { kind: 'pass'; directory: string; event?: PassEvent }
   | { kind: 'perf'; since: number }
+  | { kind: 'command-log'; since: number; failed: boolean; grep: string | null; limit: number }
   | { kind: 'pick'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose; providers?: readonly AccountBrokerProvider[] }
   | { kind: 'report'; args: CliArguments; caller: string; purpose: AccountBrokerPurpose; accountId: string; provider?: AccountBrokerProvider; models: Record<string, AccountUsageCounts> }
   | { kind: 'commit-status'; id: string; wait: boolean; timeoutMs: number }
@@ -203,9 +205,14 @@ export class AppClientCli {
       if (plan.kind === 'pick') return await this.runPick(plan)
       if (plan.kind === 'report') return await this.runReport(plan)
       const config = this.deps.loadConfig(args)
-      if (plan.kind === 'perf') {
+      if (plan.kind === 'perf' || plan.kind === 'command-log') {
         if (config.configIdentity === null || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(config.configIdentity) || config.runtimeChannel === null)
-          throw new AppClientCliError('invalid-request', 'perf report needs --config-dir, or --config-identity and --channel, or the session controller identity')
+          throw new AppClientCliError('invalid-request', `${plan.kind === 'perf' ? 'perf report' : 'commands log'} needs --config-dir, or --config-identity and --channel, or the session controller identity`)
+        if (plan.kind === 'command-log') {
+          this.write({ ok: true, value: await CommandLogView.read(OrchestratorPaths.commandLogDirectory(config.configIdentity, config.runtimeChannel),
+            { since: plan.since, until: this.deps.now(), failed: plan.failed, grep: plan.grep, limit: plan.limit }) })
+          return 0
+        }
         const directory = OrchestratorPaths.clientPerfDirectory(config.configIdentity, config.runtimeChannel)
         this.write({ ok: true, value: await PerfReportView.read([directory,
           HostDescriptorPaths.perfDirectory(config.configIdentity, config.runtimeChannel)], plan.since, this.deps.now()) })
@@ -615,15 +622,20 @@ export class AppClientCli {
     return { caller, purpose: purpose as AccountBrokerPurpose }
   }
 
+  private sinceOf(args: CliArguments): number {
+    const duration = /^(\d+(?:\.\d+)?)(m|h|d)$/.exec(args.option('--since') ?? '2h')
+    const units: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 }
+    const ms = duration === null ? NaN : Number(duration[1]) * units[duration[2]]!
+    if (!Number.isFinite(ms) || ms <= 0)
+      throw new AppClientCliError('invalid-request', '--since must be a positive duration such as 30m, 2h or 7d')
+    return Math.max(0, this.deps.now() - ms)
+  }
+
   private plan(args: CliArguments): AppClientCliPlan {
-    if (args.command === 'perf report') {
-      const duration = /^(\d+(?:\.\d+)?)(m|h|d)$/.exec(args.option('--since') ?? '2h')
-      const units: Record<string, number> = { m: 60_000, h: 3_600_000, d: 86_400_000 }
-      const ms = duration === null ? NaN : Number(duration[1]) * units[duration[2]]!
-      if (!Number.isFinite(ms) || ms <= 0)
-        throw new AppClientCliError('invalid-request', '--since must be a positive duration such as 30m, 2h or 7d')
-      return { kind: 'perf', since: Math.max(0, this.deps.now() - ms) }
-    }
+    if (args.command === 'perf report') return { kind: 'perf', since: this.sinceOf(args) }
+    if (args.command === 'commands log')
+      return { kind: 'command-log', since: this.sinceOf(args), failed: args.has('--failed'), grep: args.option('--grep'),
+        limit: args.integer('--limit', 1, 5_000) ?? 200 }
     if (args.command === 'snapins pass brief') return { kind: 'pass', directory: args.required('--pass') }
     if (args.command === 'snapins pass event') return this.passPlan(args)
     if (args.command === 'accounts pick') return this.pickPlan(args)

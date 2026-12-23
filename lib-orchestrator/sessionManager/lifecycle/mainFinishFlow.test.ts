@@ -106,6 +106,38 @@ describe('lib-orchestrator/sessionManager/lifecycle/mainFinishFlow', () => {
     expect(world.finish).toMatchObject({ phase: 'closed', result: 'sent', command: '/commit-svn', sentAt: 2_000, endedAt: 2_000 })
   })
 
+  it('Commit explicit types the command with the files of this session read now, also while a commit waits', async () => {
+    const world = new World()
+    const flow = flowOf(world)
+    await flow.press('s1')
+    world.reads = [{ ok: true, vcs: 'svn', paths: ['app/a.ts', 'docs/my file.md'], uncertain: ['other.ts'] }]
+    world.at = 2_000
+    expect(await flow.press('s1', 'commit-explicit')).toEqual({ ok: true, value: { outcome: 'committing' } })
+    expect(world.calls).toEqual(['read', 'read', 'deliver:/commit-svn --files app/a.ts*docs/my file.md'])
+    expect(world.finish).toMatchObject({ phase: 'committing', command: '/commit-svn --files (2 files)', sentAt: 2_000,
+      paths: ['app/a.ts', 'docs/my file.md'], uncertainPaths: ['other.ts'] })
+    world.finish = { ...world.finish!, workingSeen: true, note: 'The commit turn ended and 2 files of this session are still changed.' }
+    world.at = 3_000
+    expect(await flow.press('s1', 'commit-explicit')).toEqual({ ok: true, value: { outcome: 'committing' } })
+    expect(world.finish).toMatchObject({ phase: 'committing', sentAt: 3_000 })
+    expect(world.finish?.workingSeen).toBeUndefined()
+    expect(world.finish?.note).toBeUndefined()
+  })
+
+  it('Commit explicit refuses without own files or a live agent, and keeps the reason when the command was not typed', async () => {
+    const world = new World()
+    const flow = flowOf(world)
+    await flow.press('s1')
+    world.reads = [{ ok: true, vcs: 'svn', paths: [], uncertain: ['other.ts'] }]
+    expect(await flow.press('s1', 'commit-explicit')).toMatchObject({ ok: false, code: 'invalid-spec', detail: expect.stringContaining('No file of this session') })
+    world.reads = [changed]
+    world.refusal = 'the composer holds a draft'
+    expect(await flow.press('s1', 'commit-explicit')).toMatchObject({ ok: false, code: 'not-delivered' })
+    expect(world.finish).toMatchObject({ phase: 'choosing', note: 'The commit command was not typed into the session: the composer holds a draft' })
+    world.info_ = { ...world.info_!, life: 'ended' }
+    expect(await flow.press('s1', 'commit-explicit')).toMatchObject({ ok: false, code: 'live-refused' })
+  })
+
   it('gives Codex a slash command as its pasted skill selector', async () => {
     const world = new World()
     world.info_ = { ...world.info_!, agent: { agentId: 'codex' } } as SessionInfo

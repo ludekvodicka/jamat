@@ -16,6 +16,8 @@ function fixture()
     subscribe: callback => { changed = callback; return () => { changed = () => {} } },
     reportError: vi.fn(), check: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
     install: vi.fn(() => Promise.resolve({ ok: true as const, value: undefined })),
+    restartableCount: vi.fn((agentId: string) => agentId === "codex" ? 2 : 0),
+    restartSessions: vi.fn(() => Promise.resolve()),
   }
   return { ports, push: async (row: Partial<AgentCliUpdatesSnapshot["agents"][number]>) =>
   {
@@ -42,6 +44,31 @@ describe("AgentCliUpdateStatusItem", () =>
     fireEvent.keyDown(dialog, { key: "Escape" })
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(trigger).toHaveFocus()
+  })
+
+  it("offers a restart of every running session per agent from the context menu", async () =>
+  {
+    const { ports } = fixture()
+    render(<AgentCliUpdateStatusItem ports={ports} />)
+    fireEvent.contextMenu(await screen.findByRole("button", { name: "CLI: 1 update" }))
+    expect(screen.queryByRole("dialog")).toBeNull()
+    expect(screen.getByRole("menuitem", { name: "Restart all Claude" })).toBeDisabled()
+    expect(screen.getByRole("menuitem", { name: "Restart all agy" })).toBeDisabled()
+    await act(() => Promise.resolve(fireEvent.click(screen.getByRole("menuitem", { name: "Restart all Codex (2)" }))))
+    expect(ports.restartSessions).toHaveBeenCalledExactlyOnceWith("codex", "Codex")
+  })
+
+  it("offers no restart of an agent whose CLI is updating", async () =>
+  {
+    const { ports, push } = fixture()
+    render(<AgentCliUpdateStatusItem ports={ports} />)
+    await screen.findByRole("button", { name: "CLI: 1 update" })
+    await push({ activity: "updating" })
+    fireEvent.contextMenu(await screen.findByRole("button", { name: "CLI updating…" }))
+    const codex = screen.getByRole("menuitem", { name: "Restart all Codex (2)" })
+    expect(codex).toBeDisabled()
+    fireEvent.click(codex)
+    expect(ports.restartSessions).not.toHaveBeenCalled()
   })
 
   it("shows live output, disables duplicate actions, and keeps failures visible for retry", async () =>

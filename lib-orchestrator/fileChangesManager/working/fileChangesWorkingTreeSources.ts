@@ -4,6 +4,7 @@ import { GitInvoker } from '../../git/gitInvoker'
 import { ErrorText } from '../../shared/errorText'
 import { PathCompare } from '../../shared/pathCompare'
 import type {
+  FileChangesReadTarget,
   FileChangesWorkingTreeContext,
   FileChangesWorkingTreeSelection,
   FileChangesWorkingTreeSource,
@@ -70,6 +71,7 @@ export class FileChangesWorkingTreeSources {
     filePath?: string,
     forCommit = false,
     targets: readonly string[] = [],
+    only?: readonly FileChangesReadTarget[],
   ): Promise<FileChangesWorkingTreeRead> {
     const warnings: string[] = []
     const candidates = forCommit && requested === 'svn' ? await this.svnCandidates(context, this.commitSvn)
@@ -114,7 +116,7 @@ export class FileChangesWorkingTreeSources {
     }
     else if (selected.source === 'checkpoint' || selected.source === 'svn' || selected.source === 'git') {
       const status = await selected.adapter
-        .status(selected.detection, filePath, targets)
+        .status(selected.detection, filePath, targets, only)
         .catch((error) => ({ ok: false as const, detail: ErrorText.of(error) }))
       if (!status.ok) {
         warnings.push(`${FileChangesWorkingTreeSources.labelOf(selected.source)}: ${status.detail}`)

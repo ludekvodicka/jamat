@@ -388,7 +388,7 @@ export interface AppClientUiIpcInvokeMap extends WindowRemoteInvokeMap {
     | { target: 'main'; id: string; milliseconds: 3000 }) => void
   'versioning:commit-open-draft': (sessionId: string, vcs: FileChangesVcsId, scope: string | null, paths?: readonly import('../versioning/versioningCommit').VersioningCommitPath[], reviewId?: string, reviewOnly?: true) => VersioningCommitOpenResult
   'versioning:commit-read': (draftId: string) => VersioningCommitDraftDto | null
-  'versioning:commit-files': (draftId: string) => import('../versioning/versioningCommit').VersioningCommitFilesResult
+  'versioning:commit-files': (draftId: string, part?: 'checked') => import('../versioning/versioningCommit').VersioningCommitFilesResult
   'versioning:commit-external-diff': (request: FileDiffRequest) => import('../versioning/versioningCommit').VersioningExternalDiffResult
   'versioning:commit-open-tab': (sessionId: string, vcs: FileChangesVcsId, scope?: string) => import('../remoteControl/remoteControlApi.types').RemoteControlStepResult<import('../remoteControl/remoteControlApi.types').RemoteControlTabOpenCommitDto>
   'versioning:commit-decide': (request: import('../versioning/versioningCommit').VersioningReviewDecision) => VersioningCommitRunResult

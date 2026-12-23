@@ -14,7 +14,7 @@ import { createSessionManagerFixture } from './fixtures/sessionManagerFixture'
 describe('lib-orchestrator/sessionManager/sessionManager', () => {
   const { runtime, writable, reconciled, world, clientOf, valueOf, sessionOf, recordsFileOf, seedRecords, recordOf, storedRecord, handleStop } = createSessionManagerFixture()
 
-  it('keeps a proven landed row until Close and spawns no svn while idle', { timeout: 60_000 }, async (runner) => {
+  it('closes a proven landed row by itself and keeps the rows whose UPDATE still waits', { timeout: 60_000 }, async (runner) => {
     const context = await world()
     const repository = join(context.root, 'repository')
     const created = await new CommandInvoker().run({ command: 'svnadmin', args: ['create', repository], cwd: context.root, env: process.env })
@@ -59,17 +59,12 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     await run(owner, ['update'])
     // The clock moves past the 10 s hold-off of the last `holds` read instead of the test waiting it out.
     const realNow = Date.now.bind(Date)
-    let offset = LandedRows.holdsRefreshMillisecondsConst
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + LandedRows.holdsRefreshMillisecondsConst)
     onTestFinished(() => clock.mockRestore())
-    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 30_000, interval: 250 })
-    expect(removedItself).toEqual([])
-    const provenRow = sessionOf(client, 'landed')
-    expect(provenRow?.actions?.sections.at(-1)?.card).toMatchObject({
-      state: 'landed-proven',
-      primary: { id: 'close-landed', label: 'Close' },
-      more: [expect.objectContaining({ id: 'open-review-readonly', label: 'Open review (read only)' })],
-    })
+    // Proven with nothing left for the person: the row goes as its Close would take it, tabs included.
+    await vi.waitFor(() => expect(removedItself).toEqual(['landed']), { timeout: 30_000, interval: 250 })
+    expect(sessionOf(client, 'landed')).toBeUndefined()
+    expect(storedRecord(context, 'landed')).toBeUndefined()
     for (const sessionId of ['waiting-landed', 'waiting-clean']) {
       expect(storedRecord(context, sessionId)?.svnAction?.stage).toBe('main-update')
       expect(sessionOf(client, sessionId)?.actions?.sections.at(-1)?.actions[0]).toMatchObject({ id: 'update-main', confirmLive: [] })
@@ -77,20 +72,6 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     expect(await client.manager.removeSession('waiting-landed')).toMatchObject({ ok: true })
     expect(await client.manager.removeSession('waiting-clean')).toMatchObject({ ok: true })
     expect(sessionOf(client, 'waiting-clean')).toBeUndefined()
-
-    // A retained proven row runs no svn process while idle (I14).
-    const spawns = vi.spyOn(SvnInvoker.prototype, 'run')
-    onTestFinished(() => spawns.mockRestore())
-    const idleBaseline = spawns.mock.calls.length
-    offset += LandedRows.holdsRefreshMillisecondsConst * 2
-    await new Promise((done) => setTimeout(done, 2_500))
-    expect(spawns.mock.calls.length - idleBaseline).toBe(0)
-
-    // The proven row stays until the person presses Close (`removeSession`).
-    expect(sessionOf(client, 'landed')).toBeDefined()
-    expect(await client.manager.removeSession('landed')).toMatchObject({ ok: true })
-    expect(sessionOf(client, 'landed')).toBeUndefined()
-    expect(storedRecord(context, 'landed')).toBeUndefined()
   })
 
   it('lands a deleted directory with an excluded-only ignored leftover while keeping an svn:ignore-only file blocked', { timeout: 60_000 }, async (runner) => {
@@ -108,27 +89,27 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const worktree = join(context.root, 'worktree')
     const url = pathToFileURL(repository).href
     await run(context.root, ['checkout', url, owner])
-    mkdirSync(join(owner, 'App', '.aidocs'), { recursive: true })
-    mkdirSync(join(owner, 'Other', '.aidocs'), { recursive: true })
-    writeFileSync(join(owner, 'App', '.aidocs', 'plan.md'), 'plan\n')
-    writeFileSync(join(owner, 'Other', '.aidocs', 'plan.md'), 'plan\n')
+    mkdirSync(join(owner, 'App', 'tool'), { recursive: true })
+    mkdirSync(join(owner, 'Other', 'tool'), { recursive: true })
+    writeFileSync(join(owner, 'App', 'tool', 'plan.md'), 'plan\n')
+    writeFileSync(join(owner, 'Other', 'tool', 'plan.md'), 'plan\n')
     await run(owner, ['add', '--', 'App', 'Other'])
-    await run(owner, ['propset', 'svn:ignore', 'temp', '--', 'App/.aidocs'])
-    await run(owner, ['propset', 'svn:ignore', 'temp\nsecret.env', '--', 'Other/.aidocs'])
+    await run(owner, ['propset', 'svn:ignore', '.tmp', '--', 'App/tool'])
+    await run(owner, ['propset', 'svn:ignore', '.tmp\nsecret.env', '--', 'Other/tool'])
     await run(owner, ['commit', '--username', 'fixture', '-m', 'seed', '--', '.'])
 
     await run(context.root, ['checkout', url, worktree])
-    await run(worktree, ['delete', '--', 'App/.aidocs'])
-    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/.aidocs', '--', '.'])
-    await run(worktree, ['delete', '--', 'Other/.aidocs'])
-    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete Other/.aidocs', '--', '.'])
+    await run(worktree, ['delete', '--', 'App/tool'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/tool', '--', '.'])
+    await run(worktree, ['delete', '--', 'Other/tool'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete Other/tool', '--', '.'])
 
-    // Main copy holds ignored leftovers in both deleted directories: only App/.aidocs is fully backup-excluded.
-    mkdirSync(join(owner, 'App', '.aidocs', 'temp'), { recursive: true })
-    writeFileSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'), 'disposable\n')
-    mkdirSync(join(owner, 'Other', '.aidocs', 'temp'), { recursive: true })
-    writeFileSync(join(owner, 'Other', '.aidocs', 'temp', 'x.log'), 'disposable\n')
-    writeFileSync(join(owner, 'Other', '.aidocs', 'secret.env'), 'SECRET=1\n')
+    // Main copy holds ignored leftovers in both deleted directories: only App/tool is fully backup-excluded.
+    mkdirSync(join(owner, 'App', 'tool', '.tmp'), { recursive: true })
+    writeFileSync(join(owner, 'App', 'tool', '.tmp', 'x.log'), 'disposable\n')
+    mkdirSync(join(owner, 'Other', 'tool', '.tmp'), { recursive: true })
+    writeFileSync(join(owner, 'Other', 'tool', '.tmp', 'x.log'), 'disposable\n')
+    writeFileSync(join(owner, 'Other', 'tool', 'secret.env'), 'SECRET=1\n')
     await run(owner, ['update'])
 
     const root = (await run(owner, ['info', '--show-item', 'repos-root-url', '--', '.'])).trim()
@@ -151,7 +132,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     context.publishDescriptor()
     const removedItself: string[] = []
     const client = clientOf(context, {
-      backupExcludesOf: () => ['**/.aidocs/temp'],
+      backupExcludesOf: () => ['**/.tmp'],
       onRemovedItself: (sessionId) => removedItself.push(sessionId),
     })
     await client.start()
@@ -159,15 +140,15 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
 
     await vi.waitFor(() => expect(sessionOf(client, 'excluded-only')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 20_000, interval: 250 })
     expect(removedItself).toEqual([])
-    expect(sessionOf(client, 'excluded-only')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/.aidocs', removable: true })
-    expect(existsSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'))).toBe(true)
+    expect(sessionOf(client, 'excluded-only')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/tool', removable: true })
+    expect(existsSync(join(owner, 'App', 'tool', '.tmp', 'x.log'))).toBe(true)
 
     await vi.waitFor(() => expect(sessionOf(client, 'svn-ignore-only')?.retiredWorktree?.landing?.local).toMatchObject({
-      path: 'Other/.aidocs',
+      path: 'Other/tool',
       item: 'unversioned',
-      blocker: 'Other/.aidocs/secret.env',
+      blocker: 'Other/tool/secret.env',
     }), { timeout: 15_000, interval: 250 })
-    expect(existsSync(join(owner, 'Other', '.aidocs', 'secret.env'))).toBe(true)
+    expect(existsSync(join(owner, 'Other', 'tool', 'secret.env'))).toBe(true)
   })
 
   it('re-proves a blocked leftover once its blocking files are deleted by hand, while idle polls spawn no svn', { timeout: 90_000 }, async (runner) => {
@@ -185,20 +166,20 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const worktree = join(context.root, 'worktree')
     const url = pathToFileURL(repository).href
     await run(context.root, ['checkout', url, owner])
-    mkdirSync(join(owner, 'App', '.aidocs'), { recursive: true })
-    writeFileSync(join(owner, 'App', '.aidocs', 'plan.md'), 'plan\n')
+    mkdirSync(join(owner, 'App', 'tool'), { recursive: true })
+    writeFileSync(join(owner, 'App', 'tool', 'plan.md'), 'plan\n')
     await run(owner, ['add', '--', 'App'])
-    await run(owner, ['propset', 'svn:ignore', 'temp', '--', 'App/.aidocs'])
+    await run(owner, ['propset', 'svn:ignore', '.tmp', '--', 'App/tool'])
     await run(owner, ['commit', '--username', 'fixture', '-m', 'seed', '--', '.'])
 
     await run(context.root, ['checkout', url, worktree])
-    await run(worktree, ['delete', '--', 'App/.aidocs'])
-    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/.aidocs', '--', '.'])
+    await run(worktree, ['delete', '--', 'App/tool'])
+    await run(worktree, ['commit', '--username', 'fixture', '-m', 'delete App/tool', '--', '.'])
 
-    mkdirSync(join(owner, 'App', '.aidocs', 'temp'), { recursive: true })
-    writeFileSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'), 'disposable\n')
-    writeFileSync(join(owner, 'App', '.aidocs', 'notes.md'), 'first blocker\n')
-    writeFileSync(join(owner, 'App', '.aidocs', 'other.md'), 'second blocker\n')
+    mkdirSync(join(owner, 'App', 'tool', '.tmp'), { recursive: true })
+    writeFileSync(join(owner, 'App', 'tool', '.tmp', 'x.log'), 'disposable\n')
+    writeFileSync(join(owner, 'App', 'tool', 'notes.md'), 'first blocker\n')
+    writeFileSync(join(owner, 'App', 'tool', 'other.md'), 'second blocker\n')
     await run(owner, ['update'])
 
     const root = (await run(owner, ['info', '--show-item', 'repos-root-url', '--', '.'])).trim()
@@ -215,7 +196,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     context.publishDescriptor()
     const removedItself: string[] = []
     const client = clientOf(context, {
-      backupExcludesOf: () => ['**/.aidocs/temp'],
+      backupExcludesOf: () => ['**/.tmp'],
       onRemovedItself: (sessionId) => removedItself.push(sessionId),
     })
     const result: WorktreeResultRecord = {
@@ -229,7 +210,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
 
     await client.start()
     await writable(client)
-    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/.aidocs/notes.md'), { timeout: 15_000, interval: 200 })
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/tool/notes.md'), { timeout: 15_000, interval: 200 })
 
     // Warm up until the negative proof is cached under a non-null stamp (two passes).
     let warm = false
@@ -255,18 +236,18 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
     const clock = vi.spyOn(Date, 'now').mockImplementation(() => realNow() + offset)
     onTestFinished(() => clock.mockRestore())
     const emitsBefore = client.emits()
-    unlinkSync(join(owner, 'App', '.aidocs', 'notes.md'))
-    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/.aidocs/other.md'), { timeout: 15_000, interval: 200 })
+    unlinkSync(join(owner, 'App', 'tool', 'notes.md'))
+    await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local?.blocker).toBe('App/tool/other.md'), { timeout: 15_000, interval: 200 })
     expect(client.emits()).toBeGreaterThan(emitsBefore)
 
     // Deleting the remaining blocker lets the row become proven and stay with Close while the excluded temp file stays.
-    unlinkSync(join(owner, 'App', '.aidocs', 'other.md'))
+    unlinkSync(join(owner, 'App', 'tool', 'other.md'))
     offset += LandedRows.holdsRefreshMillisecondsConst
     await vi.waitFor(() => expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.provenAt).toBeDefined(), { timeout: 20_000, interval: 250 })
     expect(removedItself).toEqual([])
     expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.local).toBeUndefined()
-    expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/.aidocs', removable: true })
-    expect(existsSync(join(owner, 'App', '.aidocs', 'temp', 'x.log'))).toBe(true)
+    expect(sessionOf(client, 'landed')?.retiredWorktree?.landing?.leftover).toEqual({ path: 'App/tool', removable: true })
+    expect(existsSync(join(owner, 'App', 'tool', '.tmp', 'x.log'))).toBe(true)
   })
 
   /*

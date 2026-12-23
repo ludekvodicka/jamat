@@ -53,14 +53,13 @@ export type SessionTaskRow = SessionSubagentRow | SessionShellRow
 /**
  * What runs inside one session now, counted from its listing: `agents` are running sub-agents,
  * `agentShells` background shells that start a coding agent, `servers` those that start a dev
- * instance. Every other running shell is `awaitedCommands` when the agent started it after the
- * person's latest prompt, and `commands` when it is older.
+ * instance, daemon (`IsDaemon: true`) or streaming watcher, and `commands` every other running
+ * background command the agent waits on.
  */
 export interface SessionRunningWork {
   agents: number
   agentShells: number
   servers: number
-  awaitedCommands: number
   commands: number
 }
 

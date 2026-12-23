@@ -33,11 +33,6 @@ export interface ClaudeShellReading {
   olderFinished: number
   /** Sub-agent `a<id>` -> its latest end notification: the witness for an agent file that ends unsettled. */
   agentNotifications: ReadonlyMap<string, ClaudeTaskEnd>
-  /**
-   * When the person last spoke: the newest prompt they typed, a slash command or a Jamat delivery,
-   * never a task notification or a tool result. Null when the scan has seen none.
-   */
-  lastPromptAt: number | null
   /** The scan stopped before the end of the file and continues on the next call. */
   catchingUp: boolean
 }
@@ -62,7 +57,6 @@ interface ScanState {
   agentNotifications: Map<string, ClaudeTaskEnd>
   /** Ends of ids not launched yet: a short shell's notification can be written before its launch. */
   earlyEnds: Map<string, ClaudeTaskEnd>
-  lastPromptAt: number | null
 }
 
 /**
@@ -77,9 +71,6 @@ interface ScanState {
  * The launch is the `user` record whose `toolUseResult.backgroundTaskId` answers a remembered `Bash`
  * call; that also covers a command moved to the background with ctrl+b or by its timeout, whose
  * call carries no `run_in_background`. A Monitor launch (`toolUseResult.taskId`) is no shell.
- *
- * It also keeps when the person last prompted the agent: a shell started after that is one the agent
- * waits on, because Claude Code wakes the agent with a `<task-notification>` when it ends.
  */
 export class ClaudeShellScan {
   static readonly maxBytesPerCallConst = 4 * 1024 * 1024
@@ -220,16 +211,12 @@ export class ClaudeShellScan {
     }
   }
 
-  /**
-   * Lines that name none of these cannot hold a Bash call, a launch, a notification or a prompt. A
-   * `user` line with a `tool_use_id` is a tool result, the bulk of a transcript, and never a prompt.
-   */
+  /** Lines that name none of these cannot hold a Bash call, a launch, a notification or a TaskStop. */
   private static mayMatter(line: string): boolean {
     return line.includes('"name":"Bash"')
       || line.includes('"backgroundTaskId"')
       || line.includes(ClaudeShellScan.notificationPrefixConst)
       || line.includes('"task_type"')
-      || (line.includes('"type":"user"') && !line.includes('"tool_use_id"'))
   }
 
   private static parse(line: string): Record<string, unknown> | null {
@@ -238,9 +225,6 @@ export class ClaudeShellScan {
   }
 
   private static apply(state: ScanState, record: Record<string, unknown>): void {
-    const promptAt = ClaudeShellScan.promptAtOf(record)
-    if (promptAt !== null && (state.lastPromptAt === null || promptAt > state.lastPromptAt))
-      state.lastPromptAt = promptAt
     for (const [toolUseId, use] of ClaudeShellScan.bashUsesOf(record)) {
       state.bashUses.delete(toolUseId)
       state.bashUses.set(toolUseId, use)
@@ -319,24 +303,6 @@ export class ClaudeShellScan {
       }
     }
     return null
-  }
-
-  /**
-   * The time of a prompt from the person. Claude Code 2.1 marks it `origin.kind: 'human'` (typed text,
-   * a slash command, a Jamat delivery) and a notification `task-notification`. A record without
-   * `origin` counts when it carries text, no tool result, and is neither meta, a compact summary nor
-   * a notification.
-   */
-  private static promptAtOf(record: Record<string, unknown>): number | null {
-    if (record.type !== 'user') return null
-    const origin = JsonShape.record(record.origin)
-    if (origin !== null) return origin.kind === 'human' ? ClaudeShellScan.timeOf(record.timestamp) : null
-    if (record.isMeta === true || record.isCompactSummary === true || record.toolUseResult !== undefined) return null
-    const content = JsonShape.record(record.message)?.content
-    if (Array.isArray(content) && content.some((item) => JsonShape.record(item)?.type === 'tool_result')) return null
-    const text = ClaudeShellScan.textOf(content)
-    if (text === null || text.trimStart().startsWith(ClaudeShellScan.notificationPrefixConst)) return null
-    return ClaudeShellScan.timeOf(record.timestamp)
   }
 
   private static statedOutputOf(text: string | null): string | null {
@@ -429,7 +395,6 @@ export class ClaudeShellScan {
       shells: [...state.shells.values()].map((shell) => ({ ...shell, end: shell.end === null ? null : { ...shell.end } })),
       olderFinished: state.droppedFinished,
       agentNotifications: new Map(state.agentNotifications),
-      lastPromptAt: state.lastPromptAt,
       catchingUp: state.offset < size,
     }
   }
@@ -446,7 +411,6 @@ export class ClaudeShellScan {
       droppedFinished: 0,
       agentNotifications: new Map(),
       earlyEnds: new Map(),
-      lastPromptAt: null,
     }
   }
 }

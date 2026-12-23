@@ -47,7 +47,7 @@ export type WtNext =
 export class WtScenarioState {
   static readonly versionConst = 1
   static readonly fixAttemptsLimitConst = 3
-  static readonly defaultPathConst = '.aidocs/temp/wt-scenarios/state.json'
+  static readonly defaultPathConst = '.tmp/wt-scenarios/state.json'
   static readonly defaultNextLevelsConst: readonly WtScenarioLevel[] = ['H', 'U']
 
   static empty(): WtStateFile {

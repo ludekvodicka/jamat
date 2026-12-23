@@ -16,6 +16,13 @@ export class AutoUpdateMain
 
   constructor(options: AutoUpdateMainOptions)
   {
+    const allowedHosts = options.allowedHosts.map(host => host.trim().toLowerCase()).filter(host => host.length > 0);
+    if (options.releasePageUrl !== null)
+    {
+      const listUrl = options.releasePageUrl(null);
+      if (AutoUpdateIpc.parseAllowedReleaseUrl(listUrl, allowedHosts) === null)
+        throw new Error(`AutoUpdateMain: releasePageUrl "${listUrl}" is not an https URL on allowedHosts [${allowedHosts.join(", ")}]`);
+    }
     const resolution = AutoUpdateRuntime.resolve({
       packaged: app.isPackaged,
       platform: process.platform,
@@ -41,7 +48,7 @@ export class AutoUpdateMain
       shell,
       log,
       windows: () => BrowserWindow.getAllWindows(),
-      allowedHosts: options.allowedHosts ?? AutoUpdateConst.allowedHosts,
+      allowedHosts,
     });
   }
 

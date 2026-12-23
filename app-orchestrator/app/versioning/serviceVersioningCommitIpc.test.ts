@@ -20,10 +20,27 @@ describe('app-client-ui/app/versioning/serviceVersioningCommitIpc', () => {
       bindService(new ServiceVersioningCommitIpc(manager, () => 'window', files, vi.fn())).initialize()
       expect(await handlers.get('versioning:commit-files')!({ sender }, 'draft')).toEqual({ ok: true, value: { ok: true, value: retained, ...extra } })
       expect(manager.read).toHaveBeenCalledWith('window', 'draft')
-      expect(files.workingTree).toHaveBeenCalledWith('window', 'session', 'svn', 'scope', true, undefined, undefined)
+      expect(files.workingTree).toHaveBeenCalledWith('window', 'session', 'svn', 'scope', true, undefined, undefined, undefined)
       expect(manager.filesWithCheckedPaths).toHaveBeenCalledWith('window', 'draft', snapshot)
       expect(manager.checkedPaths).not.toHaveBeenCalled()
     })
+
+  it.each([
+    [{ only: [{ path: 'Q:/scope', recursive: false }], rest: true }, ['Q:/scope'], [{ path: 'Q:/scope', recursive: false }], { rest: true }],
+    [null, ['Q:/scope', 'Q:/scope/other'], undefined, {}],
+  ] as const)('reads the checked part narrowed when the manager names it (%j)', async (narrowed, paths, only, extra) => {
+    handlers.clear()
+    const sender = Object.assign(new EventEmitter(), { isDestroyed: () => false })
+    const snapshot = { snapshotId: 'snapshot' }
+    const manager = { read: vi.fn(() => ({ sessionId: 'session', source: 'svn', scopeRoot: 'scope', paths: ['Q:/scope', 'Q:/scope/other'] })),
+      narrowedRead: vi.fn(async () => narrowed),
+      filesWithCheckedPaths: vi.fn(() => ({ snapshot, checkedPaths: null })) } as unknown as VersioningCommitManager
+    const files = { workingTree: vi.fn(async () => ({ ok: true as const, value: snapshot as never })) }
+    bindService(new ServiceVersioningCommitIpc(manager, () => 'window', files, vi.fn())).initialize()
+    expect(await handlers.get('versioning:commit-files')!({ sender }, 'draft', 'checked')).toEqual({ ok: true, value: { ok: true, value: snapshot, ...extra } })
+    expect(manager.narrowedRead).toHaveBeenCalledWith('window', 'draft')
+    expect(files.workingTree).toHaveBeenCalledWith('window', 'session', 'svn', 'scope', true, undefined, paths, only)
+  })
 
   it.each([
     ['versioning:commit-edit', { draftId: 'draft', epoch: 'epoch', expectedRevision: -1, message: 'x' }],

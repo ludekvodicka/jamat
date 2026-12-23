@@ -1,6 +1,6 @@
 # autoUpdate
 
-Auto-update for an Electron app published through GitHub Releases with `electron-updater`: it checks for a new
+Auto-update for an Electron app published with `electron-updater`: it checks for a new
 version after start and periodically, downloads it in the background, shows the state in the renderer and installs
 it on "Restart and install" or on the next normal quit. A neutral member: no UI library and no imports outside this
 member, so any Electron app can mount it.
@@ -18,9 +18,9 @@ member, so any Electron app can mount it.
   manual check or download shows `failed` with a retry.
 - No consent prompt, no snooze, no automatic restart and no OS notification: an app adds those itself if it needs
   them, from `subscribe()`.
-- Release notes arrive as plain text (`DtoAutoUpdateRelease.notes`); the GitHub HTML is converted in the main process.
+- Release notes arrive as plain text (`DtoAutoUpdateRelease.notes`); HTML release notes are converted in the main process.
 - The release page URL never comes from the renderer: main composes it with the app's `releasePageUrl` and opens it
-  only for `https:` and an allowed host (`github.com` by default).
+  only for `https:` and a host listed in the required `allowedHosts` option.
 
 ## Folders
 
@@ -42,9 +42,10 @@ import { AutoUpdateMain } from "<shared>/electron/autoUpdate/main/autoUpdateMain
 
 const autoUpdate = new AutoUpdateMain({
   releasePageUrl: version => version
-    ? `https://github.com/<owner>/<repo>/releases/tag/v${version}`
-    : "https://github.com/<owner>/<repo>/releases",
-  // optional: backgroundChecks, intervalMinutes, allowedHosts, log (info/warn/error)
+    ? `https://releases.example.com/<owner>/<repo>/releases/tag/v${version}`
+    : "https://releases.example.com/<owner>/<repo>/releases",
+  allowedHosts: ["releases.example.com"],
+  // optional: backgroundChecks, intervalMinutes, log (info/warn/error)
 });
 autoUpdate.start();          // registers the IPC handlers, then starts the timers
 app.on("will-quit", () => autoUpdate.stop());

@@ -34,6 +34,7 @@ interface SvnCommitStatusEntry {
 }
 
 export class SvnCommitManager {
+  private static readonly removedItems: ReadonlySet<string> = new Set(['deleted', 'replaced', 'missing'])
   private readonly svn: CommandRunner
   /** `paths` are what the write touches, so a scope that holds several projects can lease each of them. */
   private readonly within: <T>(root: string, paths: readonly string[], work: () => Promise<T>) => Promise<T>
@@ -111,7 +112,10 @@ export class SvnCommitManager {
     try {
       const gate = await this.gateOf(scope, targets)
       if (!gate.ok) return gate
-      if (gate.value.length > 0) return { ok: false, code: 'refused', detail: gate.value.join('\n') }
+      if (gate.value.problems.length > 0) return { ok: false, code: 'refused', detail: gate.value.problems.join('\n') }
+      const sources = await this.moveSourcesOf(scope, gate.value.sources)
+      if (!sources.ok) return sources
+      targets = [...targets, ...sources.value]
       onProgress?.({ stage: 'preparing', completed: 0, total: targets.length })
       const deletionRoots = await this.deletionRootsOf(scope, targets, schedules)
       if (!deletionRoots.ok) return deletionRoots
@@ -176,11 +180,11 @@ export class SvnCommitManager {
     catch (error) { return { ok: false, code: 'svn-failed', detail: ErrorText.of(error) } }
   }
 
-  private async gateOf(scope: string, targets: readonly SvnCommitTarget[]): Promise<SvnResult<string[]>> {
+  private async gateOf(scope: string, targets: readonly SvnCommitTarget[]): Promise<SvnResult<{ problems: string[]; sources: string[] }>> {
     const status = await this.run(scope, ['status', '--xml', '--', '.'])
     if (!status.ok) return status
     const conflicted = SvnWorktreeEvidence.statusRows(status.value.stdout, scope).filter((row) => row.conflict).map((row) => row.path)
-    const moves = SvnCommitManager.movePairProblems(scope, SvnCommitManager.statusEntriesOf(scope, status.value.stdout), targets)
+    const moves = SvnCommitManager.movePairsOf(scope, SvnCommitManager.statusEntriesOf(scope, status.value.stdout), targets)
     const untracked = targets.filter((target) => target.status === 'untracked')
       .map((target) => relative(scope, target.absolutePath).replace(/\\/g, '/'))
     const markers: string[] = []
@@ -191,20 +195,43 @@ export class SvnCommitManager {
         markers.push(relative(scope, target.absolutePath).replace(/\\/g, '/'))
     }
     const problems = SvnCommitGate.problems({ conflicted, untracked, markers })
-    return { ok: true, value: problems.length > 0 ? problems : moves }
+    return { ok: true, value: problems.length > 0 ? { problems, sources: [] } : moves }
   }
 
   /**
    * SVN commits a move only with both of its sides and refuses either half alone with E200009. A
    * review whose source rows lost their checks (they were conflicted when the list reloaded) sent the
-   * same 93 of 97 paths three times; this names the missing side before anything is staged. A source
-   * inside a selected deleted directory travels with that directory.
+   * same 93 of 97 paths three times. A source inside a selected deleted directory travels with that
+   * directory.
+   *
+   * A selected destination brings its source in (`sources`) when the source is only deleted: that
+   * deletion publishes nothing the destination does not already hold. A review naming the edited
+   * files inside a moved directory took the directory in as their parent and never listed its source,
+   * so it could not commit at all (Mirabia `.aidocs/completed` from `docs/completed`, 2026-12-21). A
+   * destination publishes content, so a selected source names its missing destination in `problems`,
+   * and so does a source replaced by a new node. A source inside a removed directory is named too:
+   * SVN publishes it only as that whole directory (`deletionRootsOf`), a deletion nobody selected.
    */
-  private static movePairProblems(scope: string, entries: readonly SvnCommitStatusEntry[], targets: readonly SvnCommitTarget[]): string[] {
+  private static movePairsOf(scope: string, entries: readonly SvnCommitStatusEntry[], targets: readonly SvnCommitTarget[]): { problems: string[]; sources: string[] } {
     const selected = new Set(targets.map((target) => SvnCommitManager.exactKey(target.absolutePath)))
-    const removed = targets.filter((target) => target.status === 'deleted' || target.status === 'replaced' || target.status === 'missing')
+    const removed = targets.filter((target) => target.nodeKind === 'directory'
+      && (target.status === 'deleted' || target.status === 'replaced' || target.status === 'missing')).map((target) => target.absolutePath)
+    const items = new Map(entries.map((entry) => [SvnCommitManager.exactKey(entry.path), entry.item]))
     const covered = (path: string): boolean => selected.has(SvnCommitManager.exactKey(path))
-      || removed.some((target) => target.nodeKind === 'directory' && SvnCommitManager.insideExact(target.absolutePath, path))
+      || removed.some((root) => SvnCommitManager.insideExact(root, path))
+    const sources: string[] = []
+    for (let grew = true; grew;) {
+      grew = false
+      for (const entry of entries)
+        if (entry.movedFrom !== null && selected.has(SvnCommitManager.exactKey(entry.path)) && !covered(entry.movedFrom)
+          && items.get(SvnCommitManager.exactKey(entry.movedFrom)) === 'deleted'
+          && !SvnCommitManager.removedItems.has(items.get(SvnCommitManager.exactKey(dirname(entry.movedFrom))) ?? 'normal')) {
+          sources.push(entry.movedFrom)
+          selected.add(SvnCommitManager.exactKey(entry.movedFrom))
+          removed.push(entry.movedFrom)
+          grew = true
+        }
+    }
     const shown = (path: string): string => relative(scope, path).replace(/\\/g, '/') || '.'
     const problems = new Map<string, string>()
     for (const entry of entries) {
@@ -213,7 +240,25 @@ export class SvnCommitManager {
       if (entry.movedTo !== null && covered(entry.path) && !selected.has(SvnCommitManager.exactKey(entry.movedTo)))
         problems.set(SvnCommitManager.exactKey(entry.movedTo), `${shown(entry.path)} was moved to ${shown(entry.movedTo)}, and SVN commits a move only with both sides: select ${shown(entry.movedTo)} as well, or neither.`)
     }
-    return [...problems.values()]
+    return { problems: [...problems.values()], sources }
+  }
+
+  /** The move sources `movePairsOf` brings in, as deleted targets of the kind their BASE has. */
+  private async moveSourcesOf(scope: string, paths: readonly string[]): Promise<SvnResult<SvnCommitTarget[]>> {
+    const found: SvnCommitTarget[] = []
+    for (const batch of SvnCommitManager.batches(paths)) {
+      const info = await this.run(scope, ['info', '--xml', '--depth', 'empty', '--non-interactive', '--', ...batch.map((path) => `${path}@`)])
+      if (!info.ok) return info
+      const entries = JsonShape.record(JsonShape.record(new XMLParser({ ignoreAttributes: false,
+        isArray: (name) => name === 'entry' }).parse(info.value.stdout))?.info)?.entry
+      if (!Array.isArray(entries) || entries.length !== batch.length) throw new Error('SVN returned invalid info for the move sources')
+      entries.forEach((value, index) => {
+        const kind = JsonShape.record(value)?.['@_kind']
+        if (kind !== 'file' && kind !== 'dir') throw new Error(`Unknown SVN node kind of ${batch[index]}: ${JSON.stringify(kind)}`)
+        found.push({ absolutePath: batch[index]!, nodeKind: kind === 'dir' ? 'directory' : 'file', status: 'deleted' })
+      })
+    }
+    return { ok: true, value: found }
   }
 
   async revertFile(scope: string, path: string): Promise<SvnResult<void>> {
@@ -289,6 +334,11 @@ export class SvnCommitManager {
         if (!updated.ok) return { ...updated, detail: `${output}${updated.detail}` }
         output += updated.value.stdout + updated.value.stderr
       }
+      // A node deleted inside a copy that its source no longer holds ("Has no versioned parent") exits 0 and
+      // stays as it was, so the retried commit fails on it again.
+      const skipped = output.split(/\r?\n/).filter((line) => /^Skipped '/.test(line))
+      if (skipped.length > 0)
+        return { ok: false, code: 'refused', detail: `${skipped.join('\n')}\nSVN skipped the update of the path it named. Update ${scope} in your SVN client, then reload this review and commit again.` }
       const conflicts: string[] = []
       for (const batch of SvnCommitManager.batches(named, movePairs)) {
         const status = await this.run(scope, ['status', '--xml', '--non-interactive', '--ignore-externals', '--depth', 'empty', '--', ...batch.map((path) => `${path}@`)])

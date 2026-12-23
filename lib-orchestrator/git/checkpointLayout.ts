@@ -10,7 +10,7 @@
  * Neither side can import the other, so the duplication is deliberate and the only thing keeping the
  * two from drifting is one written description, in
  * `Q:\Tooling\agent_extensions\instructions\versioning-full.md`, section
- * "Checkpoint store - layout kontrakt". Change that table first, then both implementations.
+ * "Checkpoint store", subsection "Layout contract". Change that table first, then both implementations.
  *
  * The store is a BARE repository inside the project whose work-tree is the project root. It has no
  * remote and is never pushed: that is what makes it safe to keep AI history in a project whose own
@@ -35,8 +35,9 @@ export class CheckpointLayout {
 
   /**
    * What a store ignores no matter what. Without the first line it would stage its own object
-   * database on every checkpoint; the mirror of the global gitignore is added at init on top of
-   * these, because a bare repository reads no `core.excludesFile` of its own.
+   * database on every checkpoint; the mirror of the effective global gitignore is added at init on
+   * top of these, because a bare repository sees only the global `core.excludesFile` and not a
+   * project's own Git config or directory-scoped `includeIf`.
    *
    * The SVN rule carries no leading slash, unlike the two beside it. A leading slash anchors a git
    * exclude to the work tree root, so an anchored one covered the project's own `.svn` and nothing
@@ -45,6 +46,16 @@ export class CheckpointLayout {
    * every depth, and the source below a mount is still captured.
    */
   static readonly selfExcludesConst: readonly string[] = ['/.checkpoints/', '/.worktrees/', '.svn/']
+
+  /**
+   * Replaces a global-list line excluding `.private` inside the copied exclude block. Omitting the
+   * line is not enough because a bare store still reads the global `core.excludesFile`;
+   * `info/exclude` outranks it, so the negation lets checkpoints capture `.private/` text while
+   * `*.local.<ext>` audio rules in the same list still exclude recordings.
+   */
+  static readonly privateIncludeConst = '!.private/'
+
+  private static readonly privateExcludePatternConst = /^(?:\*\*\/|\/)?\.private\/?$/
 
   /**
    * Closes the mirrored global list, so a later pass can replace exactly that block. Without it
@@ -67,6 +78,17 @@ export class CheckpointLayout {
 
   /** What a human `.git` beside the store must ignore, so neither shows up in the human's status. */
   static readonly humanExcludesConst: readonly string[] = ['/.checkpoints/', '/.worktrees/']
+
+  /**
+   * One line of the copied global ignore block: a `.private` exclusion becomes
+   * `privateIncludeConst`; every other line stays verbatim (`is_private_exclude` in
+   * `commit-git.sh`).
+   */
+  static checkpointExcludeLine(line: string): string {
+    return CheckpointLayout.privateExcludePatternConst.test(line)
+      ? CheckpointLayout.privateIncludeConst
+      : line
+  }
 
   /**
    * The worktree `<x>/.worktrees/<name>` a path lies in, the deepest one, or null. A worktree is a

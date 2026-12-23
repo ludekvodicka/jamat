@@ -15,6 +15,7 @@ describe('lib-orchestrator/sessionDocuments/sessionDocumentPaths', () => {
   })
 
   it('takes no temp output, screenshots, other extensions or dependency docs', () => {
+    expect(SessionDocumentPaths.placeOf('/p/.tmp/2026-12-09-x/log.md')).toBeNull()
     expect(SessionDocumentPaths.placeOf('/p/.aidocs/temp/2026-12-09-x/log.md')).toBeNull()
     expect(SessionDocumentPaths.placeOf('/p/.aidocs/screenshots/a.md')).toBeNull()
     expect(SessionDocumentPaths.placeOf('/p/.aidocs/todolist.jsonl')).toBeNull()

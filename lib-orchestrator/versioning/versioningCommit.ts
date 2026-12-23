@@ -76,8 +76,12 @@ export class VersioningCommitPaths {
  * rows start checked, and the other work below a node-only folder is shown unchecked. Without it
  * every eligible row starts checked, as in a plain directory review.
  */
+/**
+ * `rest`: the answer to a `checked` read lists the checked rows only, and a read without a part adds
+ * the rows the review shows unchecked.
+ */
 export type VersioningCommitFilesResult =
-  | { ok: true; value: FileChangesWorkingTreeSnapshot; checkedPaths?: readonly string[] }
+  | { ok: true; value: FileChangesWorkingTreeSnapshot; checkedPaths?: readonly string[]; rest?: true }
   | Extract<FileChangesWorkingTreeSnapshotResult, { ok: false }>
 
 /**

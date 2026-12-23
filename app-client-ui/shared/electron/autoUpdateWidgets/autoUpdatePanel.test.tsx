@@ -28,8 +28,16 @@ describe("electron/autoUpdateWidgets/AutoUpdatePanel", () =>
     expect(html).toContain("Version 2 (2026-10-01)");
     expect(html).toContain("Fixed &lt;b&gt;bold&lt;/b&gt; text");
     expect(html).toContain("Restart and install");
-    expect(html).toContain("View on GitHub");
+    expect(html).toContain("View the release");
     expect(html).not.toContain("Check now");
+  });
+
+  it("allows overriding the release page button label", () =>
+  {
+    const update = controller({ running: "1.0.0", mode: "automatic", releasePage: true, state: { kind: "ready", release } });
+    const html = renderToStaticMarkup(<AutoUpdatePanel update={update} open={true} onClose={() => undefined} releasePageLabel="Open release notes" />);
+    expect(html).toContain("Open release notes");
+    expect(html).not.toContain("View the release");
   });
 
   it("offers Check now without a release link when there is no release page", () =>
@@ -37,7 +45,7 @@ describe("electron/autoUpdateWidgets/AutoUpdatePanel", () =>
     const update = controller({ running: "1.0.0", mode: "automatic", releasePage: false, state: { kind: "current", checkedAt: 1 } });
     const html = renderToStaticMarkup(<AutoUpdatePanel update={update} open={true} onClose={() => undefined} />);
     expect(html).toContain("Check now");
-    expect(html).not.toContain("View on GitHub");
+    expect(html).not.toContain("View the release");
     expect(html).not.toContain("auto-update-notes");
     expect(html).toContain("Close");
   });

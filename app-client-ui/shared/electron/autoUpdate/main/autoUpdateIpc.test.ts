@@ -34,7 +34,7 @@ function createIpc(releasePageUrl: AutoUpdateReleasePageUrl | null)
     } as unknown as ConstructorParameters<typeof AutoUpdateIpc>[1]["ipcMain"],
     windows: () => windows as unknown as ReturnType<ConstructorParameters<typeof AutoUpdateIpc>[1]["windows"]>,
     shell: { openExternal: url => { opened.push(url); return Promise.resolve(); } },
-    allowedHosts: ["github.com"],
+    allowedHosts: ["releases.example.com"],
     log,
   });
   return { ipc, manager, handlers, sent, opened, warnings };
@@ -71,17 +71,17 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     expect(handlers.get(AutoUpdateConst.channelStatus)?.()).toStrictEqual(manager.getStatus());
   });
 
-  it("opens an https GitHub release page", async () =>
+  it("opens an https release page on an allowed host", async () =>
   {
-    const { ipc, handlers, opened } = createIpc(() => "https://github.com/owner/repo/releases");
+    const { ipc, handlers, opened } = createIpc(() => "https://releases.example.com/owner/repo/releases");
     ipc.register();
     await handlers.get(AutoUpdateConst.channelOpenReleasePage)?.();
-    expect(opened).toStrictEqual(["https://github.com/owner/repo/releases"]);
+    expect(opened).toStrictEqual(["https://releases.example.com/owner/repo/releases"]);
   });
 
   it("refuses http, other hosts and a malformed URL with a warning", async () =>
   {
-    for (const url of ["http://github.com/owner/repo/releases", "https://example.com/releases", "not a url"])
+    for (const url of ["http://releases.example.com/owner/repo/releases", "https://other.example.com/releases", "not a url"])
     {
       const { ipc, handlers, opened, warnings } = createIpc(() => url);
       ipc.register();
@@ -98,5 +98,14 @@ describe("electron/autoUpdate/main/AutoUpdateIpc", () =>
     await handlers.get(AutoUpdateConst.channelOpenReleasePage)?.();
     expect(opened).toStrictEqual([]);
     expect(warnings).toStrictEqual([]);
+  });
+
+  it("parses only https release URLs on allowed hosts", () =>
+  {
+    const parsed = AutoUpdateIpc.parseAllowedReleaseUrl("https://releases.example.com/app", ["releases.example.com"]);
+    expect(parsed?.hostname).toBe("releases.example.com");
+    expect(AutoUpdateIpc.parseAllowedReleaseUrl("http://releases.example.com/app", ["releases.example.com"])).toBeNull();
+    expect(AutoUpdateIpc.parseAllowedReleaseUrl("https://other.example.com/app", ["releases.example.com"])).toBeNull();
+    expect(AutoUpdateIpc.parseAllowedReleaseUrl("not a url", ["releases.example.com"])).toBeNull();
   });
 });

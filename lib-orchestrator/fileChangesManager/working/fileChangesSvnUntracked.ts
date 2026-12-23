@@ -8,6 +8,7 @@ import type { GitCommandRunner } from '../../git/git.types'
 import { GitCheckpointStore } from '../../git/gitCheckpointStore'
 import { GitInvoker } from '../../git/gitInvoker'
 import type { CommandRunner } from '../../shared/commandInvoker.types'
+import { BoundedMap } from '../../shared/boundedMap'
 import { JsonShape } from '../../shared/jsonShape'
 import { PathCompare } from '../../shared/pathCompare'
 import { SvnInvoker } from '../../svn/svnInvoker'
@@ -23,6 +24,7 @@ export interface FileChangesSvnUntrackedDeps {
 }
 
 export class FileChangesSvnUntracked {
+  private static readonly directoryConcurrencyConst = 8
   private static readonly defaultIgnoresConst = '*.o *.lo *.la *.al .libs *.so *.so.[0-9]* *.a *.pyc *.pyo *.rej *~ #*# .#* .*.swp .DS_Store'
   private readonly deps: FileChangesSvnUntrackedDeps
 
@@ -48,8 +50,9 @@ export class FileChangesSvnUntracked {
     const reaches = FileChangesReach.of(includedPaths)
     const expanded = new Map(entries.map((entry) => [PathCompare.normalized(entry.absolutePath), entry]))
     FileChangesSvnUntracked.checkLimit(expanded.size)
-    for (const directory of entries) {
-      if (directory.status !== 'untracked' || directory.nodeKind !== 'directory' || !reaches(directory.absolutePath)) continue
+    const directories = entries.filter((entry) => entry.status === 'untracked' && entry.nodeKind === 'directory' && reaches(entry.absolutePath))
+    // Read in parallel, merged in order: one at a time, the 51 new directories of a group root took 5 s.
+    const walked = await BoundedMap.run(directories, FileChangesSvnUntracked.directoryConcurrencyConst, async (directory) => {
       if (!(await lstat(directory.absolutePath)).isDirectory())
         throw new Error(`${directory.absolutePath} is no longer a regular directory; reload the list`)
       const paths = await this.gitPaths(directory.absolutePath, reaches)
@@ -59,20 +62,24 @@ export class FileChangesSvnUntracked {
       const children = paths === null ? await this.diskPaths(directory.absolutePath, reaches)
         : [...paths, ...(included.length === 0 ? [] : await this.diskPaths(directory.absolutePath,
           (path) => included.some((selected) => PathCompare.isInside(path, selected))))]
-      for (const path of children) {
+      return BoundedMap.run(children, FileChangesSvnUntracked.directoryConcurrencyConst, async (path) => {
         if (!PathCompare.isInside(directory.absolutePath, path)) throw new Error('An untracked path is outside its directory')
+        return { path, directory: (await lstat(path)).isDirectory() }
+      })
+    })
+    directories.forEach((directory, index) => {
+      for (const { path, directory: isDirectory } of walked[index]!) {
         const key = PathCompare.normalized(path)
         if (expanded.has(key)) continue
-        const node = await lstat(path)
         expanded.set(key, {
           ...directory,
           absolutePath: path,
           repositoryPath: `${directory.repositoryPath}/${relative(directory.absolutePath, path).replace(/\\/g, '/')}`,
-          nodeKind: node.isDirectory() ? 'directory' : 'file',
+          nodeKind: isDirectory ? 'directory' : 'file',
         })
         FileChangesSvnUntracked.checkLimit(expanded.size)
       }
-    }
+    })
     return [...expanded.values()]
   }
 

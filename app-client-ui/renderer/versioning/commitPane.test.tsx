@@ -599,6 +599,59 @@ describe("app-client-ui/renderer/versioning/commitPane", () =>
     expect(vi.mocked(f.ports.versioning.runCommit).mock.calls[0][0]).toMatchObject({ fileIds: ["node"] })
   })
 
+  describe("a review that lists its checked rows first", () =>
+  {
+    function narrowed()
+    {
+      const f = CommitPaneTest.fixture()
+      const node = { ...CommitPaneTest.entry("", "modified", "directory"), fileId: "node", path: "Q:/app", displayPath: "" }
+      const paths = [{ path: "Q:/app", depth: "empty" as const }]
+      vi.mocked(f.ports.versioning.readCommit).mockImplementation(() => Promise.resolve({ ok: true, value: { draftId: "draft", sessionId: "session",
+        vcs: "svn", source: "svn", scopeRoot: "Q:/app", scopeTooltip: "Q:/app\n  . (this folder only)", paths, message: "Ignore data",
+        proposedByAgent: true, editedByPerson: false, phase: { kind: "editing" }, revision: 1 } }))
+      let finish: (answer: Awaited<ReturnType<CommitPanePorts["versioning"]["commitFiles"]>>) => void = () => {}
+      vi.mocked(f.ports.versioning.commitFiles).mockImplementation((_draftId, part) => part === "checked"
+        ? Promise.resolve({ ok: true, value: { ok: true, value: { ...f.snapshot, snapshotId: "checked", entries: [node], externalRoots: [] }, checkedPaths: ["Q:/app"], rest: true } })
+        : new Promise((resolve) => { finish = resolve }))
+      render(<CommitPane sessionId="session" item={{ ...f.item, paths }} ports={f.ports} onClose={vi.fn()} onOpenChanged={() => null} onOpenSeparately={vi.fn()} />)
+      return { f, node, finish: (answer: Awaited<ReturnType<CommitPanePorts["versioning"]["commitFiles"]>>) => finish(answer) }
+    }
+
+    it("commits the checked rows while the other changes are still being read", async () =>
+    {
+      const { f } = narrowed()
+      await waitFor(() => expect(screen.getByLabelText("Include .")).toBeChecked())
+      await waitFor(() => expect(f.ports.versioning.commitFiles).toHaveBeenCalledWith("draft"))
+      expect(screen.getByRole("status")).toHaveTextContent("1 selected; reading the other changes...")
+      expect(screen.getByRole("button", { name: "Commit files" })).toBeEnabled()
+      fireEvent.click(screen.getByRole("button", { name: "Commit files" }))
+      await waitFor(() => expect(f.ports.versioning.runCommit).toHaveBeenCalledOnce())
+      expect(vi.mocked(f.ports.versioning.runCommit).mock.calls[0][0]).toMatchObject({ snapshotId: "checked", fileIds: ["node"] })
+    })
+
+    it("adds the other changes unchecked when the full read arrives", async () =>
+    {
+      const { f, node, finish } = narrowed()
+      await waitFor(() => expect(f.ports.versioning.commitFiles).toHaveBeenCalledWith("draft"))
+      await act(async () => { finish({ ok: true, value: { ok: true, value: { ...f.snapshot, snapshotId: "full", entries: [node, ...f.snapshot.entries] }, checkedPaths: ["Q:/app"] } }) })
+      await waitFor(() => expect(screen.getByText("a.txt")).toBeVisible())
+      expect(screen.getByLabelText("Include .")).toBeChecked()
+      expect(screen.getByLabelText("Include a.txt")).not.toBeChecked()
+      expect(screen.getByRole("status")).toHaveTextContent(/^1 selected$/)
+    })
+
+    it("keeps the checked rows and says why when the full read is refused", async () =>
+    {
+      const { f, finish } = narrowed()
+      await waitFor(() => expect(f.ports.versioning.commitFiles).toHaveBeenCalledWith("draft"))
+      await act(async () => { finish({ ok: true, value: { ok: false, code: "invalid-context", detail: "The commit list exceeds 5000 entries; open a smaller directory" } }) })
+      expect(await screen.findByText(/^Listing the other changes failed: .*The commit list exceeds 5000 entries/)).toBeVisible()
+      expect(screen.getByLabelText("Include .")).toBeChecked()
+      expect(screen.getByRole("button", { name: "Commit files" })).toBeEnabled()
+      expect(f.ports.versioning.commitFiles).toHaveBeenCalledTimes(2)
+    })
+  })
+
   it("checks nothing in a named review whose list arrived without the rows main checks", async () =>
   {
     const f = CommitPaneTest.fixture()

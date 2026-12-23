@@ -642,6 +642,58 @@ describe.skipIf(!tools)('versioning commit flow over real Git and SVN', { timeou
   })
 
   /**
+   * A review of one group-root property read the whole group working copy before it could commit:
+   * 60 to 100 s for a large working copy, and a refusal at `listingEntriesMax` for a larger one.
+   */
+  it.concurrent('lists only the checked nodes of a narrowed read and commits from that list', async () => {
+    const f = await fixture('narrowed')
+    const { url } = await f.repository('repository')
+    const working = join(f.root, 'working')
+    await f.svn(f.root, ['checkout', url, working])
+    await mkdir(join(working, 'Project'))
+    await writeFile(join(working, 'Project', 'work.txt'), 'base\n')
+    await f.svn(working, ['add', '--', 'Project'])
+    await f.svn(working, ['commit', '--file', f.message])
+    await f.svn(working, ['update'])
+    await f.svn(working, ['propset', 'svn:ignore', 'data', '--', '.'])
+    await writeFile(join(working, 'Project', 'work.txt'), 'unfinished\n')
+    await mkdir(join(working, 'Fresh'))
+    await writeFile(join(working, 'Fresh', 'new.txt'), 'new\n')
+    await writeFile(join(working, 'Fresh', 'other.txt'), 'other\n')
+    const manager = f.manager('narrowed', working)
+    const prepared = await manager.prepare('narrowed', 'svn', null, null, [{ path: working, depth: 'empty' }, join(working, 'Fresh', 'new.txt')])
+    if (!prepared.ok) throw new Error(prepared.detail)
+    const draftId = prepared.value.draftId
+    manager.attach(draftId, 'owner')
+    const narrowed = await manager.narrowedRead('owner', draftId)
+    expect(narrowed).toEqual({ rest: true, only: [{ path: working, recursive: false }, { path: join(working, 'Fresh', 'new.txt'), recursive: true }] })
+    const read = await f.files.workingTree({ sessionId: 'narrowed', cwd: working, agent: null, worktree: null }, 'svn', true, undefined,
+      narrowed!.only.map((target) => target.path), narrowed!.only)
+    if (!read.ok) throw new Error(read.detail)
+    const snapshot = manager.files('owner', draftId, read.value)
+    expect(snapshot.entries.map((entry) => entry.path).sort()).toEqual([working, join(working, 'Fresh'), join(working, 'Fresh', 'new.txt'), join(working, 'Fresh', 'other.txt')].sort())
+    const checked = manager.checkedPaths('owner', draftId, snapshot)
+    expect([...checked!].sort()).toEqual([working, join(working, 'Fresh', 'new.txt')].sort())
+    const result = await f.committed(manager, draftId, snapshot, snapshot.entries.filter((entry) => checked?.includes(entry.path)))
+    if (!result.ok) throw new Error(result.detail)
+    const log = await f.svn(working, ['log', '--verbose', '-r', result.revision, url])
+    expect(log).toContain('/Fresh/new.txt')
+    expect(log).not.toContain('/Fresh/other.txt')
+    expect(log).not.toContain('/Project')
+    expect((await f.svn(working, ['propget', 'svn:ignore', url])).trim()).toBe('data')
+    expect((await f.svn(working, ['status', '--', join(working, 'Project', 'work.txt')])).trim()).toMatch(/^M/)
+    manager.release(draftId, 'owner')
+
+    await f.svn(f.root, ['checkout', url, join(working, 'Nested')])
+    await writeFile(join(working, 'Nested', 'Project', 'work.txt'), 'nested\n')
+    const nested = await manager.prepare('narrowed', 'svn', null, null, [join(working, 'Nested', 'Project', 'work.txt'), { path: working, depth: 'empty' }])
+    if (!nested.ok) throw new Error(nested.detail)
+    manager.attach(nested.value.draftId, 'owner')
+    expect(await manager.narrowedRead('owner', nested.value.draftId)).toBeNull()
+    manager.release(nested.value.draftId, 'owner')
+  })
+
+  /**
    * Audit B1: files moved out of `blocks/` and `blocks` deleted, with a BASE older than the commits of
    * its own files. SVN refused the commit as out of date and the recovery that updated every selected
    * node turned the moves into tree conflicts.
@@ -773,5 +825,159 @@ describe.skipIf(!tools)('versioning commit flow over real Git and SVN', { timeou
     expect(log).toContain('D /app/blocks')
     expect(await f.svn(working, ['status', '--xml'])).not.toMatch(/tree-conflicted="true"|item="conflicted"|item="(?:added|deleted|modified|unversioned)"/)
     manager.release(prepared.value.draftId, 'owner')
+  })
+
+  it.concurrent('commits staged Git deletions inside an excluded folder (.aidocs) by file and folder targets whether kept or removed (#160)', async () => {
+    const f = await fixture('git-ignored-del')
+    const root = join(f.root, 'git')
+    await mkdir(join(root, '.aidocs'), { recursive: true })
+    await f.git(root, ['init'])
+    await f.git(root, ['config', 'user.name', 'Commit Fixture'])
+    await f.git(root, ['config', 'user.email', 'fixture@example.invalid'])
+    await f.git(root, ['config', 'commit.gpgsign', 'false'])
+    await f.git(root, ['config', 'core.autocrlf', 'false'])
+    for (const name of ['a.md', 'b.md', 'c.md', 'd.md'])
+      await writeFile(join(root, '.aidocs', name), `${name}\n`)
+    await writeFile(join(root, 'keep.txt'), 'base\n')
+    await f.git(root, ['add', '-f', '-A'])
+    await f.git(root, ['commit', '-F', f.message])
+    await writeFile(join(root, '.git', 'info', 'exclude'), '.aidocs/\n')
+    await f.git(root, ['rm', '-r', '--cached', '.aidocs'])
+    await writeFile(join(root, 'keep.txt'), 'unselected local edit\n')
+
+    const manager = f.manager('git-ignored-del', root)
+    const runReview = async (targets: readonly string[]) => {
+      const prepared = await manager.prepare('git-ignored-del', 'git', null, null, targets)
+      if (!prepared.ok) throw new Error(prepared.detail)
+      manager.attach(prepared.value.draftId, 'owner')
+      const raw = await f.tree('git-ignored-del', prepared.value.scopeRoot, 'git')
+      const { snapshot, checkedPaths } = manager.filesWithCheckedPaths('owner', prepared.value.draftId, raw)
+      const selected = snapshot.entries.filter((entry) => checkedPaths === null || checkedPaths.includes(entry.path))
+      expect(selected.length).toBeGreaterThan(0)
+      const result = await f.committed(manager, prepared.value.draftId, snapshot, selected)
+      manager.release(prepared.value.draftId, 'owner')
+      if (!result.ok) throw new Error(result.detail)
+      return result.revision
+    }
+
+    // 1. Exact file target, file kept on disk (ignored).
+    await runReview([join(root, '.aidocs', 'a.md')])
+    expect(await f.git(root, ['diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD'])).toBe('D\t.aidocs/a.md\n')
+    expect(await readFile(join(root, '.aidocs', 'a.md'), 'utf8')).toBe('a.md\n')
+
+    // 2. Exact file target, file removed from disk while .aidocs/ stays.
+    await rm(join(root, '.aidocs', 'd.md'))
+    await runReview([join(root, '.aidocs', 'd.md')])
+    expect(await f.git(root, ['diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD'])).toBe('D\t.aidocs/d.md\n')
+
+    // 3. Folder target with mixed present-on-disk (b.md) and removed-from-disk (c.md) staged deletions.
+    await rm(join(root, '.aidocs', 'c.md'))
+    await runReview([join(root, '.aidocs')])
+    expect(await f.git(root, ['diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD']))
+      .toBe('D\t.aidocs/b.md\nD\t.aidocs/c.md\n')
+    expect(await readFile(join(root, '.aidocs', 'b.md'), 'utf8')).toBe('b.md\n')
+
+    // 4. Folder target after both file and .aidocs/ folder are completely removed from disk.
+    await writeFile(join(root, '.aidocs', 'e.md'), 'e.md\n')
+    await f.git(root, ['add', '-f', '--', '.aidocs/e.md'])
+    await f.git(root, ['commit', '-F', f.message, '--', '.aidocs/e.md'])
+    await f.git(root, ['rm', '-r', '--cached', '.aidocs'])
+    await rm(join(root, '.aidocs'), { recursive: true, force: true })
+    await runReview([join(root, '.aidocs')])
+    expect(await f.git(root, ['diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD'])).toBe('D\t.aidocs/e.md\n')
+    expect(await f.git(root, ['status', '--porcelain=v1', '-uall', '--ignored=no'])).toBe(' M keep.txt\n')
+    expect(await readFile(join(root, 'keep.txt'), 'utf8')).toBe('unselected local edit\n')
+  })
+
+  /**
+   * Jamat#161: narrowed SVN commit reads (`narrowedRead` -> `statusOf`) pass absolute file and
+   * directory targets to `svn status --xml`, which reports `moved-from` relative to each `<target>`
+   * (`..\..\...`). Resolving that against `detection.cwd` pushed `previousPath` outside `scopeRoot`,
+   * so `resolveTargets` refused the valid selection on the first press with `invalid-target`.
+   */
+  it.concurrent.each([{ preAdded: false }, { preAdded: true }])('commits a narrowed SVN selection with added directories, cross-directory moves into a plainly added directory, and an unselected untracked sibling directory on the first press (preAdded: $preAdded, #161)', async ({ preAdded }) => {
+    const f = await fixture(preAdded ? 'i161-added' : 'i161-untracked')
+    const { url } = await f.repository('repository')
+    const working = join(f.root, 'working')
+    await f.svn(f.root, ['checkout', url, working])
+    await mkdir(join(working, '.aidocs', 'blog-navody', 'zadani'), { recursive: true })
+    await writeFile(join(working, '.aidocs', 'blog-navody', 'zadani', 'spolecna-pravidla.md'), 'rules\n')
+    await writeFile(join(working, '.aidocs', 'blog-navody', 'zadani', 'vzor-stylu.md'), 'style\n')
+    await writeFile(join(working, '.aidocs', 'blog-navody', 'index.md'), 'index v1\n')
+    await f.svn(working, ['add', '--', '.aidocs'])
+    await f.svn(working, ['commit', '--file', f.message])
+
+    const skillRoot = join(working, '.claude', 'skills', 'write-ai-blogpost')
+    const payload = join(skillRoot, 'payload')
+    const references = join(skillRoot, 'references')
+    const articles = join(working, '.aidocs', 'blog-navody', 'clanky')
+    const images = join(working, '.aidocs', 'blog-navody', 'obrazky')
+    for (const dir of [payload, references, articles, images]) await mkdir(dir, { recursive: true })
+    await writeFile(join(references, 'guide.md'), 'ref\n')
+    await writeFile(join(articles, 'part-1.md'), 'article\n')
+    await writeFile(join(working, '.aidocs', 'blog-navody', 'index.md'), 'index v2\n')
+    await writeFile(join(images, 'photo.local.png'), 'unselected local media\n')
+
+    await f.svn(working, ['add', '--parents', '--depth', 'empty', '--', `${payload}@`])
+    await f.svn(working, ['move', '--',
+      join(working, '.aidocs', 'blog-navody', 'zadani', 'spolecna-pravidla.md'),
+      join(payload, 'pravidla.md')])
+    await f.svn(working, ['move', '--',
+      join(working, '.aidocs', 'blog-navody', 'zadani', 'vzor-stylu.md'),
+      join(payload, 'vzor-stylu.md')])
+    if (preAdded)
+      await f.svn(working, ['add', '--force', '--parents', '--', `${references}@`, `${articles}@`])
+
+    const selectedPaths = [
+      join(working, '.aidocs', 'blog-navody', 'index.md'),
+      join(working, '.aidocs', 'blog-navody', 'zadani', 'spolecna-pravidla.md'),
+      join(working, '.aidocs', 'blog-navody', 'zadani', 'vzor-stylu.md'),
+      join(articles, 'part-1.md'),
+      join(payload, 'pravidla.md'),
+      join(payload, 'vzor-stylu.md'),
+      join(references, 'guide.md'),
+      ...(preAdded ? [skillRoot, payload, references, articles] : []),
+    ]
+    const manager = f.manager('i161', working)
+    const prepared = await manager.prepare('i161', 'svn', null, null, [
+      { path: working, depth: 'infinity', checked: false },
+      ...selectedPaths,
+    ])
+    if (!prepared.ok) throw new Error(prepared.detail)
+    const draftId = prepared.value.draftId
+    manager.attach(draftId, 'owner')
+
+    const narrowed = await manager.narrowedRead('owner', draftId)
+    expect(narrowed).not.toBeNull()
+    expect(narrowed!.rest).toBe(true)
+    const read = await f.files.workingTree(
+      { sessionId: 'i161', cwd: prepared.value.scopeRoot, agent: null, worktree: null },
+      'svn',
+      true,
+      undefined,
+      narrowed!.only.map((target) => target.path),
+      narrowed!.only,
+    )
+    if (!read.ok) throw new Error(read.detail)
+    const { snapshot, checkedPaths } = manager.filesWithCheckedPaths('owner', draftId, read.value)
+    expect(checkedPaths).not.toBeNull()
+    const movedEntry = snapshot.entries.find((entry) => entry.path === join(payload, 'pravidla.md'))
+    expect(movedEntry?.previousPath).toBe(join(working, '.aidocs', 'blog-navody', 'zadani', 'spolecna-pravidla.md'))
+
+    const checkedEntries = snapshot.entries.filter((entry) => checkedPaths!.includes(entry.path))
+    const result = await f.committed(manager, draftId, snapshot, checkedEntries)
+    if (!result.ok) throw new Error(result.detail)
+
+    const log = await f.svn(working, ['log', '--verbose', '-r', result.revision, url])
+    expect(log).toContain('/.claude/skills/write-ai-blogpost/payload/pravidla.md (from /.aidocs/blog-navody/zadani/spolecna-pravidla.md:')
+    expect(log).toContain('/.claude/skills/write-ai-blogpost/payload/vzor-stylu.md (from /.aidocs/blog-navody/zadani/vzor-stylu.md:')
+    expect(log).toContain('D /.aidocs/blog-navody/zadani/spolecna-pravidla.md')
+    expect(log).toContain('D /.aidocs/blog-navody/zadani/vzor-stylu.md')
+    expect(log).toContain('A /.aidocs/blog-navody/clanky/part-1.md')
+    expect(log).toContain('A /.claude/skills/write-ai-blogpost/references/guide.md')
+    expect(log).toContain('M /.aidocs/blog-navody/index.md')
+    expect(log).not.toContain('obrazky')
+    expect((await f.svn(working, ['status'])).trim()).toBe(`?       ${join('.aidocs', 'blog-navody', 'obrazky')}`)
+    manager.release(draftId, 'owner')
   })
 })

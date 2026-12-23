@@ -80,11 +80,11 @@ export const updTests: readonly WtScenarioTest[] = [
     async run(t) {
       const clock = new FakeClock(Date.UTC(2026, 11, 16))
       const harness = await WtScenarioHarness.open(t.root, {
-        backupExcludes: ['**/.aidocs/temp'],
+        backupExcludes: ['**/.tmp'],
         clock: () => clock.now(),
       })
 
-      // Fixture F6: tracked X/ in SVN; WT deletes X/; main copy keeps X/.aidocs/plan.md and a sparse 600 MB X/.aidocs/temp/big.log.
+      // Fixture F6: tracked X/ in SVN; WT deletes X/; main copy keeps X/.aidocs/plan.md and a sparse 600 MB X/.tmp/big.log.
       await mkdir(join(harness.owner, 'X'), { recursive: true })
       await writeFile(join(harness.owner, 'X', 'tracked.txt'), 'tracked\n', 'utf8')
       await harness.repository.run(harness.owner, ['add', 'X'])
@@ -95,9 +95,9 @@ export const updTests: readonly WtScenarioTest[] = [
       const wt = await harness.createWorktree('wt-upd01-dir', { live: true, editA: null })
       await harness.repository.run(wt.worktreePath, ['delete', 'X'])
 
-      await mkdir(join(harness.owner, 'X', '.aidocs', 'temp'), { recursive: true })
+      await mkdir(join(harness.owner, 'X', '.tmp'), { recursive: true })
       await writeFile(join(harness.owner, 'X', '.aidocs', 'plan.md'), 'keep plan\n', 'utf8')
-      const bigLog = join(harness.owner, 'X', '.aidocs', 'temp', 'big.log')
+      const bigLog = join(harness.owner, 'X', '.tmp', 'big.log')
       await createSparseFile(bigLog, sparseSizeConst)
       t.check('sparse 600 MB file created', (await stat(bigLog)).size === sparseSizeConst)
 
@@ -119,10 +119,10 @@ export const updTests: readonly WtScenarioTest[] = [
       t.check('backup saved directory.json under results saved directory', directoryJson !== null, resultsRoot)
       if (directoryJson !== null) {
         const rows = JSON.parse(await readFile(directoryJson, 'utf8')) as { path: string; excluded?: boolean; size: number }[]
-        t.check('directory.json marks temp subtree excluded with size 0',
-          rows.some((row) => row.path.endsWith('temp') && row.excluded === true && row.size === 0),
+        t.check('directory.json marks .tmp subtree excluded with size 0',
+          rows.some((row) => row.path.endsWith('.tmp') && row.excluded === true && row.size === 0),
           JSON.stringify(rows))
-        t.check('big.log was not copied into backup', !existsSync(join(directoryJson, '..', 'working', 'temp', 'big.log')))
+        t.check('big.log was not copied into backup', !existsSync(join(directoryJson, '..', 'working', '.tmp', 'big.log')))
       }
     },
   },
@@ -132,16 +132,16 @@ export const updTests: readonly WtScenarioTest[] = [
     async run(t) {
       const clock = new FakeClock(Date.UTC(2026, 11, 16))
       const harness = await WtScenarioHarness.open(t.root, {
-        backupExcludes: ['**/.aidocs/temp'],
+        backupExcludes: ['**/.tmp'],
         clock: () => clock.now(),
       })
       const wt = await harness.createWorktree('wt-upd01-hash', { live: true })
 
       // Create an unversioned setup-output directory holding both a regular file and a backup-excluded subtree.
       const setupDir = join(wt.worktreePath, 'setup-out')
-      const excludedLog = join(setupDir, '.aidocs', 'temp', 'log.txt')
+      const excludedLog = join(setupDir, '.tmp', 'log.txt')
       const setupLock = join(setupDir, 'lock')
-      await mkdir(join(setupDir, '.aidocs', 'temp'), { recursive: true })
+      await mkdir(join(setupDir, '.tmp'), { recursive: true })
       await writeFile(setupLock, 'setup-lock\n', 'utf8')
       await writeFile(excludedLog, 'before-checks\n', 'utf8')
 

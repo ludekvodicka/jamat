@@ -209,7 +209,7 @@ describe("app-client-ui/app/fileViewer/serviceFileViewerIpc", () =>
     // The fourth argument is r4361, "Read only the selected file when opening commit diffs": a scoped
     // restore narrows the scan to the one file instead of rescanning the whole scope root. Named here
     // rather than dropped, so the narrowing stays asserted.
-    expect(workingTree).toHaveBeenLastCalledWith({ sessionId: "session-1", cwd: scopeRoot, agent: null, worktree: null }, "svn", true, path, undefined)
+    expect(workingTree).toHaveBeenLastCalledWith({ sessionId: "session-1", cwd: scopeRoot, agent: null, worktree: null }, "svn", true, path, undefined, undefined)
     expect(await invoke("fileViewer:open-workspace", sender, "session-1", path, true)).toMatchObject({ ok: true, value: { ok: false } })
     expect(await files.scopedWorkingTree("window-1", { ...document.source, path: join(cwd, "unapproved.txt") })).toMatchObject({ ok: false })
   })

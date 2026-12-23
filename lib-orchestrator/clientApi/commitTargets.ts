@@ -4,6 +4,14 @@ export interface CommitTargetsIndex {
   removedBy(entry: FileChangeEntry): FileChangeEntry | null
   carrier(entry: FileChangeEntry): FileChangeEntry | null
   requiredParents(checked: ReadonlySet<string>): ReadonlySet<string>
+  /**
+   * The deleted move sources a selection publishes without checking them, by fileId, each with the
+   * destination that brings it in. SVN commits a move only with both sides, and the commit adds a
+   * source that is only deleted by itself (`SvnCommitManager`), so its row shows checked and locked.
+   */
+  movedSources(checked: ReadonlySet<string>): ReadonlyMap<string, FileChangeEntry>
+  /** The deleted row at `entry`'s move source, or null when the list has none. */
+  moveSource(entry: FileChangeEntry): FileChangeEntry | null
 }
 
 export class CommitTargets {
@@ -16,9 +24,13 @@ export class CommitTargets {
     const addedDirs = new Map<string, FileChangeEntry>()
     const normalizedPathById = new Map<string, string>()
     const requiredCandidates: Array<{ fileId: string; normalizedPath: string }> = []
+    const deletedRows = new Map<string, FileChangeEntry>()
+    const removedPaths = new Set<string>()
     for (const entry of entries) {
       const normalized = CommitTargets.normalize(entry.path)
       normalizedPathById.set(entry.fileId, normalized)
+      if (entry.status === 'deleted') deletedRows.set(normalized, entry)
+      if (entry.status === 'deleted' || entry.status === 'replaced' || entry.status === 'missing') removedPaths.add(normalized)
       if (entry.nodeKind === 'directory') {
         if (entry.status === 'deleted') deletedDirs.set(normalized, entry)
         else if (entry.status === 'added') addedDirs.set(normalized, entry)
@@ -26,25 +38,43 @@ export class CommitTargets {
           requiredCandidates.push({ fileId: entry.fileId, normalizedPath: normalized })
       }
     }
+    const moveSource = (entry: FileChangeEntry): FileChangeEntry | null => entry.previousPath === null ? null
+      : deletedRows.get(CommitTargets.normalize(entry.previousPath)) ?? null
+    const requiredParents = (checked: ReadonlySet<string>): ReadonlySet<string> => {
+      const required = new Set<string>()
+      if (requiredCandidates.length === 0 || checked.size === 0) return required
+      const checkedAncestors = new Set<string>()
+      for (const entry of entries) {
+        if (!checked.has(entry.fileId)) continue
+        CommitTargets.addAncestors(entry.path.replace(/\\/g, '/'), checkedAncestors)
+      }
+      for (const candidate of requiredCandidates)
+        if (checkedAncestors.has(candidate.normalizedPath)) required.add(candidate.fileId)
+      return required
+    }
     return {
+      moveSource,
+      requiredParents,
+      movedSources: (checked) => {
+        const sources = new Map<string, FileChangeEntry>()
+        if (deletedRows.size === 0 || checked.size === 0) return sources
+        const parents = requiredParents(checked)
+        for (const entry of entries) {
+          if (!checked.has(entry.fileId) && !parents.has(entry.fileId)) continue
+          const source = moveSource(entry)
+          if (source === null || checked.has(source.fileId)) continue
+          // Inside a removed directory the source publishes only as that whole directory, which the commit refuses to add.
+          const path = CommitTargets.normalize(source.path)
+          if (!removedPaths.has(path.slice(0, path.lastIndexOf('/')))) sources.set(source.fileId, entry)
+        }
+        return sources
+      },
       removedBy: (entry) => entry.status === 'untracked' && deletedDirs.size > 0
         ? CommitTargets.deepestAncestor(entry.path.replace(/\\/g, '/'), deletedDirs)
         : null,
       carrier: (entry) => entry.status === 'copied' && addedDirs.size > 0
         ? CommitTargets.deepestAncestor(entry.path.replace(/\\/g, '/'), addedDirs)
         : null,
-      requiredParents: (checked) => {
-        const required = new Set<string>()
-        if (requiredCandidates.length === 0 || checked.size === 0) return required
-        const checkedAncestors = new Set<string>()
-        for (const entry of entries) {
-          if (!checked.has(entry.fileId)) continue
-          CommitTargets.addAncestors(entry.path.replace(/\\/g, '/'), checkedAncestors)
-        }
-        for (const candidate of requiredCandidates)
-          if (checkedAncestors.has(candidate.normalizedPath)) required.add(candidate.fileId)
-        return required
-      },
     }
   }
 
@@ -114,8 +144,10 @@ export class CommitTargets {
 
   static selected(entries: readonly FileChangeEntry[], checked: ReadonlySet<string>): readonly FileChangeEntry[] {
     if (checked.size === 0) return []
-    const required = CommitTargets.index(entries).requiredParents(checked)
-    return entries.filter((entry) => checked.has(entry.fileId) || required.has(entry.fileId))
+    const index = CommitTargets.index(entries)
+    const required = index.requiredParents(checked)
+    const sources = index.movedSources(checked)
+    return entries.filter((entry) => checked.has(entry.fileId) || required.has(entry.fileId) || sources.has(entry.fileId))
   }
 
   /**

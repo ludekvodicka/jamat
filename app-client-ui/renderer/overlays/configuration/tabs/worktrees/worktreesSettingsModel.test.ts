@@ -53,10 +53,10 @@ describe("app-client-ui/renderer/overlays/configuration/tabs/worktrees/worktrees
   it("is modified by an edited backup exclude list, and clean again once it matches", () =>
   {
     const state = loaded()
-    const edited = WorktreesSettingsModel.transition(state, { input: "backup-excludes", value: ["**/.aidocs/temp", "**/dist"] }).state
-    expect(edited.buffer?.backupExcludes).toEqual(["**/.aidocs/temp", "**/dist"])
+    const edited = WorktreesSettingsModel.transition(state, { input: "backup-excludes", value: ["**/.tmp", "**/.aidocs/temp", "**/dist"] }).state
+    expect(edited.buffer?.backupExcludes).toEqual(["**/.tmp", "**/.aidocs/temp", "**/dist"])
     expect(WorktreesSettingsModel.isModified(edited)).toBe(true)
-    const back = WorktreesSettingsModel.transition(edited, { input: "backup-excludes", value: ["**/.aidocs/temp"] }).state
+    const back = WorktreesSettingsModel.transition(edited, { input: "backup-excludes", value: ["**/.tmp", "**/.aidocs/temp"] }).state
     expect(WorktreesSettingsModel.isModified(back)).toBe(false)
   })
 

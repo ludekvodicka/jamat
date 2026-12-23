@@ -9,7 +9,7 @@ import { PerfProfiler } from '../../lib-orchestrator/perfMonitor/perfProfiler'
 import type { PerfBuild } from '../../lib-orchestrator/perfMonitor/perfRecord.types'
 import type { ProcessMessage, ProcessPort, ProcessStoppedMessage } from '../../lib-orchestrator/shared/processWire.types'
 import type { UtilityWindowPort } from '../../lib-orchestrator/shared/windowWire.types'
-import { GatewayLock } from './gatewayLock'
+import { GatewayLock, GatewayLockHeld } from './gatewayLock'
 import { GatewayAppHub } from './appHub'
 import { GatewayAppContext } from './appContext'
 
@@ -47,7 +47,8 @@ export class GatewayApp {
   start(): void {
     this.parent.on('message', ({ data, ports }: { data: ProcessMessage; ports?: UtilityWindowPort[] }) => {
       void this.receive(data, ports).catch(error => {
-        try { this.parent.postMessage({ type: 'startup-error', error: error instanceof Error ? error.message : String(error) }) }
+        try { this.parent.postMessage({ type: 'startup-error', error: error instanceof Error ? error.message : String(error),
+          ...(error instanceof GatewayLockHeld ? { lockHeld: error.holder } : {}) }) }
         catch { /* A closed parent cannot receive the failure; cleanup still owns the lock. */ }
         void this.stop(1)
       })
@@ -65,7 +66,7 @@ export class GatewayApp {
         const context = new GatewayAppContext(message.identity)
         this.lock = new GatewayLock(context.lockFile)
         this.initializing = (async () => {
-          await this.lock!.acquire()
+          await this.lock!.acquire(message.releasedLocks)
           if (this.stopping) return
           const directory = context.perfDirectory
           this.perf = new PerfMonitor({ process: 'gateway', build: this.build, directory,

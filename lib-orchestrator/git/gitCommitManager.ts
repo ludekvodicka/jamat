@@ -35,26 +35,36 @@ export class GitCommitManager extends GitManager {
     const listFailure = GitManager.failureOf(listed, 'git-failed')
     if (listFailure) return listFailure
     const untracked = new Map(listed.stdout.split('\0').filter(Boolean).map((path) => [PathCompare.comparable(join(root, path)), path]))
-    const stagedDeletedRead = await this.invoker.run(root, ['diff', '--cached', '--no-renames', '--diff-filter=D', '--name-only', '-z'])
-    const stagedDeletedFailure = GitManager.failureOf(stagedDeletedRead, 'git-failed')
-    if (stagedDeletedFailure) return stagedDeletedFailure
-    const stagedDeleted = new Map(stagedDeletedRead.stdout.split('\0').filter(Boolean).map((path) => [PathCompare.comparable(join(root, path)), path]))
+    const stagedDiffRead = await this.invoker.run(root, ['diff', '--cached', '--no-renames', '--diff-filter=AD', '--name-status', '-z'])
+    const stagedDiffFailure = GitManager.failureOf(stagedDiffRead, 'git-failed')
+    if (stagedDiffFailure) return stagedDiffFailure
+    const stagedAdded = new Map<string, string>()
+    const stagedDeleted = new Map<string, string>()
+    const stagedTokens = stagedDiffRead.stdout.split('\0')
+    for (let index = 0; index + 1 < stagedTokens.length; index += 2) {
+      const status = stagedTokens[index]
+      const path = stagedTokens[index + 1]
+      if (!status || !path) continue
+      const key = PathCompare.comparable(join(root, path))
+      if (status === 'A') stagedAdded.set(key, path)
+      else if (status === 'D') stagedDeleted.set(key, path)
+      else throw new Error(`Unknown git staged diff status: ${JSON.stringify(status)}`)
+    }
     for (const path of options?.keptLocalDeletions ?? []) {
       const repoPath = repoPathOf(path)
       if (!stagedDeleted.has(PathCompare.comparable(join(root, repoPath))))
         return { ok: false, code: 'git-failed', detail: `${repoPath} is no longer staged for deletion; reload the list` }
     }
-    const candidates = selected.flatMap((path) => {
+    const selectedStagedDeleted = selected.flatMap((path) => {
       const key = PathCompare.comparable(join(root, path))
       return !untracked.has(key) && stagedDeleted.has(key) ? [stagedDeleted.get(key)!] : []
     })
-    const presentFlags = await BoundedMap.run(candidates, GitCommitManager.statConcurrencyConst, async (path) =>
+    const presentFlags = await BoundedMap.run(selectedStagedDeleted, GitCommitManager.statConcurrencyConst, async (path) =>
       await lstat(join(root, path)).catch(() => null) !== null)
-    const cachedDeleted = candidates.filter((_path, index) => presentFlags[index])
     const directory = await mkdtemp(join(tmpdir(), 'jamat-git-pathspec-'))
     try {
-      if (cachedDeleted.length > 0)
-        return await this.commitWithTemporaryIndex(root, directory, selected, cachedDeleted, messageFile, onProgress)
+      if (presentFlags.some(Boolean))
+        return await this.commitWithTemporaryIndex(root, directory, selected, selectedStagedDeleted, untracked, stagedAdded, messageFile, onProgress)
       const added = selected.flatMap((path) => untracked.get(PathCompare.comparable(join(root, path))) ?? [])
       const pathspecArgs = await GitCommitManager.pathspecArgs(join(directory, 'paths'), selected)
       const addedArgs = added.length === 0 ? null : await GitCommitManager.pathspecArgs(join(directory, 'added'), added)
@@ -84,26 +94,50 @@ export class GitCommitManager extends GitManager {
   /**
    * `git commit --only` reloads every named path from the working tree, so a `git rm --cached`
    * file that stays on disk (typically now ignored) is silently put back instead of deleted.
-   * Building a temporary index from HEAD lets `rm --cached` keep those removals while `add -A`
-   * stages the other selected paths, leaving the real index untouched on hook refusal and syncing
-   * only the non-cached-deleted paths after HEAD moves.
+   * Building a temporary index from HEAD lets `rm --cached` keep every selected staged deletion
+   * (present on disk or already removed) without hitting `.gitignore`, while `add -u` updates
+   * remaining tracked paths (also inside ignored folders), `add -A` stages new untracked paths,
+   * and `add -f -A` stages already-staged additions. The real index stays untouched on hook
+   * refusal, and only non-staged-deleted paths sync after HEAD moves.
    */
   private async commitWithTemporaryIndex(root: string, directory: string, selected: readonly string[],
-    cachedDeleted: readonly string[], messageFile: string, onProgress?: (progress: CommitProgress) => void):
+    stagedDeleted: readonly string[], untracked: ReadonlyMap<string, string>, stagedAdded: ReadonlyMap<string, string>,
+    messageFile: string, onProgress?: (progress: CommitProgress) => void):
     Promise<GitResult<{ hash: string; output: string }>> {
-    const cachedKeys = new Set(cachedDeleted.map((path) => PathCompare.comparable(join(root, path))))
-    const otherSelected = selected.filter((path) => !cachedKeys.has(PathCompare.comparable(join(root, path))))
+    const deletedKeys = new Set(stagedDeleted.map((path) => PathCompare.comparable(join(root, path))))
+    const otherSelected = selected.filter((path) => !deletedKeys.has(PathCompare.comparable(join(root, path))))
+    const trackedOther: string[] = []
+    const untrackedOther: string[] = []
+    const stagedAddedOther: string[] = []
+    for (const path of otherSelected) {
+      const key = PathCompare.comparable(join(root, path))
+      if (untracked.has(key)) untrackedOther.push(path)
+      else if (stagedAdded.has(key)) stagedAddedOther.push(path)
+      else trackedOther.push(path)
+    }
     const indexEnv = { GIT_INDEX_FILE: join(directory, 'index') }
     const seeded = await this.invoker.run(root, ['read-tree', 'HEAD'], undefined, indexEnv)
     const seedFailure = GitManager.failureOf(seeded, 'git-failed')
     if (seedFailure) return seedFailure
-    const deletedArgs = await GitCommitManager.pathspecArgs(join(directory, 'deleted'), cachedDeleted)
+    const deletedArgs = await GitCommitManager.pathspecArgs(join(directory, 'deleted'), stagedDeleted)
     const removed = await this.invoker.run(root, ['rm', '--cached', '--quiet', ...deletedArgs], undefined, indexEnv)
     const removeFailure = GitManager.failureOf(removed, 'git-failed')
     if (removeFailure) return removeFailure
-    const otherArgs = otherSelected.length === 0 ? null : await GitCommitManager.pathspecArgs(join(directory, 'other'), otherSelected)
-    if (otherArgs !== null) {
-      const staged = await this.invoker.run(root, ['add', '-A', ...otherArgs], undefined, indexEnv)
+    if (trackedOther.length > 0) {
+      const trackedArgs = await GitCommitManager.pathspecArgs(join(directory, 'tracked'), trackedOther)
+      const updated = await this.invoker.run(root, ['add', '-u', ...trackedArgs], undefined, indexEnv)
+      const updateFailure = GitManager.failureOf(updated, 'git-failed')
+      if (updateFailure) return updateFailure
+    }
+    if (untrackedOther.length > 0) {
+      const addedArgs = await GitCommitManager.pathspecArgs(join(directory, 'added'), untrackedOther)
+      const staged = await this.invoker.run(root, ['add', '-A', ...addedArgs], undefined, indexEnv)
+      const stageFailure = GitManager.failureOf(staged, 'git-failed')
+      if (stageFailure) return stageFailure
+    }
+    if (stagedAddedOther.length > 0) {
+      const stagedAddedArgs = await GitCommitManager.pathspecArgs(join(directory, 'staged-added'), stagedAddedOther)
+      const staged = await this.invoker.run(root, ['add', '-f', '-A', ...stagedAddedArgs], undefined, indexEnv)
       const stageFailure = GitManager.failureOf(staged, 'git-failed')
       if (stageFailure) return stageFailure
     }
@@ -115,7 +149,8 @@ export class GitCommitManager extends GitManager {
     const hash = await this.invoker.run(root, ['rev-parse', '--verify', 'HEAD'])
     const hashFailure = GitManager.failureOf(hash, 'git-failed')
     if (hashFailure) return hashFailure
-    if (otherArgs !== null) {
+    if (otherSelected.length > 0) {
+      const otherArgs = await GitCommitManager.pathspecArgs(join(directory, 'other'), otherSelected)
       const synced = await this.invoker.run(root, ['reset', '--quiet', 'HEAD', ...otherArgs])
       const syncFailure = GitManager.failureOf(synced, 'git-failed')
       if (syncFailure) return { ok: false, code: 'git-failed', detail: `Committed ${hash.stdout.trim()}, but failed to update the Git index: ${syncFailure.detail}` }

@@ -643,7 +643,7 @@ export interface SessionSvnConflictInfo {
  * A press of a main-copy Finish: commit through the session's agent and close or go on, close without
  * a commit, leave it, or, while the commit runs, `check` the changes again now.
  */
-export type SessionMainFinishChoice = 'commit-close' | 'commit-continue' | 'close' | 'cancel' | 'check'
+export type SessionMainFinishChoice = 'commit-close' | 'commit-continue' | 'commit-explicit' | 'close' | 'cancel' | 'check'
 
 /**
  * What a main-copy Finish did: `stopped` the session, `choose` waits in Session actions, `sent` the
@@ -671,7 +671,7 @@ export type SessionWorkflowTarget =
 /** A press a workflow admits now; each surface maps it onto an operation. */
 export type SessionWorkflowActionId = 'refresh-preparation' | 'prepare-worktree' | 'confirm-environment' | 'review-correction' | 'override-checks' | 'finish-again' | 'stop-holders' | 'keep' | 'discard' | 'retry-setup' | 'stop-agent' | 'open-in-vscode'
   | 'resolve-with-agent' | 'open-merger' | 'solve-with-agent' | 'agree-setup' | 'cancel-setup' | 'update-main' | 'later' | 'remove-row' | 'back-to-work' | 'confirm-stopped' | 'stop-run' | 'remove-run'
-  | 'confirm-busy' | 'resume-worker' | 'commit-close' | 'commit-continue' | 'close-session' | 'cancel-finish' | 'check-finish'
+  | 'confirm-busy' | 'resume-worker' | 'commit-close' | 'commit-continue' | 'commit-explicit' | 'close-session' | 'cancel-finish' | 'check-finish'
   | 'continue-main' | 'start-linked-session'
   | 'open-folder' | 'open-worker' | 'resolve-in-editor' | 'review-publish' | 'show-saved-copies' | 'reload-review'
   | 'acknowledge-checks' | 'remove-worktree' | 'repair-and-retry' | 'keep-waiting' | 'stop-step'

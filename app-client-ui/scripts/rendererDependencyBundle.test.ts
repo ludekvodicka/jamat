@@ -7,7 +7,7 @@ import { expect, it } from 'vitest'
 import config from '../electron.vite.config'
 
 it('bundles one physical dependency instance with browser conditions and renders the actual Usage specs', async () => {
-  const parent = join(import.meta.dirname, '../../.aidocs/temp')
+  const parent = join(import.meta.dirname, '../../.tmp')
   await mkdir(parent, { recursive: true })
   const root = await mkdtemp(join(parent, 'usage-bundle-'))
   const packageRoot = join(import.meta.dirname, '..')

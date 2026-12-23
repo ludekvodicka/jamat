@@ -1,7 +1,12 @@
 import type { AutoUpdateController } from "../autoUpdate/renderer/useAutoUpdate";
 import "./autoUpdateWidgets.css";
 
-export function AutoUpdatePanel(props: { update: AutoUpdateController; open: boolean; onClose: () => void })
+export function AutoUpdatePanel(props: {
+  update: AutoUpdateController;
+  open: boolean;
+  onClose: () => void;
+  releasePageLabel?: string;
+})
 {
   const view = props.update.view;
   if (!props.open || !view)
@@ -22,7 +27,7 @@ export function AutoUpdatePanel(props: { update: AutoUpdateController; open: boo
           {view.actions.includes("install") &&
             <button type="button" className="auto-update-button auto-update-primary" onClick={props.update.install}>Restart and install</button>}
           {view.actions.includes("openRelease") &&
-            <button type="button" className="auto-update-button" onClick={props.update.openReleasePage}>View on GitHub</button>}
+            <button type="button" className="auto-update-button" onClick={props.update.openReleasePage}>{props.releasePageLabel ?? "View the release"}</button>}
           <button type="button" className="auto-update-button" onClick={props.onClose}>Close</button>
         </div>
       </section>

@@ -42,8 +42,8 @@ export interface AutoUpdateManagerOptions
 export interface AutoUpdateMainOptions
 {
   releasePageUrl: AutoUpdateReleasePageUrl | null;
+  allowedHosts: readonly string[];
   backgroundChecks?: boolean;
   intervalMinutes?: number;
-  allowedHosts?: readonly string[];
   log?: AutoUpdateLogHandler;
 }

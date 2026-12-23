@@ -5,7 +5,7 @@ import { CodexIdentityProbe } from './codexIdentityProbe'
 import type { CommandInvocation } from '../../shared/commandInvoker.types'
 import { AccountProblem } from '../accountProblem'
 
-const temp = resolve(import.meta.dirname, '../../../.aidocs/temp')
+const temp = resolve(import.meta.dirname, '../../../.tmp')
 const roots: string[] = []
 const configuration = { identityStore: async () => {} }
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })

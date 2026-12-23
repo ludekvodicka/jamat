@@ -153,7 +153,7 @@ export class ProjectSetupManager {
         return { kind: 'refused', reason: `${detector.familyId}: ${detection.reason}` }
       else if (detection.kind === 'tool') {
         steps.push({
-          command: SetupFamilies.commandOf(detection.toolId),
+          command: SetupFamilies.commandOf(detection.toolId, { lockfile: detection.lockfile }),
           cwd: detection.installCwd ?? cwd,
         })
         Object.assign(variables, SetupFamilies.variablesOf(detection.toolId, settings))

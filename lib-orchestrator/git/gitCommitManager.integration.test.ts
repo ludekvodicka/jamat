@@ -223,4 +223,53 @@ describe('GitCommitManager with real Git', () => {
       .toEqual({ ok: false, code: 'git-failed', detail: 'kept.md is no longer staged for deletion; reload the list' })
     expect((await git('rev-parse', 'HEAD')).trim()).toBe(base)
   }, 120_000)
+
+  it('commits mixed present and removed staged deletions plus tracked changes inside an excluded folder (.aidocs) (#160)', async () => {
+    const { root, git, manager, messageFile } = await fixture()
+    await mkdir(join(root, '.aidocs', 'nested'), { recursive: true })
+    await writeFile(join(root, '.aidocs', 'kept.md'), 'kept on disk\n')
+    await writeFile(join(root, '.aidocs', 'removed.md'), 'removed from disk\n')
+    await writeFile(join(root, '.aidocs', 'edited.md'), 'before\n')
+    await writeFile(join(root, '.aidocs', 'unstaged-del.md'), 'unstaged\n')
+    await writeFile(join(root, '.aidocs', 'nested', 'absent-only.md'), 'later\n')
+    await writeFile(join(root, '.aidocs', 'unselected.md'), 'stay staged\n')
+    await writeFile(join(root, 'foreign.txt'), 'base\n')
+    await git('add', '-f', '-A')
+    await git('commit', '-F', messageFile)
+
+    await writeFile(join(root, '.git', 'info', 'exclude'), '.aidocs/\n')
+    await git('rm', '--cached', '-q', '--', '.aidocs/kept.md', '.aidocs/removed.md', '.aidocs/nested/absent-only.md', '.aidocs/unselected.md')
+    await rm(join(root, '.aidocs', 'removed.md'))
+    await rm(join(root, '.aidocs', 'unstaged-del.md'))
+    await rm(join(root, '.aidocs', 'nested', 'absent-only.md'))
+    await writeFile(join(root, '.aidocs', 'edited.md'), 'after\n')
+    await writeFile(join(root, '.aidocs', 'local-only.md'), 'ignored local\n')
+    await writeFile(join(root, 'foreign.txt'), 'foreign staged\n')
+    await git('add', '--', 'foreign.txt')
+
+    const keptPath = join(root, '.aidocs', 'kept.md')
+    const mixed = await manager.commit(root, [
+      keptPath,
+      join(root, '.aidocs', 'removed.md'),
+      join(root, '.aidocs', 'edited.md'),
+      join(root, '.aidocs', 'unstaged-del.md'),
+    ], messageFile, undefined, { keptLocalDeletions: [keptPath] })
+    if (!mixed.ok) throw new Error(mixed.detail)
+    expect(await git('diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD'))
+      .toBe('M\t.aidocs/edited.md\nD\t.aidocs/kept.md\nD\t.aidocs/removed.md\nD\t.aidocs/unstaged-del.md\n')
+    expect(await readFile(keptPath, 'utf8')).toBe('kept on disk\n')
+    expect(await readFile(join(root, '.aidocs', 'local-only.md'), 'utf8')).toBe('ignored local\n')
+    expect(await git('show', 'HEAD:.aidocs/edited.md')).toBe('after\n')
+    expect(await git('status', '--porcelain=v1', '-uall', '--ignored=no'))
+      .toBe('D  .aidocs/nested/absent-only.md\nD  .aidocs/unselected.md\nM  foreign.txt\n')
+
+    // Absent-only staged deletion inside the excluded folder also commits cleanly after its parent dir is removed.
+    await rm(join(root, '.aidocs', 'nested'), { recursive: true, force: true })
+    const absentOnly = await manager.commit(root, [join(root, '.aidocs', 'nested', 'absent-only.md')], messageFile)
+    if (!absentOnly.ok) throw new Error(absentOnly.detail)
+    expect(await git('diff-tree', '--no-commit-id', '--name-status', '--no-renames', '-r', 'HEAD'))
+      .toBe('D\t.aidocs/nested/absent-only.md\n')
+    expect(await git('status', '--porcelain=v1', '-uall', '--ignored=no'))
+      .toBe('D  .aidocs/unselected.md\nM  foreign.txt\n')
+  }, 120_000)
 })

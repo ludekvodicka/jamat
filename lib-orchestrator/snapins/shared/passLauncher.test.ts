@@ -95,8 +95,7 @@ describe('pass launch', () => {
     const order: string[] = []
     const update = rig.store().update.bind(rig.store())
     vi.spyOn(rig.store(), 'update').mockImplementation(async (change) => {
-      const current = rig.store().current
-      const next = change(current)
+      const next = change(structuredClone(rig.store().current))
       if (next.attempts.length > rig.store().current.attempts.length) {
         const attempt = next.attempts.at(-1)!
         expect(JSON.parse(await readFile(`${rig.pass(attempt)}/brief.json`, 'utf8')).attemptId).toBe(attempt.attemptId)

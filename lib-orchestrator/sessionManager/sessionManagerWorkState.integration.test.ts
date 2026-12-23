@@ -88,7 +88,7 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
   it('publishes idle with shellsRunning for a left dev-instance shell, background for a running sub-agent, and the debug line', async () => {
     const context = await world()
     context.publishDescriptor()
-    let children = { agents: 0, agentShells: 0, servers: 1, awaitedCommands: 0, commands: 0 }
+    let children = { agents: 0, agentShells: 0, servers: 1, commands: 0 }
     const client = clientOf(context, { childWork: async () => children })
     await client.start()
     await writable(client)
@@ -106,10 +106,10 @@ describe('lib-orchestrator/sessionManager/sessionManager', () => {
       const info = sessionOf(client, created.sessionId)
       expect(info).toMatchObject({ activity: 'idle', shellsRunning: true })
       expect(info?.activityDetail).toBeUndefined()
-      expect(info?.workDebug).toBe('screen background [backgroundTasks] · children agents=0 agentShells=0 servers=1 awaitedCommands=0 commands=0 · idle · shellsRunning(server)')
+      expect(info?.workDebug).toBe('screen background [backgroundTasks] · children agents=0 agentShells=0 servers=1 commands=0 · idle · shellsRunning(server)')
     }, { timeout: 10_000 })
 
-    children = { agents: 1, agentShells: 0, servers: 1, awaitedCommands: 0, commands: 0 }
+    children = { agents: 1, agentShells: 0, servers: 1, commands: 0 }
     context.runtimes.set(created.sessionId, { ...running, outputSeq: 8, lastOutputAt: Date.now() })
     await vi.waitFor(() => {
       const info = sessionOf(client, created.sessionId)

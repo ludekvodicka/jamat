@@ -658,7 +658,7 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
   })
 
   describe('children decide what a background footer means', () => {
-    const none = { agents: 0, agentShells: 0, servers: 0, awaitedCommands: 0, commands: 0 }
+    const none = { agents: 0, agentShells: 0, servers: 0, commands: 0 }
 
     it('reads a footer of a left dev instance as idle, on the first look and without the background clock', async () => {
       const context = harness({ children: true })
@@ -670,7 +670,7 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
       expect(context.monitor.activityDetail('a')).toBeNull()
       expect(context.monitor.inspection('a')?.hint).toBe('background')
       expect(context.monitor.children('a')).toEqual({ ...none, servers: 1 })
-      expect(context.monitor.debugOf('a')).toBe('screen background [backgroundTasks] · children agents=0 agentShells=0 servers=1 awaitedCommands=0 commands=0 · idle')
+      expect(context.monitor.debugOf('a')).toBe('screen background [backgroundTasks] · children agents=0 agentShells=0 servers=1 commands=0 · idle')
 
       // Idle is not re-inspected on silence: nothing reads the screen or the children again.
       await vi.advanceTimersByTimeAsync(15_000)
@@ -679,15 +679,15 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
       expect(context.childrenCalls).toEqual(['a'])
     })
 
-    it('drops a background session to idle at once when its sub-agent ends and only shells stay', async () => {
+    it('drops a background session to idle at once when its sub-agent ends and only servers stay', async () => {
       const context = harness({ children: true })
-      context.setChildren('a', { ...none, agents: 1, commands: 1 })
+      context.setChildren('a', { ...none, agents: 1, servers: 1 })
       context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst })
       await context.observe()
       expect(context.monitor.activity('a')).toBe('working')
       expect(context.monitor.activityDetail('a')).toBe('background')
 
-      context.setChildren('a', { ...none, commands: 1 })
+      context.setChildren('a', { ...none, servers: 1 })
       context.emit('a')
       await context.observe()
       expect(context.monitor.activity('a')).toBe('idle')
@@ -710,26 +710,26 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
       expect(context.monitor.activityDetail('a')).toBeNull()
     })
 
-    // Agy 059 deployed in the background and ended its turn; it read idle for 7 minutes (2026-12-09).
-    it('keeps a footer as background work while a command started since the latest prompt runs', async () => {
+    // Agy 059 deployed in the background and ended its turn; Agy 032 ran a test batch across side prompts.
+    it('keeps a footer as background work while a plain command runs, and drops to idle when only servers stay', async () => {
       const context = harness({ children: true })
-      context.setChildren('a', { ...none, awaitedCommands: 1, commands: 1 })
+      context.setChildren('a', { ...none, servers: 1, commands: 1 })
       context.add({ runtimeSessionId: 'a', agent: 'claude', screen: shellsScreenConst, raw: shellsRawConst, lastOutputAt: Date.now() - 60_000 })
       await context.observe()
       expect(context.monitor.activity('a')).toBe('working')
       expect(context.monitor.activityDetail('a')).toBe('background')
-      expect(context.monitor.debugOf('a')).toContain('awaitedCommands=1 commands=1')
+      expect(context.monitor.debugOf('a')).toContain('servers=1 commands=1')
 
-      context.setChildren('a', { ...none, commands: 1 })
+      context.setChildren('a', { ...none, servers: 1 })
       context.emit('a')
       await context.observe()
       expect(context.monitor.activity('a')).toBe('idle')
       expect(context.monitor.activityDetail('a')).toBeNull()
     })
 
-    it('marks a working screen background while an awaited command runs', async () => {
+    it('marks a working screen background while a plain command runs', async () => {
       const context = harness({ children: true })
-      context.setChildren('a', { ...none, awaitedCommands: 1 })
+      context.setChildren('a', { ...none, commands: 1 })
       context.add({ runtimeSessionId: 'a', agent: 'claude', screen: workingShellsScreenConst })
       await context.observe()
       expect(context.monitor.activity('a')).toBe('working')
@@ -750,9 +750,9 @@ describe('lib-orchestrator/sessionManager/workState/workStateMonitor', () => {
       expect(context.childrenCalls).toEqual(['a', 'a'])
     })
 
-    it('reads a turn in progress beside a left shell as working, not idle', async () => {
+    it('reads a turn in progress beside a left server shell as working, not idle', async () => {
       const context = harness({ children: true })
-      context.setChildren('a', { ...none, commands: 1 })
+      context.setChildren('a', { ...none, servers: 1 })
       context.add({ runtimeSessionId: 'a', agent: 'claude', screen: workingShellsScreenConst })
       await context.observe()
       expect(context.monitor.inspection('a')?.hint).toBe('working')

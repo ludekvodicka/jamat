@@ -179,6 +179,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   }
   const targetsIndex = useMemo(() => CommitTargets.index(entries), [entries])
   const requiredParents = useMemo(() => targetsIndex.requiredParents(props.checked), [targetsIndex, props.checked])
+  const movedSources = useMemo(() => targetsIndex.movedSources(props.checked), [targetsIndex, props.checked])
   const menuEntry = menu === null ? undefined : entryByPath.get(menu.path)
   const propertiesCandidate = propertiesPath === null ? undefined : entryByPath.get(propertiesPath)
   const propertiesEntry = propertiesCandidate?.properties !== undefined ? propertiesCandidate : undefined
@@ -201,10 +202,15 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
     const name = nameOf(entry)
     const changedBy = changedByOf(entry)
     const requiredParent = requiredParents.has(entry.fileId)
+    const movedTo = movedSources.get(entry.fileId)
+    const moveSource = targetsIndex.moveSource(entry)
+    const bringsSource = moveSource !== null && movedSources.get(moveSource.fileId) === entry
     const carrier = targetsIndex.carrier(entry)
     const removedBy = targetsIndex.removedBy(entry)
     const hint = entry.carriedItems !== undefined ? `Copied whole: its ${entry.carriedItems} items commit with this directory and are not listed`
+      : movedTo !== undefined ? `Deleted with its move to ${nameOf(movedTo)}: SVN commits a move only with both sides`
       : requiredParent ? "Required parent directory"
+      : bringsSource ? `Commits with the deletion of ${nameOf(moveSource)}: SVN commits a move only with both sides`
       : carrier !== null ? `Commits with ${carrier.displayPath}/, which was copied whole`
       : removedBy !== null ? `Stays on disk unversioned: this commit deletes ${removedBy.displayPath}/`
       : entry.status === "untracked" && entry.nodeKind === "directory" ? "Adds this directory only; select its files individually"
@@ -252,8 +258,8 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         }
       }}>
       <span role="gridcell"><input type="checkbox" aria-label={`Include ${entry.displayPath || "."}`}
-        checked={requiredParent || props.checked.has(carrier?.fileId ?? entry.fileId)}
-        disabled={props.disabled || props.selectionLocked === true || CommitTargets.blocked(entry) || requiredParent || carrier !== null || removedBy !== null}
+        checked={requiredParent || movedTo !== undefined || props.checked.has(carrier?.fileId ?? entry.fileId)}
+        disabled={props.disabled || props.selectionLocked === true || CommitTargets.blocked(entry) || requiredParent || movedTo !== undefined || carrier !== null || removedBy !== null}
         onChange={(event) => change(entry, event.target.checked)} /></span>
       <span role="gridcell" className={`file-tools-status file-tools-status--${entry.status}`} title={entry.status} aria-label={entry.status}>{FileChangesStatusMark.of(entry.status, conventions)}</span>
       <span role="gridcell" className={`commit-target-path commit-target-path--${entry.status}`}>{name}
@@ -270,7 +276,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
   const eligibleIds = useMemo(() => new Set(eligible.map((entry) => entry.fileId)), [eligible])
   const allChecked = useMemo(() => eligible.length > 0 && eligible.every((entry) => props.checked.has(entry.fileId)), [eligible, props.checked])
   const someChecked = useMemo(() => eligible.some((entry) => props.checked.has(entry.fileId)), [eligible, props.checked])
-  const selectedTotal = useMemo(() => entries.reduce((count, entry) => count + (props.checked.has(entry.fileId) || requiredParents.has(entry.fileId) ? 1 : 0), 0), [entries, props.checked, requiredParents])
+  const selectedTotal = useMemo(() => entries.reduce((count, entry) => count + (props.checked.has(entry.fileId) || requiredParents.has(entry.fileId) || movedSources.has(entry.fileId) ? 1 : 0), 0), [entries, props.checked, requiredParents, movedSources])
   const selectAll = (): void => props.onChange(new Set(eligible.map((entry) => entry.fileId)))
   const selectNone = (): void => props.onChange(new Set())
 
@@ -388,7 +394,7 @@ export const CommitTargetsList = memo(function CommitTargetsList(props: {
         const groupEligible = group.entries.filter((entry) => eligibleIds.has(entry.fileId))
         const groupAllChecked = groupEligible.length > 0 && groupEligible.every((entry) => props.checked.has(entry.fileId))
         const groupSomeChecked = groupEligible.some((entry) => props.checked.has(entry.fileId))
-        const groupSelected = group.entries.reduce((count, entry) => count + (props.checked.has(entry.fileId) || requiredParents.has(entry.fileId) ? 1 : 0), 0)
+        const groupSelected = group.entries.reduce((count, entry) => count + (props.checked.has(entry.fileId) || requiredParents.has(entry.fileId) || movedSources.has(entry.fileId) ? 1 : 0), 0)
         const filesCollapsed = collapsedFiles[group.key] === true
         const repo = group.repoMessage
         const mount = group.displayPath || "."

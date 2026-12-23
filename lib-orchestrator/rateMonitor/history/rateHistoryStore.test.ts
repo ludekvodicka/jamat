@@ -5,7 +5,7 @@ import { RateHistoryStore, type RateSample } from './rateHistoryStore'
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 function world() {
-  const temp = resolve('../.aidocs/temp')
+  const temp = resolve('../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'U9-history-'))
   roots.push(root)

@@ -19,5 +19,4 @@ export class AutoUpdateConst
   static readonly initialDelayMs = 45_000;
   static readonly intervalMinutes = 120;
   static readonly installPaintMs = 250;
-  static readonly allowedHosts: readonly string[] = ["github.com"];
 }

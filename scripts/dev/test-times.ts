@@ -119,7 +119,7 @@ async function run(): Promise<void> {
       }
     }
     const date = new Date().toISOString().slice(0, 10)
-    const file = resolve(root, '.aidocs/temp/test-times', `${date}.md`)
+    const file = resolve(root, '.tmp/test-times', `${date}.md`)
     await mkdir(resolve(file, '..'), { recursive: true })
     await writeFile(file, TestTimes.report(date, runners, smokes))
     console.log(file)

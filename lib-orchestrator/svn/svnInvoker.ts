@@ -31,9 +31,11 @@ export class SvnInvoker implements CommandRunner {
       'switch', 'sw', 'unlock', 'update', 'up', 'patch'])
     const separator = args.indexOf('--')
     const optionsAndCommand = separator === -1 ? args : args.slice(0, separator)
-    const nonInteractive = optionsAndCommand.some((arg) => writes.has(arg)) && !optionsAndCommand.includes('--non-interactive')
+    const writing = optionsAndCommand.some((arg) => writes.has(arg))
+    const nonInteractive = writing && !optionsAndCommand.includes('--non-interactive')
     const resolved = SvnExecutable.resolve()
     return this.invoker.run({ command: resolved.command, perfName: `svn:${SvnInvoker.subcommand(optionsAndCommand)}`,
+      log: writing ? 'output' : 'failures',
       args: nonInteractive ? ['--non-interactive', ...args] : args,
       cwd, env: SvnInvoker.childEnv(resolved.dllDirectory), ...options })
   }

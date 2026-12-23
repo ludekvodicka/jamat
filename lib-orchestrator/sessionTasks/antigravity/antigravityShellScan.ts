@@ -17,20 +17,20 @@ export interface AntigravityShellFacts {
   command: string
   description: string | null
   startedAt: number
+  isDaemon: boolean
   end: AntigravityTaskEnd | null
 }
 
 export interface AntigravityShellReading {
   shells: readonly AntigravityShellFacts[]
   olderFinished: number
-  /** When the person last prompted the agent (`USER_INPUT`); null when the scan has seen none. */
-  lastPromptAt: number | null
   catchingUp: boolean
 }
 
 interface CommandCall {
   command: string
   description: string | null
+  isDaemon: boolean
 }
 
 interface ScanState {
@@ -43,7 +43,6 @@ interface ScanState {
   shells: Map<string, AntigravityShellFacts>
   droppedFinished: number
   earlyEnds: Map<string, AntigravityTaskEnd>
-  lastPromptAt: number | null
 }
 
 /**
@@ -55,8 +54,7 @@ interface ScanState {
  * with `GENERIC` rows naming `Task "<conversationId>/<task-N>" cancelled.`, and delivers their
  * completion or cancellation as `SYSTEM_MESSAGE` rows naming
  * `Task id "<conversationId>/<task-N>" finished with result:` or `was canceled with result:`.
- * Such a message wakes the agent, so a shell started after the person's latest `USER_INPUT` is one
- * the agent waits on; an `ask_question` answer arrives as `GENERIC` inside the turn and is no prompt.
+ * Commands launched with `IsDaemon: true` are classified as `server` unless they start an agent.
  */
 export class AntigravityShellScan {
   static readonly maxBytesPerCallConst = 4 * 1024 * 1024
@@ -91,6 +89,7 @@ export class AntigravityShellScan {
 
   static rowOf(facts: AntigravityShellFacts, parent: SessionTaskParentState): SessionShellRow {
     const firstLine = facts.command.split(/\r?\n/).find((line) => line.trim() !== '') ?? facts.command
+    const kind = ShellCommandKind.of(facts.command)
     return {
       kind: 'shell',
       shellId: facts.shellId,
@@ -101,7 +100,7 @@ export class AntigravityShellScan {
         : AntigravityShellScan.shellStateOf(facts.end.status),
       startedAt: facts.startedAt,
       endedAt: facts.end?.at ?? null,
-      runs: ShellCommandKind.of(facts.command),
+      runs: facts.isDaemon && kind === 'command' ? 'server' : kind,
     }
   }
 
@@ -220,15 +219,9 @@ export class AntigravityShellScan {
       || line.includes('was cancelled with result:')
       || line.includes('cancelled.')
       || line.includes('canceled.')
-      || line.includes('"USER_INPUT"')
   }
 
   private static apply(state: ScanState, record: Record<string, unknown>): void {
-    if (record['type'] === 'USER_INPUT') {
-      const at = AntigravityShellScan.timeOf(record['created_at'])
-      if (at !== null && (state.lastPromptAt === null || at > state.lastPromptAt)) state.lastPromptAt = at
-      return
-    }
     if (record['type'] === 'PLANNER_RESPONSE' && Array.isArray(record['tool_calls'])) {
       for (const item of record['tool_calls']) {
         const call = JsonShape.record(item)
@@ -237,7 +230,8 @@ export class AntigravityShellScan {
         const command = AntigravityShellScan.unquote(args?.['CommandLine'])
         if (command === null) continue
         const description = AntigravityShellScan.unquote(args?.['toolSummary'])
-        state.recentCommands.push({ command, description })
+        const isDaemon = AntigravityShellScan.boolOf(args?.['IsDaemon'])
+        state.recentCommands.push({ command, description, isDaemon })
         if (state.recentCommands.length > AntigravityShellScan.recentCommandsMaxConst)
           state.recentCommands.shift()
       }
@@ -263,6 +257,7 @@ export class AntigravityShellScan {
             command: matched?.command || commandFromTask || shellId,
             description: matched?.description ?? null,
             startedAt: at,
+            isDaemon: matched?.isDaemon ?? false,
             end: state.earlyEnds.get(shellId) ?? null,
           })
         }
@@ -283,6 +278,11 @@ export class AntigravityShellScan {
       const status = verb === 'finished' ? AntigravityShellScan.statusOf(resultBody) : 'killed'
       AntigravityShellScan.recordEnd(state, shellId, status, at)
     }
+  }
+
+  private static boolOf(value: unknown): boolean {
+    if (typeof value === 'boolean') return value
+    return AntigravityShellScan.unquote(value)?.toLowerCase() === 'true'
   }
 
   private static recordEnd(state: ScanState, shellId: string, status: AntigravityTaskEndStatus, at: number): void {
@@ -350,7 +350,6 @@ export class AntigravityShellScan {
     return {
       shells: [...state.shells.values()].map((shell) => ({ ...shell, end: shell.end === null ? null : { ...shell.end } })),
       olderFinished: state.droppedFinished,
-      lastPromptAt: state.lastPromptAt,
       catchingUp: state.offset < size,
     }
   }
@@ -366,7 +365,6 @@ export class AntigravityShellScan {
       shells: new Map(),
       droppedFinished: 0,
       earlyEnds: new Map(),
-      lastPromptAt: null,
     }
   }
 }

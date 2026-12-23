@@ -372,6 +372,81 @@ describe('lib-orchestrator/git/gitCheckpointStore', () => {
       ])
     })
 
+    it('rewrites .private exclusions in the copied global list to !.private/ while keeping audio and lookalikes intact', async () => {
+      const root = temporaryDirectory('jamat-v3-store-')
+      const excludesFile = join(root, 'global-ignore')
+      writeFileSync(
+        excludesFile,
+        [
+          'node_modules',
+          '.tmp',
+          '.private',
+          '.private/',
+          '/.private',
+          '/.private/',
+          '**/.private',
+          '**/.private/',
+          '.private-notes',
+          'sub/.private/',
+          '*.local.m4a',
+          '',
+        ].join('\r\n'),
+        'utf8',
+      )
+      const runner = scripted((args) => {
+        if (args[0] === 'init') {
+          storeMarker(root)
+          return { stdout: 'Initialized\n' }
+        }
+        if (args.join(' ') === 'config --path --get core.excludesFile') return { stdout: `${excludesFile}\n` }
+        return null
+      })
+
+      expect((await new GitCheckpointStore(runner).ensure(root)).ok).toBe(true)
+
+      const seeded = readFileSync(join(root, CheckpointLayout.storeRelativeConst, 'info', 'exclude'), 'utf8')
+      expect(seeded).toBe([
+        '# Checkpoint store excludes, seeded at init.',
+        "# Contract: instructions/versioning-full.md, 'Checkpoint store', 'Layout contract'.",
+        ...CheckpointLayout.selfExcludesConst,
+        '',
+        `# --- copy of ${excludesFile} (a bare store reads no core.excludesFile) ---`,
+        'node_modules',
+        '.tmp',
+        CheckpointLayout.privateIncludeConst,
+        CheckpointLayout.privateIncludeConst,
+        CheckpointLayout.privateIncludeConst,
+        CheckpointLayout.privateIncludeConst,
+        CheckpointLayout.privateIncludeConst,
+        CheckpointLayout.privateIncludeConst,
+        '.private-notes',
+        'sub/.private/',
+        '*.local.m4a',
+        CheckpointLayout.copyEndMarkerConst,
+        '',
+      ].join('\n'))
+    })
+
+    it('omits the copy block when the configured global list is empty', async () => {
+      const root = temporaryDirectory('jamat-v3-store-')
+      const excludesFile = join(root, 'global-ignore')
+      writeFileSync(excludesFile, '\r\n', 'utf8')
+      const runner = scripted((args) => {
+        if (args[0] === 'init') {
+          storeMarker(root)
+          return { stdout: 'Initialized\n' }
+        }
+        if (args.join(' ') === 'config --path --get core.excludesFile') return { stdout: `${excludesFile}\n` }
+        return null
+      })
+
+      expect((await new GitCheckpointStore(runner).ensure(root)).ok).toBe(true)
+
+      const seeded = readFileSync(join(root, CheckpointLayout.storeRelativeConst, 'info', 'exclude'), 'utf8')
+      expect(seeded).not.toContain('# --- copy of ')
+      expect(seeded).not.toContain(CheckpointLayout.copyEndMarkerConst)
+    })
+
     it('seeds only the self-excludes when no global list is configured', async () => {
       const root = temporaryDirectory('jamat-v3-store-')
       const runner = scripted((args) => {

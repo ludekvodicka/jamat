@@ -53,14 +53,22 @@ export class AutoUpdateIpc
     this.unsubscribe = undefined;
   }
 
+  static parseAllowedReleaseUrl(url: string, allowedHosts: readonly string[]): URL | null
+  {
+    const parsed = URL.canParse(url) ? new URL(url) : null;
+    if (parsed === null || parsed.protocol !== "https:" || !allowedHosts.includes(parsed.hostname))
+      return null;
+    return parsed;
+  }
+
   private async openReleasePage(): Promise<void>
   {
     // The URL is composed in main from the current state; the renderer never supplies one.
     const url = this.manager.releasePageUrl();
     if (url === null)
       return;
-    const parsed = URL.canParse(url) ? new URL(url) : null;
-    if (parsed === null || parsed.protocol !== "https:" || !this.options.allowedHosts.includes(parsed.hostname))
+    const parsed = AutoUpdateIpc.parseAllowedReleaseUrl(url, this.options.allowedHosts);
+    if (parsed === null)
       return this.options.log.warn(`Release page refused: ${url}`);
     await this.options.shell.openExternal(parsed.toString());
   }

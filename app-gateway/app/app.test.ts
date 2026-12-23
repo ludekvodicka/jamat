@@ -90,6 +90,32 @@ test('parent close exits the gateway and a held identity refuses a second gatewa
   } finally { await first.release(); await second.release(); rmSync(directory, { recursive: true, force: true }) }
 })
 
+test('a held identity is reported with its holder, and only that released claim is taken over', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'gateway-release-')), file = join(directory, 'gateway.lock')
+  const holder = { pid: process.pid, token: randomUUID() }
+  const identity = { configIdentity: 'test', channel: 'development', stateDirectory: directory }
+  const start = async (releasedLocks?: string[]) => {
+    const parent = new Parent(), app = new GatewayApp(parent, build, () => {})
+    app.start()
+    parent.emit('message', { data: { type: 'initialize', identity, releasedLocks } })
+    await vi.waitFor(() => expect(parent.messages.some(message => message.type === 'ready' || message.type === 'startup-error')).toBe(true))
+    return { app, answer: parent.messages.find(message => message.type === 'ready' || message.type === 'startup-error') }
+  }
+  try {
+    writeFileSync(file, JSON.stringify(holder))
+    for (const released of [undefined, [randomUUID()]]) {
+      const refused = await start(released)
+      expect(refused.answer).toStrictEqual({ type: 'startup-error', error: 'A gateway already owns this client identity', lockHeld: holder })
+      await refused.app.stop(0)
+      expect(JSON.parse(readFileSync(file, 'utf8'))).toStrictEqual(holder)
+    }
+    const taken = await start([holder.token])
+    expect(taken.answer).toStrictEqual({ type: 'ready' })
+    expect(JSON.parse(readFileSync(file, 'utf8')).token).not.toBe(holder.token)
+    await taken.app.stop(0)
+  } finally { rmSync(directory, { recursive: true, force: true }) }
+})
+
 test('concurrent dead-owner reclaimers grant the identity to exactly one gateway', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'gateway-takeover-')), file = join(directory, 'gateway.lock')
   const locks = Array.from({ length: 8 }, () => new GatewayLock(file))

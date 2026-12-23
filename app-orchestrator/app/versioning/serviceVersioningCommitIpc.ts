@@ -70,16 +70,17 @@ export class ServiceVersioningCommitIpc extends ServiceIpcBase<typeof ServiceVer
       return prepared
     })
     this.register('versioning:commit-read', (event, draftId) => this.manager.read(this.owner(event), draftId))
-    this.register('versioning:commit-files', async (event, draftId) => {
+    this.register('versioning:commit-files', async (event, draftId, part) => {
       const ownerId = this.owner(event)
       const draft = this.manager.read(ownerId, draftId)
       if (draft === null) return { ok: false, code: 'invalid-context', detail: 'The commit dialog no longer exists' }
-      const result = await this.files.workingTree(ownerId, draft.sessionId, draft.source, draft.scopeRoot, true,
-        undefined, draft.paths?.map(VersioningCommitPaths.pathOf))
+      const narrowed = part === 'checked' ? await this.manager.narrowedRead(ownerId, draftId) : null
+      const result = await this.files.workingTree(ownerId, draft.sessionId, draft.source, draft.scopeRoot, true, undefined,
+        narrowed === null ? draft.paths?.map(VersioningCommitPaths.pathOf) : narrowed.only.map((target) => target.path), narrowed?.only)
       if (!result.ok) return result
       if (!this.transport.isCurrent(event)) return { ok: false, code: 'invalid-context', detail: 'The commit renderer is no longer available' }
       const { snapshot, checkedPaths } = this.manager.filesWithCheckedPaths(ownerId, draftId, result.value)
-      return { ok: true, value: snapshot, ...(checkedPaths === null ? {} : { checkedPaths }) }
+      return { ok: true, value: snapshot, ...(checkedPaths === null ? {} : { checkedPaths }), ...(narrowed?.rest === true ? { rest: true as const } : {}) }
     })
     this.register('versioning:commit-edit', (event, request) => this.manager.edit(this.owner(event), RemoteReviewSchemas.edit.parse(request), request.messageSource === 'restored-draft' ? 'restored-draft' : 'person-local'))
     this.register('versioning:commit-set-message', (event) => { this.owner(event); throw new Error('Reload the review before editing its shared message') })

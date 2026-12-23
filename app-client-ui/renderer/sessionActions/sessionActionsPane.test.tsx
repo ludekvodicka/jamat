@@ -1572,7 +1572,7 @@ describe("Session actions follow the end", () =>
     }
     const { container, rerender } = render(<SessionActionsPane session={session([cardSection])} sessions={store} visible ports={{ ...ports, press }} />)
     expect(container.querySelector('[data-wt-card="checks-failed"]')).not.toBeNull()
-    expect(screen.getByRole("button", { name: "Show steps (2)" })).toBeTruthy()
+    expect(container.querySelectorAll(".session-actions__card-steps li")).toHaveLength(2)
     expect(container.textContent).not.toContain("sent, Jamat works on it")
 
     const retry = screen.getByRole("button", { name: "Run checks again" })
@@ -1607,6 +1607,27 @@ describe("Session actions follow the end", () =>
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Run checks again" })) })
     expect(screen.getByRole("alert")).toHaveTextContent("Worktree busy")
     expect(screen.getByRole("button", { name: "Run checks again" })).toBeEnabled()
+  })
+
+  it("shows the steps under the card in every state, so the running step's progress shows without a press", () =>
+  {
+    const finishing = (state: "review:ready" | "publishing"): SessionWorkflowInfo => ({
+      ...section("Finish", true),
+      rounds: [{ title: "Finish", steps: [
+        { key: "1:commit", title: "Commit", detail: "", state: state === "publishing" ? "done" : "pending", startedAt: 1, endedAt: 2, target: { kind: "none" } },
+        { key: "1:remove", title: "Remove the worktree", detail: "", state: state === "publishing" ? "running" : "pending", startedAt: 2, endedAt: null, target: { kind: "none" } },
+      ] }],
+      actions: [],
+      card: { state, who: state === "publishing" ? "jamat" : "you", title: state, happened: "", why: "", primary: null, alternatives: [], more: [],
+        chip: { who: null, state } },
+    })
+    const { rerender } = render(<SessionActionsPane session={session([finishing("review:ready")])} sessions={store} visible ports={ports} />)
+    expect(screen.getByText("Remove the worktree")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /steps/ })).toBeNull()
+
+    rerender(<SessionActionsPane session={session([finishing("publishing")])} sessions={store} visible ports={ports} />)
+    expect(screen.getByText("Commit")).toBeTruthy()
+    expect(screen.getByText("Remove the worktree")).toBeTruthy()
   })
 
   it("renders publish split face, disabled unavailable ending with reason, stale Reload review, and Ctrl+Enter agreement (U14, V34c)", async () =>

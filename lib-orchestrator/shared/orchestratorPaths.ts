@@ -75,6 +75,11 @@ export class OrchestratorPaths {
     )
   }
 
+  /** The orchestrator's VCS command log (`lib-orchestrator/commandLog`), read offline by `commands log`. */
+  static commandLogDirectory(configIdentity: string, channel: RuntimeChannel): string {
+    return join(OrchestratorPaths.directory(configIdentity, channel), 'command-log')
+  }
+
   static clientPerfDirectory(configIdentity: string, channel: RuntimeChannel): string {
     return join(OrchestratorPaths.machineRoot(), 'client-ui', configIdentity, channel, 'perf')
   }

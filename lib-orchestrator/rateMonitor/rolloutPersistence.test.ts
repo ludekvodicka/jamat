@@ -6,7 +6,7 @@ import { RolloutRateReader } from './codex/rolloutRateReader'
 import { RateHistoryStore } from './history/rateHistoryStore'
 
 it.each([false, true])('retries an incremental rollout batch after persistence failure, partial=%s', async partial => {
-  const temp = resolve(import.meta.dirname, '../../.aidocs/temp')
+  const temp = resolve(import.meta.dirname, '../../.tmp')
   mkdirSync(temp, { recursive: true })
   const root = mkdtempSync(join(temp, 'rollout-persistence-')), now = Date.now()
   const cache = join(root, 'cache.json'), home = join(root, 'profile')
